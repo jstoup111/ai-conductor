@@ -231,8 +231,9 @@ async function fixture(
     remediationProjectionLimitOverrides: options.remediationProjectionLimitOverrides,
   });
   if (options.activeChild !== undefined) {
-    (conductor as unknown as { activeRegionChild: ReturnType<typeof parseChildId> }).activeRegionChild =
-      parseChildId(options.activeChild);
+    (conductor as unknown as { activeRegionChild: ReturnType<typeof parseChildId> }).activeRegionChild = parseChildId(
+      options.activeChild,
+    );
   }
   const source = options.source ?? 'prd-audit';
   const evidenceFile = options.evidenceFile ?? '.pipeline/prd-audit.md';
@@ -321,16 +322,13 @@ describe('Conductor typed remediation-plan admission', () => {
     // fixture because it has no real stack cursor; an absent child plan would
     // instead return `none` before reaching that guard.
     expect(result.outcome).toMatchObject({ kind: 'halt' });
-    expect(typedPlanReadCalls).toContainEqual([
-      result.root,
-      { attemptId: expect.any(String) },
-      {},
-      child3,
-    ]);
+    expect(typedPlanReadCalls).toContainEqual([result.root, { attemptId: expect.any(String) }, {}, child3]);
     await expect(readFile(remediationTypedPlanPath(result.root, child3), 'utf8')).resolves.toContain(
       'repair-stalled-child',
     );
-    await expect(readFile(join(result.root, REMEDIATION_TYPED_PLAN_PATH), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(join(result.root, REMEDIATION_TYPED_PLAN_PATH), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 
   // Covers: task:3
@@ -347,7 +345,8 @@ describe('Conductor typed remediation-plan admission', () => {
       attemptId: string;
     };
     const child4Runner: StepRunner = { run: async () => ({ success: true }) };
-    (result.conductor as unknown as { activeRegionChild: typeof child4; stepRunner: StepRunner }).activeRegionChild = child4;
+    (result.conductor as unknown as { activeRegionChild: typeof child4; stepRunner: StepRunner }).activeRegionChild =
+      child4;
     (result.conductor as unknown as { stepRunner: StepRunner }).stepRunner = child4Runner;
     await mkdir(join(result.root, '.pipeline', 'children', '4'), { recursive: true });
     await writeFile(
@@ -356,29 +355,26 @@ describe('Conductor typed remediation-plan admission', () => {
       'utf8',
     );
 
-    const child4Outcome = await (result.conductor as unknown as {
-      planRemediation(
-        state: ConductState,
-        steps: typeof ALL_STEPS,
-        context: string,
-        source: { source: string; evidence: readonly { gate: string; evidenceFile: string }[] },
-      ): Promise<{ kind: string; reason?: string }>;
-    }).planRemediation(
-      result.state,
-      ALL_STEPS,
-      'Remediate build stall for child 4.',
-      { source: 'build-stall', evidence: [{ gate: 'build', evidenceFile: '.pipeline/children/4/build-stall-question.md' }] },
-    );
+    const child4Outcome = await (
+      result.conductor as unknown as {
+        planRemediation(
+          state: ConductState,
+          steps: typeof ALL_STEPS,
+          context: string,
+          source: { source: string; evidence: readonly { gate: string; evidenceFile: string }[] },
+        ): Promise<{ kind: string; reason?: string }>;
+      }
+    ).planRemediation(result.state, ALL_STEPS, 'Remediate build stall for child 4.', {
+      source: 'build-stall',
+      evidence: [{ gate: 'build', evidenceFile: '.pipeline/children/4/build-stall-question.md' }],
+    });
 
     expect(earlierAttempt.attemptId).not.toBe('');
     expect(child4Outcome).toEqual({ kind: 'none', reason: 'remediation planner produced no current typed plan' });
-    expect(typedPlanReadCalls).toContainEqual([
-      result.root,
-      { attemptId: expect.any(String) },
-      {},
-      child4,
-    ]);
-    await expect(readFile(remediationTypedPlanPath(result.root, child4), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(typedPlanReadCalls).toContainEqual([result.root, { attemptId: expect.any(String) }, {}, child4]);
+    await expect(readFile(remediationTypedPlanPath(result.root, child4), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 
   // Covers: task:29
