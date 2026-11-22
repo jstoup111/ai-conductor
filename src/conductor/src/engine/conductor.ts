@@ -5340,7 +5340,11 @@ export class Conductor {
         // three identical owner-binding rejections, then a needs-human halt).
         // Each fresh one-shot carries the prior attempt's named fault.
         retryReason: attempt === 0 ? dispatchContext : withPriorRemediationAttemptFault(dispatchContext, lastFault),
-        remediationRequest: { mode: 'gap-plan', projection: projectionResult.projection },
+        remediationRequest: {
+          mode: 'gap-plan',
+          projection: projectionResult.projection,
+          history: projectionResult.history,
+        },
         ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }),
       });
 
