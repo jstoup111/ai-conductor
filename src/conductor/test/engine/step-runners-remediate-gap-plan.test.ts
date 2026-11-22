@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { InvokeOptions, InvokeResult, LLMProvider } from '../../src/execution/llm-provider.js';
 import { ModelAvailability } from '../../src/engine/model-availability.js';
@@ -26,6 +28,9 @@ import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.j
 import { AS_BUILT_VERDICT_CONTRACT_VERSION, stampAsBuiltFindingIds } from '../../src/engine/as-built-contract.js';
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { DefaultStepRunner } from '../../src/engine/step-runners.js';
+
+// Keep any native-schema scratch directory inside Vitest's run-scoped tmp root.
+const projectRoot = join(tmpdir(), 'remediation-gap-plan');
 
 const projection: RemediationProjection = {
   version: 3,
@@ -494,7 +499,7 @@ describe('remediate gap-plan native-schema dispatch', () => {
     );
 
     expect(result).toMatchObject({ success: true, finalStructuredResult: terminal });
-    expect(JSON.parse(files.get(`/tmp/remediation-gap-plan/${REMEDIATION_TYPED_PLAN_PATH}`)!)).toEqual({
+    expect(JSON.parse(files.get(`${projectRoot}/${REMEDIATION_TYPED_PLAN_PATH}`)!)).toEqual({
       version: 'v1',
       attemptId: 'gap-plan-attempt',
       source: 'build-stall',
@@ -543,7 +548,7 @@ describe('remediate gap-plan native-schema dispatch', () => {
     expect(result.output).toContain('dispositions[0].disposition');
     expect(result.output).toContain('invented-disposition');
     expect(files.size).toBe(0);
-    expect(files.has(`/tmp/remediation-gap-plan/${REMEDIATION_TYPED_PLAN_PATH}`)).toBe(false);
+    expect(files.has(`${projectRoot}/${REMEDIATION_TYPED_PLAN_PATH}`)).toBe(false);
   });
 
   // Covers: task:11
