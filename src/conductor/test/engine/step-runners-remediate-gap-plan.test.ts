@@ -4,8 +4,6 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import type { InvokeOptions, InvokeResult, LLMProvider } from '../../src/execution/llm-provider.js';
 import { ModelAvailability } from '../../src/engine/model-availability.js';
@@ -65,7 +63,7 @@ function runnerFor(
   invoke: LLMProvider['invoke'],
   nativeOutputSchema = true,
   remediationPlanStoreFilesystem: RemediationPlanStoreFilesystem = memoryFilesystem(),
-  projectRoot = '/tmp/remediation-gap-plan',
+  runnerRoot = projectRoot,
 ) {
   const policy = key === 'claude' ? CLAUDE_MODEL_POLICY : CODEX_MODEL_POLICY;
   const provider: LLMProvider = {
@@ -73,7 +71,7 @@ function runnerFor(
     ...(nativeOutputSchema ? { nativeSchemaCapability: { nativeOutputSchema: true as const } } : {}),
     invoke,
   };
-  return new DefaultStepRunner({ invoke: vi.fn() }, 'runner-session', projectRoot, {
+  return new DefaultStepRunner({ invoke: vi.fn() }, 'runner-session', runnerRoot, {
     config: { llm_provider: key, steps: { remediate: { llm_provider: key } } },
     configuredProviders: [key],
     providerRuntimes: new ProviderRuntimeSet([
