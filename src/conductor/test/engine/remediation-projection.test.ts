@@ -417,52 +417,97 @@ describe('remediation projection', () => {
       status: 'open',
       repairTaskIds: [`repair-${index + 1}`],
       recurrenceCount: 1,
-      sources: [{
-        findingId: `as-built:prior:${index + 1}`,
-        attemptId: 'prior',
-        class: 'REMEDIABLE',
-        reference: { kind: 'plan-task', taskId: '7' },
-        summary: `Case ${index + 1}: ${'full durable source text '.repeat(40)}`,
-        relation: 'new',
-        reason: 'Captured by the prior as-built review.',
-      }],
+      sources: [
+        {
+          findingId: `as-built:prior:${index + 1}`,
+          attemptId: 'prior',
+          class: 'REMEDIABLE',
+          reference: { kind: 'plan-task', taskId: '7' },
+          summary: `Case ${index + 1}: ${'full durable source text '.repeat(40)}`,
+          relation: 'new',
+          reason: 'Captured by the prior as-built review.',
+        },
+      ],
     }));
-    await writeFile(join(root, '.docs', 'plans', 'active.md'), [
-      '# Plan', '',
-      '### Task 7: Repair the typed projection', '', '**Done when:**', '- owner repair', '',
-      ...cases.flatMap((record) => [
-        `### Task ${record.repairTaskIds[0]}: Repair ${record.id}`, '', '**Done when:**', '- repair durable history', '',
-      ]),
-    ].join('\n'));
+    await writeFile(
+      join(root, '.docs', 'plans', 'active.md'),
+      [
+        '# Plan',
+        '',
+        '### Task 7: Repair the typed projection',
+        '',
+        '**Done when:**',
+        '- owner repair',
+        '',
+        ...cases.flatMap((record) => [
+          `### Task ${record.repairTaskIds[0]}: Repair ${record.id}`,
+          '',
+          '**Done when:**',
+          '- repair durable history',
+          '',
+        ]),
+      ].join('\n'),
+    );
     await writeAsBuiltVerdict(root);
     await mkdir(join(root, '.pipeline'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'remediation-cases.json'), JSON.stringify({
-      version: 'v4',
-      feature: { version: 'v1', repository: 'acme/conductor', feature: 'remediation-projection' },
-      cases: [], prdWideningCases: [], asBuiltCases: cases, suppressions: [], outbox: [],
-    }));
-    await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
-      tasks: cases.map((record) => ({ id: record.repairTaskIds[0], status: 'pending' })),
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'remediation-cases.json'),
+      JSON.stringify({
+        version: 'v4',
+        feature: { version: 'v1', repository: 'acme/conductor', feature: 'remediation-projection' },
+        cases: [],
+        prdWideningCases: [],
+        asBuiltCases: cases,
+        suppressions: [],
+        outbox: [],
+      }),
+    );
+    await writeFile(
+      join(root, '.pipeline', 'task-status.json'),
+      JSON.stringify({
+        tasks: cases.map((record) => ({ id: record.repairTaskIds[0], status: 'pending' })),
+      }),
+    );
 
     const largePending = Array.from({ length: 3 }, (_, index) => ({
-      gate: 'architecture_review_as_built', finding: `as-built:large:${index + 1}`, class: 'REMEDIABLE',
-      governingClause: 'Task 7', reference: { kind: 'plan-task', taskId: '7' },
+      gate: 'architecture_review_as_built',
+      finding: `as-built:large:${index + 1}`,
+      class: 'REMEDIABLE',
+      governingClause: 'Task 7',
+      reference: { kind: 'plan-task', taskId: '7' },
       summary: `Pending ${index + 1}: ${'complete pending finding text '.repeat(7_000)}`,
       outcome: 'remediated',
     }));
-    await writeFile(join(root, '.pipeline', 'kickback-ledger.json'), JSON.stringify({
-      version: 1,
-      gates: { architecture_review_as_built: { count: 1, cumulative: 1, laps: 1, treeHash: null, lastReason: 'prior', priorVerdict: true, resolvedBefore: 0 } },
-      pendingAsBuiltRemediationFindings: largePending,
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        gates: {
+          architecture_review_as_built: {
+            count: 1,
+            cumulative: 1,
+            laps: 1,
+            treeHash: null,
+            lastReason: 'prior',
+            priorVerdict: true,
+            resolvedBefore: 0,
+          },
+        },
+        pendingAsBuiltRemediationFindings: largePending,
+      }),
+    );
     const refusals = Array.from({ length: 3 }, (_, index) => ({
-      key: `S1.${index + 1}`, decisionId: `refusal-${index + 1}`, revision: 1,
+      key: `S1.${index + 1}`,
+      decisionId: `refusal-${index + 1}`,
+      revision: 1,
       rationale: `Refusal ${index + 1}: complete refusal evidence.`,
     }));
 
     const result = await buildRemediationProjection(root, {
-      source: 'as-built', activePlanPath: '.docs/plans/active.md', attemptRunId: 'large-attempt', refusals,
+      source: 'as-built',
+      activePlanPath: '.docs/plans/active.md',
+      attemptRunId: 'large-attempt',
+      refusals,
     });
     if (!result.ok) throw new Error(result.fault.detail);
 
@@ -479,9 +524,18 @@ describe('remediation projection', () => {
     expect(active.priorLaps).toEqual(result.projection.priorLaps);
     expect(active.refusals).toEqual(refusals);
     expect(result.history).toMatchObject({
-      active: { path: '.pipeline/remediation-history/large-attempt.active.json', digest: expect.stringMatching(/^sha256:/) },
-      resolved: { path: '.pipeline/remediation-history/large-attempt.resolved.json', digest: expect.stringMatching(/^sha256:/) },
-      pendingAsBuiltFindings: { ids: result.projection.pendingAsBuiltFindings.map((finding) => finding.finding), count: 3 },
+      active: {
+        path: '.pipeline/remediation-history/large-attempt.active.json',
+        digest: expect.stringMatching(/^sha256:/),
+      },
+      resolved: {
+        path: '.pipeline/remediation-history/large-attempt.resolved.json',
+        digest: expect.stringMatching(/^sha256:/),
+      },
+      pendingAsBuiltFindings: {
+        ids: result.projection.pendingAsBuiltFindings.map((finding) => finding.finding),
+        count: 3,
+      },
       priorAsBuiltCases: { ids: result.projection.priorAsBuiltCases?.map((entry) => entry.id), count: 11 },
       priorLaps: { ids: ['architecture_review_as_built'], count: 1 },
       refusals: { ids: refusals.map((refusal) => refusal.decisionId), count: 3 },
@@ -493,11 +547,17 @@ describe('remediation projection', () => {
   it('detects an active history file changed after projection rendering', async () => {
     const root = await fixture();
     await writeAsBuiltVerdict(root);
-    const result = await buildRemediationProjection(root, { source: 'as-built', activePlanPath: '.docs/plans/active.md', attemptRunId: 'digest-check' });
+    const result = await buildRemediationProjection(root, {
+      source: 'as-built',
+      activePlanPath: '.docs/plans/active.md',
+      attemptRunId: 'digest-check',
+    });
     if (!result.ok) throw new Error(result.fault.detail);
     const path = join(root, result.history.active.path);
     await writeFile(path, '{"changed":true}', 'utf8');
-    const current = `sha256:${createHash('sha256').update(await readFile(path, 'utf8')).digest('hex')}`;
+    const current = `sha256:${createHash('sha256')
+      .update(await readFile(path, 'utf8'))
+      .digest('hex')}`;
     expect(current).not.toBe(result.history.active.digest);
   });
 
@@ -507,7 +567,9 @@ describe('remediation projection', () => {
     await writeAsBuiltVerdict(root);
 
     const result = await buildRemediationProjection(root, {
-      source: 'as-built', activePlanPath: '.docs/plans/active.md', attemptRunId: 'empty-attempt',
+      source: 'as-built',
+      activePlanPath: '.docs/plans/active.md',
+      attemptRunId: 'empty-attempt',
     });
     if (!result.ok) throw new Error(result.fault.detail);
 
@@ -524,20 +586,28 @@ describe('remediation projection', () => {
   it('returns a history-write-failed fault naming the resolved snapshot path', async () => {
     const root = await fixture();
     await writeAsBuiltVerdict(root);
-    const result = await buildRemediationProjection(root, {
-      source: 'as-built', activePlanPath: '.docs/plans/active.md', attemptRunId: 'write-failure',
-    }, undefined, {
-      filesystem: {
-        mkdir,
-        rename,
-        writeFile: async (path, data, options) => {
-          if (String(path).includes('write-failure.resolved.json')) throw new Error(`denied ${path}`);
-          return writeFile(path, data, options);
+    const result = await buildRemediationProjection(
+      root,
+      {
+        source: 'as-built',
+        activePlanPath: '.docs/plans/active.md',
+        attemptRunId: 'write-failure',
+      },
+      undefined,
+      {
+        filesystem: {
+          mkdir,
+          rename,
+          writeFile: async (path, data, options) => {
+            if (String(path).includes('write-failure.resolved.json')) throw new Error(`denied ${path}`);
+            return writeFile(path, data, options);
+          },
         },
       },
-    });
+    );
     await expectPreparationFault(result, {
-      source: 'history snapshot', cause: 'history-write-failed',
+      source: 'history snapshot',
+      cause: 'history-write-failed',
       detail: expect.stringContaining('write-failure.resolved.json'),
     });
   });
@@ -552,52 +622,116 @@ describe('remediation projection', () => {
       ['resolved-archive-2', 'resolved', 'as-built:prior:archive-2'],
       ['resolved-active', 'resolved', 'as-built:pending:1'],
     ].map(([id, status, findingId]) => ({
-      id, domain: 'as_built', status, recurrenceCount: 2, repairTaskIds: [`repair-${id}`],
-      sources: [{ findingId, attemptId: 'prior', class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '7' }, summary: `Full summary for ${id}.`, relation: 'new', reason: 'Recorded by the prior as-built review.' }],
+      id,
+      domain: 'as_built',
+      status,
+      recurrenceCount: 2,
+      repairTaskIds: [`repair-${id}`],
+      sources: [
+        {
+          findingId,
+          attemptId: 'prior',
+          class: 'REMEDIABLE',
+          reference: { kind: 'plan-task', taskId: '7' },
+          summary: `Full summary for ${id}.`,
+          relation: 'new',
+          reason: 'Recorded by the prior as-built review.',
+        },
+      ],
     }));
-    await writeFile(join(root, '.docs', 'plans', 'active.md'), [
-      '# Plan', '### Task 7: Repair typed projection', '**Done when:**', '- repair',
-      ...cases.flatMap((entry) => [`### Task ${entry.repairTaskIds[0]}: Repair ${entry.id}`, '**Done when:**', '- repair']),
-    ].join('\n'));
+    await writeFile(
+      join(root, '.docs', 'plans', 'active.md'),
+      [
+        '# Plan',
+        '### Task 7: Repair typed projection',
+        '**Done when:**',
+        '- repair',
+        ...cases.flatMap((entry) => [
+          `### Task ${entry.repairTaskIds[0]}: Repair ${entry.id}`,
+          '**Done when:**',
+          '- repair',
+        ]),
+      ].join('\n'),
+    );
     await writeAsBuiltVerdict(root);
     await mkdir(join(root, '.pipeline'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'remediation-cases.json'), JSON.stringify({
-      version: 'v4', feature: { version: 'v1', repository: 'acme/conductor', feature: 'remediation-projection' },
-      cases: [], prdWideningCases: [], asBuiltCases: cases, suppressions: [], outbox: [],
-    }));
-    await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
-      tasks: cases.map((entry) => ({ id: entry.repairTaskIds[0], status: 'completed' })),
-    }));
-    const result = await buildRemediationProjection(root, { source: 'as-built', activePlanPath: '.docs/plans/active.md', attemptRunId: 'split' }, undefined, {
-      readPendingAsBuiltRemediationFindings: async () => ({ kind: 'ok', findings: [{
-        gate: 'architecture_review_as_built', finding: 'as-built:pending:1', class: 'REMEDIABLE', governingClause: 'Task 7',
-        reference: { kind: 'plan-task', taskId: '7' }, summary: 'Pending source.', outcome: 'remediated',
-      }] }),
-    });
+    await writeFile(
+      join(root, '.pipeline', 'remediation-cases.json'),
+      JSON.stringify({
+        version: 'v4',
+        feature: { version: 'v1', repository: 'acme/conductor', feature: 'remediation-projection' },
+        cases: [],
+        prdWideningCases: [],
+        asBuiltCases: cases,
+        suppressions: [],
+        outbox: [],
+      }),
+    );
+    await writeFile(
+      join(root, '.pipeline', 'task-status.json'),
+      JSON.stringify({
+        tasks: cases.map((entry) => ({ id: entry.repairTaskIds[0], status: 'completed' })),
+      }),
+    );
+    const result = await buildRemediationProjection(
+      root,
+      { source: 'as-built', activePlanPath: '.docs/plans/active.md', attemptRunId: 'split' },
+      undefined,
+      {
+        readPendingAsBuiltRemediationFindings: async () => ({
+          kind: 'ok',
+          findings: [
+            {
+              gate: 'architecture_review_as_built',
+              finding: 'as-built:pending:1',
+              class: 'REMEDIABLE',
+              governingClause: 'Task 7',
+              reference: { kind: 'plan-task', taskId: '7' },
+              summary: 'Pending source.',
+              outcome: 'remediated',
+            },
+          ],
+        }),
+      },
+    );
     if (!result.ok) throw new Error(result.fault.detail);
     const directory = join(root, '.pipeline', 'remediation-history');
     const active = JSON.parse(await readFile(join(directory, 'split.active.json'), 'utf8'));
     const resolved = JSON.parse(await readFile(join(directory, 'split.resolved.json'), 'utf8'));
-    expect(active.priorAsBuiltCases.map((entry: { id: string }) => entry.id)).toEqual(['open', 'needs-human', 'resolved-active']);
-    expect(resolved.priorAsBuiltCases.map((entry: { id: string }) => entry.id)).toEqual(['resolved-archive', 'resolved-archive-2']);
-    expect([...active.priorAsBuiltCases, ...resolved.priorAsBuiltCases].sort((left: { id: string }, right: { id: string }) => left.id.localeCompare(right.id)))
-      .toEqual([...result.projection.priorAsBuiltCases!].sort((left, right) => left.id.localeCompare(right.id)));
+    expect(active.priorAsBuiltCases.map((entry: { id: string }) => entry.id)).toEqual([
+      'open',
+      'needs-human',
+      'resolved-active',
+    ]);
+    expect(resolved.priorAsBuiltCases.map((entry: { id: string }) => entry.id)).toEqual([
+      'resolved-archive',
+      'resolved-archive-2',
+    ]);
+    expect(
+      [...active.priorAsBuiltCases, ...resolved.priorAsBuiltCases].sort((left: { id: string }, right: { id: string }) =>
+        left.id.localeCompare(right.id),
+      ),
+    ).toEqual([...result.projection.priorAsBuiltCases!].sort((left, right) => left.id.localeCompare(right.id)));
     expect(active.pendingAsBuiltFindings).toEqual(result.projection.pendingAsBuiltFindings);
     expect(resolved).toMatchObject({ pendingAsBuiltFindings: [], priorLaps: [], refusals: [] });
     expect(resolved.priorAsBuiltCases[0]).toMatchObject({
-      id: 'resolved-archive', status: 'resolved', recurrenceCount: 2,
+      id: 'resolved-archive',
+      status: 'resolved',
+      recurrenceCount: 2,
       sources: [{ findingId: 'as-built:prior:archive', summary: 'Full summary for resolved-archive.' }],
       repairTasks: [{ id: 'repair-resolved-archive', resolution: 'completed' }],
     });
     expect(resolved.priorAsBuiltCases[1]).toMatchObject({
-      id: 'resolved-archive-2', status: 'resolved', recurrenceCount: 2,
+      id: 'resolved-archive-2',
+      status: 'resolved',
+      recurrenceCount: 2,
       sources: [{ findingId: 'as-built:prior:archive-2', summary: 'Full summary for resolved-archive-2.' }],
       repairTasks: [{ id: 'repair-resolved-archive-2', resolution: 'completed' }],
     });
   });
 
-  // Covers: task:3
-  it('keeps prior as-built context scoped to as-built requests and faults instead of truncating it', async () => {
+  // Covers: task:3, task:8
+  it('keeps prior as-built context scoped to as-built requests without history size faults', async () => {
     const root = await fixture();
     await writeFile(
       join(root, '.docs', 'plans', 'active.md'),
@@ -623,21 +757,11 @@ describe('remediation projection', () => {
     );
     await Promise.all([writeAsBuiltVerdict(root), writeAsBuiltCases(root)]);
 
-    const asBuilt = await buildRemediationProjection(
-      root,
-      {
-        source: 'as-built',
-        activePlanPath: '.docs/plans/active.md',
-      },
-      { priorAsBuiltCasesBytes: 1 },
-    );
-    await expectPreparationFault(asBuilt, {
+    const asBuilt = await buildRemediationProjection(root, {
       source: 'as-built',
-      dimension: 'prior-as-built-cases',
-      actual: expect.any(Number),
-      limit: 1,
+      activePlanPath: '.docs/plans/active.md',
     });
-    expect(asBuilt).not.toHaveProperty('projection');
+    expect(asBuilt).toMatchObject({ ok: true });
 
     const prdOnly = await buildRemediationProjection(root, {
       source: 'finish-verification',
@@ -1343,7 +1467,7 @@ describe('remediation projection', () => {
     },
   );
 
-  // Covers: task:10, task:rem-prd-audit-rem-prd-audit-s1-1-1
+  // Covers: task:8, task:10, task:rem-prd-audit-rem-prd-audit-s1-1-1
   it('refuses an over-limit required structured dimension without shortening it', async () => {
     const root = await fixture();
     await writePrdVerdict(root);
