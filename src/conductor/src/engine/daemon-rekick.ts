@@ -45,7 +45,11 @@ import { emitRestackRefused } from './restack/restack-events.js';
 import { publishedStackRefusal } from './stack-publication.js';
 import { FullSuiteVerifier, type FullSuiteInspectionResult } from './full-suite-verifier.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
-import { matchesRebaseRecoveryAttempt, readRebaseRecoveryAttempt, type RebaseRecoveryAttempt } from './rebase-recovery-attempt.js';
+import {
+  matchesRebaseRecoveryAttempt,
+  readRebaseRecoveryAttempt,
+  type RebaseRecoveryAttempt,
+} from './rebase-recovery-attempt.js';
 import { verifyCompletedReplay } from './rebase-replay.js';
 import type { GhRunner } from './pr-labels.js';
 import type { ConductorEventEmitter } from './conductor-event-emitter.js';
@@ -93,13 +97,22 @@ export async function evaluateRebaseRecoveryHalt(opts: {
   feature: string;
   child?: number;
   git?: GitRunner;
-}): Promise<{ kind: 'verified'; replay: import('./rebase-replay.js').ReplayIdentity; expectedTree: string } | { kind: 'retained'; reason: string }> {
+}): Promise<
+  | { kind: 'verified'; replay: import('./rebase-replay.js').ReplayIdentity; expectedTree: string }
+  | { kind: 'retained'; reason: string }
+> {
   const attempt = await readRebaseRecoveryAttempt(opts.worktreePath);
   if (!attempt) return { kind: 'retained', reason: 'rebase recovery attempt evidence is missing or invalid' };
-  if (attempt.feature !== opts.feature) return { kind: 'retained', reason: 'rebase recovery attempt feature does not match the halted feature' };
-  if (attempt.child !== opts.child) return { kind: 'retained', reason: 'rebase recovery attempt execution child does not match the halted feature' };
+  if (attempt.feature !== opts.feature)
+    return { kind: 'retained', reason: 'rebase recovery attempt feature does not match the halted feature' };
+  if (attempt.child !== opts.child)
+    return { kind: 'retained', reason: 'rebase recovery attempt execution child does not match the halted feature' };
 
-  const verified = await verifyCompletedReplay(opts.git ?? makeGitRunner(opts.worktreePath), opts.worktreePath, attempt);
+  const verified = await verifyCompletedReplay(
+    opts.git ?? makeGitRunner(opts.worktreePath),
+    opts.worktreePath,
+    attempt,
+  );
   return verified.kind === 'accepted'
     ? { kind: 'verified', replay: verified.identity, expectedTree: verified.comparison.expectedTree }
     : { kind: 'retained', reason: verified.reason };
@@ -124,12 +137,15 @@ export function validateRebaseRecoveryAdmission(input: {
 }): { kind: 'admitted' } | { kind: 'retained'; reason: string } {
   if (input.operatorParked) return { kind: 'retained', reason: 'feature is operator-parked' };
   if (input.independentBlocker) return { kind: 'retained', reason: 'an independent halt blocker is present' };
-  if (input.liveHaltClass !== 'rebase-recovery') return { kind: 'retained', reason: 'rebase recovery halt was replaced' };
+  if (input.liveHaltClass !== 'rebase-recovery')
+    return { kind: 'retained', reason: 'rebase recovery halt was replaced' };
   if (!matchesRebaseRecoveryAttempt(input.liveAttempt, input.expected)) {
     return { kind: 'retained', reason: 'rebase recovery attempt changed before admission' };
   }
-  if (input.liveHead !== input.expectedHead) return { kind: 'retained', reason: 'completed revision changed before admission' };
-  if (input.liveChild !== input.expectedChild) return { kind: 'retained', reason: 'execution child changed before admission' };
+  if (input.liveHead !== input.expectedHead)
+    return { kind: 'retained', reason: 'completed revision changed before admission' };
+  if (input.liveChild !== input.expectedChild)
+    return { kind: 'retained', reason: 'execution child changed before admission' };
   return { kind: 'admitted' };
 }
 
@@ -147,7 +163,10 @@ export interface VerifiedRebaseRecoveryAdmissionDeps {
   listHaltedWorktrees: () => Promise<string[]>;
   worktreePath: (slug: string) => string;
   readAttempt: (slug: string) => Promise<RebaseRecoveryAttempt | undefined>;
-  verify: (slug: string, attempt: RebaseRecoveryAttempt) => Promise<{ kind: 'verified' } | { kind: 'retained'; reason: string }>;
+  verify: (
+    slug: string,
+    attempt: RebaseRecoveryAttempt,
+  ) => Promise<{ kind: 'verified' } | { kind: 'retained'; reason: string }>;
   readHead: (slug: string) => Promise<string>;
   readExecutionChild: (slug: string) => Promise<number | undefined>;
   isOperatorParked: (slug: string) => Promise<boolean>;
@@ -162,9 +181,7 @@ export interface VerifiedRebaseRecoveryAdmissionDeps {
   log?: (message: string) => void;
 }
 
-export async function admitVerifiedRebaseRecoveries(
-  deps: VerifiedRebaseRecoveryAdmissionDeps,
-): Promise<string[]> {
+export async function admitVerifiedRebaseRecoveries(deps: VerifiedRebaseRecoveryAdmissionDeps): Promise<string[]> {
   const admitted: string[] = [];
   for (const slug of await deps.listHaltedWorktrees()) {
     try {
@@ -212,7 +229,8 @@ export async function admitVerifiedRebaseRecoveries(
         admitted.push(slug);
       } finally {
         const released = await acquired.lease.release();
-        if (!released.ok) deps.log?.(`verified-rebase ${slug}: feature dispatch lease release failed (${released.message})`);
+        if (!released.ok)
+          deps.log?.(`verified-rebase ${slug}: feature dispatch lease release failed (${released.message})`);
       }
     } catch (error) {
       deps.log?.(`verified-rebase ${slug}: retained (${errMsg(error)})`);
@@ -1236,18 +1254,18 @@ export async function resumeRebaseFirst(opts: {
       defaultTranslateAfterRebase(g, projectRoot, onto, origHead, head, opts.events, undefined, flatten));
   let outcome: RebaseOutcome;
   try {
-    const activeChild = opts.slug === undefined
-      ? undefined
-      : await (opts.resolveActiveChild ?? resolveActiveChild)(opts.worktreePath, opts.slug).catch(() => undefined);
-    const executionChild = activeChild && (activeChild.kind === 'active' || activeChild.kind === 'repair-pending')
-      ? activeChild.child
-      : undefined;
-    outcome = await (opts.performRebase ?? performRebase)(
-      git, opts.worktreePath, opts.localBase, {
-        translateAfterRebase,
-        ...(executionChild === undefined ? {} : { executionChild }),
-      },
-    );
+    const activeChild =
+      opts.slug === undefined
+        ? undefined
+        : await (opts.resolveActiveChild ?? resolveActiveChild)(opts.worktreePath, opts.slug).catch(() => undefined);
+    const executionChild =
+      activeChild && (activeChild.kind === 'active' || activeChild.kind === 'repair-pending')
+        ? activeChild.child
+        : undefined;
+    outcome = await (opts.performRebase ?? performRebase)(git, opts.worktreePath, opts.localBase, {
+      translateAfterRebase,
+      ...(executionChild === undefined ? {} : { executionChild }),
+    });
   } catch (err) {
     if (err instanceof ProtectedArtifactSealRejection) {
       await writeSealHalt(opts.worktreePath, err.message, opts.events);
