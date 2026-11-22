@@ -97,7 +97,11 @@ export async function persistFixtureTestRemediationPlan(
   }[],
 ): Promise<void> {
   const request = options?.remediationRequest;
-  if (request?.mode !== 'gap-plan' || request.history === undefined || request.projection.source !== 'finish-verification') {
+  if (
+    request?.mode !== 'gap-plan' ||
+    request.history === undefined ||
+    request.projection.source !== 'finish-verification'
+  ) {
     throw new Error('test remediation fixture requires a finish-verification gap-plan request with a history index');
   }
   await persistFixtureRemediationPlan(projectRoot, options, {
