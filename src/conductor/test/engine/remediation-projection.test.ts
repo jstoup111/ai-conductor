@@ -271,18 +271,32 @@ describe('remediation projection', () => {
     const root = await fixture();
     await writePrdVerdict(root);
 
-    const requiredReferences = await buildRemediationProjection(root, {
-      source: 'prd-audit', activePlanPath: '.docs/plans/active.md',
-    }, { requiredReferencesBytes: 1 });
-    const tasks = await buildRemediationProjection(root, {
-      source: 'prd-audit', activePlanPath: '.docs/plans/active.md',
-    }, { tasksBytes: 1 });
+    const requiredReferences = await buildRemediationProjection(
+      root,
+      {
+        source: 'prd-audit',
+        activePlanPath: '.docs/plans/active.md',
+      },
+      { requiredReferencesBytes: 1 },
+    );
+    const tasks = await buildRemediationProjection(
+      root,
+      {
+        source: 'prd-audit',
+        activePlanPath: '.docs/plans/active.md',
+      },
+      { tasksBytes: 1 },
+    );
 
     await expectPreparationFault(requiredReferences, {
-      dimension: 'required-references', actual: expect.any(Number), limit: 1,
+      dimension: 'required-references',
+      actual: expect.any(Number),
+      limit: 1,
     });
     await expectPreparationFault(tasks, {
-      dimension: 'tasks', actual: expect.any(Number), limit: 1,
+      dimension: 'tasks',
+      actual: expect.any(Number),
+      limit: 1,
     });
   });
 
@@ -804,7 +818,7 @@ describe('remediation projection', () => {
       }),
       {
         source: 'active plan',
-        dimension: 'prior-as-built-cases',
+        cause: 'prior-repair-task-missing',
         detail: expect.stringContaining('rem-as-built-t1'),
       },
     );
