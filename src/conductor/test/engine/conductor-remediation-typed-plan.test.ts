@@ -1206,22 +1206,38 @@ describe('Conductor typed remediation-plan admission', () => {
   // Covers: task:5
   it('halts needs-human without history when the as-built case store is unreadable', async () => {
     const result = await fixture('codex', [{ kind: 'structured', finalStructuredResult: asBuiltOutput() }], 2, {
-      source: 'as-built', asBuiltRound: true, malformedCaseStore: true,
+      source: 'as-built',
+      asBuiltRound: true,
+      malformedCaseStore: true,
     });
     expect(result.outcome).toMatchObject({ kind: 'halt' });
     expect(result.provider.invocationCount).toBe(0);
-    await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(/remediation case store.*unreadable/);
-    await expect(readdir(join(result.root, '.pipeline', 'remediation-history'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
+      /remediation case store.*unreadable/,
+    );
+    await expect(readdir(join(result.root, '.pipeline', 'remediation-history'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 
   // Covers: task:9
   it('uses preparation-fault causes for needs-human versus mechanical remediation halts', async () => {
     const unreadable = await fixture('codex', [{ kind: 'structured', finalStructuredResult: asBuiltOutput() }], 2, {
-      source: 'as-built', asBuiltRound: true, malformedCaseStore: true,
+      source: 'as-built',
+      asBuiltRound: true,
+      malformedCaseStore: true,
     });
     expect(unreadable.outcome).toMatchObject({ kind: 'halt', haltClass: 'needs-human' });
     const mechanical = await fixture('codex', undefined, 2, {
-      remediationProjectionDependencies: { filesystem: { mkdir, rename, writeFile: async () => { throw new Error('history failure'); } } },
+      remediationProjectionDependencies: {
+        filesystem: {
+          mkdir,
+          rename,
+          writeFile: async () => {
+            throw new Error('history failure');
+          },
+        },
+      },
     });
     expect(mechanical.provider.invocationCount).toBe(0);
     expect(mechanical.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
@@ -1230,7 +1246,8 @@ describe('Conductor typed remediation-plan admission', () => {
   // Covers: task:9
   it('keeps input preparation faults mechanical', async () => {
     const oversized = await fixture('codex', undefined, 2, {
-      planText: plan.replace('Authored task 1', 'x'.repeat(600)), remediationProjectionLimitOverrides: { tasksBytes: 1 },
+      planText: plan.replace('Authored task 1', 'x'.repeat(600)),
+      remediationProjectionLimitOverrides: { tasksBytes: 1 },
     });
     const ledger = await fixture('codex', undefined, 2, { corruptKickbackLedger: true });
     expect(oversized.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
@@ -1248,15 +1265,28 @@ describe('Conductor typed remediation-plan admission', () => {
   it('halts needs-human before remediate when a prior as-built repair task is missing from the active plan', async () => {
     const missingRepairTaskId = 'rem-as-built-t9';
     const result = await fixture('codex', undefined, 2, {
-      source: 'as-built', asBuiltRound: true,
-      asBuiltCases: [{
-        id: 'case-prior-repair', domain: 'as_built', status: 'open', repairTaskIds: [missingRepairTaskId], recurrenceCount: 1,
-        sources: [{
-          findingId: 'as-built:prior:9', attemptId: 'prior-attempt', class: 'REMEDIABLE',
-          reference: { kind: 'plan-task', taskId: '1' }, summary: 'A prior repair is still open.',
-          relation: 'new', reason: 'The repair was first observed.',
-        }],
-      }],
+      source: 'as-built',
+      asBuiltRound: true,
+      asBuiltCases: [
+        {
+          id: 'case-prior-repair',
+          domain: 'as_built',
+          status: 'open',
+          repairTaskIds: [missingRepairTaskId],
+          recurrenceCount: 1,
+          sources: [
+            {
+              findingId: 'as-built:prior:9',
+              attemptId: 'prior-attempt',
+              class: 'REMEDIABLE',
+              reference: { kind: 'plan-task', taskId: '1' },
+              summary: 'A prior repair is still open.',
+              relation: 'new',
+              reason: 'The repair was first observed.',
+            },
+          ],
+        },
+      ],
     });
 
     expect(result.outcome).toMatchObject({ kind: 'halt', haltClass: 'needs-human' });
@@ -1267,7 +1297,8 @@ describe('Conductor typed remediation-plan admission', () => {
   // Covers: task:9
   it('halts mechanically when a missing active-plan owner is not a prior as-built repair task', async () => {
     const result = await fixture('codex', undefined, 2, {
-      source: 'as-built', asBuiltRound: true,
+      source: 'as-built',
+      asBuiltRound: true,
       planText: plan.replace('### Task 1: Authored task 1', '### Task 9: Replacement task'),
       asBuiltCases: [],
     });
