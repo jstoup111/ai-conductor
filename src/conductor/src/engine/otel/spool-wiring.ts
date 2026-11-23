@@ -17,7 +17,9 @@ export interface SpoolRuntime {
 }
 
 /** A child process may append to the shared spool but must never drain it. */
-export interface SpoolWriterRuntime { store: SpoolStore; }
+export interface SpoolWriterRuntime {
+  store: SpoolStore;
+}
 
 /** Injectable credential seams for the locally-owned spool runtime. */
 export interface SpoolRuntimeOptions {
@@ -92,7 +94,10 @@ export function createSpoolRuntime(
   return { store, lease, drainer };
 }
 
-export function createSpoolWriterRuntime(directory: string, config: Extract<ResolvedOtelConfig, { enabled: true; exporter: 'otlp' }>): SpoolWriterRuntime {
+export function createSpoolWriterRuntime(
+  directory: string,
+  config: Extract<ResolvedOtelConfig, { enabled: true; exporter: 'otlp' }>,
+): SpoolWriterRuntime {
   return { store: new SpoolStore(directory, { maxBytes: config.spool?.maxBytes }) };
 }
 
