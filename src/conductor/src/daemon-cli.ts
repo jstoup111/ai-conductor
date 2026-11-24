@@ -3424,6 +3424,7 @@ export function subscribeScopedProviderRendering(events: ConductorEventEmitter, 
   for (const type of [
     'provider_attempt',
     'provider_fallback',
+    'ship_validator_fallback',
     'session_policy',
     'provider_attempt_started',
     'provider_dead_turn',
@@ -3875,6 +3876,9 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
           `⚠ PROVIDER FALLBACK: ${event.step} — ${event.failedProvider} unavailable (${event.reason}${event.recoveryAction ? `; recovery: ${event.recoveryAction}` : ''}); trying ${event.nextProvider}`,
         ),
       );
+      break;
+    case 'ship_validator_fallback':
+      log(chalk.bold.yellow(`⚠ SHIP VALIDATOR FALLBACK: ${event.step} — ${event.provider}: ${event.reason}`));
       break;
     case 'session_policy':
       log(chalk.yellow(`${dot}   ${event.step}: ${event.provider} session policy — ${event.reason}`));
