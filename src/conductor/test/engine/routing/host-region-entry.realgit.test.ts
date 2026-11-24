@@ -203,33 +203,50 @@ describe('routed host region entry (real local Git)', () => {
     await chmod(join(subject.repo, 'new.bin'), 0o755);
     await writeFile(join(subject.repo, '.pipeline', 'validator-evidence.md'), 'owned evidence\n');
 
-    await expect(captureFallbackValidatorHandoff({
-      fallbackRoot: subject.repo,
-      evidenceRoot: join(subject.repo, '.pipeline'),
-      id: 'fallback-1',
-      revision,
-      step: 'manual_test',
-      git: subject.git,
-    })).resolves.toMatchObject({ kind: 'captured' });
+    await expect(
+      captureFallbackValidatorHandoff({
+        fallbackRoot: subject.repo,
+        evidenceRoot: join(subject.repo, '.pipeline'),
+        id: 'fallback-1',
+        revision,
+        step: 'manual_test',
+        git: subject.git,
+      }),
+    ).resolves.toMatchObject({ kind: 'captured' });
 
-    const captured = JSON.parse(await readFile(join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'fallback-1.json'), 'utf8'));
+    const captured = JSON.parse(
+      await readFile(join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'fallback-1.json'), 'utf8'),
+    );
     expect(captured).toMatchObject({ version: 1, id: 'fallback-1', revision, step: 'manual_test', state: 'captured' });
     expect(captured.patch).toContain('committed');
     expect(captured.patch).toContain('staged replacement');
     expect(captured.patch).toContain('unstaged replacement');
-    expect(captured.additions).toEqual([{ path: 'new.bin', mode: 0o755, bytes: Buffer.from([0, 1, 2, 3]).toString('base64') }]);
+    expect(captured.additions).toEqual([
+      { path: 'new.bin', mode: 0o755, bytes: Buffer.from([0, 1, 2, 3]).toString('base64') },
+    ]);
 
-    const capturedRaw = await readFile(join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'fallback-1.json'), 'utf8');
+    const capturedRaw = await readFile(
+      join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'fallback-1.json'),
+      'utf8',
+    );
     await writeFile(join(subject.repo, 'operator.txt'), 'operator bytes\n');
     await subject.git(['add', 'operator.txt']);
-    await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 }))
-      .resolves.toEqual({ kind: 'delivered', ids: ['fallback-1'] });
-    await expect(readFile(join(subject.repo, '.pipeline', 'children', '2', 'fallback-validator-handoffs', 'fallback-1.json'), 'utf8'))
-      .resolves.toBe(capturedRaw);
+    await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 })).resolves.toEqual({
+      kind: 'delivered',
+      ids: ['fallback-1'],
+    });
+    await expect(
+      readFile(
+        join(subject.repo, '.pipeline', 'children', '2', 'fallback-validator-handoffs', 'fallback-1.json'),
+        'utf8',
+      ),
+    ).resolves.toBe(capturedRaw);
     await expect(readFile(join(subject.repo, 'operator.txt'), 'utf8')).resolves.toBe('operator bytes\n');
     await expect(subject.git(['diff', '--cached', '--name-only'])).resolves.toMatchObject({ stdout: 'operator.txt\n' });
-    await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 }))
-      .resolves.toEqual({ kind: 'delivered', ids: [] });
+    await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 })).resolves.toEqual({
+      kind: 'delivered',
+      ids: [],
+    });
   });
 
   // Covers: task:1
