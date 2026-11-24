@@ -268,12 +268,17 @@ describe('resolveSpoolDir', () => {
     const directory = await mkdtemp(join(tmpdir(), 'spool-wiring-rotated-env-'));
     temporaryDirectories.push(directory);
     const received: string[] = [];
+    let firstDelivery!: () => void;
+    const firstDeliveryComplete = new Promise<void>((resolve) => {
+      firstDelivery = resolve;
+    });
     let arrive!: () => void;
     const secondRequest = new Promise<void>((resolve) => {
       arrive = resolve;
     });
     const fetch: typeof globalThis.fetch = async (_input, init) => {
       received.push(String(new Headers(init?.headers).get('authorization')));
+      if (received.length === 1) firstDelivery();
       if (received.length === 2) arrive();
       return new Response('', { status: 200 });
     };
@@ -301,10 +306,12 @@ describe('resolveSpoolDir', () => {
       await runtime.store.write('traces', Buffer.from('first'));
       const draining = runtime.drainer.drainUntilStopped();
       try {
-        // A response flush only proves that the collector wrote the response;
-        // it can precede the drainer reading it and deleting the first batch.
-        // Rotate only after that first delivery has reached its terminal state.
-        await waitFor(async () => (await runtime.store.list('traces')).length === 0, 'first delivery did not complete');
+        await Promise.race([
+          firstDeliveryComplete,
+          new Promise<never>((_resolve, reject) =>
+            setTimeout(() => reject(new Error('first delivery did not complete')), 5_000),
+          ),
+        ]);
         environment[credentialVariable] = 'rotated';
         await runtime.store.write('traces', Buffer.from('second'));
         await Promise.race([
