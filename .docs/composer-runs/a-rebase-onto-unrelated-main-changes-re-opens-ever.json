@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "slug": "a-rebase-onto-unrelated-main-changes-re-opens-ever",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:55:49.574Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "9be0e31d42073182a570da5dcd19e4427967eb5910bcded9e68a4e37bd9a383d"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-13T18:55:49.575Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical track for #3750. Cover ordinary rebases and stacked restacks in the shared provider-neutral engine. No new skill.",
+        "Use shared evidence checks to preserve valid passes and scope review to affected hunks, criteria and components. Independent reviewer caches would still reopen gates and duplicate reuse policy.",
+        "Keep existing test-suite safeguards and require fresh review when proof is insufficient or policy changes."
+      ],
+      "openQuestions": [
+        "How should the approved 2026-10-24 full-review rule on merge-base changes be revised and what evidence suffices per gate?"
+      ]
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "9be0e31d42073182a570da5dcd19e4427967eb5910bcded9e68a4e37bd9a383d"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-13T18:55:49.575Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3750"
+}
