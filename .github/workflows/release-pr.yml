@@ -66,18 +66,18 @@ jobs:
               renderReleaseCandidate,
               runReleasePrAction,
             } = await import(`${process.env.GITHUB_WORKSPACE}/src/conductor/dist/engine/self-host/release-actions.js`);
-            const { readFile, writeFile } = await import('node:fs/promises');
+            const { createReleaseBranch } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-branch.mjs`);
+            const { readFile } = await import('node:fs/promises');
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const base = context.payload.repository.default_branch;
             const branch = 'automation/release-pr';
-            const generatedPaths = ['CHANGELOG.md', 'VERSION'];
             const appRemote = `https://x-access-token:${encodeURIComponent(process.env.RELEASE_PR_APP_TOKEN)}@github.com/${owner}/${repo}.git`;
             await exec.exec('git', ['remote', 'set-url', 'origin', appRemote], { silent: true });
 
-            async function gitOutput(args, ignoreReturnCode = false) {
-              const result = await exec.getExecOutput('git', args, { silent: true, ignoreReturnCode });
-              if (result.exitCode !== 0 && !ignoreReturnCode) throw new Error(`git ${args.join(' ')} failed`);
+            async function gitOutput(args) {
+              const result = await exec.getExecOutput('git', args, { silent: true });
+              if (result.exitCode !== 0) throw new Error(`git ${args.join(' ')} failed`);
               return result.stdout.trim();
             }
 
@@ -93,39 +93,7 @@ jobs:
               // single-parent squash or rebase commit, so the candidate range is
               // every commit since the tag, not just merge commits.
               mergeRange: async (tag) => (await gitOutput(['rev-list', `${tag}..HEAD`])).split('\n').filter(Boolean),
-              readMainHead: async () => {
-                await exec.exec('git', ['fetch', 'origin', base], { silent: true });
-                return gitOutput(['rev-parse', 'FETCH_HEAD']);
-              },
-              readBranchHead: async () => (await gitOutput(['ls-remote', 'origin', `refs/heads/${branch}`])).split(/\s+/)[0],
-              readBranchFiles: async () => {
-                const remote = await gitOutput(['ls-remote', '--heads', 'origin', branch]);
-                if (remote === '') return undefined;
-                await exec.exec('git', ['fetch', 'origin', `refs/heads/${branch}:refs/remotes/origin/${branch}`], { silent: true });
-                const files = {};
-                for (const path of generatedPaths) {
-                  const value = await gitOutput(['show', `refs/remotes/origin/${branch}:${path}`], true);
-                  if (value !== '') files[path] = `${value}\n`;
-                }
-                return files;
-              },
-              pushGeneratedBranch: async ({ expectedBaseHead, files, message }) => {
-                const currentBaseHead = await git.readMainHead(base);
-                if (expectedBaseHead !== undefined && currentBaseHead !== expectedBaseHead) {
-                  throw new Error(`Stale release render: main advanced from ${expectedBaseHead} to ${currentBaseHead}`);
-                }
-                const remoteBranch = await gitOutput(['ls-remote', '--heads', 'origin', branch]);
-                if (remoteBranch === '') {
-                  await exec.exec('git', ['checkout', '--force', '-B', branch, currentBaseHead], { silent: true });
-                } else {
-                  await exec.exec('git', ['fetch', 'origin', branch], { silent: true });
-                  await exec.exec('git', ['checkout', '--force', '-B', branch, 'FETCH_HEAD'], { silent: true });
-                }
-                for (const [path, content] of Object.entries(files)) await writeFile(path, content);
-                await exec.exec('git', ['add', '--', ...Object.keys(files)], { silent: true });
-                await exec.exec('git', ['-c', 'user.name=release-pr-maintainer', '-c', 'user.email=release-pr-maintainer@users.noreply.github.com', 'commit', '-m', message], { silent: true });
-                await exec.exec('git', ['push', '--force-with-lease=refs/heads/automation/release-pr', 'origin', 'HEAD:refs/heads/automation/release-pr'], { silent: true });
-              },
+              ...createReleaseBranch({ base, branch, cwd: process.env.GITHUB_WORKSPACE }),
             };
 
             const pullRequests = await github.paginate(github.rest.pulls.list, {
