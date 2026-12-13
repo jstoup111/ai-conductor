@@ -190,6 +190,9 @@ describe('Composer resume', () => {
           registryPath: join(registry, 'registry.json'),
           env: {},
           git,
+          // The registry refusal is the boundary under test; do not depend on
+          // whether the host running the suite has the provider on PATH.
+          providerInstalled: async () => true,
           print: () => {},
           printErr: (line) => errors.push(line),
           probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),

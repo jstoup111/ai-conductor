@@ -477,7 +477,7 @@ import { parseNameStatus, type ChangedFile } from './self-host/release-gate.js';
 import { writeSelfHostHalt, type GateVerdict } from './self-host/gate-halt.js';
 import { parseReleaseDisposition } from './release-metadata.js';
 import { resolveReleaseMetadataFlow } from './self-host/release-metadata-flow.js';
-import { fingerprintLiveBoundary, verifyLiveBoundary } from './self-host/live-boundary.js';
+import { DispatchLiveBoundary } from './self-host/dispatch-live-boundary.js';
 import { LiveBoundaryCoordinator, type OpenAdmittedWindow } from './self-host/live-boundary-coordinator.js';
 import { deriveBindSet, probeContainment, wrapForContainment } from './self-host/live-containment.js';
 import { auditEnvironmentBlockerClaims } from './self-host/environment-claim-audit.js';
@@ -540,6 +540,7 @@ import {
   type RebaseOutcome,
   type GitRunner as RebaseGitRunner,
 } from './rebase.js';
+import { captureValidatorResidueBaseline, quarantineValidatorResidue } from './validator-residue.js';
 import { applyRebaseTransition, completeInterruptedRebaseOperation } from './rebase-transition.js';
 import { translateAfterRebase as defaultTranslateAfterRebase } from './rebase-translate.js';
 import {
@@ -551,6 +552,7 @@ import { writeIntakeMarker } from './engineer/intake-marker.js';
 import { readMachineOwnerConfig } from './owner-gate/machine-identity.js';
 import { resolveDaemonOwner, type GhRunner } from './owner-gate/identity.js';
 import { makeProductionGh, makeProductionGit, type GitRunner } from './pr-labels.js';
+import { commitUncommittedBuildWork, type UncommittedBuildWorkCommitResult } from './build-work-commit.js';
 import { headPushedToUpstream } from './push-evidence.js';
 import { createTaskEvidence, type TaskEvidence } from './task-evidence.js';
 import { seedTaskStatus } from './task-seed.js';
@@ -694,6 +696,7 @@ import {
   buildRetryHint,
   earliestRemediationTarget,
   remediationDispositionRejectionsFromDispatchOutput,
+  withPriorRemediationAttemptFault,
   remediationGapsFromTypedPlan,
   remediationProjectionSource,
   remediationGapTargetsAnotherFeatureSealedArtifact,
@@ -1197,6 +1200,7 @@ export class Conductor {
           : `cannot read ${cursor.unreadableRef} while resolving the active child cursor`;
       }
     }
+    return assertNever(cursor);
   }
 
   /** Delegate conductor lifecycle delivery to the shared engine owner. */
@@ -2010,6 +2014,42 @@ export class Conductor {
     } catch (err) {
       log(`[pr-criticality] mirroring failed for ${prUrl} (advisory): ${err}`);
     }
+  }
+
+  /**
+   * adr-2026-08-03 D10: a BUILD attempt that settled `completed` but left
+   * work uncommitted has its work committed by the engine, before the
+   * completion predicate and the task-progress accounting observe the tree,
+   * so the attempt's work counts instead of costing a retry. A clean tree
+   * (or an absent/indeterminate probe) is a no-op. A failed commit leaves
+   * the tree as it was; the caller surfaces the reason on the existing
+   * dirty-tree miss.
+   */
+  private async commitSettledBuildWork(
+    state: ConductState,
+    attempt: number,
+    emit: (event: ConductorEvent) => Promise<void>,
+  ): Promise<UncommittedBuildWorkCommitResult | null> {
+    const paths = await uncommittedPathsOrNull(await this.completionCtx(state));
+    if (!paths) return null;
+    const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
+    const result = await commitUncommittedBuildWork({
+      projectRoot: this.projectRoot,
+      git: this.git,
+      paths,
+      attempt,
+      ...(slug === undefined ? {} : { slug }),
+    });
+    await emit({
+      type: 'build_uncommitted_work',
+      step: 'build',
+      attempt,
+      paths,
+      taskIds: result.taskIds,
+      outcome: result.kind,
+      ...(result.kind === 'committed' ? { sha: result.sha } : { reason: result.reason }),
+    });
+    return result;
   }
 
   /**
@@ -3398,6 +3438,59 @@ export class Conductor {
     this.activeRegionChild = undefined;
     this.activeRegionIsLeaf = undefined;
     this.persistedStateSnapshot = { ...state };
+  }
+
+  /**
+   * A settled routed round returns ownership to the sealed leaf.  Every
+   * caller (live exit, markerless reconciliation, and resume) must reload
+   * root state before binding that leaf, then choose its first unmet region
+   * gate before a whole-feature consumer can run.
+   */
+  private async prepareSettledLeafHandoff(
+    state: ConductState,
+    slug: string,
+    indexOf: (name: StepName) => number,
+  ): Promise<
+    { readonly kind: 'ready'; readonly index: number; readonly activeChild: ActiveChildLifecycleTarget } | 'halt'
+  > {
+    await this.restoreWholeFeatureState(state);
+    const cursor = await this.resolveActiveChild(this.projectRoot, slug);
+    switch (cursor.kind) {
+      case 'active':
+      case 'repair-pending': {
+        const execution = resolveExecutionChild(cursor, slug);
+        if (execution.source === 'cursor' && execution.target.isLeaf) {
+          await this.activateChildRegionState(state, execution.target.child, execution.target.isLeaf);
+          const verdicts = await this.readGateVerdictOverlay();
+          const firstUnsatisfied = CHILD_REGION_STEPS.find((step) => !gateSatisfied(step, state, verdicts));
+          return {
+            kind: 'ready',
+            index: indexOf(firstUnsatisfied ?? 'manual_test'),
+            activeChild: execution.target,
+          };
+        }
+        const owner =
+          execution.source === 'routed-host' || execution.source === 'revalidating'
+            ? `cursor remains owned by ${execution.source}`
+            : execution.source === 'none'
+              ? 'cursor returned no child'
+              : execution.source === 'refused'
+                ? 'cursor could not resolve an executable leaf target'
+                : 'cursor selected a non-leaf child';
+        await this.haltChildRegionRefusal(`cannot prepare settled routed leaf handoff: ${owner}`);
+        return 'halt';
+      }
+      case 'no-child':
+        await this.haltChildRegionRefusal('cannot prepare settled routed leaf handoff: cursor returned no-child');
+        return 'halt';
+      case 'topology-unavailable':
+      case 'detached-head':
+      case 'git-error':
+      case 'divergent':
+        await this.haltChildRegionRefusal(await this.renderChildCursorRefusal(cursor));
+        return 'halt';
+    }
+    return assertNever(cursor);
   }
 
   /**
@@ -4963,7 +5056,11 @@ export class Conductor {
       const attemptId = randomUUID();
       const dispatch = await this.stepRunner.run('remediate', state, {
         runId: attemptId,
-        retryReason: dispatchContext,
+        // A retry that cannot see why the prior attempt was rejected repeats
+        // it verbatim and burns the whole allowance on one defect (seen as
+        // three identical owner-binding rejections, then a needs-human halt).
+        // Each fresh one-shot carries the prior attempt's named fault.
+        retryReason: attempt === 0 ? dispatchContext : withPriorRemediationAttemptFault(dispatchContext, lastFault),
         remediationRequest: { mode: 'gap-plan', projection: projectionResult.projection },
       });
 
@@ -6928,10 +7025,8 @@ export class Conductor {
             continued.next.kind === 'quiescent') &&
           !(await routedRoundOpen(this.projectRoot, slug))
         ) {
-          // returnToLeaf re-pends whole-feature gates in the root state file.
-          // Do not keep the former routed host's overlay or its CAS baseline.
-          await this.restoreWholeFeatureState(state);
-          return { index: indexOf('manual_test') };
+          const handoff = await this.prepareSettledLeafHandoff(state, slug, indexOf);
+          return handoff === 'halt' ? 'halt' : handoff;
         }
         break;
       case 'busy':
@@ -7020,10 +7115,10 @@ export class Conductor {
       !(await routedRoundOpen(this.projectRoot, slug))
     ) {
       // Reconciliation can close the final markerless round before this
-      // guard selects a host. Restore the same root state that a live routed
-      // exit uses, then let whole-feature validation resume normally.
-      await this.restoreWholeFeatureState(state);
-      return { index: indexOf('manual_test') };
+      // guard selects a host. Use the live-exit transition so root reload,
+      // leaf binding, and selection cannot drift across the two paths.
+      const handoff = await this.prepareSettledLeafHandoff(state, slug, indexOf);
+      return handoff === 'halt' ? 'halt' : handoff;
     }
     if (admission.kind === 'admitted' || admission.kind === 'continue' || admission.kind === 'busy') {
       const cursor = await this.resolveActiveChild(this.projectRoot, slug);
@@ -7560,6 +7655,13 @@ export class Conductor {
 
     const priorPreparation = this.providerExecution?.prepareCandidateSelfHost;
     const priorSafety = this.providerExecution?.withCandidateSafety;
+    const dispatchLiveBoundary = new DispatchLiveBoundary({
+      openWindow,
+      emit: async (event) => this.events.emit(event),
+      onViolation: (reason) => {
+        this.pendingLiveBoundaryHalt = reason;
+      },
+    });
     if (this.providerExecution) {
       this.providerExecution.withCandidateSafety = async (candidate, invoke) => {
         const invokeOwner = async () => {
@@ -7571,7 +7673,7 @@ export class Conductor {
         );
         return result;
       };
-      this.providerExecution.prepareCandidateSelfHost = async (candidate, runtime, identity) => {
+      this.providerExecution.prepareCandidateSelfHost = async (candidate, runtime, identity, onRevoked) => {
         // This is a candidate-local setup capability. Check it before opening
         // a live-boundary window or allocating scratch state so fallback has
         // no resource ownership to unwind.
@@ -7596,72 +7698,35 @@ export class Conductor {
             });
           }
         }
-        // Retain a candidate window before fingerprinting. The dispatch has
-        // already queued outside provider preparation supervision.
-        const boundaryWindow = openWindow?.({ contained: false, reason: 'candidate preparing' });
+        let boundaryLease: Awaited<ReturnType<DispatchLiveBoundary['acquire']>> | undefined;
         let ownershipTransferred = false;
         try {
           const installed = await this.guardrails.resolveInstalledHarnessRoot();
           const liveCheckout = installed.status === 'ok' ? installed.root : this.projectRoot;
           const providerHome = process.env[provider.homeVariable] ?? join(homedir(), provider.defaultHome);
-          const boundary = await fingerprintLiveBoundary({
+          const bindSet = deriveBindSet(liveCheckout, this.projectRoot);
+          const acquiredBoundaryLease = await dispatchLiveBoundary.acquire({
             liveCheckout,
-            unrelatedProviderState: providerHome,
+            providerHome,
             provider: providerId,
             selectedAuthPaths: [provider.selfHostShape.selectedAuthPath],
+            onRevoked,
+            probe: async () =>
+              sh.liveContainment
+                ? probeContainment(bindSet, liveCheckout, this.projectRoot, async (executable, args) => {
+                    const result = await execa(executable, args, { reject: false });
+                    return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
+                  })
+                : { contained: false as const, reason: 'containment disabled by configuration' },
           });
-          await this.events.emit({
-            type: 'self_host_boundary_fingerprint',
-            surfaces: boundary.measurements,
-          });
-          const bindSet = deriveBindSet(liveCheckout, this.projectRoot);
-          const containment = sh.liveContainment
-            ? await probeContainment(bindSet, liveCheckout, this.projectRoot, async (executable, args) => {
-                const result = await execa(executable, args, { reject: false });
-                return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
-              })
-            : { contained: false as const, reason: 'containment disabled by configuration' };
+          boundaryLease = acquiredBoundaryLease;
           // The daemon owns root mutations. Register the complete fingerprint →
           // verify lifetime before provisioning the provider so a concurrent
           // mutation either finishes first or waits for this exact snapshot to
           // verify. Outside daemon concurrency this seam is intentionally inert.
           const prepareInvocation = (invocation: SelfHostInvocation): SelfHostInvocation => {
-            if (!containment.contained) return invocation;
+            if (!acquiredBoundaryLease.containment.contained) return invocation;
             return { ...invocation, ...wrapForContainment(invocation, bindSet) };
-          };
-          // Runs in the candidate's teardown — i.e. AFTER the dispatch it guards
-          // has already produced its result. Record the verdict instead of
-          // throwing: a throw here propagates out of the `finally` that calls
-          // teardown, discarding a completed step's real outcome and reporting a
-          // successful step as `failed` (see `pendingLiveBoundaryHalt`). The
-          // recorded reason is consumed at the next dispatch boundary, which is
-          // where the HALT marker is written and the run stops.
-          const verify = async () => {
-            try {
-              const result = await verifyLiveBoundary(boundary, containment).catch(() => ({
-                ok: false,
-                reason: 'Live boundary could not be verified.',
-                containedDrift: undefined,
-              }));
-              await this.events.emit(
-                containment.contained
-                  ? { type: 'self_host_containment_verdict', contained: true, evidence: containment.evidence }
-                  : { type: 'self_host_containment_verdict', contained: false, reason: containment.reason },
-              );
-              if (result.containedDrift) {
-                await this.events.emit({
-                  type: 'contained_live_checkout_drift',
-                  evidence: result.containedDrift.evidence,
-                  attribution: 'concurrent-operator',
-                  summary: result.containedDrift.summary,
-                });
-              }
-              if (!result.ok) {
-                this.pendingLiveBoundaryHalt = result.reason ?? 'Live boundary could not be verified.';
-              }
-            } finally {
-              boundaryWindow?.close();
-            }
           };
           // Until a context is returned its setup owns this window.  If any
           // allocation or verification precondition fails, there is no executor
@@ -7709,9 +7774,9 @@ export class Conductor {
               scratchRoot: this.projectRoot,
               teardown: async () => {
                 try {
-                  await verify();
-                } finally {
                   await home.teardown();
+                } finally {
+                  await boundaryLease?.release();
                 }
               },
             });
@@ -7739,14 +7804,14 @@ export class Conductor {
             scratchRoot: this.projectRoot,
             teardown: async () => {
               try {
-                await verify();
-              } finally {
                 await sandbox.teardown();
+              } finally {
+                await boundaryLease?.release();
               }
             },
           });
         } finally {
-          if (!ownershipTransferred) boundaryWindow?.close();
+          if (!ownershipTransferred) await boundaryLease?.release();
         }
       };
     }
@@ -7766,6 +7831,10 @@ export class Conductor {
         this.providerExecution.prepareCandidateSelfHost = priorPreparation;
         this.providerExecution.withCandidateSafety = priorSafety;
       }
+      // Revoked preparations abandon their pending acquire synchronously, so
+      // finalization can wait for the remaining leases and report its single
+      // verdict before the dispatch exposes any resulting halt.
+      await dispatchLiveBoundary.end();
     }
   }
 
@@ -8263,8 +8332,23 @@ export class Conductor {
         const hasChildren = routingEnabled && (await hasDurableChildState(this.projectRoot, resumeSlug));
         const roundIsOpen = hasChildren ? await routedRoundOpen(this.projectRoot, resumeSlug) : false;
         if (hasChildren && !roundIsOpen && (await this.hasSettledRoutedLeafReturn(resumeSlug))) {
-          await this.restoreWholeFeatureState(state);
-          resumedAtWholeFeature = true;
+          // An unlanded closed-child repair is not a settled leaf merely
+          // because an earlier round returned there. Leave it for the normal
+          // region-entry refusal, which is the authority for this BUILD work.
+          const cursor = await this.resolveActiveChild(this.projectRoot, resumeSlug);
+          if (isUnroutedRepairPending(cursor)) {
+            // `activateChildRegionStateForResume` below renders the existing
+            // refusal after stack preflight has had first claim on recovery.
+          } else {
+            // Resume derives its entry index before the ordinary loop can bind
+            // a child. Bind the same settled-leaf transition as the live exit
+            // and markerless reconciliation before the ordinary resume
+            // selection, so its verdict and tree-attestation clamps choose
+            // the dispatch rather than a saved handoff index.
+            const handoff = await this.prepareSettledLeafHandoff(state, resumeSlug, indexOf);
+            if (handoff === 'halt') return;
+            resumedAtWholeFeature = true;
+          }
         }
         // Receipt recovery is meaningful only for a routed stack.  Resolve
         // its cursor after preflight has settled any recorded round so a
@@ -9073,6 +9157,36 @@ export class Conductor {
       breadcrumb.lastEventType = ev.type;
       return this.emitExecutionEvent(ev);
     };
+    const captureValidationResidueBaseline = async (): Promise<readonly string[] | undefined> => {
+      const baseline = await captureValidatorResidueBaseline(makeGitRunner(this.projectRoot));
+      if (baseline.kind === 'refused') {
+        this.log?.(`WARNING: validator residue baseline unavailable — ${baseline.reason}`);
+        return undefined;
+      }
+      return baseline.paths;
+    };
+    const quarantineValidationResidue = async (
+      source: StepName | 'validation',
+      baseline: readonly string[],
+    ): Promise<void> => {
+      const residue = await quarantineValidatorResidue({
+        projectRoot: this.projectRoot,
+        git: makeGitRunner(this.projectRoot),
+        baseline,
+        source,
+        now: new Date(),
+      });
+      if (residue.kind === 'moved') {
+        await emitTracked({
+          type: 'validator_residue_quarantined',
+          source,
+          paths: residue.paths,
+          directory: residue.directory,
+        });
+      } else if (residue.kind === 'refused') {
+        this.log?.(`WARNING: validator residue quarantine refused — ${residue.reason}`);
+      }
+    };
     // Acceptance RED telemetry records gate lifecycle but must not alter the
     // gate's authority: a failing sink leaves every later lifecycle event
     // eligible to emit and the completion verdict unchanged.
@@ -9342,7 +9456,17 @@ export class Conductor {
         // prior tree. Remember this before BUILD settles so its success path
         // can restage the serial verifier for a fresh evidence check.
         const reverifyDoneTestSuiteAfterBuild = step.name === 'build' && state.test_suite === 'done';
-        const alreadyResolved = currentStatus === 'done' || currentStatus === 'skipped';
+        // Region completion belongs to the active child. A negative child
+        // verdict must reopen an otherwise `done` child status; otherwise a
+        // resumed leaf return can walk through its stale root success and
+        // dispatch whole-feature validation before repairing the leaf gate.
+        const activeRegionVerdicts =
+          isRegionStep(step.name) && this.activeRegionChild !== undefined
+            ? await this.readGateVerdictOverlay()
+            : undefined;
+        const alreadyResolved =
+          (currentStatus === 'done' || currentStatus === 'skipped') &&
+          (activeRegionVerdicts === undefined || gateSatisfied(step.name, state, activeRegionVerdicts));
         const explicitlyTargeted = this.fromStep === step.name;
         if (alreadyResolved && !explicitlyTargeted) {
           // A declared tree-attesting predicate is the authority for a
@@ -10025,6 +10149,7 @@ export class Conductor {
               // post-join reader to receive that exact attempt identity.
               let settledGroupRunIds = new Map<string, string>();
               const dispatchGroupRound = async (members: typeof membership.dispatchable) => {
+                const validatorResidueBaseline = await captureValidationResidueBaseline();
                 // The validation join normally dispatches each member directly
                 // through group-core, bypassing the serial `prd_audit` branch
                 // below.  Capture must therefore happen before that fan-out,
@@ -10051,205 +10176,211 @@ export class Conductor {
                   roundChanges[syntheticKey] = 'stale';
                 }
                 await this.commitStateChanges(state, `start ${builtinGroup.name} verification group`, roundChanges);
-                return runWithConcurrency(
-                  members.map((member) => async () => {
-                    // This thunk is launched only after runWithConcurrency admits
-                    // a member under the group cap. A fresh scope therefore cannot
-                    // be fabricated for queued/cancelled work, while branch retries
-                    // retain this one context through their whole policy lifetime.
-                    if (this.shutdownRequested) return makeSkippedOutcome();
-                    // Auth recovery redispatches only the affected member. Its
-                    // previous branch has already settled a no-verdict result
-                    // (and therefore frozen its member interval), so terminalize
-                    // that scope before replacing the name-keyed context.
-                    if (memberExecutionContexts.has(member.name)) {
-                      await closeMemberRefusal(
-                        member,
-                        `Validation group "${step.name}" auth recovery redispatched "${member.name}".`,
-                      );
-                    }
-                    const executionContext: ExecutionContext = {
-                      executionId: randomUUID(),
-                      subject: { kind: 'lifecycle-step', step: member.name as StepName },
-                    };
-                    memberExecutionContexts.set(member.name, executionContext);
-                    // The lifecycle callbacks assign this asynchronously. Keep the
-                    // mutable value in a holder so both callback and finally
-                    // cleanup retain its declared union type.
-                    const stepInFlightTicker: { current: StepInFlightTicker | null } = { current: null };
-                    try {
-                      return await runGroupBranch(
-                        member,
-                        state,
-                        {
-                          stepRunner: this.stepRunner,
-                          providerAvailability: this.providerExecution?.providerAvailability,
-                          onProviderSuppressed: this.providerExecution?.onProviderSuppressed,
-                          ...(member.name === 'prd_audit' && this.prdWideningReviewContext
-                            ? { prdWideningReviewContext: this.prdWideningReviewContext }
-                            : {}),
-                          executionContext,
-                          lifecycleObserver: {
-                            onAdmitted: async (observation) => {
-                              await emitTracked({
-                                type: 'step_started',
-                                step: observation.member as StepName,
-                                index: indexOf(observation.member as StepName),
-                                executionContext,
-                              });
-                              stepInFlightTicker.current = new StepInFlightTicker({
-                                events: this.events,
-                                step: member.name as StepName,
-                                startedAtMs: Date.now(),
-                                featureSlug: state.feature_desc,
-                                config: this.config,
-                              });
-                              stepInFlightTicker.current.start();
+                try {
+                  return await runWithConcurrency(
+                    members.map((member) => async () => {
+                      // This thunk is launched only after runWithConcurrency admits
+                      // a member under the group cap. A fresh scope therefore cannot
+                      // be fabricated for queued/cancelled work, while branch retries
+                      // retain this one context through their whole policy lifetime.
+                      if (this.shutdownRequested) return makeSkippedOutcome();
+                      // Auth recovery redispatches only the affected member. Its
+                      // previous branch has already settled a no-verdict result
+                      // (and therefore frozen its member interval), so terminalize
+                      // that scope before replacing the name-keyed context.
+                      if (memberExecutionContexts.has(member.name)) {
+                        await closeMemberRefusal(
+                          member,
+                          `Validation group "${step.name}" auth recovery redispatched "${member.name}".`,
+                        );
+                      }
+                      const executionContext: ExecutionContext = {
+                        executionId: randomUUID(),
+                        subject: { kind: 'lifecycle-step', step: member.name as StepName },
+                      };
+                      memberExecutionContexts.set(member.name, executionContext);
+                      // The lifecycle callbacks assign this asynchronously. Keep the
+                      // mutable value in a holder so both callback and finally
+                      // cleanup retain its declared union type.
+                      const stepInFlightTicker: { current: StepInFlightTicker | null } = { current: null };
+                      try {
+                        return await runGroupBranch(
+                          member,
+                          state,
+                          {
+                            stepRunner: this.stepRunner,
+                            providerAvailability: this.providerExecution?.providerAvailability,
+                            onProviderSuppressed: this.providerExecution?.onProviderSuppressed,
+                            ...(member.name === 'prd_audit' && this.prdWideningReviewContext
+                              ? { prdWideningReviewContext: this.prdWideningReviewContext }
+                              : {}),
+                            executionContext,
+                            lifecycleObserver: {
+                              onAdmitted: async (observation) => {
+                                await emitTracked({
+                                  type: 'step_started',
+                                  step: observation.member as StepName,
+                                  index: indexOf(observation.member as StepName),
+                                  executionContext,
+                                });
+                                stepInFlightTicker.current = new StepInFlightTicker({
+                                  events: this.events,
+                                  step: member.name as StepName,
+                                  startedAtMs: Date.now(),
+                                  featureSlug: state.feature_desc,
+                                  config: this.config,
+                                });
+                                stepInFlightTicker.current.start();
+                              },
+                              onAttempt: async (observation) => {
+                                if (observation.result !== undefined) {
+                                  memberAttemptResults.set(observation.member, observation.result);
+                                }
+                              },
+                              onRetry: async (observation) => {
+                                memberRetryCounts.set(
+                                  observation.member,
+                                  (memberRetryCounts.get(observation.member) ?? 0) + 1,
+                                );
+                                const failedAttempt = memberAttemptResults.get(observation.member);
+                                const handshakeRetryReason = branchHandshakeRetryReasons.get(observation.member);
+                                branchHandshakeRetryReasons.delete(observation.member);
+                                await emitTracked({
+                                  type: 'step_retry',
+                                  step: observation.member as StepName,
+                                  attempt: observation.attempt,
+                                  maxAttempts: memberAttemptBudgets.get(observation.member) ?? observation.attempt,
+                                  reason: handshakeRetryReason ?? `group member ${observation.member} retry`,
+                                  ...(failedAttempt?.model !== undefined ? { model: failedAttempt.model } : {}),
+                                  ...(failedAttempt?.effort !== undefined ? { effort: failedAttempt.effort } : {}),
+                                  ...(failedAttempt?.actualProvider !== undefined
+                                    ? {
+                                        actualProvider: failedAttempt.actualProvider,
+                                        provider: failedAttempt.actualProvider,
+                                      }
+                                    : {}),
+                                  ...(failedAttempt?.preferredProvider !== undefined
+                                    ? { preferredProvider: failedAttempt.preferredProvider }
+                                    : {}),
+                                  ...(state.complexity_tier !== undefined ? { tier: state.complexity_tier } : {}),
+                                  ...(failedAttempt?.exitFacts !== undefined
+                                    ? { providerExit: failedAttempt.exitFacts }
+                                    : {}),
+                                  executionContext,
+                                });
+                              },
+                              onSettled: async (observation) => {
+                                stepInFlightTicker.current?.stop();
+                                await emitTracked({
+                                  type: 'group_member_step',
+                                  member: observation.member,
+                                  skill: observation.skill,
+                                  phase: 'result',
+                                  outcome: classifyOutcome(observation.outcome),
+                                  ...(observation.executionContext === undefined
+                                    ? {}
+                                    : { executionContext: observation.executionContext }),
+                                });
+                              },
                             },
-                            onAttempt: async (observation) => {
-                              if (observation.result !== undefined) {
-                                memberAttemptResults.set(observation.member, observation.result);
-                              }
-                            },
-                            onRetry: async (observation) => {
-                              memberRetryCounts.set(
-                                observation.member,
-                                (memberRetryCounts.get(observation.member) ?? 0) + 1,
-                              );
-                              const failedAttempt = memberAttemptResults.get(observation.member);
-                              const handshakeRetryReason = branchHandshakeRetryReasons.get(observation.member);
-                              branchHandshakeRetryReasons.delete(observation.member);
-                              await emitTracked({
-                                type: 'step_retry',
-                                step: observation.member as StepName,
-                                attempt: observation.attempt,
-                                maxAttempts: memberAttemptBudgets.get(observation.member) ?? observation.attempt,
-                                reason: handshakeRetryReason ?? `group member ${observation.member} retry`,
-                                ...(failedAttempt?.model !== undefined ? { model: failedAttempt.model } : {}),
-                                ...(failedAttempt?.effort !== undefined ? { effort: failedAttempt.effort } : {}),
-                                ...(failedAttempt?.actualProvider !== undefined
-                                  ? {
-                                      actualProvider: failedAttempt.actualProvider,
-                                      provider: failedAttempt.actualProvider,
+                            ...(isVerdictRunIdentityStep(member.name as StepName)
+                              ? { runId: branchRunIds.get(member.name) }
+                              : {}),
+                            ...(isVerdictRunIdentityStep(member.name as StepName)
+                              ? {
+                                  verifyDispatch: async (result: StepRunResult) => {
+                                    await this.stampVerdictRunIdentity(
+                                      member.name as StepName,
+                                      branchRunIds.get(member.name),
+                                    );
+                                    const handshake = await this.verdictDispatchHandshake(
+                                      member.name as StepName,
+                                      branchRunIds.get(member.name),
+                                      branchDispatchStartedAt.get(member.name),
+                                      result.output,
+                                    );
+                                    if (handshake) {
+                                      const reason =
+                                        handshake.reason ??
+                                        `post-dispatch verdict write handshake failed for ${member.name}`;
+                                      if (this.verifyArtifacts) {
+                                        branchHandshakeFailures.set(member.name, handshake);
+                                        branchHandshakeRetryReasons.set(member.name, reason);
+                                        return reason;
+                                      }
+                                      // Verification-off groups retain their historic
+                                      // dispatch-success semantics. Observe this
+                                      // handshake for identity telemetry, but do not
+                                      // retain a failure that could affect the join.
+                                      branchHandshakeFailures.delete(member.name);
+                                      return undefined;
                                     }
-                                  : {}),
-                                ...(failedAttempt?.preferredProvider !== undefined
-                                  ? { preferredProvider: failedAttempt.preferredProvider }
-                                  : {}),
-                                ...(state.complexity_tier !== undefined ? { tier: state.complexity_tier } : {}),
-                                ...(failedAttempt?.exitFacts !== undefined
-                                  ? { providerExit: failedAttempt.exitFacts }
-                                  : {}),
-                                executionContext,
-                              });
-                            },
-                            onSettled: async (observation) => {
-                              stepInFlightTicker.current?.stop();
-                              await emitTracked({
-                                type: 'group_member_step',
-                                member: observation.member,
-                                skill: observation.skill,
-                                phase: 'result',
-                                outcome: classifyOutcome(observation.outcome),
-                                ...(observation.executionContext === undefined
-                                  ? {}
-                                  : { executionContext: observation.executionContext }),
-                              });
-                            },
-                          },
-                          ...(isVerdictRunIdentityStep(member.name as StepName)
-                            ? { runId: branchRunIds.get(member.name) }
-                            : {}),
-                          ...(isVerdictRunIdentityStep(member.name as StepName)
-                            ? {
-                                verifyDispatch: async (result: StepRunResult) => {
-                                  await this.stampVerdictRunIdentity(
-                                    member.name as StepName,
-                                    branchRunIds.get(member.name),
-                                  );
-                                  const handshake = await this.verdictDispatchHandshake(
-                                    member.name as StepName,
-                                    branchRunIds.get(member.name),
-                                    branchDispatchStartedAt.get(member.name),
-                                    result.output,
-                                  );
-                                  if (handshake) {
-                                    const reason =
-                                      handshake.reason ??
-                                      `post-dispatch verdict write handshake failed for ${member.name}`;
-                                    if (this.verifyArtifacts) {
-                                      branchHandshakeFailures.set(member.name, handshake);
-                                      branchHandshakeRetryReasons.set(member.name, reason);
-                                      return reason;
-                                    }
-                                    // Verification-off groups retain their historic
-                                    // dispatch-success semantics. Observe this
-                                    // handshake for identity telemetry, but do not
-                                    // retain a failure that could affect the join.
                                     branchHandshakeFailures.delete(member.name);
                                     return undefined;
-                                  }
-                                  branchHandshakeFailures.delete(member.name);
-                                  return undefined;
-                                },
+                                  },
+                                }
+                              : {}),
+                            config: this.config,
+                            // Task 8 (#817): threaded so sweepStaleReviewArtifacts's
+                            // gate_code_validity kill-switch is honored on this
+                            // parallel-branch sweep path too.
+                            // Shared rate-limit episode: a rate-limited branch waits
+                            // on the coordinator WITHOUT blocking its siblings'
+                            // dispatch (acceptance flow E) and without burning its
+                            // own retry budget.
+                            rateLimitEpisode: this.rateLimitEpisode,
+                            operatorParkBoundary:
+                              this.daemon && this.featureSlug !== undefined ? this.operatorParkBoundary : undefined,
+                            // Record each member's completion into the pending
+                            // side-channel as soon as ITS OWN branch resolves — not
+                            // `state` itself, and not a disk write (that stays the
+                            // join's exclusive job, Task 17's single-writer
+                            // invariant). A SIGINT/SIGTERM/SIGHUP landing while
+                            // siblings are still in flight merges this into `state`
+                            // via the signal handlers above; a clean round below
+                            // clears it before any halt/allGreen/kickback branching
+                            // runs, so those paths are entirely unaffected.
+                            onMemberEvent: async (event) => {
+                              if (event.phase === 'dispatch') {
+                                branchDispatchStartedAt.set(event.member, Date.now());
                               }
-                            : {}),
-                          config: this.config,
-                          // Task 8 (#817): threaded so sweepStaleReviewArtifacts's
-                          // gate_code_validity kill-switch is honored on this
-                          // parallel-branch sweep path too.
-                          // Shared rate-limit episode: a rate-limited branch waits
-                          // on the coordinator WITHOUT blocking its siblings'
-                          // dispatch (acceptance flow E) and without burning its
-                          // own retry budget.
-                          rateLimitEpisode: this.rateLimitEpisode,
-                          operatorParkBoundary:
-                            this.daemon && this.featureSlug !== undefined ? this.operatorParkBoundary : undefined,
-                          // Record each member's completion into the pending
-                          // side-channel as soon as ITS OWN branch resolves — not
-                          // `state` itself, and not a disk write (that stays the
-                          // join's exclusive job, Task 17's single-writer
-                          // invariant). A SIGINT/SIGTERM/SIGHUP landing while
-                          // siblings are still in flight merges this into `state`
-                          // via the signal handlers above; a clean round below
-                          // clears it before any halt/allGreen/kickback branching
-                          // runs, so those paths are entirely unaffected.
-                          onMemberEvent: async (event) => {
-                            if (event.phase === 'dispatch') {
-                              branchDispatchStartedAt.set(event.member, Date.now());
-                            }
-                            if (event.phase === 'result' && event.outcome !== 'verdict:pass') {
-                              // Successful attempts already stamp and handshake in
-                              // verifyDispatch before runGroupBranch settles. Retain
-                              // terminal observation only for non-pass outcomes.
-                              await this.stampVerdictRunIdentity(
-                                event.member as StepName,
-                                branchRunIds.get(event.member),
-                              );
-                              const handshake = await this.verdictDispatchHandshake(
-                                event.member as StepName,
-                                branchRunIds.get(event.member),
-                                branchDispatchStartedAt.get(event.member),
-                                memberAttemptResults.get(event.member)?.output,
-                              );
-                              if (handshake) branchHandshakeFailures.set(event.member, handshake);
-                              else branchHandshakeFailures.delete(event.member);
-                            }
-                            if (event.phase === 'result' && event.outcome === 'verdict:pass') {
-                              const syntheticKey = `${builtinGroup.name}__${event.member}`;
-                              inFlightGroupCompletions![event.member] = 'done';
-                              inFlightGroupCompletions![syntheticKey] = 'done';
-                            }
+                              if (event.phase === 'result' && event.outcome !== 'verdict:pass') {
+                                // Successful attempts already stamp and handshake in
+                                // verifyDispatch before runGroupBranch settles. Retain
+                                // terminal observation only for non-pass outcomes.
+                                await this.stampVerdictRunIdentity(
+                                  event.member as StepName,
+                                  branchRunIds.get(event.member),
+                                );
+                                const handshake = await this.verdictDispatchHandshake(
+                                  event.member as StepName,
+                                  branchRunIds.get(event.member),
+                                  branchDispatchStartedAt.get(event.member),
+                                  memberAttemptResults.get(event.member)?.output,
+                                );
+                                if (handshake) branchHandshakeFailures.set(event.member, handshake);
+                                else branchHandshakeFailures.delete(event.member);
+                              }
+                              if (event.phase === 'result' && event.outcome === 'verdict:pass') {
+                                const syntheticKey = `${builtinGroup.name}__${event.member}`;
+                                inFlightGroupCompletions![event.member] = 'done';
+                                inFlightGroupCompletions![syntheticKey] = 'done';
+                              }
+                            },
                           },
-                        },
-                        memberAttemptBudgets.get(member.name)!,
-                      );
-                    } finally {
-                      stepInFlightTicker.current?.stop();
-                    }
-                  }),
-                  cap,
-                );
+                          memberAttemptBudgets.get(member.name)!,
+                        );
+                      } finally {
+                        stepInFlightTicker.current?.stop();
+                      }
+                    }),
+                    cap,
+                  );
+                } finally {
+                  if (validatorResidueBaseline !== undefined) {
+                    await quarantineValidationResidue('validation', validatorResidueBaseline);
+                  }
+                }
               };
 
               // Task 27: reset the pending-completions side-channel for THIS
@@ -12429,6 +12560,10 @@ export class Conductor {
             // this attempt produced from one it inherited is to record the marker's
             // identity here, before the attempt is dispatched.
             const haltBeforeAttempt = await snapshotHaltMarker(this.projectRoot);
+            const validatorResidueBaseline =
+              getGroupForStep(step.name)?.name === VALIDATION_GROUP.name
+                ? await captureValidationResidueBaseline()
+                : undefined;
 
             // An operator park declines the whole next provider attempt. Keep this
             // admission check ahead of escalation, telemetry, and every dispatch
@@ -12886,6 +13021,9 @@ export class Conductor {
                 // BUILD/SHIP step, not gated on step.name === 'build'.
                 removePhaseMarker(this.projectRoot);
                 cleanupEmptyPipelineDirIfNotPreexisting();
+                if (validatorResidueBaseline !== undefined) {
+                  await quarantineValidationResidue(step.name, validatorResidueBaseline);
+                }
                 // currentAttemptStartedAt stays set through the completion check
                 // just below (it needs a live attemptStartedAt to gate verdict
                 // freshness) — cleared unconditionally right after that check
@@ -13853,6 +13991,14 @@ export class Conductor {
               this.currentRunId = undefined;
             }
             if (mustCheckCompletion) {
+              // D10: preserve a settled BUILD attempt's uncommitted work before
+              // any reader below (closure judgement, completion predicate,
+              // stall accounting) observes the tree.
+              let engineCommitFailure: string | undefined;
+              if (step.name === 'build') {
+                const settled = await this.commitSettledBuildWork(state, attempt, emitTracked);
+                if (settled?.kind === 'failed') engineCommitFailure = settled.reason;
+              }
               if (step.name === 'acceptance_specs') {
                 // The dispatch has returned; publish that RED evidence is now
                 // awaiting its authoritative completion-gate verdict.
@@ -14059,6 +14205,11 @@ export class Conductor {
                 });
                 const reopenReason = [citationRefusalReason, remediationClosureReason].filter(Boolean).join('\n');
                 if (reopenReason) completion = { ...completion, done: false, reason: reopenReason };
+                // D10: a miss on a tree the engine could not commit names why,
+                // so the retry record and any terminal HALT carry the cause.
+                if (engineCommitFailure !== undefined && !completion.done) {
+                  completion = { ...completion, reason: `${completion.reason ?? 'unknown'}; ${engineCommitFailure}` };
+                }
               }
 
               // Task 2, session-fresh-verdict-artifacts: audit-trail event for

@@ -2122,6 +2122,13 @@ type ConductorEventBody =
       directory: string;
     }
   | {
+      /** Validation output was moved under the ignored pipeline directory. */
+      type: 'validator_residue_quarantined';
+      source: StepName | 'validation';
+      paths: string[];
+      directory: string;
+    }
+  | {
       /** A persisted repair-obligation boundary was translated after a rebase. */
       type: 'repair_boundary_translated';
       obligationId: string;
@@ -2260,6 +2267,26 @@ type ConductorEventBody =
       resolvedCount: number;
       headBefore: string | null;
       headAfter: string | null;
+    }
+  | {
+      /**
+       * A BUILD attempt settled `completed` with uncommitted work in its
+       * worktree, and the engine committed that work itself (stamped with
+       * the builder-declared active task ids) or could not. Emitted once
+       * per such attempt, before its completion check (adr-2026-08-03 D10).
+       */
+      type: 'build_uncommitted_work';
+      step: StepName;
+      attempt: number;
+      /** Every dirty path the completion probe reported. */
+      paths: string[];
+      /** `Task:` trailer ids the engine commit carried (empty: unattributed). */
+      taskIds: string[];
+      outcome: 'committed' | 'failed';
+      /** Present when `outcome` is `committed`. */
+      sha?: string;
+      /** Present when `outcome` is `failed`. */
+      reason?: string;
     }
   // ── Audit-trail write-completeness: halt lifecycle closure ──
   | {

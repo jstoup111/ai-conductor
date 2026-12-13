@@ -58,9 +58,7 @@ class WarnOnceSpanExporter implements SpanExporter {
   export(spans: ReadableSpan[], resultCallback: (result: ExportResult) => void): void {
     this.inner.export(spans, (result) => {
       if (result.code !== ExportResultCode.SUCCESS) {
-        this.warnOnce(
-          `[otel] span export failed: ${result.error?.message ?? 'unknown error'}`,
-        );
+        this.warnOnce(`[otel] span export failed: ${result.error?.message ?? 'unknown error'}`);
       }
       resultCallback(result);
     });
@@ -101,6 +99,12 @@ export interface OtelVisualizerContext {
   exportTimeoutMillis?: number;
   /** Environment used for the OTLP test-export guard. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * Defaults to true. A caller that owns a dispatch shutdown lifecycle can
+   * disable process listeners and stop this visualizer after event forwarding
+   * has drained.
+   */
+  installProcessSignalHandlers?: boolean;
 }
 
 /** Default export timeout (ms). An endpoint that does not respond within this
@@ -118,6 +122,7 @@ export class OtelVisualizer implements VisualizerPlugin {
   private readonly onWarning?: (msg: string) => void;
   private readonly exportTimeoutMillis: number;
   private readonly now: () => number;
+  private readonly installProcessSignalHandlers: boolean;
   /** Compatibility only for legacy direct callers that omit start context. */
   private readonly legacyStartContext: VisualizerStartContext;
   /** Configured `otel.project_name` overrides the trace Resource project name. */
@@ -157,7 +162,6 @@ export class OtelVisualizer implements VisualizerPlugin {
   private sigHandler: (() => void) | null = null;
 
   constructor(config: ResolvedOtelConfig, ctx: OtelVisualizerContext) {
-
     // Resolve exporters: injected (tests) > transport (production).
     let spanExporter: SpanExporter;
     if (ctx.spanExporter) {
@@ -194,16 +198,15 @@ export class OtelVisualizer implements VisualizerPlugin {
     this.onWarning = ctx.onWarning;
     this.exportTimeoutMillis = ctx.exportTimeoutMillis ?? EXPORT_TIMEOUT_MS;
     this.now = ctx.now ?? (() => Date.now());
+    this.installProcessSignalHandlers = ctx.installProcessSignalHandlers ?? true;
     this.legacyStartContext = {
       runId: ctx.runId,
       pipelineDir: ctx.pipelineDir,
       feature: ctx.feature,
       project: ctx.project,
     };
-    this.attributes = config.enabled ? config.attributes ?? {} : {};
-    this.provenance = config.enabled
-      ? config.provenance
-      : { commit: true, pr: true, issue: true, feature: true };
+    this.attributes = config.enabled ? (config.attributes ?? {}) : {};
+    this.provenance = config.enabled ? config.provenance : { commit: true, pr: true, issue: true, feature: true };
     if (config.enabled && config.projectName) this.projectNameOverride = config.projectName;
     if (!ctx.resolvedWarningsHandled && config.enabled && config.attributeWarnings?.length) {
       ctx.onWarning?.(`[otel] ${config.attributeWarnings.join(' ')}`);
@@ -235,11 +238,13 @@ export class OtelVisualizer implements VisualizerPlugin {
     // still triggers a best-effort flush. Both signals are handled by the same
     // function. stop() is idempotent — a second signal during flush returns the
     // existing stopPromise rather than starting a second flush.
-    this.sigHandler = (): void => {
-      void this.stop();
-    };
-    process.on('SIGINT', this.sigHandler);
-    process.on('SIGTERM', this.sigHandler);
+    if (this.installProcessSignalHandlers) {
+      this.sigHandler = (): void => {
+        void this.stop();
+      };
+      process.on('SIGINT', this.sigHandler);
+      process.on('SIGTERM', this.sigHandler);
+    }
   }
 
   /**
@@ -285,17 +290,13 @@ export class OtelVisualizer implements VisualizerPlugin {
     try {
       const shutdownCompleted = await this.awaitTracerShutdown();
       if (!shutdownCompleted) {
-        this.warnOnce?.(
-          `[otel] tracer shutdown timed out after ${this.exportTimeoutMillis}ms`,
-        );
+        this.warnOnce?.(`[otel] tracer shutdown timed out after ${this.exportTimeoutMillis}ms`);
       }
     } catch (err) {
       // Exporter-wrapper callback path already calls warnOnce on FAILED results.
       // This catch handles the rare case where shutdown itself throws; the
       // shared warnOnce flag ensures total warning count stays bounded to ONE.
-      this.warnOnce?.(
-        `[otel] tracer shutdown error: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      this.warnOnce?.(`[otel] tracer shutdown error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -380,6 +381,7 @@ export class OtelVisualizer implements VisualizerPlugin {
         this.spanManager.onBuildProgress(event);
         break;
       case 'unattributed_progress':
+      case 'build_uncommitted_work':
         // Routine telemetry is intentionally tolerated without a span event.
         break;
       case 'build_no_progress':

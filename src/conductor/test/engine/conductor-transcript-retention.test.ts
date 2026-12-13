@@ -1,5 +1,5 @@
 // Covers: task:12, task:18, task:rem-prd-audit-rem-vg-S2.10, task:rem-prd-audit-rem-vg-S6.2, task:rem-prd-audit-rem-vg-S6.4, task:rem-prd-audit-R2, task:rem-prd-audit-R3, task:rem-as-built-rem-ab-capture-dispatch-seq, task:rem-as-built-rem-ab-settle-by-dispatch, task:rem-prd-audit-rem-settle-aux-captures-per-dispatch
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,22 @@ import { transcriptOwnerDirectory } from '../../src/engine/self-host/transcript-
 import { transcriptOwnerStep, transcriptSettlementKey } from '../../src/engine/self-host/transcript-retention.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import type { ExecutionContext, TranscriptOwner } from '../../src/types/events.js';
+
+// Transcript retention tests exercise provider dispatch and teardown, but not
+// the live-boundary filesystem walk. Keep the injected provider-home fixture
+// hermetic instead of fingerprinting the operator's real Codex home.
+vi.mock('../../src/engine/self-host/live-boundary.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/engine/self-host/live-boundary.js')>()),
+  fingerprintLiveCheckoutSurface: vi.fn(async (root: string) => ({
+    surface: { root, label: 'live checkout', exclude: [], manifest: [] },
+    measurement: { label: 'live checkout', elapsedMs: 0, fileCount: 0 },
+  })),
+  fingerprintProviderStateSurface: vi.fn(async ({ unrelatedProviderState }: { unrelatedProviderState: string }) => ({
+    surface: { root: unrelatedProviderState, label: 'provider state', exclude: [], manifest: [] },
+    measurement: { label: 'provider state', elapsedMs: 0, fileCount: 0 },
+  })),
+  verifyLiveBoundary: vi.fn(async () => ({ ok: true })),
+}));
 
 // @ts-expect-error A rubric is a member identity, never a lifecycle StepName.
 transcriptSettlementKey({ step: 'rubric-security', runId: 'review', attempt: 1 });
@@ -938,14 +954,6 @@ describe('conductor transcript retention wiring', () => {
           prepareCandidateSelfHost: providerExecution.prepareCandidateSelfHost,
           options: { prompt: 'Build.', cwd: root },
         });
-        if (result.success) {
-          await writeFile(
-            join(root, '.pipeline', 'task-status.json'),
-            JSON.stringify({
-              tasks: [{ id: 'retry-task', status: 'completed' }],
-            }),
-          );
-        }
         return {
           success: result.success,
           output: result.output,
@@ -1004,41 +1012,7 @@ describe('conductor transcript retention wiring', () => {
     };
     try {
       await mkdir(join(root, 'skills'));
-      await mkdir(join(root, '.docs', 'plans'), { recursive: true });
       await mkdir(join(root, '.pipeline'), { recursive: true });
-      await writeFile(join(root, '.docs', 'plans', 'retry.md'), '### Task 1: Retry transcript capture\n');
-      await writeFile(
-        join(root, '.pipeline', 'conduct-state.json'),
-        JSON.stringify({
-          ...Object.fromEntries(ALL_STEPS.map(({ name }) => [name, 'done'])),
-          feature_desc: 'retry-flow',
-          complexity_tier: 'S',
-          track: 'technical',
-          bootstrap: 'done',
-          memory: 'done',
-          assess: 'done',
-          explore: 'done',
-          prd: 'skipped',
-          complexity: 'done',
-          stories: 'done',
-          conflict_check: 'done',
-          plan: 'done',
-          coherence_check: 'done',
-          plan_review: 'done',
-          coverage_binding: 'done',
-          architecture_diagram: 'done',
-          architecture_review: 'done',
-          worktree: 'done',
-          acceptance_specs: 'done',
-          build: 'pending',
-        }),
-      );
-      await writeFile(
-        join(root, '.pipeline', 'task-status.json'),
-        JSON.stringify({
-          tasks: [{ id: 'retry-task', status: 'pending' }],
-        }),
-      );
       const conductor = new Conductor({
         projectRoot: root,
         stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
@@ -1054,14 +1028,38 @@ describe('conductor transcript retention wiring', () => {
         verifyArtifacts: false,
         maxRetries: 2,
         sleepFn: async () => {},
-        // Transcript identity is the boundary under test. Avoid the unrelated
-        // real bwrap containment probe for each retry.
+        // This fixture owns retry/capture settlement, not containment. Avoid
+        // paying for an unrelated bwrap probe on each provider attempt: under
+        // aggregate-suite load that probe can outlive this test's 20s budget
+        // and leave its temporary fixture behind.
         config: {
           llm_provider: 'codex',
-          harness_self_host: { sandbox_build_env: true, live_containment: false, build_auth: { mode: 'api-key' } },
+          harness_self_host: {
+            sandbox_build_env: true,
+            live_containment: false,
+            build_auth: { mode: 'api-key' },
+          },
         } as never,
       });
-      await conductor.run();
+      const dispatch = conductor as unknown as {
+        runSelfBuildDispatch(
+          step: 'build',
+          state: { feature_desc: string },
+          attempt: number,
+          retryHint: string | undefined,
+        ): Promise<{ success: boolean }>;
+        settleTranscriptAttempt(
+          owner: TranscriptOwner,
+          captureAttempt: number,
+          outcome: 'succeeded-with-progress',
+        ): Promise<void>;
+      };
+      const state = { feature_desc: 'retry-flow' };
+
+      expect(await dispatch.runSelfBuildDispatch('build', state, 1, undefined)).toMatchObject({ success: false });
+      await events.emit({ type: 'step_retry', step: 'build', attempt: 2, maxAttempts: 2, reason: 'retry' });
+      expect(await dispatch.runSelfBuildDispatch('build', state, 2, undefined)).toMatchObject({ success: true });
+      await dispatch.settleTranscriptAttempt({ kind: 'registered-step', step: 'build' }, 2, 'succeeded-with-progress');
 
       const first = join('.pipeline', 'transcripts', 'build', 'retry-flow-a1-codex');
       const second = join('.pipeline', 'transcripts', 'build', 'retry-flow-a2-codex');

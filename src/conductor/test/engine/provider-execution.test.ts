@@ -854,12 +854,17 @@ describe('executeProviderCandidates', () => {
       prepareCandidateSelfHost: prepare,
     });
 
-    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ providerKey: 'codex' }), expect.anything(), {
-      owner: { kind: 'configured-group-member', parentGroup: 'build_review', member: 'security' },
-      runId: 'R',
-      attempt: 1,
-      auxiliaryMember: 'security',
-    });
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ providerKey: 'codex' }),
+      expect.anything(),
+      {
+        owner: { kind: 'configured-group-member', parentGroup: 'build_review', member: 'security' },
+        runId: 'R',
+        attempt: 1,
+        auxiliaryMember: 'security',
+      },
+      undefined,
+    );
   });
 
   // Covers: task:rem-as-built-rem-ab-capture-dispatch-seq
@@ -2570,6 +2575,7 @@ describe('executeProviderCandidates', () => {
     expect(prepare).toHaveBeenCalledWith(
       expect.objectContaining({ providerKey: 'codex' }),
       expect.anything(),
+      undefined,
       undefined,
     );
     expect(claude.invoke).not.toHaveBeenCalled();

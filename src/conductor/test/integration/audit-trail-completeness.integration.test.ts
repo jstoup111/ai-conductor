@@ -248,6 +248,7 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   rebase_conflict_halt: 'not-audited-by-design',
   rebase_merge_audit: 'not-audited-by-design',
   rebase_untracked_quarantined: 'not-audited-by-design',
+  validator_residue_quarantined: 'not-audited-by-design',
   repair_boundary_translated: 'not-audited-by-design',
   rebase_citation_residue: 'not-audited-by-design',
   rebase_supersession_verdict: 'not-audited-by-design',
@@ -265,6 +266,7 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   // Retry-loop liveness telemetry: the attempt it describes is already
   // friction-mapped via `step_retry`, so it writes no record of its own.
   unattributed_progress: 'not-audited-by-design',
+  build_uncommitted_work: 'not-audited-by-design',
   halt_cleared: 'friction-mapped',
   halt_clear_authorized: 'friction-mapped',
   kickback_budget_adjustment_authorized: 'friction-mapped',
@@ -1281,6 +1283,12 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     paths: ['generated.txt'],
     directory: '.pipeline/rebase-untracked-quarantine',
   },
+  validator_residue_quarantined: {
+    type: 'validator_residue_quarantined',
+    source: 'manual_test',
+    paths: ['docs/reports/manual-test-step17/report.html'],
+    directory: '.pipeline/validator-residue/manual_test-test',
+  },
   repair_boundary_translated: {
     type: 'repair_boundary_translated',
     obligationId: 'repair-1',
@@ -1337,6 +1345,15 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     resolvedCount: 0,
     headBefore: 'a'.repeat(40),
     headAfter: 'b'.repeat(40),
+  },
+  build_uncommitted_work: {
+    type: 'build_uncommitted_work',
+    step: 'build',
+    attempt: 1,
+    paths: ['src/a.ts'],
+    taskIds: ['1'],
+    outcome: 'committed',
+    sha: 'c'.repeat(40),
   },
   halt_cleared: { type: 'halt_cleared', step: 'build', cause: 'operator' },
   halt_clear_authorized: {
