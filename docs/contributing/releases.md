@@ -74,6 +74,12 @@ default branch. The workflow serializes this run with merge-triggered maintenanc
 branch's current commit. A manual run on any other ref fails before checkout and makes no release-branch
 changes.
 
+The maintainer builds the generated commit directly on the current default branch. When that
+branch advances, maintenance refreshes the release PR even if the generated files are identical.
+This keeps the formatting check scoped to the release diff. If the release branch contains edits
+outside `CHANGELOG.md` and `VERSION`, inspect those edits before retrying. A concurrent branch
+update also stops the push so the next run can inspect the new tip.
+
 The release gate does **not** require `[Unreleased]` to be non-empty. Integrity owns the changelog's
 structure; the gate reads release metadata only for migration-block validation.
 
@@ -218,7 +224,10 @@ when it snapshots the body; nothing in the authored body depends on it.
 
 Every runnable block must sit under a versioned `## [x.y.z]` release entry. `bin/migrate` runs it from
 the consumer project, with `HARNESS_DIR` exported; invoke harness files through
-`"${HARNESS_DIR}/bin/..."`, never `./bin/...`.
+`"${HARNESS_DIR}/bin/..."`. Both `bin/install` and `./bin/install` resolve in the consumer's project.
+The migration runner already refreshes the installation. Do not call a project-local
+`bin/migrate` or raise a feature's retry budget during an upgrade. Keep recovery examples
+outside runnable fences.
 
 Blocks must not force-remove a Git worktree or branch (`git worktree remove --force`, `git branch -D`),
 and must not start, stop, restart, or kill a daemon. Print an instruction for the operator to take a

@@ -17,7 +17,7 @@ trap 'rm -rf "$TMP_ROOT"' EXIT
 assert_fixture() {
   local name=$1 expected=$2 expected_text=$3 expected_runtime=${4:-} fixture output runtime_output exit_code
   fixture="$TMP_ROOT/$name.md"
-  cat > "$fixture"
+  cat >"$fixture"
   case "$name" in
     trailing-info-whitespace-is-checked)
       python3 - "$fixture" <<'PY'
@@ -42,7 +42,8 @@ PY
   output=$(bash "$CHECKER" "$fixture" 2>&1)
   exit_code=$?
   set -e
-  runtime_output=$(python3 - "$FENCES" "$fixture" <<'PY'
+  runtime_output=$(
+    python3 - "$FENCES" "$fixture" <<'PY'
 import sys
 from pathlib import Path
 
@@ -51,7 +52,7 @@ from migration_fences import runnable_migration_fences
 
 print("".join(fence.script for fence in runnable_migration_fences(Path(sys.argv[2]).read_text())))
 PY
-)
+  )
   if [ "$exit_code" -eq "$expected" ] && [[ "$output" == *"$expected_text"* ]] \
     && { [ -z "$expected_runtime" ] || [[ "$runtime_output" == *"$expected_runtime"* ]]; }; then
     printf 'PASS %s\n' "$name"
@@ -168,8 +169,9 @@ EOF
 assert_no_runtime_fixture() {
   local name=$1 fixture runtime_output
   fixture="$TMP_ROOT/$name.md"
-  cat > "$fixture"
-  runtime_output=$(python3 - "$FENCES" "$fixture" <<'PY'
+  cat >"$fixture"
+  runtime_output=$(
+    python3 - "$FENCES" "$fixture" <<'PY'
 import sys
 from pathlib import Path
 
@@ -178,7 +180,7 @@ from migration_fences import runnable_migration_fences
 
 print("".join(fence.script for fence in runnable_migration_fences(Path(sys.argv[2]).read_text())))
 PY
-)
+  )
   if [ -z "$runtime_output" ]; then
     printf 'PASS %s\n' "$name"
     PASS=$((PASS + 1))
@@ -202,6 +204,39 @@ assert_no_runtime_fixture wider-openers-and-indented-openers-are-not-runnable <<
  ```bash migration
 ./bin/not-runnable
  ```
+EOF
+
+assert_fixture bare-installer 1 ':4: harness-path clause' 'bin/install --update' <<'EOF'
+## [1.2.3]
+## Migration
+```bash migration
+bin/install --update
+```
+EOF
+
+assert_fixture bare-migrator 1 ':4: harness-path clause' 'bin/migrate' <<'EOF'
+## [1.2.3]
+## Migration
+```bash migration
+bin/migrate
+```
+EOF
+
+assert_fixture feature-budget-change 1 ':4: feature-budget clause' 'kickback-budget raise' <<'EOF'
+## [1.2.3]
+## Migration
+```bash migration
+ai-conductor kickback-budget raise --feature "$FEATURE_SLUG" --gate restack --child "$CHILD" --by 1
+```
+EOF
+
+assert_fixture installer-and-advisory 0 'PASS migration block authoring contract' <<'EOF'
+## [1.2.3]
+## Migration
+```bash migration
+"${HARNESS_DIR}/bin/install" --update
+printf '%s\n' 'Run ai-conductor kickback-budget raise yourself if necessary.'
+```
 EOF
 
 assert_fixture relative-harness-path 1 ':8: harness-path clause' <<'EOF'
@@ -456,12 +491,13 @@ cp "${HARNESS_DIR:?}/hooks/claude/post-commit-derive-feedback.sh" "$PROJECT_ROOT
 EOF
 
 CRLF_FIXTURE="$TMP_ROOT/crlf-info.md"
-printf '# Changelog\r\n\r\n## [1.2.3]\r\n\r\n## Migration\r\n\r\n```bash migration\r\n./bin/install --update\r\n```\r\n' > "$CRLF_FIXTURE"
+printf '# Changelog\r\n\r\n## [1.2.3]\r\n\r\n## Migration\r\n\r\n```bash migration\r\n./bin/install --update\r\n```\r\n' >"$CRLF_FIXTURE"
 set +e
 CRLF_OUTPUT=$(bash "$CHECKER" "$CRLF_FIXTURE" 2>&1)
 CRLF_EXIT=$?
 set -e
-CRLF_RUNTIME=$(python3 - "$FENCES" "$CRLF_FIXTURE" <<'PY'
+CRLF_RUNTIME=$(
+  python3 - "$FENCES" "$CRLF_FIXTURE" <<'PY'
 import sys
 from pathlib import Path
 
@@ -480,7 +516,7 @@ else
 fi
 
 HELPER_FIXTURE="$TMP_ROOT/helper-failure.md"
-printf '# Changelog\n' > "$HELPER_FIXTURE"
+printf '# Changelog\n' >"$HELPER_FIXTURE"
 set +e
 UNAVAILABLE_OUTPUT=$(MIGRATION_FENCES_HELPER="$TMP_ROOT/missing-helper.py" bash "$CHECKER" "$HELPER_FIXTURE" 2>&1)
 UNAVAILABLE_EXIT=$?
@@ -494,7 +530,7 @@ else
 fi
 
 INVALID_HELPER="$TMP_ROOT/invalid-helper.py"
-cat > "$INVALID_HELPER" <<'PY'
+cat >"$INVALID_HELPER" <<'PY'
 import sys
 sys.stdout.buffer.write(b"8\0unknown\0")
 PY
@@ -511,7 +547,7 @@ else
 fi
 
 UNKNOWN_HELPER="$TMP_ROOT/unknown-helper.py"
-cat > "$UNKNOWN_HELPER" <<'PY'
+cat >"$UNKNOWN_HELPER" <<'PY'
 import sys
 sys.stdout.buffer.write(b"8\0unknown\0" + b"1\0" + b"1\0script\0")
 PY
