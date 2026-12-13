@@ -137,6 +137,87 @@ afterEach(async () => {
 });
 
 describe('FullSuiteVerifier', () => {
+  // Covers: task:2
+  it('reserves recovery only for a stale proof and starts it at the executor boundary', async () => {
+    const projectRoot = await makeConfiguredProject('full-suite-recovery-admission-');
+    const events: string[] = [];
+    const result = await new FullSuiteVerifier({
+      projectRoot,
+      fingerprint: async () => ({
+        ok: true,
+        fingerprint: {
+          digest: 'sha256:recovery-admission',
+          headSha: 'recovery-admission-head',
+          categoryFingerprints: CATEGORY_FINGERPRINTS,
+        },
+      }),
+      execute: async ({ beforeExecute }) => {
+        events.push('executor');
+        expect(await beforeExecute?.()).toBe(true);
+        events.push('command');
+        return {
+          ok: true as const,
+          command: 'node suite.mjs --all',
+          cwd: projectRoot,
+          startedAt: '2026-12-12T00:00:00.000Z',
+          endedAt: '2026-12-12T00:00:01.000Z',
+          durationMs: 1_000,
+          exitCode: 0 as const,
+          stdout: '',
+          stderr: '',
+        };
+      },
+    }).ensure(undefined, {
+      recovery: {
+        admit: async () => {
+          events.push('reserved');
+          return {
+            status: 'ADMITTED' as const,
+            start: async () => {
+              events.push('started');
+              return true;
+            },
+          };
+        },
+      },
+    });
+
+    expect({ status: result.status, events }).toEqual({
+      status: 'EXECUTED',
+      events: ['reserved', 'executor', 'started', 'command'],
+    });
+  });
+
+  // Covers: task:2
+  it('returns an explicit exhausted recovery result before suite execution', async () => {
+    const projectRoot = await makeConfiguredProject('full-suite-recovery-exhausted-');
+    let executions = 0;
+    const result = await new FullSuiteVerifier({
+      projectRoot,
+      fingerprint: async () => ({
+        ok: true,
+        fingerprint: {
+          digest: 'sha256:recovery-exhausted',
+          headSha: 'recovery-exhausted-head',
+          categoryFingerprints: CATEGORY_FINGERPRINTS,
+        },
+      }),
+      execute: async () => {
+        executions += 1;
+        throw new Error('suite command must not run after recovery exhaustion');
+      },
+    }).ensure(undefined, {
+      recovery: {
+        admit: async () => ({ status: 'EXHAUSTED', message: 'two recovery attempts already started' }),
+      },
+    });
+
+    expect({ result, executions }).toEqual({
+      result: { status: 'EXHAUSTED', message: 'two recovery attempts already started' },
+      executions: 0,
+    });
+  });
+
   it('uses Linux stat start-time field rather than mutable proc-directory metadata for lock identity', () => {
     const prefix = '123 (worker name) R 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18';
 

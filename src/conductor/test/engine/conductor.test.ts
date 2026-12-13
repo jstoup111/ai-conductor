@@ -130,6 +130,55 @@ describe('protected artifact rebaseline logging', () => {
   });
 });
 
+describe('build-review proof recovery admission', () => {
+  // Covers: task:2
+  it('reclaims an unstarted reservation, fences its former owner, and caps starts across conductors', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'proof-recovery-admission-'));
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeState(statePath, {});
+    const options = () => ({
+      projectRoot: root,
+      stateFilePath: statePath,
+      stepRunner: createMockStepRunner(),
+      events: new ConductorEventEmitter(),
+    });
+    const admit = async (conductor: Conductor) => (
+      conductor as unknown as {
+        buildReviewProofRecovery(context: string): { admit(): Promise<{
+          status: 'ADMITTED'; start(): Promise<boolean>;
+        } | { status: 'EXHAUSTED'; message: string }> };
+      }
+    ).buildReviewProofRecovery('build_review').admit();
+
+    try {
+      const first = await admit(new Conductor(options()));
+      const replacement = await admit(new Conductor(options()));
+      expect(first.status).toBe('ADMITTED');
+      expect(replacement.status).toBe('ADMITTED');
+      if (first.status !== 'ADMITTED' || replacement.status !== 'ADMITTED') return;
+      expect(await first.start()).toBe(false);
+      expect(await replacement.start()).toBe(true);
+
+      const second = await admit(new Conductor(options()));
+      expect(second.status).toBe('ADMITTED');
+      if (second.status !== 'ADMITTED') return;
+      expect(await second.start()).toBe(true);
+
+      await expect(admit(new Conductor(options()))).resolves.toEqual({
+        status: 'EXHAUSTED',
+        message: 'two build_review test_suite proof recovery attempts already started',
+      });
+      await expect(readState(statePath)).resolves.toMatchObject({
+        ok: true,
+        value: { build_review_proof_recovery: { startedAttempts: 2 } },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 const NOOP_GROUP_BRANCH_LIFECYCLE_OBSERVER: GroupBranchLifecycleObserver = {
   onAdmitted: () => undefined,
   onAttempt: () => undefined,

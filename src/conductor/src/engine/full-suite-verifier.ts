@@ -36,6 +36,7 @@ import {
 } from './full-suite-fingerprint.js';
 import {
   executeFullSuite,
+  FullSuiteRecoveryStartRefusedError,
   type ExecuteFullSuiteOptions,
   type FullSuiteExecutionFailure,
   type FullSuiteExecutionResult,
@@ -104,6 +105,11 @@ export type FullSuiteVerifierResult =
       evidence: FullSuitePassEvidence;
     }
   | { status: 'REUSED'; evidence: FullSuitePassEvidence }
+  | {
+      /** A recovery-specific refusal, distinct from test or infrastructure failure. */
+      status: 'EXHAUSTED';
+      message: string;
+    }
   | {
       status: 'FAILED';
       reason: FullSuiteFailureReason;
@@ -204,6 +210,20 @@ export interface FullSuiteVerifyOptions {
   childBase?: { readonly slug: string; readonly child: ChildId };
   /** Overrides the verifier default for this one region-owned operation. */
   activeChild?: FullSuiteActiveChild;
+  /**
+   * Optional feature-level recovery admission. It is consulted only after the
+   * verifier has rechecked stale proof while holding the suite lock. The
+   * returned start callback is deliberately invoked at the executor boundary,
+   * so an interrupted reservation has not spent an attempt.
+   */
+  recovery?: FullSuiteRecoveryAdmission;
+}
+
+export interface FullSuiteRecoveryAdmission {
+  admit(): Promise<
+    | { status: 'ADMITTED'; start: () => Promise<boolean> }
+    | { status: 'EXHAUSTED'; message: string }
+  >;
 }
 
 interface FullSuiteSelectionOptions {
@@ -1246,6 +1266,15 @@ export class FullSuiteVerifier {
       const secretValues = declaredEnvironmentValues(testSuite, environment);
       const verificationMode = testSuite.verification?.mode ?? 'aggregate';
       const selection = resolved.context.selection;
+      const admission = options.recovery === undefined
+        ? undefined
+        : await options.recovery.admit();
+      if (admission?.status === 'EXHAUSTED') {
+        return { status: 'EXHAUSTED', message: admission.message };
+      }
+      const beforeExecute = admission === undefined
+        ? undefined
+        : async () => admission.start();
       let execution: FullSuiteExecutionResult;
       try {
         execution = verificationMode === 'changed' && selection.status === 'CHANGED'
@@ -1253,6 +1282,7 @@ export class FullSuiteVerifier {
             projectRoot,
             testSuite: changedOnlyTestSuite(testSuite, selection.base),
             environment,
+            beforeExecute,
           })
           : verificationMode === 'scoped' && selection.status === 'SELECTED'
           ? await executeScopedFullSuite({
@@ -1261,9 +1291,13 @@ export class FullSuiteVerifier {
             environment,
             selectors: selection.selectors,
             runner: this.options.scopedRunner,
+            beforeExecute,
           })
-          : await execute({ projectRoot, testSuite, environment });
+          : await execute({ projectRoot, testSuite, environment, beforeExecute });
       } catch (error) {
+        if (error instanceof FullSuiteRecoveryStartRefusedError) {
+          return { status: 'EXHAUSTED', message: error.message };
+        }
         const message = error instanceof Error ? error.message : 'Unable to resolve full-suite command entries';
         if (testSuite.commands === undefined || !/^test_suite\.commands\[\d+\]\.working_directory/.test(message)) throw error;
         const evidence = buildPreflightFailEvidence('preflight_failed', message, testSuite);
@@ -1684,6 +1718,7 @@ interface ExecuteScopedFullSuiteOptions {
   environment: NodeJS.ProcessEnv;
   selectors: string[];
   runner?: ScopedRunRunner;
+  beforeExecute?: () => Promise<boolean>;
 }
 
 async function executeScopedFullSuite({
@@ -1692,10 +1727,14 @@ async function executeScopedFullSuite({
   environment,
   selectors,
   runner = productionScopedRunRunner(projectRoot, environment),
+  beforeExecute,
 }: ExecuteScopedFullSuiteOptions): Promise<FullSuiteExecutionResult> {
   const cwd = resolve(projectRoot, testSuite.working_directory ?? '.');
   const startedAt = new Date();
   let command = testSuite.scoped_command ?? '';
+  if (beforeExecute !== undefined && !await beforeExecute()) {
+    throw new FullSuiteRecoveryStartRefusedError();
+  }
   const result = await runScopedCommand({
     template: testSuite.scoped_command,
     selectors: selectors.map((selector) => rebaseScopedSelector(selector, projectRoot, cwd)),

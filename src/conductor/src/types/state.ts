@@ -8,6 +8,20 @@ export interface FeatureApplicabilityDeclaration {
   commit?: string;
 }
 
+/** Durable, feature-owned accounting for build-review proof recovery. */
+export interface BuildReviewProofRecoveryState {
+  /** Recovery executions that crossed the executor start boundary. */
+  startedAttempts: number;
+  /** A durable identity prevents replay/restart from charging an admission twice. */
+  reservation?: {
+    id: string;
+    ownerToken: string;
+    reviewContext: string;
+    child?: number;
+    started: boolean;
+  };
+}
+
 /** A declaration the conductor has honored for this feature. */
 export type FeatureInapplicableRecord = FeatureApplicabilityDeclaration;
 
@@ -98,6 +112,8 @@ export type ConductState = {
    * ordinary success or ordinary HALT; absent means "did not apply."
    */
   build_routed_reason?: string;
+  /** Optional for compatibility with state files written before proof recovery. */
+  build_review_proof_recovery?: BuildReviewProofRecoveryState;
 };
 
 export interface ArtifactApproval {

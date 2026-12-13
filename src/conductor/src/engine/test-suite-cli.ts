@@ -93,6 +93,10 @@ export async function dispatchTestSuiteCommand(
     // /ai-conductor:session-command-context
     return 1;
   }
+  if (result.status === 'EXHAUSTED') {
+    await print(`FAILED: ${result.message}`, true);
+    return 1;
+  }
 
   const evidence = result.evidence;
   const message =

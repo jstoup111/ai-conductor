@@ -9,6 +9,13 @@ import { resolveFullSuiteCommandEntries } from './full-suite-commands.js';
 export const DEFAULT_FULL_SUITE_TIMEOUT_MS = 30 * 60 * 1_000;
 const FULL_SUITE_TERMINATION_GRACE_MS = 100;
 
+export class FullSuiteRecoveryStartRefusedError extends Error {
+  constructor() {
+    super('Full-suite recovery execution was no longer admitted before start');
+    this.name = 'FullSuiteRecoveryStartRefusedError';
+  }
+}
+
 /**
  * A verifier may deliberately pass a sparse environment. During Vitest that
  * must not strip the run-scoped temp root from shell fixtures it launches.
@@ -131,6 +138,12 @@ export interface ExecuteFullSuiteOptions {
   projectRoot: string;
   testSuite: TestSuiteConfig;
   environment?: NodeJS.ProcessEnv;
+  /**
+   * Recovery executions reserve their feature-level allowance while the
+   * verifier owns the suite lock, but charge it only at the command boundary.
+   * A refused start must never reach a suite command.
+   */
+  beforeExecute?: () => Promise<boolean>;
   runner?: FullSuiteCommandRunner;
   clock?: () => Date;
   /** Test seam for deterministic platform dispatch without a Windows runner. */
@@ -317,6 +330,7 @@ export async function executeFullSuite(options: ExecuteFullSuiteOptions): Promis
     projectRoot,
     testSuite,
     environment = process.env,
+    beforeExecute,
     runner: configuredRunner,
     clock = () => new Date(),
     processTreeCleanup,
@@ -339,6 +353,9 @@ export async function executeFullSuite(options: ExecuteFullSuiteOptions): Promis
   const listExecution = testSuite.commands !== undefined;
   const attempts: FullSuiteExecutionAttempt[] = [];
   const aggregateStarted = clock();
+  if (beforeExecute !== undefined && !await beforeExecute()) {
+    throw new FullSuiteRecoveryStartRefusedError();
+  }
   for (const [index, entry] of entries.entries()) {
     const command = entry.command;
     const cwd = entry.working_directory;

@@ -414,6 +414,7 @@ import {
   projectExecutionSummaryEntries,
   testSuiteBudgetVerdict,
   type FullSuiteInspectionResult,
+  type FullSuiteRecoveryAdmission,
   type FullSuiteVerifyOptions,
 } from './full-suite-verifier.js';
 import { sanitizeFullSuiteDiagnosticOutput } from './full-suite-evidence.js';
@@ -847,6 +848,73 @@ export class Conductor {
       ...(this.activeRegionChild === undefined || this.activeRegionIsLeaf === undefined
         ? {}
         : { activeChild: { child: this.activeRegionChild, isLeaf: this.activeRegionIsLeaf } }),
+    };
+  }
+
+  /**
+   * Reserve one of the feature's two build-review proof recoveries.  This
+   * always uses the root store: a routed child must not receive a private
+   * allowance. A reservation is reclaimable before the executor begins; the
+   * owner token fences a superseded conductor from starting it later.
+   */
+  buildReviewProofRecovery(reviewContext: string): FullSuiteRecoveryAdmission {
+    return {
+      admit: async () => {
+        for (let retry = 0; retry < 3; retry += 1) {
+          const read = await readState(this.stateFilePath);
+          if (!read.ok) return { status: 'EXHAUSTED' as const, message: `proof recovery state is unavailable: ${read.error.message}` };
+          const current = read.value.build_review_proof_recovery;
+          if ((current?.startedAttempts ?? 0) >= 2) {
+            return { status: 'EXHAUSTED' as const, message: 'two build_review test_suite proof recovery attempts already started' };
+          }
+          const ownerToken = randomUUID();
+          const reservation = current?.reservation;
+          const next = {
+            startedAttempts: current?.startedAttempts ?? 0,
+            reservation: reservation !== undefined && !reservation.started
+              ? { ...reservation, ownerToken, reviewContext, ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }) }
+              : {
+                  id: randomUUID(),
+                  ownerToken,
+                  reviewContext,
+                  ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }),
+                  started: false,
+                },
+          };
+          const mutation = await this.rootStateStore.apply({
+            field: 'build_review_proof_recovery',
+            expected: current,
+            intent: 'reserve build-review proof recovery execution',
+            next,
+          });
+          if (mutation.kind === 'conflict') continue;
+          if ('message' in mutation) return { status: 'EXHAUSTED' as const, message: `proof recovery reservation failed: ${mutation.message}` };
+          const identity = next.reservation;
+          return {
+            status: 'ADMITTED' as const,
+            start: async () => {
+              const latest = await readState(this.stateFilePath);
+              if (!latest.ok) return false;
+              const saved = latest.value.build_review_proof_recovery;
+              if (saved?.reservation?.id !== identity.id || saved.reservation.ownerToken !== identity.ownerToken) return false;
+              if (saved.reservation.started) return true;
+              const started = {
+                ...saved,
+                startedAttempts: saved.startedAttempts + 1,
+                reservation: { ...saved.reservation, started: true },
+              };
+              const transition = await this.rootStateStore.apply({
+                field: 'build_review_proof_recovery',
+                expected: saved,
+                intent: 'record started build-review proof recovery execution',
+                next: started,
+              });
+              return transition.kind === 'applied' || transition.kind === 'idempotent';
+            },
+          };
+        }
+        return { status: 'EXHAUSTED' as const, message: 'proof recovery admission conflicted repeatedly' };
+      },
     };
   }
   private readonly remediationProjectionLimitOverrides: Partial<RemediationProjectionLimits> | undefined;
