@@ -22,7 +22,7 @@ import { makeGitRunner, type GitRunner, type GitResult } from '../../src/engine/
 import { BuildReviewSourceReadError } from '../../src/engine/build-review-scope-source.js';
 import { recordTestSuiteRemediation } from '../../src/engine/test-suite-remediation.js';
 import { setupStaleTrackingRefFixture } from '../fixtures/git-repo.js';
-import type { FullSuiteInspectionResult } from '../../src/engine/full-suite-verifier.js';
+import { FullSuiteVerifier, type FullSuiteInspectionResult } from '../../src/engine/full-suite-verifier.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { materializeBuildReviewLap } from '../../src/engine/build-review-materialization.js';
 
@@ -93,6 +93,33 @@ function fakeGit(
 const execFileAsync = promisify(execFile);
 
 describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
+  // Covers: task:1
+  it('forwards the active child base to default proof inspection', async () => {
+    const child = parseChildId(2)!;
+    const root = await mkdtemp(join(tmpdir(), 'build-review-child-base-proof-'));
+    const planPath = join(root, '.docs/plans/example.md');
+    await mkdir(join(root, '.docs/plans'), { recursive: true });
+    await writeFile(planPath, '# Plan\n');
+    const inspect = vi.spyOn(FullSuiteVerifier.prototype, 'inspect').mockResolvedValue({
+      status: 'STALE', reason: 'source_changed',
+    });
+
+    try {
+      await expect(assembleInputs(async () => ({ exitCode: 1, stdout: '', stderr: '' }), planPath, {
+        childBase: { slug: 'feature', child },
+        activeChild: { child, isLeaf: true },
+      })).rejects.toBeInstanceOf(TestSuiteProofError);
+
+      expect(inspect).toHaveBeenCalledWith({
+        childBase: { slug: 'feature', child },
+        activeChild: { child, isLeaf: true },
+      });
+    } finally {
+      inspect.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('binds the suite-proof inspection to the active leaf child', async () => {
     const child = parseChildId(2)!;
     const root = await mkdtemp(join(tmpdir(), 'build-review-leaf-proof-'));

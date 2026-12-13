@@ -882,7 +882,10 @@ export async function assembleBuildReviewInputs(
     new FullSuiteVerifier({
       projectRoot: projectRootForPlan(planPath),
       ...(options.activeChild === undefined ? {} : { activeChild: options.activeChild }),
-    }).inspect()
+    }).inspect({
+      ...(options.childBase === undefined ? {} : { childBase: options.childBase }),
+      ...(options.activeChild === undefined ? {} : { activeChild: options.activeChild }),
+    })
   );
   if (inspection.status !== 'CURRENT') throw new TestSuiteProofError(inspection);
 
