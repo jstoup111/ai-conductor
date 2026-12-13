@@ -15,6 +15,7 @@ import {
 import {
   makeGitRunner,
   rebaseStateActive,
+  conflictedFiles,
   performRebase,
   runGatedRebaseResolution,
   applyRebaseVerdicts,
@@ -377,6 +378,8 @@ export interface RekickSweepDeps {
   hasRebaseInProgress: (slug: string) => Promise<boolean>;
   /** `git rebase --abort` in the worktree. MUST throw on failure (→ marker kept). */
   abortRebase: (slug: string) => Promise<void>;
+  /** Reset unmerged paths left with no rebase in progress; returns them. MUST throw on failure. */
+  clearOrphanedUnmergedIndex?: (slug: string) => Promise<string[]>;
   /** Preserve reason → remove HALT → drop the REKICK sentinel. */
   clearMarker: (slug: string) => Promise<void>;
   /**
@@ -599,13 +602,18 @@ export async function rekickSweep(
     try {
       // FR-7b: abort a paused rebase BEFORE clearing. A failed abort leaves the
       // marker intact (no half-clear of a corrupt rebase state) and skips it.
+      let op = 'rebase --abort';
       try {
         if (await deps.hasRebaseInProgress(slug)) {
           await deps.abortRebase(slug);
           log(`re-kick ${slug}: aborted in-progress rebase before clearing`);
+        } else {
+          op = 'unmerged-index reset';
+          const paths = (await deps.clearOrphanedUnmergedIndex?.(slug)) ?? [];
+          if (paths.length > 0) log(`re-kick ${slug}: cleared orphaned unmerged index (${paths.join(', ')})`);
         }
       } catch (err) {
-        log(`re-kick ${slug}: rebase --abort FAILED (${errMsg(err)}); leaving marker intact`);
+        log(`re-kick ${slug}: ${op} FAILED (${errMsg(err)}); leaving marker intact`);
         skipped.push(slug);
         continue;
       }
@@ -699,6 +707,20 @@ export async function abortRebase(worktreePath: string): Promise<void> {
   if (r.exitCode !== 0) {
     throw new Error(r.stderr.trim() || `git rebase --abort exited ${r.exitCode}`);
   }
+}
+
+/**
+ * Unmerged index entries with no rebase state (e.g. a rebase that succeeded but
+ * whose autostash pop conflicted): `git reset --merge` them away and return the
+ * paths. Returns `[]` when the index is clean; throws on a failed reset (#3783).
+ */
+export async function clearOrphanedUnmergedIndex(worktreePath: string): Promise<string[]> {
+  const git = makeGitRunner(worktreePath);
+  const paths = await conflictedFiles(git);
+  if (paths.length === 0) return paths;
+  const r = await git(['reset', '--merge']);
+  if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `git reset --merge exited ${r.exitCode}`);
+  return paths;
 }
 
 /**
