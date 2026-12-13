@@ -1,6 +1,6 @@
-// Covers: task:3, task:4, task:rem-prd-audit-4a, task:rem-prd-audit-4b
+// Covers: task:3, task:4, task:rem-prd-audit-4a, task:rem-prd-audit-4b, task:rem-as-built-rem-as-built-4c, task:rem-as-built-rem-as-built-4d
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, open, readdir, readFile, rename, rmdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SpoolStore, type SpoolFilesystem } from '../../../src/engine/otel/spool-store.js';
@@ -20,6 +20,7 @@ function filesystem(overrides: Partial<SpoolFilesystem> = {}): SpoolFilesystem {
     readdir,
     readFile,
     rename,
+    rmdir,
     rm,
     stat,
     ...overrides,
@@ -237,6 +238,29 @@ describe('SpoolStore', () => {
     await expect(readFile(join(lockPath, 'unprovable-owner'), 'utf8')).resolves.toBe('incomplete owner record');
   });
 
+  it('does not reclaim a lock entry until its recorded owner matches its owner-tagged name', async () => {
+    const directory = await temporaryDirectory();
+    const lockPath = await seedCapLock(directory, 41_001, 'named-dead-owner');
+    await writeFile(join(lockPath, ownerEntry(41_001, 'named-dead-owner')), owner(41_002, 'recorded-live-owner'));
+    let lockNow = 0;
+    const store = new SpoolStore(directory, {
+      maxBytes: 1024,
+      capLockAcquireTimeoutMs: 2,
+      lockNow: () => lockNow,
+      isProcessAlive: (pid) => pid === 41_002,
+      yieldForCapLock: async () => {
+        lockNow += 1;
+      },
+    });
+
+    await expect(store.write('traces', Buffer.from('span'))).rejects.toThrow(
+      'Timed out acquiring spool cap lock after 2ms',
+    );
+    await expect(readFile(join(lockPath, ownerEntry(41_001, 'named-dead-owner')), 'utf8')).resolves.toBe(
+      owner(41_002, 'recorded-live-owner'),
+    );
+  });
+
   it('does not retry acquisition after reclaiming a lock consumes its deadline', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
@@ -277,6 +301,47 @@ describe('SpoolStore', () => {
     await expect(store.write('traces', Buffer.from('span'))).resolves.toMatchObject({ size: 4 });
     await expect(store.write('metrics', Buffer.from('metric'))).resolves.toMatchObject({ size: 6 });
     await expect(readdir(directory)).resolves.not.toContain('.cap.lock.acquire.41004.dead-reclaimer');
+  });
+
+  it('does not recursively remove a live successor from a stale private recovery attempt', async () => {
+    const directory = await temporaryDirectory();
+    await mkdir(directory, { recursive: true });
+    const attemptPath = join(directory, '.cap.lock.acquire.41005.reused-recovery-token');
+    const staleEntry = ownerEntry(41_005, 'reused-recovery-token');
+    const liveEntry = ownerEntry(41_006, 'successor-recovery-token');
+    await mkdir(attemptPath, { recursive: true });
+    await writeFile(join(attemptPath, staleEntry), owner(41_005, 'reused-recovery-token'));
+    let removalReached!: () => void;
+    const removal = new Promise<void>((resolve) => {
+      removalReached = resolve;
+    });
+    let resumeRemoval!: () => void;
+    const resume = new Promise<void>((resolve) => {
+      resumeRemoval = resolve;
+    });
+    let pause = true;
+    const store = new SpoolStore(directory, {
+      maxBytes: 1024,
+      isProcessAlive: (pid) => pid === 41_006,
+      filesystem: filesystem({
+        async rm(path, options): Promise<void> {
+          if (pause && path === join(attemptPath, staleEntry)) {
+            pause = false;
+            removalReached();
+            await resume;
+          }
+          await rm(path, options);
+        },
+      }),
+    });
+
+    const write = store.write('traces', Buffer.from('span'));
+    await removal;
+    await writeFile(join(attemptPath, liveEntry), owner(41_006, 'successor-recovery-token'));
+    resumeRemoval();
+    await write;
+
+    await expect(readdir(attemptPath)).resolves.toEqual([liveEntry]);
   });
 
   it('keeps a fresh cap owner through a stale reclaimer and delayed release without overlapping capped writes', async () => {

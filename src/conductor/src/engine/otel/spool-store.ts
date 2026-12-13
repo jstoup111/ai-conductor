@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rmdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export type SpoolSignal = 'traces' | 'metrics';
@@ -38,6 +38,7 @@ export interface SpoolFilesystem {
   readdir(path: string): Promise<string[]>;
   readFile(path: string): Promise<Buffer>;
   rename(source: string, destination: string): Promise<void>;
+  rmdir(path: string): Promise<void>;
   rm(path: string, options: { force: true; recursive?: boolean }): Promise<void>;
   stat(path: string): Promise<{ size: number; mtimeMs: number }>;
 }
@@ -58,7 +59,7 @@ export interface SpoolStoreOptions {
   yieldForCapLock?: () => Promise<void>;
 }
 
-const filesystem: SpoolFilesystem = { mkdir, open, readdir, readFile, rename, rm, stat };
+const filesystem: SpoolFilesystem = { mkdir, open, readFile, readdir, rename, rmdir, rm, stat };
 const TEMPORARY_FILE_GRACE_MS = 60_000;
 const CAP_LOCK_ACQUIRE_TIMEOUT_MS = 1_000;
 
@@ -98,6 +99,23 @@ function lockOwnerFromEntryName(name: string): LockOwner | undefined {
   if (match === null) return undefined;
   const pid = Number(match[1]);
   return Number.isSafeInteger(pid) && match[2].length > 0 ? { pid, token: match[2] } : undefined;
+}
+
+function lockOwner(contents: Buffer): LockOwner | undefined {
+  try {
+    const parsed: unknown = JSON.parse(contents.toString('utf8'));
+    if (typeof parsed !== 'object' || parsed === null || !('pid' in parsed) || !('token' in parsed)) return undefined;
+    const { pid, token } = parsed as { pid?: unknown; token?: unknown };
+    return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 && typeof token === 'string' && token.length > 0
+      ? { pid, token }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameOwner(first: LockOwner, second: LockOwner | undefined): boolean {
+  return second?.pid === first.pid && second.token === first.token;
 }
 
 /**
@@ -322,7 +340,10 @@ export class SpoolStore {
         await lock?.close();
       } finally {
         await this.filesystem.rm(attemptEntryPath, { force: true }).catch(() => undefined);
-        await this.filesystem.rm(attemptPath, { force: true, recursive: true }).catch(() => undefined);
+        // A private attempt directory may only be removed when it is still
+        // empty.  A token collision or a racing owner makes rmdir fail rather
+        // than deleting a successor with recursive cleanup.
+        await this.filesystem.rmdir(attemptPath).catch(() => undefined);
       }
       if (alreadyExists(error) || (error as NodeJS.ErrnoException).code === 'ENOTEMPTY') return undefined;
       throw error;
@@ -340,9 +361,20 @@ export class SpoolStore {
       throw error;
     }
     if (entries.length !== 1) return false;
-    const owner = lockOwnerFromEntryName(entries[0]);
-    if (owner === undefined || this.processIsAlive(owner.pid)) return false;
-    await this.filesystem.rm(join(lockPath, entries[0]), { force: true });
+    const entryPath = join(lockPath, entries[0]);
+    const namedOwner = lockOwnerFromEntryName(entries[0]);
+    if (namedOwner === undefined) return false;
+    let recordedOwner: LockOwner | undefined;
+    try {
+      recordedOwner = lockOwner(await this.filesystem.readFile(entryPath));
+    } catch (error) {
+      if (isMissing(error)) return true;
+      throw error;
+    }
+    if (!sameOwner(namedOwner, recordedOwner) || this.processIsAlive(namedOwner.pid)) return false;
+    // This is the exact immutable entry we just verified.  A successor has a
+    // distinct token, so a delayed unlink becomes a harmless ENOENT.
+    await this.filesystem.rm(entryPath, { force: true });
     return true;
   }
 
@@ -366,10 +398,21 @@ export class SpoolStore {
         throw error;
       }
       if (entries.length !== 1) continue;
-      const owner = lockOwnerFromEntryName(entries[0]);
-      if (owner === undefined || this.processIsAlive(owner.pid)) continue;
-      await this.filesystem.rm(join(path, entries[0]), { force: true });
-      await this.filesystem.rm(path, { force: true, recursive: true });
+      const entryPath = join(path, entries[0]);
+      const namedOwner = lockOwnerFromEntryName(entries[0]);
+      if (namedOwner === undefined) continue;
+      let recordedOwner: LockOwner | undefined;
+      try {
+        recordedOwner = lockOwner(await this.filesystem.readFile(entryPath));
+      } catch (error) {
+        if (isMissing(error)) continue;
+        throw error;
+      }
+      if (!sameOwner(namedOwner, recordedOwner) || this.processIsAlive(namedOwner.pid)) continue;
+      await this.filesystem.rm(entryPath, { force: true });
+      // Never recurse here: after the owner-specific unlink, an attempt can
+      // disappear only if no successor has populated it.
+      await this.filesystem.rmdir(path).catch(() => undefined);
     }
   }
 
