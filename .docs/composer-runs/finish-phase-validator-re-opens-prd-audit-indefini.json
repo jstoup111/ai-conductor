@@ -46,6 +46,18 @@
           "sha256": "7d00aab1a93b93062b0789a2e455cc02028be65f4f83a2ebd5195aa97c052550"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:28:03.888Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "741d5c0974198ed5b6e0ba05c6bbb29cc2c359fdd4505747aaae3ab4960031c8"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -66,6 +78,12 @@
       {
         "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md",
         "sha256": "7d00aab1a93b93062b0789a2e455cc02028be65f4f83a2ebd5195aa97c052550"
+      }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "741d5c0974198ed5b6e0ba05c6bbb29cc2c359fdd4505747aaae3ab4960031c8"
       }
     ]
   },
@@ -105,11 +123,17 @@
         "Outcome 1 is delivered only for happy-path PLAN_GAP (already true on main); negative/edge PLAN_GAP stays recorded by operator decision"
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Conflict check passed with no conflicts"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:26:32.515Z"
+    "at": "2026-12-13T19:28:03.889Z"
   }
 }
