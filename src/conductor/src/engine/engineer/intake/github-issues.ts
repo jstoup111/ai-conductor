@@ -26,7 +26,11 @@ import {
 } from '../../tracker-client.js';
 import { formatWorkRef, parseWorkRef, type WorkRef } from '../source-ref.js';
 import { sanitizeInboundText, type InboundSanitizeResult } from './sanitize-inbound.js';
-import type { GithubIntakeWriteOperationRequest, GithubOperationEventEmitter, GithubOperationRunnerRefusal } from '../../github-operations.js';
+import type {
+  GithubIntakeWriteOperationRequest,
+  GithubOperationEventEmitter,
+  GithubOperationRunnerRefusal,
+} from '../../github-operations.js';
 import {
   hasExplicitGithubOperationApproval,
   requestExplicitGithubOperationApproval,
@@ -135,8 +139,9 @@ export function createGithubIntakeAuthorization(deps: {
   operatorSession?: boolean;
   env?: NodeJS.ProcessEnv;
 }): GithubIntakeMutationExecutionContext {
-  const resolveActor = deps.resolveActor ?? (async () =>
-    resolveDaemonOwner(await readMachineOwnerConfig(), deps.gh, deps.cwd ?? homedir()));
+  const resolveActor =
+    deps.resolveActor ??
+    (async () => resolveDaemonOwner(await readMachineOwnerConfig(), deps.gh, deps.cwd ?? homedir()));
 
   async function currentAssignees(
     request: GithubIntakeWriteOperationRequest,
@@ -162,8 +167,7 @@ export function createGithubIntakeAuthorization(deps: {
         context: { ...request.context, actor: identity.id },
       };
       const approval = await requestExplicitGithubOperationApproval(approvalRequest, deps.confirmation);
-      if (approval.kind === 'approved'
-        && hasExplicitGithubOperationApproval(approval.capability, approvalRequest)) {
+      if (approval.kind === 'approved' && hasExplicitGithubOperationApproval(approval.capability, approvalRequest)) {
         return {};
       }
       return { kind: 'refused', reason: 'explicit-authorization-required' };
@@ -199,7 +203,10 @@ function buildText(
   const t = title ?? '';
   const b = body ?? '';
   if (!allowEmpty && t.trim() === '' && b.trim() === '') return null;
-  const sanitized = sanitizeInboundText([t, b].filter((s) => s.trim() !== ''), workRef);
+  const sanitized = sanitizeInboundText(
+    [t, b].filter((s) => s.trim() !== ''),
+    workRef,
+  );
   return {
     text: sanitized.text,
     inbound: { neutralizations: sanitized.neutralizations, digest: sanitized.digest },
@@ -248,13 +255,18 @@ export function createGithubIssuesAdapter(deps: GithubIssuesDeps): IntakeSource 
   const newId = deps.newId ?? (() => randomUUID());
   const log = deps.log ?? (() => {});
   const issueListLimit = deps.issueListLimit ?? DEFAULT_ASSIGNED_ISSUES_LIMIT;
-  const intakeAuthorization = deps.intakeAuthorization ?? createGithubIntakeAuthorization({
-    gh,
-    resolveActor: deps.resolveActor,
-    confirmation: deps.confirmation,
-    operatorSession: deps.operatorSession,
+  const intakeAuthorization =
+    deps.intakeAuthorization ??
+    createGithubIntakeAuthorization({
+      gh,
+      resolveActor: deps.resolveActor,
+      confirmation: deps.confirmation,
+      operatorSession: deps.operatorSession,
+    });
+  const tracker: IntakeTrackerClient = createGithubTrackerClient(gh, {
+    intake: intakeAuthorization,
+    events: deps.events,
   });
-  const tracker: IntakeTrackerClient = createGithubTrackerClient(gh, { intake: intakeAuthorization, events: deps.events });
 
   // Per-instance write-back de-dup: a (sourceRef\0status) that has been posted
   // once in this process is not posted again. Cross-process duplicates cannot
@@ -436,11 +448,7 @@ export function createGithubIssuesAdapter(deps: GithubIssuesDeps): IntakeSource 
     },
 
     // ── report / write-back ─────────────────────────────────────────────────────
-    async report(
-      sourceRef: string,
-      status: EnvelopeStatus,
-      meta?: ReportMeta,
-    ): Promise<ReportOutcome> {
+    async report(sourceRef: string, status: EnvelopeStatus, meta?: ReportMeta): Promise<ReportOutcome> {
       const marker = `${sourceRef}\0${status}`;
       if (postedMarkers.has(marker)) return { ok: true }; // FR-38: post once per (sourceRef,status).
 

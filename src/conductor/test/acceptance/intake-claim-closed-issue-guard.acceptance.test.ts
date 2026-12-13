@@ -270,9 +270,7 @@ describe('TR-4 — non-github-issues envelopes bypass the issue probe', () => {
       },
     ]);
     const gh = createFakeGh();
-    const { createDeliveryGuardedQueue } = await import(
-      '../../src/engine/engineer/intake/delivery-guard.js'
-    );
+    const { createDeliveryGuardedQueue } = await import('../../src/engine/engineer/intake/delivery-guard.js');
     const guarded = createDeliveryGuardedQueue(queue, ledger as any, { gh: gh.run });
 
     const delivered = await guarded.claim();
@@ -294,9 +292,7 @@ describe('TR-5 — a malformed sourceRef never causes a wrongful drop', () => {
     ]);
     const gh = createFakeGh();
     const logLines: string[] = [];
-    const { createDeliveryGuardedQueue } = await import(
-      '../../src/engine/engineer/intake/delivery-guard.js'
-    );
+    const { createDeliveryGuardedQueue } = await import('../../src/engine/engineer/intake/delivery-guard.js');
     const guarded = createDeliveryGuardedQueue(queue, ledger as any, {
       gh: gh.run,
       logger: { info: (msg: string) => logLines.push(msg) },

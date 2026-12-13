@@ -246,9 +246,9 @@ describe('engineer claim assignment guard', () => {
     });
     const claimed = await ledger.get(SOURCE, item.sourceRef);
     expect(claimed).toEqual({ ...before, status: 'claimed', lastSeenAt: expect.any(String) });
-    await expect(import('node:fs/promises').then(({ readFile }) => readFile(join(engineerDir, 'claims', 'o-a-1.json'), 'utf8'))).resolves.toBe(
-      JSON.stringify({ sourceRef: item.sourceRef, body: item.text, inbound: item.inbound }),
-    );
+    await expect(
+      import('node:fs/promises').then(({ readFile }) => readFile(join(engineerDir, 'claims', 'o-a-1.json'), 'utf8')),
+    ).resolves.toBe(JSON.stringify({ sourceRef: item.sourceRef, body: item.text, inbound: item.inbound }));
     expect(err.some((line) => line.includes('not assigned') || line.includes('assignment unknown'))).toBe(false);
   });
 
