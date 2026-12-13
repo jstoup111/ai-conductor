@@ -406,6 +406,8 @@ Option B′. Machinery does the bookkeeping, and judgement is used only where th
     - **Cap check.** Under the existing budget mutation lock, settlement first reconciles receipts,
       then validates every effective lap and growth cap. On exhaustion the receipt stays unsettled,
       the allocation stays pending, and the feature halts with today's cap halt class.
+
+      > **Amended 2026-12-12 by #3746:** For verified progress only, the first host may settle one otherwise lap-exhausted repair across eligible gates. Include its single feature-wide grant in the settlement so recovery cannot grant it again. Growth exhaustion still halts. See [the shared extension decision](adr-2026-12-12-verified-progress-extension.md).
     - **Commit point.** At the first host's BUILD dispatch, before the provider is dispatched, the
       route record's settlement compare-and-swap is the commit point. It charges every gate lap and
       the declared growth once. Later hosts and reroutes only acknowledge. Settlement at the

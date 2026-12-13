@@ -127,6 +127,8 @@ halt (adr-2026-07-27-daemon-decide-kickback-halt, adr-2026-08-03-fail-closed-dec
 > operator `kickback-budget raise` still takes precedence. The 5-task and 25% growth caps, the
 > halt class, and the enforcement point are unchanged.
 
+> **Amended 2026-12-12 by #3746:** An opted-in PRD audit may exceed the effective lap cap by one only for a verified repair, because the latest repair closed known defects. Growth and scope limits still apply. See [the shared extension decision](adr-2026-12-12-verified-progress-extension.md).
+
 6. **Growth ledger.** The kickback ledger gains a per-feature `growth` record:
    `{authored, added, byGate, remaining}`; pre-existing `rem-*` tasks found in a plan at first read
    count toward `authored`. Surfaced by `conduct-ts` status output and emitted on the spine.
