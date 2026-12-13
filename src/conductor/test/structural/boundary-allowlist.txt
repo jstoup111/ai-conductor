@@ -124,6 +124,7 @@ engine/done-when-citation-judgement.ts -> filesystem
 engine/durable-child-state.ts -> filesystem
 engine/durable-child-state.ts -> git
 engine/durable-child-state.ts -> process
+engine/earlier-halt-reasons.ts -> filesystem
 engine/engine-identity.ts -> filesystem
 engine/engine-pin.ts -> filesystem
 engine/engine-state-store.ts -> filesystem

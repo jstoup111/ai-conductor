@@ -268,8 +268,8 @@ other gap should be turned into concrete work.
   work continues. When that cleared halt reason has no work owed, choose `no-work-owed`. If an open
   remediation case still supports the question, use its fitting halt category instead, not
   `no-work-owed`.
-- **Reject contradictory dispositions.** Selecting `architecture_review` when no architectural
-  decision or product decision is needed is invalid; route clear conforming implementation, test, or
+- **Reject contradictory dispositions.** Selecting `architecture_review` when no architectural decision
+  is needed is invalid; the same applies when no product decision is needed. Route clear conforming implementation, test, or
   documentation work to BUILD instead. Selecting `build` when an unresolved or ambiguous
   architectural decision remains is invalid; use `architecture_review` when approved architecture
   must change or be clarified, or HALT for architectural clarity when a human decision is required.
