@@ -34,11 +34,16 @@ async function fixture(): Promise<string> {
   await git('commit', '-m', 'base');
   await git('checkout', '-b', 'feature/audit-fixture');
 
-  await writeFile(join(root, '.pipeline', 'engine-state.json'), JSON.stringify({
-    feature_desc: 'audit-fixture',
-    activePlanPath: '.docs/plans/audit-fixture.md',
-  }));
-  await writeFile(join(root, '.docs', 'plans', 'audit-fixture.md'), `# Implementation Plan: Audit fixture
+  await writeFile(
+    join(root, '.pipeline', 'engine-state.json'),
+    JSON.stringify({
+      feature_desc: 'audit-fixture',
+      activePlanPath: '.docs/plans/audit-fixture.md',
+    }),
+  );
+  await writeFile(
+    join(root, '.docs', 'plans', 'audit-fixture.md'),
+    `# Implementation Plan: Audit fixture
 
 **Stories:** .docs/stories/audit-fixture.md
 
@@ -60,8 +65,11 @@ Audit the feature requirements against the delivered source.
 **Done when:**
 - The published behavior reports the documented gap.
 - The report remains attributable to Story beta.2.
-`);
-  await writeFile(join(root, '.docs', 'stories', 'audit-fixture.md'), `# Stories
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'stories', 'audit-fixture.md'),
+    `# Stories
 
 ## Story alpha.1: Preserve obligations
 
@@ -78,8 +86,11 @@ Audit the feature requirements against the delivered source.
 
 ### Negative Paths
 - Given the negative obligation is omitted, when the audit evaluates the feature, then the audit reports the attributable gap.
-`);
-  await writeFile(join(root, '.docs', 'specs', 'audit-fixture.md'), `# PRD
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'specs', 'audit-fixture.md'),
+    `# PRD
 
 ## Goals
 - Preserve the documented outcome.
@@ -96,36 +107,48 @@ Audit the feature requirements against the delivered source.
 ## Functional Requirements
 - FR-7: The audit preserves the documented outcome.
 - **FR-9:** The audit retains bolded requirement syntax.
-`);
-  await writeFile(join(root, '.docs', 'specs', '2026-09-30-audit-fixture.md'), `# Supplemental PRD
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'specs', '2026-09-30-audit-fixture.md'),
+    `# Supplemental PRD
 
 ## Functional Requirements
 - FR-8: The audit retains every applicable PRD source.
-`);
-  await writeFile(join(root, '.docs', 'coherence', 'audit-fixture.md'), `# Coherence
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'coherence', 'audit-fixture.md'),
+    `# Coherence
 
 | Row Class | Id | Cited Ids | Verdict | Quote |
 | --- | --- | --- | --- | --- |
 | fr | FR-7 | story-alpha.1 | covered | Preserve the documented outcome. |
 | story | story-alpha.1 | task-a | covered | Preserve obligations. |
-`);
-  await writeFile(join(root, '.pipeline', 'accepted-widenings.json'), JSON.stringify({
-    version: 2,
-    feature: { version: 1, repository: 'fixture-repository', feature: 'audit-fixture' },
-    decisions: [{
-      id: 'decision-1',
-      criterion: 'NC.1',
-      authority: 'accept',
-      rationale: 'The original scope was explicitly accepted.',
-      operator: 'operator@example.test',
-      revision: 1,
-      originalSource: {
-        id: 'prd-audit:NC.1',
-        snapshot: 'The original reviewer found a scope observation.',
-      },
-      originalCaseId: 'case-1',
-    }],
-  }));
+`,
+  );
+  await writeFile(
+    join(root, '.pipeline', 'accepted-widenings.json'),
+    JSON.stringify({
+      version: 2,
+      feature: { version: 1, repository: 'fixture-repository', feature: 'audit-fixture' },
+      decisions: [
+        {
+          id: 'decision-1',
+          criterion: 'NC.1',
+          authority: 'accept',
+          rationale: 'The original scope was explicitly accepted.',
+          operator: 'operator@example.test',
+          revision: 1,
+          originalSource: {
+            id: 'prd-audit:NC.1',
+            snapshot: 'The original reviewer found a scope observation.',
+          },
+          originalCaseId: 'case-1',
+        },
+      ],
+    }),
+  );
   await writeFile(join(root, 'src.ts'), 'export const version = 2;\n');
   await git('add', '.');
   await git('commit', '-m', 'feature change');
@@ -141,8 +164,14 @@ describe('PRD-audit feature projection', () => {
     const root = await fixture();
     const prdPath = '.docs/specs/audit-fixture.md';
     await mkdir(join(root, '.docs', 'coherence-waivers'), { recursive: true });
-    await writeFile(join(root, prdPath), '# PRD\n\n## Functional Requirements\n- FR-1: The retained requirement.\n- FR-17: The documentation-only requirement.\n');
-    await writeFile(join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'), 'Waives: FR-17\n\nRationale: FR-17 is documentation.\n');
+    await writeFile(
+      join(root, prdPath),
+      '# PRD\n\n## Functional Requirements\n- FR-1: The retained requirement.\n- FR-17: The documentation-only requirement.\n',
+    );
+    await writeFile(
+      join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'),
+      'Waives: FR-17\n\nRationale: FR-17 is documentation.\n',
+    );
 
     const result = await buildPrdAuditProjection(root);
 
@@ -151,17 +180,23 @@ describe('PRD-audit feature projection', () => {
     expect(result.projection.prd.waivedRequirements).toEqual([
       { path: prdPath, requirementId: 'FR-17', rationale: 'FR-17 is documentation.' },
     ]);
-    expect(result.projection.prd.waivedRequirements).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({ requirementId: 'FR-1' }),
-    ]));
+    expect(result.projection.prd.waivedRequirements).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ requirementId: 'FR-1' })]),
+    );
   });
 
   it('projects declared FR waiver ids while ignoring non-FR coherence ids', async () => {
     const root = await fixture();
     const prdPath = '.docs/specs/audit-fixture.md';
     await mkdir(join(root, '.docs', 'coherence-waivers'), { recursive: true });
-    await writeFile(join(root, prdPath), '# PRD\n\n## Functional Requirements\n- FR-1: The retained requirement.\n- FR-17: The documentation-only requirement.\n');
-    await writeFile(join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'), 'Waives: outcome-3, FR-17\n\nRationale: FR-17 is documentation.\n');
+    await writeFile(
+      join(root, prdPath),
+      '# PRD\n\n## Functional Requirements\n- FR-1: The retained requirement.\n- FR-17: The documentation-only requirement.\n',
+    );
+    await writeFile(
+      join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'),
+      'Waives: outcome-3, FR-17\n\nRationale: FR-17 is documentation.\n',
+    );
 
     const result = await buildPrdAuditProjection(root);
 
@@ -169,9 +204,9 @@ describe('PRD-audit feature projection', () => {
     expect(result.projection.prd.waivedRequirements).toEqual([
       { path: prdPath, requirementId: 'FR-17', rationale: 'FR-17 is documentation.' },
     ]);
-    expect(result.projection.prd.waivedRequirements).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({ requirementId: 'outcome-3' }),
-    ]));
+    expect(result.projection.prd.waivedRequirements).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ requirementId: 'outcome-3' })]),
+    );
   });
 
   it('represents a present PRD without an active waiver as having no waived requirements', async () => {
@@ -184,8 +219,14 @@ describe('PRD-audit feature projection', () => {
   it('ignores a waiver whose stem does not belong to the active plan', async () => {
     const root = await fixture();
     await mkdir(join(root, '.docs', 'coherence-waivers'), { recursive: true });
-    await writeFile(join(root, '.docs', 'specs', 'audit-fixture.md'), '# PRD\n\n## Functional Requirements\n- FR-17: The retained requirement.\n');
-    await writeFile(join(root, '.docs', 'coherence-waivers', 'other-feature.md'), 'Waives: FR-17\n\nRationale: This is foreign.\n');
+    await writeFile(
+      join(root, '.docs', 'specs', 'audit-fixture.md'),
+      '# PRD\n\n## Functional Requirements\n- FR-17: The retained requirement.\n',
+    );
+    await writeFile(
+      join(root, '.docs', 'coherence-waivers', 'other-feature.md'),
+      'Waives: FR-17\n\nRationale: This is foreign.\n',
+    );
 
     const result = await buildPrdAuditProjection(root);
 
@@ -200,7 +241,10 @@ describe('PRD-audit feature projection', () => {
   ])('does not discharge a malformed active coherence waiver with %s', async (_name, waiver) => {
     const root = await fixture();
     await mkdir(join(root, '.docs', 'coherence-waivers'), { recursive: true });
-    await writeFile(join(root, '.docs', 'specs', 'audit-fixture.md'), '# PRD\n\n## Functional Requirements\n- FR-17: The retained requirement.\n');
+    await writeFile(
+      join(root, '.docs', 'specs', 'audit-fixture.md'),
+      '# PRD\n\n## Functional Requirements\n- FR-17: The retained requirement.\n',
+    );
     await writeFile(join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'), waiver);
 
     const result = await buildPrdAuditProjection(root);
@@ -212,33 +256,54 @@ describe('PRD-audit feature projection', () => {
   it('does not invent an undeclared requirement from an active coherence waiver', async () => {
     const root = await fixture();
     await mkdir(join(root, '.docs', 'coherence-waivers'), { recursive: true });
-    await writeFile(join(root, '.docs', 'specs', 'audit-fixture.md'), '# PRD\n\n## Functional Requirements\n- FR-17: The retained requirement.\n');
-    await writeFile(join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'), 'Waives: FR-99\n\nRationale: This requirement is absent.\n');
+    await writeFile(
+      join(root, '.docs', 'specs', 'audit-fixture.md'),
+      '# PRD\n\n## Functional Requirements\n- FR-17: The retained requirement.\n',
+    );
+    await writeFile(
+      join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'),
+      'Waives: FR-99\n\nRationale: This requirement is absent.\n',
+    );
 
     const result = await buildPrdAuditProjection(root);
 
     if (!result.ok || !('sources' in result.projection.prd)) throw new Error('projection unexpectedly failed');
     expect(result.projection.prd.waivedRequirements).toEqual([]);
-    expect(result.projection.prd.sources.flatMap((source) => source.requirements)).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'FR-99' }),
-    ]));
+    expect(result.projection.prd.sources.flatMap((source) => source.requirements)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'FR-99' })]),
+    );
   });
 
   it('does not discharge an FR declared by multiple projected PRD sources', async () => {
     const root = await fixture();
     await mkdir(join(root, '.docs', 'coherence-waivers'), { recursive: true });
-    await writeFile(join(root, '.docs', 'specs', 'audit-fixture.md'), '# PRD\n\n## Functional Requirements\n- FR-17: The primary requirement.\n');
-    await writeFile(join(root, '.docs', 'specs', '2026-09-30-audit-fixture.md'), '# Supplemental PRD\n\n## Functional Requirements\n- FR-17: The supplemental requirement.\n');
-    await writeFile(join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'), 'Waives: FR-17\n\nRationale: This requirement is ambiguous.\n');
+    await writeFile(
+      join(root, '.docs', 'specs', 'audit-fixture.md'),
+      '# PRD\n\n## Functional Requirements\n- FR-17: The primary requirement.\n',
+    );
+    await writeFile(
+      join(root, '.docs', 'specs', '2026-09-30-audit-fixture.md'),
+      '# Supplemental PRD\n\n## Functional Requirements\n- FR-17: The supplemental requirement.\n',
+    );
+    await writeFile(
+      join(root, '.docs', 'coherence-waivers', 'audit-fixture.md'),
+      'Waives: FR-17\n\nRationale: This requirement is ambiguous.\n',
+    );
 
     const result = await buildPrdAuditProjection(root);
 
     if (!result.ok || !('sources' in result.projection.prd)) throw new Error('projection unexpectedly failed');
     expect(result.projection.prd.waivedRequirements).toEqual([]);
-    expect(result.projection.prd.sources).toEqual(expect.arrayContaining([
-      expect.objectContaining({ requirements: expect.arrayContaining([expect.objectContaining({ id: 'FR-17' })]) }),
-    ]));
-    expect(result.projection.prd.sources.filter((source) => source.requirements.some((requirement) => requirement.id === 'FR-17'))).toHaveLength(2);
+    expect(result.projection.prd.sources).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ requirements: expect.arrayContaining([expect.objectContaining({ id: 'FR-17' })]) }),
+      ]),
+    );
+    expect(
+      result.projection.prd.sources.filter((source) =>
+        source.requirements.some((requirement) => requirement.id === 'FR-17'),
+      ),
+    ).toHaveLength(2);
   });
 
   it('faults when the active coherence waiver cannot be read as a file', async () => {
@@ -287,7 +352,10 @@ describe('PRD-audit feature projection', () => {
   it('rejects each malformed story criterion and task completion block before dispatch', async () => {
     const root = await fixture();
     const stories = join(root, '.docs', 'stories', 'audit-fixture.md');
-    await writeFile(stories, `# Stories\n\n## Story alpha.1: Broken obligation\n\n### Happy Path\n- Given a request, when it is handled, it is visible.\n`);
+    await writeFile(
+      stories,
+      `# Stories\n\n## Story alpha.1: Broken obligation\n\n### Happy Path\n- Given a request, when it is handled, it is visible.\n`,
+    );
     await expect(buildPrdAuditProjection(root)).resolves.toMatchObject({
       ok: false,
       fault: {
@@ -297,18 +365,40 @@ describe('PRD-audit feature projection', () => {
       },
     });
 
-    await writeFile(stories, `# Stories\n\n## Story alpha.1: Valid obligation\n\n### Happy Path\n- Given a request, when it is handled, then it is visible.\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.\n`);
-    await writeFile(join(root, '.docs', 'plans', 'audit-fixture.md'), `# Implementation Plan: Audit fixture\n\n**Stories:** .docs/stories/audit-fixture.md\n\n## Technical Approach\n\nAudit the feature requirements against the delivered source.\n\n### Task task-a: Broken completion\n\n**Story:** Story alpha.1\n**Done when:**\n`);
+    await writeFile(
+      stories,
+      `# Stories\n\n## Story alpha.1: Valid obligation\n\n### Happy Path\n- Given a request, when it is handled, then it is visible.\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.\n`,
+    );
+    await writeFile(
+      join(root, '.docs', 'plans', 'audit-fixture.md'),
+      `# Implementation Plan: Audit fixture\n\n**Stories:** .docs/stories/audit-fixture.md\n\n## Technical Approach\n\nAudit the feature requirements against the delivered source.\n\n### Task task-a: Broken completion\n\n**Story:** Story alpha.1\n**Done when:**\n`,
+    );
     await expect(buildPrdAuditProjection(root)).resolves.toMatchObject({
       ok: false,
       fault: { dimension: 'plan task completion conditions', detail: expect.stringContaining('task-a') },
     });
   });
   it.each([
-    ['a source without a story id', '# Stories\n\n### Happy Path\n- Given a request, when it is handled, then it is visible.\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.', 'missing Story id'],
-    ['a source without a Happy Path section', '# Stories\n\n## Story alpha.1: Broken obligation\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.', 'missing Happy Path section'],
-    ['a source without a Negative Paths section', '# Stories\n\n## Story alpha.1: Broken obligation\n\n### Happy Path\n- Given a request, when it is handled, then it is visible.', 'missing Negative Paths section'],
-    ['a criterion without When', '# Stories\n\n## Story alpha.1: Broken obligation\n\n### Happy Path\n- Given a request, then it is visible.\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.', 'lacks When'],
+    [
+      'a source without a story id',
+      '# Stories\n\n### Happy Path\n- Given a request, when it is handled, then it is visible.\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.',
+      'missing Story id',
+    ],
+    [
+      'a source without a Happy Path section',
+      '# Stories\n\n## Story alpha.1: Broken obligation\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.',
+      'missing Happy Path section',
+    ],
+    [
+      'a source without a Negative Paths section',
+      '# Stories\n\n## Story alpha.1: Broken obligation\n\n### Happy Path\n- Given a request, when it is handled, then it is visible.',
+      'missing Negative Paths section',
+    ],
+    [
+      'a criterion without When',
+      '# Stories\n\n## Story alpha.1: Broken obligation\n\n### Happy Path\n- Given a request, then it is visible.\n\n### Negative Paths\n- Given a request, when it fails, then it is visible.',
+      'lacks When',
+    ],
   ])('rejects %s through the sealed story readability contract', async (_name, storiesText, diagnostic) => {
     const root = await fixture();
     await writeFile(join(root, '.docs', 'stories', 'audit-fixture.md'), storiesText);
@@ -324,7 +414,9 @@ describe('PRD-audit feature projection', () => {
 
   it('projects an exact story requirement association when applicable PRD sources share its id', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'stories', 'audit-fixture.md'), `# Stories
+    await writeFile(
+      join(root, '.docs', 'stories', 'audit-fixture.md'),
+      `# Stories
 
 ## Story alpha.1: Preserve obligations
 
@@ -343,17 +435,32 @@ describe('PRD-audit feature projection', () => {
 
 ### Negative Paths
 - Given the negative obligation is omitted, when the audit evaluates the feature, then the audit reports the attributable gap.
-`);
-    await writeFile(join(root, '.docs', 'specs', 'audit-fixture.md'), '# PRD\n\n## Functional Requirements\n- FR-1: The primary source obligation.\n');
-    await writeFile(join(root, '.docs', 'specs', '2026-09-30-audit-fixture.md'), '# Supplemental PRD\n\n## Functional Requirements\n- FR-1: The supplemental source obligation.\n');
+`,
+    );
+    await writeFile(
+      join(root, '.docs', 'specs', 'audit-fixture.md'),
+      '# PRD\n\n## Functional Requirements\n- FR-1: The primary source obligation.\n',
+    );
+    await writeFile(
+      join(root, '.docs', 'specs', '2026-09-30-audit-fixture.md'),
+      '# Supplemental PRD\n\n## Functional Requirements\n- FR-1: The supplemental source obligation.\n',
+    );
 
     const result = await buildPrdAuditProjection(root);
 
     if (!result.ok) throw new Error(`projection failed: ${result.fault.dimension}`);
-    expect(result.projection.criteria).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'Salpha.1.1', requirementAssociations: [{ path: '.docs/specs/audit-fixture.md', requirementId: 'FR-1' }] }),
-      expect.objectContaining({ id: 'Salpha.1.2', requirementAssociations: [{ path: '.docs/specs/audit-fixture.md', requirementId: 'FR-1' }] }),
-    ]));
+    expect(result.projection.criteria).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'Salpha.1.1',
+          requirementAssociations: [{ path: '.docs/specs/audit-fixture.md', requirementId: 'FR-1' }],
+        }),
+        expect.objectContaining({
+          id: 'Salpha.1.2',
+          requirementAssociations: [{ path: '.docs/specs/audit-fixture.md', requirementId: 'FR-1' }],
+        }),
+      ]),
+    );
   });
 
   it('independently resolves populated feature obligations, scoped changes, and attributable history', async () => {
@@ -417,31 +524,36 @@ describe('PRD-audit feature projection', () => {
           { id: 'Sbeta.2.1', storyId: 'beta.2', kind: 'happy' },
           { id: 'Sbeta.2.2', storyId: 'beta.2', kind: 'negative' },
         ],
-        tasks: [{
-          id: 'task-a',
-          storyIds: ['alpha.1'],
-          doneWhen: ['The published behavior preserves the documented outcome.'],
-        }, {
-          id: 'task-b',
-          storyIds: ['beta.2'],
-          doneWhen: [
-            'The published behavior reports the documented gap.',
-            'The report remains attributable to Story beta.2.',
-          ],
-        }],
-        prd: { sources: [
+        tasks: [
           {
-            path: '.docs/specs/2026-09-30-audit-fixture.md',
-            requirements: [{ id: 'FR-8', text: 'The audit retains every applicable PRD source.' }],
+            id: 'task-a',
+            storyIds: ['alpha.1'],
+            doneWhen: ['The published behavior preserves the documented outcome.'],
           },
           {
-            path: '.docs/specs/audit-fixture.md',
-            requirements: [
-              { id: 'FR-7', text: 'The audit preserves the documented outcome.' },
-              { id: 'FR-9', text: 'The audit retains bolded requirement syntax.' },
+            id: 'task-b',
+            storyIds: ['beta.2'],
+            doneWhen: [
+              'The published behavior reports the documented gap.',
+              'The report remains attributable to Story beta.2.',
             ],
           },
-        ] },
+        ],
+        prd: {
+          sources: [
+            {
+              path: '.docs/specs/2026-09-30-audit-fixture.md',
+              requirements: [{ id: 'FR-8', text: 'The audit retains every applicable PRD source.' }],
+            },
+            {
+              path: '.docs/specs/audit-fixture.md',
+              requirements: [
+                { id: 'FR-7', text: 'The audit preserves the documented outcome.' },
+                { id: 'FR-9', text: 'The audit retains bolded requirement syntax.' },
+              ],
+            },
+          ],
+        },
         coherence: [
           { rowClass: 'fr', id: 'FR-7', citedIds: ['story-alpha.1'] },
           { rowClass: 'story', id: 'story-alpha.1', citedIds: ['task-a'] },
@@ -450,10 +562,14 @@ describe('PRD-audit feature projection', () => {
           changedFiles: expect.arrayContaining([expect.objectContaining({ path: 'src.ts' })]),
         }),
         history: expect.objectContaining({
-          decisions: [expect.objectContaining({
-            criterion: 'NC.1', authority: 'accept', operator: 'operator@example.test',
-            originalSource: expect.objectContaining({ id: 'prd-audit:NC.1' }),
-          })],
+          decisions: [
+            expect.objectContaining({
+              criterion: 'NC.1',
+              authority: 'accept',
+              operator: 'operator@example.test',
+              originalSource: expect.objectContaining({ id: 'prd-audit:NC.1' }),
+            }),
+          ],
         }),
       },
     });
@@ -480,18 +596,21 @@ describe('PRD-audit feature projection', () => {
           { id: 'Sbeta.2.1', kind: 'happy' },
           { id: 'Sbeta.2.2', kind: 'negative' },
         ],
-        tasks: [{
-          id: 'task-a',
-          storyIds: ['alpha.1'],
-          doneWhen: ['The published behavior preserves the documented outcome.'],
-        }, {
-          id: 'task-b',
-          storyIds: ['beta.2'],
-          doneWhen: [
-            'The published behavior reports the documented gap.',
-            'The report remains attributable to Story beta.2.',
-          ],
-        }],
+        tasks: [
+          {
+            id: 'task-a',
+            storyIds: ['alpha.1'],
+            doneWhen: ['The published behavior preserves the documented outcome.'],
+          },
+          {
+            id: 'task-b',
+            storyIds: ['beta.2'],
+            doneWhen: [
+              'The published behavior reports the documented gap.',
+              'The report remains attributable to Story beta.2.',
+            ],
+          },
+        ],
         prd: { kind: 'absent' },
         coherence: { kind: 'absent' },
         history: { kind: 'absent' },
@@ -507,12 +626,12 @@ describe('PRD-audit feature projection', () => {
     await git('add', 'b-at-limit.ts');
     const provisional = (await git('diff', '--cached', '--', 'b-at-limit.ts')).stdout;
     const diffOverhead = Buffer.byteLength(provisional, 'utf-8') - 1;
-    let atLimitContent = 'x'.repeat((256 * 1024) - diffOverhead);
+    let atLimitContent = 'x'.repeat(256 * 1024 - diffOverhead);
     await writeFile(atLimitPath, atLimitContent);
     await git('add', 'b-at-limit.ts');
     const actualBytes = Buffer.byteLength((await git('diff', '--cached', '--', 'b-at-limit.ts')).stdout, 'utf-8');
     if (actualBytes !== 256 * 1024) {
-      atLimitContent = atLimitContent.slice(0, atLimitContent.length - (actualBytes - (256 * 1024)));
+      atLimitContent = atLimitContent.slice(0, atLimitContent.length - (actualBytes - 256 * 1024));
       await writeFile(atLimitPath, atLimitContent);
       await git('add', 'b-at-limit.ts');
     }
@@ -540,64 +659,83 @@ describe('PRD-audit feature projection', () => {
       overflow: {
         ok: true,
         projection: {
-        criteria: [
-          { id: 'Salpha.1.1', text: 'Given the feature is audited, when its source meets the documented behavior, then the audit can pass.' },
-          { id: 'Salpha.1.2', text: 'Given the feature omits the documented behavior, when its source is audited, then the audit reports the gap.' },
-          { id: 'Sbeta.2.1', text: 'Given the audit receives documented evidence, when the negative obligation is satisfied, then the audit retains its attribution.' },
-          { id: 'Sbeta.2.2', text: 'Given the negative obligation is omitted, when the audit evaluates the feature, then the audit reports the attributable gap.' },
-        ],
-        tasks: [{
-          id: 'task-a',
-          doneWhen: ['The published behavior preserves the documented outcome.'],
-        }, {
-          id: 'task-b',
-          doneWhen: [
-            'The published behavior reports the documented gap.',
-            'The report remains attributable to Story beta.2.',
+          criteria: [
+            {
+              id: 'Salpha.1.1',
+              text: 'Given the feature is audited, when its source meets the documented behavior, then the audit can pass.',
+            },
+            {
+              id: 'Salpha.1.2',
+              text: 'Given the feature omits the documented behavior, when its source is audited, then the audit reports the gap.',
+            },
+            {
+              id: 'Sbeta.2.1',
+              text: 'Given the audit receives documented evidence, when the negative obligation is satisfied, then the audit retains its attribution.',
+            },
+            {
+              id: 'Sbeta.2.2',
+              text: 'Given the negative obligation is omitted, when the audit evaluates the feature, then the audit reports the attributable gap.',
+            },
           ],
-        }],
-        prd: { sources: expect.arrayContaining([
-          expect.objectContaining({
-            path: '.docs/specs/audit-fixture.md',
-            requirements: expect.arrayContaining([
-              { id: 'FR-7', text: 'The audit preserves the documented outcome.' },
-              { id: 'FR-9', text: 'The audit retains bolded requirement syntax.' },
+          tasks: [
+            {
+              id: 'task-a',
+              doneWhen: ['The published behavior preserves the documented outcome.'],
+            },
+            {
+              id: 'task-b',
+              doneWhen: [
+                'The published behavior reports the documented gap.',
+                'The report remains attributable to Story beta.2.',
+              ],
+            },
+          ],
+          prd: {
+            sources: expect.arrayContaining([
+              expect.objectContaining({
+                path: '.docs/specs/audit-fixture.md',
+                requirements: expect.arrayContaining([
+                  { id: 'FR-7', text: 'The audit preserves the documented outcome.' },
+                  { id: 'FR-9', text: 'The audit retains bolded requirement syntax.' },
+                ]),
+                intent: {
+                  goals: { kind: 'present', text: '- Preserve the documented outcome.' },
+                  nonGoals: { kind: 'present', text: '- Do not broaden unrelated behavior.' },
+                  inScope: { kind: 'present', text: '- Bounded evidence for the active audit.' },
+                  outOfScope: { kind: 'present', text: '- Replacing the reviewer contract.' },
+                },
+              }),
+              expect.objectContaining({
+                path: '.docs/specs/2026-09-30-audit-fixture.md',
+                intent: {
+                  goals: { kind: 'absent' },
+                  nonGoals: { kind: 'absent' },
+                  inScope: { kind: 'absent' },
+                  outOfScope: { kind: 'absent' },
+                },
+              }),
             ]),
-            intent: {
-              goals: { kind: 'present', text: '- Preserve the documented outcome.' },
-              nonGoals: { kind: 'present', text: '- Do not broaden unrelated behavior.' },
-              inScope: { kind: 'present', text: '- Bounded evidence for the active audit.' },
-              outOfScope: { kind: 'present', text: '- Replacing the reviewer contract.' },
-            },
-          }),
-          expect.objectContaining({
-            path: '.docs/specs/2026-09-30-audit-fixture.md',
-            intent: {
-              goals: { kind: 'absent' }, nonGoals: { kind: 'absent' },
-              inScope: { kind: 'absent' }, outOfScope: { kind: 'absent' },
-            },
-          }),
-        ]) },
-        changes: {
-          omittedFiles: expect.arrayContaining([
-            expect.objectContaining({
-              path: 'a-per-file.ts',
-              digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
-              locator: expect.objectContaining({ kind: 'git-diff', path: 'a-per-file.ts' }),
-            }),
-            expect.objectContaining({
-              path: 'c-total-three.ts',
-              digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
-              locator: expect.objectContaining({ kind: 'git-diff', path: 'c-total-three.ts' }),
-            }),
-            expect.objectContaining({
-              path: 'é-per-file.ts',
-              digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
-              locator: expect.objectContaining({ kind: 'git-diff', path: 'é-per-file.ts' }),
-            }),
-          ]),
+          },
+          changes: {
+            omittedFiles: expect.arrayContaining([
+              expect.objectContaining({
+                path: 'a-per-file.ts',
+                digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+                locator: expect.objectContaining({ kind: 'git-diff', path: 'a-per-file.ts' }),
+              }),
+              expect.objectContaining({
+                path: 'c-total-three.ts',
+                digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+                locator: expect.objectContaining({ kind: 'git-diff', path: 'c-total-three.ts' }),
+              }),
+              expect.objectContaining({
+                path: 'é-per-file.ts',
+                digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+                locator: expect.objectContaining({ kind: 'git-diff', path: 'é-per-file.ts' }),
+              }),
+            ]),
+          },
         },
-      },
       },
     });
   });
@@ -643,7 +781,10 @@ describe('PRD-audit feature projection', () => {
     expect({ result, bytes: await readFile(historyPath, 'utf-8') }).toEqual({
       result: {
         ok: false,
-        fault: { dimension: 'history', detail: 'widening history at .pipeline/accepted-widenings.json is foreign to the active feature' },
+        fault: {
+          dimension: 'history',
+          detail: 'widening history at .pipeline/accepted-widenings.json is foreign to the active feature',
+        },
       },
       bytes: foreignHistory,
     });
@@ -656,13 +797,19 @@ describe('PRD-audit feature projection', () => {
     const caseHistory = {
       version: 'v2',
       feature: { version: 'v1', repository: 'fixture-repository', feature: 'audit-fixture' },
-      cases: [], suppressions: [],
-      prdWideningCases: [{
-        id: 'prd-case-1', domain: 'prd_widening',
-        originalSources: [{ sourceId: 'NC-1', snapshot: 'Original widening.' }],
-        currentSources: [{ sourceId: 'NC-1', snapshot: 'Current widening.', recordedAt: '2026-09-09T12:00:00.000Z' }],
-        relationships: [{ currentSourceId: 'NC-1', kind: 'same-case', caseId: 'prd-case-1', reason: 'Same behavior.' }],
-      }],
+      cases: [],
+      suppressions: [],
+      prdWideningCases: [
+        {
+          id: 'prd-case-1',
+          domain: 'prd_widening',
+          originalSources: [{ sourceId: 'NC-1', snapshot: 'Original widening.' }],
+          currentSources: [{ sourceId: 'NC-1', snapshot: 'Current widening.', recordedAt: '2026-09-09T12:00:00.000Z' }],
+          relationships: [
+            { currentSourceId: 'NC-1', kind: 'same-case', caseId: 'prd-case-1', reason: 'Same behavior.' },
+          ],
+        },
+      ],
     };
     await writeFile(casePath, JSON.stringify(caseHistory));
     await expect(buildPrdAuditProjection(root)).resolves.toMatchObject({
@@ -682,7 +829,10 @@ describe('PRD-audit feature projection', () => {
     }).toEqual({
       result: {
         ok: false,
-        fault: { dimension: 'history', detail: 'widening case history at .pipeline/remediation-cases.json is foreign to the active feature' },
+        fault: {
+          dimension: 'history',
+          detail: 'widening case history at .pipeline/remediation-cases.json is foreign to the active feature',
+        },
       },
       bytes: foreignCaseHistory,
     });
@@ -801,7 +951,8 @@ describe('PRD-audit feature projection', () => {
     const root = await fixture();
     const activeStoriesPath = join(root, '.docs', 'stories', 'audit-fixture.md');
     const foreignStoriesPath = join(root, '.docs', 'stories', 'foreign-fixture.md');
-    const foreignStories = '# Stories\n\n## Story foreign.1: Foreign obligation\n\n### Happy Path\n- Given foreign input, when reviewed, then it passes.\n';
+    const foreignStories =
+      '# Stories\n\n## Story foreign.1: Foreign obligation\n\n### Happy Path\n- Given foreign input, when reviewed, then it passes.\n';
     await Promise.all([rm(activeStoriesPath), writeFile(foreignStoriesPath, foreignStories)]);
 
     const result = await buildPrdAuditProjection(root);
@@ -829,14 +980,26 @@ describe('PRD-audit feature projection', () => {
     const legacy = await buildPrdAuditProjection(root);
     expect(legacy.ok && legacy.projection.unverifiedDoneWhen).toEqual([]);
 
-    await writeFile(statusPath, JSON.stringify({ tasks: [{
-      id: '4',
-      status: 'completed',
-      doneWhen: [
-        { check: '[test] the service-backed outcome holds', evidence: 'service unavailable', source: 'unverified', reason: 'service unavailable' },
-        { check: 'a reported outcome', evidence: 'reported', source: 'reported' },
-      ],
-    }] }));
+    await writeFile(
+      statusPath,
+      JSON.stringify({
+        tasks: [
+          {
+            id: '4',
+            status: 'completed',
+            doneWhen: [
+              {
+                check: '[test] the service-backed outcome holds',
+                evidence: 'service unavailable',
+                source: 'unverified',
+                reason: 'service unavailable',
+              },
+              { check: 'a reported outcome', evidence: 'reported', source: 'reported' },
+            ],
+          },
+        ],
+      }),
+    );
     const unverified = await buildPrdAuditProjection(root);
     expect(unverified.ok && unverified.projection.unverifiedDoneWhen).toEqual([
       { taskId: '4', check: '[test] the service-backed outcome holds', reason: 'service unavailable' },

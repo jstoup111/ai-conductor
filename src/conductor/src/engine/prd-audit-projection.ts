@@ -2,11 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative } from 'node:path';
 
-import {
-  buildArtifactResolutionContext,
-  resolveFeaturePlanPath,
-  resolveFeaturePrdPaths,
-} from './artifacts.js';
+import { buildArtifactResolutionContext, resolveFeaturePlanPath, resolveFeaturePrdPaths } from './artifacts.js';
 import { AcceptedWideningDecisionStore, type AcceptedWideningDecision } from './accepted-widenings.js';
 import {
   prdWideningCasesForState,
@@ -62,18 +58,20 @@ const PRD_AUDIT_PROJECTION_COMPONENT_LIMITS = {
   criteriaBytes: roundUpPowerOfTwo(Math.max(256 * 1024, PRD_AUDIT_PROJECTION_CORPUS_MAXIMA_BYTES.criteriaBytes)),
   prdIntentBytes: roundUpPowerOfTwo(PRD_AUDIT_PROJECTION_CORPUS_MAXIMA_BYTES.prdIntentBytes),
   coherenceBytes: roundUpPowerOfTwo(PRD_AUDIT_PROJECTION_CORPUS_MAXIMA_BYTES.coherenceBytes),
-  historyBytes: roundUpPowerOfTwo(Math.max(PRD_AUDIT_PROJECTION_MIN_HISTORY_BYTES, PRD_AUDIT_PROJECTION_CORPUS_MAXIMA_BYTES.historyBytes)),
+  historyBytes: roundUpPowerOfTwo(
+    Math.max(PRD_AUDIT_PROJECTION_MIN_HISTORY_BYTES, PRD_AUDIT_PROJECTION_CORPUS_MAXIMA_BYTES.historyBytes),
+  ),
 } as const;
 
 const PRD_AUDIT_PROJECTION_TOTAL_LIMIT_BYTES = roundUpPowerOfTwo(
   PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.planIntentBytes +
-  PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.planTasksBytes +
-  PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.criteriaBytes +
-  PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.prdIntentBytes +
-  PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.coherenceBytes +
-  PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.historyBytes +
-  PRD_AUDIT_DIFF_EXCERPT_TOTAL_BYTES +
-  PRD_AUDIT_PROJECTION_ENVELOPE_OVERHEAD_BYTES,
+    PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.planTasksBytes +
+    PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.criteriaBytes +
+    PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.prdIntentBytes +
+    PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.coherenceBytes +
+    PRD_AUDIT_PROJECTION_COMPONENT_LIMITS.historyBytes +
+    PRD_AUDIT_DIFF_EXCERPT_TOTAL_BYTES +
+    PRD_AUDIT_PROJECTION_ENVELOPE_OVERHEAD_BYTES,
 );
 
 export const PRD_AUDIT_PROJECTION_LIMITS = {
@@ -147,12 +145,13 @@ export interface PrdAuditProjection {
   };
   readonly history:
     | { readonly kind: 'absent' }
-  | { readonly decisions: readonly AcceptedWideningDecision[]; readonly cases: readonly RemediationCasePrdWideningRecord[] };
+    | {
+        readonly decisions: readonly AcceptedWideningDecision[];
+        readonly cases: readonly RemediationCasePrdWideningRecord[];
+      };
 }
 
-export type PrdIntentSection =
-  | { readonly kind: 'present'; readonly text: string }
-  | { readonly kind: 'absent' };
+export type PrdIntentSection = { readonly kind: 'present'; readonly text: string } | { readonly kind: 'absent' };
 
 export interface PrdIntentEvidence {
   readonly goals: PrdIntentSection;
@@ -203,7 +202,10 @@ function repoPath(projectRoot: string, path: string): string {
 function planIntent(plan: string): string | undefined {
   const match = /^##\s+Technical Approach\s*$/im.exec(plan);
   const section = match ? (plan.slice(match.index + match[0].length).split(/^##\s+/m, 1)[0] ?? '') : '';
-  const approach = section.split('\n').map((line) => line.trim()).find(Boolean);
+  const approach = section
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean);
   return approach ?? (/^#\s+(\S.*)$/m.exec(plan)?.[1]?.trim() || undefined);
 }
 
@@ -221,16 +223,26 @@ function criteriaFromStories(stories: string): {
   readonly malformed: readonly string[];
 } {
   const sealedCriteria = readSealedStoryCriteria(stories);
-  if (!sealedCriteria.ok) return { criteria: [], requirementReferencesByStory: new Map(), malformed: sealedCriteria.diagnostics.map((diagnostic) => diagnostic.detail) };
+  if (!sealedCriteria.ok)
+    return {
+      criteria: [],
+      requirementReferencesByStory: new Map(),
+      malformed: sealedCriteria.diagnostics.map((diagnostic) => diagnostic.detail),
+    };
 
-  const requirementReferencesByStory = new Map(splitStoryBlocks(stories)
-    .filter((block): block is typeof block & { readonly id: string } => block.id !== undefined)
-    .map((block) => [
-      block.id,
-      [...block.text.matchAll(/^\s*\*\*Requirements?\s*:\*\*\s*(.+?)\s*$/gim)]
-        .flatMap((match) => [...match[1].matchAll(/(?:(\.?[\w./-]+\.md)\s*:\s*)?\b(FR-\d+[A-Za-z]?)\b/gi)]
-          .map((reference) => ({ path: reference[1], requirementId: reference[2]!.toUpperCase() }))),
-    ]));
+  const requirementReferencesByStory = new Map(
+    splitStoryBlocks(stories)
+      .filter((block): block is typeof block & { readonly id: string } => block.id !== undefined)
+      .map((block) => [
+        block.id,
+        [...block.text.matchAll(/^\s*\*\*Requirements?\s*:\*\*\s*(.+?)\s*$/gim)].flatMap((match) =>
+          [...match[1].matchAll(/(?:(\.?[\w./-]+\.md)\s*:\s*)?\b(FR-\d+[A-Za-z]?)\b/gi)].map((reference) => ({
+            path: reference[1],
+            requirementId: reference[2]!.toUpperCase(),
+          })),
+        ),
+      ]),
+  );
   return {
     criteria: sealedCriteria.criteria,
     requirementReferencesByStory,
@@ -265,8 +277,12 @@ function resolveRequirementAssociations(
     });
     return {
       ...criterion,
-      requirementAssociations: associations.filter((association, index) =>
-        associations.findIndex((candidate) => candidate.path === association.path && candidate.requirementId === association.requirementId) === index),
+      requirementAssociations: associations.filter(
+        (association, index) =>
+          associations.findIndex(
+            (candidate) => candidate.path === association.path && candidate.requirementId === association.requirementId,
+          ) === index,
+      ),
     };
   });
 }
@@ -303,10 +319,14 @@ function prdIntent(prd: string): PrdIntentEvidence {
 }
 
 function parseNumstat(text: string): PrdAuditProjection['changes']['changedFiles'] {
-  return text.split('\n').filter(Boolean).map((line) => {
-    const [added, deleted, path] = line.split('\t');
-    return { path, additions: Number.parseInt(added, 10) || 0, deletions: Number.parseInt(deleted, 10) || 0 };
-  }).sort((left, right) => left.path.localeCompare(right.path));
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [added, deleted, path] = line.split('\t');
+      return { path, additions: Number.parseInt(added, 10) || 0, deletions: Number.parseInt(deleted, 10) || 0 };
+    })
+    .sort((left, right) => left.path.localeCompare(right.path));
 }
 
 function decodeGitQuotedPath(encoded: string): string {
@@ -324,7 +344,7 @@ function decodeGitQuotedPath(encoded: string): string {
       continue;
     }
     const escapedBytes: Record<string, number> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11 };
-    bytes.push(escaped === undefined ? 92 : escapedBytes[escaped] ?? escaped.charCodeAt(0));
+    bytes.push(escaped === undefined ? 92 : (escapedBytes[escaped] ?? escaped.charCodeAt(0)));
     index += 1;
   }
   return Buffer.from(bytes).toString('utf-8');
@@ -373,14 +393,18 @@ async function discoverLocalBase(git: GitRunner): Promise<string> {
   if (fromOrigin) return fromOrigin;
   const current = (await git(['symbolic-ref', '--short', 'HEAD'])).stdout.trim();
   const branches = (await git(['branch', '--format=%(refname:short)'])).stdout
-    .split('\n').map((line) => line.trim()).filter(Boolean);
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
   for (const candidate of ['main', 'master', 'trunk']) {
     if (branches.includes(candidate) && candidate !== current) return candidate;
   }
   return branches.find((branch) => branch !== current) ?? 'main';
 }
 
-async function scopedChanges(projectRoot: string): Promise<Extract<PrdAuditProjectionResult, { ok: true }>['projection']['changes'] | undefined> {
+async function scopedChanges(
+  projectRoot: string,
+): Promise<Extract<PrdAuditProjectionResult, { ok: true }>['projection']['changes'] | undefined> {
   const git = makeGitRunner(projectRoot);
   const base = await resolveBase(git, await discoverLocalBase(git));
   const [baseSha, headSha] = await Promise.all([git(['rev-parse', base.ref]), git(['rev-parse', 'HEAD'])]);
@@ -392,7 +416,12 @@ async function scopedChanges(projectRoot: string): Promise<Extract<PrdAuditProje
   if (changes.exitCode !== 0 || diff.exitCode !== 0) return undefined;
   const excerpts = boundedDiffExcerpts(diff.stdout, range);
   if (excerpts === undefined) return undefined;
-  return { base: mergeBase.stdout.trim(), head: headSha.stdout.trim(), changedFiles: parseNumstat(changes.stdout), ...excerpts };
+  return {
+    base: mergeBase.stdout.trim(),
+    head: headSha.stdout.trim(),
+    changedFiles: parseNumstat(changes.stdout),
+    ...excerpts,
+  };
 }
 
 type WideningHistoryResult =
@@ -403,10 +432,16 @@ const WIDENING_CASE_HISTORY_SOURCE = '.pipeline/remediation-cases.json';
 
 function wideningCaseHistoryFault(reason: RemediationCaseStoreFailureReason): WideningHistoryResult {
   if (reason === 'foreign-feature') {
-    return { kind: 'fault', detail: `widening case history at ${WIDENING_CASE_HISTORY_SOURCE} is foreign to the active feature` };
+    return {
+      kind: 'fault',
+      detail: `widening case history at ${WIDENING_CASE_HISTORY_SOURCE} is foreign to the active feature`,
+    };
   }
   if (reason === 'unknown-version') {
-    return { kind: 'fault', detail: `widening case history at ${WIDENING_CASE_HISTORY_SOURCE} has an unsupported version` };
+    return {
+      kind: 'fault',
+      detail: `widening case history at ${WIDENING_CASE_HISTORY_SOURCE} has an unsupported version`,
+    };
   }
   return { kind: 'fault', detail: `widening case history at ${WIDENING_CASE_HISTORY_SOURCE} is corrupt` };
 }
@@ -418,26 +453,29 @@ async function wideningHistory(projectRoot: string, activeFeature: string): Prom
   try {
     raw = JSON.parse(await readFile(path, 'utf-8')) as typeof raw;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { kind: 'fault', detail: `widening history at ${source} is corrupt` };
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+      return { kind: 'fault', detail: `widening history at ${source} is corrupt` };
   }
   const featureRead = await readRemediationCaseStoreFeature(projectRoot);
   if (!featureRead.ok) return wideningCaseHistoryFault(featureRead.reason);
   if (featureRead.feature !== undefined && featureRead.feature.feature !== activeFeature) {
     return wideningCaseHistoryFault('foreign-feature');
   }
-  const cases = featureRead.feature === undefined
-    ? undefined
-    : new RemediationCaseStore(projectRoot, {
-      ...featureRead.feature,
-      feature: activeFeature,
-    });
+  const cases =
+    featureRead.feature === undefined
+      ? undefined
+      : new RemediationCaseStore(projectRoot, {
+          ...featureRead.feature,
+          feature: activeFeature,
+        });
   if (raw === undefined) {
     if (cases === undefined) return { kind: 'available', history: { kind: 'absent' } };
     const readCases = await cases.read();
     if (!readCases.ok) return wideningCaseHistoryFault(readCases.reason);
     return { kind: 'available', history: { decisions: [], cases: prdWideningCasesForState(readCases.state) } };
   }
-  if (typeof raw.feature?.repository !== 'string') return { kind: 'fault', detail: `widening history at ${source} is corrupt` };
+  if (typeof raw.feature?.repository !== 'string')
+    return { kind: 'fault', detail: `widening history at ${source} is corrupt` };
   const read = await new AcceptedWideningDecisionStore(projectRoot, {
     version: 1,
     repository: raw.feature.repository,
@@ -447,10 +485,15 @@ async function wideningHistory(projectRoot: string, activeFeature: string): Prom
     if (cases === undefined) return { kind: 'available', history: { decisions: read.state.decisions, cases: [] } };
     const readCases = await cases.read();
     if (!readCases.ok) return wideningCaseHistoryFault(readCases.reason);
-    return { kind: 'available', history: { decisions: read.state.decisions, cases: prdWideningCasesForState(readCases.state) } };
+    return {
+      kind: 'available',
+      history: { decisions: read.state.decisions, cases: prdWideningCasesForState(readCases.state) },
+    };
   }
-  if (read.kind === 'foreign-feature') return { kind: 'fault', detail: `widening history at ${source} is foreign to the active feature` };
-  if (read.kind === 'unsupported') return { kind: 'fault', detail: `widening history at ${source} has an unsupported version` };
+  if (read.kind === 'foreign-feature')
+    return { kind: 'fault', detail: `widening history at ${source} is foreign to the active feature` };
+  if (read.kind === 'unsupported')
+    return { kind: 'fault', detail: `widening history at ${source} has an unsupported version` };
   return { kind: 'fault', detail: `widening history at ${source} is corrupt` };
 }
 
@@ -470,14 +513,22 @@ export async function buildPrdAuditProjection(
     return { ok: false, fault: { dimension: 'plan', detail: 'active plan is unreadable' } };
   }
   const intent = planIntent(plan);
-  const storiesRepoPath = await resolveFeatureStoriesRef(worktreeManifestSource(projectRoot), repoPath(projectRoot, planPath), plan);
-  if (!intent || !storiesRepoPath) return { ok: false, fault: { dimension: 'plan', detail: 'active plan has incomplete audit context' } };
+  const storiesRepoPath = await resolveFeatureStoriesRef(
+    worktreeManifestSource(projectRoot),
+    repoPath(projectRoot, planPath),
+    plan,
+  );
+  if (!intent || !storiesRepoPath)
+    return { ok: false, fault: { dimension: 'plan', detail: 'active plan has incomplete audit context' } };
 
   let stories: string;
   try {
     stories = await readFile(join(projectRoot, storiesRepoPath), 'utf-8');
   } catch {
-    return { ok: false, fault: { source: storiesRepoPath, dimension: 'stories', detail: 'sealed stories are unreadable' } };
+    return {
+      ok: false,
+      fault: { source: storiesRepoPath, dimension: 'stories', detail: 'sealed stories are unreadable' },
+    };
   }
   const parsedCriteria = criteriaFromStories(stories);
   if (parsedCriteria.malformed.length > 0) {
@@ -488,15 +539,35 @@ export async function buildPrdAuditProjection(
   }
   const taskBodies = parsePlanTaskBodies(plan);
   const doneWhen = parsePlanTaskDoneWhen(plan);
-  const tasks = [...taskBodies].map(([id, body]) => ({ id, storyIds: parsePlanTaskStoryIds(body), doneWhen: doneWhen.get(id) ?? [] }));
+  const tasks = [...taskBodies].map(([id, body]) => ({
+    id,
+    storyIds: parsePlanTaskStoryIds(body),
+    doneWhen: doneWhen.get(id) ?? [],
+  }));
   if (doneWhen.malformedTaskIds.size > 0) {
-    return { ok: false, fault: { dimension: 'plan task completion conditions', detail: `tasks with malformed Done when blocks: ${[...doneWhen.malformedTaskIds].join(', ')}` } };
+    return {
+      ok: false,
+      fault: {
+        dimension: 'plan task completion conditions',
+        detail: `tasks with malformed Done when blocks: ${[...doneWhen.malformedTaskIds].join(', ')}`,
+      },
+    };
   }
   const tasksWithoutDoneWhen = tasks.filter((task) => task.doneWhen.length === 0).map((task) => task.id);
   if (tasksWithoutDoneWhen.length > 0) {
-    return { ok: false, fault: { dimension: 'plan task completion conditions', detail: `tasks missing Done when checks: ${tasksWithoutDoneWhen.join(', ')}` } };
+    return {
+      ok: false,
+      fault: {
+        dimension: 'plan task completion conditions',
+        detail: `tasks missing Done when checks: ${tasksWithoutDoneWhen.join(', ')}`,
+      },
+    };
   }
-  if (parsedCriteria.criteria.length === 0 || tasks.length === 0) return { ok: false, fault: { dimension: 'obligations', detail: 'active stories or plan contain no audit obligations' } };
+  if (parsedCriteria.criteria.length === 0 || tasks.length === 0)
+    return {
+      ok: false,
+      fault: { dimension: 'obligations', detail: 'active stories or plan contain no audit obligations' },
+    };
 
   let coherence: PrdAuditProjection['coherence'] = { kind: 'absent' };
   const coherenceArtifact = await resolveFeatureArtifact(
@@ -506,13 +577,17 @@ export async function buildPrdAuditProjection(
     async () => [`.docs/coherence/${basename(planPath, '.md')}.md`],
   );
   const coherencePath = coherenceArtifact.paths[0];
-  if (coherencePath !== undefined && !(coherenceArtifact.origin === 'manifest' && coherenceArtifact.missing.includes(coherencePath))) {
+  if (
+    coherencePath !== undefined &&
+    !(coherenceArtifact.origin === 'manifest' && coherenceArtifact.missing.includes(coherencePath))
+  ) {
     try {
       const parsed = parseCoherenceArtifact(await readFile(join(projectRoot, coherencePath), 'utf-8'));
       if (!parsed.ok) return { ok: false, fault: { dimension: 'coherence', detail: parsed.reason } };
       coherence = parsed.rows;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { ok: false, fault: { dimension: 'coherence', detail: 'active coherence is unreadable' } };
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        return { ok: false, fault: { dimension: 'coherence', detail: 'active coherence is unreadable' } };
     }
   }
 
@@ -531,30 +606,36 @@ export async function buildPrdAuditProjection(
     );
     const coherenceWaiverPath = coherenceWaiverArtifact.paths[0];
     try {
-      const sources = await Promise.all(prdPaths.sort().map(async (prdPath) => {
-        const source = await readFile(prdPath, 'utf-8');
-        return {
-          path: repoPath(projectRoot, prdPath),
-          requirements: prdRequirements(source),
-          intent: prdIntent(source),
-        };
-      }));
+      const sources = await Promise.all(
+        prdPaths.sort().map(async (prdPath) => {
+          const source = await readFile(prdPath, 'utf-8');
+          return {
+            path: repoPath(projectRoot, prdPath),
+            requirements: prdRequirements(source),
+            intent: prdIntent(source),
+          };
+        }),
+      );
       const first = sources[0]!;
       let waivedRequirements: readonly (PrdAuditRequirementAssociation & { readonly rationale: string })[] = [];
-      if (coherenceWaiverPath !== undefined
-        && !(coherenceWaiverArtifact.origin === 'manifest' && coherenceWaiverArtifact.missing.includes(coherenceWaiverPath))) {
+      if (
+        coherenceWaiverPath !== undefined &&
+        !(
+          coherenceWaiverArtifact.origin === 'manifest' && coherenceWaiverArtifact.missing.includes(coherenceWaiverPath)
+        )
+      ) {
         try {
-          const waiver = parseCoherenceWaiverDeclaration(await readFile(
-            join(projectRoot, coherenceWaiverPath),
-            'utf-8',
-          ));
+          const waiver = parseCoherenceWaiverDeclaration(
+            await readFile(join(projectRoot, coherenceWaiverPath), 'utf-8'),
+          );
           if (waiver) {
             waivedRequirements = waiver.gapIds
               .map((id) => id.toUpperCase())
               .filter((id) => /^FR-\d+[A-Za-z]?$/.test(id))
               .flatMap((requirementId) => {
-                const declarations = sources.filter((source) => source.requirements
-                  .some((requirement) => requirement.id.toUpperCase() === requirementId));
+                const declarations = sources.filter((source) =>
+                  source.requirements.some((requirement) => requirement.id.toUpperCase() === requirementId),
+                );
                 return declarations.length === 1
                   ? [{ path: declarations[0]!.path, requirementId, rationale: waiver.rationale }]
                   : [];
@@ -562,7 +643,10 @@ export async function buildPrdAuditProjection(
           }
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            return { ok: false, fault: { dimension: 'coherence-waiver', detail: 'active coherence waiver is unreadable' } };
+            return {
+              ok: false,
+              fault: { dimension: 'coherence-waiver', detail: 'active coherence waiver is unreadable' },
+            };
           }
         }
       }
@@ -584,7 +668,10 @@ export async function buildPrdAuditProjection(
     // Legacy and pre-BUILD projects have no task-status sidecar. Its absence
     // means no explicit unverified close, rather than an audit input fault.
   }
-  const [changes, history] = await Promise.all([scopedChanges(projectRoot), wideningHistory(projectRoot, basename(planPath, '.md'))]);
+  const [changes, history] = await Promise.all([
+    scopedChanges(projectRoot),
+    wideningHistory(projectRoot, basename(planPath, '.md')),
+  ]);
   if (!changes) return { ok: false, fault: { dimension: 'changes', detail: 'scoped git changes are unavailable' } };
   if (history.kind === 'fault') return { ok: false, fault: { dimension: 'history', detail: history.detail } };
 
