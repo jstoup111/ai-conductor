@@ -638,7 +638,12 @@ describe('spooling exporters', () => {
 
   it('keeps the child event bus emitting after a live cap-lock timeout falls back to direct export', async () => {
     const directory = await temporaryDirectory();
-    await writeFile(join(directory, '.cap.lock'), JSON.stringify({ pid: 41_003, createdAt: Date.now() }));
+    const capLock = join(directory, '.cap.lock');
+    await mkdir(capLock, { recursive: true });
+    await writeFile(
+      join(capLock, 'owner-41003-live-cap-owner'),
+      JSON.stringify({ pid: 41_003, createdAt: Date.now() }),
+    );
     const store = new SpoolStore(directory, {
       maxBytes: 1024,
       capLockAcquireTimeoutMs: 5,

@@ -33,12 +33,12 @@ interface SpoolFileHandle {
 
 /** Injectable filesystem boundary for durability and publication failure tests. */
 export interface SpoolFilesystem {
-  mkdir(path: string, options: { recursive: true; mode: number }): Promise<string | undefined>;
+  mkdir(path: string, options: { recursive?: boolean; mode: number }): Promise<string | undefined>;
   open(path: string, flags: string): Promise<SpoolFileHandle>;
   readdir(path: string): Promise<string[]>;
   readFile(path: string): Promise<Buffer>;
   rename(source: string, destination: string): Promise<void>;
-  rm(path: string, options: { force: true }): Promise<void>;
+  rm(path: string, options: { force: true; recursive?: boolean }): Promise<void>;
   stat(path: string): Promise<{ size: number; mtimeMs: number }>;
 }
 
@@ -89,22 +89,15 @@ interface LockOwner {
   token: string;
 }
 
-function lockOwner(contents: Buffer): LockOwner | undefined {
-  try {
-    const parsed: unknown = JSON.parse(contents.toString('utf8'));
-    if (typeof parsed !== 'object' || parsed === null || !('pid' in parsed) || !('token' in parsed)) return undefined;
-    const { pid, token } = parsed as { pid?: unknown; token?: unknown };
-    return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 && typeof token === 'string' && token.length > 0
-      ? { pid, token }
-      : undefined;
-  } catch {
-    return undefined;
-  }
+function ownerEntryName(owner: LockOwner): string {
+  return `owner-${owner.pid}-${owner.token}`;
 }
 
-function isOwner(contents: Buffer, owner: LockOwner): boolean {
-  const current = lockOwner(contents);
-  return current?.pid === owner.pid && current.token === owner.token;
+function lockOwnerFromEntryName(name: string): LockOwner | undefined {
+  const match = /^owner-([1-9]\d*)-(.+)$/.exec(name);
+  if (match === null) return undefined;
+  const pid = Number(match[1]);
+  return Number.isSafeInteger(pid) && match[2].length > 0 ? { pid, token: match[2] } : undefined;
 }
 
 /**
@@ -248,51 +241,34 @@ export class SpoolStore {
   /** Serializes cap eviction and publication across independent writer runtimes. */
   private async withCapLock<T>(operation: () => Promise<T>): Promise<T> {
     const lockPath = join(this.root, '.cap.lock');
-    let lock: SpoolFileHandle;
-    let owner: LockOwner;
+    let lock: SpoolFileHandle | undefined;
+    let ownerEntryPath: string | undefined;
     const deadline = this.lockNow() + this.capLockAcquireTimeoutMs;
     for (;;) {
       if (this.lockNow() >= deadline) {
         throw new Error(`Timed out acquiring spool cap lock after ${this.capLockAcquireTimeoutMs}ms`);
       }
-      if (await this.reclaimAbandonedCapRecoveryLocks(lockPath)) {
-        await this.yieldForCapLock();
-        continue;
-      }
-      try {
-        lock = await this.filesystem.open(lockPath, 'wx');
-        owner = { pid: this.pid, token: this.randomBytes(16).toString('hex') };
+      await this.reclaimAbandonedCapLockAttempts(lockPath);
+      const acquired = await this.tryAcquireCapLock(lockPath);
+      if (acquired !== undefined) {
+        ({ lock, ownerEntryPath } = acquired);
         break;
-      } catch (error) {
-        if (!alreadyExists(error)) throw error;
-        if (await this.reclaimAbandonedCapLock(lockPath)) continue;
-        if (this.lockNow() >= deadline) {
-          throw new Error(`Timed out acquiring spool cap lock after ${this.capLockAcquireTimeoutMs}ms`);
-        }
-        await this.yieldForCapLock();
       }
+      if (await this.reclaimAbandonedCapLock(lockPath)) continue;
+      if (this.lockNow() >= deadline) {
+        throw new Error(`Timed out acquiring spool cap lock after ${this.capLockAcquireTimeoutMs}ms`);
+      }
+      await this.yieldForCapLock();
     }
 
     let value: T | undefined;
     let failure: unknown;
     try {
-      await lock.writeFile(Buffer.from(JSON.stringify({ ...owner, createdAt: this.lockNow() })));
-      await lock.sync();
       value = await operation();
     } catch (error) {
       failure = error;
     }
-    const releaseFailures: unknown[] = [];
-    try {
-      await lock.close();
-    } catch (error) {
-      releaseFailures.push(error);
-    }
-    try {
-      await this.removeOwnedLock(lockPath, owner);
-    } catch (error) {
-      releaseFailures.push(error);
-    }
+    const releaseFailures = await this.releaseCapLock(lock!, ownerEntryPath!);
     if (failure !== undefined || releaseFailures.length > 0) {
       throw new AggregateError(
         [...(failure === undefined ? [] : [failure]), ...releaseFailures],
@@ -302,124 +278,99 @@ export class SpoolStore {
     return value as T;
   }
 
-  /**
-   * Every recovery attempt is keyed by the cap owner's immutable token. That
-   * makes one reclaimer the sole actor allowed to remove that incarnation;
-   * later cap owners have another token and are never addressed by stale work.
-   */
-  private async reclaimAbandonedCapLock(lockPath: string): Promise<boolean> {
-    let observed: LockOwner;
-    try {
-      observed = lockOwner(await this.filesystem.readFile(lockPath))!;
-    } catch (error) {
-      if (isMissing(error)) return true;
-      throw error;
-    }
-    if (observed === undefined || this.processIsAlive(observed.pid)) return false;
-
-    const recoveryPath = `${lockPath}.reclaim.${observed.token}`;
-    let recovery: SpoolFileHandle;
-    const recoveryOwner = { pid: this.pid, token: this.randomBytes(16).toString('hex') };
-    try {
-      recovery = await this.filesystem.open(recoveryPath, 'wx');
-    } catch (error) {
-      if (alreadyExists(error)) {
-        await this.reclaimOrphanedCapRecoveryLock(recoveryPath);
-        return false;
-      }
-      throw error;
-    }
-
-    let reclaimed = false;
-    let failure: unknown;
-    try {
-      await recovery.writeFile(Buffer.from(JSON.stringify({ ...recoveryOwner, createdAt: this.lockNow() })));
-      await recovery.sync();
-      try {
-        const current = await this.filesystem.readFile(lockPath);
-        // A recovery marker blocks new contenders before this unlink. Its
-        // owner-keyed name also means no second stale reclaimer can repeat it.
-        if (isOwner(current, observed) && !this.processIsAlive(observed.pid)) {
-          await this.removeOwnedLock(lockPath, observed);
-          reclaimed = true;
-        }
-      } catch (error) {
-        if (isMissing(error)) {
-          reclaimed = true;
-        } else {
-          throw error;
-        }
-      }
-    } catch (error) {
-      failure = error;
-    }
+  private async releaseCapLock(lock: SpoolFileHandle, ownerEntryPath: string): Promise<unknown[]> {
     const releaseFailures: unknown[] = [];
     try {
-      await recovery.close();
+      await lock.close();
     } catch (error) {
       releaseFailures.push(error);
     }
     try {
-      await this.removeOwnedLock(recoveryPath, recoveryOwner);
+      // The owner entry, unlike .cap.lock itself, is immutable for this
+      // incarnation. A delayed release can therefore only remove its own
+      // entry; after a successor replaces the lock directory this is a no-op.
+      await this.filesystem.rm(ownerEntryPath, { force: true });
     } catch (error) {
       releaseFailures.push(error);
     }
-    if (failure !== undefined || releaseFailures.length > 0) {
-      throw new AggregateError(
-        [...(failure === undefined ? [] : [failure]), ...releaseFailures],
-        'Spool cap lock recovery failed',
-      );
-    }
-    return reclaimed;
+    return releaseFailures;
   }
 
-  /** A crashed reclaimer can be removed only when its own recorded owner is dead. */
-  private async reclaimOrphanedCapRecoveryLock(recoveryPath: string): Promise<void> {
-    let contents: Buffer;
+  /** Attempts one directory-replacement acquisition without addressing a shared owner path. */
+  private async tryAcquireCapLock(
+    lockPath: string,
+  ): Promise<{ lock: SpoolFileHandle; ownerEntryPath: string } | undefined> {
+    const owner = { pid: this.pid, token: this.randomBytes(16).toString('hex') };
+    const attemptPath = `${lockPath}.acquire.${owner.pid}.${owner.token}`;
+    const attemptEntryPath = join(attemptPath, ownerEntryName(owner));
     try {
-      contents = await this.filesystem.readFile(recoveryPath);
+      await this.filesystem.mkdir(attemptPath, { recursive: false, mode: 0o700 });
     } catch (error) {
-      if (isMissing(error)) return;
+      if (alreadyExists(error)) return undefined;
       throw error;
     }
-    const owner = lockOwner(contents);
-    if (owner !== undefined && !this.processIsAlive(owner.pid)) await this.removeOwnedLock(recoveryPath, owner);
+
+    let lock: SpoolFileHandle | undefined;
+    try {
+      lock = await this.filesystem.open(attemptEntryPath, 'wx');
+      await lock.writeFile(Buffer.from(JSON.stringify({ ...owner, createdAt: this.lockNow() })));
+      await lock.sync();
+      await this.filesystem.rename(attemptPath, lockPath);
+      return { lock, ownerEntryPath: join(lockPath, ownerEntryName(owner)) };
+    } catch (error) {
+      try {
+        await lock?.close();
+      } finally {
+        await this.filesystem.rm(attemptEntryPath, { force: true }).catch(() => undefined);
+        await this.filesystem.rm(attemptPath, { force: true, recursive: true }).catch(() => undefined);
+      }
+      if (alreadyExists(error) || (error as NodeJS.ErrnoException).code === 'ENOTEMPTY') return undefined;
+      throw error;
+    }
   }
 
-  /** Returns true while a live or unproven recovery marker owns the gap. */
-  private async reclaimAbandonedCapRecoveryLocks(lockPath: string): Promise<boolean> {
+  /** Removes a dead owner entry only; a successor directory cannot contain that entry name. */
+  private async reclaimAbandonedCapLock(lockPath: string): Promise<boolean> {
+    let entries: string[];
+    try {
+      entries = await this.filesystem.readdir(lockPath);
+    } catch (error) {
+      if (isMissing(error)) return true;
+      if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') return false;
+      throw error;
+    }
+    if (entries.length !== 1) return false;
+    const owner = lockOwnerFromEntryName(entries[0]);
+    if (owner === undefined || this.processIsAlive(owner.pid)) return false;
+    await this.filesystem.rm(join(lockPath, entries[0]), { force: true });
+    return true;
+  }
+
+  /** Clears only dead, private acquisition directories; they never name a live lock. */
+  private async reclaimAbandonedCapLockAttempts(lockPath: string): Promise<void> {
     let names: string[];
     try {
       names = await this.filesystem.readdir(this.root);
     } catch (error) {
-      if (isMissing(error)) return false;
-      throw error;
-    }
-    const prefix = `${lockPath.split('/').pop()}.reclaim.`;
-    let blocked = false;
-    for (const name of names.filter((candidate) => candidate.startsWith(prefix))) {
-      const path = join(this.root, name);
-      await this.reclaimOrphanedCapRecoveryLock(path);
-      try {
-        const owner = lockOwner(await this.filesystem.readFile(path));
-        if (owner === undefined || this.processIsAlive(owner.pid)) blocked = true;
-      } catch (error) {
-        if (!isMissing(error)) throw error;
-      }
-    }
-    return blocked;
-  }
-
-  /** Never remove a reused path unless it still contains this caller's token. */
-  private async removeOwnedLock(path: string, owner: LockOwner): Promise<void> {
-    let contents: Buffer;
-    try {
-      contents = await this.filesystem.readFile(path);
-    } catch (error) {
       if (isMissing(error)) return;
       throw error;
     }
-    if (isOwner(contents, owner)) await this.filesystem.rm(path, { force: true });
+    const prefix = `${lockPath.split('/').pop()}.acquire.`;
+    for (const name of names.filter((candidate) => candidate.startsWith(prefix))) {
+      const path = join(this.root, name);
+      let entries: string[];
+      try {
+        entries = await this.filesystem.readdir(path);
+      } catch (error) {
+        if (isMissing(error)) continue;
+        throw error;
+      }
+      if (entries.length !== 1) continue;
+      const owner = lockOwnerFromEntryName(entries[0]);
+      if (owner === undefined || this.processIsAlive(owner.pid)) continue;
+      await this.filesystem.rm(join(path, entries[0]), { force: true });
+      await this.filesystem.rm(path, { force: true, recursive: true });
+    }
   }
 
   private async allBatches(): Promise<SpoolBatch[]> {

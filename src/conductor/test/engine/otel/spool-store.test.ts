@@ -30,6 +30,17 @@ function owner(pid: number, token: string): string {
   return JSON.stringify({ pid, token, createdAt: 0 });
 }
 
+function ownerEntry(pid: number, token: string): string {
+  return `owner-${pid}-${token}`;
+}
+
+async function seedCapLock(directory: string, pid: number, token: string): Promise<string> {
+  const lockPath = join(directory, '.cap.lock');
+  await mkdir(lockPath, { recursive: true });
+  await writeFile(join(lockPath, ownerEntry(pid, token)), owner(pid, token));
+  return lockPath;
+}
+
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
@@ -187,7 +198,7 @@ describe('SpoolStore', () => {
   it('reclaims a cap lock held by a dead writer so trace and metric writers both complete', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, '.cap.lock'), owner(41_001, 'dead-cap-owner'));
+    await seedCapLock(directory, 41_001, 'dead-cap-owner');
     const store = new SpoolStore(directory, {
       maxBytes: 1024,
       isProcessAlive: (pid) => pid !== 41_001,
@@ -201,15 +212,15 @@ describe('SpoolStore', () => {
       [expect.objectContaining({ size: 4 })],
       [expect.objectContaining({ size: 6 })],
     ]);
-    await expect(readdir(directory)).resolves.not.toContain('.cap.lock');
+    await expect(readdir(join(directory, '.cap.lock'))).resolves.toEqual([]);
   });
 
   it('bounds acquisition when a cap lock has no provable owner', async () => {
     const directory = await temporaryDirectory();
     const lockPath = join(directory, '.cap.lock');
     await mkdir(directory, { recursive: true });
-    await writeFile(lockPath, 'incomplete owner record');
-    await utimes(lockPath, (Date.now() - 60_001) / 1_000, (Date.now() - 60_001) / 1_000);
+    await mkdir(lockPath, { recursive: true });
+    await writeFile(join(lockPath, 'unprovable-owner'), 'incomplete owner record');
     let lockNow = 0;
     const store = new SpoolStore(directory, {
       maxBytes: 1024,
@@ -223,13 +234,13 @@ describe('SpoolStore', () => {
     await expect(store.write('traces', Buffer.from('span'))).rejects.toThrow(
       'Timed out acquiring spool cap lock after 2ms',
     );
-    await expect(readFile(lockPath, 'utf8')).resolves.toBe('incomplete owner record');
+    await expect(readFile(join(lockPath, 'unprovable-owner'), 'utf8')).resolves.toBe('incomplete owner record');
   });
 
   it('does not retry acquisition after reclaiming a lock consumes its deadline', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, '.cap.lock'), owner(41_002, 'expired-cap-owner'));
+    await seedCapLock(directory, 41_002, 'expired-cap-owner');
     let lockNow = 0;
     const store = new SpoolStore(directory, {
       maxBytes: 1024,
@@ -246,14 +257,13 @@ describe('SpoolStore', () => {
     );
   });
 
-  it('reclaims an orphaned recovery lock so trace and metric writes both complete', async () => {
+  it('cleans a dead private acquisition directory before trace and metric writes complete', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
     let lockNow = 1_727_000_000_000;
-    await Promise.all([
-      writeFile(join(directory, '.cap.lock'), owner(41_003, 'dead-cap-owner')),
-      writeFile(join(directory, '.cap.lock.reclaim.dead-cap-owner'), owner(41_004, 'dead-reclaimer')),
-    ]);
+    const abandonedAttempt = join(directory, '.cap.lock.acquire.41004.dead-reclaimer');
+    await mkdir(abandonedAttempt, { recursive: true });
+    await writeFile(join(abandonedAttempt, ownerEntry(41_004, 'dead-reclaimer')), owner(41_004, 'dead-reclaimer'));
     const store = new SpoolStore(directory, {
       maxBytes: 1024,
       capLockAcquireTimeoutMs: 10,
@@ -266,77 +276,170 @@ describe('SpoolStore', () => {
 
     await expect(store.write('traces', Buffer.from('span'))).resolves.toMatchObject({ size: 4 });
     await expect(store.write('metrics', Buffer.from('metric'))).resolves.toMatchObject({ size: 6 });
-    await expect(readdir(directory)).resolves.not.toEqual(
-      expect.arrayContaining(['.cap.lock', '.cap.lock.reclaim.dead-cap-owner']),
-    );
+    await expect(readdir(directory)).resolves.not.toContain('.cap.lock.acquire.41004.dead-reclaimer');
   });
 
-  it('does not remove a fresh recovery lock created after it claims an orphan', async () => {
+  it('keeps a fresh cap owner through a stale reclaimer and delayed release without overlapping capped writes', async () => {
     const directory = await temporaryDirectory();
-    const recoveryPath = join(directory, '.cap.lock.reclaim.abandoned-cap-owner');
-    const staleContents = Buffer.from(owner(41_004, 'stale-reclaimer'));
-    const freshContents = Buffer.from(owner(41_005, 'fresh-reclaimer'));
     await mkdir(directory, { recursive: true });
-    await writeFile(recoveryPath, staleContents);
-    let replaced = false;
-    const store = new SpoolStore(directory, {
-      maxBytes: 1024,
-      isProcessAlive: (pid) => pid === 41_005,
-      filesystem: filesystem({
-        readFile: async (path) => {
-          const contents = await readFile(path);
-          if (!replaced && path.includes('.cap.lock.reclaim')) {
-            replaced = true;
-            await writeFile(recoveryPath, freshContents);
+    const staleOwner = { pid: 41_012, token: 'stale-cap-owner' };
+    const lockPath = await seedCapLock(directory, staleOwner.pid, staleOwner.token);
+    const staleEntryPath = join(lockPath, ownerEntry(staleOwner.pid, staleOwner.token));
+    let pauseStaleRemoval = true;
+    let staleRemovalReached!: () => void;
+    const staleRemoval = new Promise<void>((resolve) => {
+      staleRemovalReached = resolve;
+    });
+    let resumeStaleRemoval!: () => void;
+    const resumeStale = new Promise<void>((resolve) => {
+      resumeStaleRemoval = resolve;
+    });
+    let holdFreshCriticalSection = false;
+    let freshCriticalSectionReached!: () => void;
+    const freshCriticalSection = new Promise<void>((resolve) => {
+      freshCriticalSectionReached = resolve;
+    });
+    let releaseFreshCriticalSection!: () => void;
+    const releaseFresh = new Promise<void>((resolve) => {
+      releaseFreshCriticalSection = resolve;
+    });
+    let activeCriticalSections = 0;
+    let maximumCriticalSections = 0;
+    const raceFilesystem = filesystem({
+      async rm(path, options): Promise<void> {
+        if (pauseStaleRemoval && path === staleEntryPath) {
+          pauseStaleRemoval = false;
+          staleRemovalReached();
+          await resumeStale;
+        }
+        await rm(path, options);
+      },
+      async rename(source, destination): Promise<void> {
+        if (destination.endsWith('.pb')) {
+          activeCriticalSections += 1;
+          maximumCriticalSections = Math.max(maximumCriticalSections, activeCriticalSections);
+          if (holdFreshCriticalSection) {
+            freshCriticalSectionReached();
+            await releaseFresh;
           }
-          return contents;
-        },
-      }),
+          activeCriticalSections -= 1;
+        }
+        await rename(source, destination);
+      },
+    });
+    const liveness = (pid: number): boolean => pid !== staleOwner.pid;
+    const first = new SpoolStore(directory, {
+      maxBytes: 12,
+      pid: 41_013,
+      randomBytes: (size) => Buffer.alloc(size, 1),
+      isProcessAlive: liveness,
+      filesystem: raceFilesystem,
+    });
+    const second = new SpoolStore(directory, {
+      maxBytes: 12,
+      pid: 41_014,
+      randomBytes: (size) => Buffer.alloc(size, 2),
+      isProcessAlive: liveness,
+      filesystem: raceFilesystem,
     });
 
-    await (
-      store as unknown as { reclaimOrphanedCapRecoveryLock(path: string): Promise<void> }
-    ).reclaimOrphanedCapRecoveryLock(recoveryPath);
+    const firstWrite = first.write('traces', Buffer.alloc(8));
+    await staleRemoval;
+    await second.write('metrics', Buffer.alloc(8));
+    holdFreshCriticalSection = true;
+    const secondWrite = second.write('metrics', Buffer.alloc(8));
+    await freshCriticalSection;
+    resumeStaleRemoval();
+    await vi.waitFor(async () =>
+      expect(await readdir(lockPath)).toEqual([ownerEntry(41_014, '02020202020202020202020202020202')]),
+    );
+    releaseFreshCriticalSection();
+    await Promise.all([firstWrite, secondWrite]);
 
-    await expect(readFile(recoveryPath)).resolves.toEqual(freshContents);
+    expect({ maximumCriticalSections, totalBytes: await first.totalBytes() }).toEqual({
+      maximumCriticalSections: 1,
+      totalBytes: 8,
+    });
   });
 
-  it('does not remove a successor cap lock when a stale reclaimer loses its observed owner', async () => {
+  it('does not let a delayed release remove a successor cap owner', async () => {
     const directory = await temporaryDirectory();
-    const capPath = join(directory, '.cap.lock');
-    const abandonedContents = Buffer.from(owner(41_006, 'abandoned-cap-owner'));
-    const successorContents = Buffer.from(owner(41_007, 'successor-cap-owner'));
     await mkdir(directory, { recursive: true });
-    await writeFile(capPath, abandonedContents);
-    let replaced = false;
-    const store = new SpoolStore(directory, {
-      maxBytes: 1024,
-      pid: 41_008,
-      isProcessAlive: (pid) => pid === 41_007,
-      filesystem: filesystem({
-        readFile: async (path) => {
-          const contents = await readFile(path);
-          if (!replaced && path === capPath) {
-            replaced = true;
-            await writeFile(capPath, successorContents);
-          }
-          return contents;
-        },
-      }),
+    const releasedOwner = { pid: 41_015, token: 'released-cap-owner' };
+    const lockPath = await seedCapLock(directory, releasedOwner.pid, releasedOwner.token);
+    const releasedEntryPath = join(lockPath, ownerEntry(releasedOwner.pid, releasedOwner.token));
+    let releaseRemovalReached!: () => void;
+    const releaseRemoval = new Promise<void>((resolve) => {
+      releaseRemovalReached = resolve;
+    });
+    let resumeReleaseRemoval!: () => void;
+    const resumeRelease = new Promise<void>((resolve) => {
+      resumeReleaseRemoval = resolve;
+    });
+    let pauseReleaseRemoval = true;
+    let activeCriticalSections = 0;
+    let maximumCriticalSections = 0;
+    let successorCriticalSectionReached!: () => void;
+    const successorCriticalSection = new Promise<void>((resolve) => {
+      successorCriticalSectionReached = resolve;
+    });
+    let releaseSuccessorCriticalSection!: () => void;
+    const releaseSuccessor = new Promise<void>((resolve) => {
+      releaseSuccessorCriticalSection = resolve;
+    });
+    const raceFilesystem = filesystem({
+      async rm(path, options): Promise<void> {
+        if (pauseReleaseRemoval && path === releasedEntryPath) {
+          pauseReleaseRemoval = false;
+          releaseRemovalReached();
+          await resumeRelease;
+        }
+        await rm(path, options);
+      },
+      async rename(source, destination): Promise<void> {
+        if (destination.endsWith('.pb')) {
+          activeCriticalSections += 1;
+          maximumCriticalSections = Math.max(maximumCriticalSections, activeCriticalSections);
+          successorCriticalSectionReached();
+          await releaseSuccessor;
+          activeCriticalSections -= 1;
+        }
+        await rename(source, destination);
+      },
+    });
+    const releaser = new SpoolStore(directory, { maxBytes: 12, filesystem: raceFilesystem });
+    const successor = new SpoolStore(directory, {
+      maxBytes: 12,
+      pid: 41_016,
+      randomBytes: (size) => Buffer.alloc(size, 3),
+      isProcessAlive: (pid) => pid !== releasedOwner.pid,
+      filesystem: raceFilesystem,
     });
 
-    await (store as unknown as { reclaimAbandonedCapLock(path: string): Promise<boolean> }).reclaimAbandonedCapLock(
-      capPath,
-    );
+    const delayedRelease = (
+      releaser as unknown as {
+        releaseCapLock(lock: { close(): Promise<void> }, ownerEntryPath: string): Promise<unknown[]>;
+      }
+    ).releaseCapLock({ close: async () => undefined }, releasedEntryPath);
+    await releaseRemoval;
+    const successorWrite = successor.write('traces', Buffer.alloc(8));
+    await successorCriticalSection;
+    resumeReleaseRemoval();
+    await delayedRelease;
+    await expect(readdir(lockPath)).resolves.toEqual([ownerEntry(41_016, '03030303030303030303030303030303')]);
+    releaseSuccessorCriticalSection();
+    await successorWrite;
 
-    await expect(readFile(capPath)).resolves.toEqual(successorContents);
-    await expect(readdir(directory)).resolves.not.toContain('.cap.lock.reclaim.abandoned-cap-owner');
+    expect({ maximumCriticalSections, totalBytes: await successor.totalBytes() }).toEqual({
+      maximumCriticalSections: 1,
+      totalBytes: 8,
+    });
   });
 
   it('serializes two reclaimers through one abandoned cap-lock incarnation and preserves the byte cap', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, '.cap.lock'), owner(41_009, 'dead-cap-owner'));
+    await seedCapLock(directory, 41_009, 'dead-cap-owner');
     let activeCriticalSections = 0;
     let maximumCriticalSections = 0;
     let releaseFirst!: () => void;
@@ -388,7 +491,7 @@ describe('SpoolStore', () => {
   it('rejects a capped write when a live cap lock remains held past its acquisition deadline', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, '.cap.lock'), owner(41_002, 'live-cap-owner'));
+    await seedCapLock(directory, 41_002, 'live-cap-owner');
     const store = new SpoolStore(directory, {
       maxBytes: 1024,
       capLockAcquireTimeoutMs: 5,
@@ -407,7 +510,7 @@ describe('SpoolStore', () => {
       filesystem: filesystem({
         open: async (path, flags) => {
           const handle = await open(path, flags);
-          if (!path.endsWith('.cap.lock')) return handle;
+          if (!path.includes('.cap.lock.acquire.')) return handle;
           return {
             writeFile: handle.writeFile.bind(handle),
             sync: handle.sync.bind(handle),
@@ -423,6 +526,6 @@ describe('SpoolStore', () => {
     await expect(store.write('traces', Buffer.from('span'))).rejects.toThrow(
       'Spool cap lock operation or release failed',
     );
-    await expect(readdir(directory)).resolves.not.toContain('.cap.lock');
+    await expect(readdir(join(directory, '.cap.lock'))).resolves.toEqual([]);
   });
 });
