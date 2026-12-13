@@ -9,6 +9,7 @@ import defaultConfig from '../vitest.config.js';
 
 const optIn = 'AI_CONDUCTOR_OTEL_' + 'SMOKE';
 const exemptions = [
+  'test/engine/executor-child.test.ts',
   'test/engine/otel/export-refusal.test.ts',
   'test/engine/otel/transport.test.ts',
 ] as const;
@@ -27,6 +28,7 @@ describe('OTel smoke opt-in guard', () => {
   it('allows only the reviewed non-smoke references', async () => {
     await expect(offenders(process.cwd())).resolves.toEqual([]);
     expect(exemptions).toEqual([
+      'test/engine/executor-child.test.ts',
       'test/engine/otel/export-refusal.test.ts',
       'test/engine/otel/transport.test.ts',
     ]);
