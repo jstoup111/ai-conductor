@@ -13189,6 +13189,29 @@ export class Conductor {
                 route.kind === 'record' ? route.record.allocation[execution.target.child]?.retryHint : undefined;
               if (workOrder && !retryHint?.includes(workOrder))
                 retryHint = [retryHint, workOrder].filter(Boolean).join('\n\n');
+              // A validator fallback cannot safely apply its own product delta.
+              // The routed BUILD owner receives a durable exact copy instead;
+              // make that input explicit in the BUILD dispatch so the owner
+              // applies, tests, and reviews it in its normal region.
+              const handoffDir = join(
+                this.projectRoot,
+                '.pipeline',
+                'children',
+                String(execution.target.child),
+                'fallback-validator-handoffs',
+              );
+              try {
+                const handoffs = (await readdir(handoffDir)).filter((entry) => entry.endsWith('.json')).sort();
+                if (handoffs.length > 0) {
+                  const handoffHint =
+                    `Apply and verify the captured validator product edits from ${relative(this.projectRoot, handoffDir)}/` +
+                    `${handoffs.join(', ')}. Preserve any conflicting operator edits; do not treat the handoff files themselves as product evidence.`;
+                  if (!retryHint?.includes(handoffHint))
+                    retryHint = [retryHint, handoffHint].filter(Boolean).join('\n\n');
+                }
+              } catch {
+                // No captured fallback edits is the ordinary routed BUILD case.
+              }
             }
           }
         }
