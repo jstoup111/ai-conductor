@@ -746,8 +746,6 @@ export type { AsBuiltGoverningClauseResolution } from './as-built-routing.js';
  * the step has clearly entered a loop the auto-retry couldn't escape — the
  * user is pushed toward `interactive`, `back`, or `quit` instead.
  */
-/** Bound on redispatching test_suite after its captured recovery request was superseded. */
-const MAX_SUPERSEDED_SUITE_REDISPATCHES = 2;
 export const MAX_RECOVERY_RETRIES = 2;
 
 // ── Gate-driven loop (Phase 3) ──────────────────────────────────────────────
@@ -778,6 +776,9 @@ const LOOP_HALT_MARKER = HALT_MARKER;
  * the ledger only supplies the shared allowance consumption.
  */
 export class Conductor {
+  /** Bound on redispatching test_suite after its captured recovery request was superseded. */
+  private static readonly MAX_SUPERSEDED_SUITE_REDISPATCHES = 2;
+
   private stateFilePath: string;
   /** Current run state, retained so terminal events can be step-stamped. */
   private haltState: ConductState = {};
@@ -14172,14 +14173,14 @@ export class Conductor {
               if (
                 step.name === 'test_suite' &&
                 fullSuiteFailure?.status === 'SUPERSEDED' &&
-                supersededSuiteRedispatches < MAX_SUPERSEDED_SUITE_REDISPATCHES
+                supersededSuiteRedispatches < Conductor.MAX_SUPERSEDED_SUITE_REDISPATCHES
               ) {
                 supersededSuiteRedispatches += 1;
                 await emitTracked({
                   type: 'step_retry',
                   step: 'test_suite',
                   attempt: supersededSuiteRedispatches,
-                  maxAttempts: MAX_SUPERSEDED_SUITE_REDISPATCHES,
+                  maxAttempts: Conductor.MAX_SUPERSEDED_SUITE_REDISPATCHES,
                   reason: lastError,
                   executionContext: serialExecutionContext,
                 });
