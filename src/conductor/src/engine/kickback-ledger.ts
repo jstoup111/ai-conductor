@@ -762,6 +762,9 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
       true,
     );
   }
+  if (ledger.settlementReceipts !== undefined && !isSettlementReceipts(ledger.settlementReceipts)) {
+    return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
+  }
   const receipts = ledger.convergenceCreditReceipts;
   if (
     receipts !== undefined &&
@@ -795,9 +798,7 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
     ...(ledger.pendingRepair !== undefined && isPendingRepair(ledger.pendingRepair)
       ? { pendingRepair: ledger.pendingRepair }
       : {}),
-    ...(ledger.settlementReceipts === undefined || isSettlementReceipts(ledger.settlementReceipts)
-      ? { settlementReceipts: ledger.settlementReceipts }
-      : {}),
+    ...(ledger.settlementReceipts === undefined ? {} : { settlementReceipts: ledger.settlementReceipts }),
     ...(receipts === undefined
       ? {}
       : { convergenceCreditReceipts: receipts as Record<string, { gate: 'build_review' }> }),

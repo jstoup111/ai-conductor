@@ -229,10 +229,10 @@ export async function computeAndWriteVerdict(
     reason: result.reason,
     checkedAt: Date.now(),
     ...(child !== undefined && ctx.routedRound !== undefined ? { routedRound: ctx.routedRound } : {}),
-    ...(options.outcome === undefined && result.acceptanceOutcome === undefined
+    ...(!result.done || (options.outcome === undefined && result.acceptanceOutcome === undefined)
       ? {}
       : { outcome: options.outcome ?? result.acceptanceOutcome }),
-    ...(options.origin === undefined ? {} : { origin: options.origin }),
+    ...(!result.done || options.origin === undefined ? {} : { origin: options.origin }),
     // A validation-group join may re-check a preserved sibling without
     // dispatching a new judge. Keep its replay-bound authority while the
     // objective predicate remains satisfied; otherwise that bookkeeping pass

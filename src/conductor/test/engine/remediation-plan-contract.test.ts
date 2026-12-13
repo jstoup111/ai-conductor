@@ -125,6 +125,29 @@ describe('remediation plan contract', () => {
   });
 
   // Covers: task:12
+  it.each([
+    disposition({ kind: 'stall', id: 'stall:repair' }),
+    disposition({ kind: 'stall', id: 'stall:halt' }, { disposition: 'halt', tasks: [], boundTaskIds: [] }),
+  ])('rejects a no-work-owed plan mixed with another disposition', (other) => {
+    const diagnostics = expectRejected(
+      validateRemediationPlan(
+        {
+          version: REMEDIATION_PLAN_CONTRACT_VERSION,
+          dispositions: [
+            disposition(
+              { kind: 'stall', id: 'stall:idle-build' },
+              { disposition: 'no-work-owed', tasks: [], boundTaskIds: [] },
+            ),
+            other,
+          ],
+        },
+        projection('build-stall', []),
+      ),
+    );
+    expect(diagnostics).toContain('no-work-owed disposition cannot be combined with other dispositions');
+  });
+
+  // Covers: task:12
   it.each(['validation-group', 'prd-audit', 'as-built', 'finish-verification'] as const)(
     'rejects no-work-owed outside a build stall (%s)',
     (source) => {

@@ -226,6 +226,12 @@ export function validateRemediationPlan(
   if (!Array.isArray(raw.dispositions)) {
     return { kind: 'rejected', diagnostics: ['dispositions must be an array'] };
   }
+  if (
+    raw.dispositions.some((candidate) => record(candidate) && candidate.disposition === 'no-work-owed') &&
+    raw.dispositions.some((candidate) => record(candidate) && candidate.disposition !== 'no-work-owed')
+  ) {
+    return { kind: 'rejected', diagnostics: ['no-work-owed disposition cannot be combined with other dispositions'] };
+  }
 
   const dispositions: AcceptedRemediationPlanDisposition[] = [];
   const answeredTypedReferences = new Set<string>();

@@ -49,6 +49,18 @@ describe('readEarlierHaltReasons', () => {
     await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!)).resolves.toEqual(['second', 'first']);
   });
 
+  it('skips valid JSON values that are not loop_halt objects', async () => {
+    const root = await rootWithEvents([
+      halt('first', 'build', 3),
+      'null',
+      '17',
+      '[]',
+      halt('second', 'build', 3),
+    ]);
+
+    await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!)).resolves.toEqual(['second', 'first']);
+  });
+
   it('deduplicates matching reasons while retaining their most recent occurrence order', async () => {
     const root = await rootWithEvents([
       ...Array.from({ length: 18 }, () => halt('same reason', 'build', 3)),

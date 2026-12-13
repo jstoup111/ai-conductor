@@ -2362,8 +2362,10 @@ export class Conductor {
             : null;
         },
         readPendingRepair: async () => {
-          const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
-          if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
+          // Repair receipts are created and settled at feature scope, even when
+          // BUILD is currently executing a stacked child.
+          const ledger = await readKickbackLedger(this.projectRoot);
+          if (ledger.unreadable) throw new Error('kickback ledger is unreadable');
           return ledger.pendingRepair === undefined ? null : `pending repair ${ledger.pendingRepair.receiptId}`;
         },
         readPendingBuildKickback: async () => {
@@ -2376,6 +2378,29 @@ export class Conductor {
         },
       },
     });
+  }
+
+  private async settleBuildNoWorkOwed(
+    state: ConductState,
+    completionContext: CompletionContext,
+    origin: 'dispatch-boundary' | 'stall-remediation',
+    emit: (event: ConductorEvent) => Promise<void>,
+  ): Promise<boolean> {
+    const verdict = await computeAndWriteVerdict(this.projectRoot, 'build', completionContext, {
+      outcome: 'no-work-owed',
+      origin,
+      retainReplayPreservation: false,
+    });
+    if (!verdict.satisfied) return false;
+    await this.saveConductorStepStatus(state, 'build', 'done');
+    state.build = 'done';
+    await emit({ type: 'gate_verdict', step: 'build', satisfied: true, reason: verdict.reason });
+    await this.events.emit(
+      this.stampGateTier(
+        this.withActiveRegionChild({ type: 'step_completed', step: 'build', status: 'done', unmetered: true }),
+      ),
+    );
+    return true;
   }
 
   /**
@@ -9956,30 +9981,7 @@ export class Conductor {
                 state[step.name] = 'done';
                 continue;
               }
-              const verdict = await computeAndWriteVerdict(this.projectRoot, step.name, completionContext, {
-                outcome: 'no-work-owed',
-                origin: 'dispatch-boundary',
-                retainReplayPreservation: false,
-              });
-              await this.saveConductorStepStatus(state, step.name, 'done');
-              state[step.name] = 'done';
-              await emitTracked({
-                type: 'gate_verdict',
-                step: step.name,
-                satisfied: verdict.satisfied,
-                reason: verdict.reason,
-              });
-              await this.events.emit(
-                this.stampGateTier(
-                  this.withActiveRegionChild({
-                    type: 'step_completed',
-                    step: step.name,
-                    status: 'done',
-                    unmetered: true,
-                  }),
-                ),
-              );
-              continue;
+              if (await this.settleBuildNoWorkOwed(state, completionContext, 'dispatch-boundary', emitTracked)) continue;
             }
           }
         }
@@ -12965,6 +12967,7 @@ export class Conductor {
         // false. This is scoped to this dispatch only: a later kickback build
         // must re-establish ordinary completion (or route again) on its own.
         let buildRoutedForward = false;
+        let buildNoWorkOwedSettled = false;
         // Task 8: Capture stall question for error handling in degraded remediation exits.
         // Set when a stall is detected, used to build HALT with the question when
         // remediation dispatch fails or returns a degraded outcome.
@@ -15771,28 +15774,23 @@ export class Conductor {
                           const completionContext = await this.completionCtx(state);
                           const noWork = await this.checkBuildNoWorkOwed(state, completionContext);
                           if (noWork.kind === 'no-work-owed') {
-                            const verdict = await computeAndWriteVerdict(this.projectRoot, 'build', completionContext, {
-                              outcome: 'no-work-owed',
-                              origin: 'stall-remediation',
-                              retainReplayPreservation: false,
-                            });
-                            await this.saveConductorStepStatus(state, 'build', 'done');
-                            state.build = 'done';
-                            await emitTracked({
-                              type: 'gate_verdict',
-                              step: 'build',
-                              satisfied: verdict.satisfied,
-                              reason: verdict.reason,
-                            });
-                            await emitTracked({
-                              type: 'step_completed',
-                              step: 'build',
-                              status: 'done',
-                              unmetered: true,
-                            });
+                            if (
+                              await this.settleBuildNoWorkOwed(
+                                state,
+                                completionContext,
+                                'stall-remediation',
+                                emitTracked,
+                              )
+                            ) {
+                              buildNoWorkOwedSettled = true;
+                              await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
+                              succeeded = true;
+                              break;
+                            }
+                            retryHint = 'No-work-owed remediation was contradicted by current BUILD completion state.';
                             await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
-                            succeeded = true;
-                            break;
+                            attempt--;
+                            continue;
                           }
                           retryHint = `No-work-owed remediation was contradicted by current BUILD state: ${noWork.reasons.join('; ')}`;
                           await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
@@ -18254,6 +18252,7 @@ export class Conductor {
               indexOf,
               buildRoutedForward,
               buildReviewAdjudicationSettlement.settled,
+              buildNoWorkOwedSettled,
             );
           } catch (transitionErr) {
             // Tag the escaped rejection with which step-transition it happened
@@ -19046,6 +19045,7 @@ export class Conductor {
     indexOf: (name: StepName) => number,
     buildRoutedForward = false,
     buildReviewAdjudicationSettled = false,
+    buildNoWorkOwedSettled = false,
   ): Promise<number | null | 'halt' | 'parked'> {
     // The gate-driven tail engages only when completion is verified against
     // artifacts (verifyArtifacts=true) — the single satisfaction authority
@@ -19139,7 +19139,13 @@ export class Conductor {
       // strict shipment evidence. Persist that successful verdict directly so
       // the tail does not repeat an external PR-head read before convergence.
       const verdict: GateObjectiveVerdict =
-        step.name === 'build' && buildRoutedForward
+        step.name === 'build' && buildNoWorkOwedSettled
+          ? ((await readVerdict(this.projectRoot, 'build', this.activeRegionChild)) ?? {
+              satisfied: false,
+              reason: 'no-work-owed BUILD settlement was not persisted',
+              checkedAt: Date.now(),
+            })
+          : step.name === 'build' && buildRoutedForward
           ? {
               satisfied: true,
               reason: state.build_routed_reason ?? 'build routed after commit movement',
@@ -19157,9 +19163,10 @@ export class Conductor {
                   retainReplayPreservation: false,
                 });
       if (
-        step.name === 'finish' ||
-        (step.name === 'build' && buildRoutedForward) ||
-        (step.name === 'build_review' && buildReviewAdjudicationSettled)
+        !buildNoWorkOwedSettled &&
+        (step.name === 'finish' ||
+          (step.name === 'build' && buildRoutedForward) ||
+          (step.name === 'build_review' && buildReviewAdjudicationSettled))
       ) {
         await writeVerdict(
           this.projectRoot,
@@ -19174,16 +19181,18 @@ export class Conductor {
           },
         );
       }
-      await this.events.emit(
-        this.stampGateTier(
-          this.withActiveRegionChild({
-            type: 'gate_verdict',
-            step: step.name,
-            satisfied: verdict.satisfied,
-            reason: verdict.reason,
-          }),
-        ),
-      );
+      if (!buildNoWorkOwedSettled) {
+        await this.events.emit(
+          this.stampGateTier(
+            this.withActiveRegionChild({
+              type: 'gate_verdict',
+              step: step.name,
+              satisfied: verdict.satisfied,
+              reason: verdict.reason,
+            }),
+          ),
+        );
+      }
       if (verdict.satisfied) {
         stuckGate.delete(this.childScopedStepKey(step.name, this.activeRegionChild));
       }
