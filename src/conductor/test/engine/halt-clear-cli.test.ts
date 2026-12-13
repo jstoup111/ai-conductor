@@ -50,51 +50,129 @@ describe('halt clear CLI', () => {
     const statePath = join(worktree, '.pipeline', 'conduct-state.json');
     const beforeState = await readFile(statePath);
     const command = detectHaltClearCommand([
-      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', '  plan amended and resealed  ',
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      '  plan amended and resealed  ',
     ]);
     expect(command).toEqual({ kind: 'halt-clear', feature: slug, rationale: '  plan amended and resealed  ' });
     let sawMarkersAtAppend = false;
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root,
-      resolveMainRoot: async () => root,
-      resolveOperator: () => 'op',
-      isInteractive: () => true,
-      appendEvent: async () => {
-        sawMarkersAtAppend = await Promise.all([
-          access(join(worktree, '.pipeline', 'HALT')),
-          access(join(worktree, '.pipeline', 'HALT.class')),
-        ]).then(() => true);
-      },
-      print: () => {},
-    })).toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        appendEvent: async () => {
+          sawMarkersAtAppend = await Promise.all([
+            access(join(worktree, '.pipeline', 'HALT')),
+            access(join(worktree, '.pipeline', 'HALT.class')),
+          ]).then(() => true);
+        },
+        print: () => {},
+      }),
+    ).toBe(0);
 
     await expect(access(join(worktree, '.pipeline', 'HALT'))).rejects.toThrow();
     await expect(access(join(worktree, '.pipeline', 'HALT.class'))).rejects.toThrow();
     expect(await readFile(statePath)).toEqual(beforeState);
     expect(sawMarkersAtAppend).toBe(true);
-    const events = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-    expect(events).toEqual([expect.objectContaining({
-      type: 'halt_clear_authorized', feature: slug, operator: 'op', rationale: 'plan amended and resealed', haltClass: 'needs-human',
-    })]);
-    await expect(readFile(join(worktree, '.docs', 'halted', `${slug}.md`), 'utf8')).resolves.toContain('Status: resolved\nResolution cause: operator\n');
+    const events = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'halt_clear_authorized',
+        feature: slug,
+        operator: 'op',
+        rationale: 'plan amended and resealed',
+        haltClass: 'needs-human',
+      }),
+    ]);
+    await expect(readFile(join(worktree, '.docs', 'halted', `${slug}.md`), 'utf8')).resolves.toContain(
+      'Status: resolved\nResolution cause: operator\n',
+    );
   });
 
-  it.each(['kickback-cap', 'plan-gap', 'over-scope', 'protected-artifact'])('preserves %s in the authorization event', async (haltClass) => {
-    const { root, slug, worktree } = await fixture(haltClass);
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved']);
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
-    })).toBe(0);
-    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
-    expect(event.haltClass).toBe(haltClass);
+  it.each(['kickback-cap', 'plan-gap', 'over-scope', 'protected-artifact'])(
+    'preserves %s in the authorization event',
+    async (haltClass) => {
+      const { root, slug, worktree } = await fixture(haltClass);
+      const command = detectHaltClearCommand([
+        'node',
+        'ai-conductor',
+        'halt',
+        'clear',
+        '--feature',
+        slug,
+        '--rationale',
+        'resolved',
+      ]);
+      expect(
+        await dispatchHaltClearCommand(command!, {
+          cwd: root,
+          resolveMainRoot: async () => root,
+          resolveOperator: () => 'op',
+          isInteractive: () => true,
+          print: () => {},
+        }),
+      ).toBe(0);
+      const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      expect(event.haltClass).toBe(haltClass);
+      await expect(access(join(worktree, '.pipeline', 'HALT'))).rejects.toThrow();
+      await expect(access(join(worktree, '.pipeline', 'HALT.class'))).rejects.toThrow();
+      if (haltClass === 'over-scope') {
+        expect(await readFile(join(worktree, '.pipeline', 'HALT.cleared'), 'utf8')).toBe('Await operator decision.\n');
+      } else {
+        await expect(access(join(worktree, '.pipeline', 'HALT.cleared'))).rejects.toThrow();
+      }
+    },
+  );
+
+  it('preserves an edited over-scope decision block when the halt is classed kickback-cap', async () => {
+    const { root, slug, worktree } = await fixture('kickback-cap');
+    const body = [
+      'Refusal rework halted: prd_audit laps allowance exhausted.',
+      '```json over-scope-decisions',
+      '[{"kind":"revise-decision","criterion":"NC-1","decision":"accept","rationale":"matches main"}]',
+      '```',
+      'Kickback halt generation: g1',
+      '',
+    ].join('\n');
+    await writeFile(join(worktree, '.pipeline', 'HALT'), body);
+    await writeFile(join(worktree, '.pipeline', 'HALT.cleared'), 'stale earlier clear\n');
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'NC-1 accepted',
+    ]);
+
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: () => {},
+      }),
+    ).toBe(0);
+
     await expect(access(join(worktree, '.pipeline', 'HALT'))).rejects.toThrow();
-    await expect(access(join(worktree, '.pipeline', 'HALT.class'))).rejects.toThrow();
-    if (haltClass === 'over-scope') {
-      expect(await readFile(join(worktree, '.pipeline', 'HALT.cleared'), 'utf8')).toBe('Await operator decision.\n');
-    } else {
-      await expect(access(join(worktree, '.pipeline', 'HALT.cleared'))).rejects.toThrow();
-    }
+    expect(await readFile(join(worktree, '.pipeline', 'HALT.cleared'), 'utf8')).toBe(body);
   });
 
   it('refuses a feature that is not halted without authorizing a clear', async () => {
@@ -102,11 +180,26 @@ describe('halt clear CLI', () => {
     await unlink(join(worktree, '.pipeline', 'HALT'));
     const before = await refusalState(worktree);
     const out: string[] = [];
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved']);
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'resolved',
+    ]);
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: (line) => out.push(line),
-    })).not.toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: (line) => out.push(line),
+      }),
+    ).not.toBe(0);
 
     expect(out.join('\n')).toContain('not halted');
     await expectRefusalStateUnchanged(worktree, before);
@@ -125,9 +218,15 @@ describe('halt clear CLI', () => {
     const command = detectHaltClearCommand(args);
     expect(command).not.toBeNull();
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: (line) => out.push(line),
-    })).not.toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: (line) => out.push(line),
+      }),
+    ).not.toBe(0);
 
     expect(out.join('\n')).toContain('invalid rationale');
     await expectRefusalStateUnchanged(worktree, before);
@@ -137,11 +236,26 @@ describe('halt clear CLI', () => {
     const { root, slug, worktree } = await fixture();
     const before = await refusalState(worktree);
     const out: string[] = [];
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved']);
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'resolved',
+    ]);
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => false, print: (line) => out.push(line),
-    })).not.toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => false,
+        print: (line) => out.push(line),
+      }),
+    ).not.toBe(0);
 
     expect(out.join('\n')).toContain('interactive local operator terminal');
     await expectRefusalStateUnchanged(worktree, before);
@@ -151,11 +265,26 @@ describe('halt clear CLI', () => {
     const { root, slug, worktree } = await fixture();
     const before = await refusalState(worktree);
     const out: string[] = [];
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved']);
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'resolved',
+    ]);
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => undefined, isInteractive: () => true, print: (line) => out.push(line),
-    })).not.toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => undefined,
+        isInteractive: () => true,
+        print: (line) => out.push(line),
+      }),
+    ).not.toBe(0);
 
     expect(out.join('\n')).toContain('no approved operator identity');
     await expectRefusalStateUnchanged(worktree, before);
@@ -166,11 +295,26 @@ describe('halt clear CLI', () => {
     roots.push(root);
     const before = await readdir(root);
     const out: string[] = [];
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', 'unknown-feature', '--rationale', 'resolved']);
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      'unknown-feature',
+      '--rationale',
+      'resolved',
+    ]);
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: (line) => out.push(line),
-    })).not.toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: (line) => out.push(line),
+      }),
+    ).not.toBe(0);
 
     expect(out.join('\n')).toContain("feature 'unknown-feature' is unavailable");
     await expect(readdir(root)).resolves.toEqual(before);
@@ -179,16 +323,29 @@ describe('halt clear CLI', () => {
   it('keeps halt markers when authorization event append fails', async () => {
     const { root, slug, worktree } = await fixture();
     const out: string[] = [];
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved']);
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'resolved',
+    ]);
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root,
-      resolveMainRoot: async () => root,
-      resolveOperator: () => 'op',
-      isInteractive: () => true,
-      appendEvent: () => { throw new Error('event store unavailable'); },
-      print: (line) => out.push(line),
-    })).not.toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        appendEvent: () => {
+          throw new Error('event store unavailable');
+        },
+        print: (line) => out.push(line),
+      }),
+    ).not.toBe(0);
 
     await expect(access(join(worktree, '.pipeline', 'HALT'))).resolves.toBeUndefined();
     await expect(access(join(worktree, '.pipeline', 'HALT.class'))).resolves.toBeUndefined();
@@ -198,20 +355,34 @@ describe('halt clear CLI', () => {
   it('clears halt markers but warns when the durable record cannot be pushed', async () => {
     const { root, slug, worktree } = await fixture();
     const out: string[] = [];
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved']);
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'resolved',
+    ]);
 
-    expect(await dispatchHaltClearCommand(command!, {
-      cwd: root,
-      resolveMainRoot: async () => root,
-      resolveOperator: () => 'op',
-      isInteractive: () => true,
-      supersedeRecord: async () => ({ kind: 'pushFailed', reason: 'remote down' }),
-      print: (line) => out.push(line),
-    })).toBe(0);
+    expect(
+      await dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        supersedeRecord: async () => ({ kind: 'pushFailed', reason: 'remote down' }),
+        print: (line) => out.push(line),
+      }),
+    ).toBe(0);
 
     await expect(access(join(worktree, '.pipeline', 'HALT'))).rejects.toThrow();
     await expect(access(join(worktree, '.pipeline', 'HALT.class'))).rejects.toThrow();
-    const events = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    const events = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: 'halt_clear_authorized' });
     expect(out.join('\n')).toContain('remote down');
