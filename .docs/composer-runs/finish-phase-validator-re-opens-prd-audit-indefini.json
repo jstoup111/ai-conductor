@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "slug": "finish-phase-validator-re-opens-prd-audit-indefini",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:24:31.442Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "56297f81bb089cb35aad5f0b1ae74dca54b494640e737ceaf053118be62f055d"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-13T19:24:31.442Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical track",
+        "Approach A (operator, 2026-12-13): keep record-and-ship for negative/edge PLAN_GAP; gate honours the recorded disposition; finish fence consumes the kickback ledger and halts at the cap",
+        "No amendment to adr-2026-08-22"
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "56297f81bb089cb35aad5f0b1ae74dca54b494640e737ceaf053118be62f055d"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-13T19:24:31.442Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3326"
+}
