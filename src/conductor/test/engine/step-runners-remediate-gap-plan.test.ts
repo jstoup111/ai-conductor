@@ -16,10 +16,14 @@ import {
   type RemediationPlanStoreFilesystem,
 } from '../../src/engine/remediation-plan-store.js';
 import {
+  buildRemediationProjection,
   renderRemediationPromptProjection,
   type RemediationProjection,
   type RemediationProjectionHistory,
 } from '../../src/engine/remediation-projection.js';
+import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
+import { AS_BUILT_VERDICT_CONTRACT_VERSION, stampAsBuiltFindingIds } from '../../src/engine/as-built-contract.js';
+import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { DefaultStepRunner } from '../../src/engine/step-runners.js';
 
 const projection: RemediationProjection = {
@@ -41,6 +45,13 @@ const history: RemediationProjectionHistory = {
   priorAsBuiltCases: { ids: [], count: 0 },
   priorLaps: { ids: [], count: 0 },
   refusals: { ids: [], count: 0 },
+};
+
+const asBuiltPolicy: AsBuiltPolicy = {
+  reachability: { enabled: true, reason: 'fixture' },
+  planGap: { enabled: true, reason: 'fixture' },
+  adrCompliance: { enabled: true, reason: 'fixture' },
+  diagramDrift: { enabled: true, reason: 'fixture' },
 };
 
 function runnerFor(
@@ -151,8 +162,120 @@ describe('remediate gap-plan native-schema dispatch', () => {
   });
 
   // Covers: task:6
-  it('renders resolved archived cases by id and source finding ids only', () => {
-    expect(Object.keys({ id: 'case-1', sourceFindingIds: ['finding-1'] })).toEqual(['id', 'sourceFindingIds']);
+  it('renders resolved archived cases by id and source finding ids only', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'remediation-history-index-'));
+    const invoke = vi.fn(async (): Promise<InvokeResult> => ({
+      success: true,
+      output: 'planned',
+      exitCode: 0,
+      finalStructuredResult: { version: 'v1', dispositions: [] },
+    }));
+    try {
+      await mkdir(join(projectRoot, '.docs', 'plans'), { recursive: true });
+      await writeFile(
+        join(projectRoot, '.docs', 'plans', 'active.md'),
+        '# Plan\n\n### Task 7: Repair history\n\n**Done when:**\n- repair\n',
+      );
+      await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
+      await writeFile(
+        join(projectRoot, '.pipeline', 'remediation-cases.json'),
+        JSON.stringify({
+          version: 'v4',
+          feature: { version: 'v1', repository: 'acme/conductor', feature: 'history-index' },
+          cases: [],
+          prdWideningCases: [],
+          asBuiltCases: [
+            {
+              id: 'active-case',
+              domain: 'as_built',
+              status: 'open',
+              repairTaskIds: [],
+              recurrenceCount: 1,
+              sources: [
+                {
+                  findingId: 'as-built:active:1',
+                  attemptId: 'old',
+                  class: 'REMEDIABLE',
+                  summary: 'Active.',
+                  relation: 'new',
+                  reason: 'Still pending.',
+                },
+              ],
+            },
+            {
+              id: 'archived-case',
+              domain: 'as_built',
+              status: 'resolved',
+              repairTaskIds: [],
+              recurrenceCount: 2,
+              sources: [
+                {
+                  findingId: 'as-built:archived:1',
+                  attemptId: 'old',
+                  class: 'REMEDIABLE',
+                  summary: 'Archived one.',
+                  relation: 'new',
+                  reason: 'Fixed.',
+                },
+                {
+                  findingId: 'as-built:archived:2',
+                  attemptId: 'old',
+                  class: 'DESIGN',
+                  summary: 'Archived two.',
+                  relation: 'recurrence',
+                  reason: 'Confirmed.',
+                },
+              ],
+            },
+          ],
+          suppressions: [],
+          outbox: [],
+        }),
+      );
+      await persistAsBuiltVerdict(
+        projectRoot,
+        stampAsBuiltFindingIds(
+          {
+            version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+            verdict: 'BLOCKED',
+            reachability: [],
+            driftNotes: [],
+            violations: 'Missing history.',
+            resolution: 'Repair history.',
+            findings: [
+              { class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '7' }, summary: 'Missing history.' },
+            ],
+          },
+          'history-index-attempt',
+        ),
+        { attemptId: 'history-index-attempt', codeStamp: null, policy: asBuiltPolicy },
+      );
+      const built = await buildRemediationProjection(projectRoot, {
+        source: 'as-built',
+        activePlanPath: '.docs/plans/active.md',
+        attemptRunId: 'history-index-attempt',
+      });
+      if (!built.ok) throw new Error(built.fault.detail);
+      const rendered = renderRemediationPromptProjection(built.projection, built.history);
+      expect(rendered.history.priorAsBuiltCases).toEqual({
+        count: 2,
+        ids: ['active-case', { id: 'archived-case', sourceFindingIds: ['as-built:archived:1', 'as-built:archived:2'] }],
+      });
+      const archivedEntry = rendered.history.priorAsBuiltCases.ids[1]!;
+      if (typeof archivedEntry === 'string') throw new Error('expected archived index entry');
+      expect(Object.keys(archivedEntry)).toEqual(['id', 'sourceFindingIds']);
+
+      const runner = runnerFor('codex', invoke, true, memoryFilesystem(), projectRoot);
+      await runner.run(
+        'remediate',
+        {},
+        { remediationRequest: { mode: 'gap-plan', projection: built.projection, history: built.history } },
+      );
+      const options = (invoke.mock.calls as unknown as [InvokeOptions][])[0]?.[0];
+      expect(options.prompt).toContain(JSON.stringify(rendered));
+    } finally {
+      await rm(projectRoot, { recursive: true, force: true });
+    }
   });
 
   // Covers: task:6

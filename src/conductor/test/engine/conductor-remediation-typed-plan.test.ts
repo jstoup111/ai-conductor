@@ -1202,7 +1202,7 @@ describe('Conductor typed remediation-plan admission', () => {
           mkdir,
           rename,
           writeFile: async (path, data, options) => {
-            if (String(path).includes('.resolved.json')) throw new Error(`fixture denied ${path}`);
+            if (String(path).includes('.resolved.json')) throw new Error('disk full');
             return writeFile(path, data, options);
           },
         },
@@ -1210,6 +1210,11 @@ describe('Conductor typed remediation-plan admission', () => {
     });
     expect(result.outcome).toMatchObject({ kind: 'halt' });
     expect(result.provider.invocationCount).toBe(0);
+    const halt = await readFile(join(result.root, '.pipeline', 'HALT'), 'utf8');
+    expect(halt).toContain('.pipeline/remediation-history/');
+    expect(halt).toContain('.resolved.json');
+    expect(halt).toContain('disk full');
+    expect(halt).not.toContain('.active.json');
   });
 
   // Covers: task:4

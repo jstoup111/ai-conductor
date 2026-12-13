@@ -92,20 +92,16 @@ export interface RemediationProjectionPriorLap {
   readonly laps: number;
 }
 
-export interface RemediationProjectionPriorAsBuiltCase {
-  readonly id: string;
-  readonly status: RemediationCaseAsBuiltRecord['status'];
-  readonly recurrenceCount: number;
+export type RemediationProjectionPriorAsBuiltCase = Omit<RemediationCaseAsBuiltRecord, 'sources'> & {
   /**
    * `summary` is omitted when the source finding is still pending: the same text is
    * already in `pendingAsBuiltFindings` under that `findingId`.
    */
-  readonly sources: readonly (Pick<
-    RemediationCaseAsBuiltRecord['sources'][number],
-    'findingId' | 'reference' | 'relation'
-  > & { readonly summary?: string })[];
+  readonly sources: readonly (Omit<RemediationCaseAsBuiltRecord['sources'][number], 'summary'> & {
+    readonly summary?: string;
+  })[];
   readonly repairTasks: readonly { readonly id: string; readonly resolution: string }[];
-}
+};
 
 export interface RemediationProjection {
   readonly version: typeof REMEDIATION_PROJECTION_VERSION;
@@ -136,11 +132,16 @@ export interface RemediationHistoryDimension {
   readonly count: number;
 }
 
+export interface RemediationHistoryPriorAsBuiltCasesDimension {
+  readonly ids: readonly (string | { readonly id: string; readonly sourceFindingIds: readonly string[] })[];
+  readonly count: number;
+}
+
 export interface RemediationProjectionHistory {
   readonly active: RemediationHistoryFile;
   readonly resolved: RemediationHistoryFile;
   readonly pendingAsBuiltFindings: RemediationHistoryDimension;
-  readonly priorAsBuiltCases: RemediationHistoryDimension;
+  readonly priorAsBuiltCases: RemediationHistoryPriorAsBuiltCasesDimension;
   readonly priorLaps: RemediationHistoryDimension;
   readonly refusals: RemediationHistoryDimension;
 }
@@ -321,8 +322,12 @@ async function writeHistoryFile(
   contents: RemediationHistoryContents,
 ): Promise<void> {
   const temporaryPath = `${path}.${randomUUID()}.tmp`;
-  await filesystem.writeFile(temporaryPath, JSON.stringify(contents), 'utf8');
-  await filesystem.rename(temporaryPath, path);
+  try {
+    await filesystem.writeFile(temporaryPath, JSON.stringify(contents), 'utf8');
+    await filesystem.rename(temporaryPath, path);
+  } catch (error) {
+    throw new Error(`${path}: ${errorDetail(error)}`);
+  }
 }
 
 async function writeRemediationHistory(
@@ -366,7 +371,13 @@ async function writeRemediationHistory(
       count: projection.pendingAsBuiltFindings.length,
     },
     priorAsBuiltCases: {
-      ids: priorCases?.map((entry) => entry.id) ?? [],
+      ids: [
+        ...(activeCases?.map((entry) => entry.id) ?? []),
+        ...(resolvedCases?.map((entry) => ({
+          id: entry.id,
+          sourceFindingIds: entry.sources.map((source) => source.findingId),
+        })) ?? []),
+      ],
       count: priorCases?.length ?? 0,
     },
     priorLaps: {
@@ -560,15 +571,8 @@ async function projectPriorAsBuiltCases(worktree: string): Promise<
   const cases = asBuiltCasesForState(read.state).map((record) => {
     record.repairTaskIds.forEach((id) => repairTaskIds.add(id));
     return {
-      id: record.id,
-      status: record.status,
-      recurrenceCount: record.recurrenceCount,
-      sources: record.sources.map(({ findingId, summary, reference, relation }) => ({
-        findingId,
-        summary,
-        reference,
-        relation,
-      })),
+      ...record,
+      sources: record.sources.map((source) => ({ ...source })),
       repairTasks: record.repairTaskIds.map((id) => ({ id, resolution: resolutions.get(id) ?? 'unknown' })),
     };
   });

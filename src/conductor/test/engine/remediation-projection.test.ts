@@ -375,7 +375,7 @@ describe('remediation projection', () => {
     });
   });
 
-  it('omits a prior case summary already carried by its pending finding and never projects reasons', async () => {
+  it('omits only a pending prior-case summary while retaining its reconciliation reason', async () => {
     const root = await fixture();
     await writeFile(
       join(root, '.docs', 'plans', 'active.md'),
@@ -431,16 +431,24 @@ describe('remediation projection', () => {
     if (!result.ok) return;
     const [pendingCase, settledCase] = result.projection.priorAsBuiltCases ?? [];
     expect(pendingCase.sources).toEqual([
-      { findingId: 'as-built:prior:1', reference: { kind: 'plan-task', taskId: '7' }, relation: 'new' },
+      {
+        findingId: 'as-built:prior:1',
+        attemptId: 'prior',
+        class: 'REMEDIABLE',
+        reference: { kind: 'plan-task', taskId: '7' },
+        relation: 'new',
+        reason: 'First observed missing boundary.',
+      },
     ]);
     expect(settledCase.sources[0]).toMatchObject({
       findingId: 'as-built:prior:2',
       summary: 'The old ADR boundary was incomplete.',
+      reason: 'The repaired boundary recurred.',
     });
     expect(result.projection.pendingAsBuiltFindings).toEqual([
       expect.objectContaining({ finding: 'as-built:prior:1', summary: pendingSummary }),
     ]);
-    expect(JSON.stringify(result.projection.priorAsBuiltCases)).not.toContain('reason');
+    expect(JSON.stringify(result.projection.priorAsBuiltCases)).toContain('First observed missing boundary.');
   });
 
   // Covers: task:1
@@ -582,7 +590,10 @@ describe('remediation projection', () => {
         ids: result.projection.pendingAsBuiltFindings.map((finding) => finding.finding),
         count: 3,
       },
-      priorAsBuiltCases: { ids: result.projection.priorAsBuiltCases?.map((entry) => entry.id), count: 100 },
+      priorAsBuiltCases: {
+        ids: result.projection.priorAsBuiltCases?.map((entry) => entry.id),
+        count: 100,
+      },
       priorLaps: { count: 4_000 },
       refusals: { ids: refusals.map((refusal) => refusal.decisionId), count: 3 },
     });
@@ -687,7 +698,7 @@ describe('remediation projection', () => {
           mkdir,
           rename,
           writeFile: async (path, data, options) => {
-            if (String(path).includes('write-failure.resolved.json')) throw new Error(`denied ${path}`);
+            if (String(path).includes('write-failure.resolved.json')) throw new Error('disk full');
             return writeFile(path, data, options);
           },
         },
@@ -698,6 +709,38 @@ describe('remediation projection', () => {
       cause: 'history-write-failed',
       detail: expect.stringContaining('write-failure.resolved.json'),
     });
+    if (result.ok) throw new Error('expected history write failure');
+    expect(result.fault.detail).toContain('disk full');
+    expect(result.fault.detail).not.toContain('write-failure.active.json');
+  });
+
+  // Covers: task:4
+  it('returns the final resolved snapshot path when its rename fails', async () => {
+    const root = await fixture();
+    await writeAsBuiltVerdict(root);
+    const result = await buildRemediationProjection(
+      root,
+      { source: 'as-built', activePlanPath: '.docs/plans/active.md', attemptRunId: 'rename-failure' },
+      undefined,
+      {
+        filesystem: {
+          mkdir,
+          writeFile,
+          rename: async (from, to) => {
+            if (String(to).includes('rename-failure.resolved.json')) throw new Error('disk full');
+            return rename(from, to);
+          },
+        },
+      },
+    );
+    await expectPreparationFault(result, {
+      source: 'history snapshot',
+      cause: 'history-write-failed',
+      detail: expect.stringContaining('rename-failure.resolved.json'),
+    });
+    if (result.ok) throw new Error('expected history rename failure');
+    expect(result.fault.detail).toContain('disk full');
+    expect(result.fault.detail).not.toContain('rename-failure.active.json');
   });
 
   // Covers: task:2
@@ -713,6 +756,7 @@ describe('remediation projection', () => {
       id,
       domain: 'as_built',
       status,
+      ...(id === 'resolved-archive' ? { changedFrom: 'case-before-archive' } : {}),
       recurrenceCount: 2,
       repairTaskIds: [`repair-${id}`],
       sources: [
@@ -723,7 +767,8 @@ describe('remediation projection', () => {
           reference: { kind: 'plan-task', taskId: '7' },
           summary: `Full summary for ${id}.`,
           relation: 'new',
-          reason: 'Recorded by the prior as-built review.',
+          reason: `Recorded by the prior as-built review for ${id}.`,
+          ...(id === 'resolved-archive' ? { priorCaseId: 'case-before-archive' } : {}),
         },
       ],
     }));
@@ -802,20 +847,20 @@ describe('remediation projection', () => {
     ).toEqual([...result.projection.priorAsBuiltCases!].sort((left, right) => left.id.localeCompare(right.id)));
     expect(active.pendingAsBuiltFindings).toEqual(result.projection.pendingAsBuiltFindings);
     expect(resolved).toMatchObject({ pendingAsBuiltFindings: [], priorLaps: [], refusals: [] });
-    expect(resolved.priorAsBuiltCases[0]).toMatchObject({
-      id: 'resolved-archive',
-      status: 'resolved',
-      recurrenceCount: 2,
-      sources: [{ findingId: 'as-built:prior:archive', summary: 'Full summary for resolved-archive.' }],
-      repairTasks: [{ id: 'repair-resolved-archive', resolution: 'completed' }],
-    });
-    expect(resolved.priorAsBuiltCases[1]).toMatchObject({
-      id: 'resolved-archive-2',
-      status: 'resolved',
-      recurrenceCount: 2,
-      sources: [{ findingId: 'as-built:prior:archive-2', summary: 'Full summary for resolved-archive-2.' }],
-      repairTasks: [{ id: 'repair-resolved-archive-2', resolution: 'completed' }],
-    });
+    expect(resolved.priorAsBuiltCases).toEqual(
+      cases
+        .filter((entry) => entry.status === 'resolved' && entry.sources[0].findingId !== 'as-built:pending:1')
+        .map((entry) => ({ ...entry, repairTasks: [{ id: entry.repairTaskIds[0], resolution: 'completed' }] })),
+    );
+    expect(
+      active.priorAsBuiltCases.flatMap((entry: { sources: { reason: string }[] }) =>
+        entry.sources.map((source) => source.reason),
+      ),
+    ).toEqual([
+      'Recorded by the prior as-built review for open.',
+      'Recorded by the prior as-built review for needs-human.',
+      'Recorded by the prior as-built review for resolved-active.',
+    ]);
   });
 
   // Covers: task:3, task:8
