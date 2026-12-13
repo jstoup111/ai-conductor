@@ -30,6 +30,7 @@ import {
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 const SOURCE_REF = 'o/a#243';
@@ -49,6 +50,7 @@ function makeEnvelope(overrides: Partial<Envelope> = {}): Envelope {
 
 function makeGh(prState: 'OPEN' | 'MERGED' | 'CLOSED' = 'OPEN') {
   const calls: string[][] = [];
+  const assignment = claimAssignmentFixture();
   const gh = async (args: string[]) => {
     calls.push(args);
     if (args[0] === 'pr' && args[1] === 'view') {
@@ -60,8 +62,8 @@ function makeGh(prState: 'OPEN' | 'MERGED' | 'CLOSED' = 'OPEN') {
     if (args[0] === 'issue' && args[1] === 'list') {
       return { stdout: JSON.stringify([]) };
     }
-    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
     }
     return { stdout: JSON.stringify({}) };
   };
@@ -81,13 +83,14 @@ afterEach(async () => {
 });
 
 function captureOut() {
+  const assignment = claimAssignmentFixture();
   const out: string[] = [];
   const err: string[] = [];
   const opts = (extra: Partial<DispatchEngineerOpts>): DispatchEngineerOpts => ({
     engineerDir,
     print: (s) => out.push(s),
     printErr: (s) => err.push(s),
-    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+    intakeResolveActor: assignment.intakeResolveActor,
     ...extra,
   });
   return { out, err, opts };

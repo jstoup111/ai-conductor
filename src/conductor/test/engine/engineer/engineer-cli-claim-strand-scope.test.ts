@@ -9,6 +9,7 @@ import { dispatchEngineer, type DispatchEngineerOpts } from '../../../src/engine
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 
@@ -28,18 +29,19 @@ function makeEnvelope(id: string, sourceRef = `o/a#${id}`): Envelope {
 
 function makeGh() {
   const calls: string[][] = [];
+  const assignment = claimAssignmentFixture();
   const gh = async (args: string[]) => {
     calls.push(args);
     if (args[0] === 'issue' && args[1] === 'list') return { stdout: '[]' };
-    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
     }
     return { stdout: JSON.stringify({ labels: [] }) };
   };
-  return { calls, gh };
+  return { calls, gh, intakeResolveActor: assignment.intakeResolveActor };
 }
 
-function captureOpts(gh: DispatchEngineerOpts['gh']) {
+function captureOpts(gh: DispatchEngineerOpts['gh'], intakeResolveActor = claimAssignmentFixture().intakeResolveActor) {
   const out: string[] = [];
   const err: string[] = [];
   return {
@@ -50,7 +52,7 @@ function captureOpts(gh: DispatchEngineerOpts['gh']) {
       gh,
       print: (line) => out.push(line),
       printErr: (line) => err.push(line),
-      intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+      intakeResolveActor,
     } satisfies DispatchEngineerOpts,
   };
 }
@@ -98,8 +100,8 @@ describe('engineer claim stranded-envelope recovery scope (Task 7)', () => {
 
     const beforeLedger = await ledger.list();
     const beforeClaimed = await claimedBytes(join(engineerDir, 'inbox'));
-    const { calls, gh } = makeGh();
-    const { out, err, opts } = captureOpts(gh);
+    const { calls, gh, intakeResolveActor } = makeGh();
+    const { out, err, opts } = captureOpts(gh, intakeResolveActor);
 
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
 
@@ -144,8 +146,8 @@ describe('engineer claim stranded-envelope recovery scope (Task 7)', () => {
     await ledger.record({ source: SOURCE, sourceRef: 'o/a#11' });
     await ledger.transition(SOURCE, 'o/a#11', 'claimed');
     const before = await readFile(ledgerPath);
-    const { gh } = makeGh();
-    const { out, opts } = captureOpts(gh);
+    const { gh, intakeResolveActor } = makeGh();
+    const { out, opts } = captureOpts(gh, intakeResolveActor);
 
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
 
@@ -162,8 +164,8 @@ describe('engineer claim stranded-envelope recovery scope (Task 7)', () => {
     await ledger.record({ source: SOURCE, sourceRef: blocked.sourceRef });
     await strand(queue, blocked);
     const before = await readFile(ledgerPath);
-    const { gh } = makeGh();
-    const { out, err, opts } = captureOpts(gh);
+    const { gh, intakeResolveActor } = makeGh();
+    const { out, err, opts } = captureOpts(gh, intakeResolveActor);
 
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
 

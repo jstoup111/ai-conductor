@@ -186,6 +186,20 @@ export function createDeliveryGuardedQueue(
     return cachedOwner;
   }
 
+  /** Return the user-facing reason to defer a live GitHub issue, if any. */
+  async function assignmentSkipReason(repo: string, issue: string): Promise<string | undefined> {
+    if (!deps.resolveOwner) return undefined;
+
+    const owner = await resolveClaimOwner();
+    if (!owner.resolved) return 'assignment unknown (machine owner unresolved)';
+
+    const assignees = await readIssueAssignees(deps.gh, process.cwd(), repo, Number(issue));
+    if (assignees === null) return 'assignment unknown (assignees read failed)';
+
+    const ownerId = owner.id.trim().toLowerCase();
+    return assignees.has(ownerId) ? undefined : `not assigned to machine owner ${ownerId}`;
+  }
+
   // Task 5 (stale-claimed reap): scan the ledger for entries stuck in
   // 'claimed' status past the stale-claim window (an engineer process died
   // or was killed before recording a prUrl or completing the claim) and
@@ -396,25 +410,11 @@ export function createDeliveryGuardedQueue(
             return innerClaim();
           }
 
-          if (deps.resolveOwner) {
-            const owner = await resolveClaimOwner();
-            if (!owner.resolved) {
-              logger.info(`Skipped ${sourceRef}: assignment unknown (machine owner unresolved)`);
-              held.push(candidate);
-              return innerClaim();
-            }
-            const assignees = await readIssueAssignees(deps.gh, process.cwd(), parsed.repo, Number(parsed.issue));
-            if (assignees === null) {
-              logger.info(`Skipped ${sourceRef}: assignment unknown (assignees read failed)`);
-              held.push(candidate);
-              return innerClaim();
-            }
-            const ownerId = owner.id.trim().toLowerCase();
-            if (!assignees.has(ownerId)) {
-              logger.info(`Skipped ${sourceRef}: not assigned to machine owner ${ownerId}`);
-              held.push(candidate);
-              return innerClaim();
-            }
+          const skipReason = await assignmentSkipReason(parsed.repo, parsed.issue);
+          if (skipReason) {
+            logger.info(`Skipped ${sourceRef}: ${skipReason}`);
+            held.push(candidate);
+            return innerClaim();
           }
         }
       }

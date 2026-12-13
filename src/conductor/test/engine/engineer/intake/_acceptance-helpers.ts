@@ -2,6 +2,35 @@
 // A fake `gh` runner: parses the argv it is given and returns canned JSON.
 // No network. Mirrors the real GhRunner shape: (args, {cwd}) => Promise<{stdout}>.
 
+/** Stable owner used by ordinary claim tests. */
+export const CLAIM_ASSIGNMENT_OWNER = 'test-owner';
+
+type ClaimOwnerResult = { resolved: true; id: string } | { resolved: false };
+type ClaimAssigneeResult = { assignees: Array<{ login?: string }> } | string | Error;
+
+/**
+ * Claim tests need both halves of the assignment decision.  Keep the injected
+ * owner and the matching `gh issue view --json assignees` response together so
+ * a configured spec owner cannot leak into a success fixture.
+ */
+export function claimAssignmentFixture(overrides: {
+  owner?: ClaimOwnerResult;
+  assignees?: ClaimAssigneeResult;
+} = {}) {
+  const owner = overrides.owner ?? { resolved: true as const, id: CLAIM_ASSIGNMENT_OWNER };
+  const assignees = overrides.assignees ?? { assignees: [{ login: CLAIM_ASSIGNMENT_OWNER }] };
+  return {
+    intakeResolveActor: async (): Promise<ClaimOwnerResult> => owner,
+    matchesAssigneeRead(args: string[]): boolean {
+      return args[0] === 'issue' && args[1] === 'view' && args.includes('assignees');
+    },
+    assigneeResponse(): { stdout: string } {
+      if (assignees instanceof Error) throw assignees;
+      return { stdout: typeof assignees === 'string' ? assignees : JSON.stringify(assignees) };
+    },
+  };
+}
+
 export interface FakeIssue {
   repo: string; // "owner/repo"
   number: number;

@@ -51,6 +51,7 @@ import { dispatchEngineer } from '../../src/engine/engineer-cli.js';
 import { createFileQueue } from '../../src/engine/engineer/intake/queue.js';
 import { createLedger } from '../../src/engine/engineer/intake/ledger.js';
 import { parseEnvelope } from '../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from '../engine/engineer/intake/_acceptance-helpers.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared fixture helpers
@@ -847,18 +848,19 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
   /** Fake `gh` runner keyed by `owner/repo#N`, mirroring Flow A2's createFakeGh. */
   function createFakeGh(blockedByTable: Record<string, unknown[]> = {}) {
     const calls: string[][] = [];
+    const assignment = claimAssignmentFixture();
     const run = async (args: string[], _opts: { cwd: string }) => {
       calls.push(args);
-      if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+      if (assignment.matchesAssigneeRead(args)) {
+        return assignment.assigneeResponse();
       }
-      if (args[0] === 'api' && args[1] === 'user') return { stdout: 'test-owner\n' };
+      if (args[0] === 'api' && args[1] === 'user') return { stdout: 'unrelated-fake-login\n' };
       const target = args.find((a) => a.includes('/dependencies/blocked_by'));
       const m = target?.match(/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/dependencies\/blocked_by/);
       const key = m ? `${m[1]}#${m[2]}` : '';
       return { stdout: JSON.stringify(blockedByTable[key] ?? []) };
     };
-    return { run, calls };
+    return { run, calls, intakeResolveActor: assignment.intakeResolveActor };
   }
 
   async function seedInbox(
@@ -895,7 +897,7 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const out: string[] = [];
     const code = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir, gh: gh.run, print: (s) => out.push(s), printErr: () => {} },
+      { engineerDir, gh: gh.run, intakeResolveActor: gh.intakeResolveActor, print: (s) => out.push(s), printErr: () => {} },
     );
 
     expect(code).toBe(0);
@@ -941,7 +943,7 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const out: string[] = [];
     const code = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir, gh: gh.run, print: (s) => out.push(s), printErr: () => {} },
+      { engineerDir, gh: gh.run, intakeResolveActor: gh.intakeResolveActor, print: (s) => out.push(s), printErr: () => {} },
     );
 
     expect(code).toBe(0);
@@ -965,7 +967,7 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const emptyOut: string[] = [];
     const emptyCode = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir: emptyDir, gh: gh.run, print: (s) => emptyOut.push(s), printErr: () => {} },
+      { engineerDir: emptyDir, gh: gh.run, intakeResolveActor: gh.intakeResolveActor, print: (s) => emptyOut.push(s), printErr: () => {} },
     );
     expect(emptyCode).toBe(0);
     const emptyResult = JSON.parse(emptyOut.join(''));

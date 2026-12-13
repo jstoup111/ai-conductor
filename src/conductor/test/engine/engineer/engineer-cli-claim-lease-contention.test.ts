@@ -29,6 +29,7 @@ import { createConductStateLease } from '../../../src/engine/conduct-state-lease
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 const HOLDER_PID = process.pid;
@@ -61,6 +62,7 @@ function claimOptions(options: { blocked?: boolean; waitMs?: number } = {}) {
   const out: string[] = [];
   const err: string[] = [];
   const calls: string[][] = [];
+  const assignment = claimAssignmentFixture();
   const gh: DispatchEngineerOpts['gh'] = async (args) => {
     calls.push(args);
     if (args.at(-1)?.endsWith('/dependencies/blocked_by')) {
@@ -70,8 +72,8 @@ function claimOptions(options: { blocked?: boolean; waitMs?: number } = {}) {
           : '[]',
       };
     }
-    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
     }
     return { stdout: JSON.stringify({ labels: [] }) };
   };
@@ -85,7 +87,7 @@ function claimOptions(options: { blocked?: boolean; waitMs?: number } = {}) {
       intakeClaimLeaseWaitMs: options.waitMs,
       print: (line: string) => out.push(line),
       printErr: (line: string) => err.push(line),
-      intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+      intakeResolveActor: assignment.intakeResolveActor,
     } satisfies DispatchEngineerOpts,
   };
 }

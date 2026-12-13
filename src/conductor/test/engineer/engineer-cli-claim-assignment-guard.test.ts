@@ -7,6 +7,7 @@ import { dispatchEngineer, type DispatchEngineerOpts } from '../../src/engine/en
 import { createLedger, type LedgerEntry } from '../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from '../engine/engineer/intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 let workDir: string;
@@ -68,10 +69,11 @@ async function seed(
 function capture(gh: Awaited<ReturnType<typeof makeGh>>) {
   const out: string[] = [];
   const err: string[] = [];
+  const assignment = claimAssignmentFixture({ owner: { resolved: true, id: 'owner' } });
   const opts: DispatchEngineerOpts = {
     engineerDir,
     gh,
-    intakeResolveActor: async () => ({ resolved: true, id: 'owner' }),
+    intakeResolveActor: assignment.intakeResolveActor,
     print: (line) => out.push(line),
     printErr: (line) => err.push(line),
   };

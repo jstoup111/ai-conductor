@@ -22,6 +22,7 @@ import { dispatchEngineer, type DispatchEngineerOpts } from '../../../src/engine
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 
@@ -39,10 +40,12 @@ function envelope(id: string, receivedAt: string): Envelope {
   };
 }
 
+const assignment = claimAssignmentFixture();
+
 function gh(args: string[]) {
   if (args[0] === 'issue' && args[1] === 'list') return Promise.resolve({ stdout: '[]' });
-  if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-    return Promise.resolve({ stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) });
+  if (assignment.matchesAssigneeRead(args)) {
+    return Promise.resolve(assignment.assigneeResponse());
   }
   return Promise.resolve({ stdout: '{}' });
 }
@@ -55,7 +58,7 @@ function captureOpts() {
     gh,
     print: (line) => out.push(line),
     printErr: (line) => err.push(line),
-    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+    intakeResolveActor: assignment.intakeResolveActor,
   };
   return { out, err, opts };
 }
@@ -115,8 +118,8 @@ describe('engineer claim stranded-envelope recovery', () => {
     };
     const { out, opts } = captureOpts();
     opts.gh = async (args) => {
-      if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+      if (assignment.matchesAssigneeRead(args)) {
+        return assignment.assigneeResponse();
       }
       const endpoint = args[1] ?? '';
       const issueMatch = /^repos\/o\/a\/issues\/(\d+)$/.exec(endpoint);

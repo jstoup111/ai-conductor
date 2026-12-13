@@ -9,6 +9,7 @@ import { dispatchEngineer, type DispatchEngineerOpts } from '../../../src/engine
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue, type IntakeQueue } from '../../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 let workDir: string;
@@ -29,10 +30,11 @@ function capture(queue?: IntakeQueue) {
   const out: string[] = [];
   const err: string[] = [];
   const ghCalls: string[][] = [];
+  const assignment = claimAssignmentFixture();
   const gh: NonNullable<DispatchEngineerOpts['gh']> = async (args) => {
     ghCalls.push(args);
-    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
     }
     return { stdout: '[]' };
   };
@@ -41,7 +43,7 @@ function capture(queue?: IntakeQueue) {
     gh,
     print: (line) => out.push(line),
     printErr: (line) => err.push(line),
-    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+    intakeResolveActor: assignment.intakeResolveActor,
     intakeFileQueue: queue,
   };
   return { out, err, ghCalls, opts };
