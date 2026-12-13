@@ -297,7 +297,7 @@ import {
   routedRoundOpen,
   routedWorkOutstanding,
 } from './routing/round-admission.js';
-import { enterHostRegion, verifyGreenAcceptance } from './routing/host-region-entry.js';
+import { enterHostRegion, hostCarriesTasklessObligation, verifyGreenAcceptance } from './routing/host-region-entry.js';
 import { settleDerivedNoOpHost } from './routing/routed-exit.js';
 import type { requestRoutedExit } from './routing/routed-exit.js';
 import { admitQueuedRevalidation } from './routing/queue-admission.js';
@@ -9880,16 +9880,38 @@ export class Conductor {
         // dispatch boundary so an otherwise idle BUILD never opens an attempt.
         if (step.name === 'build' && currentStatus !== 'done' && currentStatus !== 'skipped') {
           const completionContext = await this.completionCtx(state);
+          const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
           const noWork = await checkNoWorkOwed({
             projectRoot: this.projectRoot,
             completionContext,
             readers: {
               checkCompletion: async ({ step: completionStep, completionContext: suppliedContext }) =>
                 checkStepCompletion(this.projectRoot, completionStep, suppliedContext ?? completionContext),
-              // Later BUILD tasks wire the durable obligation sources.  These
-              // null readers preserve the existing no-obligation path here.
-              readEligibleBuildCase: async () => null,
-              readTasklessObligation: async () => null,
+              readEligibleBuildCase: async () => {
+                const feature = await readRemediationCaseStoreFeature(
+                  this.projectRoot,
+                  undefined,
+                  this.activeRegionChild,
+                );
+                if (!feature.ok) throw new Error(`case store ${feature.reason}`);
+                if (feature.feature === undefined) return null;
+                const cases = await new RemediationCaseStore(this.projectRoot, feature.feature, {
+                  ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }),
+                }).read();
+                if (!cases.ok) throw new Error(`case store ${cases.reason}`);
+                const open = cases.state.cases.find(isBuildEligibleActionCase);
+                return open === undefined ? null : `open remediation case ${open.id}`;
+              },
+              readTasklessObligation: async () => {
+                if (!slug) return null;
+                const execution = resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
+                if (execution.source !== 'routed-host' || execution.roundId === undefined) return null;
+                const route = await readRouteRecord(this.projectRoot, slug, execution.roundId);
+                if (route.kind !== 'record') throw new Error(`route record ${route.kind}`);
+                return hostCarriesTasklessObligation(route.record, execution.target.child)
+                  ? `taskless obligation on host ${execution.target.child}`
+                  : null;
+              },
               readPendingRepair: async () => null,
               readPendingBuildKickback: async () => null,
             },
