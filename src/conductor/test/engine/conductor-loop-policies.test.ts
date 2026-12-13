@@ -47,7 +47,7 @@ import type { StepRunner, StepRunResult, StepRunOptions } from '../../src/engine
 import type { GroupBranchLifecycleObserver } from '../../src/engine/group-core.js';
 import { runGroupBranch } from '../../src/engine/group-core.js';
 import type { GitRunner } from '../../src/engine/pr-labels.js';
-import { writeFile, mkdir, readFile } from 'fs/promises';
+import { access, writeFile, mkdir, readFile } from 'fs/promises';
 import { createTaskEvidence } from '../../src/engine/task-evidence.js';
 import { validatePlanDoneWhen } from '../../src/engine/plan-done-when.js';
 import { AuditTrailWriter } from '../../src/engine/audit-trail.js';
@@ -709,8 +709,16 @@ describe('build-step stall circuit breaker', () => {
     const titles = ['Prepare alpha', 'Prepare beta', 'Prepare gamma'];
     await writeTaskStatus(0, titles.length, titles);
 
+    // The stall question is a remediation input: it is read while the
+    // remediation it feeds is dispatched and retired once the terminal HALT
+    // has copied it (adr-2026-11-15 decision 3).
+    const questionPath = join(dir, '.pipeline/build-stall-question.md');
+    let question: string | null = null;
     const runner: StepRunner = {
-      run: vi.fn().mockResolvedValue({ success: true }),
+      run: vi.fn().mockImplementation(async (step: StepName) => {
+        if (step === 'remediate') question = await readFile(questionPath, 'utf8');
+        return { success: true } as StepRunResult;
+      }),
     };
     const conductor = new Conductor({
       stateFilePath: statePath,
@@ -729,11 +737,10 @@ describe('build-step stall circuit breaker', () => {
       'build stalled: no task progress',
       ...titles.flatMap((title, index) => [String(index + 1), title]),
     ];
-    const [question, halt] = await Promise.all([
-      readFile(join(dir, '.pipeline/build-stall-question.md'), 'utf8'),
-      readFile(join(dir, '.pipeline/HALT'), 'utf8'),
-    ]);
-    expect([question, halt].every((content) => expected.every((value) => content.includes(value)))).toBe(true);
+    const halt = await readFile(join(dir, '.pipeline/HALT'), 'utf8');
+    expect(question).not.toBeNull();
+    expect([question ?? '', halt].every((content) => expected.every((value) => content.includes(value)))).toBe(true);
+    await expect(access(questionPath)).rejects.toThrow();
   });
 
   it('triggers build_stall on the first retry when .pipeline/halt-user-input-required is present', async () => {
@@ -2839,6 +2846,7 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
     await seedToBuildStep();
 
     const dispatchedSteps: StepName[] = [];
+    let evidenceContent = '';
     const runner: StepRunner = {
       run: vi.fn(async (step: StepName) => {
         dispatchedSteps.push(step);
@@ -2860,6 +2868,9 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
             }),
           );
         } else if (step === 'remediate') {
+          // The prompt is retired once its stall is handled, so observe it
+          // where /remediate consumes it (adr-2026-11-15 decision 3).
+          evidenceContent = await readFile(join(dir, '.pipeline/build-stall-question.md'), 'utf-8');
           // Route back to build so the dispatch resolves cleanly.
           await writeFile(
             join(dir, '.pipeline/remediation.json'),
@@ -2900,7 +2911,6 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
 
     // A synthesized prompt must be written for /remediate to consume,
     // capturing the signals that produced the no_task_progress verdict.
-    const evidenceContent = await readFile(join(dir, '.pipeline/build-stall-question.md'), 'utf-8');
     expect(evidenceContent).toContain('pending');
     expect(evidenceContent).toContain('0');
     // #773 Task 13: the synthesized prompt no longer enriches with
