@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "slug": "bound-stale-citation-re-dispatch-across-remediatio",
+  "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3739",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:18:14.135Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md",
+          "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
+        }
+      ]
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md",
+        "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
+      }
+    ]
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-13T18:18:03.779Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical track for #3739. Cover all stale IDs for the same stalled child without progress. Leave other retry paths unchanged.",
+        "Preserve same-case mechanical/needs-human thresholds 3/4 and add cumulative thresholds 5/6. Reset on task completion and preserve counts across restarts."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-13T18:18:14.136Z"
+  }
+}
