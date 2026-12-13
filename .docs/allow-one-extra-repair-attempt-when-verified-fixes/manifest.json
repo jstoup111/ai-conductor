@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "slug": "allow-one-extra-repair-attempt-when-verified-fixes",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-12-allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-25-as-built-remediable-findings-bounded-build-route.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-29-kickback-budget-recovery-uses-needs-human-halt-class.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-28-as-built-finding-reconciliation.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-12-verified-progress-extension.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-12-allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/allow-one-extra-repair-attempt-when-verified-fixes.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/allow-one-extra-repair-attempt-when-verified-fixes.md"
+    }
+  ]
+}
