@@ -9,7 +9,11 @@ import { AuditTrailWriter } from './audit-trail.js';
 import { readConductStateOverlay } from './conduct-state-store.js';
 import { pipelinePathFor } from './child-context.js';
 import { resolveActiveChild } from './child-cursor.js';
-import { isAcceptableOperatorRationale, resolveCliFeatureWorktree, resolveMachineOperatorIdentity } from './cli-operator-authority.js';
+import {
+  isAcceptableOperatorRationale,
+  resolveCliFeatureWorktree,
+  resolveMachineOperatorIdentity,
+} from './cli-operator-authority.js';
 import { EventPersister } from './event-persister.js';
 import { HALT_CLASS_MARKER, HALT_MARKER } from './halt-marker.js';
 import { supersedeHaltRecord } from './halt-record.js';
@@ -78,10 +82,9 @@ export async function dispatchHaltClearCommand(
     print(`halt clear: feature '${command.feature}' is not halted.`);
     return 1;
   }
-  const haltClass = (await readFile(join(worktree, HALT_CLASS_MARKER), 'utf8').catch(() => 'unclassified')).trim() || 'unclassified';
-  const operator = deps.resolveOperator
-    ? await deps.resolveOperator()
-    : await resolveMachineOperatorIdentity(root);
+  const haltClass =
+    (await readFile(join(worktree, HALT_CLASS_MARKER), 'utf8').catch(() => 'unclassified')).trim() || 'unclassified';
+  const operator = deps.resolveOperator ? await deps.resolveOperator() : await resolveMachineOperatorIdentity(root);
   if (!operator?.trim()) {
     print('halt clear: no approved operator identity is available.');
     return 1;
@@ -92,12 +95,15 @@ export async function dispatchHaltClearCommand(
     if (cursor.kind === 'active') {
       const [overlay, childState] = await Promise.all([
         readConductStateOverlay(worktree, cursor.child),
-        readFile(pipelinePathFor(worktree, 'conduct-state.json', cursor.child), 'utf8')
-          .then((raw) => JSON.parse(raw) as { last_step?: StepName }),
+        readFile(pipelinePathFor(worktree, 'conduct-state.json', cursor.child), 'utf8').then(
+          (raw) => JSON.parse(raw) as { last_step?: StepName },
+        ),
       ]);
       step = childState.last_step ?? (overlay.ok ? overlay.value.last_step : undefined) ?? step;
     } else {
-      const flat = JSON.parse(await readFile(join(worktree, '.pipeline', 'conduct-state.json'), 'utf8')) as { last_step?: StepName };
+      const flat = JSON.parse(await readFile(join(worktree, '.pipeline', 'conduct-state.json'), 'utf8')) as {
+        last_step?: StepName;
+      };
       step = flat.last_step ?? step;
     }
   } catch {
@@ -119,8 +125,9 @@ export async function dispatchHaltClearCommand(
   }
   // A refusal-rework halt at the lap cap is classed kickback-cap yet still
   // carries an editable decision block, so the body decides, not the class.
-  const carriesDecisions = haltClass === 'over-scope'
-    || OVER_SCOPE_DECISIONS_FENCE.test(await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => ''));
+  const carriesDecisions =
+    haltClass === 'over-scope' ||
+    OVER_SCOPE_DECISIONS_FENCE.test(await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => ''));
   await unlink(join(worktree, HALT_CLASS_MARKER));
   if (carriesDecisions) {
     // The over-scope decision block is the carrier the next prd_audit lap
