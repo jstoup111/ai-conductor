@@ -143,13 +143,22 @@ describe('build-review proof recovery admission', () => {
       stepRunner: createMockStepRunner(),
       events: new ConductorEventEmitter(),
     });
-    const admit = async (conductor: Conductor) => (
-      conductor as unknown as {
-        buildReviewProofRecovery(context: string): { admit(): Promise<{
-          status: 'ADMITTED'; start(): Promise<boolean>;
-        } | { status: 'EXHAUSTED'; message: string }> };
-      }
-    ).buildReviewProofRecovery('build_review').admit();
+    const admit = async (conductor: Conductor) =>
+      (
+        conductor as unknown as {
+          buildReviewProofRecovery(context: string): {
+            admit(): Promise<
+              | {
+                  status: 'ADMITTED';
+                  start(): Promise<boolean>;
+                }
+              | { status: 'EXHAUSTED'; message: string }
+            >;
+          };
+        }
+      )
+        .buildReviewProofRecovery('build_review')
+        .admit();
 
     try {
       const first = await admit(new Conductor(options()));
@@ -238,7 +247,9 @@ describe('build-review proof recovery admission', () => {
       verifyArtifacts: true,
       fullSuiteVerifier: {
         inspect: async () => ({ status: 'STALE', reason: 'source_changed' }),
-        ensure: async () => { throw new Error('test_suite should be scheduled, not executed at review entry'); },
+        ensure: async () => {
+          throw new Error('test_suite should be scheduled, not executed at review entry');
+        },
       },
     });
 
@@ -250,7 +261,7 @@ describe('build-review proof recovery admission', () => {
             indexOf: (step: StepName) => number,
           ): Promise<number | undefined>;
         }
-      ).restageBuildReviewProofRecovery(state, (step) => step === 'test_suite' ? 7 : 8);
+      ).restageBuildReviewProofRecovery(state, (step) => (step === 'test_suite' ? 7 : 8));
 
       expect(index).toBe(7);
       expect(state).toMatchObject({ test_suite: 'stale', build_review: 'stale' });

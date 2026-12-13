@@ -353,7 +353,7 @@ export async function executeFullSuite(options: ExecuteFullSuiteOptions): Promis
   const listExecution = testSuite.commands !== undefined;
   const attempts: FullSuiteExecutionAttempt[] = [];
   const aggregateStarted = clock();
-  if (beforeExecute !== undefined && !await beforeExecute()) {
+  if (beforeExecute !== undefined && !(await beforeExecute())) {
     throw new FullSuiteRecoveryStartRefusedError();
   }
   for (const [index, entry] of entries.entries()) {

@@ -4,10 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  renderExhaustedMechanicalBuildReviewHalt,
-  type StepRunner,
-} from '../../src/engine/conductor.js';
+import { renderExhaustedMechanicalBuildReviewHalt, type StepRunner } from '../../src/engine/conductor.js';
 import { joinBuildReviewRubricOutcomes } from '../../src/engine/build-review-aggregate.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { detectBuildReviewRecordReducedCoverageCommand } from '../../src/cli.js';
@@ -44,7 +41,7 @@ describe('engine/conductor typed unretryable-input halts', () => {
     }
     await writeState(statePath, state as ConductState);
     const runner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'build_review' ? result : { success: true }),
+      run: vi.fn(async (step: StepName) => (step === 'build_review' ? result : { success: true })),
     };
     await new Conductor({
       projectRoot: dir,
@@ -100,7 +97,8 @@ describe('engine/conductor typed unretryable-input halts', () => {
           : (await writeFile(
               join(dir, '.pipeline', 'build-review.json'),
               JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false } }),
-            ), { success: true });
+            ),
+            { success: true });
       }),
     };
 
@@ -144,15 +142,17 @@ describe('engine/conductor typed unretryable-input halts', () => {
       }),
     };
     const runner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'build'
-        ? { success: false, output: 'stop after the expected BUILD route' }
-        : step === 'build_review'
-          ? {
-              success: false,
-              output: 'proof changed after the early check',
-              unretryableInputs: { retryAfterStep: 'test_suite' as const },
-            }
-          : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'build'
+          ? { success: false, output: 'stop after the expected BUILD route' }
+          : step === 'build_review'
+            ? {
+                success: false,
+                output: 'proof changed after the early check',
+                unretryableInputs: { retryAfterStep: 'test_suite' as const },
+              }
+            : { success: true },
+      ),
     };
 
     await new Conductor({
@@ -189,12 +189,14 @@ describe('engine/conductor typed unretryable-input halts', () => {
       ensure: vi.fn(),
     };
     const disabledRunner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'build_review'
-        ? {
-            success: false,
-            unretryableInputs: { retryAfterStep: 'test_suite' as const },
-          }
-        : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'build_review'
+          ? {
+              success: false,
+              unretryableInputs: { retryAfterStep: 'test_suite' as const },
+            }
+          : { success: true },
+      ),
     };
     await new Conductor({
       projectRoot: dir,
@@ -227,9 +229,11 @@ describe('engine/conductor typed unretryable-input halts', () => {
       routedEvents.push(event);
     });
     const routedRunner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'finish'
-        ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
-        : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'finish'
+          ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+          : { success: true },
+      ),
     };
     await new Conductor({
       projectRoot: dir,
@@ -241,9 +245,13 @@ describe('engine/conductor typed unretryable-input halts', () => {
       fromStep: 'finish',
       maxRetries: 1,
     }).run();
-    expect(routedEvents).toContainEqual(expect.objectContaining({
-      step: 'finish', decision: 'route', signal: 'unretryable-inputs',
-    }));
+    expect(routedEvents).toContainEqual(
+      expect.objectContaining({
+        step: 'finish',
+        decision: 'route',
+        signal: 'unretryable-inputs',
+      }),
+    );
 
     await rm(join(dir, '.pipeline', 'HALT'), { force: true });
     await rm(join(dir, '.pipeline', 'HALT.class'), { force: true });
@@ -260,9 +268,11 @@ describe('engine/conductor typed unretryable-input halts', () => {
     }
     await writeState(statePath, advisoryState as ConductState);
     const advisoryRunner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'architecture_diagram'
-        ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
-        : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'architecture_diagram'
+          ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+          : { success: true },
+      ),
     };
     await new Conductor({
       projectRoot: dir,
@@ -296,7 +306,7 @@ describe('engine/conductor typed unretryable-input halts', () => {
       inspect: vi.fn(async () => ({ status: 'STALE' as const, reason: 'source_changed' as const })),
       ensure: vi.fn(async () => ({
         status: 'FAILED' as const,
-        reason: 'missing_evidence' as const,
+        reason: 'preflight_failed' as const,
         message: 'test suite must not run after recovery exhaustion',
       })),
     };
@@ -386,7 +396,7 @@ describe('engine/conductor typed unretryable-input halts', () => {
         if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
         return {
           status: 'EXECUTED' as const,
-          freshness: { status: 'CURRENT' as const, evidence },
+          freshness: { status: 'STALE' as const, reason: 'source_changed' as const },
           evidence,
         };
       }),
@@ -401,7 +411,8 @@ describe('engine/conductor typed unretryable-input halts', () => {
           : (await writeFile(
               join(dir, '.pipeline', 'build-review.json'),
               JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false } }),
-            ), { success: true });
+            ),
+            { success: true });
       }),
     };
 
@@ -447,14 +458,20 @@ describe('engine/conductor typed unretryable-input halts', () => {
     await writeState(statePath, reviewState());
     let firstInspection = true;
     const earlyVerifier = {
-      inspect: vi.fn(async () => firstInspection
-        ? (firstInspection = false, { status: 'STALE' as const, reason: 'source_changed' as const })
-        : { status: 'CURRENT' as const, evidence }),
+      inspect: vi.fn(async () =>
+        firstInspection
+          ? ((firstInspection = false), { status: 'STALE' as const, reason: 'source_changed' as const })
+          : { status: 'CURRENT' as const, evidence },
+      ),
       ensure: vi.fn(async (_inspection: unknown, options: FullSuiteVerifyOptions) => {
         const admission = await options.recovery?.admit();
         expect(admission?.status).toBe('ADMITTED');
         if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
-        return { status: 'EXECUTED' as const, freshness: { status: 'CURRENT' as const, evidence }, evidence };
+        return {
+          status: 'EXECUTED' as const,
+          freshness: { status: 'STALE' as const, reason: 'source_changed' as const },
+          evidence,
+        };
       }),
     };
     const earlyRunner: StepRunner = {
@@ -480,7 +497,8 @@ describe('engine/conductor typed unretryable-input halts', () => {
       fullSuiteVerifier: earlyVerifier,
       childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
     });
-    (first as unknown as { activeRegionChild: typeof childOne; activeRegionIsLeaf: boolean }).activeRegionChild = childOne;
+    (first as unknown as { activeRegionChild: typeof childOne; activeRegionIsLeaf: boolean }).activeRegionChild =
+      childOne;
     (first as unknown as { activeRegionIsLeaf: boolean }).activeRegionIsLeaf = true;
     await first.run();
 
@@ -501,7 +519,11 @@ describe('engine/conductor typed unretryable-input halts', () => {
         const admission = await options.recovery?.admit();
         expect(admission?.status).toBe('ADMITTED');
         if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
-        return { status: 'EXECUTED' as const, freshness: { status: 'CURRENT' as const, evidence }, evidence };
+        return {
+          status: 'EXECUTED' as const,
+          freshness: { status: 'STALE' as const, reason: 'source_changed' as const },
+          evidence,
+        };
       }),
     };
     let lateReviewDispatches = 0;
@@ -531,7 +553,8 @@ describe('engine/conductor typed unretryable-input halts', () => {
       fullSuiteVerifier: lateVerifier,
       childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
     });
-    (second as unknown as { activeRegionChild: typeof childTwo; activeRegionIsLeaf: boolean }).activeRegionChild = childTwo;
+    (second as unknown as { activeRegionChild: typeof childTwo; activeRegionIsLeaf: boolean }).activeRegionChild =
+      childTwo;
     (second as unknown as { activeRegionIsLeaf: boolean }).activeRegionIsLeaf = true;
     await second.run();
 
@@ -568,9 +591,11 @@ describe('engine/conductor typed unretryable-input halts', () => {
       emitted.push(event);
     });
     const runner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'finish'
-        ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
-        : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'finish'
+          ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+          : { success: true },
+      ),
     };
 
     await new Conductor({
@@ -587,13 +612,15 @@ describe('engine/conductor typed unretryable-input halts', () => {
     expect(runner.run).toHaveBeenCalledTimes(1);
     expect(runner.run).toHaveBeenCalledWith('finish', expect.anything(), expect.anything());
     expect(runner.run).not.toHaveBeenCalledWith('remediate', expect.anything(), expect.anything());
-    expect(emitted).toContainEqual(expect.objectContaining({
-      type: 'retry_decision',
-      step: 'finish',
-      attempt: 1,
-      decision: 'route',
-      signal: 'unretryable-inputs',
-    }));
+    expect(emitted).toContainEqual(
+      expect.objectContaining({
+        type: 'retry_decision',
+        step: 'finish',
+        attempt: 1,
+        decision: 'route',
+        signal: 'unretryable-inputs',
+      }),
+    );
     expect(emitted.filter((event) => (event as { type?: string }).type === 'retry_decision')).toHaveLength(1);
 
     const halt = await readFile(join(dir, '.pipeline/HALT'), 'utf8');
@@ -614,15 +641,19 @@ describe('engine/conductor typed unretryable-input halts', () => {
 
       const events = new ConductorEventEmitter();
       const retryDecisions: unknown[] = [];
-      events.on('retry_decision', (event) => { retryDecisions.push(event); });
+      events.on('retry_decision', (event) => {
+        retryDecisions.push(event);
+      });
       const runner: StepRunner = {
-        run: vi.fn(async (step: StepName) => step === 'build'
-          ? {
-            success: false,
-            output: 'build failure',
-            ...(withFacet ? { unretryableInputs: { retryAfterStep: 'test_suite' as const } } : {}),
-          }
-          : { success: true }),
+        run: vi.fn(async (step: StepName) =>
+          step === 'build'
+            ? {
+                success: false,
+                output: 'build failure',
+                ...(withFacet ? { unretryableInputs: { retryAfterStep: 'test_suite' as const } } : {}),
+              }
+            : { success: true },
+        ),
       };
 
       await new Conductor({
@@ -638,8 +669,9 @@ describe('engine/conductor typed unretryable-input halts', () => {
 
       return {
         buildDispatches: vi.mocked(runner.run).mock.calls.filter(([step]) => step === 'build').length,
-        unretryableDecisions: retryDecisions.filter((event) =>
-          (event as { signal?: string }).signal === 'unretryable-inputs'),
+        unretryableDecisions: retryDecisions.filter(
+          (event) => (event as { signal?: string }).signal === 'unretryable-inputs',
+        ),
       };
     };
 
@@ -663,11 +695,15 @@ describe('engine/conductor typed unretryable-input halts', () => {
 
     const events = new ConductorEventEmitter();
     const retryDecisions: unknown[] = [];
-    events.on('retry_decision', (event) => { retryDecisions.push(event); });
+    events.on('retry_decision', (event) => {
+      retryDecisions.push(event);
+    });
     const runner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'finish'
-        ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
-        : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'finish'
+          ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+          : { success: true },
+      ),
     };
 
     await new Conductor({
@@ -696,11 +732,13 @@ describe('engine/conductor typed unretryable-input halts', () => {
 
     const events = new ConductorEventEmitter();
     const retryDecisions: unknown[] = [];
-    events.on('retry_decision', (event) => { retryDecisions.push(event); });
+    events.on('retry_decision', (event) => {
+      retryDecisions.push(event);
+    });
     const runner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'finish'
-        ? { success: false, output: 'ordinary finish failure' }
-        : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'finish' ? { success: false, output: 'ordinary finish failure' } : { success: true },
+      ),
     };
 
     await new Conductor({
@@ -715,8 +753,9 @@ describe('engine/conductor typed unretryable-input halts', () => {
     }).run();
 
     expect(vi.mocked(runner.run).mock.calls.filter(([step]) => step === 'finish')).toHaveLength(3);
-    expect(retryDecisions.filter((event) =>
-      (event as { signal?: string }).signal === 'unretryable-inputs')).toEqual([]);
+    expect(retryDecisions.filter((event) => (event as { signal?: string }).signal === 'unretryable-inputs')).toEqual(
+      [],
+    );
   });
 
   it('skips an advisory facet failure and advances to the controlled next step', async () => {
@@ -734,9 +773,11 @@ describe('engine/conductor typed unretryable-input halts', () => {
     await writeState(statePath, state as ConductState);
 
     const runner: StepRunner = {
-      run: vi.fn(async (step: StepName) => step === 'architecture_diagram'
-        ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
-        : { success: true }),
+      run: vi.fn(async (step: StepName) =>
+        step === 'architecture_diagram'
+          ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+          : { success: true },
+      ),
     };
 
     await new Conductor({
@@ -783,9 +824,8 @@ describe('engine/conductor exhausted build-review mechanical allowance halts', (
     await writeState(statePath, state as ConductState);
 
     const child = options.child === undefined ? undefined : parseChildId(options.child)!;
-    const pipelineDir = child === undefined
-      ? join(dir, '.pipeline')
-      : join(dir, '.pipeline', 'children', String(child));
+    const pipelineDir =
+      child === undefined ? join(dir, '.pipeline') : join(dir, '.pipeline', 'children', String(child));
     await mkdir(pipelineDir, { recursive: true });
     const aggregate = joinBuildReviewRubricOutcomes({
       lapId: options.lapId as never,
@@ -807,12 +847,17 @@ describe('engine/conductor exhausted build-review mechanical allowance halts', (
         run: vi.fn(async (step: StepName) => {
           if (step !== 'build_review') return { success: true };
           for (let fault = 0; fault < 3; fault++) {
-            await bumpMechanicalFaultsInLedgerResult(dir, 'build_review', {
-              rubric: 'testQuality',
-              reason: 'provider-error',
-              detail: 'current diagnostic',
-              lapId: options.lapId,
-            }, child);
+            await bumpMechanicalFaultsInLedgerResult(
+              dir,
+              'build_review',
+              {
+                rubric: 'testQuality',
+                reason: 'provider-error',
+                detail: 'current diagnostic',
+                lapId: options.lapId,
+              },
+              child,
+            );
           }
           await writeFile(join(pipelineDir, 'build-review.json'), JSON.stringify(aggregate));
           return { success: false, currentLapMechanicalFault: true };
@@ -823,9 +868,12 @@ describe('engine/conductor exhausted build-review mechanical allowance halts', (
       daemon: true,
       fromStep: 'build_review',
       maxRetries: 3,
-      childRegionLifecycle: child === undefined ? undefined : {
-        resolveActiveChild: async () => ({ kind: 'no-child' }),
-      },
+      childRegionLifecycle:
+        child === undefined
+          ? undefined
+          : {
+              resolveActiveChild: async () => ({ kind: 'no-child' }),
+            },
     });
     if (child !== undefined) {
       (conductor as unknown as { activeRegionChild: typeof child }).activeRegionChild = child;
@@ -843,13 +891,18 @@ describe('engine/conductor exhausted build-review mechanical allowance halts', (
     );
     expect(halt).toContain('3 of 3 shared faults consumed');
 
-    const commandLine = halt.split('\n').find((line) =>
-      line.includes('ai-conductor build-review record-reduced-coverage'))!;
-    const argv = ['node', ...commandLine.slice(commandLine.indexOf('ai-conductor'))
-      .replace(/\.$/, '')
-      .replace('<feature-slug>', 'review-rubrics')
-      .replace('"<rationale>"', 'risk')
-      .split(' ')];
+    const commandLine = halt
+      .split('\n')
+      .find((line) => line.includes('ai-conductor build-review record-reduced-coverage'))!;
+    const argv = [
+      'node',
+      ...commandLine
+        .slice(commandLine.indexOf('ai-conductor'))
+        .replace(/\.$/, '')
+        .replace('<feature-slug>', 'review-rubrics')
+        .replace('"<rationale>"', 'risk')
+        .split(' '),
+    ];
 
     expect(detectBuildReviewRecordReducedCoverageCommand(argv)).toMatchObject({
       child: '2',
@@ -862,13 +915,15 @@ describe('engine/conductor exhausted build-review mechanical allowance halts', (
   it('keeps the flat aggregate-present recovery text byte-for-byte unchanged', async () => {
     const halt = await runExhaustedBuildReview({ lapId: 'lap-current' });
 
-    expect(halt).toBe([
-      'build_review mechanical fault allowance exhausted: 3 of 3 shared faults consumed.',
-      'Current lap lap-current: testQuality closed cause provider-error (current diagnostic).',
-      '1. Record a reduced-coverage decision: ai-conductor build-review record-reduced-coverage --feature <feature-slug> --lap lap-current --rubric testQuality --rationale "<rationale>".',
-      '2. Clear the documented terminal state: rm -f .pipeline/HALT .pipeline/HALT.class.',
-      '',
-    ].join('\n'));
+    expect(halt).toBe(
+      [
+        'build_review mechanical fault allowance exhausted: 3 of 3 shared faults consumed.',
+        'Current lap lap-current: testQuality closed cause provider-error (current diagnostic).',
+        '1. Record a reduced-coverage decision: ai-conductor build-review record-reduced-coverage --feature <feature-slug> --lap lap-current --rubric testQuality --rationale "<rationale>".',
+        '2. Clear the documented terminal state: rm -f .pipeline/HALT .pipeline/HALT.class.',
+        '',
+      ].join('\n'),
+    );
     expect(halt).not.toContain('--child');
   });
 });
@@ -895,16 +950,23 @@ describe('renderExhaustedMechanicalBuildReviewHalt', () => {
       lapId: 'lap-current' as never,
       snapshotDigest: 'sha256:current',
       results: {
-        testQuality: { kind: 'infrastructure-failure', rubric: 'testQuality', reason: 'provider-error', detail: 'current diagnostic' },
+        testQuality: {
+          kind: 'infrastructure-failure',
+          rubric: 'testQuality',
+          reason: 'provider-error',
+          detail: 'current diagnostic',
+        },
       },
     } as never);
 
-    expect(renderExhaustedMechanicalBuildReviewHalt(entry, aggregate)).toBe([
-      'build_review mechanical fault allowance exhausted: 3 of 3 shared faults consumed.',
-      'Current lap lap-current: testQuality closed cause provider-error (current diagnostic).',
-      '1. Record a reduced-coverage decision: ai-conductor build-review record-reduced-coverage --feature <feature-slug> --lap lap-current --rubric testQuality --rationale "<rationale>".',
-      '2. Clear the documented terminal state: rm -f .pipeline/HALT .pipeline/HALT.class.',
-    ].join('\n'));
+    expect(renderExhaustedMechanicalBuildReviewHalt(entry, aggregate)).toBe(
+      [
+        'build_review mechanical fault allowance exhausted: 3 of 3 shared faults consumed.',
+        'Current lap lap-current: testQuality closed cause provider-error (current diagnostic).',
+        '1. Record a reduced-coverage decision: ai-conductor build-review record-reduced-coverage --feature <feature-slug> --lap lap-current --rubric testQuality --rationale "<rationale>".',
+        '2. Clear the documented terminal state: rm -f .pipeline/HALT .pipeline/HALT.class.',
+      ].join('\n'),
+    );
   });
 
   it('renders the child 2 recovery command with the other recovery lines unchanged', () => {
@@ -912,16 +974,23 @@ describe('renderExhaustedMechanicalBuildReviewHalt', () => {
       lapId: 'lap-current' as never,
       snapshotDigest: 'sha256:current',
       results: {
-        testQuality: { kind: 'infrastructure-failure', rubric: 'testQuality', reason: 'provider-error', detail: 'current diagnostic' },
+        testQuality: {
+          kind: 'infrastructure-failure',
+          rubric: 'testQuality',
+          reason: 'provider-error',
+          detail: 'current diagnostic',
+        },
       },
     } as never);
 
-    expect(renderExhaustedMechanicalBuildReviewHalt(entry, aggregate, parseChildId(2))).toBe([
-      'build_review mechanical fault allowance exhausted: 3 of 3 shared faults consumed.',
-      'Current lap lap-current: testQuality closed cause provider-error (current diagnostic).',
-      '1. Record a reduced-coverage decision: ai-conductor build-review record-reduced-coverage --feature <feature-slug> --child 2 --lap lap-current --rubric testQuality --rationale "<rationale>".',
-      '2. Clear the documented terminal state: rm -f .pipeline/HALT .pipeline/HALT.class.',
-    ].join('\n'));
+    expect(renderExhaustedMechanicalBuildReviewHalt(entry, aggregate, parseChildId(2))).toBe(
+      [
+        'build_review mechanical fault allowance exhausted: 3 of 3 shared faults consumed.',
+        'Current lap lap-current: testQuality closed cause provider-error (current diagnostic).',
+        '1. Record a reduced-coverage decision: ai-conductor build-review record-reduced-coverage --feature <feature-slug> --child 2 --lap lap-current --rubric testQuality --rationale "<rationale>".',
+        '2. Clear the documented terminal state: rm -f .pipeline/HALT .pipeline/HALT.class.',
+      ].join('\n'),
+    );
   });
 
   it('renders only child 3 in the reduced-coverage recovery command', () => {
@@ -929,7 +998,12 @@ describe('renderExhaustedMechanicalBuildReviewHalt', () => {
       lapId: 'lap-current' as never,
       snapshotDigest: 'sha256:current',
       results: {
-        testQuality: { kind: 'infrastructure-failure', rubric: 'testQuality', reason: 'provider-error', detail: 'current diagnostic' },
+        testQuality: {
+          kind: 'infrastructure-failure',
+          rubric: 'testQuality',
+          reason: 'provider-error',
+          detail: 'current diagnostic',
+        },
       },
     } as never);
 
@@ -957,7 +1031,12 @@ describe('renderExhaustedMechanicalBuildReviewHalt', () => {
       lapId: 'lap-current' as never,
       snapshotDigest: 'sha256:current',
       results: {
-        testQuality: { kind: 'infrastructure-failure', rubric: 'testQuality', reason: 'preflight-failed', detail: 'materialization-failed: boom-checkout' },
+        testQuality: {
+          kind: 'infrastructure-failure',
+          rubric: 'testQuality',
+          reason: 'preflight-failed',
+          detail: 'materialization-failed: boom-checkout',
+        },
       },
     });
 

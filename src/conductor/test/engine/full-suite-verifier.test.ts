@@ -36,10 +36,7 @@ const DEFAULT_TEST_SUITE_VERIFICATION = {
   },
 } as const;
 const TSX_LOADER = join(CONDUCTOR_ROOT, 'node_modules/tsx/dist/loader.mjs');
-const CONCURRENT_ENSURE_FIXTURE = join(
-  CONDUCTOR_ROOT,
-  'test/fixtures/full-suite-concurrent-ensure.mjs',
-);
+const CONCURRENT_ENSURE_FIXTURE = join(CONDUCTOR_ROOT, 'test/fixtures/full-suite-concurrent-ensure.mjs');
 const CATEGORY_FINGERPRINTS = {
   additional_inputs: 'category:additional_inputs',
   dependencies: 'category:dependencies',
@@ -73,11 +70,7 @@ function attestedPassEvidence(projectRoot: string): FullSuitePassEvidence {
   };
 }
 
-async function writeProjectFile(
-  projectRoot: string,
-  path: string,
-  contents: string,
-): Promise<void> {
+async function writeProjectFile(projectRoot: string, path: string, contents: string): Promise<void> {
   const destination = join(projectRoot, path);
   await mkdir(resolve(destination, '..'), { recursive: true });
   await writeFile(destination, contents, 'utf8');
@@ -236,27 +229,37 @@ describe('FullSuiteVerifier', () => {
     const claimPath = join(lockPath, 'recovery.json');
     const now = Date.parse('2026-09-07T12:00:00.000Z');
     const staleThresholdMs = 1_000;
-    const inspect = async () => (await inspectFullSuiteRecoveryClaim(lockPath, {
-      clock: () => now,
-      processIsLive: (pid) => pid === 22,
-      unownedStaleMs: staleThresholdMs,
-    })).classification;
+    const inspect = async () =>
+      (
+        await inspectFullSuiteRecoveryClaim(lockPath, {
+          clock: () => now,
+          processIsLive: (pid) => pid === 22,
+          unownedStaleMs: staleThresholdMs,
+        })
+      ).classification;
 
-    await writeProjectFile(lockPath, 'recovery.json', JSON.stringify({
-      version: 1,
-      pid: 11,
-      token: 'dead-claimant',
-      claimedAt: '2026-09-07T11:59:59.900Z',
-    }));
+    await writeProjectFile(
+      lockPath,
+      'recovery.json',
+      JSON.stringify({
+        version: 1,
+        pid: 11,
+        token: 'dead-claimant',
+        claimedAt: '2026-09-07T11:59:59.900Z',
+      }),
+    );
     await utimes(claimPath, new Date(now), new Date(now));
     const deadClaim = await inspect();
 
-    await writeFile(claimPath, JSON.stringify({
-      version: 1,
-      pid: 22,
-      token: 'live-claimant',
-      claimedAt: '2026-09-07T11:59:59.900Z',
-    }));
+    await writeFile(
+      claimPath,
+      JSON.stringify({
+        version: 1,
+        pid: 22,
+        token: 'live-claimant',
+        claimedAt: '2026-09-07T11:59:59.900Z',
+      }),
+    );
     await utimes(claimPath, new Date(now), new Date(now));
     const liveFreshClaim = await inspect();
 
@@ -296,29 +299,42 @@ describe('FullSuiteVerifier', () => {
     const claimPath = join(lockPath, 'recovery.json');
     const now = Date.parse('2026-09-07T12:00:00.000Z');
     await mkdir(claimPath, { recursive: true });
-    const readFailure = (await inspectFullSuiteRecoveryClaim(lockPath, {
-      clock: () => now,
-      processIsLive: () => false,
-      unownedStaleMs: 1_000,
-    })).classification;
+    const readFailure = (
+      await inspectFullSuiteRecoveryClaim(lockPath, {
+        clock: () => now,
+        processIsLive: () => false,
+        unownedStaleMs: 1_000,
+      })
+    ).classification;
     await rm(claimPath, { recursive: true });
-    await writeFile(claimPath, JSON.stringify({
-      version: 1,
-      pid: 22,
-      token: 'live-claimant',
-      claimedAt: '2026-09-07T11:59:59.900Z',
-    }));
-    const livenessFailure = (await inspectFullSuiteRecoveryClaim(lockPath, {
-      clock: () => now,
-      processIsLive: () => { throw new Error('liveness denied'); },
-      unownedStaleMs: 1_000,
-    })).classification;
+    await writeFile(
+      claimPath,
+      JSON.stringify({
+        version: 1,
+        pid: 22,
+        token: 'live-claimant',
+        claimedAt: '2026-09-07T11:59:59.900Z',
+      }),
+    );
+    const livenessFailure = (
+      await inspectFullSuiteRecoveryClaim(lockPath, {
+        clock: () => now,
+        processIsLive: () => {
+          throw new Error('liveness denied');
+        },
+        unownedStaleMs: 1_000,
+      })
+    ).classification;
     await writeFile(claimPath, 'not json');
-    const ageFailure = (await inspectFullSuiteRecoveryClaim(lockPath, {
-      clock: () => { throw new Error('clock denied'); },
-      processIsLive: () => false,
-      unownedStaleMs: 1_000,
-    })).classification;
+    const ageFailure = (
+      await inspectFullSuiteRecoveryClaim(lockPath, {
+        clock: () => {
+          throw new Error('clock denied');
+        },
+        processIsLive: () => false,
+        unownedStaleMs: 1_000,
+      })
+    ).classification;
 
     expect({ readFailure, livenessFailure, ageFailure }).toEqual({
       readFailure: expect.objectContaining({
@@ -349,12 +365,7 @@ describe('FullSuiteVerifier', () => {
       }
       return {
         exitCode: 0,
-        stdout: [
-          'src/feature.ts',
-          'test/feature.test.ts',
-          'spec/widget.spec.ts',
-          'test/support/helpers.ts',
-        ].join('\n'),
+        stdout: ['src/feature.ts', 'test/feature.test.ts', 'spec/widget.spec.ts', 'test/support/helpers.ts'].join('\n'),
         stderr: '',
       };
     });
@@ -654,12 +665,7 @@ describe('FullSuiteVerifier', () => {
       if (args[0] === 'diff') {
         return {
           exitCode: 0,
-          stdout: [
-            'src/app.ts',
-            'package-lock.json',
-            'test/app.test.ts',
-            'private/state.bin',
-          ].join('\n'),
+          stdout: ['src/app.ts', 'package-lock.json', 'test/app.test.ts', 'private/state.bin'].join('\n'),
           stderr: '',
         };
       }
@@ -682,10 +688,7 @@ describe('FullSuiteVerifier', () => {
       ) => Promise<unknown>;
     };
 
-    const result = await verifier.measureDriftFromAttestedPass(
-      'attested-pass-sha',
-      new Set(['private/state.bin']),
-    );
+    const result = await verifier.measureDriftFromAttestedPass('attested-pass-sha', new Set(['private/state.bin']));
 
     expect(result).toEqual({
       status: 'MEASURED',
@@ -749,14 +752,18 @@ describe('FullSuiteVerifier', () => {
       worktreeStatus: async () => '',
     }).inspect();
 
-    expect(inspection).toEqual(expect.objectContaining({
-      status: 'PRESERVED_WITHIN_BUDGET',
-      evidence: expect.objectContaining({
-        driftLedger: [expect.objectContaining({
-          categories: expect.objectContaining({ additional_inputs: 1 }),
-        })],
+    expect(inspection).toEqual(
+      expect.objectContaining({
+        status: 'PRESERVED_WITHIN_BUDGET',
+        evidence: expect.objectContaining({
+          driftLedger: [
+            expect.objectContaining({
+              categories: expect.objectContaining({ additional_inputs: 1 }),
+            }),
+          ],
+        }),
       }),
-    }));
+    );
     expect(gitCalls).toEqual([
       ['diff', '--name-only', 'attested-head..HEAD'],
       ['status', '--porcelain'],
@@ -783,10 +790,9 @@ describe('FullSuiteVerifier', () => {
       ) => Promise<unknown>;
     };
 
-    await expect(verifier.measureDriftFromAttestedPass(
-      'attested-pass-sha',
-      new Set(['private/state.bin']),
-    )).resolves.toEqual({
+    await expect(
+      verifier.measureDriftFromAttestedPass('attested-pass-sha', new Set(['private/state.bin'])),
+    ).resolves.toEqual({
       status: 'MEASURED',
       categoryCounts: {
         additional_inputs: 1,
@@ -810,9 +816,10 @@ describe('FullSuiteVerifier', () => {
     const projectRoot = await makeConfiguredProject('full-suite-ignored-input-enumeration-failure-');
     const verifier = new FullSuiteVerifier({
       projectRoot,
-      git: async (args: string[]) => args[0] === 'ls-files'
-        ? { exitCode: 1, stdout: '', stderr: 'fatal: ignored enumeration failed' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args: string[]) =>
+        args[0] === 'ls-files'
+          ? { exitCode: 1, stdout: '', stderr: 'fatal: ignored enumeration failed' }
+          : { exitCode: 0, stdout: '', stderr: '' },
     } as never) as FullSuiteVerifier & {
       measureDriftFromAttestedPass: (
         provenanceHeadSha: string,
@@ -820,10 +827,9 @@ describe('FullSuiteVerifier', () => {
       ) => Promise<unknown>;
     };
 
-    await expect(verifier.measureDriftFromAttestedPass(
-      'attested-pass-sha',
-      new Set(['private/state.bin']),
-    )).resolves.toEqual({ status: 'INDETERMINATE' });
+    await expect(
+      verifier.measureDriftFromAttestedPass('attested-pass-sha', new Set(['private/state.bin'])),
+    ).resolves.toEqual({ status: 'INDETERMINATE' });
   });
 
   it('treats declared-input expansion failure as indeterminate drift', async () => {
@@ -980,8 +986,10 @@ describe('FullSuiteVerifier', () => {
   it('points a truncated FAIL message at the complete, redacted suite output log', async () => {
     const projectRoot = await makeFingerprintProject();
     const secret = 'suite-mode-secret-3219';
-    const failures = Array.from({ length: 40 }, (_, index) =>
-      `FAIL test/case-${index}.test.ts > case ${index}\n${'x'.repeat(1_000)}\n`).join('');
+    const failures = Array.from(
+      { length: 40 },
+      (_, index) => `FAIL test/case-${index}.test.ts > case ${index}\n${'x'.repeat(1_000)}\n`,
+    ).join('');
     const failed = await new FullSuiteVerifier({
       projectRoot,
       environment: { SUITE_MODE: secret },
@@ -1006,8 +1014,9 @@ describe('FullSuiteVerifier', () => {
       leadsWithLog: message.startsWith('Excerpt only. The complete suite output ('),
       namesLog: message.split('\n')[0]!.includes(' is in .pipeline/test-suite-output.log;'),
       excerptCutMiddle: message.includes('case-20.test.ts'),
-      logHasEveryFailure: Array.from({ length: 40 }, (_, index) => log.includes(`case-${index}.test.ts`))
-        .every(Boolean),
+      logHasEveryFailure: Array.from({ length: 40 }, (_, index) => log.includes(`case-${index}.test.ts`)).every(
+        Boolean,
+      ),
       logHasStdout: log.includes('Test Files  40 failed'),
       logLeaks: log.includes(secret),
     }).toEqual({
@@ -1067,15 +1076,19 @@ describe('FullSuiteVerifier', () => {
       }),
     }).ensure();
 
-    expect(result).toEqual(expect.objectContaining({
-      status: 'EXECUTED',
-      evidence: expect.not.objectContaining({ worktreeClean: expect.anything() }),
-    }));
+    expect(result).toEqual(
+      expect.objectContaining({
+        status: 'EXECUTED',
+        evidence: expect.not.objectContaining({ worktreeClean: expect.anything() }),
+      }),
+    );
     const persisted = await readFullSuiteEvidence(projectRoot);
-    expect(persisted).toEqual(expect.objectContaining({
-      usable: true,
-      evidence: expect.not.objectContaining({ worktreeClean: expect.anything() }),
-    }));
+    expect(persisted).toEqual(
+      expect.objectContaining({
+        usable: true,
+        evidence: expect.not.objectContaining({ worktreeClean: expect.anything() }),
+      }),
+    );
   });
 
   it('keeps raw secret-bearing config in memory while returning only sanitized PASS evidence', async () => {
@@ -1132,10 +1145,7 @@ describe('FullSuiteVerifier', () => {
     });
 
     const result = await verifier.ensure();
-    const serialized = await readFile(
-      join(projectRoot, '.pipeline/test-suite-evidence.json'),
-      'utf8',
-    );
+    const serialized = await readFile(join(projectRoot, '.pipeline/test-suite-evidence.json'), 'utf8');
 
     expect(receivedConfig).toEqual({
       command: secret,
@@ -1197,10 +1207,7 @@ describe('FullSuiteVerifier', () => {
     });
 
     const result = await verifier.ensure();
-    const serialized = await readFile(
-      join(projectRoot, '.pipeline/test-suite-evidence.json'),
-      'utf8',
-    );
+    const serialized = await readFile(join(projectRoot, '.pipeline/test-suite-evidence.json'), 'utf8');
 
     expect({
       resultLeaks: JSON.stringify(result).includes(secret),
@@ -1311,9 +1318,7 @@ describe('FullSuiteVerifier', () => {
       executionCalls,
       persisted,
       serialized: JSON.parse(serialized),
-      temporaryFiles: entries.filter(
-        (entry) => entry.startsWith('.test-suite-evidence.') && entry.endsWith('.tmp'),
-      ),
+      temporaryFiles: entries.filter((entry) => entry.startsWith('.test-suite-evidence.') && entry.endsWith('.tmp')),
     }).toEqual({
       result: {
         status: 'EXECUTED',
@@ -1395,44 +1400,43 @@ describe('FullSuiteVerifier', () => {
       stdout: 'all suites passed\n',
       stderr: '',
     };
-    const verifier = () => new FullSuiteVerifier({
-      projectRoot,
-      environment,
-      fingerprint: async () => {
-        fingerprintCount += 1;
-        return {
-          ok: true,
-          fingerprint: {
-            digest: expectedEvidence.fingerprint,
-            headSha: currentHeadSha,
-            categoryFingerprints: currentCategoryFingerprints,
-          },
-        };
-      },
-      execute: async () => {
-        executionCount += 1;
-        return {
-          ok: true,
-          // See the other execute() stub above: fixture-constructed with a
-          // literal string, never actually null at runtime.
-          command: expectedEvidence.command!,
-          cwd: workingDirectory,
-          startedAt: expectedEvidence.startedAt,
-          endedAt: expectedEvidence.endedAt,
-          durationMs: expectedEvidence.durationMs,
-          exitCode: 0,
-          stdout: expectedEvidence.stdout,
-          stderr: expectedEvidence.stderr,
-        };
-      },
-    });
+    const verifier = () =>
+      new FullSuiteVerifier({
+        projectRoot,
+        environment,
+        fingerprint: async () => {
+          fingerprintCount += 1;
+          return {
+            ok: true,
+            fingerprint: {
+              digest: expectedEvidence.fingerprint,
+              headSha: currentHeadSha,
+              categoryFingerprints: currentCategoryFingerprints,
+            },
+          };
+        },
+        execute: async () => {
+          executionCount += 1;
+          return {
+            ok: true,
+            // See the other execute() stub above: fixture-constructed with a
+            // literal string, never actually null at runtime.
+            command: expectedEvidence.command!,
+            cwd: workingDirectory,
+            startedAt: expectedEvidence.startedAt,
+            endedAt: expectedEvidence.endedAt,
+            durationMs: expectedEvidence.durationMs,
+            exitCode: 0,
+            stdout: expectedEvidence.stdout,
+            stderr: expectedEvidence.stderr,
+          };
+        },
+      });
     const inspect = async () => {
       const reconstructed = verifier() as FullSuiteVerifier & {
         inspect?: () => Promise<unknown>;
       };
-      return reconstructed.inspect === undefined
-        ? { status: 'UNAVAILABLE' }
-        : reconstructed.inspect();
+      return reconstructed.inspect === undefined ? { status: 'UNAVAILABLE' } : reconstructed.inspect();
     };
 
     const fallback = await verifier().ensure();
@@ -1499,9 +1503,10 @@ describe('FullSuiteVerifier', () => {
           categoryFingerprints: { ...CATEGORY_FINGERPRINTS, source: 'category:source:current' },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'src/a.ts\nsrc/b.ts\nsrc/c.ts\n', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? { exitCode: 0, stdout: 'src/a.ts\nsrc/b.ts\nsrc/c.ts\n', stderr: '' }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         throw new Error('The suite must not launch for within-budget drift');
@@ -1536,20 +1541,22 @@ describe('FullSuiteVerifier', () => {
             ...CATEGORY_FINGERPRINTS,
             source: 'category:source:current',
           },
-          driftLedger: [{
-            at: expect.any(String),
-            headSha: 'evaluation-head',
-            categories: {
-              additional_inputs: 0,
-              dependencies: 0,
-              environment: 0,
-              migrations: 0,
-              project_config: 0,
-              source: 3,
-              test_infrastructure: 0,
-              tests: 0,
+          driftLedger: [
+            {
+              at: expect.any(String),
+              headSha: 'evaluation-head',
+              categories: {
+                additional_inputs: 0,
+                dependencies: 0,
+                environment: 0,
+                migrations: 0,
+                project_config: 0,
+                source: 3,
+                test_infrastructure: 0,
+                tests: 0,
+              },
             },
-          }],
+          ],
         },
       },
       ensured: 'REUSED',
@@ -1563,20 +1570,22 @@ describe('FullSuiteVerifier', () => {
             ...CATEGORY_FINGERPRINTS,
             source: 'category:source:current',
           },
-          driftLedger: [{
-            at: expect.any(String),
-            headSha: 'evaluation-head',
-            categories: {
-              additional_inputs: 0,
-              dependencies: 0,
-              environment: 0,
-              migrations: 0,
-              project_config: 0,
-              source: 3,
-              test_infrastructure: 0,
-              tests: 0,
+          driftLedger: [
+            {
+              at: expect.any(String),
+              headSha: 'evaluation-head',
+              categories: {
+                additional_inputs: 0,
+                dependencies: 0,
+                environment: 0,
+                migrations: 0,
+                project_config: 0,
+                source: 3,
+                test_infrastructure: 0,
+                tests: 0,
+              },
             },
-          }],
+          ],
         },
       },
     });
@@ -1612,9 +1621,10 @@ describe('FullSuiteVerifier', () => {
           },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'src/a.ts\ntest/a.test.ts\ntest/b.test.ts\n', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? { exitCode: 0, stdout: 'src/a.ts\ntest/a.test.ts\ntest/b.test.ts\n', stderr: '' }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         throw new Error('The suite must not launch for within-budget drift');
       },
@@ -1624,13 +1634,15 @@ describe('FullSuiteVerifier', () => {
     await expect(verifier.inspect()).resolves.toMatchObject({
       status: 'PRESERVED_WITHIN_BUDGET',
       evidence: {
-        driftLedger: [{
-          headSha: 'two-category-head',
-          categories: {
-            source: 1,
-            tests: 2,
+        driftLedger: [
+          {
+            headSha: 'two-category-head',
+            categories: {
+              source: 1,
+              tests: 2,
+            },
           },
-        }],
+        ],
       },
     });
   });
@@ -1805,9 +1817,10 @@ describe('FullSuiteVerifier', () => {
           categoryFingerprints: { ...CATEGORY_FINGERPRINTS, source: 'category:source:current' },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'src/a.ts\nsrc/b.ts\nsrc/c.ts\n', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? { exitCode: 0, stdout: 'src/a.ts\nsrc/b.ts\nsrc/c.ts\n', stderr: '' }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         return {
@@ -1867,9 +1880,7 @@ describe('FullSuiteVerifier', () => {
 
     await expect(verifier.ensure()).resolves.toMatchObject({ status: 'EXECUTED' });
 
-    expect((resolvedTestSuite as { verification: unknown }).verification).toEqual(
-      DEFAULT_TEST_SUITE_VERIFICATION,
-    );
+    expect((resolvedTestSuite as { verification: unknown }).verification).toEqual(DEFAULT_TEST_SUITE_VERIFICATION);
   });
 
   it('reruns one source-path drift without verification using the existing stale reason', async () => {
@@ -1886,9 +1897,10 @@ describe('FullSuiteVerifier', () => {
           categoryFingerprints: { ...CATEGORY_FINGERPRINTS, source: 'category:source:drifted' },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'src/changed.ts\n', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? { exitCode: 0, stdout: 'src/changed.ts\n', stderr: '' }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         return {
@@ -1956,9 +1968,10 @@ describe('FullSuiteVerifier', () => {
           categoryFingerprints: { ...CATEGORY_FINGERPRINTS, source: 'category:source:drifted' },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'src/changed.ts\n', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? { exitCode: 0, stdout: 'src/changed.ts\n', stderr: '' }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         throw new Error('A stale inspection must not execute the suite');
       },
@@ -2001,13 +2014,14 @@ describe('FullSuiteVerifier', () => {
           categoryFingerprints: { ...CATEGORY_FINGERPRINTS, source: 'category:source:current' },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? {
-          exitCode: 0,
-          stdout: Array.from({ length: 6 }, (_, index) => `src/${index}.ts`).join('\n'),
-          stderr: '',
-        }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? {
+              exitCode: 0,
+              stdout: Array.from({ length: 6 }, (_, index) => `src/${index}.ts`).join('\n'),
+              stderr: '',
+            }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         return {
@@ -2028,9 +2042,12 @@ describe('FullSuiteVerifier', () => {
     const inspection = await verifier.inspect();
     const ensured = await verifier.ensure();
 
-    expect({ inspection, ensured: ensured.status, freshness: ensured.status === 'EXECUTED'
-      ? ensured.freshness
-      : undefined, launches }).toEqual({
+    expect({
+      inspection,
+      ensured: ensured.status,
+      freshness: ensured.status === 'EXECUTED' ? ensured.freshness : undefined,
+      launches,
+    }).toEqual({
       inspection: {
         status: 'STALE',
         reason: 'drift_budget_exceeded',
@@ -2066,20 +2083,22 @@ describe('FullSuiteVerifier', () => {
     );
     await writeFullSuiteEvidence(projectRoot, {
       ...attestedPassEvidence(projectRoot),
-      driftLedger: [{
-        at: '2026-08-29T09:00:00.000Z',
-        headSha: 'previous-epoch-head',
-        categories: {
-          additional_inputs: 0,
-          dependencies: 0,
-          environment: 0,
-          migrations: 0,
-          project_config: 0,
-          source: 3,
-          test_infrastructure: 0,
-          tests: 0,
+      driftLedger: [
+        {
+          at: '2026-08-29T09:00:00.000Z',
+          headSha: 'previous-epoch-head',
+          categories: {
+            additional_inputs: 0,
+            dependencies: 0,
+            environment: 0,
+            migrations: 0,
+            project_config: 0,
+            source: 3,
+            test_infrastructure: 0,
+            tests: 0,
+          },
         },
-      }],
+      ],
     });
     const gitCalls: string[][] = [];
     let passedRerun = false;
@@ -2149,10 +2168,12 @@ describe('FullSuiteVerifier', () => {
         status: 'PRESERVED_WITHIN_BUDGET',
         evidence: expect.objectContaining({
           provenanceHeadSha: 'rerun-head',
-          driftLedger: [expect.objectContaining({
-            headSha: 'post-rerun-head',
-            categories: expect.objectContaining({ source: 1 }),
-          })],
+          driftLedger: [
+            expect.objectContaining({
+              headSha: 'post-rerun-head',
+              categories: expect.objectContaining({ source: 1 }),
+            }),
+          ],
         }),
       }),
       gitCalls: [
@@ -2189,13 +2210,14 @@ describe('FullSuiteVerifier', () => {
           categoryFingerprints: { ...CATEGORY_FINGERPRINTS, source: 'category:source:current' },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? {
-          exitCode: 0,
-          stdout: Array.from({ length: 5 }, (_, index) => `src/${index}.ts`).join('\n'),
-          stderr: '',
-        }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? {
+              exitCode: 0,
+              stdout: Array.from({ length: 5 }, (_, index) => `src/${index}.ts`).join('\n'),
+              stderr: '',
+            }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         throw new Error('The suite must not launch for drift at the declared bound');
       },
@@ -2220,10 +2242,7 @@ describe('FullSuiteVerifier', () => {
     { category: 'migrations', path: 'db/migrations/001.sql' },
     { category: 'environment', path: '.pipeline/test-suite-environment.key' },
     { category: 'project_config', path: '.ai-conductor/config.yml' },
-  ] as const)('reruns unbudgetable $category drift regardless of other declared budget', async ({
-    category,
-    path,
-  }) => {
+  ] as const)('reruns unbudgetable $category drift regardless of other declared budget', async ({ category, path }) => {
     const projectRoot = await makeConfiguredProject(`full-suite-unbudgetable-${category}-`);
     await writeFile(
       join(projectRoot, '.ai-conductor/config.yml'),
@@ -2252,9 +2271,8 @@ describe('FullSuiteVerifier', () => {
           },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: path, stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff' ? { exitCode: 0, stdout: path, stderr: '' } : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         return {
@@ -2275,9 +2293,12 @@ describe('FullSuiteVerifier', () => {
     const inspection = await verifier.inspect();
     const ensured = await verifier.ensure();
 
-    expect({ inspection, ensured: ensured.status, freshness: ensured.status === 'EXECUTED'
-      ? ensured.freshness
-      : undefined, launches }).toEqual({
+    expect({
+      inspection,
+      ensured: ensured.status,
+      freshness: ensured.status === 'EXECUTED' ? ensured.freshness : undefined,
+      launches,
+    }).toEqual({
       inspection: {
         status: 'STALE',
         reason: 'unbudgetable_drift',
@@ -2328,16 +2349,17 @@ describe('FullSuiteVerifier', () => {
           },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? {
-          exitCode: 0,
-          stdout: [
-            ...Array.from({ length: 3 }, (_, index) => `src/${index}.ts`),
-            ...Array.from({ length: 6 }, (_, index) => `test/${index}.test.ts`),
-          ].join('\n'),
-          stderr: '',
-        }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? {
+              exitCode: 0,
+              stdout: [
+                ...Array.from({ length: 3 }, (_, index) => `src/${index}.ts`),
+                ...Array.from({ length: 6 }, (_, index) => `test/${index}.test.ts`),
+              ].join('\n'),
+              stderr: '',
+            }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         return {
@@ -2358,9 +2380,12 @@ describe('FullSuiteVerifier', () => {
     const inspection = await verifier.inspect();
     const ensured = await verifier.ensure();
 
-    expect({ inspection, ensured: ensured.status, freshness: ensured.status === 'EXECUTED'
-      ? ensured.freshness
-      : undefined, launches }).toEqual({
+    expect({
+      inspection,
+      ensured: ensured.status,
+      freshness: ensured.status === 'EXECUTED' ? ensured.freshness : undefined,
+      launches,
+    }).toEqual({
       inspection: {
         status: 'STALE',
         reason: 'drift_budget_exceeded',
@@ -2406,9 +2431,10 @@ describe('FullSuiteVerifier', () => {
           categoryFingerprints: { ...CATEGORY_FINGERPRINTS, tests: 'category:tests:current' },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'test/a.test.ts', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff'
+          ? { exitCode: 0, stdout: 'test/a.test.ts', stderr: '' }
+          : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         return {
@@ -2429,9 +2455,12 @@ describe('FullSuiteVerifier', () => {
     const inspection = await verifier.inspect();
     const ensured = await verifier.ensure();
 
-    expect({ inspection, ensured: ensured.status, freshness: ensured.status === 'EXECUTED'
-      ? ensured.freshness
-      : undefined, launches }).toEqual({
+    expect({
+      inspection,
+      ensured: ensured.status,
+      freshness: ensured.status === 'EXECUTED' ? ensured.freshness : undefined,
+      launches,
+    }).toEqual({
       inspection: {
         status: 'STALE',
         reason: 'drift_budget_exceeded',
@@ -2480,9 +2509,8 @@ describe('FullSuiteVerifier', () => {
           },
         },
       }),
-      git: async (args) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'src/a.ts', stderr: '' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args) =>
+        args[0] === 'diff' ? { exitCode: 0, stdout: 'src/a.ts', stderr: '' } : { exitCode: 0, stdout: '', stderr: '' },
       execute: async () => {
         launches += 1;
         return {
@@ -2503,9 +2531,12 @@ describe('FullSuiteVerifier', () => {
     const inspection = await verifier.inspect();
     const ensured = await verifier.ensure();
 
-    expect({ inspection, ensured: ensured.status, freshness: ensured.status === 'EXECUTED'
-      ? ensured.freshness
-      : undefined, launches }).toEqual({
+    expect({
+      inspection,
+      ensured: ensured.status,
+      freshness: ensured.status === 'EXECUTED' ? ensured.freshness : undefined,
+      launches,
+    }).toEqual({
       inspection: {
         status: 'STALE',
         reason: 'unbudgetable_drift',
@@ -2528,15 +2559,17 @@ describe('FullSuiteVerifier', () => {
   it.each([
     {
       name: 'the attested provenance SHA cannot be resolved',
-      git: async (args: string[]) => args[0] === 'diff'
-        ? { exitCode: 128, stdout: '', stderr: 'fatal: bad object attested-head' }
-        : { exitCode: 0, stdout: '', stderr: '' },
+      git: async (args: string[]) =>
+        args[0] === 'diff'
+          ? { exitCode: 128, stdout: '', stderr: 'fatal: bad object attested-head' }
+          : { exitCode: 0, stdout: '', stderr: '' },
     },
     {
       name: 'Git fails while measuring the worktree',
-      git: async (args: string[]) => args[0] === 'diff'
-        ? { exitCode: 0, stdout: 'src/a.ts\n', stderr: '' }
-        : { exitCode: 1, stdout: '', stderr: 'fatal: status failed' },
+      git: async (args: string[]) =>
+        args[0] === 'diff'
+          ? { exitCode: 0, stdout: 'src/a.ts\n', stderr: '' }
+          : { exitCode: 1, stdout: '', stderr: 'fatal: status failed' },
     },
   ])('reruns rather than preserving when $name', async ({ git }) => {
     const projectRoot = await makeConfiguredProject('full-suite-indeterminate-drift-');
@@ -2585,9 +2618,12 @@ describe('FullSuiteVerifier', () => {
     const inspection = await verifier.inspect();
     const ensured = await verifier.ensure();
 
-    expect({ inspection, ensured: ensured.status, freshness: ensured.status === 'EXECUTED'
-      ? ensured.freshness
-      : undefined, launches }).toEqual({
+    expect({
+      inspection,
+      ensured: ensured.status,
+      freshness: ensured.status === 'EXECUTED' ? ensured.freshness : undefined,
+      launches,
+    }).toEqual({
       inspection: { status: 'STALE', reason: 'drift_measurement_indeterminate' },
       ensured: 'EXECUTED',
       freshness: { status: 'STALE', reason: 'drift_measurement_indeterminate' },
@@ -2633,9 +2669,12 @@ describe('FullSuiteVerifier', () => {
     const inspection = await verifier.inspect();
     const ensured = await verifier.ensure();
 
-    expect({ inspection, ensured: ensured.status, freshness: ensured.status === 'EXECUTED'
-      ? ensured.freshness
-      : undefined, launches }).toEqual({
+    expect({
+      inspection,
+      ensured: ensured.status,
+      freshness: ensured.status === 'EXECUTED' ? ensured.freshness : undefined,
+      launches,
+    }).toEqual({
       inspection: { status: 'STALE', reason: 'evidence_version_stale' },
       ensured: 'EXECUTED',
       freshness: { status: 'STALE', reason: 'evidence_version_stale' },
@@ -2717,24 +2756,25 @@ describe('FullSuiteVerifier', () => {
     for (const testCase of mutationCases) {
       const projectRoot = await makeFingerprintProject();
       let launches = 0;
-      const createVerifier = (environment: NodeJS.ProcessEnv) => new FullSuiteVerifier({
-        projectRoot,
-        environment,
-        execute: async () => {
-          launches += 1;
-          return {
-            ok: true,
-            command: 'node suite.mjs --all',
-            cwd: projectRoot,
-            startedAt: '2026-07-25T17:00:00.000Z',
-            endedAt: '2026-07-25T17:00:01.000Z',
-            durationMs: 1_000,
-            exitCode: 0,
-            stdout: 'all suites passed\n',
-            stderr: '',
-          };
-        },
-      });
+      const createVerifier = (environment: NodeJS.ProcessEnv) =>
+        new FullSuiteVerifier({
+          projectRoot,
+          environment,
+          execute: async () => {
+            launches += 1;
+            return {
+              ok: true,
+              command: 'node suite.mjs --all',
+              cwd: projectRoot,
+              startedAt: '2026-07-25T17:00:00.000Z',
+              endedAt: '2026-07-25T17:00:01.000Z',
+              durationMs: 1_000,
+              exitCode: 0,
+              stdout: 'all suites passed\n',
+              stderr: '',
+            };
+          },
+        });
       const initialEnvironment = { PATH: '/fixture/bin', SUITE_MODE: 'first' };
       const baseline = await createVerifier(initialEnvironment).ensure();
       await testCase.mutate(projectRoot);
@@ -2746,55 +2786,58 @@ describe('FullSuiteVerifier', () => {
       observed.push({
         name: testCase.name,
         baseline: baseline.status,
-        inspection: inspection.status === 'STALE'
-          ? `${inspection.status}:${inspection.reason}`
-          : inspection.status,
+        inspection: inspection.status === 'STALE' ? `${inspection.status}:${inspection.reason}` : inspection.status,
         ensured: ensured.status,
         freshness,
         launches,
       });
     }
 
-    expect(observed).toEqual(mutationCases.map((testCase) => testCase.name === 'docs only'
-      ? {
-          name: testCase.name,
-          baseline: 'EXECUTED',
-          inspection: 'CURRENT',
-          ensured: 'REUSED',
-          freshness: undefined,
-          launches: 1,
-        }
-      : {
-          name: testCase.name,
-          baseline: 'EXECUTED',
-          inspection: `STALE:${testCase.reason}`,
-          ensured: 'EXECUTED',
-          freshness: { status: 'STALE', reason: testCase.reason },
-          launches: 2,
-        }));
+    expect(observed).toEqual(
+      mutationCases.map((testCase) =>
+        testCase.name === 'docs only'
+          ? {
+              name: testCase.name,
+              baseline: 'EXECUTED',
+              inspection: 'CURRENT',
+              ensured: 'REUSED',
+              freshness: undefined,
+              launches: 1,
+            }
+          : {
+              name: testCase.name,
+              baseline: 'EXECUTED',
+              inspection: `STALE:${testCase.reason}`,
+              ensured: 'EXECUTED',
+              freshness: { status: 'STALE', reason: testCase.reason },
+              launches: 2,
+            },
+      ),
+    );
   });
 
   it('reuses a matching fingerprint without rerunning or rewriting its evidence', async () => {
     const projectRoot = await makeFingerprintProject();
     let executions = 0;
-    const createVerifier = () => new FullSuiteVerifier({
-      projectRoot,
-      environment: { SUITE_MODE: 'unchanged' },
-      execute: async () => {
-        executions += 1;
-        return {
-          ok: true,
-          command: 'node suite.mjs --all',
-          cwd: projectRoot,
-          startedAt: '2026-08-03T00:00:00.000Z',
-          endedAt: '2026-08-03T00:00:01.000Z',
-          durationMs: 1_000,
-          exitCode: 0,
-          stdout: 'all suites passed\n',
-          stderr: '',
-        };
-      },
-    });
+    const createVerifier = () =>
+      new FullSuiteVerifier({
+        projectRoot,
+        environment: { SUITE_MODE: 'unchanged' },
+        execute: async () => {
+          executions += 1;
+          return {
+            ok: true,
+            command: 'node suite.mjs --all',
+            cwd: projectRoot,
+            startedAt: '2026-08-03T00:00:00.000Z',
+            endedAt: '2026-08-03T00:00:01.000Z',
+            durationMs: 1_000,
+            exitCode: 0,
+            stdout: 'all suites passed\n',
+            stderr: '',
+          };
+        },
+      });
 
     const first = await createVerifier().ensure();
     const evidencePath = join(projectRoot, '.pipeline', 'test-suite-evidence.json');
@@ -2816,43 +2859,33 @@ describe('FullSuiteVerifier', () => {
     const projectRoot = await makeFingerprintProject();
     const sourcePath = join(projectRoot, 'src/app.ts');
     const wiringPath = join(projectRoot, '.ai-conductor/config.yml');
-    await writeFile(
-      join(projectRoot, '.gitignore'),
-      'private/*.bin\n.pipeline/\ncoverage/\n',
-      'utf8',
-    );
+    await writeFile(join(projectRoot, '.gitignore'), 'private/*.bin\n.pipeline/\ncoverage/\n', 'utf8');
     await execa('git', ['add', '.gitignore'], { cwd: projectRoot });
     await execa('git', ['commit', '-q', '-m', 'ignore coverage output'], {
       cwd: projectRoot,
     });
-    const [sourceBefore, wiringBefore] = await Promise.all([
-      readFile(sourcePath),
-      readFile(wiringPath),
-    ]);
+    const [sourceBefore, wiringBefore] = await Promise.all([readFile(sourcePath), readFile(wiringPath)]);
     let executions = 0;
-    const createVerifier = () => new FullSuiteVerifier({
-      projectRoot,
-      environment: { SUITE_MODE: 'coverage' },
-      execute: async () => {
-        executions += 1;
-        await writeProjectFile(
-          projectRoot,
-          'coverage/coverage-final.json',
-          '{"src/app.ts":{"lines":{"pct":100}}}\n',
-        );
-        return {
-          ok: true,
-          command: 'node suite.mjs --all',
-          cwd: projectRoot,
-          startedAt: '2026-07-29T12:00:00.000Z',
-          endedAt: '2026-07-29T12:00:01.000Z',
-          durationMs: 1_000,
-          exitCode: 0,
-          stdout: 'all suites passed\n',
-          stderr: '',
-        };
-      },
-    });
+    const createVerifier = () =>
+      new FullSuiteVerifier({
+        projectRoot,
+        environment: { SUITE_MODE: 'coverage' },
+        execute: async () => {
+          executions += 1;
+          await writeProjectFile(projectRoot, 'coverage/coverage-final.json', '{"src/app.ts":{"lines":{"pct":100}}}\n');
+          return {
+            ok: true,
+            command: 'node suite.mjs --all',
+            cwd: projectRoot,
+            startedAt: '2026-07-29T12:00:00.000Z',
+            endedAt: '2026-07-29T12:00:01.000Z',
+            durationMs: 1_000,
+            exitCode: 0,
+            stdout: 'all suites passed\n',
+            stderr: '',
+          };
+        },
+      });
 
     const first = await createVerifier().ensure();
     const second = await createVerifier().ensure();
@@ -2885,24 +2918,25 @@ describe('FullSuiteVerifier', () => {
   it('reports multiple changed input categories in deterministic order', async () => {
     const projectRoot = await makeFingerprintProject();
     let launches = 0;
-    const createVerifier = () => new FullSuiteVerifier({
-      projectRoot,
-      environment: { SUITE_MODE: 'first' },
-      execute: async () => {
-        launches += 1;
-        return {
-          ok: true,
-          command: 'node suite.mjs --all',
-          cwd: projectRoot,
-          startedAt: '2026-07-25T17:00:00.000Z',
-          endedAt: '2026-07-25T17:00:01.000Z',
-          durationMs: 1_000,
-          exitCode: 0,
-          stdout: 'all suites passed\n',
-          stderr: '',
-        };
-      },
-    });
+    const createVerifier = () =>
+      new FullSuiteVerifier({
+        projectRoot,
+        environment: { SUITE_MODE: 'first' },
+        execute: async () => {
+          launches += 1;
+          return {
+            ok: true,
+            command: 'node suite.mjs --all',
+            cwd: projectRoot,
+            startedAt: '2026-07-25T17:00:00.000Z',
+            endedAt: '2026-07-25T17:00:01.000Z',
+            durationMs: 1_000,
+            exitCode: 0,
+            stdout: 'all suites passed\n',
+            stderr: '',
+          };
+        },
+      });
     await createVerifier().ensure();
     await writeProjectFile(projectRoot, 'src/app.ts', 'export const value = 4;\n');
     await writeProjectFile(projectRoot, 'requirements.txt', 'pytest==9.0.0\n');
@@ -2934,24 +2968,25 @@ describe('FullSuiteVerifier', () => {
   it('attributes simultaneous source and environment changes across verifier instances', async () => {
     const projectRoot = await makeFingerprintProject();
     let launches = 0;
-    const createVerifier = (suiteMode: string) => new FullSuiteVerifier({
-      projectRoot,
-      environment: { PATH: '/fixture/bin', SUITE_MODE: suiteMode },
-      execute: async () => {
-        launches += 1;
-        return {
-          ok: true,
-          command: 'node suite.mjs --all',
-          cwd: projectRoot,
-          startedAt: '2026-07-25T17:00:00.000Z',
-          endedAt: '2026-07-25T17:00:01.000Z',
-          durationMs: 1_000,
-          exitCode: 0,
-          stdout: 'all suites passed\n',
-          stderr: '',
-        };
-      },
-    });
+    const createVerifier = (suiteMode: string) =>
+      new FullSuiteVerifier({
+        projectRoot,
+        environment: { PATH: '/fixture/bin', SUITE_MODE: suiteMode },
+        execute: async () => {
+          launches += 1;
+          return {
+            ok: true,
+            command: 'node suite.mjs --all',
+            cwd: projectRoot,
+            startedAt: '2026-07-25T17:00:00.000Z',
+            endedAt: '2026-07-25T17:00:01.000Z',
+            durationMs: 1_000,
+            exitCode: 0,
+            stdout: 'all suites passed\n',
+            stderr: '',
+          };
+        },
+      });
     await createVerifier('first').ensure();
     await writeProjectFile(projectRoot, 'src/app.ts', 'export const value = 5;\n');
 
@@ -2996,9 +3031,10 @@ describe('FullSuiteVerifier', () => {
     await new FullSuiteVerifier({ projectRoot, environment, execute }).ensure();
     await rm(join(projectRoot, '.pipeline/test-suite-environment.key'));
 
-    await expect(
-      new FullSuiteVerifier({ projectRoot, environment, execute }).inspect(),
-    ).resolves.toEqual({ status: 'STALE', reason: 'environment_changed' });
+    await expect(new FullSuiteVerifier({ projectRoot, environment, execute }).inspect()).resolves.toEqual({
+      status: 'STALE',
+      reason: 'environment_changed',
+    });
   });
 
   it('reruns once and replaces every computable unusable evidence state', async () => {
@@ -3011,22 +3047,23 @@ describe('FullSuiteVerifier', () => {
       {
         name: 'previous FAIL',
         reason: 'not_pass',
-        arrange: (projectRoot) => writeFullSuiteEvidence(projectRoot, {
-          version: FULL_SUITE_EVIDENCE_VERSION,
-          outcome: 'FAIL',
-          reason: 'nonzero_exit',
-          fingerprint: 'sha256:current',
-          provenanceHeadSha: 'head-before',
-          command: 'node suite.mjs --all',
-          workingDirectory: projectRoot,
-          startedAt: '2026-07-25T16:59:00.000Z',
-          endedAt: '2026-07-25T16:59:01.000Z',
-          durationMs: 1_000,
-          exitCode: 7,
-          signal: null,
-          stdout: '',
-          stderr: 'failed\n',
-        }),
+        arrange: (projectRoot) =>
+          writeFullSuiteEvidence(projectRoot, {
+            version: FULL_SUITE_EVIDENCE_VERSION,
+            outcome: 'FAIL',
+            reason: 'nonzero_exit',
+            fingerprint: 'sha256:current',
+            provenanceHeadSha: 'head-before',
+            command: 'node suite.mjs --all',
+            workingDirectory: projectRoot,
+            startedAt: '2026-07-25T16:59:00.000Z',
+            endedAt: '2026-07-25T16:59:01.000Z',
+            durationMs: 1_000,
+            exitCode: 7,
+            signal: null,
+            stdout: '',
+            stderr: 'failed\n',
+          }),
       },
       {
         name: 'corrupt',
@@ -3036,20 +3073,17 @@ describe('FullSuiteVerifier', () => {
       {
         name: 'unsupported',
         reason: 'evidence_version_stale',
-        arrange: (root) => writeProjectFile(
-          root,
-          '.pipeline/test-suite-evidence.json',
-          JSON.stringify({ version: 999, outcome: 'PASS' }),
-        ),
+        arrange: (root) =>
+          writeProjectFile(
+            root,
+            '.pipeline/test-suite-evidence.json',
+            JSON.stringify({ version: 999, outcome: 'PASS' }),
+          ),
       },
       {
         name: 'incomplete',
         reason: 'incomplete_write',
-        arrange: (root) => writeProjectFile(
-          root,
-          '.pipeline/.test-suite-evidence.crashed.tmp',
-          'partial',
-        ),
+        arrange: (root) => writeProjectFile(root, '.pipeline/.test-suite-evidence.crashed.tmp', 'partial'),
       },
     ];
     const observed: unknown[] = [];
@@ -3094,33 +3128,28 @@ describe('FullSuiteVerifier', () => {
       });
     }
 
-    expect(observed).toEqual(states.map((state) => ({
-      name: state.name,
-      result: 'EXECUTED',
-      freshness: { status: 'STALE', reason: state.reason },
-      launches: 1,
-      persisted: {
-        usable: true,
-        evidence: expect.objectContaining({
-          outcome: 'PASS',
-          fingerprint: 'sha256:current',
-          provenanceHeadSha: 'head-current',
-        }),
-      },
-    })));
+    expect(observed).toEqual(
+      states.map((state) => ({
+        name: state.name,
+        result: 'EXECUTED',
+        freshness: { status: 'STALE', reason: state.reason },
+        launches: 1,
+        persisted: {
+          usable: true,
+          evidence: expect.objectContaining({
+            outcome: 'PASS',
+            fingerprint: 'sha256:current',
+            provenanceHeadSha: 'head-current',
+          }),
+        },
+      })),
+    );
   });
 
   it('preserves an active foreign evidence temp while replacing incomplete evidence', async () => {
     const projectRoot = await makeConfiguredProject('full-suite-foreign-temp-');
-    const foreignTemporary = join(
-      projectRoot,
-      '.pipeline/.test-suite-evidence.foreign-writer.tmp',
-    );
-    await writeProjectFile(
-      projectRoot,
-      '.pipeline/.test-suite-evidence.foreign-writer.tmp',
-      'active foreign writer',
-    );
+    const foreignTemporary = join(projectRoot, '.pipeline/.test-suite-evidence.foreign-writer.tmp');
+    await writeProjectFile(projectRoot, '.pipeline/.test-suite-evidence.foreign-writer.tmp', 'active foreign writer');
     let launches = 0;
     const result = await new FullSuiteVerifier({
       projectRoot,
@@ -3205,9 +3234,7 @@ describe('FullSuiteVerifier', () => {
       }),
       readEvidence: async () => ({ usable: false, reason: 'io_error' }),
     } as ConstructorParameters<typeof FullSuiteVerifier>[0]).ensure();
-    const writeFailureRoot = await makeConfiguredProject(
-      'full-suite-verifier-write-failure-',
-    );
+    const writeFailureRoot = await makeConfiguredProject('full-suite-verifier-write-failure-');
     const writeFailure = await new FullSuiteVerifier({
       projectRoot: writeFailureRoot,
       execute: execution,
@@ -3224,11 +3251,7 @@ describe('FullSuiteVerifier', () => {
       },
     } as ConstructorParameters<typeof FullSuiteVerifier>[0]).ensure();
     const invalidConfigRoot = await makeConfiguredProject('full-suite-verifier-invalid-');
-    await writeProjectFile(
-      invalidConfigRoot,
-      '.ai-conductor/config.yml',
-      'test_suite:\n  command: ""\n',
-    );
+    await writeProjectFile(invalidConfigRoot, '.ai-conductor/config.yml', 'test_suite:\n  command: ""\n');
     const invalidConfig = await new FullSuiteVerifier({
       projectRoot: invalidConfigRoot,
       execute: execution,
@@ -3325,11 +3348,7 @@ describe('FullSuiteVerifier', () => {
         arrange: async () => {
           const projectRoot = await mkdtemp(join(tmpdir(), 'full-suite-preflight-invalid-'));
           scratches.push(projectRoot);
-          await writeProjectFile(
-            projectRoot,
-            '.ai-conductor/config.yml',
-            'test_suite:\n  command: ""\n',
-          );
+          await writeProjectFile(projectRoot, '.ai-conductor/config.yml', 'test_suite:\n  command: ""\n');
           return { projectRoot, options: {} };
         },
       },
@@ -3361,14 +3380,15 @@ describe('FullSuiteVerifier', () => {
     for (const testCase of cases) {
       const { projectRoot, options } = await testCase.arrange();
       let launches = 0;
-      const createVerifier = () => new FullSuiteVerifier({
-        projectRoot,
-        execute: async () => {
-          launches += 1;
-          throw new Error('preflight failures must not execute');
-        },
-        ...options,
-      } as ConstructorParameters<typeof FullSuiteVerifier>[0]);
+      const createVerifier = () =>
+        new FullSuiteVerifier({
+          projectRoot,
+          execute: async () => {
+            launches += 1;
+            throw new Error('preflight failures must not execute');
+          },
+          ...options,
+        } as ConstructorParameters<typeof FullSuiteVerifier>[0]);
       const first = await createVerifier().ensure();
       const persistedAfterFirst = await readFullSuiteEvidence(projectRoot);
       const second = await createVerifier().ensure();
@@ -3385,51 +3405,53 @@ describe('FullSuiteVerifier', () => {
       });
     }
 
-    expect(observed).toEqual(cases.map((testCase) => ({
-      name: testCase.name,
-      first: {
-        status: 'FAILED',
-        reason: testCase.reason,
-        message: testCase.message,
-        evidence: expect.objectContaining({
-          outcome: 'FAIL',
+    expect(observed).toEqual(
+      cases.map((testCase) => ({
+        name: testCase.name,
+        first: {
+          status: 'FAILED',
           reason: testCase.reason,
-          fingerprint: null,
-          provenanceHeadSha: null,
-          stderr: testCase.message,
-        }),
-      },
-      persistedAfterFirst: {
-        usable: false,
-        reason: 'not_pass',
-        evidence: expect.objectContaining({
-          outcome: 'FAIL',
+          message: testCase.message,
+          evidence: expect.objectContaining({
+            outcome: 'FAIL',
+            reason: testCase.reason,
+            fingerprint: null,
+            provenanceHeadSha: null,
+            stderr: testCase.message,
+          }),
+        },
+        persistedAfterFirst: {
+          usable: false,
+          reason: 'not_pass',
+          evidence: expect.objectContaining({
+            outcome: 'FAIL',
+            reason: testCase.reason,
+            stderr: testCase.message,
+          }),
+        },
+        second: {
+          status: 'FAILED',
           reason: testCase.reason,
-          stderr: testCase.message,
-        }),
-      },
-      second: {
-        status: 'FAILED',
-        reason: testCase.reason,
-        message: testCase.message,
-        evidence: expect.objectContaining({
-          outcome: 'FAIL',
-          reason: testCase.reason,
-          stderr: testCase.message,
-        }),
-      },
-      persistedAfterSecond: {
-        usable: false,
-        reason: 'not_pass',
-        evidence: expect.objectContaining({
-          outcome: 'FAIL',
-          reason: testCase.reason,
-          stderr: testCase.message,
-        }),
-      },
-      launches: 0,
-      leaked: false,
-    })));
+          message: testCase.message,
+          evidence: expect.objectContaining({
+            outcome: 'FAIL',
+            reason: testCase.reason,
+            stderr: testCase.message,
+          }),
+        },
+        persistedAfterSecond: {
+          usable: false,
+          reason: 'not_pass',
+          evidence: expect.objectContaining({
+            outcome: 'FAIL',
+            reason: testCase.reason,
+            stderr: testCase.message,
+          }),
+        },
+        launches: 0,
+        leaked: false,
+      })),
+    );
   });
 
   it('persists sanitized correlated FAIL evidence without making it reusable', async () => {
@@ -3485,42 +3507,45 @@ describe('FullSuiteVerifier', () => {
       });
     }
 
-    expect(observed).toEqual(failures.map((failure) => ({
-      name: failure.name,
-      first: {
-        status: 'FAILED',
-        reason: failure.reason,
-        // The excerpt shows stderr only, so the dropped stdout sends the
-        // reader to the complete log first.
-        message: 'Excerpt only. The complete suite output (33 bytes, every failure) is in '
-          + '.pipeline/test-suite-output.log; read it and fix every failure it lists before rerunning.\n'
-          + 'failed \n',
-        freshness: { status: 'STALE', reason: 'missing' },
-        evidence: expect.objectContaining({
-          outcome: 'FAIL',
+    expect(observed).toEqual(
+      failures.map((failure) => ({
+        name: failure.name,
+        first: {
+          status: 'FAILED',
           reason: failure.reason,
-          exitCode: failure.exitCode,
-          signal: failure.signal,
-          fingerprint: 'sha256:failing',
-          provenanceHeadSha: 'head-failing',
-          stdout: 'started \n',
-          stderr: 'failed \n',
-        }),
-      },
-      persisted: {
-        usable: false,
-        reason: 'not_pass',
-        evidence: expect.objectContaining({
-          outcome: 'FAIL',
-          reason: failure.reason,
-          exitCode: failure.exitCode,
-          signal: failure.signal,
-        }),
-      },
-      second: 'FAILED',
-      launches: 2,
-      leaked: false,
-    })));
+          // The excerpt shows stderr only, so the dropped stdout sends the
+          // reader to the complete log first.
+          message:
+            'Excerpt only. The complete suite output (33 bytes, every failure) is in ' +
+            '.pipeline/test-suite-output.log; read it and fix every failure it lists before rerunning.\n' +
+            'failed \n',
+          freshness: { status: 'STALE', reason: 'missing' },
+          evidence: expect.objectContaining({
+            outcome: 'FAIL',
+            reason: failure.reason,
+            exitCode: failure.exitCode,
+            signal: failure.signal,
+            fingerprint: 'sha256:failing',
+            provenanceHeadSha: 'head-failing',
+            stdout: 'started \n',
+            stderr: 'failed \n',
+          }),
+        },
+        persisted: {
+          usable: false,
+          reason: 'not_pass',
+          evidence: expect.objectContaining({
+            outcome: 'FAIL',
+            reason: failure.reason,
+            exitCode: failure.exitCode,
+            signal: failure.signal,
+          }),
+        },
+        second: 'FAILED',
+        launches: 2,
+        leaked: false,
+      })),
+    );
   });
 
   it('executes exactly once across concurrent verifier processes for one worktree', async () => {
@@ -3552,24 +3577,15 @@ describe('FullSuiteVerifier', () => {
     await execa('git', ['add', '.'], { cwd: projectRoot });
     await execa('git', ['commit', '-q', '-m', 'fixture'], { cwd: projectRoot });
 
-    const resultPaths = [
-      join(projectRoot, '.pipeline/caller-1.json'),
-      join(projectRoot, '.pipeline/caller-2.json'),
-    ];
-    const invoke = (resultPath: string) => execa(
-      process.execPath,
-      [
-        '--import',
-        TSX_LOADER,
-        CONCURRENT_ENSURE_FIXTURE,
-        projectRoot,
-        resultPath,
-      ],
-      { cwd: CONDUCTOR_ROOT },
-    );
+    const resultPaths = [join(projectRoot, '.pipeline/caller-1.json'), join(projectRoot, '.pipeline/caller-2.json')];
+    const invoke = (resultPath: string) =>
+      execa(process.execPath, ['--import', TSX_LOADER, CONCURRENT_ENSURE_FIXTURE, projectRoot, resultPath], {
+        cwd: CONDUCTOR_ROOT,
+      });
     await Promise.all(resultPaths.map(invoke));
-    const results = await Promise.all(resultPaths.map(async (path) =>
-      JSON.parse(await readFile(path, 'utf8')) as { status: string }));
+    const results = await Promise.all(
+      resultPaths.map(async (path) => JSON.parse(await readFile(path, 'utf8')) as { status: string }),
+    );
     const launches = await readdir(join(projectRoot, '.pipeline/launches'));
 
     expect({
@@ -3616,21 +3632,16 @@ describe('FullSuiteVerifier', () => {
       join(projectRoot, '.pipeline/inspected-caller-1.json'),
       join(projectRoot, '.pipeline/inspected-caller-2.json'),
     ];
-    const invoke = (resultPath: string) => execa(
-      process.execPath,
-      [
-        '--import',
-        TSX_LOADER,
-        CONCURRENT_ENSURE_FIXTURE,
-        projectRoot,
-        resultPath,
-        '--with-inspection',
-      ],
-      { cwd: CONDUCTOR_ROOT },
-    );
+    const invoke = (resultPath: string) =>
+      execa(
+        process.execPath,
+        ['--import', TSX_LOADER, CONCURRENT_ENSURE_FIXTURE, projectRoot, resultPath, '--with-inspection'],
+        { cwd: CONDUCTOR_ROOT },
+      );
     await Promise.all(resultPaths.map(invoke));
-    const results = await Promise.all(resultPaths.map(async (path) =>
-      JSON.parse(await readFile(path, 'utf8')) as { status: string }));
+    const results = await Promise.all(
+      resultPaths.map(async (path) => JSON.parse(await readFile(path, 'utf8')) as { status: string }),
+    );
     const launches = await readdir(join(projectRoot, '.pipeline/launches'));
 
     expect({
@@ -3659,11 +3670,7 @@ describe('FullSuiteVerifier', () => {
       token: 'replacement-live-owner',
       acquiredAt: '2026-07-25T19:00:00.000Z',
     };
-    await writeProjectFile(
-      projectRoot,
-      '.pipeline/test-suite.lock/owner.json',
-      JSON.stringify(staleOwner),
-    );
+    await writeProjectFile(projectRoot, '.pipeline/test-suite.lock/owner.json', JSON.stringify(staleOwner));
     let executions = 0;
     const verificationOptions = {
       projectRoot,
@@ -3697,11 +3704,7 @@ describe('FullSuiteVerifier', () => {
         processIsLive: () => {
           rmSync(lockPath, { recursive: true });
           mkdirSync(lockPath, { recursive: true });
-          writeFileSync(
-            join(lockPath, 'owner.json'),
-            `${JSON.stringify(replacementOwner)}\n`,
-            'utf8',
-          );
+          writeFileSync(join(lockPath, 'owner.json'), `${JSON.stringify(replacementOwner)}\n`, 'utf8');
           return false;
         },
       },
@@ -3767,7 +3770,9 @@ describe('FullSuiteVerifier', () => {
       lock: {
         waitTimeoutMs: 1,
         clock: () => now,
-        wait: async () => { now = 1; },
+        wait: async () => {
+          now = 1;
+        },
         processOwnsRecordedLock: () => true,
       },
     }).ensure();
@@ -3802,12 +3807,16 @@ describe('FullSuiteVerifier', () => {
       const projectRoot = await makeConfiguredProject(`full-suite-orphaned-${testCase.name}-`);
       const lockPath = join(projectRoot, '.pipeline/test-suite.lock');
       const claimPath = join(lockPath, 'recovery.json');
-      await writeProjectFile(lockPath, 'owner.json', JSON.stringify({
-        version: 1,
-        pid: 2_147_483_647,
-        token: 'dead-owner',
-        acquiredAt: '2026-09-07T11:00:00.000Z',
-      }));
+      await writeProjectFile(
+        lockPath,
+        'owner.json',
+        JSON.stringify({
+          version: 1,
+          pid: 2_147_483_647,
+          token: 'dead-owner',
+          acquiredAt: '2026-09-07T11:00:00.000Z',
+        }),
+      );
       await writeFile(claimPath, testCase.claim, 'utf8');
       await utimes(claimPath, new Date(testCase.claimMtime), new Date(testCase.claimMtime));
       let executions = 0;
@@ -3847,8 +3856,9 @@ describe('FullSuiteVerifier', () => {
       expect({
         result: result.status,
         executions,
-        lockExists: await readdir(join(projectRoot, '.pipeline'))
-          .then((entries) => entries.includes('test-suite.lock')),
+        lockExists: await readdir(join(projectRoot, '.pipeline')).then((entries) =>
+          entries.includes('test-suite.lock'),
+        ),
       }).toEqual({ result: 'EXECUTED', executions: 1, lockExists: false });
     }
   });
@@ -3870,12 +3880,16 @@ describe('FullSuiteVerifier', () => {
       token: 'live-recoverer',
       claimedAt: '2026-09-07T12:00:00.000Z',
     });
-    await writeProjectFile(lockPath, 'owner.json', JSON.stringify({
-      version: 1,
-      pid: 2_147_483_647,
-      token: 'dead-owner',
-      acquiredAt: '2026-09-07T11:00:00.000Z',
-    }));
+    await writeProjectFile(
+      lockPath,
+      'owner.json',
+      JSON.stringify({
+        version: 1,
+        pid: 2_147_483_647,
+        token: 'dead-owner',
+        acquiredAt: '2026-09-07T11:00:00.000Z',
+      }),
+    );
     await writeFile(claimPath, orphanClaim, 'utf8');
     let executions = 0;
 
@@ -3916,18 +3930,26 @@ describe('FullSuiteVerifier', () => {
     const projectRoot = await makeConfiguredProject('full-suite-vanished-recovery-claim-');
     const lockPath = join(projectRoot, '.pipeline/test-suite.lock');
     const claimPath = join(lockPath, 'recovery.json');
-    await writeProjectFile(lockPath, 'owner.json', JSON.stringify({
-      version: 1,
-      pid: 2_147_483_647,
-      token: 'dead-owner',
-      acquiredAt: '2026-09-07T11:00:00.000Z',
-    }));
-    await writeFile(claimPath, JSON.stringify({
-      version: 1,
-      pid: 2_147_483_646,
-      token: 'vanishing-recoverer',
-      claimedAt: '2026-09-07T11:59:59.999Z',
-    }), 'utf8');
+    await writeProjectFile(
+      lockPath,
+      'owner.json',
+      JSON.stringify({
+        version: 1,
+        pid: 2_147_483_647,
+        token: 'dead-owner',
+        acquiredAt: '2026-09-07T11:00:00.000Z',
+      }),
+    );
+    await writeFile(
+      claimPath,
+      JSON.stringify({
+        version: 1,
+        pid: 2_147_483_646,
+        token: 'vanishing-recoverer',
+        claimedAt: '2026-09-07T11:59:59.999Z',
+      }),
+      'utf8',
+    );
     let executions = 0;
     const livenessProbes: number[] = [];
 
@@ -3970,8 +3992,7 @@ describe('FullSuiteVerifier', () => {
       result: result.status,
       executions,
       livenessProbes,
-      lockExists: await readdir(join(projectRoot, '.pipeline'))
-        .then((entries) => entries.includes('test-suite.lock')),
+      lockExists: await readdir(join(projectRoot, '.pipeline')).then((entries) => entries.includes('test-suite.lock')),
     }).toEqual({
       result: 'EXECUTED',
       executions: 1,
@@ -3991,12 +4012,16 @@ describe('FullSuiteVerifier', () => {
       token: 'unprobeable-recoverer',
       claimedAt: '2026-09-07T11:59:59.999Z',
     });
-    await writeProjectFile(lockPath, 'owner.json', JSON.stringify({
-      version: 1,
-      pid: 2_147_483_647,
-      token: 'dead-owner',
-      acquiredAt: '2026-09-07T11:00:00.000Z',
-    }));
+    await writeProjectFile(
+      lockPath,
+      'owner.json',
+      JSON.stringify({
+        version: 1,
+        pid: 2_147_483_647,
+        token: 'dead-owner',
+        acquiredAt: '2026-09-07T11:00:00.000Z',
+      }),
+    );
     await writeFile(claimPath, existingClaim, 'utf8');
     let executions = 0;
     let inspections = 0;
@@ -4055,12 +4080,16 @@ describe('FullSuiteVerifier', () => {
       token: 'live-recoverer',
       claimedAt: '2026-09-07T11:59:59.999Z',
     });
-    await writeProjectFile(lockPath, 'owner.json', JSON.stringify({
-      version: 1,
-      pid: 2_147_483_647,
-      token: 'dead-owner',
-      acquiredAt: '2026-09-07T11:00:00.000Z',
-    }));
+    await writeProjectFile(
+      lockPath,
+      'owner.json',
+      JSON.stringify({
+        version: 1,
+        pid: 2_147_483_647,
+        token: 'dead-owner',
+        acquiredAt: '2026-09-07T11:00:00.000Z',
+      }),
+    );
     await writeFile(claimPath, existingClaim, 'utf8');
     await utimes(claimPath, new Date(now), new Date(now));
     let executions = 0;
@@ -4099,12 +4128,16 @@ describe('FullSuiteVerifier', () => {
     const lockPath = join(projectRoot, '.pipeline/test-suite.lock');
     const claimPath = join(lockPath, 'recovery.json');
     const existingClaim = 'not json';
-    await writeProjectFile(lockPath, 'owner.json', JSON.stringify({
-      version: 1,
-      pid: 2_147_483_647,
-      token: 'dead-owner',
-      acquiredAt: '2026-09-07T11:00:00.000Z',
-    }));
+    await writeProjectFile(
+      lockPath,
+      'owner.json',
+      JSON.stringify({
+        version: 1,
+        pid: 2_147_483_647,
+        token: 'dead-owner',
+        acquiredAt: '2026-09-07T11:00:00.000Z',
+      }),
+    );
     await writeFile(claimPath, existingClaim, 'utf8');
     await utimes(claimPath, new Date(now), new Date(now));
     let executions = 0;
@@ -4183,20 +4216,14 @@ describe('FullSuiteVerifier', () => {
       join(projectRoot, '.pipeline/orphaned-caller-1.json'),
       join(projectRoot, '.pipeline/orphaned-caller-2.json'),
     ];
-    const invoke = (resultPath: string) => execa(
-      process.execPath,
-      [
-        '--import',
-        TSX_LOADER,
-        CONCURRENT_ENSURE_FIXTURE,
-        projectRoot,
-        resultPath,
-      ],
-      { cwd: CONDUCTOR_ROOT },
-    );
+    const invoke = (resultPath: string) =>
+      execa(process.execPath, ['--import', TSX_LOADER, CONCURRENT_ENSURE_FIXTURE, projectRoot, resultPath], {
+        cwd: CONDUCTOR_ROOT,
+      });
     await Promise.all(resultPaths.map(invoke));
-    const results = await Promise.all(resultPaths.map(async (path) =>
-      JSON.parse(await readFile(path, 'utf8')) as { status: string }));
+    const results = await Promise.all(
+      resultPaths.map(async (path) => JSON.parse(await readFile(path, 'utf8')) as { status: string }),
+    );
     const launches = await readdir(join(projectRoot, '.pipeline/launches'));
 
     expect({
@@ -4226,38 +4253,39 @@ describe('FullSuiteVerifier', () => {
       return projectRoot;
     };
     let executions = 0;
-    const verifier = (projectRoot: string) => new FullSuiteVerifier({
-      projectRoot,
-      fingerprint: async () => ({
-        ok: true,
-        fingerprint: {
-          digest: 'sha256:current',
-          headSha: 'head-current',
-          categoryFingerprints: CATEGORY_FINGERPRINTS,
-        },
-      }),
-      execute: async () => {
-        executions += 1;
-        return {
+    const verifier = (projectRoot: string) =>
+      new FullSuiteVerifier({
+        projectRoot,
+        fingerprint: async () => ({
           ok: true,
-          command: 'node suite.mjs --all',
-          cwd: projectRoot,
-          startedAt: '2026-07-25T18:00:00.000Z',
-          endedAt: '2026-07-25T18:00:01.000Z',
-          durationMs: 1_000,
-          exitCode: 0,
-          stdout: 'passed\n',
-          stderr: '',
-        };
-      },
-      lock: {
-        waitTimeoutMs: 0,
-        wait: async () => undefined,
-        // A live owner whose instance cannot be disproved (including an
-        // unavailable platform identity probe) must remain protected.
-        processOwnsRecordedLock: () => true,
-      },
-    } as ConstructorParameters<typeof FullSuiteVerifier>[0]);
+          fingerprint: {
+            digest: 'sha256:current',
+            headSha: 'head-current',
+            categoryFingerprints: CATEGORY_FINGERPRINTS,
+          },
+        }),
+        execute: async () => {
+          executions += 1;
+          return {
+            ok: true,
+            command: 'node suite.mjs --all',
+            cwd: projectRoot,
+            startedAt: '2026-07-25T18:00:00.000Z',
+            endedAt: '2026-07-25T18:00:01.000Z',
+            durationMs: 1_000,
+            exitCode: 0,
+            stdout: 'passed\n',
+            stderr: '',
+          };
+        },
+        lock: {
+          waitTimeoutMs: 0,
+          wait: async () => undefined,
+          // A live owner whose instance cannot be disproved (including an
+          // unavailable platform identity probe) must remain protected.
+          processOwnsRecordedLock: () => true,
+        },
+      } as ConstructorParameters<typeof FullSuiteVerifier>[0]);
     const staleRoot = await makeLockedProject(2_147_483_647, 'stale-owner');
     const staleResult = await verifier(staleRoot).ensure();
     const staleLockEntries = await readdir(join(staleRoot, '.pipeline'));
@@ -4361,32 +4389,42 @@ describe('FullSuiteVerifier', () => {
     scratches.push(projectRoot);
     await mkdir(join(projectRoot, '.ai-conductor'), { recursive: true });
     await mkdir(join(projectRoot, 'packages/first'), { recursive: true });
-    await writeFile(join(projectRoot, '.ai-conductor/config.yml'), [
-      'test_suite:',
-      '  commands:',
-      '    - command: npm run first',
-      '      working_directory: packages/first',
-      '    - command: npm run later',
-      '      working_directory: packages/missing',
-      '',
-    ].join('\n'));
+    await writeFile(
+      join(projectRoot, '.ai-conductor/config.yml'),
+      [
+        'test_suite:',
+        '  commands:',
+        '    - command: npm run first',
+        '      working_directory: packages/first',
+        '    - command: npm run later',
+        '      working_directory: packages/missing',
+        '',
+      ].join('\n'),
+    );
     let launches = 0;
     const result = await new FullSuiteVerifier({
       projectRoot,
-      fingerprint: async () => ({ ok: true, fingerprint: {
-        digest: 'list-preflight', headSha: 'head', categoryFingerprints: CATEGORY_FINGERPRINTS,
-      } }),
-      execute: async (options) => executeFullSuite({
-        ...options,
-        runner: async () => {
-          launches += 1;
-          return { exitCode: 0, stdout: '', stderr: '' };
+      fingerprint: async () => ({
+        ok: true,
+        fingerprint: {
+          digest: 'list-preflight',
+          headSha: 'head',
+          categoryFingerprints: CATEGORY_FINGERPRINTS,
         },
       }),
+      execute: async (options) =>
+        executeFullSuite({
+          ...options,
+          runner: async () => {
+            launches += 1;
+            return { exitCode: 0, stdout: '', stderr: '' };
+          },
+        }),
     }).ensure();
     expect({ result, launches }).toMatchObject({
       result: {
-        status: 'FAILED', reason: 'preflight_failed',
+        status: 'FAILED',
+        reason: 'preflight_failed',
         message: expect.stringContaining('test_suite.commands[1].working_directory'),
         evidence: { version: 5, plannedEntryCount: 2, failedEntryIndex: null, entries: [] },
       },

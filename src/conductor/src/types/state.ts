@@ -180,13 +180,9 @@ export interface PrivilegedStateCorrection<State extends object> {
 }
 
 export type StateMutationOutcome =
-  | { kind: 'applied'; resolvedFields?: readonly string[] }
-  | { kind: 'idempotent' }
-  | { kind: 'resolved' };
+  { kind: 'applied'; resolvedFields?: readonly string[] } | { kind: 'idempotent' } | { kind: 'resolved' };
 
 export type ConductStateStoreError =
-  | { kind: 'conflict'; message: string }
-  | { kind: 'lease'; message: string }
-  | { kind: 'persistence'; message: string };
+  { kind: 'conflict'; message: string } | { kind: 'lease'; message: string } | { kind: 'persistence'; message: string };
 
 export type StateMutationResult = StateMutationOutcome | ConductStateStoreError;

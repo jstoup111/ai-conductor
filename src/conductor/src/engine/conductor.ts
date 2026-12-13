@@ -857,7 +857,9 @@ export class Conductor {
    * allowance. A reservation is reclaimable before the executor begins; the
    * owner token fences a superseded conductor from starting it later.
    */
-  async requestBuildReviewProofRecovery(reviewContext: string): Promise<
+  async requestBuildReviewProofRecovery(
+    reviewContext: string,
+  ): Promise<
     | { status: 'PENDING'; id: string }
     | { status: 'EXHAUSTED'; message: string }
     | { status: 'UNAVAILABLE'; message: string }
@@ -874,7 +876,8 @@ export class Conductor {
       if ((current?.startedAttempts ?? 0) >= 2) {
         return {
           status: 'EXHAUSTED',
-          message: 'unusable test-suite proof; build_review requires test_suite recovery, but two attempts have already started',
+          message:
+            'unusable test-suite proof; build_review requires test_suite recovery, but two attempts have already started',
         };
       }
       const next = {
@@ -922,31 +925,46 @@ export class Conductor {
       admit: async () => {
         for (let retry = 0; retry < 3; retry += 1) {
           const read = await readState(this.stateFilePath);
-          if (!read.ok) return { status: 'EXHAUSTED' as const, message: `proof recovery state is unavailable: ${read.error.message}` };
+          if (!read.ok)
+            return {
+              status: 'EXHAUSTED' as const,
+              message: `proof recovery state is unavailable: ${read.error.message}`,
+            };
           const current = read.value.build_review_proof_recovery;
           if ((current?.startedAttempts ?? 0) >= 2) {
-            return { status: 'EXHAUSTED' as const, message: 'two build_review test_suite proof recovery attempts already started' };
+            return {
+              status: 'EXHAUSTED' as const,
+              message: 'two build_review test_suite proof recovery attempts already started',
+            };
           }
           const ownerToken = randomUUID();
           const reservation = current?.reservation;
           const pending = current?.pending;
           const child = this.activeRegionChild;
-          const request = pending?.reviewContext === reviewContext && pending.child === child
-            ? pending
-            : { id: randomUUID(), reviewContext, ...(child === undefined ? {} : { child }) };
+          const request =
+            pending?.reviewContext === reviewContext && pending.child === child
+              ? pending
+              : { id: randomUUID(), reviewContext, ...(child === undefined ? {} : { child }) };
           const next = {
             startedAttempts: current?.startedAttempts ?? 0,
             pending: request,
-            reservation: reservation !== undefined && !reservation.started
-              ? { ...reservation, requestId: request.id, ownerToken, reviewContext, ...(child === undefined ? {} : { child }) }
-              : {
-                  id: randomUUID(),
-                  requestId: request.id,
-                  ownerToken,
-                  reviewContext,
-                  ...(child === undefined ? {} : { child }),
-                  started: false,
-                },
+            reservation:
+              reservation !== undefined && !reservation.started
+                ? {
+                    ...reservation,
+                    requestId: request.id,
+                    ownerToken,
+                    reviewContext,
+                    ...(child === undefined ? {} : { child }),
+                  }
+                : {
+                    id: randomUUID(),
+                    requestId: request.id,
+                    ownerToken,
+                    reviewContext,
+                    ...(child === undefined ? {} : { child }),
+                    started: false,
+                  },
           };
           const mutation = await this.rootStateStore.apply({
             field: 'build_review_proof_recovery',
@@ -955,7 +973,8 @@ export class Conductor {
             next,
           });
           if (mutation.kind === 'conflict') continue;
-          if ('message' in mutation) return { status: 'EXHAUSTED' as const, message: `proof recovery reservation failed: ${mutation.message}` };
+          if ('message' in mutation)
+            return { status: 'EXHAUSTED' as const, message: `proof recovery reservation failed: ${mutation.message}` };
           const identity = next.reservation;
           return {
             status: 'ADMITTED' as const,
@@ -963,7 +982,8 @@ export class Conductor {
               const latest = await readState(this.stateFilePath);
               if (!latest.ok) return false;
               const saved = latest.value.build_review_proof_recovery;
-              if (saved?.reservation?.id !== identity.id || saved.reservation.ownerToken !== identity.ownerToken) return false;
+              if (saved?.reservation?.id !== identity.id || saved.reservation.ownerToken !== identity.ownerToken)
+                return false;
               if (saved.reservation.started) return true;
               const started = {
                 ...saved,
@@ -1007,7 +1027,8 @@ export class Conductor {
       !this.daemon ||
       !this.verifyArtifacts ||
       !(this.config.retry_routing?.enabled ?? RETRY_ROUTING_DEFAULTS.enabled)
-    ) return undefined;
+    )
+      return undefined;
 
     const inspection = await this.fullSuiteVerifier.inspect(this.fullSuiteVerifyOptions());
     if (inspection.status === 'CURRENT') return undefined;
@@ -1018,9 +1039,8 @@ export class Conductor {
     // A verifier infrastructure fault is not a recoverable freshness request.
     if (inspection.status === 'FAILED') return undefined;
 
-    const reviewContext = this.activeRegionChild === undefined
-      ? 'build_review'
-      : `build_review:child:${this.activeRegionChild}`;
+    const reviewContext =
+      this.activeRegionChild === undefined ? 'build_review' : `build_review:child:${this.activeRegionChild}`;
     const requested = await this.requestBuildReviewProofRecovery(reviewContext);
     if (requested.status === 'EXHAUSTED') {
       await this.haltBuildReviewProofRecoveryExhaustion(state, requested.message);
@@ -17308,9 +17328,10 @@ export class Conductor {
                 unretryableInputFailure?.failingStep === 'build_review' &&
                 unretryableInputFailure.retryAfterStep === 'test_suite'
               ) {
-                const reviewContext = this.activeRegionChild === undefined
-                  ? 'build_review'
-                  : `build_review:child:${this.activeRegionChild}`;
+                const reviewContext =
+                  this.activeRegionChild === undefined
+                    ? 'build_review'
+                    : `build_review:child:${this.activeRegionChild}`;
                 const requested = await this.requestBuildReviewProofRecovery(reviewContext);
                 if (requested.status === 'EXHAUSTED') {
                   await this.haltBuildReviewProofRecoveryExhaustion(state, requested.message);
