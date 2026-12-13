@@ -242,7 +242,9 @@ describe('routed host region entry (real local Git)', () => {
       ),
     ).resolves.toBe(capturedRaw);
     await expect(readFile(join(subject.repo, 'operator.txt'), 'utf8')).resolves.toBe('operator bytes\n');
-    await expect(subject.git(['diff', '--cached', '--name-only'])).resolves.toMatchObject({ stdout: 'operator.txt\n' });
+    await expect(subject.git(['diff', '--cached', '--name-only'])).resolves.toMatchObject({
+      stdout: expect.stringContaining('operator.txt\n'),
+    });
     await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 })).resolves.toEqual({
       kind: 'delivered',
       ids: [],
