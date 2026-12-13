@@ -180,7 +180,7 @@ As an operator, I want each finding in a report graded on its own as PASS, FIXAB
 
 **Requirement:** FR-9
 
-As an operator, I want extra shipped behavior judged against intent so that harmless additions are accepted automatically and user-visible surprises stop for me.
+As an operator, I want extra shipped behavior judged against intent so that harmless additions are accepted automatically and unresolved user-visible surprises stop for me.
 
 ### Acceptance Criteria
 
@@ -188,18 +188,18 @@ As an operator, I want extra shipped behavior judged against intent so that harm
 - Given an addition that sits inside the PRD's stated scope, when prd_audit grades it OVER_SCOPE but within intent, then it is recorded as an accepted widening and the gate does not fail
 - Given an addition outside intent that users cannot see, when graded, then it is noted in the verdict and the shipped record, and the feature ships
 - Given a feature with no PRD, when an OVER_SCOPE finding is judged, then intent is taken from the stories and the plan's stated outcome, and the report says so
-- Given an over-scope stop whose halt-body decision entry the operator edits to `accept` (with a rationale) before clearing, when prd_audit runs again, then that widening is captured as operator-accepted against its original evidence and, after a current validated binding, its scope blocker is resolved without forcing the reviewer to change its intent grade — a clear without an explicit accept edit records nothing (#1846, #2429)
+- Given an over-scope stop whose halt-body decision entry the operator edits to `accept` (with a rationale) before clearing, when prd_audit runs again, then that widening is captured as operator-accepted against its original evidence and, after a current validated binding, its scope blocker is resolved without forcing the reviewer to change its intent grade — a clear alone records no acceptance (#1846, #2429)
 - Given a BUILD commit carrying a `Scope:` trailer with a rationale, when prd_audit judges that widening, then the rationale is part of the evidence it weighs
 
 #### Negative Paths
-- Given an addition outside intent that users can see, when graded, then the run stops for a human as "over scope", naming the behavior
+- Given an addition outside intent that users can see and neither a valid prior decision nor independently verified explicit policy resolves it, when graded, then the run stops for a human as "over scope", naming the behavior
 - Given an operator reseal whose stated reason does not justify the change it made to a protected artifact, when prd_audit judges it, then an OVER_SCOPE finding names that reseal
 - Given an operator reseal with a reason that does justify the change, when judged, then no finding is raised
 
 ### Done When
 - [ ] OVER_SCOPE findings say whether the addition is within intent, outside but invisible, or outside and visible; each routes as above
 - [ ] Reseal evidence is part of prd_audit's input; no scope judgement remains in build_review
-- [ ] Clearing an over-scope stop writes an operator-accepted widening record that later prd_audit runs honour
+- [ ] A valid explicit acceptance with rationale on clear produces a human decision that later audits honor within its scope. Policy decisions retain separate automated attribution.
 
 ## Story 10: prd_audit's fix lap is capped
 

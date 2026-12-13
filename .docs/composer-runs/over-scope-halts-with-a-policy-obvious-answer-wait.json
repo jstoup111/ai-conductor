@@ -88,11 +88,27 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:07:16.593Z",
+      "at": "2026-12-13T19:29:02.408Z",
       "artifacts": [
         {
           "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
           "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
+        },
+        {
+          "path": ".docs/stories/build-review-re-judges-what-the-plan-architecture-.md",
+          "sha256": "5d633d59830537a4a146950e54e3a5c07efad7f37c55ea25cc8cd185fdbd637e"
+        },
+        {
+          "path": ".docs/stories/over-scope-halt-accepts-one-criterion-per-clear-so.md",
+          "sha256": "63d6cfb3546fd6df53ff60a062676405d82b6709eb9b46bd9199dbfb2d0e0b03"
+        },
+        {
+          "path": ".docs/stories/over-scope-refusal-should-route-to-build-rework-in.md",
+          "sha256": "d0f9478898daa32e8cf68ac2d1ecf6c3b16804eeaeda04ca6134780db53be74f"
+        },
+        {
+          "path": ".docs/stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md",
+          "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
         }
       ]
     }
@@ -152,12 +168,26 @@
       {
         "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
+      },
+      {
+        "path": ".docs/stories/build-review-re-judges-what-the-plan-architecture-.md",
+        "sha256": "5d633d59830537a4a146950e54e3a5c07efad7f37c55ea25cc8cd185fdbd637e"
+      },
+      {
+        "path": ".docs/stories/over-scope-halt-accepts-one-criterion-per-clear-so.md",
+        "sha256": "63d6cfb3546fd6df53ff60a062676405d82b6709eb9b46bd9199dbfb2d0e0b03"
+      },
+      {
+        "path": ".docs/stories/over-scope-refusal-should-route-to-build-rework-in.md",
+        "sha256": "d0f9478898daa32e8cf68ac2d1ecf6c3b16804eeaeda04ca6134780db53be74f"
+      },
+      {
+        "path": ".docs/stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md",
+        "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
       }
     ]
   },
-  "needsReconfirm": [
-    "stories"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -203,7 +233,8 @@
     },
     "stories": {
       "decisions": [
-        "Accepted all 12 stories covering FR-1 through FR-10, including 13 happy and 26 negative scenarios."
+        "Accepted all 12 stories covering FR-1 through FR-10, including 13 happy and 26 negative scenarios.",
+        "Operator approved both #2204 conflict resolutions. Qualify manual review for visible and no-owner findings while keeping machine clears inert and rework bounded."
       ],
       "openQuestions": []
     }
@@ -211,6 +242,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:28:27.878Z"
+    "at": "2026-12-13T19:29:02.409Z"
   }
 }

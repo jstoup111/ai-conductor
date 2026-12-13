@@ -15,17 +15,17 @@ that I can make the whole scope decision in one pass.
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a prd-audit verdict with three OVER_SCOPE findings whose intent relation is outside-visible and no prior decisions, when the conductor halts, then the halt body contains one fenced `over-scope-decisions` JSON array with exactly three entries, each carrying criterion, original summary, relation, pending decision, and an engine-stamped original-offer reference
+- Given a prd-audit verdict with three OVER_SCOPE findings whose intent relation is outside-visible and none of which has a valid prior decision or determinative policy, when the conductor halts, then the halt body contains one fenced `over-scope-decisions` JSON array with exactly three entries, each carrying criterion, original summary, relation, pending decision, and an engine-stamped original-offer reference
 - Given the same verdict, when the halt body is rendered, then it also contains human prose naming the blocking criteria and the operator lever (edit each `decision` to `accept` or `refuse` with a `rationale`, then clear)
 - Given the halt fires on the concurrent SHIP-join path instead of the serial tail, when the halt body is rendered, then it is byte-identical in structure to the serial-tail rendering (both sites call the shared helper)
 
 #### Negative Paths
 - Given a verdict with one outside-visible finding and one unaccepted outside-harmless finding, when the halt renders, then the decision block contains only the outside-visible criterion and the outside-harmless finding is never offered
 - Given a verdict where every OVER_SCOPE finding is within intent or currently accepted and no defect remains, when routing runs, then no over-scope halt is written
-- Given a verdict with an outside-visible finding that already has a recorded accept decision, when the halt set is computed, then that criterion is excluded and, if nothing else blocks, no halt occurs
+- Given a verdict with an outside-visible finding that has a currently effective acceptance, when the halt set is computed, then that criterion is excluded and, if nothing else blocks, no halt occurs
 
 ### Done When
-- [ ] One exported selection/render helper computes the blocking set (grade OVER_SCOPE ∧ relation outside-visible ∧ no durable decision) and renders the fenced block; both conductor emission sites call it (no duplicated selection logic)
+- [ ] One exported selection/render helper computes the blocking set (grade OVER_SCOPE ∧ relation outside-visible ∧ no currently effective decision) and renders the fenced block; both conductor emission sites call it (no duplicated selection logic)
 - [ ] Halt body reaches disk only via `writeHaltMarker` with the over-scope halt class
 - [ ] Unit tests cover 3-finding rendering, mixed-relation exclusion, and already-decided exclusion
 
@@ -44,7 +44,7 @@ multi-finding audit costs one round trip instead of N.
 - Given a criterion with a recorded refuse decision, when a later cleared body carries `decision: "accept"` for it with a rationale, then the accept is recorded and the criterion no longer blocks
 
 #### Negative Paths
-- Given a cleared body whose entries are all still `decision: "pending"`, when the harvest runs, then nothing is recorded and the halt re-fires with the same blocking set
+- Given a cleared body whose entries are all still `decision: "pending"`, when the harvest runs, then capture records nothing and the halt repeats for findings that remain unresolved after independent policy evaluation
 - Given a recording write that fails (e.g. unwritable `.pipeline/`), when the harvest runs, then the failure never throws into the conductor's halt/clear seam and the defect is surfaced via a spine event
 - Given the same cleared body harvested twice (duplicate wake), when the second harvest runs, then no duplicate decision entries are created (idempotent by original offer/entry identity; replay never overrides a later explicit decision)
 
@@ -58,19 +58,19 @@ multi-finding audit costs one round trip instead of N.
 **Requirement:** D3
 
 As a harness owner, I want daemon rekicks, rewinds, and reseal clears to be inert with respect to
-scope decisions so that only an operator's explicit edits confer acceptance or refusal.
+scope decisions so that no clear can substitute for an explicit operator decision or independently verified policy.
 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given an over-scope halt whose decision block is untouched (all `pending`), when the daemon rekick path renames `HALT` to `HALT.cleared`, then the subsequent harvest records zero decisions and the halt re-fires with the same blocking set
+- Given an over-scope halt whose decision block is untouched (all `pending`), when the daemon rekick path renames `HALT` to `HALT.cleared`, then the subsequent harvest records zero decisions and a later audit still halts for every unresolved finding
 
 #### Negative Paths
 - Given an over-scope halt, when `conduct-ts rewind` clears the halt, then no accept or refuse decision is recorded for any criterion
-- Given an over-scope halt, when reseal `--clear-halt` runs, then no decision is recorded and the next prd_audit lap re-halts on the still-blocking findings
+- Given an over-scope halt, when reseal `--clear-halt` runs, then the clear records no decision and the next audit halts for any finding still requiring review
 
 ### Done When
-- [ ] Tests simulate rekick-, rewind-, and reseal-produced `HALT.cleared` (or halt removal) and assert the decisions file is unchanged
+- [ ] Tests simulate rekick-, rewind-, and reseal-produced `HALT.cleared` (or halt removal) and assert the decisions file is unchanged by clear processing
 - [ ] `pending` (and absent `decision`) is proven inert in the parser's unit tests
 
 ## Story 4: A refusal durably blocks with a changed halt
