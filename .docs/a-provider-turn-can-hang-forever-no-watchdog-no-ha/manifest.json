@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "slug": "a-provider-turn-can-hang-forever-no-watchdog-no-ha",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-07-30-provider-preparation-lifecycle-supervision.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-13-dead-provider-turn-ending.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md"
+    }
+  ]
+}
