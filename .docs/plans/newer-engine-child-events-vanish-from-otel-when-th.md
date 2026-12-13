@@ -430,3 +430,13 @@ dispatch bookkeeping. 11 tasks, single PR, blocked by #3333.
 **Done when:**
 - adr-014-otel-observability-exporter decision 16 is satisfied by this task.
 - The repair for task rem-as-built-rem-as-built-4d is committed and its targeted tests pass.
+
+### Task rem-prd-audit-refusal-09b5c9a3-ae83-4a87-9900-8d724ab7ed8d: docs/reports/child-otel-build-evidence/report.html: delete the refused BUILD-time evidence report and its now-empty directory, without replacing or relocating its contents
+**Gate:** prd-audit
+**Rationale:** The operator refused this unplanned, stale BUILD-time evidence report and directed its removal from the docs tree. Verified: docs/reports/child-otel-build-evidence/report.html is the only tracked file in that directory, and no other tracked file references the path. Deleting it removes the refused content and orphans nothing. The executable coverage it described lives in the OTel and executor test files, which stay unchanged. This is removal only: do not replace, relocate or refresh the report.
+**Criterion:** NC-1
+**Governing clause:** Refused NC-1 (decision 09b5c9a3-ae83-4a87-9900-8d724ab7ed8d r1)
+**Done when:**
+- [test] NC-1 is satisfied by this task.
+- Refused NC-1 (decision 09b5c9a3-ae83-4a87-9900-8d724ab7ed8d r1) is satisfied by this task.
+- The repair for task rem-prd-audit-refusal-09b5c9a3-ae83-4a87-9900-8d724ab7ed8d is committed and its targeted tests pass.
