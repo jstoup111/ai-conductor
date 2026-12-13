@@ -1,20 +1,20 @@
 # Halt record
 
-Status: resolved
-Resolution cause: operator
-Resolved at: 2026-11-24T13:35:38.378Z
+Status: halted
 Slug: newer-engine-child-events-vanish-from-otel-when-th
 Class: needs-human
 Halting step: unknown
 Phase: unknown
 Branch: feat/daemon-newer-engine-child-events-vanish-from-otel-when-th
-Head SHA: 7f1f8e7a2a43d76363c378de0507212d9a85e364
-Halted at: 2026-11-23T07:20:31.844Z
+Head SHA: 4291d41a9a7f399be50f5de27ede201951ece35a
+Halted at: 2026-12-13T22:08:05.561Z
 
 Push status: this record may be ahead of the remote; push is not guaranteed.
 
 ## HALT
 
 ```text
-build_review adjudication halted: semantic remediation case repeat 7731bc09-a821-4e0b-99ff-f706f6a53433; resolve with ai-conductor build-review resolve-case --feature newer-engine-child-events-vanish-from-otel-when-th --case 7731bc09-a821-4e0b-99ff-f706f6a53433 --rationale "<why>"
+Step 'build' completed but completion check failed: test_suite pre-check failed: `npm run format:check --silent && npm run typecheck --silent && npm run typecheck:test --silent` (/home/james-stoup/code/ai-conductor/.worktrees/newer-engine-child-events-vanish-from-otel-when-th/src/conductor) nonzero_exit; output tail:
+not canonical: src/conductor/test/engine/otel/spool-store.test.ts
+Command failed with exit code 1: 'npm run format:check --silent && npm run typecheck --silent && npm run typecheck:test --silent'
 ```
