@@ -36,14 +36,12 @@ import {
 } from './full-suite-fingerprint.js';
 import {
   executeFullSuite,
+  FullSuiteRecoveryStartRefusedError,
   type ExecuteFullSuiteOptions,
   type FullSuiteExecutionFailure,
   type FullSuiteExecutionResult,
 } from './full-suite-executor.js';
-import {
-  runScopedCommand,
-  type ScopedRunRunner,
-} from './scoped-run.js';
+import { runScopedCommand, type ScopedRunRunner } from './scoped-run.js';
 import { changedPathsBetween, originDefaultBranch } from './rebase.js';
 import { worktreeStatus } from './worktree-shared.js';
 import { resolveChildBase } from './child-cursor.js';
@@ -71,10 +69,7 @@ export type FullSuiteStaleReason =
 
 type FullSuiteBudgetBound = 'none' | number;
 
-type FullSuiteUnbudgetableCategory = Extract<
-  FullSuiteFingerprintCategory,
-  UnbudgetableTestSuiteDriftCategory
->;
+type FullSuiteUnbudgetableCategory = Extract<FullSuiteFingerprintCategory, UnbudgetableTestSuiteDriftCategory>;
 
 export type FullSuiteStaleInspection =
   | {
@@ -105,6 +100,20 @@ export type FullSuiteVerifierResult =
     }
   | { status: 'REUSED'; evidence: FullSuitePassEvidence }
   | {
+      /** A recovery-specific refusal, distinct from test or infrastructure failure. */
+      status: 'EXHAUSTED';
+      message: string;
+    }
+  | {
+      /**
+       * The recovery request this dispatch captured is no longer the pending
+       * one. Nothing ran and nothing was charged; this is neither exhaustion
+       * nor a suite verdict.
+       */
+      status: 'SUPERSEDED';
+      message: string;
+    }
+  | {
       status: 'FAILED';
       reason: FullSuiteFailureReason;
       message: string;
@@ -121,9 +130,7 @@ export type FullSuiteInspectionResult =
 export function testSuiteBudgetVerdict(inspection: FullSuiteInspectionResult) {
   if (inspection.status === 'PRESERVED_WITHIN_BUDGET') {
     const categories = inspection.evidence.driftLedger?.at(-1)?.categories;
-    return categories === undefined
-      ? undefined
-      : { outcome: 'preserved_within_budget' as const, categories };
+    return categories === undefined ? undefined : { outcome: 'preserved_within_budget' as const, categories };
   }
   if (
     inspection.status === 'STALE' &&
@@ -149,9 +156,7 @@ export function projectExecutionSummaryEntries(
 export interface FullSuiteVerifierOptions {
   projectRoot: string;
   environment?: NodeJS.ProcessEnv;
-  fingerprint?: (
-    options: FullSuiteFingerprintOptions,
-  ) => Promise<FullSuiteFingerprintResult>;
+  fingerprint?: (options: FullSuiteFingerprintOptions) => Promise<FullSuiteFingerprintResult>;
   execute?: (options: ExecuteFullSuiteOptions) => Promise<FullSuiteExecutionResult>;
   /** Test seam; production callers use the centralized evidence reader. */
   readEvidence?: typeof readFullSuiteEvidence;
@@ -185,9 +190,7 @@ export interface FullSuiteGitResult {
 export type FullSuiteGitRunner = (args: string[]) => Promise<FullSuiteGitResult>;
 
 export type FullSuiteScopedSelection =
-  | { status: 'SELECTED'; selectors: string[] }
-  | { status: 'CHANGED'; base: string }
-  | { status: 'EMPTY' };
+  { status: 'SELECTED'; selectors: string[] } | { status: 'CHANGED'; base: string } | { status: 'EMPTY' };
 
 /** Options for a single inspection or verification. */
 export interface FullSuiteVerifyOptions {
@@ -204,6 +207,22 @@ export interface FullSuiteVerifyOptions {
   childBase?: { readonly slug: string; readonly child: ChildId };
   /** Overrides the verifier default for this one region-owned operation. */
   activeChild?: FullSuiteActiveChild;
+  /**
+   * Optional feature-level recovery admission. It is consulted only after the
+   * verifier has rechecked stale proof while holding the suite lock. The
+   * returned start callback is deliberately invoked at the executor boundary,
+   * so an interrupted reservation has not spent an attempt.
+   */
+  recovery?: FullSuiteRecoveryAdmission;
+}
+
+export interface FullSuiteRecoveryAdmission {
+  admit(): Promise<
+    | { status: 'ADMITTED'; start: () => Promise<boolean> }
+    | { status: 'EXHAUSTED'; message: string }
+    /** The request captured by the dispatch was settled or replaced before admission. */
+    | { status: 'SUPERSEDED'; message: string }
+  >;
 }
 
 interface FullSuiteSelectionOptions {
@@ -211,21 +230,13 @@ interface FullSuiteSelectionOptions {
   readonly childBase?: { readonly slug: string; readonly child: ChildId };
 }
 
-async function selectionBase(
-  git: FullSuiteGitRunner,
-  options: FullSuiteSelectionOptions,
-): Promise<string | undefined> {
+async function selectionBase(git: FullSuiteGitRunner, options: FullSuiteSelectionOptions): Promise<string | undefined> {
   if (options.childBase !== undefined) {
     // `projectRoot` is required whenever a child is supplied.  Treat a bad
     // caller identically to an unavailable parent: aggregate is safer than a
     // widened changed-only surface.
     if (options.projectRoot === undefined) return undefined;
-    const child = await resolveChildBase(
-      options.projectRoot,
-      options.childBase.slug,
-      options.childBase.child,
-      { git },
-    );
+    const child = await resolveChildBase(options.projectRoot, options.childBase.slug, options.childBase.child, { git });
     if (child.kind === 'parent') return child.sha;
     if (child.kind !== 'none') return undefined;
   }
@@ -250,10 +261,7 @@ export function changedOnlyRequiresAggregate(path: string): boolean {
   const base = normalized.split('/').pop() ?? normalized;
   if (/^(vitest|jest|playwright|cypress)(\.[^/]*)?\.config\.[^/]+$/.test(base)) return true;
   if (/(^|\/)scripts\//.test(normalized)) return true;
-  if (
-    category === 'tests' &&
-    !/\.(test|spec)\.[^/]+$/.test(base)
-  ) {
+  if (category === 'tests' && !/\.(test|spec)\.[^/]+$/.test(base)) {
     return true;
   }
   return false;
@@ -335,20 +343,12 @@ interface FullSuiteVerificationContext {
 }
 
 type FullSuiteInspectionFailure = Extract<FullSuiteInspectionResult, { status: 'FAILED' }> & {
-  reason:
-    | 'missing_config'
-    | 'invalid_config'
-    | 'invalid_input'
-    | 'preflight_failed'
-    | 'internal_error';
+  reason: 'missing_config' | 'invalid_config' | 'invalid_input' | 'preflight_failed' | 'internal_error';
 };
 
 type ResolvedInspection =
   | {
-      inspection: Extract<
-        FullSuiteInspectionResult,
-        { status: 'CURRENT' | 'PRESERVED_WITHIN_BUDGET' | 'STALE' }
-      >;
+      inspection: Extract<FullSuiteInspectionResult, { status: 'CURRENT' | 'PRESERVED_WITHIN_BUDGET' | 'STALE' }>;
       context: FullSuiteVerificationContext;
     }
   | {
@@ -373,18 +373,13 @@ interface FullSuiteLockRecoveryClaim {
 }
 
 export type FullSuiteRecoveryClaimClassification =
-  | { status: 'ORPHANED' }
-  | { status: 'OCCUPIED' }
-  | { status: 'VANISHED' }
-  | { status: 'FAILED'; message: string };
+  { status: 'ORPHANED' } | { status: 'OCCUPIED' } | { status: 'VANISHED' } | { status: 'FAILED'; message: string };
 
 interface FullSuiteLockHandle {
   release: () => Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
-type FullSuiteLockAcquireResult =
-  | { ok: true; handle: FullSuiteLockHandle }
-  | { ok: false; message: string };
+type FullSuiteLockAcquireResult = { ok: true; handle: FullSuiteLockHandle } | { ok: false; message: string };
 
 const FULL_SUITE_LOCK_DIRECTORY = 'test-suite.lock';
 const FULL_SUITE_LOCK_OWNER = 'owner.json';
@@ -395,15 +390,14 @@ const DEFAULT_LOCK_MAXIMUM_RETRY_MS = 250;
 const DEFAULT_UNOWNED_STALE_MS = 5 * 60_000;
 
 function lockErrorMessage(error: unknown): string {
-  return error instanceof Error && error.message.length > 0
-    ? error.message
-    : 'unknown filesystem error';
+  return error instanceof Error && error.message.length > 0 ? error.message : 'unknown filesystem error';
 }
 
 function isLockOwner(value: unknown): value is FullSuiteLockOwner {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
-  return record.version === 1 &&
+  return (
+    record.version === 1 &&
     Number.isInteger(record.pid) &&
     (record.pid as number) > 0 &&
     typeof record.token === 'string' &&
@@ -411,7 +405,8 @@ function isLockOwner(value: unknown): value is FullSuiteLockOwner {
     typeof record.acquiredAt === 'string' &&
     !Number.isNaN(Date.parse(record.acquiredAt)) &&
     (record.processStartToken === undefined ||
-      (typeof record.processStartToken === 'string' && record.processStartToken.length > 0));
+      (typeof record.processStartToken === 'string' && record.processStartToken.length > 0))
+  );
 }
 
 function parseLockOwner(serialized: string | null): FullSuiteLockOwner | null {
@@ -427,13 +422,15 @@ function parseLockOwner(serialized: string | null): FullSuiteLockOwner | null {
 function isLockRecoveryClaim(value: unknown): value is FullSuiteLockRecoveryClaim {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
-  return record.version === 1 &&
+  return (
+    record.version === 1 &&
     Number.isInteger(record.pid) &&
     (record.pid as number) > 0 &&
     typeof record.token === 'string' &&
     record.token.length > 0 &&
     typeof record.claimedAt === 'string' &&
-    !Number.isNaN(Date.parse(record.claimedAt));
+    !Number.isNaN(Date.parse(record.claimedAt))
+  );
 }
 
 function parseLockRecoveryClaim(serialized: string | null): FullSuiteLockRecoveryClaim | null {
@@ -504,9 +501,7 @@ export async function inspectFullSuiteRecoveryClaim(
     };
   }
   return {
-    classification: ageMs < options.unownedStaleMs
-      ? { status: 'OCCUPIED' }
-      : { status: 'ORPHANED' },
+    classification: ageMs < options.unownedStaleMs ? { status: 'OCCUPIED' } : { status: 'ORPHANED' },
     serialized,
   };
 }
@@ -526,9 +521,7 @@ interface ProcessStartIdentity {
 }
 
 type ProcessStartIdentityProbe =
-  | { status: 'FOUND'; identity: ProcessStartIdentity }
-  | { status: 'MISSING' }
-  | { status: 'UNKNOWN' };
+  { status: 'FOUND'; identity: ProcessStartIdentity } | { status: 'MISSING' } | { status: 'UNKNOWN' };
 
 /**
  * Linux exposes process start time as field 22 of `/proc/<pid>/stat`. The
@@ -538,7 +531,10 @@ type ProcessStartIdentityProbe =
 export function parseLinuxProcessStartToken(processStat: string): string | null {
   const closingParenthesis = processStat.lastIndexOf(')');
   if (closingParenthesis < 0) return null;
-  const fields = processStat.slice(closingParenthesis + 1).trim().split(/\s+/);
+  const fields = processStat
+    .slice(closingParenthesis + 1)
+    .trim()
+    .split(/\s+/);
   const startTime = fields[19];
   return startTime !== undefined && /^\d+$/.test(startTime) ? startTime : null;
 }
@@ -547,9 +543,7 @@ async function processStartIdentity(pid: number): Promise<ProcessStartIdentityPr
   try {
     // `/proc` is deliberately an optional strengthening probe. Platforms
     // without it retain signal-0's conservative occupied result.
-    const startToken = parseLinuxProcessStartToken(
-      await readFile(`/proc/${pid}/stat`, 'utf8'),
-    );
+    const startToken = parseLinuxProcessStartToken(await readFile(`/proc/${pid}/stat`, 'utf8'));
     if (startToken === null) return { status: 'UNKNOWN' };
     const processDirectory = await stat(`/proc/${pid}`, { bigint: true });
     return {
@@ -563,9 +557,7 @@ async function processStartIdentity(pid: number): Promise<ProcessStartIdentityPr
       },
     };
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT'
-      ? { status: 'MISSING' }
-      : { status: 'UNKNOWN' };
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { status: 'MISSING' } : { status: 'UNKNOWN' };
   }
 }
 
@@ -630,16 +622,10 @@ async function stealOrphanedRecoveryClaim(
   lockPath: string,
   expectedClaim: string,
 ): Promise<
-  | { status: 'RECLAIMED' }
-  | { status: 'VANISHED' }
-  | { status: 'OCCUPIED' }
-  | { status: 'FAILED'; message: string }
+  { status: 'RECLAIMED' } | { status: 'VANISHED' } | { status: 'OCCUPIED' } | { status: 'FAILED'; message: string }
 > {
   const claimPath = join(lockPath, FULL_SUITE_LOCK_RECOVERY_CLAIM);
-  const stolenPath = join(
-    lockPath,
-    `${FULL_SUITE_LOCK_RECOVERY_CLAIM}.stale.${process.pid}.${randomUUID()}`,
-  );
+  const stolenPath = join(lockPath, `${FULL_SUITE_LOCK_RECOVERY_CLAIM}.stale.${process.pid}.${randomUUID()}`);
   try {
     await rename(claimPath, stolenPath);
   } catch (error) {
@@ -681,11 +667,7 @@ async function quarantineClaimedStaleLock(
   options: Required<Pick<FullSuiteLockOptions, 'clock' | 'processIsLive'>> & {
     unownedStaleMs: number;
   },
-): Promise<
-  | { status: 'RECOVERED' }
-  | { status: 'OCCUPIED' }
-  | { status: 'FAILED'; message: string }
-> {
+): Promise<{ status: 'RECOVERED' } | { status: 'OCCUPIED' } | { status: 'FAILED'; message: string }> {
   const claim: FullSuiteLockRecoveryClaim = {
     version: 1,
     pid: process.pid,
@@ -695,11 +677,7 @@ async function quarantineClaimedStaleLock(
   const serializedClaim = `${JSON.stringify(claim)}\n`;
   const claimPath = join(lockPath, FULL_SUITE_LOCK_RECOVERY_CLAIM);
   try {
-    await writeFile(
-      claimPath,
-      serializedClaim,
-      { encoding: 'utf8', flag: 'wx' },
-    );
+    await writeFile(claimPath, serializedClaim, { encoding: 'utf8', flag: 'wx' });
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return { status: 'RECOVERED' };
@@ -749,8 +727,7 @@ async function quarantineClaimedStaleLock(
     ]);
   } catch (error) {
     const released = await removeOwnedRecoveryClaim(lockPath, serializedClaim);
-    const detail =
-      `Unable to revalidate stale full-suite lock ownership: ${lockErrorMessage(error)}`;
+    const detail = `Unable to revalidate stale full-suite lock ownership: ${lockErrorMessage(error)}`;
     return {
       status: 'FAILED',
       message: released.ok ? detail : `${detail}; ${released.message}`,
@@ -768,8 +745,7 @@ async function quarantineClaimedStaleLock(
     await rename(lockPath, quarantine);
   } catch (error) {
     const released = await removeOwnedRecoveryClaim(lockPath, serializedClaim);
-    const detail =
-      `Unable to quarantine stale full-suite lock: ${lockErrorMessage(error)}`;
+    const detail = `Unable to quarantine stale full-suite lock: ${lockErrorMessage(error)}`;
     return {
       status: 'FAILED',
       message: released.ok ? detail : `${detail}; ${released.message}`,
@@ -784,23 +760,17 @@ async function quarantineClaimedStaleLock(
     ]);
   } catch (error) {
     const released = await removeOwnedRecoveryClaim(quarantine, serializedClaim);
-    const detail =
-      `Unable to verify stale full-suite lock ownership: ${lockErrorMessage(error)}`;
+    const detail = `Unable to verify stale full-suite lock ownership: ${lockErrorMessage(error)}`;
     return {
       status: 'FAILED',
       message: released.ok ? detail : `${detail}; ${released.message}`,
     };
   }
-  if (
-    quarantinedOwner !== expectedOwner ||
-    quarantinedClaim !== serializedClaim
-  ) {
+  if (quarantinedOwner !== expectedOwner || quarantinedClaim !== serializedClaim) {
     const released = await removeOwnedRecoveryClaim(quarantine, serializedClaim);
     return {
       status: 'FAILED',
-      message: released.ok
-        ? 'Full-suite lock ownership changed during stale recovery'
-        : released.message,
+      message: released.ok ? 'Full-suite lock ownership changed during stale recovery' : released.message,
     };
   }
   try {
@@ -821,11 +791,7 @@ async function recoverLockIfProvablyStale(
   options: Required<Pick<FullSuiteLockOptions, 'clock' | 'processIsLive' | 'processOwnsRecordedLock'>> & {
     unownedStaleMs: number;
   },
-): Promise<
-  | { status: 'RECOVERED' }
-  | { status: 'OCCUPIED' }
-  | { status: 'FAILED'; message: string }
-> {
+): Promise<{ status: 'RECOVERED' } | { status: 'OCCUPIED' } | { status: 'FAILED'; message: string }> {
   let serialized: string | null;
   try {
     serialized = await readLockOwner(lockPath);
@@ -918,8 +884,7 @@ async function acquireFullSuiteLock(
   child?: ChildId,
 ): Promise<FullSuiteLockAcquireResult> {
   const waitTimeoutMs = supplied.waitTimeoutMs ?? DEFAULT_LOCK_WAIT_MS;
-  const maximumRetryDelayMs = supplied.maximumRetryDelayMs ??
-    DEFAULT_LOCK_MAXIMUM_RETRY_MS;
+  const maximumRetryDelayMs = supplied.maximumRetryDelayMs ?? DEFAULT_LOCK_MAXIMUM_RETRY_MS;
   const unownedStaleMs = supplied.unownedStaleMs ?? DEFAULT_UNOWNED_STALE_MS;
   const clock = supplied.clock ?? Date.now;
   const wait = supplied.wait ?? delay;
@@ -948,16 +913,13 @@ async function acquireFullSuiteLock(
         pid: process.pid,
         token,
         acquiredAt: new Date(clock()).toISOString(),
-        ...(ownerProcessIdentity.status !== 'FOUND'
-          ? {}
-          : { processStartToken: ownerProcessIdentity.identity.token }),
+        ...(ownerProcessIdentity.status !== 'FOUND' ? {} : { processStartToken: ownerProcessIdentity.identity.token }),
       };
       try {
-        await writeFile(
-          join(lockPath, FULL_SUITE_LOCK_OWNER),
-          `${JSON.stringify(owner)}\n`,
-          { encoding: 'utf8', flag: 'wx' },
-        );
+        await writeFile(join(lockPath, FULL_SUITE_LOCK_OWNER), `${JSON.stringify(owner)}\n`, {
+          encoding: 'utf8',
+          flag: 'wx',
+        });
       } catch (error) {
         await rm(lockPath, { recursive: true, force: true }).catch(() => undefined);
         return {
@@ -1035,9 +997,10 @@ export class FullSuiteVerifier {
       const status = await git(['status', '--porcelain']);
       if (status.exitCode !== 0) return { status: 'INDETERMINATE' };
 
-      const ignored = explicitlyDeclaredPaths.size === 0
-        ? { exitCode: 0, stdout: '', stderr: '' }
-        : await git(['ls-files', '--others', '--ignored', '--exclude-standard']);
+      const ignored =
+        explicitlyDeclaredPaths.size === 0
+          ? { exitCode: 0, stdout: '', stderr: '' }
+          : await git(['ls-files', '--others', '--ignored', '--exclude-standard']);
       if (ignored.exitCode !== 0) return { status: 'INDETERMINATE' };
 
       const paths = new Set([
@@ -1110,9 +1073,7 @@ export class FullSuiteVerifier {
         // timeout in the narrow publication window. Yield once, then re-read
         // the proof before reporting an internal error.
         try {
-          await (this.options.lock?.wait ?? delay)(
-            this.options.lock?.retryDelayMs ?? DEFAULT_LOCK_RETRY_MS,
-          );
+          await (this.options.lock?.wait ?? delay)(this.options.lock?.retryDelayMs ?? DEFAULT_LOCK_RETRY_MS);
         } catch {
           // Retain the original contention diagnostic if this best-effort
           // settlement wait is interrupted.
@@ -1141,14 +1102,11 @@ export class FullSuiteVerifier {
 
   private async reuseCurrentEvidenceAfterLockContention(
     options: FullSuiteVerifyOptions,
-  ): Promise<
-    Extract<FullSuiteVerifierResult, { status: 'REUSED' }> | undefined
-  > {
+  ): Promise<Extract<FullSuiteVerifierResult, { status: 'REUSED' }> | undefined> {
     const resolved = await this.resolveInspection(options);
     if (
       'context' in resolved &&
-      (resolved.inspection.status === 'CURRENT' ||
-        resolved.inspection.status === 'PRESERVED_WITHIN_BUDGET')
+      (resolved.inspection.status === 'CURRENT' || resolved.inspection.status === 'PRESERVED_WITHIN_BUDGET')
     ) {
       return { status: 'REUSED', evidence: resolved.inspection.evidence };
     }
@@ -1185,23 +1143,17 @@ export class FullSuiteVerifier {
       // pre-lock drift. Do not mutate or replace that object. A stale result, though,
       // cannot decide whether to execute after waiting for another verifier: that
       // verifier may have published a current PASS while this caller waited.
-      const resolved = inspection === undefined || (
-        inspection.status !== 'CURRENT' && inspection.status !== 'PRESERVED_WITHIN_BUDGET'
-      )
-        ? await this.resolveInspection(options)
-        : this.resolvedInspections.get(inspection) ?? await this.resolveInspection(options);
+      const resolved =
+        inspection === undefined || (inspection.status !== 'CURRENT' && inspection.status !== 'PRESERVED_WITHIN_BUDGET')
+          ? await this.resolveInspection(options)
+          : (this.resolvedInspections.get(inspection) ?? (await this.resolveInspection(options)));
       if (!('context' in resolved)) {
         const failure = resolved.inspection;
         if (failure.reason === 'internal_error') return failure;
-        const secretValues = resolved.testSuite === undefined
-          ? []
-          : declaredEnvironmentValues(resolved.testSuite, environment);
+        const secretValues =
+          resolved.testSuite === undefined ? [] : declaredEnvironmentValues(resolved.testSuite, environment);
         const message = sanitizeFullSuiteDiagnosticOutput(failure.message, secretValues);
-        const evidence = buildPreflightFailEvidence(
-          failure.reason,
-          message,
-          resolved.testSuite,
-        );
+        const evidence = buildPreflightFailEvidence(failure.reason, message, resolved.testSuite);
         try {
           await writeEvidence(projectRoot, evidence, secretValues);
         } catch {
@@ -1221,11 +1173,7 @@ export class FullSuiteVerifier {
             message: 'Unable to read persisted full-suite preflight FAIL evidence',
           };
         }
-        if (
-          persisted.usable ||
-          persisted.reason !== 'not_pass' ||
-          persisted.evidence === undefined
-        ) {
+        if (persisted.usable || persisted.reason !== 'not_pass' || persisted.evidence === undefined) {
           return {
             status: 'FAILED',
             reason: 'internal_error',
@@ -1234,10 +1182,7 @@ export class FullSuiteVerifier {
         }
         return { ...failure, message, evidence: persisted.evidence };
       }
-      if (
-        resolved.inspection.status === 'CURRENT' ||
-        resolved.inspection.status === 'PRESERVED_WITHIN_BUDGET'
-      ) {
+      if (resolved.inspection.status === 'CURRENT' || resolved.inspection.status === 'PRESERVED_WITHIN_BUDGET') {
         return { status: 'REUSED', evidence: resolved.inspection.evidence };
       }
 
@@ -1246,26 +1191,43 @@ export class FullSuiteVerifier {
       const secretValues = declaredEnvironmentValues(testSuite, environment);
       const verificationMode = testSuite.verification?.mode ?? 'aggregate';
       const selection = resolved.context.selection;
+      const admission = options.recovery === undefined ? undefined : await options.recovery.admit();
+      // Either refusal returns before an executor is selected, so the suite
+      // lock is released without a command having started.
+      if (admission?.status === 'EXHAUSTED') {
+        return { status: 'EXHAUSTED', message: admission.message };
+      }
+      if (admission?.status === 'SUPERSEDED') {
+        return { status: 'SUPERSEDED', message: admission.message };
+      }
+      const beforeExecute = admission === undefined ? undefined : async () => admission.start();
       let execution: FullSuiteExecutionResult;
       try {
-        execution = verificationMode === 'changed' && selection.status === 'CHANGED'
-          ? await execute({
-            projectRoot,
-            testSuite: changedOnlyTestSuite(testSuite, selection.base),
-            environment,
-          })
-          : verificationMode === 'scoped' && selection.status === 'SELECTED'
-          ? await executeScopedFullSuite({
-            projectRoot,
-            testSuite,
-            environment,
-            selectors: selection.selectors,
-            runner: this.options.scopedRunner,
-          })
-          : await execute({ projectRoot, testSuite, environment });
+        execution =
+          verificationMode === 'changed' && selection.status === 'CHANGED'
+            ? await execute({
+                projectRoot,
+                testSuite: changedOnlyTestSuite(testSuite, selection.base),
+                environment,
+                beforeExecute,
+              })
+            : verificationMode === 'scoped' && selection.status === 'SELECTED'
+              ? await executeScopedFullSuite({
+                  projectRoot,
+                  testSuite,
+                  environment,
+                  selectors: selection.selectors,
+                  runner: this.options.scopedRunner,
+                  beforeExecute,
+                })
+              : await execute({ projectRoot, testSuite, environment, beforeExecute });
       } catch (error) {
+        if (error instanceof FullSuiteRecoveryStartRefusedError) {
+          return { status: 'EXHAUSTED', message: error.message };
+        }
         const message = error instanceof Error ? error.message : 'Unable to resolve full-suite command entries';
-        if (testSuite.commands === undefined || !/^test_suite\.commands\[\d+\]\.working_directory/.test(message)) throw error;
+        if (testSuite.commands === undefined || !/^test_suite\.commands\[\d+\]\.working_directory/.test(message))
+          throw error;
         const evidence = buildPreflightFailEvidence('preflight_failed', message, testSuite);
         try {
           await writeEvidence(projectRoot, evidence, secretValues);
@@ -1276,7 +1238,12 @@ export class FullSuiteVerifier {
         } catch {
           // Preserve the outer catch for genuine persistence faults.
         }
-        return { status: 'FAILED', reason: 'internal_error', message: 'Unable to persist full-suite preflight FAIL evidence', freshness };
+        return {
+          status: 'FAILED',
+          reason: 'internal_error',
+          message: 'Unable to persist full-suite preflight FAIL evidence',
+          freshness,
+        };
       }
       if (!execution.ok) {
         const evidence = buildFailEvidence(fingerprint, execution, worktreeClean);
@@ -1301,11 +1268,7 @@ export class FullSuiteVerifier {
             freshness,
           };
         }
-        if (
-          persisted.usable ||
-          persisted.reason !== 'not_pass' ||
-          persisted.evidence === undefined
-        ) {
+        if (persisted.usable || persisted.reason !== 'not_pass' || persisted.evidence === undefined) {
           return {
             status: 'FAILED',
             reason: 'internal_error',
@@ -1345,21 +1308,24 @@ export class FullSuiteVerifier {
         exitCode: execution.exitCode,
         stdout: execution.stdout,
         stderr: execution.stderr,
-        ...(execution.entries === undefined ? {} : {
-          plannedEntryCount: execution.plannedEntryCount!,
-          entries: execution.entries,
-        }),
+        ...(execution.entries === undefined
+          ? {}
+          : {
+              plannedEntryCount: execution.plannedEntryCount!,
+              entries: execution.entries,
+            }),
         mode: verificationMode,
-        selectors: verificationMode === 'scoped' && selection.status === 'SELECTED'
-          ? selection.selectors
-          : [],
-        executionBasis: verificationMode === 'changed'
-          ? selection.status === 'CHANGED' ? 'changed' : 'aggregate'
-          : verificationMode === 'scoped'
-          ? selection.status === 'SELECTED'
-            ? 'scoped'
-            : 'scoped-empty-selection-aggregate'
-          : 'aggregate',
+        selectors: verificationMode === 'scoped' && selection.status === 'SELECTED' ? selection.selectors : [],
+        executionBasis:
+          verificationMode === 'changed'
+            ? selection.status === 'CHANGED'
+              ? 'changed'
+              : 'aggregate'
+            : verificationMode === 'scoped'
+              ? selection.status === 'SELECTED'
+                ? 'scoped'
+                : 'scoped-empty-selection-aggregate'
+              : 'aggregate',
         ...(verificationMode === 'changed' && selection.status !== 'CHANGED'
           ? { aggregatePassedAt: priorAggregatePassedAt ?? execution.endedAt }
           : {}),
@@ -1482,17 +1448,18 @@ export class FullSuiteVerifier {
       const activeChild = this.activeChildFor(options);
       const verificationMode = aggregateTestSuite.verification?.mode ?? 'aggregate';
       const requireAggregate = await this.effectiveRequireAggregate(aggregateTestSuite, options);
-      const selection: FullSuiteScopedSelection = verificationMode === 'scoped'
-        ? await deriveFullSuiteScopedSelection(
-          this.options.git ?? productionFullSuiteGitRunner(projectRoot),
-          { projectRoot, childBase: options.childBase },
-        )
-        : verificationMode === 'changed' && !requireAggregate
-          ? await deriveFullSuiteChangedSelection(
-            this.options.git ?? productionFullSuiteGitRunner(projectRoot),
-            { projectRoot, childBase: options.childBase },
-          )
-          : { status: 'EMPTY' as const };
+      const selection: FullSuiteScopedSelection =
+        verificationMode === 'scoped'
+          ? await deriveFullSuiteScopedSelection(this.options.git ?? productionFullSuiteGitRunner(projectRoot), {
+              projectRoot,
+              childBase: options.childBase,
+            })
+          : verificationMode === 'changed' && !requireAggregate
+            ? await deriveFullSuiteChangedSelection(this.options.git ?? productionFullSuiteGitRunner(projectRoot), {
+                projectRoot,
+                childBase: options.childBase,
+              })
+            : { status: 'EMPTY' as const };
       const fingerprintResult = await fingerprint({
         projectRoot,
         testSuite: aggregateTestSuite,
@@ -1506,13 +1473,8 @@ export class FullSuiteVerifier {
         return {
           inspection: {
             status: 'FAILED',
-            reason: fingerprintResult.reason.code === 'invalid_input'
-              ? 'invalid_input'
-              : 'preflight_failed',
-            message: sanitizeFullSuiteDiagnosticOutput(
-              fingerprintResult.reason.message,
-              secretValues,
-            ),
+            reason: fingerprintResult.reason.code === 'invalid_input' ? 'invalid_input' : 'preflight_failed',
+            message: sanitizeFullSuiteDiagnosticOutput(fingerprintResult.reason.message, secretValues),
           },
           testSuite: aggregateTestSuite,
         };
@@ -1539,9 +1501,7 @@ export class FullSuiteVerifier {
         return {
           inspection: {
             status: 'STALE',
-            reason: persisted.reason === 'unsupported_version'
-              ? 'evidence_version_stale'
-              : persisted.reason,
+            reason: persisted.reason === 'unsupported_version' ? 'evidence_version_stale' : persisted.reason,
           },
           context,
         };
@@ -1644,11 +1604,13 @@ function buildFailEvidence(
     durationMs: execution.durationMs,
     stdout: execution.stdout,
     stderr: execution.stderr,
-    ...(execution.entries === undefined ? {} : {
-      plannedEntryCount: execution.plannedEntryCount!,
-      failedEntryIndex: execution.failedEntryIndex!,
-      entries: execution.entries,
-    }),
+    ...(execution.entries === undefined
+      ? {}
+      : {
+          plannedEntryCount: execution.plannedEntryCount!,
+          failedEntryIndex: execution.failedEntryIndex!,
+          entries: execution.entries,
+        }),
   };
   if (execution.reason === 'signal') {
     return {
@@ -1667,10 +1629,7 @@ function buildFailEvidence(
 }
 
 /** The changed-only lap command, substituted for the aggregate sequence. */
-function changedOnlyTestSuite(
-  testSuite: AggregateTestSuiteConfig,
-  base: string,
-): AggregateTestSuiteConfig {
+function changedOnlyTestSuite(testSuite: AggregateTestSuiteConfig, base: string): AggregateTestSuiteConfig {
   const { commands: _commands, ...rest } = testSuite;
   return {
     ...rest,
@@ -1684,6 +1643,7 @@ interface ExecuteScopedFullSuiteOptions {
   environment: NodeJS.ProcessEnv;
   selectors: string[];
   runner?: ScopedRunRunner;
+  beforeExecute?: () => Promise<boolean>;
 }
 
 async function executeScopedFullSuite({
@@ -1692,10 +1652,14 @@ async function executeScopedFullSuite({
   environment,
   selectors,
   runner = productionScopedRunRunner(projectRoot, environment),
+  beforeExecute,
 }: ExecuteScopedFullSuiteOptions): Promise<FullSuiteExecutionResult> {
   const cwd = resolve(projectRoot, testSuite.working_directory ?? '.');
   const startedAt = new Date();
   let command = testSuite.scoped_command ?? '';
+  if (beforeExecute !== undefined && !(await beforeExecute())) {
+    throw new FullSuiteRecoveryStartRefusedError();
+  }
   const result = await runScopedCommand({
     template: testSuite.scoped_command,
     selectors: selectors.map((selector) => rebaseScopedSelector(selector, projectRoot, cwd)),
@@ -1739,11 +1703,7 @@ async function executeScopedFullSuite({
  * the scoped CLI's established runner-directory contract when this verifier
  * executes the same interface directly.
  */
-function rebaseScopedSelector(
-  selector: string,
-  projectRoot: string,
-  cwd: string,
-): string {
+function rebaseScopedSelector(selector: string, projectRoot: string, cwd: string): string {
   if (selector.startsWith('-') || isAbsolute(selector)) return selector;
   if (existsSync(resolve(cwd, selector))) return selector;
   const fromRoot = resolve(projectRoot, selector);
@@ -1752,10 +1712,7 @@ function rebaseScopedSelector(
   return rebased === '' ? selector : rebased;
 }
 
-function productionScopedRunRunner(
-  projectRoot: string,
-  environment: NodeJS.ProcessEnv,
-): ScopedRunRunner {
+function productionScopedRunRunner(projectRoot: string, environment: NodeJS.ProcessEnv): ScopedRunRunner {
   return async (command, { signal, cwd }) => {
     const result = await execa(command, {
       cwd: cwd ?? projectRoot,
@@ -1815,11 +1772,8 @@ function driftBudgetRejection(
   const driftedCategories = FULL_SUITE_FINGERPRINT_CATEGORIES.filter(
     (category) => fingerprintChangedCategories.includes(category) || measuredCategories.includes(category),
   );
-  const unbudgetableCategory = driftedCategories.find(
-    (category): category is FullSuiteUnbudgetableCategory =>
-      UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES.includes(
-        category as FullSuiteUnbudgetableCategory,
-      ),
+  const unbudgetableCategory = driftedCategories.find((category): category is FullSuiteUnbudgetableCategory =>
+    UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES.includes(category as FullSuiteUnbudgetableCategory),
   );
   if (unbudgetableCategory) {
     return {
@@ -1855,9 +1809,7 @@ function driftBudgetRejection(
 }
 
 function hasDeclaredDriftAllowance(testSuite: AggregateTestSuiteConfig): boolean {
-  return Object.values(testSuite.verification?.drift_budget ?? {}).some(
-    (bound) => bound !== 'none',
-  );
+  return Object.values(testSuite.verification?.drift_budget ?? {}).some((bound) => bound !== 'none');
 }
 
 function buildPreflightFailEvidence(
@@ -1873,7 +1825,7 @@ function buildPreflightFailEvidence(
     reason,
     fingerprint: null,
     provenanceHeadSha: null,
-    command: listDeclaration ? null : testSuite?.command ?? null,
+    command: listDeclaration ? null : (testSuite?.command ?? null),
     workingDirectory: null,
     startedAt: timestamp,
     endedAt: timestamp,
@@ -1882,11 +1834,13 @@ function buildPreflightFailEvidence(
     signal: null,
     stdout: '',
     stderr: message,
-    ...(listDeclaration ? {
-      plannedEntryCount: testSuite.commands!.length,
-      failedEntryIndex: null,
-      entries: [],
-    } : {}),
+    ...(listDeclaration
+      ? {
+          plannedEntryCount: testSuite.commands!.length,
+          failedEntryIndex: null,
+          entries: [],
+        }
+      : {}),
   };
 }
 
@@ -1898,11 +1852,13 @@ function buildExecutionFailureMessage(
   // The excerpt below shows one stream, head and tail only. When that drops
   // output, lead with the full log's location so every failure gets fixed in
   // one round instead of one visible batch per test_suite retry.
-  const omitsOutput = (execution.stderr !== '' && execution.stdout !== '')
-    || Buffer.byteLength(execution.stderr || execution.stdout, 'utf8') > FULL_SUITE_DIAGNOSTIC_LIMIT;
-  const logNote = outputLog !== undefined && omitsOutput
-    ? `Excerpt only. The complete suite output (${outputLog.bytes} bytes, every failure) is in ${outputLog.path}; read it and fix every failure it lists before rerunning.\n`
-    : '';
+  const omitsOutput =
+    (execution.stderr !== '' && execution.stdout !== '') ||
+    Buffer.byteLength(execution.stderr || execution.stdout, 'utf8') > FULL_SUITE_DIAGNOSTIC_LIMIT;
+  const logNote =
+    outputLog !== undefined && omitsOutput
+      ? `Excerpt only. The complete suite output (${outputLog.bytes} bytes, every failure) is in ${outputLog.path}; read it and fix every failure it lists before rerunning.\n`
+      : '';
   if (execution.entries === undefined || execution.failedEntryIndex === undefined) {
     const diagnostic = sanitizeFullSuiteDiagnosticOutput(execution.stderr || execution.stdout, secretValues);
     return diagnostic === '' ? `${logNote}Full test suite failed` : `${logNote}${diagnostic}`;
@@ -1910,29 +1866,31 @@ function buildExecutionFailureMessage(
   const attempt = execution.entries[execution.failedEntryIndex]!;
   const command = boundedMessagePart(execution.command, secretValues);
   const directory = boundedMessagePart(attempt.workingDirectory, secretValues);
-  const termination = attempt.signal !== null
-    ? `signal ${attempt.signal}`
-    : attempt.exitCode !== null
-      ? `exit code ${attempt.exitCode}`
-      : `reason ${attempt.terminationReason ?? execution.reason}`;
+  const termination =
+    attempt.signal !== null
+      ? `signal ${attempt.signal}`
+      : attempt.exitCode !== null
+        ? `exit code ${attempt.exitCode}`
+        : `reason ${attempt.terminationReason ?? execution.reason}`;
   const header = `${logNote}Suite #${attempt.index + 1}/${execution.plannedEntryCount} (index ${attempt.index}) failed: command ${command}; directory ${directory}; duration ${attempt.durationMs}ms; ${termination}; ${execution.plannedEntryCount! - attempt.index - 1} unexecuted.`;
   const diagnostic = sanitizeFullSuiteDiagnosticOutput(execution.stderr || execution.stdout, secretValues);
   if (diagnostic === '') return header;
   const available = FULL_SUITE_DIAGNOSTIC_LIMIT - Buffer.byteLength(header, 'utf8') - 1;
-  return available <= 0 ? header : `${header}\n${Buffer.from(diagnostic, 'utf8').subarray(0, available).toString('utf8')}`;
+  return available <= 0
+    ? header
+    : `${header}\n${Buffer.from(diagnostic, 'utf8').subarray(0, available).toString('utf8')}`;
 }
 
 function boundedMessagePart(value: string, secretValues: readonly string[]): string {
   const sanitized = sanitizeFullSuiteDiagnosticOutput(value, secretValues);
   const maximumBytes = 2_048;
   const bytes = Buffer.from(sanitized, 'utf8');
-  return bytes.length <= maximumBytes ? sanitized : `${bytes.subarray(0, maximumBytes - 22).toString('utf8')}...[output truncated]...`;
+  return bytes.length <= maximumBytes
+    ? sanitized
+    : `${bytes.subarray(0, maximumBytes - 22).toString('utf8')}...[output truncated]...`;
 }
 
-function declaredEnvironmentValues(
-  testSuite: TestSuiteConfig,
-  environment: NodeJS.ProcessEnv,
-): string[] {
+function declaredEnvironmentValues(testSuite: TestSuiteConfig, environment: NodeJS.ProcessEnv): string[] {
   return (testSuite.environment ?? [])
     .map((name) => environment[name])
     .filter((value): value is string => typeof value === 'string' && value.length > 0);
@@ -1952,15 +1910,12 @@ const CATEGORY_STALE_REASONS: Record<
   tests: 'tests_changed',
 };
 
-
 function changedFingerprintCategories(
   persisted: FullSuitePassEvidence,
   current: FullSuiteFingerprint,
 ): FullSuiteFingerprintCategory[] {
   return FULL_SUITE_FINGERPRINT_CATEGORIES.filter(
-    (category) =>
-      persisted.categoryFingerprints[category] !==
-      current.categoryFingerprints[category],
+    (category) => persisted.categoryFingerprints[category] !== current.categoryFingerprints[category],
   );
 }
 

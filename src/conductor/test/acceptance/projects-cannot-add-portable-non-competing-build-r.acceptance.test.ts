@@ -113,50 +113,65 @@ async function seedProject(): Promise<{ root: string; statePath: string }> {
   await mkdir(join(root, '.claude', 'skills', 'portable-policy'), { recursive: true });
   await mkdir(join(root, 'src'), { recursive: true });
   await writeFile(join(root, 'src', 'feature.ts'), 'export const cacheKey = "legacy";\n');
-  await writeFile(join(root, PLAN_PATH), [
-    '# Plan',
-    '',
-    '### Task 33: route custom review through one shared outcome',
-    '**Done when:** one aggregate route is observed.',
-    '**Files:** src/feature.ts',
-    '',
-    '### Task 36: require current post-repair verification',
-    '**Done when:** progression uses current repaired-input evidence.',
-    '**Files:** src/feature.ts',
-    '',
-  ].join('\n'));
-  await writeFile(join(root, STORY_PATH), [
-    '**Status:** Accepted',
-    '',
-    '# Stories',
-    '',
-    '## Story 11: one aggregate authority',
-    '### Acceptance Criteria',
-    '#### Happy Path',
-    '- Given custom findings, when all branches settle, then one aggregate route is used.',
-    '',
-    '## Story 15: verify repair again',
-    '### Acceptance Criteria',
-    '#### Happy Path',
-    '- Given custom repair, when BUILD completes, then current verification is required.',
-    '#### Negative Paths',
-    '- Given stale proof, when progression is attempted, then it remains blocked.',
-    '',
-  ].join('\n'));
-  await writeFile(join(root, '.claude', 'skills', 'portable-policy', 'SKILL.md'), [
-    '---',
-    'name: portable-policy',
-    'description: Review cache identity without changing the project.',
-    '---',
-    '',
-    '# Portable policy',
-    '',
-    'Report cache identity defects as findings against the supplied frozen input.',
-    '',
-  ].join('\n'));
-  await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
-    tasks: [{ id: '33', status: 'completed' }, { id: '36', status: 'completed' }],
-  }));
+  await writeFile(
+    join(root, PLAN_PATH),
+    [
+      '# Plan',
+      '',
+      '### Task 33: route custom review through one shared outcome',
+      '**Done when:** one aggregate route is observed.',
+      '**Files:** src/feature.ts',
+      '',
+      '### Task 36: require current post-repair verification',
+      '**Done when:** progression uses current repaired-input evidence.',
+      '**Files:** src/feature.ts',
+      '',
+    ].join('\n'),
+  );
+  await writeFile(
+    join(root, STORY_PATH),
+    [
+      '**Status:** Accepted',
+      '',
+      '# Stories',
+      '',
+      '## Story 11: one aggregate authority',
+      '### Acceptance Criteria',
+      '#### Happy Path',
+      '- Given custom findings, when all branches settle, then one aggregate route is used.',
+      '',
+      '## Story 15: verify repair again',
+      '### Acceptance Criteria',
+      '#### Happy Path',
+      '- Given custom repair, when BUILD completes, then current verification is required.',
+      '#### Negative Paths',
+      '- Given stale proof, when progression is attempted, then it remains blocked.',
+      '',
+    ].join('\n'),
+  );
+  await writeFile(
+    join(root, '.claude', 'skills', 'portable-policy', 'SKILL.md'),
+    [
+      '---',
+      'name: portable-policy',
+      'description: Review cache identity without changing the project.',
+      '---',
+      '',
+      '# Portable policy',
+      '',
+      'Report cache identity defects as findings against the supplied frozen input.',
+      '',
+    ].join('\n'),
+  );
+  await writeFile(
+    join(root, '.pipeline', 'task-status.json'),
+    JSON.stringify({
+      tasks: [
+        { id: '33', status: 'completed' },
+        { id: '36', status: 'completed' },
+      ],
+    }),
+  );
 
   const state = Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])) as ConductState;
   state.feature_desc = SLUG;
@@ -170,49 +185,65 @@ async function seedProject(): Promise<{ root: string; statePath: string }> {
 
 function scriptedGit(head: () => string) {
   return async (args: string[]) => {
-    const featureSource = head() === 'head-after-repair'
-      ? 'export const cacheKey = "effective-policy";\n'
-      : 'export const cacheKey = "legacy";\n';
+    const featureSource =
+      head() === 'head-after-repair'
+        ? 'export const cacheKey = "effective-policy";\n'
+        : 'export const cacheKey = "legacy";\n';
     if (args[0] === 'symbolic-ref') return { exitCode: 0, stdout: 'refs/remotes/origin/main\n', stderr: '' };
-    if (args[0] === 'rev-parse') return { exitCode: 0, stdout: args[1] === 'HEAD' ? `${head()}\n` : 'base-tip\n', stderr: '' };
+    if (args[0] === 'rev-parse')
+      return { exitCode: 0, stdout: args[1] === 'HEAD' ? `${head()}\n` : 'base-tip\n', stderr: '' };
     if (args[0] === 'merge-base') return { exitCode: 0, stdout: 'base\n', stderr: '' };
-    if (args[0] === 'diff' && args.includes('--name-status')) return { exitCode: 0, stdout: 'M\u0000src/feature.ts\u0000', stderr: '' };
-    if (args[0] === 'diff') return {
-      exitCode: 0,
-      stdout: `diff --git a/src/feature.ts b/src/feature.ts\n--- a/src/feature.ts\n+++ b/src/feature.ts\n@@ -1 +1 @@\n-export const cacheKey = "base";\n+${featureSource}`,
-      stderr: '',
-    };
-    if (args[0] === 'show' && args[1] === `${head()}:${PLAN_PATH}`) return { exitCode: 0, stdout: '# Plan\n', stderr: '' };
-    if (args[0] === 'show' && args[1] === `${head()}:${STORY_PATH}`) return { exitCode: 0, stdout: '# Stories\n', stderr: '' };
-    if (args[0] === 'show' && args[1] === `${head()}:src/feature.ts`) return { exitCode: 0, stdout: featureSource, stderr: '' };
+    if (args[0] === 'diff' && args.includes('--name-status'))
+      return { exitCode: 0, stdout: 'M\u0000src/feature.ts\u0000', stderr: '' };
+    if (args[0] === 'diff')
+      return {
+        exitCode: 0,
+        stdout: `diff --git a/src/feature.ts b/src/feature.ts\n--- a/src/feature.ts\n+++ b/src/feature.ts\n@@ -1 +1 @@\n-export const cacheKey = "base";\n+${featureSource}`,
+        stderr: '',
+      };
+    if (args[0] === 'show' && args[1] === `${head()}:${PLAN_PATH}`)
+      return { exitCode: 0, stdout: '# Plan\n', stderr: '' };
+    if (args[0] === 'show' && args[1] === `${head()}:${STORY_PATH}`)
+      return { exitCode: 0, stdout: '# Stories\n', stderr: '' };
+    if (args[0] === 'show' && args[1] === `${head()}:src/feature.ts`)
+      return { exitCode: 0, stdout: featureSource, stderr: '' };
     if (args[0] === 'ls-tree') return { exitCode: 0, stdout: '', stderr: '' };
     return { exitCode: 1, stdout: '', stderr: '' };
   };
 }
 
-async function runFlow(input: {
-  daemon: boolean;
-  stopAfterRoute?: boolean;
-  proof?: ProofState;
-}): Promise<FlowRun> {
+async function runFlow(input: { daemon: boolean; stopAfterRoute?: boolean; proof?: ProofState }): Promise<FlowRun> {
   const { root, statePath } = await seedProject();
   let head = 'head-before-repair';
   let customReviewCalls = 0;
   const invoke = vi.fn(async (options: InvokeOptions): Promise<InvokeResult> => {
     customReviewCalls += 1;
-    const findings = customReviewCalls === 1 ? [{
-      concernId: 'stale-policy-cache',
-      summary: 'The cache key does not bind the effective installed policy.',
-      confidence: 95,
-      severity: 'major',
-      evidenceLocations: ['src/feature.ts:1'],
-      sourceRegions: [{
-        path: 'src/feature.ts', startLine: 1, endLine: 1, contentHash: HASH, display: 'cache key',
-      }],
-    }] : [];
+    const findings =
+      customReviewCalls === 1
+        ? [
+            {
+              concernId: 'stale-policy-cache',
+              summary: 'The cache key does not bind the effective installed policy.',
+              confidence: 95,
+              severity: 'major',
+              evidenceLocations: ['src/feature.ts:1'],
+              sourceRegions: [
+                {
+                  path: 'src/feature.ts',
+                  startLine: 1,
+                  endLine: 1,
+                  contentHash: HASH,
+                  display: 'cache key',
+                },
+              ],
+            },
+          ]
+        : [];
     expect(options.prompt).toContain('Portable policy');
     const payload = {
-      kind: 'custom-findings', version: 'v2', findings,
+      kind: 'custom-findings',
+      version: 'v2',
+      findings,
     };
     return { success: true, output: JSON.stringify(payload), finalStructuredResult: payload, exitCode: 0 };
   });
@@ -236,19 +267,27 @@ async function runFlow(input: {
     if (event.type === 'kickback') kickbacks.push({ from: event.from, to: event.to });
   });
   const config = customConfig();
-  const resolveCustomAggregate: NonNullable<CompletionContext['buildReviewEffectiveResolver']> = async (_root, aggregate) => {
+  const resolveCustomAggregate: NonNullable<CompletionContext['buildReviewEffectiveResolver']> = async (
+    _root,
+    aggregate,
+  ) => {
     const candidate = aggregate as unknown as {
-      customResults?: Record<string, { result?: { findings?: Array<{ identity?: { id?: string }; findingId?: string; id?: string }> } }>;
+      customResults?: Record<
+        string,
+        { result?: { findings?: Array<{ identity?: { id?: string }; findingId?: string; id?: string }> } }
+      >;
     };
     const finding = candidate.customResults?.portablePolicy?.result?.findings?.[0];
     return {
       ok: true as const,
       feature: { version: 'v1' as const, repository: 'acme/conductor', feature: SLUG },
       effective: {
-        rawVerdict: finding ? 'FAIL' as const : 'PASS' as const,
-        verdict: finding ? 'FAIL' as const : 'PASS' as const,
+        rawVerdict: finding ? ('FAIL' as const) : ('PASS' as const),
+        verdict: finding ? ('FAIL' as const) : ('PASS' as const),
         acceptedFindingIds: [],
-        unresolvedFindingIds: finding ? [finding.identity?.id ?? finding.findingId ?? finding.id ?? 'stale-policy-cache'] : [],
+        unresolvedFindingIds: finding
+          ? [finding.identity?.id ?? finding.findingId ?? finding.id ?? 'stale-policy-cache']
+          : [],
         suppressedFindingIds: [],
         skippedRubrics: [],
         infrastructureFailureRubrics: [],
@@ -267,20 +306,28 @@ async function runFlow(input: {
     providerRuntimes: new ProviderRuntimeSet([runtime]),
     configuredProviders: ['claude'],
     sessionStore: new ProviderSessionStore(),
-    probeReadOnlyReviewCapability: async ({ provider: providerKey, platform }) => ({ provider: providerKey, platform, status: 'available' as const }),
+    probeReadOnlyReviewCapability: async ({ provider: providerKey, platform }) => ({
+      provider: providerKey,
+      platform,
+      status: 'available' as const,
+    }),
     buildReviewEffectiveResolver: resolveCustomAggregate as never,
     // Faithful prepared-candidate catalog fake: the acceptance boundary owns
     // orchestration and durable aggregation, while host metadata discovery is
     // covered at its dedicated adapter boundary.
-    buildReviewPolicyCatalog: async () => [{
-      semanticName: 'portable-policy', source: 'project' as const,
-      installationOrigin: join(root, '.claude', 'skills', 'portable-policy'),
-      canonicalSkillPath: join(root, '.claude', 'skills', 'portable-policy', 'SKILL.md'),
-      packageRoot: join(root, '.claude', 'skills', 'portable-policy'),
-      declaredDependencies: [], availability: 'available' as const,
-    }],
+    buildReviewPolicyCatalog: async () => [
+      {
+        semanticName: 'portable-policy',
+        source: 'project' as const,
+        installationOrigin: join(root, '.claude', 'skills', 'portable-policy'),
+        canonicalSkillPath: join(root, '.claude', 'skills', 'portable-policy', 'SKILL.md'),
+        packageRoot: join(root, '.claude', 'skills', 'portable-policy'),
+        declaredDependencies: [],
+        availability: 'available' as const,
+      },
+    ],
     buildReviewInputOptions: {
-      inspectTestSuite: async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE } as never),
+      inspectTestSuite: async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE }) as never,
     },
   });
 
@@ -294,31 +341,48 @@ async function runFlow(input: {
       if (step === 'remediate') {
         remediateDispatches += 1;
         const aggregate = JSON.parse(await readFile(join(root, '.pipeline', 'build-review.json'), 'utf8')) as {
-          customResults?: Record<string, { result?: { findings?: Array<{ identity?: { id?: string }; findingId?: string; id?: string }> } }>;
+          customResults?: Record<
+            string,
+            { result?: { findings?: Array<{ identity?: { id?: string }; findingId?: string; id?: string }> } }
+          >;
         };
         const stampedFinding = aggregate.customResults?.portablePolicy?.result?.findings?.[0];
         const sourceId = `portablePolicy:${stampedFinding?.identity?.id ?? stampedFinding?.findingId ?? stampedFinding?.id ?? 'stale-policy-cache'}`;
-        await writeFile(join(root, '.pipeline', 'remediation.json'), JSON.stringify({
-          // A custom lap is adjudicated under the case-v2 contract it was handed.
-          mode: 'case-v2',
-          domain: 'build_review',
-          sourceOutcomes: [{ sourceId, outcome: 'acted', caseRef: 'case-portable-policy' }],
-          cases: [{
-            caseRef: 'case-portable-policy',
-            disposition: 'act',
-            priority: 'high',
-            confidence: 'high',
-            rationale: 'Task 36 admits repair of the effective-policy cache binding.',
-            effect: { kind: 'action', route: 'build', tasks: [{
-              title: 'Task 36: bind cache identity to the effective policy', admittedTaskIds: ['36'],
-              admissionRationale: 'Task 36 owns the post-repair effective-policy binding.',
-            }] },
-          }],
-          consistency: {
-            verdict: 'consistent', sourceIds: [sourceId], caseRefs: ['case-portable-policy'],
-            rationale: 'One admitted repair covers the sole custom source.',
-          },
-        }));
+        await writeFile(
+          join(root, '.pipeline', 'remediation.json'),
+          JSON.stringify({
+            // A custom lap is adjudicated under the case-v2 contract it was handed.
+            mode: 'case-v2',
+            domain: 'build_review',
+            sourceOutcomes: [{ sourceId, outcome: 'acted', caseRef: 'case-portable-policy' }],
+            cases: [
+              {
+                caseRef: 'case-portable-policy',
+                disposition: 'act',
+                priority: 'high',
+                confidence: 'high',
+                rationale: 'Task 36 admits repair of the effective-policy cache binding.',
+                effect: {
+                  kind: 'action',
+                  route: 'build',
+                  tasks: [
+                    {
+                      title: 'Task 36: bind cache identity to the effective policy',
+                      admittedTaskIds: ['36'],
+                      admissionRationale: 'Task 36 owns the post-repair effective-policy binding.',
+                    },
+                  ],
+                },
+              },
+            ],
+            consistency: {
+              verdict: 'consistent',
+              sourceIds: [sourceId],
+              caseRefs: ['case-portable-policy'],
+              rationale: 'One admitted repair covers the sole custom source.',
+            },
+          }),
+        );
         return { success: true };
       }
       if (step === 'build') {
@@ -326,9 +390,15 @@ async function runFlow(input: {
         if (input.stopAfterRoute || buildDispatches > 1) throw new Error('acceptance boundary reached');
         head = 'head-after-repair';
         await writeFile(join(root, 'src', 'feature.ts'), 'export const cacheKey = "effective-policy";\n');
-        await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
-          tasks: [{ id: '33', status: 'completed' }, { id: '36', status: 'completed' }],
-        }));
+        await writeFile(
+          join(root, '.pipeline', 'task-status.json'),
+          JSON.stringify({
+            tasks: [
+              { id: '33', status: 'completed' },
+              { id: '36', status: 'completed' },
+            ],
+          }),
+        );
         return { success: true };
       }
       if (step === 'manual_test') {
@@ -340,17 +410,31 @@ async function runFlow(input: {
   };
 
   const proof = input.proof ?? 'current';
-  const inspect = vi.fn(async () => proof === 'current'
-    ? { status: 'CURRENT' as const, evidence: PASS_EVIDENCE }
-    : { status: 'STALE' as const, reason: proof === 'missing' ? 'missing' as const : 'not_pass' as const });
-  const ensure = vi.fn(async () => proof === 'current'
-    ? { status: 'REUSED' as const, evidence: PASS_EVIDENCE }
-    : {
-        status: 'FAILED' as const,
-        reason: proof === 'missing' ? 'preflight_failed' as const : 'nonzero_exit' as const,
-        message: proof === 'missing' ? 'post-repair evidence is missing' : 'post-repair verification failed',
-      });
-  const effectiveResolver: NonNullable<CompletionContext['buildReviewEffectiveResolver']> = vi.fn(resolveCustomAggregate) as never;
+  // This scenario is specifically about proof becoming unusable *after* the
+  // custom-review repair.  Keep the first review entry current: an unusable
+  // proof on that entry is correctly recovered before any reviewer dispatch.
+  const postRepairProof = () => (buildDispatches === 0 ? 'current' : proof);
+  const inspect = vi.fn(async () =>
+    postRepairProof() === 'current'
+      ? { status: 'CURRENT' as const, evidence: PASS_EVIDENCE }
+      : {
+          status: 'STALE' as const,
+          reason: postRepairProof() === 'missing' ? ('missing' as const) : ('not_pass' as const),
+        },
+  );
+  const ensure = vi.fn(async () =>
+    postRepairProof() === 'current'
+      ? { status: 'REUSED' as const, evidence: PASS_EVIDENCE }
+      : {
+          status: 'FAILED' as const,
+          reason: postRepairProof() === 'missing' ? ('preflight_failed' as const) : ('nonzero_exit' as const),
+          message:
+            postRepairProof() === 'missing' ? 'post-repair evidence is missing' : 'post-repair verification failed',
+        },
+  );
+  const effectiveResolver: NonNullable<CompletionContext['buildReviewEffectiveResolver']> = vi.fn(
+    resolveCustomAggregate,
+  ) as never;
 
   const conductor = new Conductor({
     projectRoot: root,
