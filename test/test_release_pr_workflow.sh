@@ -59,12 +59,10 @@ if rg -U -q 'runReleasePrAction\(\{\s*github\s*,\s*context\s*,\s*core\s*\}\)' "$
   exit 1
 fi
 
-# Candidate readiness must cross the workflow/action boundary as an exact-head
-# check. The branch readers must resolve the remote branch rather than the
-# detached implementation-merge checkout.
-grep -Fq "readBranchHead: async () => (await gitOutput(['ls-remote', 'origin', \`refs/heads/\${branch}\`])).split(/\\s+/)[0]," "$WORKFLOW"
-grep -Fq "['fetch', 'origin', \`refs/heads/\${branch}:refs/remotes/origin/\${branch}\`]" "$WORKFLOW"
-grep -Fq "\`refs/remotes/origin/\${branch}:\${path}\`" "$WORKFLOW"
+# The release-branch adapter is exercised against a local bare remote in
+# test/engine/release-branch.test.ts. Verify that the workflow uses that adapter.
+grep -Fq '/.github/scripts/release-branch.mjs' "$WORKFLOW"
+grep -Fq '...createReleaseBranch({ base, branch, cwd: process.env.GITHUB_WORKSPACE }),' "$WORKFLOW"
 
 # Merge commits are disabled on this repository, so every PR lands on main as a
 # single-parent squash or rebase commit. A `--merges` candidate range is always
