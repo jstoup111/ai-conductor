@@ -31,6 +31,9 @@ function capture(queue?: IntakeQueue) {
   const ghCalls: string[][] = [];
   const gh: NonNullable<DispatchEngineerOpts['gh']> = async (args) => {
     ghCalls.push(args);
+    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    }
     return { stdout: '[]' };
   };
   const opts: DispatchEngineerOpts = {
@@ -38,6 +41,7 @@ function capture(queue?: IntakeQueue) {
     gh,
     print: (line) => out.push(line),
     printErr: (line) => err.push(line),
+    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
     intakeFileQueue: queue,
   };
   return { out, err, ghCalls, opts };

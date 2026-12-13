@@ -962,6 +962,9 @@ describe('engineer claim: priority-banded ordering (#461)', () => {
     const calls: string[][] = [];
     const run = async (args: string[], _opts: { cwd: string }) => {
       calls.push(args);
+      if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+      }
       const path = args.find((a) => a.startsWith('repos/'));
       if (!path) return { stdout: '[]' };
 

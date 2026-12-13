@@ -63,6 +63,9 @@ function makeGh() {
     if (args[0] === 'issue' && args[1] === 'list') {
       return { stdout: JSON.stringify([]) };
     }
+    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    }
     // Covers `gh api repos/<o>/<r>/issues/<n>` (label reader) and `issue view` (liveness probe).
     return { stdout: JSON.stringify({}) };
   };
@@ -104,6 +107,7 @@ function captureOut() {
     engineerDir,
     print: (s) => out.push(s),
     printErr: (s) => err.push(s),
+    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
     ...extra,
   });
   return { out, err, opts };

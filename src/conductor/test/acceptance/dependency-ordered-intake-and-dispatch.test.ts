@@ -813,6 +813,10 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const calls: string[][] = [];
     const run = async (args: string[], _opts: { cwd: string }) => {
       calls.push(args);
+      if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+      }
+      if (args[0] === 'api' && args[1] === 'user') return { stdout: 'test-owner\n' };
       const target = args.find((a) => a.includes('/dependencies/blocked_by'));
       const m = target?.match(/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/dependencies\/blocked_by/);
       const key = m ? `${m[1]}#${m[2]}` : '';

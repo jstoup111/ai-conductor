@@ -66,6 +66,9 @@ function claimOptions(options: { blocked?: boolean; waitMs?: number } = {}) {
           : '[]',
       };
     }
+    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    }
     return { stdout: JSON.stringify({ labels: [] }) };
   };
   return {
@@ -78,6 +81,7 @@ function claimOptions(options: { blocked?: boolean; waitMs?: number } = {}) {
       intakeClaimLeaseWaitMs: options.waitMs,
       print: (line: string) => out.push(line),
       printErr: (line: string) => err.push(line),
+      intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
     } satisfies DispatchEngineerOpts,
   };
 }

@@ -41,6 +41,9 @@ function envelope(id: string, receivedAt: string): Envelope {
 
 function gh(args: string[]) {
   if (args[0] === 'issue' && args[1] === 'list') return Promise.resolve({ stdout: '[]' });
+  if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+    return Promise.resolve({ stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) });
+  }
   return Promise.resolve({ stdout: '{}' });
 }
 
@@ -52,6 +55,7 @@ function captureOpts() {
     gh,
     print: (line) => out.push(line),
     printErr: (line) => err.push(line),
+    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
   };
   return { out, err, opts };
 }
@@ -110,6 +114,9 @@ describe('engineer claim stranded-envelope recovery', () => {
     };
     const { out, opts } = captureOpts();
     opts.gh = async (args) => {
+      if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+      }
       const endpoint = args[1] ?? '';
       const issueMatch = /^repos\/o\/a\/issues\/(\d+)$/.exec(endpoint);
       if (args[0] === 'api' && issueMatch) {

@@ -77,6 +77,9 @@ async function fakeGh(args: string[]): Promise<{ stdout: string }> {
   if (args[0] === 'issue' && args[1] === 'list') {
     return { stdout: JSON.stringify([]) };
   }
+  if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+    return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+  }
   return { stdout: JSON.stringify({}) };
 }
 
@@ -93,6 +96,7 @@ function captureOpts(extra: Partial<DispatchEngineerOpts> = {}): {
     gh: fakeGh as DispatchEngineerOpts['gh'],
     print: (s) => out.push(s),
     printErr: (s) => err.push(s),
+    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
     ...extra,
   };
   return { out, err, opts };

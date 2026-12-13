@@ -136,6 +136,7 @@ async function pollClaimAndCreateWorktree(issueBody: string, idea: string) {
     registryPath,
     engineerDir,
     gh,
+    intakeResolveActor: async () => ({ resolved: true, id: 'alice' }),
     print: (line) => output.push(line),
     printErr: () => {},
   };

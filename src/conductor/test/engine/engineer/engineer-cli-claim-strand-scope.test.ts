@@ -31,6 +31,9 @@ function makeGh() {
   const gh = async (args: string[]) => {
     calls.push(args);
     if (args[0] === 'issue' && args[1] === 'list') return { stdout: '[]' };
+    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
+      return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+    }
     return { stdout: JSON.stringify({ labels: [] }) };
   };
   return { calls, gh };
@@ -47,6 +50,7 @@ function captureOpts(gh: DispatchEngineerOpts['gh']) {
       gh,
       print: (line) => out.push(line),
       printErr: (line) => err.push(line),
+      intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
     } satisfies DispatchEngineerOpts,
   };
 }
