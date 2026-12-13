@@ -14,9 +14,11 @@ import { detectBuildReviewRecordReducedCoverageCommand } from '../../src/cli.js'
 import { bumpMechanicalFaultsInLedgerResult } from '../../src/engine/kickback-ledger.js';
 import type { ConductState, StepName } from '../../src/types/index.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
-import { writeState } from '../../src/engine/state.js';
+import { readState, writeState } from '../../src/engine/state.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { Conductor } from '../test-conductor.js';
+import type { FullSuitePassEvidence } from '../../src/engine/full-suite-evidence.js';
+import type { FullSuiteVerifyOptions } from '../../src/engine/full-suite-verifier.js';
 
 describe('engine/conductor typed unretryable-input halts', () => {
   let dir: string;
@@ -61,19 +63,117 @@ describe('engine/conductor typed unretryable-input halts', () => {
     };
   }
 
-  it('halts typed unretryable inputs with the prerequisite, never the runner message or retry exhaustion', async () => {
-    const result = await runBuildReviewFailure({
-      success: false,
-      output: 'misleading human-facing text must not select the recovery path',
-      unretryableInputs: { retryAfterStep: 'test_suite' },
-    });
+  // Covers: task:4
+  it('restages the suite after a late build_review proof refusal and resumes that review', async () => {
+    const state: Record<string, unknown> = { complexity_tier: 'M' };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'build_review') break;
+      state[step.name] = 'done';
+    }
+    await writeState(statePath, state as ConductState);
 
-    expect(result).toEqual({
-      halt: expect.stringMatching(/build_review.*inputs cannot change.*test_suite/is),
-      haltClass: 'needs-human',
+    const evidence = { outcome: 'PASS' } as FullSuitePassEvidence;
+    const verifier = {
+      inspect: vi.fn(async () => ({ status: 'CURRENT' as const, evidence })),
+      ensure: vi.fn(async (_inspection: unknown, options: FullSuiteVerifyOptions) => {
+        const admission = await options.recovery?.admit();
+        expect(admission?.status).toBe('ADMITTED');
+        if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
+        return {
+          status: 'EXECUTED' as const,
+          freshness: { status: 'STALE' as const, reason: 'source_changed' as const },
+          evidence,
+        };
+      }),
+    };
+    let buildReviewDispatches = 0;
+    const runner: StepRunner = {
+      run: vi.fn(async (step: StepName) => {
+        if (step !== 'build_review') return { success: true };
+        buildReviewDispatches += 1;
+        return buildReviewDispatches === 1
+          ? {
+              success: false,
+              output: 'proof changed after the early check',
+              unretryableInputs: { retryAfterStep: 'test_suite' as const },
+            }
+          : (await writeFile(
+              join(dir, '.pipeline', 'build-review.json'),
+              JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false } }),
+            ), { success: true });
+      }),
+    };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+    }).run();
+
+    expect(buildReviewDispatches).toBe(2);
+    expect(verifier.ensure).toHaveBeenCalledTimes(1);
+    await expect(readState(statePath)).resolves.toMatchObject({
+      ok: true,
+      value: { build_review_proof_recovery: { startedAttempts: 1 } },
     });
-    expect(result.halt).not.toContain('misleading human-facing text');
-    expect(result.halt).not.toContain('retries exhausted');
+  });
+
+  // Covers: task:4
+  it('routes a failed late-recovery suite directly to BUILD without another review or recovery attempt', async () => {
+    const state: Record<string, unknown> = { complexity_tier: 'M' };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'build_review') break;
+      state[step.name] = 'done';
+    }
+    await writeState(statePath, state as ConductState);
+
+    const evidence = { outcome: 'PASS' } as FullSuitePassEvidence;
+    const verifier = {
+      inspect: vi.fn(async () => ({ status: 'CURRENT' as const, evidence })),
+      ensure: vi.fn(async (_inspection: unknown, options: FullSuiteVerifyOptions) => {
+        const admission = await options.recovery?.admit();
+        expect(admission?.status).toBe('ADMITTED');
+        if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
+        return { status: 'FAILED' as const, reason: 'nonzero_exit' as const, message: 'suite assertion failed' };
+      }),
+    };
+    const runner: StepRunner = {
+      run: vi.fn(async (step: StepName) => step === 'build'
+        ? { success: false, output: 'stop after the expected BUILD route' }
+        : step === 'build_review'
+          ? {
+              success: false,
+              output: 'proof changed after the early check',
+              unretryableInputs: { retryAfterStep: 'test_suite' as const },
+            }
+          : { success: true }),
+    };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      maxRetries: 1,
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+    }).run();
+
+    expect(vi.mocked(runner.run).mock.calls.map(([step]) => step)).toEqual(['build_review', 'build']);
+    expect(verifier.ensure).toHaveBeenCalledTimes(1);
+    await expect(readState(statePath)).resolves.toMatchObject({
+      ok: true,
+      value: { build_review_proof_recovery: { startedAttempts: 1 } },
+    });
   });
 
   it('keeps ordinary build_review runner failures on the existing generic halt', async () => {

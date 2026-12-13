@@ -14154,8 +14154,7 @@ export class Conductor {
               }
               if (
                 this.daemon &&
-                this.verifyArtifacts &&
-                (this.config.retry_routing?.enabled ?? RETRY_ROUTING_DEFAULTS.enabled) &&
+                retryRoutingEnabled &&
                 step.name !== 'build' &&
                 result.unretryableInputs !== undefined
               ) {
@@ -17282,6 +17281,7 @@ export class Conductor {
               // through the same durable request used by the early inspection.
               if (
                 this.daemon &&
+                this.verifyArtifacts &&
                 (this.config.retry_routing?.enabled ?? RETRY_ROUTING_DEFAULTS.enabled) &&
                 unretryableInputFailure?.failingStep === 'build_review' &&
                 unretryableInputFailure.retryAfterStep === 'test_suite'
