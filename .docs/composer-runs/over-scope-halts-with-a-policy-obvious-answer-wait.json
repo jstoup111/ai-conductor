@@ -15,6 +15,18 @@
           "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:57:37.254Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -22,6 +34,12 @@
       {
         "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
       }
     ]
   },
@@ -39,11 +57,17 @@
         "File a separate follow-up after spec land for broader policy-based refusals without relaxing acceptance. Coverage estimates are unvalidated."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Operator accepted Medium complexity for explicit policy only. Follow-up remains deferred until spec land."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T18:55:27.817Z"
+    "at": "2026-12-13T18:57:37.254Z"
   }
 }
