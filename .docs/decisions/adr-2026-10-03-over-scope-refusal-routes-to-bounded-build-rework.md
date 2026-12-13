@@ -27,6 +27,8 @@ operator-only scope decision must not become autonomous act — adr-2026-09-07 O
 or reworking behavior the operator refused does not grow scope; it brings the shipped code back
 within the plan's intent. The operator, not the engine, has already made the scope decision.
 
+> **Amended 2026-12-13 by #2204:** A verified refusal derived from explicit operator policy has the same rework eligibility as a manual refusal. Preserve the refusal evidence, limits and all existing routing checks. See adr-2026-12-13-explicit-policy-over-scope-authority D1–D4.
+
 The engine already owns a bounded route from `prd_audit` to BUILD. `planRemediation` dispatches
 the `/remediate` planner, appends `rem-prd-audit-*` plan tasks through the single append seam
 (`remediation-append.ts`), and charges the `gates.prd_audit` kickback ledger under

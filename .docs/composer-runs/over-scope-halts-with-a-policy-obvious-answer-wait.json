@@ -51,6 +51,38 @@
           "sha256": "e91c8199ad4f6865eb91797ad6ae517f1155a6756f5099b9158f8540e18243f7"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:05:52.055Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md",
+          "sha256": "1f4b99e03bc880d2c87e02fbcdaa1c5a60c9b2b4a782c5b02d8b6d83e099a2b7"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-08-24-over-scope-decision-block-and-durable-refusals.md",
+          "sha256": "b53cd94f4085e8bec67f62b1354f7544bedf3890e82f35b7daea99a68681dcf3"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-09-07-durable-prd-widening-decision-reconciliation.md",
+          "sha256": "8186554accc79a6ceddd2f2d9e5fdd181025f2973cf9e3e6da2064348ce00478"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-03-over-scope-refusal-routes-to-bounded-build-rework.md",
+          "sha256": "996b70c5506a1b1c3613dc094b86a8fbd7416d62feb9a68b60acc9eca3ad49a9"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-12-13-explicit-policy-over-scope-authority.md",
+          "sha256": "6ea87b9e6296ce66f8186e0e60c425edfc2b32322ec40b0756e20c03432d1531"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "4a8f698c14e5db72e64accd6cca0f50e145876efeb2e9b931880175618082f9b"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +108,32 @@
       {
         "path": ".docs/architecture/over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "e91c8199ad4f6865eb91797ad6ae517f1155a6756f5099b9158f8540e18243f7"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md",
+        "sha256": "1f4b99e03bc880d2c87e02fbcdaa1c5a60c9b2b4a782c5b02d8b6d83e099a2b7"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-08-24-over-scope-decision-block-and-durable-refusals.md",
+        "sha256": "b53cd94f4085e8bec67f62b1354f7544bedf3890e82f35b7daea99a68681dcf3"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-09-07-durable-prd-widening-decision-reconciliation.md",
+        "sha256": "8186554accc79a6ceddd2f2d9e5fdd181025f2973cf9e3e6da2064348ce00478"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-03-over-scope-refusal-routes-to-bounded-build-rework.md",
+        "sha256": "996b70c5506a1b1c3613dc094b86a8fbd7416d62feb9a68b60acc9eca3ad49a9"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-12-13-explicit-policy-over-scope-authority.md",
+        "sha256": "6ea87b9e6296ce66f8186e0e60c425edfc2b32322ec40b0756e20c03432d1531"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "4a8f698c14e5db72e64accd6cca0f50e145876efeb2e9b931880175618082f9b"
       }
     ]
   },
@@ -114,11 +172,18 @@
         "Operator approved the current-state over-scope routing diagram for serial and concurrent reviews."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Operator approved delegated authority under explicit independent policy including verified written grants. Retain human precedence, current evidence, existing decision store and event spine.",
+        "Approved lightweight architecture review and scoped changes to manual authority rules."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:00:57.405Z"
+    "at": "2026-12-13T19:05:52.055Z"
   }
 }
