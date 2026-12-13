@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "slug": "validation-group-auth-recovery-redispatches-foreve",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/validation-group-auth-recovery-redispatches-foreve.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/validation-group-auth-recovery-redispatches-foreve.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/validation-group-auth-recovery-redispatches-foreve.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/validation-group-auth-recovery-redispatches-foreve.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-07-29-codex-readiness-probe-failure-disposition.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/validation-group-auth-recovery-redispatches-foreve.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/validation-group-auth-recovery-redispatches-foreve.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/validation-group-auth-recovery-redispatches-foreve.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/validation-group-auth-recovery-redispatches-foreve.md"
+    }
+  ]
+}
