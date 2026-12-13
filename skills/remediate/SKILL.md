@@ -263,6 +263,11 @@ other gap should be turned into concrete work.
   and an answerable build-stall question. Its audit origin or finding id alone does not determine the
   route. Use `architecture_review` only when a change to, or clarification of, approved architecture
   is required; do not use it where no architectural decision is needed.
+- **Cleared-halt stalls are judged from live obligations.** When a cleared halt reason repeats and
+  planned work remains, route to `build` with an answer that the halt was cleared and the planned
+  work continues. When that cleared halt reason has no work owed, choose `no-work-owed`. If an open
+  remediation case still supports the question, use its fitting halt category instead, not
+  `no-work-owed`.
 - **Reject contradictory dispositions.** Selecting `architecture_review` when no architectural
   decision or product decision is needed is invalid; route clear conforming implementation, test, or
   documentation work to BUILD instead. Selecting `build` when an unresolved or ambiguous
