@@ -9981,7 +9981,8 @@ export class Conductor {
                 state[step.name] = 'done';
                 continue;
               }
-              if (await this.settleBuildNoWorkOwed(state, completionContext, 'dispatch-boundary', emitTracked)) continue;
+              if (await this.settleBuildNoWorkOwed(state, completionContext, 'dispatch-boundary', emitTracked))
+                continue;
             }
           }
         }
@@ -19146,22 +19147,22 @@ export class Conductor {
               checkedAt: Date.now(),
             })
           : step.name === 'build' && buildRoutedForward
-          ? {
-              satisfied: true,
-              reason: state.build_routed_reason ?? 'build routed after commit movement',
-              checkedAt: Date.now(),
-            }
-          : step.name === 'build_review' && buildReviewAdjudicationSettled
             ? {
                 satisfied: true,
-                reason: 'build_review FAIL settled by post-join adjudication',
+                reason: state.build_routed_reason ?? 'build routed after commit movement',
                 checkedAt: Date.now(),
               }
-            : step.name === 'finish'
-              ? { satisfied: true, checkedAt: Date.now() }
-              : await computeAndWriteVerdict(this.projectRoot, step.name, await this.completionCtx(state), {
-                  retainReplayPreservation: false,
-                });
+            : step.name === 'build_review' && buildReviewAdjudicationSettled
+              ? {
+                  satisfied: true,
+                  reason: 'build_review FAIL settled by post-join adjudication',
+                  checkedAt: Date.now(),
+                }
+              : step.name === 'finish'
+                ? { satisfied: true, checkedAt: Date.now() }
+                : await computeAndWriteVerdict(this.projectRoot, step.name, await this.completionCtx(state), {
+                    retainReplayPreservation: false,
+                  });
       if (
         !buildNoWorkOwedSettled &&
         (step.name === 'finish' ||

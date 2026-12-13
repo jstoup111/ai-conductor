@@ -108,10 +108,15 @@ describe('engine/gate-verdicts', () => {
 
   // Covers: task:3
   it('does not stamp no-work-owed metadata on an unsatisfied BUILD verdict', async () => {
-    const verdict = await computeAndWriteVerdict(dir, 'build', {}, {
-      outcome: 'no-work-owed',
-      origin: 'stall-remediation',
-    });
+    const verdict = await computeAndWriteVerdict(
+      dir,
+      'build',
+      {},
+      {
+        outcome: 'no-work-owed',
+        origin: 'stall-remediation',
+      },
+    );
 
     expect(verdict).toMatchObject({ satisfied: false });
     expect(verdict).not.toHaveProperty('outcome');

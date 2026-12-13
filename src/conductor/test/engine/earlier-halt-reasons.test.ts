@@ -50,13 +50,7 @@ describe('readEarlierHaltReasons', () => {
   });
 
   it('skips valid JSON values that are not loop_halt objects', async () => {
-    const root = await rootWithEvents([
-      halt('first', 'build', 3),
-      'null',
-      '17',
-      '[]',
-      halt('second', 'build', 3),
-    ]);
+    const root = await rootWithEvents([halt('first', 'build', 3), 'null', '17', '[]', halt('second', 'build', 3)]);
 
     await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!)).resolves.toEqual(['second', 'first']);
   });
