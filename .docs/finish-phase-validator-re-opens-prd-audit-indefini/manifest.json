@@ -11,16 +11,16 @@
       "path": ".docs/coherence/finish-phase-validator-re-opens-prd-audit-indefini.md"
     },
     {
-      "kind": "coherence-waiver",
-      "path": ".docs/coherence-waivers/finish-phase-validator-re-opens-prd-audit-indefini.md"
-    },
-    {
       "kind": "complexity",
       "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md"
     },
     {
       "kind": "conflicts",
       "path": ".docs/conflicts/2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md"
     },
     {
       "kind": "intake",
