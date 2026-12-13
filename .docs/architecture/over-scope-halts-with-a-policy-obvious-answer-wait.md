@@ -1,7 +1,7 @@
-# Components: Current over-scope decisions in PRD audit
+# Components: Planned over-scope decisions in PRD audit
 
 **Last updated:** 2026-12-13
-**Scope:** The decision path before #2204, from audit routing to operator review or rework.
+**Scope:** The planned #2204 path from verified operator authority to decisions, recovery and rework.
 
 ## Diagram
 
@@ -14,9 +14,21 @@ graph TD
     D[("Durable decisions for this feature")] --> C
     E["Current finding and case evidence"] --> C
     C -->|Invalid decision evidence| F["Block for recovery"]
-    C -->|Any unresolved blocker| P["Halt for operator decision"]
+    C -->|Eligible undecided findings| L["Verify independent local evidence and validity"]
+    T["Trusted policy and direct operator approvals"] --> L
+    L -->|Missing, expired or conflicting| P["Halt for outstanding choices"]
+    L -->|Verified terms| J["Compare quantities or match explicit clauses"]
+    J -->|Partial or uncertain| P
+    J -->|Determinate| V["Recheck freshness and save with policy attribution"]
+    V -->|Stale or failed write| F
+    V -->|Committed| D
+    V -->|Reclassify saved results| C
+    U["Operator revision without a halt"] --> A
+    C -.-> M["Existing event stream"]
+    V -.-> M
+    M --> Z["Distinct finding coverage and separate halt counts"]
     P --> O["Operator accepts or refuses findings"]
-    O --> A["Validate and record decisions during halt clear"]
+    O --> A["Validate and record operator decisions"]
     A -->|Valid| D
     A -->|Invalid| F
     A -->|On successful resume| R
@@ -28,13 +40,12 @@ graph TD
 
 ## Legend
 
-The cylinder holds decisions scoped to the feature. Story findings use criterion identity.
+The cylinder holds decisions scoped to the feature. Human story decisions use criterion identity. Policy outcomes also require a current behavior and verified authority.
 Findings without an owning criterion require a fresh link to the same case and current evidence.
 An unresolved finding still stops a mixed review even when another finding has a refusal.
 A decision projection failure takes precedence over ordinary routing, including a plan gap.
 
-The current gap is the path to operator review. A recorded numerical grant alone does
-not settle a new finding. In #2204 the operator had to refuse an increase from 10 to 20.
+Solid arrows show control and evidence flow. Dotted arrows report observations. An active approved ceiling of 10 leads to refusal of 20 even if the branch edits the limit. A default of 10 alone leaves the decision pending. No PR, CI wait or live GitHub read is required. Only a fresh durable result can affect routing. Failed publication blocks progress.
 
 ## Source anchors
 
@@ -48,3 +59,4 @@ not settle a new finding. In #2204 the operator had to refuse an increase from 1
 | Date | Change | Reason |
 |------|--------|--------|
 | 2026-12-13 | Traced the existing decision path | Establish the baseline for #2204 |
+| 2026-12-13 | Added independent policy evaluation, revision and reporting | Show planned authority and recovery boundaries |

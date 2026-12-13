@@ -44,11 +44,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:00:57.405Z",
+      "at": "2026-12-13T22:20:53.428Z",
       "artifacts": [
         {
           "path": ".docs/architecture/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-          "sha256": "e91c8199ad4f6865eb91797ad6ae517f1155a6756f5099b9158f8540e18243f7"
+          "sha256": "c3f58cf52511146b53f4947fef4b9c33e4c56f2b48770c1c84269b04da9b7cc9"
         }
       ]
     },
@@ -147,7 +147,7 @@
     "architecture_diagram": [
       {
         "path": ".docs/architecture/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-        "sha256": "e91c8199ad4f6865eb91797ad6ae517f1155a6756f5099b9158f8540e18243f7"
+        "sha256": "c3f58cf52511146b53f4947fef4b9c33e4c56f2b48770c1c84269b04da9b7cc9"
       }
     ],
     "architecture_review": [
@@ -205,7 +205,11 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "architecture_review",
+    "stories",
+    "conflict_check"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -237,7 +241,7 @@
     },
     "architecture_diagram": {
       "decisions": [
-        "Operator approved the current-state over-scope routing diagram for serial and concurrent reviews."
+        "Approved the planned diagram showing independent approval, bounded applicability, revision and reporting."
       ],
       "openQuestions": []
     },
@@ -266,6 +270,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:32:59.557Z"
+    "at": "2026-12-13T22:20:53.429Z"
   }
 }
