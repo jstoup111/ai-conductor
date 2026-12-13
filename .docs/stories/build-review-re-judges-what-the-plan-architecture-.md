@@ -229,23 +229,20 @@ As an operator, I want prd_audit's fix-up work capped by settings I control so t
 
 **Requirement:** FR-14
 
-> **Amended 2026-12-13 by #3326:** every plan gap now stops the run. The two happy-path criteria
-> below were rewritten in place; the negative-path criteria are unchanged.
-
 As an operator, I want a plan gap on a main-path criterion to stop for me, and a gap on an edge case to be noted and shipped, so that I am not interrupted for every small miss.
 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a PLAN_GAP on a negative-path criterion, when prd_audit finishes, then the run stops for a human as "plan gap", naming the criterion, and the feature does not continue
-- Given a configuration that still carries the retired stop-on-any-plan-gap setting with either value, when a negative-path PLAN_GAP occurs, then the run stops
+- Given a PLAN_GAP on a negative-path criterion, when prd_audit finishes, then the gap is noted in the verdict and the shipped record and the feature continues
+- Given a setting that says stop on any plan gap, when a negative-path PLAN_GAP occurs, then the run stops
 
 #### Negative Paths
 - Given a PLAN_GAP on a happy-path criterion, when prd_audit finishes, then the run stops for a human as "plan gap", naming the criterion, and nothing is added to the plan
 - Given a PLAN_GAP whose criterion cannot be told apart as happy-path or negative-path, when it is routed, then it is treated as happy-path and stops the run
 
 ### Done When
-- [ ] A plan gap stops the run whichever section of the story the criterion sits under
+- [ ] Happy vs negative is decided by which section of the story the criterion sits under
 - [ ] Noted plan gaps appear in the shipped record under a findings section
 
 ## Story 12: The as-built review runs on every feature
