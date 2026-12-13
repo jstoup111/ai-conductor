@@ -897,7 +897,13 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const out: string[] = [];
     const code = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir, gh: gh.run, intakeResolveActor: gh.intakeResolveActor, print: (s) => out.push(s), printErr: () => {} },
+      {
+        engineerDir,
+        gh: gh.run,
+        intakeResolveActor: gh.intakeResolveActor,
+        print: (s) => out.push(s),
+        printErr: () => {},
+      },
     );
 
     expect(code).toBe(0);
@@ -943,7 +949,13 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const out: string[] = [];
     const code = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir, gh: gh.run, intakeResolveActor: gh.intakeResolveActor, print: (s) => out.push(s), printErr: () => {} },
+      {
+        engineerDir,
+        gh: gh.run,
+        intakeResolveActor: gh.intakeResolveActor,
+        print: (s) => out.push(s),
+        printErr: () => {},
+      },
     );
 
     expect(code).toBe(0);
@@ -967,7 +979,13 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const emptyOut: string[] = [];
     const emptyCode = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir: emptyDir, gh: gh.run, intakeResolveActor: gh.intakeResolveActor, print: (s) => emptyOut.push(s), printErr: () => {} },
+      {
+        engineerDir: emptyDir,
+        gh: gh.run,
+        intakeResolveActor: gh.intakeResolveActor,
+        print: (s) => emptyOut.push(s),
+        printErr: () => {},
+      },
     );
     expect(emptyCode).toBe(0);
     const emptyResult = JSON.parse(emptyOut.join(''));

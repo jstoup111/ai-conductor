@@ -13,10 +13,12 @@ type ClaimAssigneeResult = { assignees: Array<{ login?: string }> } | string | E
  * owner and the matching `gh issue view --json assignees` response together so
  * a configured spec owner cannot leak into a success fixture.
  */
-export function claimAssignmentFixture(overrides: {
-  owner?: ClaimOwnerResult;
-  assignees?: ClaimAssigneeResult;
-} = {}) {
+export function claimAssignmentFixture(
+  overrides: {
+    owner?: ClaimOwnerResult;
+    assignees?: ClaimAssigneeResult;
+  } = {},
+) {
   const owner = overrides.owner ?? { resolved: true as const, id: CLAIM_ASSIGNMENT_OWNER };
   const assignees = overrides.assignees ?? { assignees: [{ login: CLAIM_ASSIGNMENT_OWNER }] };
   return {
@@ -69,7 +71,16 @@ export function makeFakeGh(state: FakeGhState) {
       const issues = state.issuesByRepo[repo] ?? [];
       const limitIndex = args.indexOf('--limit');
       const limit = limitIndex >= 0 ? Number(args[limitIndex + 1]) : 30;
-      return { stdout: JSON.stringify(issues.slice(0, limit).map((i) => ({ number: i.number, title: i.title, body: i.body, labels: (i.labels ?? []).map((l) => ({ name: l })) }))) };
+      return {
+        stdout: JSON.stringify(
+          issues.slice(0, limit).map((i) => ({
+            number: i.number,
+            title: i.title,
+            body: i.body,
+            labels: (i.labels ?? []).map((l) => ({ name: l })),
+          })),
+        ),
+      };
     }
     // Write-back authorization re-reads the target issue's assignees. This
     // general-purpose success fake represents an issue exclusively assigned
@@ -89,9 +100,7 @@ export function makeFakeGh(state: FakeGhState) {
         if (op.method === 'POST') {
           state.appliedLabels.push({ ref: op.ref, label: op.label });
         } else if (op.method === 'DELETE') {
-          const idx = state.appliedLabels.findIndex(
-            (a) => a.ref === op.ref && a.label === op.label,
-          );
+          const idx = state.appliedLabels.findIndex((a) => a.ref === op.ref && a.label === op.label);
           if (idx >= 0) state.appliedLabels.splice(idx, 1);
         }
       }
@@ -139,9 +148,7 @@ function bodyFromArgs(args: string[]): string {
  * repos/<o>/<r>/issues/<n>/labels[/<name>]`) into the ref + label the legacy
  * `issue edit` form used to carry. Returns null if the argv isn't recognizable.
  */
-function restLabelOp(
-  args: string[],
-): { method: string; ref: string; label: string } | null {
+function restLabelOp(args: string[]): { method: string; ref: string; label: string } | null {
   const mi = args.indexOf('--method');
   const method = mi >= 0 ? args[mi + 1] : '';
   const path = args[3] ?? '';
