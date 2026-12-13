@@ -100,7 +100,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:20:54.058Z",
+      "at": "2026-12-13T19:28:16.534Z",
       "artifacts": [
         {
           "path": ".docs/conflicts/2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
@@ -179,9 +179,7 @@
       }
     ]
   },
-  "needsReconfirm": [
-    "conflict_check"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -236,6 +234,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:28:12.012Z"
+    "at": "2026-12-13T19:28:16.534Z"
   }
 }
