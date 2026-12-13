@@ -2,6 +2,7 @@ import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
 
 // Covers: task:3, task:5, task:6, task:13, task:14, task:15
 import { execFile } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -134,16 +135,25 @@ function runner(
       providerRuntimes: runtimes,
       sessionStore,
       ...(gitRunner === undefined ? {} : { gitRunner }),
-      ...(providerExecution === undefined
-        ? {}
-        : {
-            providerExecution: {
-              configuredProviders: ['claude'],
-              runtimes,
-              sessions: sessionStore,
-              ...providerExecution,
-            },
-          }),
+      providerExecution: {
+        configuredProviders: ['claude'],
+        runtimes,
+        sessions: sessionStore,
+        // Ordinary unit fixtures use the provider seam, not a real child process.
+        // Supply the required SHIP launch boundary explicitly.
+        prepareCandidateSelfHost: async () => {
+          const home = join(root, '.daemon', 'scratch', 'codex');
+          mkdirSync(home, { recursive: true });
+          return {
+            executable: 'test-provider',
+            env: { CODEX_HOME: home },
+            args: [],
+            scratchRoot: root,
+            teardown: async () => {},
+          };
+        },
+        ...providerExecution,
+      },
     }),
   };
 }
@@ -167,6 +177,22 @@ function codexRunner(root: string, provider: LLMProvider, mode: 'auto' | 'intera
     configuredProviders: ['codex'],
     providerRuntimes: runtimes,
     sessionStore: new ProviderSessionStore(),
+    providerExecution: {
+      configuredProviders: ['codex'],
+      runtimes,
+      sessions: new ProviderSessionStore(),
+      prepareCandidateSelfHost: async () => {
+        const home = join(root, '.daemon', 'scratch', 'codex');
+        mkdirSync(home, { recursive: true });
+        return {
+          executable: 'test-provider',
+          env: { CODEX_HOME: home },
+          args: [],
+          scratchRoot: root,
+          teardown: async () => rm(home, { recursive: true, force: true }),
+        };
+      },
+    },
   });
 }
 

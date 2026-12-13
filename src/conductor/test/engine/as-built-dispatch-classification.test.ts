@@ -65,20 +65,26 @@ function provider(invoke: LLMProvider['invoke'], nativeOutputSchema = true): LLM
 }
 
 function runner(projectDir: string, llm: LLMProvider, nativeOutputSchema = true) {
+  const runtimes = new ProviderRuntimeSet([{
+    key: 'claude',
+    provider: llm,
+    lifecycleCapability: { synchronousSpawnPermit: true },
+    ...(nativeOutputSchema ? { nativeSchemaCapability: { nativeOutputSchema: true as const } } : {}),
+    policy: CLAUDE_MODEL_POLICY,
+    builtIn: true,
+    availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
+  }]);
+  const sessions = new ProviderSessionStore();
   return new DefaultStepRunner({ invoke: vi.fn() }, 'as-built-classification', projectDir, {
     mode: 'auto',
     config: { llm_provider: 'claude', steps: { architecture_review_as_built: { llm_provider: 'claude' } } },
     configuredProviders: ['claude'],
-    providerRuntimes: new ProviderRuntimeSet([{
-      key: 'claude',
-      provider: llm,
-      lifecycleCapability: { synchronousSpawnPermit: true },
-      ...(nativeOutputSchema ? { nativeSchemaCapability: { nativeOutputSchema: true as const } } : {}),
-      policy: CLAUDE_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
-    }]),
-    sessionStore: new ProviderSessionStore(),
+    providerRuntimes: runtimes,
+    sessionStore: sessions,
+    providerExecution: {
+      configuredProviders: ['claude'], runtimes, sessions,
+      prepareCandidateSelfHost: async () => ({ executable: 'test-provider', env: {}, args: [], teardown: async () => {} }),
+    },
   });
 }
 

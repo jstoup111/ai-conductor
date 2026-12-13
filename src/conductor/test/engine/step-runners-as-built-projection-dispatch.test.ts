@@ -81,13 +81,18 @@ function harness(projectDir: string, featureDesc?: string, finalStructuredResult
     builtIn: true,
     availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
   }]);
+  const sessions = new ProviderSessionStore();
   const stepRunner = new DefaultStepRunner({ invoke: vi.fn() }, 'as-built-dispatch', projectDir, {
     mode: 'auto',
     featureDesc,
     config: { llm_provider: 'claude', steps: { architecture_review_as_built: { llm_provider: 'claude' } } },
     configuredProviders: ['claude'],
     providerRuntimes: runtimes,
-    sessionStore: new ProviderSessionStore(),
+    sessionStore: sessions,
+    providerExecution: {
+      configuredProviders: ['claude'], runtimes, sessions,
+      prepareCandidateSelfHost: async () => ({ executable: 'test-provider', env: {}, args: [], teardown: async () => {} }),
+    },
   });
   return { invoke, stepRunner };
 }

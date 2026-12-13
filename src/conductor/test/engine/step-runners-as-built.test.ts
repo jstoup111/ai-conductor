@@ -2,6 +2,7 @@ import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
 
 // Covers: task:10
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -70,12 +71,25 @@ function runner(
   provider: LLMProvider,
   mode: 'auto' | 'interactive' = 'auto',
 ) {
+  const sessions = new ProviderSessionStore();
+  const runtimes = runtime(providerKey, provider);
   return new DefaultStepRunner({ invoke: vi.fn() }, 'as-built-test', projectDir, {
     mode,
     config: { llm_provider: providerKey, steps: { architecture_review_as_built: { llm_provider: providerKey } } },
     configuredProviders: [providerKey],
-    providerRuntimes: runtime(providerKey, provider),
-    sessionStore: new ProviderSessionStore(),
+    providerRuntimes: runtimes,
+    sessionStore: sessions,
+    providerExecution: {
+      configuredProviders: [providerKey], runtimes, sessions,
+      prepareCandidateSelfHost: async () => {
+        const home = join(projectDir, '.daemon', 'scratch', 'codex');
+        if (providerKey === 'codex') mkdirSync(home, { recursive: true });
+        return {
+          executable: 'test-provider', env: providerKey === 'codex' ? { CODEX_HOME: home } : {}, args: [], scratchRoot: projectDir,
+          teardown: async () => { if (providerKey === 'codex') await rm(home, { recursive: true, force: true }); },
+        };
+      },
+    },
   });
 }
 

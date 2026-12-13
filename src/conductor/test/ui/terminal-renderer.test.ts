@@ -10,7 +10,7 @@ import { toProviderId } from '../../src/execution/provider-catalog.js';
 
 const DEDICATED_RENDERER_EVENT_TYPES = new Set<ConductorEvent['type']>([
   'step_started', 'step_completed', 'step_failed', 'step_interrupted', 'step_refused', 'github_operation_refused', 'github_operation_failed', 'github_write_credential_fallback', 'step_retry', 'feature_usage_total', 'test_suite_verification', 'rate_limit', 'session_reset',
-  'credentials_park_progress', 'provider_fallback', 'session_policy', 'when_skip',
+  'credentials_park_progress', 'provider_fallback', 'ship_validator_fallback', 'session_policy', 'when_skip',
   'provider_attempt_started',
   'parallel_started', 'parallel_completed', 'parallel_failure', 'tier_skip', 'config_skip',
   'gate_blocked', 'feature_complete', 'dashboard_refresh', 'checkpoint_reached',

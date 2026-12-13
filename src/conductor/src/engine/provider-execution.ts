@@ -1128,7 +1128,10 @@ export async function executeProviderCandidates({
             if (
               supportsNativeSchemaCapability &&
               rungOptions.nativeSchema !== undefined &&
-              nativeSchemaScratch !== undefined
+              nativeSchemaScratch !== undefined &&
+              // A prepared self-host invocation owns its provider home.  Do
+              // not create a second engine scratch home beside it.
+              selfHost === undefined
             ) {
               if (schemaScratchHome === undefined) {
                 schemaScratchRunId = runId ?? randomUUID();
