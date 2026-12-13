@@ -201,7 +201,7 @@ the real count, and halt `needs-human` at the cap. 9 tasks, single PR.
 5. Commit with message: "fix(finish): halt when a fence re-open exhausts the kickback cap"
 
 **Done when:**
-- [test] A conductor test with a validator non-green three times on an unchanged tree asserts the step runner is invoked for that validator exactly twice, the publication coordinator's `advance` is never called, and the HALT class written by the fence's exhausted branch is `needs-human`.
+- [test] A conductor test started at the fence (`fromStep: 'finish'`) with a validator non-green three times on an unchanged tree asserts the step runner is invoked for that validator exactly twice, once per admitted re-open, the publication coordinator's `advance` is never called, and the HALT class written by the fence's exhausted branch is `needs-human`.
 - [test] The same conductor test asserts the HALT reason written by the fence's exhausted branch names the validator, the number of re-opens, `cap 2`, and the last fence reason text.
 - [test] The same conductor test asserts exactly two `kickback` events from `finish` to that validator were emitted, so none is emitted for the refused third re-open.
 
