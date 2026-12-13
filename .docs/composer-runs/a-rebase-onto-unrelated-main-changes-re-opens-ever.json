@@ -107,6 +107,18 @@
           "sha256": "2637216ccaa69626eaa13577b935626d8197f49e9c9e81d64e9d6731d9892e34"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:28:21.828Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "43db2020fab95d8dedd63d5d1ba61368d3feb7cff372fb91dda2cb6cb856d63e"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -177,6 +189,12 @@
         "path": ".docs/conflicts/2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
         "sha256": "2637216ccaa69626eaa13577b935626d8197f49e9c9e81d64e9d6731d9892e34"
       }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "43db2020fab95d8dedd63d5d1ba61368d3feb7cff372fb91dda2cb6cb856d63e"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -229,11 +247,17 @@
         "Conflict check accepted with zero outstanding conflicts after both operator-approved story corrections."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Single implementation PR. Accepted 19 tasks, 33 independently reviewed criteria, 16 architecture obligations and the updated diagram. Prior decisions and stories retained."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:28:16.534Z"
+    "at": "2026-12-13T19:28:21.828Z"
   }
 }
