@@ -6422,8 +6422,13 @@ describe('engine/conductor', () => {
         step: StepName,
         attempt: Omit<Extract<ConductorEvent, { type: 'provider_attempt' }>, 'type' | 'step'>,
       ) => events.emit({ type: 'provider_attempt', step, ...attempt }),
-      warn: (_message: string, transition: Extract<ConductorEvent, { type: 'provider_fallback' | 'session_policy' }>) =>
-        events.emit(transition),
+      warn: (
+        _message: string,
+        transition: Extract<
+          ConductorEvent,
+          { type: 'provider_fallback' | 'session_policy' | 'ship_validator_fallback' }
+        >,
+      ) => events.emit(transition),
     };
     const runner = new DefaultStepRunner(runtimes.get('codex').provider, 'legacy-session', dir, {
       config: providerExecution.config,

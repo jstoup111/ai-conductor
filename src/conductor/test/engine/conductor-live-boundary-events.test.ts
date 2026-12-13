@@ -98,7 +98,8 @@ describe('self-host live-boundary events', () => {
     );
   });
 
-  let lastPrepared: { originalCatalogHome?: string; scratchRoot?: string; env: NodeJS.ProcessEnv } | undefined;
+  let lastPrepared:
+    { originalCatalogHome?: string; scratchRoot?: string; cwd?: string; env: NodeJS.ProcessEnv } | undefined;
   function harness(
     work: () => Promise<StepRunResult>,
     options: {
