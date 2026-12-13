@@ -10,10 +10,7 @@ import { join } from 'node:path';
 import { execFile as execFileCb } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import {
-  dispatchEngineer,
-  type DispatchEngineerOpts,
-} from '../../../src/engine/engineer-cli.js';
+import { dispatchEngineer, type DispatchEngineerOpts } from '../../../src/engine/engineer-cli.js';
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import { INTAKE_OUTCOMES_RELATIVE_PATH } from '../../../src/engine/engineer/outcome-staging.js';
@@ -145,17 +142,19 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
     ]);
     const { worktreePath } = JSON.parse(out[0]);
     expect(await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8')).toMatch(
-      new RegExp([
-        `^Source-Ref: ${SOURCE_REF}`,
-        '',
-        `<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>`,
-        '## Desired outcome',
-        '',
-        '- Dashboard widgets render without layout shift.',
-        '- Widget data remains visible while refreshing.',
-        '<<< END INBOUND >>>',
-        '',
-      ].join('\\n')),
+      new RegExp(
+        [
+          `^Source-Ref: ${SOURCE_REF}`,
+          '',
+          `<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>`,
+          '## Desired outcome',
+          '',
+          '- Dashboard widgets render without layout shift.',
+          '- Widget data remains visible while refreshing.',
+          '<<< END INBOUND >>>',
+          '',
+        ].join('\\n'),
+      ),
     );
   });
 
@@ -190,10 +189,7 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
   it('does not report an unstaged outcome layer without a source ref', async () => {
     const { err, opts } = captureOpts();
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'chat-origin' },
-      opts,
-    )).toBe(0);
+    expect(await dispatchEngineer({ kind: 'worktree', project: 'alpha', idea: 'chat-origin' }, opts)).toBe(0);
 
     expect(err).toEqual([]);
   });
@@ -208,16 +204,18 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'tracker-no-outcomes', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'tracker-no-outcomes', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     expect(await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8')).toMatch(
       new RegExp(
         `^Source-Ref: ${SOURCE_REF}\\n\\n<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>\\n` +
-        '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
+          '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
       ),
     );
     expect(err).toEqual([]);
@@ -233,16 +231,18 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'empty fetched issue', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'empty fetched issue', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     expect(await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8')).toMatch(
       new RegExp(
         `^Source-Ref: ${SOURCE_REF}\\n\\n<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>\\n` +
-        '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
+          '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
       ),
     );
     expect(err).toEqual([]);
@@ -341,7 +341,11 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
 
     // A later worktree call re-reads the live issue: an issue edited after the claim
     // stages its current outcomes, never the stored record's.
-    const { out: wtOut, err: wtErr, opts: wtOpts } = captureOpts({
+    const {
+      out: wtOut,
+      err: wtErr,
+      opts: wtOpts,
+    } = captureOpts({
       gh: async (args) => {
         if (args[0] === 'issue' && args[1] === 'view' && args.includes('body')) {
           return { stdout: JSON.stringify({ body: ISSUE_BODY }) };
@@ -524,9 +528,7 @@ describe('inbound sanitization rides the event spine', () => {
     expect(code).toBe(0);
     const { worktreePath } = JSON.parse(out[0]);
 
-    await expect(
-      readFile(join(worktreePath, '.pipeline', 'intake-events.jsonl'), 'utf8'),
-    ).rejects.toThrow();
+    await expect(readFile(join(worktreePath, '.pipeline', 'intake-events.jsonl'), 'utf8')).rejects.toThrow();
   });
 
   it('an empty neutralization list still records the occurrence', async () => {
@@ -534,9 +536,7 @@ describe('inbound sanitization rides the event spine', () => {
     const queue = createFileQueue(join(engineerDir, 'inbox'));
     await ledger.record({ source: SOURCE, sourceRef: SOURCE_REF });
     await ledger.transition(SOURCE, SOURCE_REF, 'pending');
-    await queue.enqueue(
-      makeEnvelope({ inbound: { neutralizations: [], digest: 'b'.repeat(64) } }),
-    );
+    await queue.enqueue(makeEnvelope({ inbound: { neutralizations: [], digest: 'b'.repeat(64) } }));
     expect(await dispatchEngineer({ kind: 'claim' }, captureOpts().opts)).toBe(0);
 
     const { out, opts } = captureOpts({ gh: offlineGh });
@@ -572,10 +572,12 @@ describe('inbound sanitization rides the event spine', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'unclaimed injected issue', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'unclaimed injected issue', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     const staged = await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8');
@@ -591,11 +593,13 @@ describe('inbound sanitization rides the event spine', () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line))
       .filter((record) => record.type === 'intake_inbound_sanitized');
-    expect(records).toEqual([expect.objectContaining({
-      sourceRef: SOURCE_REF,
-      neutralizations: [{ category: 'agent-directive', count: 1 }],
-      digest,
-    })]);
+    expect(records).toEqual([
+      expect.objectContaining({
+        sourceRef: SOURCE_REF,
+        neutralizations: [{ category: 'agent-directive', count: 1 }],
+        digest,
+      }),
+    ]);
   });
 
   it('does not persist an inbound event when the unclaimed issue lookup fails', async () => {
@@ -608,10 +612,12 @@ describe('inbound sanitization rides the event spine', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'failed unclaimed lookup', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'failed unclaimed lookup', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     const events = await readFile(join(worktreePath, '.pipeline', 'events.jsonl'), 'utf8').catch(() => '');
@@ -620,16 +626,11 @@ describe('inbound sanitization rides the event spine', () => {
 
   it('a chat-origin worktree (no claim record) emits nothing', async () => {
     const { out, opts } = captureOpts();
-    const code = await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'chat origin' },
-      opts,
-    );
+    const code = await dispatchEngineer({ kind: 'worktree', project: 'alpha', idea: 'chat origin' }, opts);
     expect(code).toBe(0);
     const { worktreePath } = JSON.parse(out[0]);
 
-    const raw = await readFile(join(worktreePath, '.pipeline', 'events.jsonl'), 'utf8').catch(
-      () => '',
-    );
+    const raw = await readFile(join(worktreePath, '.pipeline', 'events.jsonl'), 'utf8').catch(() => '');
     expect(raw).not.toContain('intake_inbound_sanitized');
   });
 });
