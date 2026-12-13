@@ -28,6 +28,8 @@ As an operator, I want `daemon status` and `kickback-budget inspect` to count a 
 
 ## Story 2: Recorded appends count as added, and the reported cap is the enforced cap
 
+> **Amended 2026-12-13 by #3705:** budget views derive the growth cap from the user config merged beneath the main checkout's project config, the config BUILD enforces.
+
 As an operator, I want the budget views to report the same cap the engine enforces at the next remediation so that a lap raise is predicted correctly.
 
 ### Acceptance Criteria
@@ -36,11 +38,13 @@ As an operator, I want the budget views to report the same cap the engine enforc
 - Given a daemon feature worktree whose `<slug>.md` holds 24 `### Task <n>:` headings and 9 `### Task rem-…:` headings, a stored growth record `{authored: 0, added: 9, byGate: {prd_audit: 5, architecture_review_as_built: 4}}`, and config `prd_audit.max_appended_tasks: 30`, `prd_audit.max_appended_ratio: 0.5`, when `daemon status` renders the feature, then its line is `PLAN GROWTH [<slug>]: authored 24; added 9 (prd_audit: 5, architecture_review_as_built: 4); remaining 3/12`, and `kickback-budget inspect --format json` reports `planGrowth` authored 24, added 9, cap 12, remaining 3.
 - Given the same feature and a pending repair charging `prd_audit` growth 3, when pending-repair settlement runs with the growth budget the engine computes for that feature, then the repair settles and the recorded growth becomes added 12 with `prd_audit` 8.
 - Given the same feature, when the engine reads the `prd_audit` remediation append budget, then its growth cap is 12, not 16 (the cap a count of all 33 headings would produce).
+- Given a feature with authored 20 and added 6, and `prd_audit.max_appended_tasks: 8`, `prd_audit.max_appended_ratio: 0.8` set only in the user config, when the operator runs `daemon status` and `kickback-budget inspect`, then both report cap 8 with 2 remaining, the cap BUILD enforces, and never the default cap 5.
 
 #### Negative Paths
 - Given the same feature and a pending repair charging `prd_audit` growth 4, when pending-repair settlement runs with the growth budget the engine computes for that feature, then settlement reports `exhausted` for `prd_audit` with allowance `growth`, and the recorded growth stays added 9.
 - Given a worktree with no resolvable plan, no growth record, and no raised growth cap, and a pending repair charging growth 1, when pending-repair settlement runs with the growth budget the engine computes, then settlement still reports `exhausted` with allowance `growth` (unresolved stays fail-closed).
 - Given a stored raised `effectiveGrowthCap` of 20 on the Story 2 fixture, when `daemon status`, `kickback-budget inspect`, and the engine's growth budget are read, then all three use cap 20, and inspect labels it `raised cap`.
+- Given the same authored 20, added 6 feature with the project config setting `max_appended_tasks: 8`, `max_appended_ratio: 0.8` and the user config setting 10 and 1, when `daemon status` and `kickback-budget inspect` are read, then both report cap 8 (project wins), and after a raise to `effectiveGrowthCap` 9 both report cap 9 with inspect labelling it `raised cap`.
 
 ### Done When
 - [ ] `daemon status`, `kickback-budget inspect`, and the engine growth budget report authored 24, added 9, cap 12 for the Story 2 fixture.
