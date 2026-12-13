@@ -1,0 +1,111 @@
+// Covers: task:4
+import { execFile as execFileCallback } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { Conductor, type StepRunner } from '../../src/engine/conductor.js';
+import { checkStepCompletion } from '../../src/engine/artifacts.js';
+import { startChild } from '../../src/engine/child-lifecycle.js';
+import { parseChildId } from '../../src/engine/child-context.js';
+import { resolveActiveChild } from '../../src/engine/child-cursor.js';
+import { EventPersister } from '../../src/engine/event-persister.js';
+import { readVerdict } from '../../src/engine/gate-verdicts.js';
+import { ALL_STEPS } from '../../src/engine/steps.js';
+import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { writeSliceTopologyFixture } from './slice-topology-fixture.js';
+
+const execFile = promisify(execFileCallback);
+const roots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function git(root: string, args: readonly string[]): Promise<void> {
+  await execFile('git', args, { cwd: root });
+}
+
+describe('BUILD no-work-owed dispatch boundary', () => {
+  it('settles a completed BUILD without a provider attempt and records an unmetered verdict', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'conductor-no-work-owed-'));
+    roots.push(root);
+    await git(root, ['init', '-q', '-b', 'feat/daemon-demo']);
+    await git(root, ['config', 'user.email', 'test@example.test']);
+    await git(root, ['config', 'user.name', 'Test']);
+    await writeFile(join(root, '.git', 'info', 'exclude'), '.pipeline/\n');
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await mkdir(join(root, '.pipeline', 'audit-trail'), { recursive: true });
+    await mkdir(join(root, '.ai-conductor'), { recursive: true });
+    await writeFile(join(root, '.ai-conductor', 'config.yml'), 'stacked_prs:\n  enabled: true\n  max_slices: 2\n');
+    await writeFile(join(root, 'fixture.txt'), 'base\n');
+    await git(root, ['add', '.']);
+    await git(root, ['commit', '-qm', 'base']);
+    await writeSliceTopologyFixture(root, {
+      slug: 'demo', materializeTopologyCommit: true,
+      sliceMembership: { taskSlices: { '1': 1, '2': 2 }, titles: ['first', 'second'] },
+    });
+    await writeFile(join(root, 'fixture.txt'), 'completed\n');
+    await git(root, ['add', 'fixture.txt']);
+    await git(root, ['commit', '-qm', 'complete child one fixture', '-m', 'Task: 1']);
+    await expect(startChild(root, 'demo', parseChildId(1)!, new ConductorEventEmitter())).resolves.toEqual({ kind: 'started' });
+    await expect(resolveActiveChild(root, 'demo')).resolves.toMatchObject({ kind: 'active', child: 1 });
+    await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
+      plan_ref: '.docs/plans/demo.md', tasks: [{ id: '1', name: 'completed fixture', status: 'completed', files: [] }],
+    }));
+    await writeFile(join(root, '.pipeline', 'audit-trail', 'child-1-simplification.md'), '## Verdict: CLEAN\n');
+    await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({
+      ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+      build: 'pending',
+      test_suite: 'pending',
+      feature_desc: 'demo',
+      session_started_at: Date.now() - 1_000,
+    }));
+    await mkdir(join(root, '.pipeline', 'children', '1'), { recursive: true });
+    await writeFile(join(root, '.pipeline', 'children', '1', 'conduct-state.json'), JSON.stringify({
+      ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+      build: 'pending', test_suite: 'pending', feature_desc: 'demo', session_started_at: Date.now() - 1_000,
+    }));
+    await expect(checkStepCompletion(root, 'build', {
+      projectRoot: root,
+      planPath: join(root, '.docs', 'plans', 'demo.md'),
+      activeChild: parseChildId(1)!,
+      featureDesc: 'demo',
+      worktreeStatus: async () => '',
+    })).resolves.toMatchObject({ done: true });
+
+    const calls: string[] = [];
+    const runner: StepRunner = { run: vi.fn(async (step) => {
+      calls.push(step);
+      throw new Error('stop after BUILD boundary');
+    }) };
+    const emitter = new ConductorEventEmitter();
+    const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), emitter);
+    persister.start();
+    const conductorOptions = {
+        projectRoot: root,
+        stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+        mode: 'auto' as const,
+        verifyArtifacts: false,
+        events: emitter,
+        stepRunner: runner,
+      };
+    try {
+      await new Conductor(conductorOptions).run();
+      await new Conductor(conductorOptions).run();
+      await new Conductor(conductorOptions).run();
+    } finally {
+      persister.stop();
+    }
+
+    expect(calls).toEqual([]);
+    const state = JSON.parse(await readFile(join(root, '.pipeline', 'children', '1', 'conduct-state.json'), 'utf8')) as { build: string };
+    expect(state).toMatchObject({ build: 'done' });
+    await expect(readVerdict(root, 'build', parseChildId(1)!)).resolves.toMatchObject({ satisfied: true, outcome: 'no-work-owed', origin: 'dispatch-boundary' });
+    const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'gate_verdict', step: 'build' }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'step_completed', step: 'build', unmetered: true }));
+  });
+});

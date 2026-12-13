@@ -524,6 +524,7 @@ import {
   writeVerdict,
   type GateVerdict as GateObjectiveVerdict,
 } from './gate-verdicts.js';
+import { checkNoWorkOwed } from './no-work-owed.js';
 import {
   classifyBuildProgress,
   shouldEscalateKickback,
@@ -9871,6 +9872,48 @@ export class Conductor {
               status: 'done',
               unmetered: true,
             });
+            continue;
+          }
+        }
+        // BUILD has no provider work when its ordinary completion authority is
+        // satisfied and no engine-owned obligation remains.  Settle at the
+        // dispatch boundary so an otherwise idle BUILD never opens an attempt.
+        if (step.name === 'build' && currentStatus !== 'done' && currentStatus !== 'skipped') {
+          const completionContext = await this.completionCtx(state);
+          const noWork = await checkNoWorkOwed({
+            projectRoot: this.projectRoot,
+            completionContext,
+            readers: {
+              checkCompletion: async ({ step: completionStep, completionContext: suppliedContext }) =>
+                checkStepCompletion(this.projectRoot, completionStep, suppliedContext ?? completionContext),
+              // Later BUILD tasks wire the durable obligation sources.  These
+              // null readers preserve the existing no-obligation path here.
+              readEligibleBuildCase: async () => null,
+              readTasklessObligation: async () => null,
+              readPendingRepair: async () => null,
+              readPendingBuildKickback: async () => null,
+            },
+          });
+          if (noWork.kind === 'no-work-owed') {
+            const verdict = await computeAndWriteVerdict(this.projectRoot, step.name, completionContext, {
+              outcome: 'no-work-owed',
+              origin: 'dispatch-boundary',
+              retainReplayPreservation: false,
+            });
+            await this.saveConductorStepStatus(state, step.name, 'done');
+            state[step.name] = 'done';
+            await emitTracked({
+              type: 'gate_verdict',
+              step: step.name,
+              satisfied: verdict.satisfied,
+              reason: verdict.reason,
+            });
+            await this.events.emit(this.stampGateTier(this.withActiveRegionChild({
+              type: 'step_completed',
+              step: step.name,
+              status: 'done',
+              unmetered: true,
+            })));
             continue;
           }
         }
