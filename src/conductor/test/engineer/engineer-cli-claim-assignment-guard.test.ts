@@ -20,8 +20,13 @@ beforeEach(async () => {
 
 afterEach(async () => rm(workDir, { recursive: true, force: true }));
 
-function makeGh(assignees: Record<string, Array<{ login: string }>>, states: Record<string, 'OPEN' | 'CLOSED'> = {}) {
+function makeGh(
+  assignees: Record<string, Array<{ login: string }>>,
+  states: Record<string, 'OPEN' | 'CLOSED'> = {},
+  calls?: string[][],
+) {
   return async (args: string[]) => {
+    calls?.push(args);
     if (args[0] === 'issue' && args[1] === 'view') {
       const number = String(args[2]);
       const json = args[args.indexOf('--json') + 1];
@@ -169,5 +174,87 @@ describe('engineer claim assignment guard', () => {
     expect((await createFileQueue(join(engineerDir, 'inbox')).list()).map((entry) => entry.sourceRef)).toEqual([
       item.sourceRef,
     ]);
+  });
+
+  it('serves an issue after its assignment changes to the machine owner', async () => {
+    const item = envelope(1);
+    const { ledger } = await seed(item);
+    const assignees: Record<string, Array<{ login: string }>> = { '1': [{ login: 'someone-else' }] };
+    const { out, opts } = capture(makeGh(assignees));
+
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(out).toEqual([JSON.stringify({ kind: 'claim', empty: true })]);
+    expect((await ledger.get(SOURCE, item.sourceRef))?.status).toBe('pending');
+
+    assignees['1'] = [{ login: 'owner' }];
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(JSON.parse(out[1])).toMatchObject({
+      kind: 'claim',
+      text: item.text,
+      source: item.source,
+      sourceRef: item.sourceRef,
+    });
+    expect((await ledger.get(SOURCE, item.sourceRef))?.status).toBe('claimed');
+  });
+
+  it('serves an issue co-assigned to the machine owner', async () => {
+    const item = envelope(1);
+    await seed(item);
+    const { out, opts } = capture(makeGh({ '1': [{ login: 'someone-else' }, { login: 'owner' }] }));
+
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(JSON.parse(out[0])).toMatchObject({ kind: 'claim', sourceRef: item.sourceRef });
+  });
+
+  it('matches the machine owner case-insensitively', async () => {
+    const item = envelope(1);
+    await seed(item);
+    const { out, opts } = capture(makeGh({ '1': [{ login: 'Owner' }] }));
+    opts.intakeResolveActor = async () => ({ resolved: true, id: 'OWNER' });
+
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(JSON.parse(out[0])).toMatchObject({ kind: 'claim', sourceRef: item.sourceRef });
+  });
+
+  it('preserves the established served-claim, ledger, and claim-record shapes', async () => {
+    const item = envelope(1);
+    const { ledger } = await seed(item);
+    const before = await ledger.get(SOURCE, item.sourceRef);
+    const { out, err, opts } = capture(makeGh({ '1': [{ login: 'owner' }] }));
+
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(JSON.parse(out[0])).toEqual({
+      kind: 'claim',
+      text: item.text,
+      body: item.text,
+      source: item.source,
+      sourceRef: item.sourceRef,
+      inbound: item.inbound,
+    });
+    const claimed = await ledger.get(SOURCE, item.sourceRef);
+    expect(claimed).toEqual({ ...before, status: 'claimed', lastSeenAt: claimed?.lastSeenAt });
+    expect(claimed?.lastSeenAt).toEqual(expect.any(String));
+    await expect(import('node:fs/promises').then(({ readFile }) => readFile(join(engineerDir, 'claims', 'o-a-1.json'), 'utf8'))).resolves.toBe(
+      JSON.stringify({ sourceRef: item.sourceRef, body: item.text, inbound: item.inbound }),
+    );
+    expect(err.some((line) => line.includes('not assigned') || line.includes('assignment unknown'))).toBe(false);
+  });
+
+  it('serves a claude-session envelope without reading GitHub assignees', async () => {
+    const item = { ...envelope(9), source: 'claude-session' };
+    const queue = createFileQueue(join(engineerDir, 'inbox'));
+    await queue.enqueue(item);
+    const calls: string[][] = [];
+    const { out, err, opts } = capture(makeGh({ '9': [] }, {}, calls));
+
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(JSON.parse(out[0])).toMatchObject({
+      kind: 'claim',
+      text: item.text,
+      source: item.source,
+      sourceRef: item.sourceRef,
+    });
+    expect(err).toEqual([]);
+    expect(calls.some((args) => args[args.indexOf('--json') + 1] === 'assignees')).toBe(false);
   });
 });
