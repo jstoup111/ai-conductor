@@ -9895,6 +9895,12 @@ export class Conductor {
             },
           });
           if (noWork.kind === 'no-work-owed') {
+            const priorVerdict = await readVerdict(this.projectRoot, step.name, this.activeRegionChild);
+            if (priorVerdict?.satisfied && priorVerdict.outcome === 'no-work-owed') {
+              await this.saveConductorStepStatus(state, step.name, 'done');
+              state[step.name] = 'done';
+              continue;
+            }
             const verdict = await computeAndWriteVerdict(this.projectRoot, step.name, completionContext, {
               outcome: 'no-work-owed',
               origin: 'dispatch-boundary',
