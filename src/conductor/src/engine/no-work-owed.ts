@@ -41,12 +41,17 @@ export async function checkNoWorkOwed(input: NoWorkOwedInput): Promise<NoWorkOwe
     return { kind: 'work-present', reasons: [completion.reason ?? 'BUILD completion is unreadable'] };
   }
 
-  const obligations = await Promise.all([
-    input.readers.readEligibleBuildCase(readerInput),
-    input.readers.readTasklessObligation(readerInput),
-    input.readers.readPendingRepair(readerInput),
-    input.readers.readPendingBuildKickback(readerInput),
-  ]);
+  let obligations: readonly (string | null)[];
+  try {
+    obligations = await Promise.all([
+      input.readers.readEligibleBuildCase(readerInput),
+      input.readers.readTasklessObligation(readerInput),
+      input.readers.readPendingRepair(readerInput),
+      input.readers.readPendingBuildKickback(readerInput),
+    ]);
+  } catch {
+    return { kind: 'work-present', reasons: ['BUILD state was unreadable'] };
+  }
   const reasons = obligations.filter((reason): reason is string => reason !== null);
   return reasons.length === 0 ? { kind: 'no-work-owed' } : { kind: 'work-present', reasons };
 }
