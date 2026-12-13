@@ -15,6 +15,9 @@ import { HALT_CLASS_MARKER, HALT_MARKER } from './halt-marker.js';
 import { supersedeHaltRecord } from './halt-record.js';
 import { resolveMainRepoRoot } from './park-marker.js';
 
+/** Matches the editable decision block the next prd_audit lap harvests from HALT.cleared. */
+const OVER_SCOPE_DECISIONS_FENCE = /```json\s+over-scope-decisions\s*\n[\s\S]*?\n```/i;
+
 type HaltClearEvent = Extract<ConductorEvent, { type: 'halt_clear_authorized' }>;
 
 export interface HaltClearCliDeps {
@@ -114,8 +117,12 @@ export async function dispatchHaltClearCommand(
     print(`halt clear: refused — ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
+  // A refusal-rework halt at the lap cap is classed kickback-cap yet still
+  // carries an editable decision block, so the body decides, not the class.
+  const carriesDecisions = haltClass === 'over-scope'
+    || OVER_SCOPE_DECISIONS_FENCE.test(await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => ''));
   await unlink(join(worktree, HALT_CLASS_MARKER));
-  if (haltClass === 'over-scope') {
+  if (carriesDecisions) {
     // The over-scope decision block is the carrier the next prd_audit lap
     // parses (adr-2026-08-24 D3); preserve it rather than discarding it.
     await rename(join(worktree, HALT_MARKER), join(worktree, '.pipeline', 'HALT.cleared'));

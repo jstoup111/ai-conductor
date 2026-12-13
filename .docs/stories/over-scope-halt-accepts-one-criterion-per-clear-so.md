@@ -42,6 +42,7 @@ multi-finding audit costs one round trip instead of N.
 - Given a cleared halt body whose decision block has two entries edited to `decision: "accept"` and one to `decision: "refuse"`, each with a non-empty rationale, when the conductor's next prd_audit lap harvests `HALT.cleared`, then two accept decisions and one refuse decision are recorded in `.pipeline/accepted-widenings.json`, each with criterion, summary, decision, rationale, machine-resolved operator identity, and timestamp
 - Given both accepted criteria and no other blocking findings, when routing re-runs after the harvest, then the gate does not re-halt on either accepted criterion
 - Given a criterion with a recorded refuse decision, when a later cleared body carries `decision: "accept"` for it with a rationale, then the accept is recorded and the criterion no longer blocks
+- Given a halt whose body carries an `over-scope-decisions` block under any halt class (for example a refusal-rework halt classed `kickback-cap` at the lap cap), when the operator runs `ai-conductor halt clear`, then the edited body is preserved as `.pipeline/HALT.cleared`, replacing any earlier one, so the next prd_audit lap harvests its decisions
 
 #### Negative Paths
 - Given a cleared body whose entries are all still `decision: "pending"`, when the harvest runs, then nothing is recorded and the halt re-fires with the same blocking set

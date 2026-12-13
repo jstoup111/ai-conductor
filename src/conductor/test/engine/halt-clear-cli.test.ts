@@ -97,6 +97,28 @@ describe('halt clear CLI', () => {
     }
   });
 
+  it('preserves an edited over-scope decision block when the halt is classed kickback-cap', async () => {
+    const { root, slug, worktree } = await fixture('kickback-cap');
+    const body = [
+      'Refusal rework halted: prd_audit laps allowance exhausted.',
+      '```json over-scope-decisions',
+      '[{"kind":"revise-decision","criterion":"NC-1","decision":"accept","rationale":"matches main"}]',
+      '```',
+      'Kickback halt generation: g1',
+      '',
+    ].join('\n');
+    await writeFile(join(worktree, '.pipeline', 'HALT'), body);
+    await writeFile(join(worktree, '.pipeline', 'HALT.cleared'), 'stale earlier clear\n');
+    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'NC-1 accepted']);
+
+    expect(await dispatchHaltClearCommand(command!, {
+      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
+    })).toBe(0);
+
+    await expect(access(join(worktree, '.pipeline', 'HALT'))).rejects.toThrow();
+    expect(await readFile(join(worktree, '.pipeline', 'HALT.cleared'), 'utf8')).toBe(body);
+  });
+
   it('refuses a feature that is not halted without authorizing a clear', async () => {
     const { root, slug, worktree } = await fixture();
     await unlink(join(worktree, '.pipeline', 'HALT'));
