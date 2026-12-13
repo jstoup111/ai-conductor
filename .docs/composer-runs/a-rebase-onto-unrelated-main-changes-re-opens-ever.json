@@ -95,6 +95,18 @@
           "sha256": "0cb9bdc436aeb8a1a7313ddbb86f477b5580790a7f204bff99a67ea59b37c833"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:20:54.058Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "2637216ccaa69626eaa13577b935626d8197f49e9c9e81d64e9d6731d9892e34"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -159,6 +171,12 @@
         "path": ".docs/stories/restack-refuses-child-resolution-that-adapts-tests.md",
         "sha256": "0cb9bdc436aeb8a1a7313ddbb86f477b5580790a7f204bff99a67ea59b37c833"
       }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "2637216ccaa69626eaa13577b935626d8197f49e9c9e81d64e9d6731d9892e34"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -204,11 +222,17 @@
         "Approved both conflict resolutions. Restrict queueing to eligible routing and retain reporting without queue access otherwise. Require valid dependency and review input evidence even for clean child replays. Story 2 now covers routing off explicitly, bringing the total to 33 criteria."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Conflict check accepted with zero outstanding conflicts after both operator-approved story corrections."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:14:17.853Z"
+    "at": "2026-12-13T19:20:54.058Z"
   }
 }
