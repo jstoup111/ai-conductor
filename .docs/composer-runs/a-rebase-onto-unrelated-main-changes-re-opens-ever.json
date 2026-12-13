@@ -32,11 +32,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:02:46.291Z",
+      "at": "2026-12-13T19:28:00.937Z",
       "artifacts": [
         {
           "path": ".docs/architecture/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
-          "sha256": "d0f6e82a9ae89b7196543c0a80affbe21a104663c4e387a33d4f29091c78e82e"
+          "sha256": "30bbbf794f247b99141a550b242cc4df50f495234574de3617ab3821dbaf2158"
         }
       ]
     },
@@ -125,7 +125,7 @@
     "architecture_diagram": [
       {
         "path": ".docs/architecture/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
-        "sha256": "d0f6e82a9ae89b7196543c0a80affbe21a104663c4e387a33d4f29091c78e82e"
+        "sha256": "30bbbf794f247b99141a550b242cc4df50f495234574de3617ab3821dbaf2158"
       }
     ],
     "architecture_review": [
@@ -179,7 +179,11 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "architecture_review",
+    "stories",
+    "conflict_check"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -205,7 +209,8 @@
     },
     "architecture_diagram": {
       "decisions": [
-        "Ordinary rebase and stacked restack share per-gate decisions. Preserve proven passes, narrow known changes, reopen when uncertain. Independently enforce suite and finish obligations."
+        "Ordinary rebase and stacked restack share per-gate decisions. Preserve proven passes, narrow known changes, reopen when uncertain. Independently enforce suite and finish obligations.",
+        "Plan update approved. Include interrupted recovery, complete coverage before passing and routing eligibility for closed children."
       ],
       "openQuestions": []
     },
@@ -233,6 +238,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:20:54.058Z"
+    "at": "2026-12-13T19:28:00.937Z"
   }
 }
