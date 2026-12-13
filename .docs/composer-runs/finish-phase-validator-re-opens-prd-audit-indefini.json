@@ -87,6 +87,22 @@
           "sha256": "4c1a9ee1bea8b375038274a54e70d449c7f04bc00d27d44cc1be602e1d6555b6"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T20:18:49.035Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence-waivers/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "5f798c2238b7291fabaa15f8bade4642fbe6c28654b6ecefd420916cc7cd36c9"
+        },
+        {
+          "path": ".docs/coherence/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "6a9d1c576c997e9e45bc63c4f4a84a978913685de989ed228aac0fb70f19aea9"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -130,6 +146,16 @@
       {
         "path": ".docs/architecture/finish-phase-validator-re-opens-prd-audit-indefini.md",
         "sha256": "4c1a9ee1bea8b375038274a54e70d449c7f04bc00d27d44cc1be602e1d6555b6"
+      }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence-waivers/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "5f798c2238b7291fabaa15f8bade4642fbe6c28654b6ecefd420916cc7cd36c9"
+      },
+      {
+        "path": ".docs/coherence/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "6a9d1c576c997e9e45bc63c4f4a84a978913685de989ed228aac0fb70f19aea9"
       }
     ]
   },
@@ -184,11 +210,17 @@
         "Accepted under the operator spec-ahead grant; approach A and tier M confirmed by the operator 2026-12-13"
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Accepted under the operator spec-ahead grant; approach A and tier M confirmed by the operator 2026-12-13"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T20:18:46.346Z"
+    "at": "2026-12-13T20:18:49.035Z"
   }
 }
