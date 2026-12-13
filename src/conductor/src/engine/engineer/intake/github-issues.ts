@@ -87,6 +87,36 @@ export const HANDLED_LABEL = 'engineer:handled';
  */
 export const REOPEN_ATTEMPTS_CAP = 2;
 
+/** Read complete, normalized issue assignments for both intake authorization and claim-time delivery. */
+export async function readIssueAssignees(
+  gh: GhRunner,
+  cwd: string,
+  repository: string,
+  number: number,
+): Promise<Set<string> | null> {
+  try {
+    const stdout = await runTrackerRead(gh, cwd, 'issue.read', repository, { kind: 'issue', number }, [
+      'issue',
+      'view',
+      String(number),
+      '-R',
+      repository,
+      '--json',
+      'assignees',
+    ]);
+    const parsed = JSON.parse(stdout) as { assignees?: unknown };
+    if (!Array.isArray(parsed.assignees)) return null;
+    const normalized = parsed.assignees.map((value) => {
+      const login = value !== null && typeof value === 'object' ? (value as { login?: unknown }).login : undefined;
+      return typeof login === 'string' ? login.trim().toLowerCase() : '';
+    });
+    if (normalized.some((login) => login === '')) return null;
+    return new Set(normalized);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Build the independent pre-spec authorization seam. It re-resolves identity
  * and reads the target issue's current assignments on every attempted write;
@@ -113,28 +143,7 @@ export function createGithubIntakeAuthorization(deps: {
     cwd: string,
   ): Promise<Set<string> | null> {
     if (request.target.kind !== 'issue') return null;
-    try {
-      const stdout = await runTrackerRead(
-        deps.gh,
-        cwd,
-        'issue.read',
-        request.target.repository,
-        { kind: 'issue', number: request.target.number },
-        ['issue', 'view', String(request.target.number), '-R', request.target.repository, '--json', 'assignees'],
-      );
-      const parsed = JSON.parse(stdout) as { assignees?: unknown };
-      if (!Array.isArray(parsed.assignees)) return null;
-      const normalized = parsed.assignees.map((value) => {
-        const login = value !== null && typeof value === 'object'
-          ? (value as { login?: unknown }).login
-          : undefined;
-        return typeof login === 'string' ? login.trim().toLowerCase() : '';
-      });
-      if (normalized.some((login) => login === '')) return null;
-      return new Set(normalized);
-    } catch {
-      return null;
-    }
+    return readIssueAssignees(deps.gh, cwd, request.target.repository, request.target.number);
   }
 
   return {

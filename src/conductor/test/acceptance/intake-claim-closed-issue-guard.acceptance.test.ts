@@ -60,8 +60,11 @@ function createFakeGh(issueStates: Record<string, IssueState> = {}) {
   const issueViewCalls: string[][] = [];
   const run = async (args: string[], _opts: { cwd: string }) => {
     if (args[0] === 'issue' && args[1] === 'view') {
-      issueViewCalls.push(args);
       const number = String(args[2]);
+      if (args[args.indexOf('--json') + 1] === 'assignees') {
+        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+      }
+      issueViewCalls.push(args);
       const state = issueStates[number];
       if (state === undefined || state === 'THROW') {
         throw new Error(`gh: could not resolve issue #${number}`);
@@ -112,7 +115,13 @@ async function claim(engineerDir: string, gh: ReturnType<typeof createFakeGh>['r
   const errs: string[] = [];
   const code = await dispatchEngineer(
     { kind: 'claim' },
-    { engineerDir, gh, print: (s) => out.push(s), printErr: (s) => errs.push(s) },
+    {
+      engineerDir,
+      gh,
+      intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+      print: (s) => out.push(s),
+      printErr: (s) => errs.push(s),
+    },
   );
   return { code, result: JSON.parse(out.join('')), errs };
 }

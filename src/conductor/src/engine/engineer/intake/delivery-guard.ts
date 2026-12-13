@@ -8,7 +8,7 @@
 // Implements FR-39/40 reopen semantics: closed-unmerged entries below the reopen
 // cap are re-marked for processing; at-cap entries are parked as needs-manual.
 
-import { REOPEN_ATTEMPTS_CAP } from './github-issues.js';
+import { readIssueAssignees, REOPEN_ATTEMPTS_CAP } from './github-issues.js';
 import type { IntakeQueue } from './queue.js';
 import type { Envelope } from './port.js';
 import { parseSourceRef } from './source-ref.js';
@@ -16,6 +16,7 @@ import { isStaleClaim } from './stale-claim.js';
 import { resolveStaleClaimWindowMs } from '../../resolved-config.js';
 import type { HarnessConfig } from '../../../types/index.js';
 import { runTrackerRepositoryRead, runTrackerUrlRead } from '../../tracker-client.js';
+import type { OwnerResolution } from '../../owner-gate/identity.js';
 
 /** Discriminated GitHub issue state from getIssueState probe. */
 export type IssueState = 'open' | 'closed' | 'unknown';
@@ -141,6 +142,7 @@ export interface DeliveryGuardDeps {
   gh: GhRunner;
   logger?: Logger;
   config?: HarnessConfig;
+  resolveOwner?: () => Promise<OwnerResolution>;
   /** Read-only lookup for an issue already being decided on another spec branch. */
   findCrossReferencedDraft?: (sourceRef: string) => Promise<{ branch: string; url: string } | undefined>;
 }
@@ -170,6 +172,19 @@ export function createDeliveryGuardedQueue(
 ): GuardedQueue {
   const held: Envelope[] = [];
   const logger = deps.logger ?? { info: () => {} };
+  let cachedOwner: OwnerResolution | undefined;
+  let ownerLookedUp = false;
+
+  async function resolveClaimOwner(): Promise<OwnerResolution> {
+    if (ownerLookedUp) return cachedOwner ?? { resolved: false };
+    ownerLookedUp = true;
+    try {
+      cachedOwner = await deps.resolveOwner!();
+    } catch {
+      cachedOwner = { resolved: false };
+    }
+    return cachedOwner;
+  }
 
   // Task 5 (stale-claimed reap): scan the ledger for entries stuck in
   // 'claimed' status past the stale-claim window (an engineer process died
@@ -380,6 +395,27 @@ export function createDeliveryGuardedQueue(
             logger.info(`Dropped closed issue ${sourceRef}`);
             return innerClaim();
           }
+
+          if (deps.resolveOwner) {
+            const owner = await resolveClaimOwner();
+            if (!owner.resolved) {
+              logger.info(`Skipped ${sourceRef}: assignment unknown`);
+              held.push(candidate);
+              return innerClaim();
+            }
+            const assignees = await readIssueAssignees(deps.gh, process.cwd(), parsed.repo, Number(parsed.issue));
+            if (assignees === null) {
+              logger.info(`Skipped ${sourceRef}: assignment unknown`);
+              held.push(candidate);
+              return innerClaim();
+            }
+            const ownerId = owner.id.trim().toLowerCase();
+            if (!assignees.has(ownerId)) {
+              logger.info(`Skipped ${sourceRef}: not assigned to machine owner ${ownerId}`);
+              held.push(candidate);
+              return innerClaim();
+            }
+          }
         }
       }
 
@@ -436,6 +472,10 @@ export function createDeliveryGuardedQueue(
       // pull (FIFO by capturedAt, Story 2). Entries carrying a prUrl are
       // excluded from reaping, so their candidate reaches the PR-healing path
       // inside innerClaim unchanged.
+      // Owner identity is stable only for one pull: callers may change config
+      // or authenticate as a different GitHub user between claims.
+      cachedOwner = undefined;
+      ownerLookedUp = false;
       await reapStaleClaimed();
       return innerClaim();
     },
