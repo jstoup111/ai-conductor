@@ -94,6 +94,18 @@ Introduce an in-process **`RateLimitEpisode`** coordinator and treat a rate-limi
    episode deadline via the coordinator, and a rate-limit still does not consume the retry budget
    (`attempt--` preserved).
 
+   > **Amended 2026-12-13 by #3545:** the non-consuming wait is bounded. A rate limit still never
+   > consumes the retry budget, but each step counts its consecutive rate-limit waits on a separate
+   > counter, in both the serial loop and the validation-group branch. A wait is *dated* when the
+   > rate-limited result carries a parsed reset deadline and *undated* otherwise. After three
+   > consecutive undated waits, or thirty consecutive dated waits, the next rate-limited result of
+   > that kind does not wait: the step halts `needs-human` with a reason naming the step and the
+   > repeated rate-limit classification. Any result that is not rate-limited resets both counts.
+   > The halt class keeps the episode-end sweep (decision 8) and the mechanical re-kick sweep from
+   > restarting the loop. Every wait, on either path, records a `rate_limit` event. Reason: on
+   > 2026-10-29 a `prd_audit` whose own output quoted a limit message was re-dispatched 50 times
+   > over about six hours with no event and no halt.
+
 4. **Rate-limit classification at non-step call sites** *(demoted by the Fable review — this is
    interactive-path hardening, NOT the observed cascade path)*: `project-prelude.ts:invokeSkill`
    (and any sibling non-step invoke that today drops `rateLimited`) must propagate/honor
