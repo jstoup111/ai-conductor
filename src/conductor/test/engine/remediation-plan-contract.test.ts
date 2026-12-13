@@ -109,7 +109,9 @@ describe('remediation plan contract', () => {
     });
     const c1 = {
       id: 'c1',
+      domain: 'as_built' as const,
       status: 'open' as const,
+      repairTaskIds: [],
       recurrenceCount: 1,
       sources: [],
       repairTasks: [],
@@ -187,7 +189,9 @@ describe('remediation plan contract', () => {
       [
         {
           id: 'c1',
+          domain: 'as_built',
           status: 'open',
+          repairTaskIds: [],
           recurrenceCount: 1,
           sources: [],
           repairTasks: [],
@@ -345,7 +349,9 @@ describe('remediation plan contract', () => {
       [
         {
           id: 'c1',
+          domain: 'as_built',
           status: 'open',
+          repairTaskIds: ['rem-as-built-t1'],
           recurrenceCount: 1,
           sources: [],
           repairTasks: [{ id: 'rem-as-built-t1', resolution: 'pending' }],
@@ -392,7 +398,9 @@ describe('remediation plan contract', () => {
       [
         {
           id: 'case-resolved-only',
+          domain: 'as_built',
           status: 'resolved',
+          repairTaskIds: ['rem-as-built-t11'],
           recurrenceCount: 1,
           sources: [],
           repairTasks: [{ id: 'rem-as-built-t11', resolution: 'resolved' }],

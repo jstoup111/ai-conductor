@@ -172,7 +172,9 @@ describe('remediate gap-plan native-schema dispatch', () => {
       await writeFile(join(projectRoot, activePath), '{"active":true}', 'utf8');
       await writeFile(join(projectRoot, resolvedPath), '{"resolved":true}', 'utf8');
       const digestFor = async (relativePath: string) =>
-        `sha256:${createHash('sha256').update(await readFile(join(projectRoot, relativePath))).digest('hex')}`;
+        `sha256:${createHash('sha256')
+          .update(await readFile(join(projectRoot, relativePath)))
+          .digest('hex')}`;
       const indexedHistory: RemediationProjectionHistory = {
         active: { path: activePath, digest: await digestFor(activePath) },
         resolved: { path: resolvedPath, digest: await digestFor(resolvedPath) },
@@ -185,9 +187,13 @@ describe('remediate gap-plan native-schema dispatch', () => {
         refusals: { ids: ['refusal:1', 'refusal:2'], count: 2 },
       };
       const runner = runnerFor('codex', invoke, true, memoryFilesystem(), projectRoot);
-      await runner.run('remediate', {}, {
-        remediationRequest: { mode: 'gap-plan', projection, history: indexedHistory },
-      });
+      await runner.run(
+        'remediate',
+        {},
+        {
+          remediationRequest: { mode: 'gap-plan', projection, history: indexedHistory },
+        },
+      );
 
       const rendered = renderRemediationPromptProjection(projection, indexedHistory);
       const options = (invoke.mock.calls as unknown as [InvokeOptions][])[0]?.[0];
@@ -305,7 +311,9 @@ describe('remediate gap-plan native-schema dispatch', () => {
       if (!built.ok) throw new Error(built.fault.detail);
       const rendered = renderRemediationPromptProjection(built.projection, built.history);
       const digestFor = async (relativePath: string) =>
-        `sha256:${createHash('sha256').update(await readFile(join(projectRoot, relativePath))).digest('hex')}`;
+        `sha256:${createHash('sha256')
+          .update(await readFile(join(projectRoot, relativePath)))
+          .digest('hex')}`;
       expect(rendered.history.active).toEqual({
         path: '.pipeline/remediation-history/history-index-attempt.active.json',
         digest: await digestFor(rendered.history.active.path),
