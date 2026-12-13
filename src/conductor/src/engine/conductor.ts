@@ -14154,7 +14154,8 @@ export class Conductor {
               }
               if (
                 this.daemon &&
-                retryRoutingEnabled &&
+                this.verifyArtifacts &&
+                (this.config.retry_routing?.enabled ?? RETRY_ROUTING_DEFAULTS.enabled) &&
                 step.name !== 'build' &&
                 result.unretryableInputs !== undefined
               ) {
@@ -17273,6 +17274,29 @@ export class Conductor {
                   // No usable remediation plan → preserve its final named fault
                   // on the existing generic FINISH terminal below.
                   finishRemediationPlannerFault = outcome.reason;
+                }
+              }
+
+              // A build-review proof refusal is exceptional: its typed facet names
+              // the native prerequisite that can make progress.  Restage it once
+              // through the same durable request used by the early inspection.
+              if (
+                this.daemon &&
+                (this.config.retry_routing?.enabled ?? RETRY_ROUTING_DEFAULTS.enabled) &&
+                unretryableInputFailure?.failingStep === 'build_review' &&
+                unretryableInputFailure.retryAfterStep === 'test_suite'
+              ) {
+                const reviewContext = this.activeRegionChild === undefined
+                  ? 'build_review'
+                  : `build_review:child:${this.activeRegionChild}`;
+                const requested = await this.requestBuildReviewProofRecovery(reviewContext);
+                if (requested.status === 'PENDING') {
+                  await this.commitStateChanges(state, 'restage test_suite after late build-review proof refusal', {
+                    test_suite: 'stale',
+                    build_review: 'stale',
+                  });
+                  i = indexOf('test_suite') - 1;
+                  continue;
                 }
               }
 
