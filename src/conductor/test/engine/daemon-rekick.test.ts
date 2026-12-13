@@ -28,7 +28,12 @@ import {
   HALT_CLEARED_MARKER,
   REKICK_SENTINEL,
 } from '../../src/engine/daemon-rekick.js';
-import { isOperatorActionHalt, type HaltDisposition } from '../../src/engine/halt-marker.js';
+import {
+  isOperatorActionHalt,
+  readRebaseRecoveryHaltGeneration,
+  writeHaltMarker,
+  type HaltDisposition,
+} from '../../src/engine/halt-marker.js';
 import { readKickbackLedger } from '../../src/engine/kickback-ledger.js';
 import { join as pjoin } from 'node:path';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
@@ -44,7 +49,9 @@ import {
   isOperatorParked,
   __resetResolveCacheForTests,
   reconcileStrandedParkMarkers,
+  writeOperatorPark,
 } from '../../src/engine/park-marker.js';
+import { withFeatureDispatchSerialization } from '../../src/engine/feature-dispatch-lease.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { createProtectedArtifactSeal } from '../../src/engine/protected-artifact-seal.js';
 import { FullSuiteVerifier } from '../../src/engine/full-suite-verifier.js';
@@ -2079,6 +2086,78 @@ describe('admitVerifiedRebaseRecoveries', () => {
     });
     expect(admitted).toEqual([]);
   });
+
+  // Covers: task:rem-as-built-6
+  it.each(['replacement halt', 'operator park'] as const)(
+    'keeps a real %s written after verification and dispatches nothing',
+    async (race) => {
+      const worktree = await mkdtemp(join(tmpdir(), 'verified-rebase-writer-race-'));
+      const slug = basename(worktree);
+      let verified = false;
+      let dispatches = 0;
+      try {
+        await initTestRepo(worktree);
+        await writeHaltMarker(
+          worktree,
+          `rebase recovery\nRebase recovery generation: ${attempt.generation}\n`,
+          'rebase-recovery',
+        );
+
+        const recovery = admitVerifiedRebaseRecoveries({
+          listHaltedWorktrees: async () => [slug],
+          worktreePath: () => worktree,
+          readAttempt: async () => attempt,
+          verify: async () => {
+            verified = true;
+            return {
+              kind: 'verified' as const,
+              proof: { attemptGeneration: attempt.generation, completedHead: 'd'.repeat(40) },
+            };
+          },
+          readHead: async () => 'd'.repeat(40),
+          readExecutionChild: async () => 7,
+          isOperatorParked: () => isOperatorParked(worktree, slug),
+          readHaltClass: async () => readFile(join(worktree, '.pipeline', 'HALT.class'), 'utf8').catch(() => ''),
+          readHaltGeneration: () => readRebaseRecoveryHaltGeneration(worktree),
+          acquireFeatureDispatchLease: async () => ({
+            kind: 'acquired' as const,
+            lease: { release: async () => ({ ok: true as const }) },
+          }),
+          serializeFeatureMutation: (feature, run) => withFeatureDispatchSerialization(worktree, feature, run),
+          beforeAdmission: async () => {
+            // This is the barrier: the writer runs strictly after verification
+            // but before the lease-held identity recheck.
+            expect(verified).toBe(true);
+            if (race === 'replacement halt') {
+              await writeHaltMarker(
+                worktree,
+                'replacement recovery\nRebase recovery generation: g2\n',
+                'rebase-recovery',
+              );
+            } else {
+              await writeOperatorPark(worktree, slug);
+            }
+          },
+          recheckScheduler: async () => !(await isOperatorParked(worktree, slug)),
+          admit: async () => {
+            dispatches += 1;
+          },
+        });
+
+        await expect(recovery).resolves.toEqual([]);
+        expect(dispatches).toBe(0);
+        if (race === 'replacement halt') {
+          await expect(readRebaseRecoveryHaltGeneration(worktree)).resolves.toBe('g2');
+          await expect(readFile(join(worktree, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('rebase-recovery');
+        } else {
+          await expect(isOperatorParked(worktree, slug)).resolves.toBe(true);
+        }
+      } finally {
+        __resetResolveCacheForTests();
+        await rm(worktree, { recursive: true, force: true });
+      }
+    },
+  );
 
   // Covers: task:3
   it('admits only the verified feature and leaves an independent halted feature untouched', async () => {
