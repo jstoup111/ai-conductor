@@ -189,6 +189,12 @@ Each child inherits the supervisor's V8 heap cap. A child that exhausts it fails
 plus one, times the cap. The daemon memory sampler and heap guard keep measuring only the
 supervisor process.
 
+> **Amended 2026-12-13 by #3728:** The memory sampler no longer measures only the supervisor. Under
+> `adr-2026-12-13-process-memory-samples-and-death-attribution`, the supervisor also samples each
+> executor-child's memory from the operating system and records it on `daemon_memory_sample`, and
+> it records an attributed death when a child is killed without the supervisor's request. The heap
+> guard still measures only the supervisor process. The child and its protocol are unchanged.
+
 Operator park and pause stay file-based and are unchanged.
 
 ### D6 — Live executor pins protect their engine version from GC
