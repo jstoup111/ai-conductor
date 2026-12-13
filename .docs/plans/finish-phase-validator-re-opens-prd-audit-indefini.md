@@ -292,7 +292,7 @@ halt `needs-human` at the cap. 9 tasks, single PR.
 | adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback#D4 | no-change | none | D4 governs `OVER_SCOPE` scope-as-intent judgement; the `OVER_SCOPE` route and its decisions are not edited |
 | adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback#D5 | no-change | none | D5 bounds the `FIXABLE` repair route to BUILD; a `PLAN_GAP` is never a kickback before or after this change, and lap and growth caps are not touched |
 | adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback#D6 | no-change | none | D6 defines the growth ledger record; this feature charges only the per-gate `count` at the finish fence and leaves `growth` unchanged |
-| adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback#D7 | task | task-1 | the HALT class written from the `routeCurrentPrdAuditPlanGaps` halt is `plan-gap`, the HALT reason names the criterion, `finish` is never dispatched |
+| adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback#D7 | task | task-1, task-4 | the HALT class written from the `routeCurrentPrdAuditPlanGaps` halt is `plan-gap`, the HALT reason names the criterion, `finish` is never dispatched |
 | adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback#D8 | task | task-2 | the persisted verdict still holds the recorded disposition for that finding, written by the `OVER_SCOPE` route, and no HALT file is written |
 
 ## Verification
