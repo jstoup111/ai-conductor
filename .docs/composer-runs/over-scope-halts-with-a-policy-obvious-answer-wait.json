@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "slug": "over-scope-halts-with-a-policy-obvious-answer-wait",
+  "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#2204",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:55:27.817Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
+        }
+      ]
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
+      }
+    ]
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-13T18:55:17.508Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Product track. Phase 1 applies explicit policy to acceptance and refusal. Machinery validates authority and limits, constrained model judgment assesses applicability only.",
+        "File a separate follow-up after spec land for broader policy-based refusals without relaxing acceptance. Coverage estimates are unvalidated."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-13T18:55:27.817Z"
+  }
+}
