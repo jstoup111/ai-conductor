@@ -66,7 +66,7 @@ describe('self-host live-boundary events', () => {
       mkdir(join(projectRoot, '.pipeline'), { recursive: true }),
       mkdir(join(liveCheckout, '.claude')),
     ]);
-    await execa('git', ['init'], { cwd: projectRoot });
+    await execa('git', ['init', '-b', 'main'], { cwd: projectRoot });
     await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: projectRoot });
     await execa('git', ['config', 'user.name', 'Test'], { cwd: projectRoot });
     await writeFile(join(projectRoot, 'fixture.txt'), 'original\n');
