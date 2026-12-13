@@ -188,6 +188,7 @@ describe('engineer claim assignment guard', () => {
     ]);
   });
 
+  // Covers: task:2
   it('serves an issue after its assignment changes to the machine owner', async () => {
     const item = envelope(1);
     const { ledger } = await seed(item);
@@ -269,6 +270,7 @@ describe('engineer claim assignment guard', () => {
     expect(calls.some((args) => args[args.indexOf('--json') + 1] === 'assignees')).toBe(false);
   });
 
+  // Covers: task:3
   it.each([
     ['a throwing assignees read', new Error('gh unavailable')],
     ['an assignee without a login', JSON.stringify({ assignees: [{ name: 'x' }] })],
