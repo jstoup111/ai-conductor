@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execa } from 'execa';
-import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -690,8 +690,16 @@ describe('genuine wedge preserved — remediation and HALT shapes unchanged (pla
     // resolved count never moves: a genuine wedge.
     await writePlanAndStatus(dir, 3, []);
 
+    // The synthesized question is a remediation input: it is observed where
+    // /remediate consumes it, because the terminal HALT that copies it also
+    // retires the file (adr-2026-11-15 decision 3).
+    const questionPath = join(dir, '.pipeline/build-stall-question.md');
+    let questionContent: string | null = null;
     const runner: StepRunner & { runInteractive: ReturnType<typeof vi.fn>; run: ReturnType<typeof vi.fn> } = {
-      run: vi.fn().mockResolvedValue({ success: true }),
+      run: vi.fn().mockImplementation(async (step: StepName) => {
+        if (step === 'remediate') questionContent = await readFile(questionPath, 'utf-8').catch(() => null);
+        return { success: true };
+      }),
       runInteractive: vi.fn().mockResolvedValue(undefined),
     };
 
@@ -735,9 +743,8 @@ describe('genuine wedge preserved — remediation and HALT shapes unchanged (pla
     // #569 remediation prompt synthesis shape is preserved — this fixture's
     // stub `stepRunner.run('remediate', ...)` returns success without
     // writing a usable `.pipeline/remediation.json`, so the dispatch
-    // degrades and the synthesized question surfaces into the stall
-    // question evidence file exactly as it does today.
-    const questionContent = await readFile(join(dir, '.pipeline/build-stall-question.md'), 'utf-8').catch(() => null);
+    // degrades and the synthesized question reaches that dispatch through
+    // the stall question evidence file exactly as it does today.
     expect(questionContent).toContain(
       'build stalled: no task progress (resolved tasks stayed at 0 after 3 attempt(s))',
     );
@@ -750,6 +757,7 @@ describe('genuine wedge preserved — remediation and HALT shapes unchanged (pla
     // by, nor coexisting with, a routed reason).
     const haltContent = await readFile(join(dir, '.pipeline/HALT'), 'utf-8').catch(() => null);
     expect(haltContent).toMatch(/build stalled: no task progress/);
+    await expect(access(questionPath)).rejects.toThrow();
 
     // No routed reason was ever recorded into state — the field Task 8
     // introduced stays entirely absent on the genuine-wedge path.
