@@ -2332,10 +2332,7 @@ export class Conductor {
    * Reads every BUILD obligation before a no-work result may settle the step.
    * Both the dispatch boundary and a stall-remediation claim use this authority.
    */
-  private async checkBuildNoWorkOwed(
-    state: ConductState,
-    completionContext: CompletionContext,
-  ) {
+  private async checkBuildNoWorkOwed(state: ConductState, completionContext: CompletionContext) {
     const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
     return checkNoWorkOwed({
       projectRoot: this.projectRoot,
@@ -2344,11 +2341,7 @@ export class Conductor {
         checkCompletion: async ({ step: completionStep, completionContext: suppliedContext }) =>
           checkStepCompletion(this.projectRoot, completionStep, suppliedContext ?? completionContext),
         readEligibleBuildCase: async () => {
-          const feature = await readRemediationCaseStoreFeature(
-            this.projectRoot,
-            undefined,
-            this.activeRegionChild,
-          );
+          const feature = await readRemediationCaseStoreFeature(this.projectRoot, undefined, this.activeRegionChild);
           if (!feature.ok) throw new Error(`case store ${feature.reason}`);
           if (feature.feature === undefined) return null;
           const cases = await new RemediationCaseStore(this.projectRoot, feature.feature, {
@@ -5467,9 +5460,7 @@ export class Conductor {
     if (typedPlan?.kind !== 'present') {
       return { kind: 'none', reason: lastFault };
     }
-    const noWorkOwed = typedPlan.value.dispositions.find(
-      (disposition) => disposition.disposition === 'no-work-owed',
-    );
+    const noWorkOwed = typedPlan.value.dispositions.find((disposition) => disposition.disposition === 'no-work-owed');
     if (noWorkOwed !== undefined) {
       return {
         kind: 'no-work-owed',
@@ -9944,14 +9935,16 @@ export class Conductor {
         ) {
           const completionContext = await this.completionCtx(state);
           const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
-          const execution = slug === undefined
-            ? undefined
-            : resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
+          const execution =
+            slug === undefined
+              ? undefined
+              : resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
           // An operator-selected host is an explicit instruction just like
           // --from build: it must reach the normal BUILD dispatch boundary.
-          const route = execution?.source === 'routed-host' && execution.roundId !== undefined && slug !== undefined
-            ? await readRouteRecord(this.projectRoot, slug, execution.roundId)
-            : undefined;
+          const route =
+            execution?.source === 'routed-host' && execution.roundId !== undefined && slug !== undefined
+              ? await readRouteRecord(this.projectRoot, slug, execution.roundId)
+              : undefined;
           if (route?.kind === 'record' && route.record.kind === 'operator') {
             // Fall through to the ordinary attempt path below.
           } else {
@@ -9976,12 +9969,16 @@ export class Conductor {
                 satisfied: verdict.satisfied,
                 reason: verdict.reason,
               });
-              await this.events.emit(this.stampGateTier(this.withActiveRegionChild({
-                type: 'step_completed',
-                step: step.name,
-                status: 'done',
-                unmetered: true,
-              })));
+              await this.events.emit(
+                this.stampGateTier(
+                  this.withActiveRegionChild({
+                    type: 'step_completed',
+                    step: step.name,
+                    status: 'done',
+                    unmetered: true,
+                  }),
+                ),
+              );
               continue;
             }
           }
@@ -15710,9 +15707,10 @@ export class Conductor {
                           'build',
                           this.activeRegionChild,
                         );
-                        const earlierHaltContext = earlierHaltReasons.length === 0
-                          ? ''
-                          : `\n\nEarlier cleared halt reasons (no longer in force):\n${earlierHaltReasons.map((reason) => `- ${reason}`).join('\n')}`;
+                        const earlierHaltContext =
+                          earlierHaltReasons.length === 0
+                            ? ''
+                            : `\n\nEarlier cleared halt reasons (no longer in force):\n${earlierHaltReasons.map((reason) => `- ${reason}`).join('\n')}`;
                         outcome = await this.planRemediation(
                           state,
                           steps,
@@ -15781,9 +15779,17 @@ export class Conductor {
                             await this.saveConductorStepStatus(state, 'build', 'done');
                             state.build = 'done';
                             await emitTracked({
-                              type: 'gate_verdict', step: 'build', satisfied: verdict.satisfied, reason: verdict.reason,
+                              type: 'gate_verdict',
+                              step: 'build',
+                              satisfied: verdict.satisfied,
+                              reason: verdict.reason,
                             });
-                            await emitTracked({ type: 'step_completed', step: 'build', status: 'done', unmetered: true });
+                            await emitTracked({
+                              type: 'step_completed',
+                              step: 'build',
+                              status: 'done',
+                              unmetered: true,
+                            });
                             await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
                             succeeded = true;
                             break;

@@ -101,12 +101,24 @@ function expectRejected(result: ReturnType<typeof validateRemediationPlan>): rea
 describe('remediation plan contract', () => {
   // Covers: task:12
   it('accepts a taskless no-work-owed verdict only for a build stall', () => {
-    expect(validateRemediationPlan({
-      version: REMEDIATION_PLAN_CONTRACT_VERSION,
-      dispositions: [disposition({ kind: 'stall', id: 'stall:idle-build' }, {
-        disposition: 'no-work-owed', tasks: [], boundTaskIds: [],
-      })],
-    }, projection('build-stall', []))).toMatchObject({
+    expect(
+      validateRemediationPlan(
+        {
+          version: REMEDIATION_PLAN_CONTRACT_VERSION,
+          dispositions: [
+            disposition(
+              { kind: 'stall', id: 'stall:idle-build' },
+              {
+                disposition: 'no-work-owed',
+                tasks: [],
+                boundTaskIds: [],
+              },
+            ),
+          ],
+        },
+        projection('build-stall', []),
+      ),
+    ).toMatchObject({
       kind: 'accepted',
       dispositions: [{ disposition: 'no-work-owed', tasks: [] }],
     });
@@ -116,15 +128,25 @@ describe('remediation plan contract', () => {
   it.each(['validation-group', 'prd-audit', 'as-built', 'finish-verification'] as const)(
     'rejects no-work-owed outside a build stall (%s)',
     (source) => {
-      const reference = source === 'finish-verification'
-        ? { kind: 'test', id: 'test:idle-build' }
-        : { kind: 'stall', id: 'stall:idle-build' };
-      const diagnostics = expectRejected(validateRemediationPlan({
-        version: REMEDIATION_PLAN_CONTRACT_VERSION,
-        dispositions: [disposition(reference, {
-          disposition: 'no-work-owed', tasks: [], boundTaskIds: [],
-        })],
-      }, projection(source, [])));
+      const reference =
+        source === 'finish-verification'
+          ? { kind: 'test', id: 'test:idle-build' }
+          : { kind: 'stall', id: 'stall:idle-build' };
+      const diagnostics = expectRejected(
+        validateRemediationPlan(
+          {
+            version: REMEDIATION_PLAN_CONTRACT_VERSION,
+            dispositions: [
+              disposition(reference, {
+                disposition: 'no-work-owed',
+                tasks: [],
+                boundTaskIds: [],
+              }),
+            ],
+          },
+          projection(source, []),
+        ),
+      );
 
       expect(diagnostics).toContain('dispositions[0].disposition no-work-owed is only valid for build-stall source');
     },
@@ -132,12 +154,23 @@ describe('remediation plan contract', () => {
 
   // Covers: task:12
   it('rejects a no-work-owed verdict that carries remediation tasks', () => {
-    const diagnostics = expectRejected(validateRemediationPlan({
-      version: REMEDIATION_PLAN_CONTRACT_VERSION,
-      dispositions: [disposition({ kind: 'stall', id: 'stall:idle-build' }, {
-        disposition: 'no-work-owed', boundTaskIds: [],
-      })],
-    }, projection('build-stall', [])));
+    const diagnostics = expectRejected(
+      validateRemediationPlan(
+        {
+          version: REMEDIATION_PLAN_CONTRACT_VERSION,
+          dispositions: [
+            disposition(
+              { kind: 'stall', id: 'stall:idle-build' },
+              {
+                disposition: 'no-work-owed',
+                boundTaskIds: [],
+              },
+            ),
+          ],
+        },
+        projection('build-stall', []),
+      ),
+    );
 
     expect(diagnostics).toContain('dispositions[0].tasks must be empty for no-work-owed');
   });

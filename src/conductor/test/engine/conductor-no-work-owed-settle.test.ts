@@ -44,54 +44,74 @@ describe('BUILD no-work-owed dispatch boundary', () => {
     await git(root, ['add', '.']);
     await git(root, ['commit', '-qm', 'base']);
     await writeSliceTopologyFixture(root, {
-      slug: 'demo', materializeTopologyCommit: true,
+      slug: 'demo',
+      materializeTopologyCommit: true,
       sliceMembership: { taskSlices: { '1': 1, '2': 2 }, titles: ['first', 'second'] },
     });
     await writeFile(join(root, 'fixture.txt'), 'completed\n');
     await git(root, ['add', 'fixture.txt']);
     await git(root, ['commit', '-qm', 'complete child one fixture', '-m', 'Task: 1']);
-    await expect(startChild(root, 'demo', parseChildId(1)!, new ConductorEventEmitter())).resolves.toEqual({ kind: 'started' });
+    await expect(startChild(root, 'demo', parseChildId(1)!, new ConductorEventEmitter())).resolves.toEqual({
+      kind: 'started',
+    });
     await expect(resolveActiveChild(root, 'demo')).resolves.toMatchObject({ kind: 'active', child: 1 });
-    await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
-      plan_ref: '.docs/plans/demo.md', tasks: [{ id: '1', name: 'completed fixture', status: 'completed', files: [] }],
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'task-status.json'),
+      JSON.stringify({
+        plan_ref: '.docs/plans/demo.md',
+        tasks: [{ id: '1', name: 'completed fixture', status: 'completed', files: [] }],
+      }),
+    );
     await writeFile(join(root, '.pipeline', 'audit-trail', 'child-1-simplification.md'), '## Verdict: CLEAN\n');
-    await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({
-      ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
-      build: 'pending',
-      test_suite: 'pending',
-      feature_desc: 'demo',
-      session_started_at: Date.now() - 1_000,
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'conduct-state.json'),
+      JSON.stringify({
+        ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+        build: 'pending',
+        test_suite: 'pending',
+        feature_desc: 'demo',
+        session_started_at: Date.now() - 1_000,
+      }),
+    );
     await mkdir(join(root, '.pipeline', 'children', '1'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'children', '1', 'conduct-state.json'), JSON.stringify({
-      ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
-      build: 'pending', test_suite: 'pending', feature_desc: 'demo', session_started_at: Date.now() - 1_000,
-    }));
-    await expect(checkStepCompletion(root, 'build', {
-      projectRoot: root,
-      planPath: join(root, '.docs', 'plans', 'demo.md'),
-      activeChild: parseChildId(1)!,
-      featureDesc: 'demo',
-      worktreeStatus: async () => '',
-    })).resolves.toMatchObject({ done: true });
+    await writeFile(
+      join(root, '.pipeline', 'children', '1', 'conduct-state.json'),
+      JSON.stringify({
+        ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+        build: 'pending',
+        test_suite: 'pending',
+        feature_desc: 'demo',
+        session_started_at: Date.now() - 1_000,
+      }),
+    );
+    await expect(
+      checkStepCompletion(root, 'build', {
+        projectRoot: root,
+        planPath: join(root, '.docs', 'plans', 'demo.md'),
+        activeChild: parseChildId(1)!,
+        featureDesc: 'demo',
+        worktreeStatus: async () => '',
+      }),
+    ).resolves.toMatchObject({ done: true });
 
     const calls: string[] = [];
-    const runner: StepRunner = { run: vi.fn(async (step) => {
-      calls.push(step);
-      throw new Error('stop after BUILD boundary');
-    }) };
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        calls.push(step);
+        throw new Error('stop after BUILD boundary');
+      }),
+    };
     const emitter = new ConductorEventEmitter();
     const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), emitter);
     persister.start();
     const conductorOptions = {
-        projectRoot: root,
-        stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
-        mode: 'auto' as const,
-        verifyArtifacts: false,
-        events: emitter,
-        stepRunner: runner,
-      };
+      projectRoot: root,
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      mode: 'auto' as const,
+      verifyArtifacts: false,
+      events: emitter,
+      stepRunner: runner,
+    };
     try {
       await new Conductor(conductorOptions).run();
       await new Conductor(conductorOptions).run();
@@ -101,10 +121,19 @@ describe('BUILD no-work-owed dispatch boundary', () => {
     }
 
     expect(calls).toEqual([]);
-    const state = JSON.parse(await readFile(join(root, '.pipeline', 'children', '1', 'conduct-state.json'), 'utf8')) as { build: string };
+    const state = JSON.parse(
+      await readFile(join(root, '.pipeline', 'children', '1', 'conduct-state.json'), 'utf8'),
+    ) as { build: string };
     expect(state).toMatchObject({ build: 'done' });
-    await expect(readVerdict(root, 'build', parseChildId(1)!)).resolves.toMatchObject({ satisfied: true, outcome: 'no-work-owed', origin: 'dispatch-boundary' });
-    const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    await expect(readVerdict(root, 'build', parseChildId(1)!)).resolves.toMatchObject({
+      satisfied: true,
+      outcome: 'no-work-owed',
+      origin: 'dispatch-boundary',
+    });
+    const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(events).toContainEqual(expect.objectContaining({ type: 'gate_verdict', step: 'build' }));
     expect(events).toContainEqual(expect.objectContaining({ type: 'step_completed', step: 'build', unmetered: true }));
   });
@@ -119,18 +148,23 @@ describe('BUILD no-work-owed dispatch boundary', () => {
     await writeFile(join(root, '.git', 'info', 'exclude'), '.pipeline/\n');
     await mkdir(join(root, '.pipeline', 'audit-trail'), { recursive: true });
     await mkdir(join(root, '.docs', 'plans'), { recursive: true });
-    await writeFile(join(root, '.docs', 'plans', 'demo.md'), [
-      '# Implementation Plan: demo', '', '### Task 1: Completed fixture', '**Dependencies:** none', '',
-    ].join('\n'));
+    await writeFile(
+      join(root, '.docs', 'plans', 'demo.md'),
+      ['# Implementation Plan: demo', '', '### Task 1: Completed fixture', '**Dependencies:** none', ''].join('\n'),
+    );
     await writeFile(join(root, 'fixture.txt'), 'base\n');
     await git(root, ['add', '.']);
     await git(root, ['commit', '-qm', 'base']);
     await writeFile(join(root, 'fixture.txt'), 'completed\n');
     await git(root, ['add', 'fixture.txt']);
     await git(root, ['commit', '-qm', 'complete flat fixture', '-m', 'Task: 1']);
-    await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
-      plan_ref: '.docs/plans/demo.md', tasks: [{ id: '1', name: 'completed fixture', status: 'completed', files: [] }],
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'task-status.json'),
+      JSON.stringify({
+        plan_ref: '.docs/plans/demo.md',
+        tasks: [{ id: '1', name: 'completed fixture', status: 'completed', files: [] }],
+      }),
+    );
     await writeFile(join(root, '.pipeline', 'audit-trail', 'feature-simplification.md'), '## Verdict: CLEAN\n');
     const statePath = join(root, '.pipeline', 'conduct-state.json');
     const state = {
@@ -142,14 +176,23 @@ describe('BUILD no-work-owed dispatch boundary', () => {
     };
     await writeFile(statePath, JSON.stringify(state));
     const calls: string[] = [];
-    const runner: StepRunner = { run: vi.fn(async (step) => {
-      calls.push(step);
-      throw new Error('unexpected dispatch');
-    }) };
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        calls.push(step);
+        throw new Error('unexpected dispatch');
+      }),
+    };
     const emitter = new ConductorEventEmitter();
     const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), emitter);
     persister.start();
-    const options = { projectRoot: root, stateFilePath: statePath, mode: 'auto' as const, verifyArtifacts: false, events: emitter, stepRunner: runner };
+    const options = {
+      projectRoot: root,
+      stateFilePath: statePath,
+      mode: 'auto' as const,
+      verifyArtifacts: false,
+      events: emitter,
+      stepRunner: runner,
+    };
     try {
       await new Conductor(options).run();
       const settled = JSON.parse(await readFile(statePath, 'utf8')) as Record<string, string>;
@@ -161,7 +204,10 @@ describe('BUILD no-work-owed dispatch boundary', () => {
 
     expect(calls).toEqual([]);
     await expect(readVerdict(root, 'build')).resolves.toMatchObject({ satisfied: true, outcome: 'no-work-owed' });
-    const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(events.filter((event) => event.type === 'gate_verdict' && event.step === 'build')).toHaveLength(1);
     expect(events.filter((event) => event.type === 'step_completed' && event.step === 'build')).toHaveLength(1);
   });

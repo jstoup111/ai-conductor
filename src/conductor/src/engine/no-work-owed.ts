@@ -3,8 +3,7 @@ import type { CompletionContext, CompletionResult } from './artifacts.js';
 import type { ChildId } from './child-context.js';
 
 export type NoWorkOwedResult =
-  | { readonly kind: 'no-work-owed' }
-  | { readonly kind: 'work-present'; readonly reasons: readonly string[] };
+  { readonly kind: 'no-work-owed' } | { readonly kind: 'work-present'; readonly reasons: readonly string[] };
 
 export interface NoWorkOwedReaderInput {
   readonly projectRoot: string;

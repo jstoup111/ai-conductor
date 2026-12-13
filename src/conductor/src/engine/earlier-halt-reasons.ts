@@ -11,11 +11,7 @@ const MAX_EARLIER_HALT_REASONS = 5;
  * history is advisory remediation input, so an unavailable or malformed ledger
  * contributes no reasons rather than blocking the current run.
  */
-export async function readEarlierHaltReasons(
-  projectRoot: string,
-  step: StepName,
-  child?: ChildId,
-): Promise<string[]> {
+export async function readEarlierHaltReasons(projectRoot: string, step: StepName, child?: ChildId): Promise<string[]> {
   let content: string;
   try {
     content = await readFile(join(projectRoot, FEATURE_EVENT_LOG_PATH), 'utf8');
@@ -33,7 +29,12 @@ export async function readEarlierHaltReasons(
     } catch {
       continue;
     }
-    if (event.type !== 'loop_halt' || event.step !== step || event.child !== child || typeof event.reason !== 'string') {
+    if (
+      event.type !== 'loop_halt' ||
+      event.step !== step ||
+      event.child !== child ||
+      typeof event.reason !== 'string'
+    ) {
       continue;
     }
     if (seen.has(event.reason)) continue;

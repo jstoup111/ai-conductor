@@ -29,14 +29,16 @@ describe('build-stall no-work-owed remediation', () => {
         try {
           await persistFixtureRemediationPlan(projectRoot, options, {
             version: 'v1',
-            dispositions: [{
-              reference: { kind: 'test', id: 'test:foreign-no-work' },
-              disposition: 'no-work-owed',
-              category: null,
-              rationale: 'This is deliberately outside the build-stall boundary.',
-              tasks: [],
-              boundTaskIds: [],
-            }],
+            dispositions: [
+              {
+                reference: { kind: 'test', id: 'test:foreign-no-work' },
+                disposition: 'no-work-owed',
+                category: null,
+                rationale: 'This is deliberately outside the build-stall boundary.',
+                tasks: [],
+                boundTaskIds: [],
+              },
+            ],
           });
         } catch (error) {
           return { success: false, output: error instanceof Error ? error.message : String(error) };
@@ -56,19 +58,19 @@ describe('build-stall no-work-owed remediation', () => {
     });
     const state = { session_started_at: Date.now() - 1_000, feature_desc: 'feature', build: 'pending' } as ConductState;
 
-    const outcome = await (conductor as unknown as {
-      planRemediation: (
-        state: ConductState,
-        steps: typeof ALL_STEPS,
-        dispatchContext: string,
-        hintSource: { source: string; evidence: Array<{ gate: StepName; evidenceFile: string }> },
-      ) => Promise<{ kind: string; reason?: string }>;
-    }).planRemediation(
-      state,
-      ALL_STEPS,
-      'A non-stall remediation must reject no-work-owed.',
-      { source: 'finish-verification', evidence: [{ gate: 'finish', evidenceFile: '.pipeline/finish-verification.md' }] },
-    );
+    const outcome = await (
+      conductor as unknown as {
+        planRemediation: (
+          state: ConductState,
+          steps: typeof ALL_STEPS,
+          dispatchContext: string,
+          hintSource: { source: string; evidence: Array<{ gate: StepName; evidenceFile: string }> },
+        ) => Promise<{ kind: string; reason?: string }>;
+      }
+    ).planRemediation(state, ALL_STEPS, 'A non-stall remediation must reject no-work-owed.', {
+      source: 'finish-verification',
+      evidence: [{ gate: 'finish', evidenceFile: '.pipeline/finish-verification.md' }],
+    });
 
     expect(outcome).toEqual({
       kind: 'none',
@@ -87,14 +89,16 @@ describe('build-stall no-work-owed remediation', () => {
       run: async (_step, _state, options) => {
         await persistFixtureRemediationPlan(projectRoot, options, {
           version: 'v1',
-          dispositions: [{
-            reference: { kind: 'stall', id: 'stall:idle-build' },
-            disposition: 'no-work-owed',
-            category: null,
-            rationale: 'The completion authority reports no remaining BUILD work.',
-            tasks: [],
-            boundTaskIds: [],
-          }],
+          dispositions: [
+            {
+              reference: { kind: 'stall', id: 'stall:idle-build' },
+              disposition: 'no-work-owed',
+              category: null,
+              rationale: 'The completion authority reports no remaining BUILD work.',
+              tasks: [],
+              boundTaskIds: [],
+            },
+          ],
         });
         return { success: true };
       },
@@ -110,14 +114,16 @@ describe('build-stall no-work-owed remediation', () => {
       maxRetries: 1,
     });
 
-    const outcome = await (conductor as unknown as {
-      planRemediation: (
-        state: ConductState,
-        steps: typeof ALL_STEPS,
-        dispatchContext: string,
-        hintSource: { source: string; evidence: Array<{ gate: StepName; evidenceFile: string }> },
-      ) => Promise<{ kind: string; rationale?: string; reason?: string }>;
-    }).planRemediation(
+    const outcome = await (
+      conductor as unknown as {
+        planRemediation: (
+          state: ConductState,
+          steps: typeof ALL_STEPS,
+          dispatchContext: string,
+          hintSource: { source: string; evidence: Array<{ gate: StepName; evidenceFile: string }> },
+        ) => Promise<{ kind: string; rationale?: string; reason?: string }>;
+      }
+    ).planRemediation(
       { session_started_at: Date.now() - 1_000, feature_desc: 'feature' } as ConductState,
       ALL_STEPS,
       'Remediate build stall: what work remains?',

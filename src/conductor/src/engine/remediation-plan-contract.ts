@@ -64,10 +64,7 @@ export const REMEDIATION_PLAN_SCHEMA = deepFreeze({
           reference: remediationReferenceSchema,
           disposition: { type: 'string', enum: REMEDIATION_DISPOSITIONS },
           category: {
-            anyOf: [
-              { type: 'string', enum: REMEDIATION_HALT_CATEGORIES },
-              { type: 'null' },
-            ],
+            anyOf: [{ type: 'string', enum: REMEDIATION_HALT_CATEGORIES }, { type: 'null' }],
           },
           rationale: NON_BLANK_STRING,
           tasks: { type: 'array', items: remediationTaskSchema },
@@ -180,8 +177,7 @@ function recordBoundTaskIdsRejection(
 }
 
 function untypedReferenceMatchesSource(kind: 'stall' | 'test', source: RemediationProjection['source']): boolean {
-  return (kind === 'stall' && source === 'build-stall') ||
-    (kind === 'test' && source === 'finish-verification');
+  return (kind === 'stall' && source === 'build-stall') || (kind === 'test' && source === 'finish-verification');
 }
 
 function owningTaskId(reference: RemediationRequiredReference): string | undefined {
@@ -199,15 +195,15 @@ function projectedRefusalReference(
   const refusal = projection.refusals.find((candidate) => candidate.decisionId === id);
   if (refusal === undefined) return undefined;
 
-  return projection.requiredReferences.find((candidate) =>
-    candidate.kind === 'refusal' && candidate.id === id,
-  ) ?? {
-    kind: 'refusal',
-    id,
-    sourceGate: 'refusal-rework',
-    revision: refusal.revision,
-    rationale: refusal.rationale,
-  };
+  return (
+    projection.requiredReferences.find((candidate) => candidate.kind === 'refusal' && candidate.id === id) ?? {
+      kind: 'refusal',
+      id,
+      sourceGate: 'refusal-rework',
+      revision: refusal.revision,
+      rationale: refusal.rationale,
+    }
+  );
 }
 
 /**
@@ -215,7 +211,10 @@ function projectedRefusalReference(
  * A typed answer is linked to the exact reference object projected for this attempt;
  * untyped stall and test answers are grammar-checked without completeness accounting.
  */
-export function validateRemediationPlan(raw: unknown, projection: RemediationProjection): ValidateRemediationPlanResult {
+export function validateRemediationPlan(
+  raw: unknown,
+  projection: RemediationProjection,
+): ValidateRemediationPlanResult {
   const diagnostics: string[] = [];
   const rejected: RemediationDispositionRejection[] = [];
   if (!record(raw) || !exactKeys(raw, ['version', 'dispositions'])) {
@@ -233,10 +232,16 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
   const answeredRefusalReferences = new Set<string>();
   for (const [index, candidate] of raw.dispositions.entries()) {
     const field = `dispositions[${index}]`;
-    if (!record(candidate) || !Object.keys(candidate).every((key) =>
-      ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds', 'reconciliation'].includes(key)) ||
-      !['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds'].every((key) => key in candidate)) {
-      diagnostics.push(`${field} requires exactly reference, disposition, category, rationale, tasks, boundTaskIds, and optional reconciliation`);
+    if (
+      !record(candidate) ||
+      !Object.keys(candidate).every((key) =>
+        ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds', 'reconciliation'].includes(key),
+      ) ||
+      !['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds'].every((key) => key in candidate)
+    ) {
+      diagnostics.push(
+        `${field} requires exactly reference, disposition, category, rationale, tasks, boundTaskIds, and optional reconciliation`,
+      );
       continue;
     }
     if (!record(candidate.reference)) {
@@ -287,8 +292,12 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
       diagnostics.push(`${field}.rationale must be non-empty`);
       continue;
     }
-    if (!Array.isArray(candidate.tasks) || !candidate.tasks.every((task) =>
-      record(task) && exactKeys(task, ['id', 'title']) && nonEmptyText(task.id) && nonEmptyText(task.title))) {
+    if (
+      !Array.isArray(candidate.tasks) ||
+      !candidate.tasks.every(
+        (task) => record(task) && exactKeys(task, ['id', 'title']) && nonEmptyText(task.id) && nonEmptyText(task.title),
+      )
+    ) {
       diagnostics.push(`${field}.tasks must contain only non-empty id and title pairs`);
       continue;
     }
@@ -303,14 +312,21 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
         diagnostics.push(`${field}.reconciliation is required for as-built findings`);
         continue;
       }
-      if (!exactKeys(candidate.reconciliation, candidate.reconciliation.priorCaseId === undefined
-        ? ['relation', 'reason']
-        : ['relation', 'priorCaseId', 'reason'])) {
+      if (
+        !exactKeys(
+          candidate.reconciliation,
+          candidate.reconciliation.priorCaseId === undefined
+            ? ['relation', 'reason']
+            : ['relation', 'priorCaseId', 'reason'],
+        )
+      ) {
         diagnostics.push(`${field}.reconciliation requires exactly relation, reason, and optional priorCaseId`);
         continue;
       }
       if (!isAsBuiltReconciliationRelation(candidate.reconciliation.relation)) {
-        diagnostics.push(`${field}.reconciliation.relation must be one of ${AS_BUILT_RECONCILIATION_RELATIONS.join(', ')}`);
+        diagnostics.push(
+          `${field}.reconciliation.relation must be one of ${AS_BUILT_RECONCILIATION_RELATIONS.join(', ')}`,
+        );
         continue;
       }
       if (!nonEmptyText(candidate.reconciliation.reason)) {
@@ -339,9 +355,12 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
       diagnostics.push(`${field}.reconciliation applies only to as-built findings`);
       continue;
     }
-    if (reconciliation !== undefined &&
+    if (
+      reconciliation !== undefined &&
       (reconciliation.relation === 'same' || reconciliation.relation === 'recurrence') &&
-      candidate.disposition !== REMEDIATION_EXISTING_TASK_DISPOSITION && candidate.disposition !== 'halt') {
+      candidate.disposition !== REMEDIATION_EXISTING_TASK_DISPOSITION &&
+      candidate.disposition !== 'halt'
+    ) {
       diagnostics.push(`${field}.disposition for ${reconciliation.relation} admits only existing-task or halt`);
       continue;
     }
@@ -366,7 +385,9 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
         continue;
       }
       if (!untypedReferenceMatchesSource(kind, projection.source)) {
-        diagnostics.push(`${field}.reference is only valid for ${kind === 'stall' ? 'build-stall' : 'finish-verification'} source`);
+        diagnostics.push(
+          `${field}.reference is only valid for ${kind === 'stall' ? 'build-stall' : 'finish-verification'} source`,
+        );
         continue;
       }
     }
@@ -398,7 +419,9 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
     if (requiredReference !== undefined) {
       const key = referenceKey(requiredReference.kind, requiredReference.id);
       if (answeredTypedReferences.has(key)) {
-        diagnostics.push(`${field}.reference duplicates required reference ${requiredReference.kind}:${requiredReference.id}`);
+        diagnostics.push(
+          `${field}.reference duplicates required reference ${requiredReference.kind}:${requiredReference.id}`,
+        );
         continue;
       }
       const ownerTaskId = owningTaskId(requiredReference);
@@ -406,10 +429,10 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
       // A reworded or recurring as-built finding repairs the already-admitted
       // case.  It may therefore bind its original owner *and* that case's
       // repair tasks; ordinary findings retain the owner-only rule below.
-      const linkedAsBuiltCase = reconciliation !== undefined &&
-        (reconciliation.relation === 'same' || reconciliation.relation === 'recurrence')
-        ? (projection.priorAsBuiltCases ?? []).find((priorCase) => priorCase.id === reconciliation.priorCaseId)
-        : undefined;
+      const linkedAsBuiltCase =
+        reconciliation !== undefined && (reconciliation.relation === 'same' || reconciliation.relation === 'recurrence')
+          ? (projection.priorAsBuiltCases ?? []).find((priorCase) => priorCase.id === reconciliation.priorCaseId)
+          : undefined;
       if (linkedAsBuiltCase !== undefined) {
         if (candidate.disposition !== REMEDIATION_EXISTING_TASK_DISPOSITION && candidate.disposition !== 'halt') {
           diagnostics.push(`${field}.disposition for ${reconciliation!.relation} admits only existing-task or halt`);
@@ -418,16 +441,25 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
         if (candidate.disposition === REMEDIATION_EXISTING_TASK_DISPOSITION) {
           const repairTaskIds = new Set(linkedAsBuiltCase.repairTasks.map((task) => task.id));
           if (boundTaskIds.length === 0) {
-            diagnostics.push(`${field}.boundTaskIds must bind a repair task of prior case ${linkedAsBuiltCase.id}: ${[...repairTaskIds].join(', ')}`);
+            diagnostics.push(
+              `${field}.boundTaskIds must bind a repair task of prior case ${linkedAsBuiltCase.id}: ${[...repairTaskIds].join(', ')}`,
+            );
             continue;
           }
-          const resolution = resolvePlanTaskReference(boundTaskIds.join(','), new Set(projection.tasks.map((task) => task.id)));
+          const resolution = resolvePlanTaskReference(
+            boundTaskIds.join(','),
+            new Set(projection.tasks.map((task) => task.id)),
+          );
           if (resolution.kind !== 'resolved') {
-            diagnostics.push(`${field}.boundTaskIds does not resolve active task ${resolution.kind === 'unresolvable' ? resolution.ids.join(', ') : boundTaskIds.join(', ')}`);
+            diagnostics.push(
+              `${field}.boundTaskIds does not resolve active task ${resolution.kind === 'unresolvable' ? resolution.ids.join(', ') : boundTaskIds.join(', ')}`,
+            );
             continue;
           }
           if (!resolution.ids.some((taskId) => repairTaskIds.has(taskId))) {
-            diagnostics.push(`${field}.boundTaskIds must bind a repair task of prior case ${linkedAsBuiltCase.id}: ${[...repairTaskIds].join(', ')}`);
+            diagnostics.push(
+              `${field}.boundTaskIds must bind a repair task of prior case ${linkedAsBuiltCase.id}: ${[...repairTaskIds].join(', ')}`,
+            );
             continue;
           }
           if (ownerTaskId !== undefined && !resolution.ids.includes(ownerTaskId)) {
@@ -436,13 +468,19 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
           }
           const unrelated = resolution.ids.find((taskId) => taskId !== ownerTaskId && !repairTaskIds.has(taskId));
           if (unrelated !== undefined) {
-            diagnostics.push(`${field}.boundTaskIds must not bind non-owner task ${unrelated}; owner is ${ownerTaskId ?? 'none'}`);
+            diagnostics.push(
+              `${field}.boundTaskIds must not bind non-owner task ${unrelated}; owner is ${ownerTaskId ?? 'none'}`,
+            );
             continue;
           }
           boundTaskIds = resolution.ids;
         }
       }
-      if (linkedAsBuiltCase === undefined && candidate.disposition === REMEDIATION_EXISTING_TASK_DISPOSITION && ownerTaskId !== undefined) {
+      if (
+        linkedAsBuiltCase === undefined &&
+        candidate.disposition === REMEDIATION_EXISTING_TASK_DISPOSITION &&
+        ownerTaskId !== undefined
+      ) {
         if (boundTaskIds.length === 0) {
           diagnostics.push(`${field}.boundTaskIds requires at least one task id for existing-task`);
           recordBoundTaskIdsRejection(rejected, requiredReference, boundTaskIds, ownerTaskId);
@@ -464,7 +502,9 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
         }
         const nonOwnerTaskId = resolution.ids.find((taskId) => taskId !== ownerTaskId);
         if (nonOwnerTaskId !== undefined) {
-          diagnostics.push(`${field}.boundTaskIds must not bind non-owner task ${nonOwnerTaskId}; owner is ${ownerTaskId}`);
+          diagnostics.push(
+            `${field}.boundTaskIds must not bind non-owner task ${nonOwnerTaskId}; owner is ${ownerTaskId}`,
+          );
           recordBoundTaskIdsRejection(rejected, requiredReference, resolution.ids, ownerTaskId);
           continue;
         }

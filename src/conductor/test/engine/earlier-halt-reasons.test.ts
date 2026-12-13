@@ -34,8 +34,10 @@ describe('readEarlierHaltReasons', () => {
       halt('child three latest', 'build', 3),
     ]);
 
-    await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!))
-      .resolves.toEqual(['child three latest', 'child three first']);
+    await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!)).resolves.toEqual([
+      'child three latest',
+      'child three first',
+    ]);
   });
 
   it('returns empty for a missing ledger and skips malformed lines between valid entries', async () => {
@@ -54,15 +56,22 @@ describe('readEarlierHaltReasons', () => {
       halt('same reason', 'build', 3),
     ]);
 
-    await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!))
-      .resolves.toEqual(['same reason', 'other reason']);
+    await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!)).resolves.toEqual([
+      'same reason',
+      'other reason',
+    ]);
   });
 
   it('returns at most the five most recent distinct matching reasons', async () => {
     const root = await rootWithEvents(Array.from({ length: 8 }, (_, index) => halt(`reason ${index + 1}`, 'build', 3)));
 
-    await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!))
-      .resolves.toEqual(['reason 8', 'reason 7', 'reason 6', 'reason 5', 'reason 4']);
+    await expect(readEarlierHaltReasons(root, 'build', parseChildId('3')!)).resolves.toEqual([
+      'reason 8',
+      'reason 7',
+      'reason 6',
+      'reason 5',
+      'reason 4',
+    ]);
   });
 
   it('matches flat-feature BUILD reasons with no child', async () => {
