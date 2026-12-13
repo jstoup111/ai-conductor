@@ -7,23 +7,23 @@ engine_version: 20261213T194418Z-c330fbb41791
 ---
 
 ## Cost
-input: 1635703
-output: 125379
-cache_read: 25208774
+input: 1652755
+output: 125504
+cache_read: 25238470
 cache_creation: 1254163
-cost_usd: 21.1658
-dispatches: 34
+cost_usd: 21.1849
+dispatches: 35
 retries: 5
 halts: 1
 unmetered: count: 0, duration_ms: 0
 cost_unmetered: count: 0
 providers:
-  codex: input: 1635593, output: 89277, cache_read: 21730560, cache_creation: 0, cost_usd: 9.7143, dispatches: 21, cost_unmetered: 0
+  codex: input: 1652645, output: 89402, cache_read: 21760256, cache_creation: 0, cost_usd: 9.7335, dispatches: 22, cost_unmetered: 0
   claude: input: 110, output: 36102, cache_read: 3478214, cache_creation: 1254163, cost_usd: 11.4514, dispatches: 13, cost_unmetered: 0
 
 ## Time
 state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","10d19aec-9411-4cc8-8527-b769da419664","lifecycle-step","build"],step:execution\u0000["timing-rollup","persisted-ledger","8ad497d0-27ae-40b7-9f9b-d8d973a4985d","lifecycle-step","finish"],step:execution\u0000["timing-rollup","persisted-ledger","ea45f43c-959a-4acc-8130-fe474c50a0e7","lifecycle-step","build"]
+reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","10d19aec-9411-4cc8-8527-b769da419664","lifecycle-step","build"],step:execution\u0000["timing-rollup","persisted-ledger","ea45f43c-959a-4acc-8130-fe474c50a0e7","lifecycle-step","build"]
 
 ## Build Review
 laps_to_pass: 3
