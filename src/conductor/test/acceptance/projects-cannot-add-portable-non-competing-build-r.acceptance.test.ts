@@ -340,15 +340,19 @@ async function runFlow(input: {
   };
 
   const proof = input.proof ?? 'current';
-  const inspect = vi.fn(async () => proof === 'current'
+  // This scenario is specifically about proof becoming unusable *after* the
+  // custom-review repair.  Keep the first review entry current: an unusable
+  // proof on that entry is correctly recovered before any reviewer dispatch.
+  const postRepairProof = () => buildDispatches === 0 ? 'current' : proof;
+  const inspect = vi.fn(async () => postRepairProof() === 'current'
     ? { status: 'CURRENT' as const, evidence: PASS_EVIDENCE }
-    : { status: 'STALE' as const, reason: proof === 'missing' ? 'missing' as const : 'not_pass' as const });
-  const ensure = vi.fn(async () => proof === 'current'
+    : { status: 'STALE' as const, reason: postRepairProof() === 'missing' ? 'missing' as const : 'not_pass' as const });
+  const ensure = vi.fn(async () => postRepairProof() === 'current'
     ? { status: 'REUSED' as const, evidence: PASS_EVIDENCE }
     : {
         status: 'FAILED' as const,
-        reason: proof === 'missing' ? 'preflight_failed' as const : 'nonzero_exit' as const,
-        message: proof === 'missing' ? 'post-repair evidence is missing' : 'post-repair verification failed',
+        reason: postRepairProof() === 'missing' ? 'preflight_failed' as const : 'nonzero_exit' as const,
+        message: postRepairProof() === 'missing' ? 'post-repair evidence is missing' : 'post-repair verification failed',
       });
   const effectiveResolver: NonNullable<CompletionContext['buildReviewEffectiveResolver']> = vi.fn(resolveCustomAggregate) as never;
 
