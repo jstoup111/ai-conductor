@@ -2204,12 +2204,18 @@ export class Conductor {
   /**
    * Durable BUILD-lap identity for the unverified Done-when nudge. The
    * feature-run stamp survives restarts and the durable kickback total advances
-   * on every route back into BUILD.
+   * on every route back into BUILD. A stacked child's kickbacks are charged to
+   * its own ledger, so its laps are keyed by that ledger as well (#3704).
    */
   private async unverifiedDoneWhenNudgeLapKey(state: ConductState): Promise<string> {
-    const ledger = await readKickbackLedger(this.projectRoot);
-    const kickbackCount = Object.values(ledger.gates).reduce((total, gate) => total + gate.cumulative, 0);
-    return `${state.run_started_at ?? state.session_started_at ?? 'unknown'}:${kickbackCount}`;
+    const kickbackCount = async (child?: ChildId) =>
+      Object.values((await readKickbackLedger(this.projectRoot, child)).gates).reduce(
+        (total, gate) => total + gate.cumulative,
+        0,
+      );
+    const child = this.activeRegionChild;
+    const key = `${state.run_started_at ?? state.session_started_at ?? 'unknown'}:${await kickbackCount()}`;
+    return child === undefined ? key : `${key}:child-${child}:${await kickbackCount(child)}`;
   }
 
   /** Durable once-per-BUILD-lap nudge marker; engine-state is the restart seam. */

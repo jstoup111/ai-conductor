@@ -19,6 +19,8 @@ import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { readState, writeState } from '../../src/engine/state.js';
 import { bumpKickbackGateInLedger } from '../../src/engine/kickback-ledger.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
+import { parseChildId, type ChildId } from '../../src/engine/child-context.js';
+import { parseChildId, type ChildId } from '../../src/engine/child-context.js';
 
 const roots: string[] = [];
 const predicate = CUSTOM_COMPLETION_PREDICATES.build!;
@@ -27,6 +29,11 @@ type NudgeMethods = {
   unverifiedDoneWhenNudgeSpent(state: ConductState): Promise<boolean>;
   initializeRunState(state: ConductState): Promise<boolean>;
 };
+type ChildNudgeMethods = Pick<NudgeMethods, 'recordUnverifiedDoneWhenNudge' | 'unverifiedDoneWhenNudgeSpent'> & {
+  activeRegionChild: ChildId | undefined;
+};
+const childOne = parseChildId(1)!;
+const childTwo = parseChildId(2)!;
 
 async function completion(
   tasks: unknown,
@@ -269,5 +276,61 @@ describe('BUILD completion nudge for unverified Done-when checks', () => {
     });
     expect(result).toMatchObject({ done: false });
     expect(result.reason).toContain('unverified Done-when checks require one BUILD review pass');
+  });
+
+  it('counts a kickback recorded only in the active child ledger as a new BUILD lap', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-unverified-nudge-child-lap-'));
+    roots.push(root);
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    const state: ConductState = { run_started_at: 10, session_started_at: 10 };
+    await writeState(statePath, state);
+    const conductor = new Conductor({
+      projectRoot: root,
+      stateFilePath: statePath,
+      stepRunner: { run: async () => ({ success: true }) },
+      events: new ConductorEventEmitter(),
+    }) as unknown as ChildNudgeMethods;
+    conductor.activeRegionChild = childOne;
+
+    await conductor.recordUnverifiedDoneWhenNudge(state);
+    await expect(conductor.unverifiedDoneWhenNudgeSpent(state)).resolves.toBe(true);
+    await bumpKickbackGateInLedger(
+      root,
+      'build_review',
+      { treeHash: null, resolvedCount: 0, reason: 'kick back into the child BUILD' },
+      childOne,
+    );
+
+    const result = await completion(unverifiedTasks, {
+      unverifiedDoneWhenNudgeSpent: await conductor.unverifiedDoneWhenNudgeSpent(state),
+    });
+    expect(result).toMatchObject({ done: false });
+    expect(result.reason).toContain('unverified Done-when checks require one BUILD review pass');
+  });
+
+  it('gives each stacked child its own nudge and keeps a spent child nudge spent across a restart', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-unverified-nudge-children-'));
+    roots.push(root);
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    const state: ConductState = { run_started_at: 10, session_started_at: 10 };
+    await writeState(statePath, state);
+    const options = {
+      projectRoot: root,
+      stateFilePath: statePath,
+      stepRunner: { run: async () => ({ success: true }) },
+      events: new ConductorEventEmitter(),
+    };
+    const conductor = new Conductor(options) as unknown as ChildNudgeMethods;
+    conductor.activeRegionChild = childOne;
+    await conductor.recordUnverifiedDoneWhenNudge(state);
+
+    conductor.activeRegionChild = childTwo;
+    await expect(conductor.unverifiedDoneWhenNudgeSpent(state)).resolves.toBe(false);
+
+    const restarted = new Conductor(options) as unknown as ChildNudgeMethods;
+    restarted.activeRegionChild = childOne;
+    await expect(restarted.unverifiedDoneWhenNudgeSpent(state)).resolves.toBe(true);
   });
 });

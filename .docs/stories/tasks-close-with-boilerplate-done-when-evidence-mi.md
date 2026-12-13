@@ -110,10 +110,13 @@ As the operator, I want BUILD to get one chance to fix unverified checks before 
 - Given every plan task is resolved and two checks are unverified, when the BUILD session ends and no nudge has been spent in this lap, then BUILD is not completed and the retry hint names both checks by task id and check text.
 - Given the nudge was spent in this lap and one check is still unverified, when the next BUILD session ends with every task resolved and no citation pending judgement, then BUILD completes and one event is recorded naming the still-unverified check.
 - Given every plan task is resolved, no check is unverified, and no citation is pending judgement, when the BUILD session ends, then BUILD completes with no nudge and no unverified-checks event.
+- Given a stacked child whose nudge was spent, when a gate kicks back into that child's BUILD and records the kickback only in that child's ledger, then the next BUILD session of that child is a new lap and gets one nudge for its unverified checks.
+- Given the nudge was spent during one stacked child's BUILD, when a later child's BUILD session ends with unverified checks, then that child gets its own single nudge.
 
 #### Negative Paths
 - Given the nudge turn produces no new commit, when the progress-aware halt accounting runs, then the no-evidence attempt count is unchanged by the nudge.
 - Given the nudge was spent and the daemon process restarts before the next BUILD session, when BUILD resumes in the same lap, then no second nudge is given.
+- Given the nudge was spent during a stacked child's BUILD and the daemon process restarts, when that child's BUILD resumes in the same lap, then no second nudge is given.
 - Given the per-step retry budget is already exhausted when unverified checks remain, when the BUILD session ends, then no nudge is given and the step follows its existing exhaustion behavior with no new halt class.
 - Given the nudge turn writes a test but leaves it uncommitted, when the BUILD session ends, then the existing uncommitted-work floor withholds completion exactly as it does for any other turn.
 - Given some plan tasks are still pending, when the BUILD session ends, then the pending tasks are reported as before and the nudge does not replace or hide that reason.
