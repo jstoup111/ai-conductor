@@ -199,11 +199,12 @@ function repoPath(projectRoot: string, path: string): string {
   return relative(projectRoot, path).replaceAll('\\', '/');
 }
 
+/** The plan's stated approach, or its title when the plan carries no approach section (#3765). */
 function planIntent(plan: string): string | undefined {
   const match = /^##\s+Technical Approach\s*$/im.exec(plan);
-  if (!match || match.index === undefined) return undefined;
-  const section = plan.slice(match.index + match[0].length).split(/^##\s+/m, 1)[0] ?? '';
-  return section.split('\n').map((line) => line.trim()).find(Boolean);
+  const section = match ? (plan.slice(match.index + match[0].length).split(/^##\s+/m, 1)[0] ?? '') : '';
+  const approach = section.split('\n').map((line) => line.trim()).find(Boolean);
+  return approach ?? (/^#\s+(\S.*)$/m.exec(plan)?.[1]?.trim() || undefined);
 }
 
 interface PrdAuditStoryRequirementReference {

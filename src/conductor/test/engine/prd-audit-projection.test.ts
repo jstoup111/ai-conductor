@@ -254,6 +254,36 @@ describe('PRD-audit feature projection', () => {
     });
   });
 
+  it('uses the plan title as plan intent when the plan has no Technical Approach section', async () => {
+    const root = await fixture();
+    const planPath = join(root, '.docs', 'plans', 'audit-fixture.md');
+    const plan = await readFile(planPath, 'utf-8');
+    const section = '## Technical Approach\n\nAudit the feature requirements against the delivered source.\n\n';
+    expect(plan).toContain(section);
+    await writeFile(planPath, plan.replace(section, ''));
+
+    await expect(buildPrdAuditProjection(root)).resolves.toMatchObject({
+      ok: true,
+      projection: { plan: { intent: 'Implementation Plan: Audit fixture' } },
+    });
+  });
+
+  it('still faults before dispatch when the plan has neither a Technical Approach section nor a title', async () => {
+    const root = await fixture();
+    const planPath = join(root, '.docs', 'plans', 'audit-fixture.md');
+    const plan = await readFile(planPath, 'utf-8');
+    const untitled = plan
+      .replace('# Implementation Plan: Audit fixture\n\n', '')
+      .replace('## Technical Approach\n\nAudit the feature requirements against the delivered source.\n\n', '');
+    expect(untitled).not.toMatch(/^# |Technical Approach/m);
+    await writeFile(planPath, untitled);
+
+    await expect(buildPrdAuditProjection(root)).resolves.toEqual({
+      ok: false,
+      fault: { dimension: 'plan', detail: 'active plan has incomplete audit context' },
+    });
+  });
+
   it('rejects each malformed story criterion and task completion block before dispatch', async () => {
     const root = await fixture();
     const stories = join(root, '.docs', 'stories', 'audit-fixture.md');
