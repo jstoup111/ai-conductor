@@ -83,6 +83,18 @@
           "sha256": "4a8f698c14e5db72e64accd6cca0f50e145876efeb2e9b931880175618082f9b"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:07:16.593Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -135,6 +147,12 @@
         "path": ".docs/decisions/architecture-review-2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "4a8f698c14e5db72e64accd6cca0f50e145876efeb2e9b931880175618082f9b"
       }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -179,11 +197,17 @@
         "Approved lightweight architecture review and scoped changes to manual authority rules."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Accepted all 12 stories covering FR-1 through FR-10, including 13 happy and 26 negative scenarios."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:05:52.055Z"
+    "at": "2026-12-13T19:07:16.593Z"
   }
 }
