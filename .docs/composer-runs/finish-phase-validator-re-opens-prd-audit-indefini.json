@@ -20,7 +20,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:25:00.449Z",
+      "at": "2026-12-13T20:17:48.974Z",
       "artifacts": []
     },
     "architecture_review": {
@@ -123,7 +123,7 @@
     },
     "complexity": {
       "decisions": [
-        "Tier M, operator-confirmed 2026-12-13"
+        "Accepted under the operator spec-ahead grant; approach A and tier M confirmed by the operator 2026-12-13"
       ],
       "openQuestions": []
     },
@@ -159,6 +159,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:30:10.858Z"
+    "at": "2026-12-13T20:17:48.974Z"
   }
 }
