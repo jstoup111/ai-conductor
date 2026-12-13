@@ -188,6 +188,16 @@ and the missing verdict; it is not routed to `remediate`.
 BUILD repair, it reuses a matching content fingerprint or derives a fresh suite result. Reuse does
 not consume retry or kickback budget.
 
+In daemon runs with retry routing enabled (`retry_routing.enabled`, default `true`), `build_review`
+checks suite proof for its own scope (the feature, or the active stacked child) before every
+dispatch, including routed entry and resume. Current or preserved proof proceeds unchanged. Stale
+proof restages `test_suite` and returns to `build_review`; the review's own refusal of stale input
+takes the same route. Each recovery rerun that reaches the suite command counts against one
+feature-wide allowance of two, persisted as `build_review_proof_recovery` in `conduct-state.json`
+and shared by all children and daemon restarts. Ordinary `test_suite` runs are not charged. A
+failing suite takes the ordinary test-failure route. A third request HALTs `needs-human`; see
+[build review proof recovery exhausted](../runbooks/stalled-or-stuck-feature.md#build-review-proof-recovery-exhausted).
+
 ## Tier skips
 
 Tier S skips 7 steps. Tiers M and L skip none.
