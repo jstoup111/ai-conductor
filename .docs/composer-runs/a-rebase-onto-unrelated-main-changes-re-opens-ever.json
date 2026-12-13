@@ -39,6 +39,30 @@
           "sha256": "d0f6e82a9ae89b7196543c0a80affbe21a104663c4e387a33d4f29091c78e82e"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:06:12.236Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-07-20-post-rebase-delta-aware-invalidation.md",
+          "sha256": "5b0b65dc5ca3ff3b174187d3bf76796daa69b0d43433e43bfe7fe3f8d756efbc"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-24-lap-monotonic-build-review-scope.md",
+          "sha256": "6c14b0b3a4f790b740095e439c6f5dca0147e4812250a51b2ace6008cfcb096a"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-12-13-review-coverage-across-replay.md",
+          "sha256": "63d132d53812ac3270708552b86d7307bc1a89c339d8bca637b679263b0b6cb7"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "da765abf0d8bce71116de50eaf363854562aefd8c797fe0bbe953440fd28b394"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +82,24 @@
       {
         "path": ".docs/architecture/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
         "sha256": "d0f6e82a9ae89b7196543c0a80affbe21a104663c4e387a33d4f29091c78e82e"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-07-20-post-rebase-delta-aware-invalidation.md",
+        "sha256": "5b0b65dc5ca3ff3b174187d3bf76796daa69b0d43433e43bfe7fe3f8d756efbc"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-24-lap-monotonic-build-review-scope.md",
+        "sha256": "6c14b0b3a4f790b740095e439c6f5dca0147e4812250a51b2ace6008cfcb096a"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-12-13-review-coverage-across-replay.md",
+        "sha256": "63d132d53812ac3270708552b86d7307bc1a89c339d8bca637b679263b0b6cb7"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "da765abf0d8bce71116de50eaf363854562aefd8c797fe0bbe953440fd28b394"
       }
     ]
   },
@@ -90,11 +132,18 @@
         "Ordinary rebase and stacked restack share per-gate decisions. Preserve proven passes, narrow known changes, reopen when uncertain. Independently enforce suite and finish obligations."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Approved cross-base settlement only for bound unchanged units. Mandatory changes cannot be waived by regrade judgment. Require complete coverage and preserve independent suite and recovery safeguards.",
+        "Approved adr-2026-12-13-review-coverage-across-replay and amendments to lap scope D2-D3 and October regrade rules."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:02:46.291Z"
+    "at": "2026-12-13T19:06:12.236Z"
   }
 }
