@@ -211,6 +211,54 @@ describe('FullSuiteVerifier', () => {
     });
   });
 
+  // Covers: task:2
+  it.each([
+    { name: 'settled', message: 'request old is no longer pending; it was settled' },
+    { name: 'replaced', message: 'request old is no longer pending; request newer replaced it' },
+  ])(
+    'returns a superseded result and releases the suite lock before execution when the request was $name',
+    async ({ message }) => {
+      const projectRoot = await makeConfiguredProject('full-suite-recovery-superseded-');
+      let executions = 0;
+      let lockHeldAtAdmission = false;
+      const lockPath = join(projectRoot, '.pipeline/test-suite.lock');
+      const result = await new FullSuiteVerifier({
+        projectRoot,
+        fingerprint: async () => ({
+          ok: true,
+          fingerprint: {
+            digest: 'sha256:recovery-superseded',
+            headSha: 'recovery-superseded-head',
+            categoryFingerprints: CATEGORY_FINGERPRINTS,
+          },
+        }),
+        execute: async () => {
+          executions += 1;
+          throw new Error('suite command must not run for a superseded recovery request');
+        },
+      }).ensure(undefined, {
+        recovery: {
+          admit: async () => {
+            lockHeldAtAdmission = (await readdir(lockPath)).includes('owner.json');
+            return { status: 'SUPERSEDED', message };
+          },
+        },
+      });
+
+      expect({
+        result,
+        executions,
+        lockHeldAtAdmission,
+        lockAfter: await readdir(lockPath).catch((error: NodeJS.ErrnoException) => error.code),
+      }).toEqual({
+        result: { status: 'SUPERSEDED', message },
+        executions: 0,
+        lockHeldAtAdmission: true,
+        lockAfter: 'ENOENT',
+      });
+    },
+  );
+
   it('uses Linux stat start-time field rather than mutable proc-directory metadata for lock identity', () => {
     const prefix = '123 (worker name) R 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18';
 

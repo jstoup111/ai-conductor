@@ -746,6 +746,8 @@ export type { AsBuiltGoverningClauseResolution } from './as-built-routing.js';
  * the step has clearly entered a loop the auto-retry couldn't escape — the
  * user is pushed toward `interactive`, `back`, or `quit` instead.
  */
+/** Bound on redispatching test_suite after its captured recovery request was superseded. */
+const MAX_SUPERSEDED_SUITE_REDISPATCHES = 2;
 export const MAX_RECOVERY_RETRIES = 2;
 
 // ── Gate-driven loop (Phase 3) ──────────────────────────────────────────────
@@ -919,7 +921,13 @@ export class Conductor {
     }
   }
 
-  buildReviewProofRecovery(reviewContext: string): FullSuiteRecoveryAdmission {
+  /**
+   * Admission for the one pending request a test_suite dispatch captured.
+   * Admission never records a request: when the captured ID is no longer the
+   * pending one, the dispatch is superseded and is refused without a write.
+   */
+  buildReviewProofRecovery(request: { id: string; reviewContext: string }): FullSuiteRecoveryAdmission {
+    const { reviewContext } = request;
     return {
       admit: async () => {
         for (let retry = 0; retry < 3; retry += 1) {
@@ -930,6 +938,17 @@ export class Conductor {
               message: `proof recovery state is unavailable: ${read.error.message}`,
             };
           const current = read.value.build_review_proof_recovery;
+          // Decided on the value the compare-and-set below expects, so a
+          // conflicting writer forces a reread rather than a stale admission.
+          const pending = current?.pending;
+          if (pending?.id !== request.id) {
+            return {
+              status: 'SUPERSEDED' as const,
+              message:
+                `build-review proof recovery request ${request.id} is no longer pending` +
+                (pending === undefined ? '; it was settled' : `; request ${pending.id} replaced it`),
+            };
+          }
           if ((current?.startedAttempts ?? 0) >= 2) {
             return {
               status: 'EXHAUSTED' as const,
@@ -939,15 +958,10 @@ export class Conductor {
           }
           const ownerToken = randomUUID();
           const reservation = current?.reservation;
-          const pending = current?.pending;
           const child = this.activeRegionChild;
-          const request =
-            pending?.reviewContext === reviewContext && pending.child === child
-              ? pending
-              : { id: randomUUID(), reviewContext, ...(child === undefined ? {} : { child }) };
           const next = {
             startedAttempts: current?.startedAttempts ?? 0,
-            pending: request,
+            pending,
             reservation:
               reservation !== undefined && !reservation.started && reservation.requestId === request.id
                 ? {
@@ -12662,6 +12676,9 @@ export class Conductor {
         // rerunning the identical verifier input only repeats the same command
         // before BUILD has had a chance to remediate it.
         const stepMaxRetries = isEngineComputedStep(step.name) ? 1 : resolved.max_retries;
+        // Redispatches of test_suite after its captured build-review proof
+        // recovery request was superseded; these never spend `stepMaxRetries`.
+        let supersededSuiteRedispatches = 0;
         // Snapshot of resolved-task count before the most recent build retry,
         // so the circuit breaker can detect "Claude ran but completed zero
         // additional tasks" = no point retrying further, hand off to REPL.
@@ -14145,6 +14162,29 @@ export class Conductor {
                 process.off('SIGINT', sigintHandler);
                 process.off('SIGTERM', sigterm);
                 return;
+              }
+              // A superseded recovery request ran no command and spent no
+              // attempt, so it is neither exhaustion nor a suite verdict.
+              // Redispatch outside the step budget, as the infrastructure
+              // retries below do: the next dispatch captures whichever request
+              // is pending now. Each supersession needs a peer to have replaced
+              // the request, so this small bound is never the normal exit.
+              if (
+                step.name === 'test_suite' &&
+                fullSuiteFailure?.status === 'SUPERSEDED' &&
+                supersededSuiteRedispatches < MAX_SUPERSEDED_SUITE_REDISPATCHES
+              ) {
+                supersededSuiteRedispatches += 1;
+                await emitTracked({
+                  type: 'step_retry',
+                  step: 'test_suite',
+                  attempt: supersededSuiteRedispatches,
+                  maxAttempts: MAX_SUPERSEDED_SUITE_REDISPATCHES,
+                  reason: lastError,
+                  executionContext: serialExecutionContext,
+                });
+                attempt--;
+                continue;
               }
               if (
                 step.name === 'test_suite' &&
@@ -18087,9 +18127,7 @@ export class Conductor {
     const pendingRecovery = await this.pendingBuildReviewProofRecovery();
     const verifyOptions = this.fullSuiteVerifyOptions({
       requireAggregate: this.testSuiteRequiresAggregate,
-      ...(pendingRecovery === undefined
-        ? {}
-        : { recovery: this.buildReviewProofRecovery(pendingRecovery.reviewContext) }),
+      ...(pendingRecovery === undefined ? {} : { recovery: this.buildReviewProofRecovery(pendingRecovery) }),
     });
     const inspection = await this.fullSuiteVerifier.inspect(verifyOptions);
     const verification = await this.fullSuiteVerifier.ensure(inspection, verifyOptions);

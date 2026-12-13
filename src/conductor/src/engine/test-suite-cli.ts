@@ -90,7 +90,7 @@ export async function dispatchTestSuiteCommand(
     // /ai-conductor:session-command-context
     return 1;
   }
-  if (result.status === 'EXHAUSTED') {
+  if (result.status === 'EXHAUSTED' || result.status === 'SUPERSEDED') {
     await print(`FAILED: ${result.message}`, true);
     return 1;
   }

@@ -105,6 +105,15 @@ export type FullSuiteVerifierResult =
       message: string;
     }
   | {
+      /**
+       * The recovery request this dispatch captured is no longer the pending
+       * one. Nothing ran and nothing was charged; this is neither exhaustion
+       * nor a suite verdict.
+       */
+      status: 'SUPERSEDED';
+      message: string;
+    }
+  | {
       status: 'FAILED';
       reason: FullSuiteFailureReason;
       message: string;
@@ -208,7 +217,12 @@ export interface FullSuiteVerifyOptions {
 }
 
 export interface FullSuiteRecoveryAdmission {
-  admit(): Promise<{ status: 'ADMITTED'; start: () => Promise<boolean> } | { status: 'EXHAUSTED'; message: string }>;
+  admit(): Promise<
+    | { status: 'ADMITTED'; start: () => Promise<boolean> }
+    | { status: 'EXHAUSTED'; message: string }
+    /** The request captured by the dispatch was settled or replaced before admission. */
+    | { status: 'SUPERSEDED'; message: string }
+  >;
 }
 
 interface FullSuiteSelectionOptions {
@@ -1178,8 +1192,13 @@ export class FullSuiteVerifier {
       const verificationMode = testSuite.verification?.mode ?? 'aggregate';
       const selection = resolved.context.selection;
       const admission = options.recovery === undefined ? undefined : await options.recovery.admit();
+      // Either refusal returns before an executor is selected, so the suite
+      // lock is released without a command having started.
       if (admission?.status === 'EXHAUSTED') {
         return { status: 'EXHAUSTED', message: admission.message };
+      }
+      if (admission?.status === 'SUPERSEDED') {
+        return { status: 'SUPERSEDED', message: admission.message };
       }
       const beforeExecute = admission === undefined ? undefined : async () => admission.start();
       let execution: FullSuiteExecutionResult;

@@ -55,7 +55,7 @@ import { createHash } from 'crypto';
 import { writeVerdict, type GateVerdict } from '../../src/engine/gate-verdicts.js';
 import { readVerdict } from '../../src/engine/gate-verdicts.js';
 import { parseChildId } from '../../src/engine/child-context.js';
-import type { FullSuiteInspectionResult } from '../../src/engine/full-suite-verifier.js';
+import type { FullSuiteInspectionResult, FullSuiteRecoveryAdmission } from '../../src/engine/full-suite-verifier.js';
 import { createProtectedArtifactSeal } from '../../src/engine/protected-artifact-seal.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import {
@@ -143,24 +143,12 @@ describe('build-review proof recovery admission', () => {
       stepRunner: createMockStepRunner(),
       events: new ConductorEventEmitter(),
     });
-    const admit = async (conductor: Conductor) =>
-      (
-        conductor as unknown as {
-          buildReviewProofRecovery(context: string): {
-            admit(): Promise<
-              | {
-                  status: 'ADMITTED';
-                  start(): Promise<boolean>;
-                }
-              | { status: 'EXHAUSTED'; message: string }
-            >;
-          };
-        }
-      )
-        .buildReviewProofRecovery('build_review')
-        .admit();
-
     try {
+      const requested = await new Conductor(options()).requestBuildReviewProofRecovery('build_review');
+      expect(requested.status).toBe('PENDING');
+      if (requested.status !== 'PENDING') return;
+      const admit = async (conductor: Conductor) =>
+        conductor.buildReviewProofRecovery({ id: requested.id, reviewContext: 'build_review' }).admit();
       const first = await admit(new Conductor(options()));
       const replacement = await admit(new Conductor(options()));
       expect(first.status).toBe('ADMITTED');
@@ -201,21 +189,13 @@ describe('build-review proof recovery admission', () => {
       stepRunner: runner,
       events: new ConductorEventEmitter(),
     });
-    const admit = async (conductor: Conductor, context: string) =>
-      (
-        conductor as unknown as {
-          buildReviewProofRecovery(context: string): {
-            admit(): Promise<
-              { status: 'ADMITTED'; start(): Promise<boolean> } | { status: 'EXHAUSTED'; message: string }
-            >;
-          };
-        }
-      )
-        .buildReviewProofRecovery(context)
-        .admit();
-
     try {
-      const prior = await admit(new Conductor(options()), 'build_review');
+      const requested = await new Conductor(options()).requestBuildReviewProofRecovery('build_review');
+      expect(requested.status).toBe('PENDING');
+      if (requested.status !== 'PENDING') return;
+      const prior = await new Conductor(options())
+        .buildReviewProofRecovery({ id: requested.id, reviewContext: 'build_review' })
+        .admit();
       expect(prior.status).toBe('ADMITTED');
       if (prior.status !== 'ADMITTED') return;
 
@@ -235,6 +215,208 @@ describe('build-review proof recovery admission', () => {
           },
         },
       });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:2
+  it.each([
+    { name: 'settled', replace: false },
+    { name: 'replaced by a newer request for the same context', replace: true },
+  ])('refuses admission without a write when the captured request was $name', async ({ replace }) => {
+    const root = await mkdtemp(join(tmpdir(), 'proof-recovery-superseded-admission-'));
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeState(statePath, { build_review_proof_recovery: { startedAttempts: 1 } });
+    const options = () => ({
+      projectRoot: root,
+      stateFilePath: statePath,
+      stepRunner: createMockStepRunner(),
+      events: new ConductorEventEmitter(),
+    });
+    try {
+      const captured = await new Conductor(options()).requestBuildReviewProofRecovery('build_review');
+      expect(captured.status).toBe('PENDING');
+      if (captured.status !== 'PENDING') return;
+      await new Conductor(options()).settleBuildReviewProofRecovery(captured.id);
+      const newer = replace
+        ? await new Conductor(options()).requestBuildReviewProofRecovery('build_review')
+        : undefined;
+      if (newer !== undefined) {
+        expect(newer).toEqual({ status: 'PENDING', id: expect.any(String) });
+        expect(newer).not.toEqual(captured);
+      }
+      const before = await readState(statePath);
+
+      const admission = await new Conductor(options())
+        .buildReviewProofRecovery({ id: captured.id, reviewContext: 'build_review' })
+        .admit();
+
+      expect(admission).toEqual({
+        status: 'SUPERSEDED',
+        message: expect.stringContaining(`request ${captured.id} is no longer pending`),
+      });
+      // No request was created, no reservation attached, no attempt charged.
+      await expect(readState(statePath)).resolves.toEqual(before);
+      expect(before).toEqual({
+        ok: true,
+        value: {
+          build_review_proof_recovery: {
+            startedAttempts: 1,
+            ...(newer?.status === 'PENDING' ? { pending: { id: newer.id, reviewContext: 'build_review' } } : {}),
+          },
+        },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:2
+  it.each([
+    { name: 'settles', replace: false },
+    { name: 'replaces', replace: true },
+  ])(
+    'reports a superseded suite dispatch without an executor start when a peer $name its captured request',
+    async ({ replace }) => {
+      const root = await mkdtemp(join(tmpdir(), 'proof-recovery-superseded-dispatch-'));
+      const statePath = join(root, '.pipeline', 'conduct-state.json');
+      await mkdir(join(root, '.pipeline'), { recursive: true });
+      await writeState(statePath, { build_review_proof_recovery: { startedAttempts: 1 } });
+      const options = () => ({
+        projectRoot: root,
+        stateFilePath: statePath,
+        stepRunner: createMockStepRunner(),
+        events: new ConductorEventEmitter(),
+      });
+      try {
+        const captured = await new Conductor(options()).requestBuildReviewProofRecovery('build_review');
+        expect(captured.status).toBe('PENDING');
+        if (captured.status !== 'PENDING') return;
+        let executorStarts = 0;
+        let newerId: string | undefined;
+        const conductor = new Conductor({
+          ...options(),
+          fullSuiteVerifier: {
+            inspect: async () => ({ status: 'STALE', reason: 'source_changed' }),
+            // Stands in for the locked verifier: the peer acts after this
+            // dispatch captured its request and before it asks for admission.
+            ensure: async (_inspection, verifyOptions) => {
+              const peer = new Conductor(options());
+              await peer.settleBuildReviewProofRecovery(captured.id);
+              if (replace) {
+                const newer = await peer.requestBuildReviewProofRecovery('build_review');
+                if (newer.status === 'PENDING') newerId = newer.id;
+              }
+              const admission = await verifyOptions?.recovery?.admit();
+              if (admission === undefined) throw new Error('recovery admission was not supplied');
+              if (admission.status !== 'ADMITTED') return admission;
+              executorStarts += 1;
+              await admission.start();
+              throw new Error('a superseded dispatch must not be admitted');
+            },
+          },
+        });
+
+        const result = await (
+          conductor as unknown as { runTestSuiteStep(): Promise<StepRunResult> }
+        ).runTestSuiteStep();
+
+        expect(result.success).toBe(false);
+        expect(result.fullSuiteVerification).toEqual({
+          status: 'SUPERSEDED',
+          message: expect.stringContaining(`request ${captured.id} is no longer pending`),
+        });
+        expect(executorStarts).toBe(0);
+        if (replace) expect(newerId).toEqual(expect.any(String));
+        await expect(readState(statePath)).resolves.toEqual({
+          ok: true,
+          value: {
+            build_review_proof_recovery: {
+              startedAttempts: 1,
+              ...(newerId === undefined ? {} : { pending: { id: newerId, reviewContext: 'build_review' } }),
+            },
+          },
+        });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  // Covers: task:2
+  // Bounded run: starts at test_suite, dispatches it twice, and ends on the
+  // sentinel refusal the second dispatch returns after its admitted start.
+  it('redispatches a superseded suite step against the newer request instead of halting as exhausted', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'proof-recovery-superseded-redispatch-'));
+    const statePath = join(root, 'conduct-state.json');
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    const state: Record<string, unknown> = {
+      complexity_tier: 'M',
+      build_review_proof_recovery: {
+        startedAttempts: 0,
+        pending: { id: 'captured-request', reviewContext: 'build_review' },
+      },
+    };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'test_suite') break;
+      state[step.name] = 'done';
+    }
+    state.test_suite = 'stale';
+    await writeState(statePath, state as ConductState);
+    const runner = createMockStepRunner();
+    const emitter = new ConductorEventEmitter();
+    const retries: string[] = [];
+    emitter.on('step_retry', (event) => {
+      if (event.type === 'step_retry' && event.step === 'test_suite') retries.push(event.reason ?? '');
+    });
+    const options = () => ({ projectRoot: root, stateFilePath: statePath, stepRunner: runner, events: emitter });
+    const admissions: string[] = [];
+    let newerId: string | undefined;
+    const verifier = {
+      inspect: async () => ({ status: 'STALE' as const, reason: 'source_changed' as const }),
+      ensure: vi.fn(async (_inspection: unknown, verifyOptions?: { recovery?: FullSuiteRecoveryAdmission }) => {
+        if (newerId === undefined) {
+          const peer = new Conductor(options());
+          await peer.settleBuildReviewProofRecovery('captured-request');
+          const newer = await peer.requestBuildReviewProofRecovery('build_review');
+          if (newer.status === 'PENDING') newerId = newer.id;
+        }
+        const admission = await verifyOptions?.recovery?.admit();
+        if (admission === undefined) throw new Error('recovery admission was not supplied');
+        admissions.push(admission.status);
+        if (admission.status !== 'ADMITTED') return admission;
+        expect(await admission.start()).toBe(true);
+        return { status: 'EXHAUSTED' as const, message: 'sentinel: stop after the redispatch' };
+      }),
+    };
+
+    try {
+      await new Conductor({
+        ...options(),
+        mode: 'auto',
+        daemon: true,
+        fromStep: 'test_suite',
+        verifyArtifacts: true,
+        fullSuiteVerifier: verifier,
+      }).run();
+
+      expect(admissions).toEqual(['SUPERSEDED', 'ADMITTED']);
+      expect(retries).toEqual([expect.stringContaining('request captured-request is no longer pending')]);
+      expect(runner.run).not.toHaveBeenCalled();
+      await expect(readState(statePath)).resolves.toMatchObject({
+        ok: true,
+        value: {
+          build_review_proof_recovery: {
+            startedAttempts: 1,
+            pending: { id: newerId, reviewContext: 'build_review' },
+          },
+        },
+      });
+      await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
+        'sentinel: stop after the redispatch',
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
