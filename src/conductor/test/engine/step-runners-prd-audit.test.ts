@@ -149,6 +149,10 @@ function runner(
             env: { CODEX_HOME: home },
             args: [],
             scratchRoot: root,
+            // The fixture models the prepared, isolated validator checkout.
+            // A SHIP validator may only run through that checkout (or a real
+            // protected boundary), never directly in the feature worktree.
+            cwd: root,
             teardown: async () => {},
           };
         },
@@ -189,6 +193,7 @@ function codexRunner(root: string, provider: LLMProvider, mode: 'auto' | 'intera
           env: { CODEX_HOME: home },
           args: [],
           scratchRoot: root,
+          cwd: root,
           teardown: async () => rm(home, { recursive: true, force: true }),
         };
       },

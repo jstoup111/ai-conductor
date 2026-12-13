@@ -1511,9 +1511,13 @@ describe('DefaultStepRunner', () => {
     const sessions = new ProviderSessionStore();
     const runtimes = new ProviderRuntimeSet([
       {
-        key: 'claude', provider, lifecycleCapability: provider.lifecycleCapability,
-        nativeSchemaCapability: { nativeOutputSchema: true }, policy: CLAUDE_POLICY,
-        builtIn: true, availability: new ModelAvailability(CLAUDE_POLICY.modelFallbackLadder),
+        key: 'claude',
+        provider,
+        lifecycleCapability: provider.lifecycleCapability,
+        nativeSchemaCapability: { nativeOutputSchema: true },
+        policy: CLAUDE_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CLAUDE_POLICY.modelFallbackLadder),
       },
     ]);
     const runner = new DefaultStepRunner(provider, 'session', projectDir, {
@@ -1525,7 +1529,13 @@ describe('DefaultStepRunner', () => {
         configuredProviders: ['claude'],
         runtimes,
         sessions,
-        prepareCandidateSelfHost: async () => ({ executable: 'test-provider', env: {}, args: [], teardown: async () => {} }),
+        prepareCandidateSelfHost: async () => ({
+          executable: 'test-provider',
+          env: {},
+          args: [],
+          cwd: projectDir,
+          teardown: async () => {},
+        }),
       },
     });
 
@@ -2949,8 +2959,16 @@ describe('DefaultStepRunner', () => {
       providerRuntimes: runtimes,
       configuredProviders: ['claude', 'codex'],
       providerExecution: {
-        configuredProviders: ['claude', 'codex'], runtimes, sessions,
-        prepareCandidateSelfHost: async () => ({ executable: 'test-provider', env: {}, args: [], teardown: async () => {} }),
+        configuredProviders: ['claude', 'codex'],
+        runtimes,
+        sessions,
+        prepareCandidateSelfHost: async () => ({
+          executable: 'test-provider',
+          env: {},
+          args: [],
+          cwd: '/tmp/project',
+          teardown: async () => {},
+        }),
       },
     });
     const observed: Array<{ step: StepName; prompt: string }> = [];

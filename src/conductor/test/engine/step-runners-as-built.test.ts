@@ -12,10 +12,7 @@ import { ClaudeProvider } from '../../src/execution/claude-provider.js';
 import { CodexProvider } from '../../src/execution/codex-provider.js';
 import { toCodexStrictSchema } from '../../src/execution/codex-strict-schema.js';
 import { AS_BUILT_VERDICT_SCHEMA, renderAsBuiltVerdictShape } from '../../src/engine/as-built-contract.js';
-import {
-  AS_BUILT_PROJECTION_VERSION,
-  type AsBuiltProjection,
-} from '../../src/engine/as-built-projection.js';
+import { AS_BUILT_PROJECTION_VERSION, type AsBuiltProjection } from '../../src/engine/as-built-projection.js';
 import { ModelAvailability } from '../../src/engine/model-availability.js';
 import { CODEX_MODEL_POLICY, CLAUDE_MODEL_POLICY } from '../../src/engine/provider-model-policy.js';
 import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
@@ -33,7 +30,11 @@ const dirs: string[] = [];
 
 const projection: AsBuiltProjection = {
   version: AS_BUILT_PROJECTION_VERSION,
-  diff: { changedFiles: [{ path: 'src/example.ts', additions: 1, deletions: 0 }], hunks: ['+export const reviewed = true;'], omittedFiles: [] },
+  diff: {
+    changedFiles: [{ path: 'src/example.ts', additions: 1, deletions: 0 }],
+    hunks: ['+export const reviewed = true;'],
+    omittedFiles: [],
+  },
   tasks: [{ id: '10', doneWhen: ['the schema constrains the verdict'] }],
   storyCriteria: ['Story 1 happy: Given a projection, when reviewed, then it is bounded.'],
   policy: {
@@ -54,15 +55,17 @@ afterEach(async () => {
 
 function runtime(providerKey: 'claude' | 'codex', provider: LLMProvider): ProviderRuntimeSet {
   const policy = providerKey === 'claude' ? CLAUDE_MODEL_POLICY : CODEX_MODEL_POLICY;
-  return new ProviderRuntimeSet([{
-    key: providerKey,
-    provider,
-    lifecycleCapability: { synchronousSpawnPermit: true },
-    nativeSchemaCapability: { nativeOutputSchema: true },
-    policy,
-    builtIn: true,
-    availability: new ModelAvailability(policy.modelFallbackLadder),
-  }]);
+  return new ProviderRuntimeSet([
+    {
+      key: providerKey,
+      provider,
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      policy,
+      builtIn: true,
+      availability: new ModelAvailability(policy.modelFallbackLadder),
+    },
+  ]);
 }
 
 function runner(
@@ -80,13 +83,20 @@ function runner(
     providerRuntimes: runtimes,
     sessionStore: sessions,
     providerExecution: {
-      configuredProviders: [providerKey], runtimes, sessions,
+      configuredProviders: [providerKey],
+      runtimes,
+      sessions,
       prepareCandidateSelfHost: async () => {
         const home = join(projectDir, '.daemon', 'scratch', 'codex');
         if (providerKey === 'codex') mkdirSync(home, { recursive: true });
         return {
-          executable: 'test-provider', env: providerKey === 'codex' ? { CODEX_HOME: home } : {}, args: [], scratchRoot: projectDir,
-          teardown: async () => { if (providerKey === 'codex') await rm(home, { recursive: true, force: true }); },
+          executable: 'test-provider',
+          env: providerKey === 'codex' ? { CODEX_HOME: home } : {},
+          args: [],
+          scratchRoot: projectDir,
+          teardown: async () => {
+            if (providerKey === 'codex') await rm(home, { recursive: true, force: true });
+          },
         };
       },
     },
@@ -123,8 +133,13 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     dirs.push(projectDir);
     buildProjection.mockResolvedValue({ ok: true, projection });
     const subprocess = vi.fn(async (_file: string, _args: string[]) => ({
-      stdout: JSON.stringify({ type: 'result', result: 'review complete', structured_output: JSON.stringify(approvedVerdict()) }),
-      stderr: '', exitCode: 0,
+      stdout: JSON.stringify({
+        type: 'result',
+        result: 'review complete',
+        structured_output: JSON.stringify(approvedVerdict()),
+      }),
+      stderr: '',
+      exitCode: 0,
     }));
     const adapter = new ClaudeProvider(dispatchGitGuard, undefined, subprocess as never);
     const invoke = vi.fn(adapter.invoke.bind(adapter));
@@ -140,7 +155,9 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       interactive: options.interactive,
       adapterSchema: JSON.parse(args[schemaIndex + 1]!),
       skillCommand: options.prompt.startsWith('/architecture-review --as-built\n\n'),
-      projectionBlocks: options.prompt.match(new RegExp(`AS-BUILT INPUT PROJECTION v${AS_BUILT_PROJECTION_VERSION}`, 'g'))?.length,
+      projectionBlocks: options.prompt.match(
+        new RegExp(`AS-BUILT INPUT PROJECTION v${AS_BUILT_PROJECTION_VERSION}`, 'g'),
+      )?.length,
       hasSchemaShape: options.prompt.includes(renderAsBuiltVerdictShape(AS_BUILT_VERDICT_SCHEMA)),
     }).toEqual({
       nativeSchemaIdentity: true,
@@ -164,14 +181,26 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       schemaBytes = schemaPath === undefined ? undefined : await readFile(schemaPath, 'utf8');
       return {
         stdout: [
-          JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(approvedVerdict()) } }),
+          JSON.stringify({
+            type: 'item.completed',
+            item: { type: 'agent_message', text: JSON.stringify(approvedVerdict()) },
+          }),
           JSON.stringify({ type: 'turn.completed' }),
         ].join('\n'),
-        stderr: '', exitCode: 0,
+        stderr: '',
+        exitCode: 0,
       };
     });
-    const adapter = new CodexProvider(dispatchGitGuard,
-      async () => ({ stdout: JSON.stringify({ schemaVersion: 1, auth: { selectedMode: 'cached-login', configured: true }, transport: { authenticated: true } }), exitCode: 0 }),
+    const adapter = new CodexProvider(
+      dispatchGitGuard,
+      async () => ({
+        stdout: JSON.stringify({
+          schemaVersion: 1,
+          auth: { selectedMode: 'cached-login', configured: true },
+          transport: { authenticated: true },
+        }),
+        exitCode: 0,
+      }),
       'codex',
       undefined,
       subprocess as never,
@@ -187,7 +216,9 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       interactive: options.interactive,
       schemaUnderScratch: schemaPath?.startsWith(join(projectDir, '.daemon', 'scratch')) ?? false,
       schema: JSON.parse(schemaBytes!),
-      scratchRemoved: await access(schemaPath!).then(() => false).catch(() => true),
+      scratchRemoved: await access(schemaPath!)
+        .then(() => false)
+        .catch(() => true),
     }).toEqual({
       nativeSchemaIdentity: true,
       interactive: false,
@@ -202,7 +233,10 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     dirs.push(projectDir);
     buildProjection.mockResolvedValue({ ok: true, projection });
     const invoke = vi.fn(async (_options: InvokeOptions): Promise<InvokeResult> => ({
-      success: true, output: 'review complete', exitCode: 0, finalStructuredResult: approvedVerdict(),
+      success: true,
+      output: 'review complete',
+      exitCode: 0,
+      finalStructuredResult: approvedVerdict(),
     }));
     const provider: LLMProvider = {
       lifecycleCapability: { synchronousSpawnPermit: true },
@@ -210,13 +244,15 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       invoke,
     };
 
-    await runner(projectDir, 'claude', provider, 'interactive').run(
-      'architecture_review_as_built',
-      { complexity_tier: 'M' },
-    );
+    await runner(projectDir, 'claude', provider, 'interactive').run('architecture_review_as_built', {
+      complexity_tier: 'M',
+    });
 
     const options = invoke.mock.calls[0]?.[0] as InvokeOptions;
-    expect({ interactive: options.interactive, nativeSchemaIdentity: options.nativeSchema === AS_BUILT_VERDICT_SCHEMA }).toEqual({
+    expect({
+      interactive: options.interactive,
+      nativeSchemaIdentity: options.nativeSchema === AS_BUILT_VERDICT_SCHEMA,
+    }).toEqual({
       interactive: false,
       nativeSchemaIdentity: true,
     });
@@ -229,10 +265,16 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     buildProjection.mockResolvedValue({ ok: true, projection });
     const verdict = approvedVerdict();
     const claudeInvoke = vi.fn(async (_options: InvokeOptions): Promise<InvokeResult> => ({
-      success: true, output: 'review complete', exitCode: 0, finalStructuredResult: verdict,
+      success: true,
+      output: 'review complete',
+      exitCode: 0,
+      finalStructuredResult: verdict,
     }));
     const codexInvoke = vi.fn(async (_options: InvokeOptions): Promise<InvokeResult> => ({
-      success: true, output: 'review complete', exitCode: 0, finalStructuredResult: verdict,
+      success: true,
+      output: 'review complete',
+      exitCode: 0,
+      finalStructuredResult: verdict,
     }));
     const provider = (invoke: typeof claudeInvoke): LLMProvider => ({
       lifecycleCapability: { synchronousSpawnPermit: true },
@@ -241,18 +283,26 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     });
 
     await runner(claudeDir, 'claude', provider(claudeInvoke)).run(
-      'architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'claude-attempt' },
+      'architecture_review_as_built',
+      { complexity_tier: 'M' },
+      { runId: 'claude-attempt' },
     );
     await runner(codexDir, 'codex', provider(codexInvoke)).run(
-      'architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'codex-attempt' },
+      'architecture_review_as_built',
+      { complexity_tier: 'M' },
+      { runId: 'codex-attempt' },
     );
 
     const withoutAttemptId = (value: Record<string, unknown>) => {
       const { attemptId: _attemptId, ...content } = value;
       return content;
     };
-    const claudePersisted = JSON.parse(await readFile(join(claudeDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'));
-    const codexPersisted = JSON.parse(await readFile(join(codexDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'));
+    const claudePersisted = JSON.parse(
+      await readFile(join(claudeDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'),
+    );
+    const codexPersisted = JSON.parse(
+      await readFile(join(codexDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'),
+    );
     expect(withoutAttemptId(claudePersisted)).toEqual(withoutAttemptId(codexPersisted));
 
     const claudeOptions = claudeInvoke.mock.calls[0]?.[0] as InvokeOptions;
@@ -274,7 +324,10 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     dirs.push(projectDir);
     buildProjection.mockResolvedValue({ ok: true, projection });
     const invoke = vi.fn(async (): Promise<InvokeResult> => ({
-      success: true, output: 'review complete', exitCode: 0, finalStructuredResult: blockedVerdict(),
+      success: true,
+      output: 'review complete',
+      exitCode: 0,
+      finalStructuredResult: blockedVerdict(),
     }));
     const provider: LLMProvider = {
       lifecycleCapability: { synchronousSpawnPermit: true },
@@ -283,10 +336,14 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     };
 
     await runner(projectDir, 'claude', provider).run(
-      'architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'attempt:one' },
+      'architecture_review_as_built',
+      { complexity_tier: 'M' },
+      { runId: 'attempt:one' },
     );
 
-    const persisted = JSON.parse(await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'));
+    const persisted = JSON.parse(
+      await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'),
+    );
     expect(persisted.verdict.findings).toEqual([
       { id: 'as-built:attempt%3Aone:1', class: 'DESIGN', summary: 'The same finding is reported twice.' },
       { id: 'as-built:attempt%3Aone:2', class: 'DESIGN', summary: 'The same finding is reported twice.' },
@@ -303,19 +360,28 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       lifecycleCapability: { synchronousSpawnPermit: true },
       nativeSchemaCapability: { nativeOutputSchema: true },
       invoke: vi.fn(async (): Promise<InvokeResult> => ({
-        success: true, output: 'review complete', exitCode: 0, finalStructuredResult: blockedVerdict(),
+        success: true,
+        output: 'review complete',
+        exitCode: 0,
+        finalStructuredResult: blockedVerdict(),
       })),
     });
 
     await runner(firstDir, 'claude', provider()).run(
-      'architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'attempt-one' },
+      'architecture_review_as_built',
+      { complexity_tier: 'M' },
+      { runId: 'attempt-one' },
     );
     await runner(secondDir, 'claude', provider()).run(
-      'architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'attempt-two' },
+      'architecture_review_as_built',
+      { complexity_tier: 'M' },
+      { runId: 'attempt-two' },
     );
 
     const first = JSON.parse(await readFile(join(firstDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'));
-    const second = JSON.parse(await readFile(join(secondDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'));
+    const second = JSON.parse(
+      await readFile(join(secondDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'),
+    );
     expect(first.verdict.findings[0].id).toBe('as-built:attempt-one:1');
     expect(second.verdict.findings[0].id).toBe('as-built:attempt-two:1');
     expect(first.verdict.findings[0].id).not.toBe(second.verdict.findings[0].id);
@@ -332,7 +398,9 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       invoke,
     };
 
-    const result = await runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' });
+    const result = await runner(projectDir, 'claude', provider).run('architecture_review_as_built', {
+      complexity_tier: 'M',
+    });
 
     expect({ result, invokeCalls: invoke.mock.calls.length }).toEqual({
       result: {
@@ -351,31 +419,52 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-deterministic-dispatch-'));
     dirs.push(projectDir);
     buildProjection.mockResolvedValue({ ok: true, projection });
-    const invoke = vi.fn(async (_options: InvokeOptions): Promise<InvokeResult> => ({ success: true, output: 'ok', exitCode: 0, finalStructuredResult: approvedVerdict() }));
-    const provider: LLMProvider = { lifecycleCapability: { synchronousSpawnPermit: true }, nativeSchemaCapability: { nativeOutputSchema: true }, invoke };
+    const invoke = vi.fn(async (_options: InvokeOptions): Promise<InvokeResult> => ({
+      success: true,
+      output: 'ok',
+      exitCode: 0,
+      finalStructuredResult: approvedVerdict(),
+    }));
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
     const subject = runner(projectDir, 'claude', provider);
 
     await subject.run('architecture_review_as_built', { complexity_tier: 'M' });
     await subject.run('architecture_review_as_built', { complexity_tier: 'M' });
 
-    expect(invoke.mock.calls.map(([options]) => (options as InvokeOptions).prompt.match(/AS-BUILT INPUT PROJECTION[\s\S]*/)?.[0])).toEqual([
-      expect.any(String), expect.any(String),
-    ]);
-    expect((invoke.mock.calls[0]?.[0] as InvokeOptions).prompt).toBe((invoke.mock.calls[1]?.[0] as InvokeOptions).prompt);
+    expect(
+      invoke.mock.calls.map(
+        ([options]) => (options as InvokeOptions).prompt.match(/AS-BUILT INPUT PROJECTION[\s\S]*/)?.[0],
+      ),
+    ).toEqual([expect.any(String), expect.any(String)]);
+    expect((invoke.mock.calls[0]?.[0] as InvokeOptions).prompt).toBe(
+      (invoke.mock.calls[1]?.[0] as InvokeOptions).prompt,
+    );
   });
 
   it.each([
     ['successful prose without structured output', { success: true, output: 'Verdict: APPROVED', exitCode: 0 }],
-    ['Codex structured-result failure', { success: false, output: 'missing schema result', exitCode: 1, structuredResultFailure: 'missing' }],
+    [
+      'Codex structured-result failure',
+      { success: false, output: 'missing schema result', exitCode: 1, structuredResultFailure: 'missing' },
+    ],
   ] as const)('rejects %s as structured-result-missing without consulting prose', async (_name, result) => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-structured-missing-'));
     dirs.push(projectDir);
     buildProjection.mockResolvedValue({ ok: true, projection });
     const invoke = vi.fn(async (): Promise<InvokeResult> => result);
-    const provider: LLMProvider = { lifecycleCapability: { synchronousSpawnPermit: true }, nativeSchemaCapability: { nativeOutputSchema: true }, invoke };
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
 
-    await expect(runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }))
-      .resolves.toMatchObject({ success: false, output: 'structured-result-missing' });
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({ success: false, output: 'structured-result-missing' });
   });
 
   it('preserves an exhausted model result instead of classifying it as a missing structured result', async () => {
@@ -394,10 +483,11 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       invoke,
     };
 
-    await expect(runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }))
-      .resolves.toMatchObject({
-        success: false,
-        output: expect.stringContaining('All configured providers are unavailable'),
-      });
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({
+      success: false,
+      output: expect.stringContaining('All configured providers are unavailable'),
+    });
   });
 });

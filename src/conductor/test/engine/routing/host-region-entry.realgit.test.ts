@@ -243,8 +243,67 @@ describe('routed host region entry (real local Git)', () => {
     ).resolves.toBe(capturedRaw);
     await expect(readFile(join(subject.repo, 'operator.txt'), 'utf8')).resolves.toBe('operator bytes\n');
     await expect(subject.git(['diff', '--cached', '--name-only'])).resolves.toMatchObject({
-      stdout: expect.stringContaining('operator.txt\n'),
+      stdout: expect.stringContaining('operator.txt'),
     });
+    await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 })).resolves.toEqual({
+      kind: 'delivered',
+      ids: [],
+    });
+  });
+
+  // Covers: task:3
+  it('recovers fallback handoff delivery across interruptions without touching the routed owner index', async () => {
+    const subject = await fixture('audit', { host: child2 });
+    await writeFile(join(subject.repo, 'product.txt'), 'base\n');
+    await subject.git(['add', 'product.txt']);
+    await subject.git(['commit', '-qm', 'baseline product']);
+    const revision = (await subject.git(['rev-parse', 'HEAD'])).stdout.trim();
+    await writeFile(join(subject.repo, 'product.txt'), 'validator edit\n');
+
+    // An interruption before cleanup leaves the atomically captured receipt as
+    // the recovery source. An operator's staged bytes are unrelated and must
+    // remain exactly as they were while that receipt is delivered.
+    await expect(
+      captureFallbackValidatorHandoff({
+        fallbackRoot: subject.repo,
+        evidenceRoot: join(subject.repo, '.pipeline'),
+        id: 'interrupted-handoff',
+        revision,
+        step: 'manual_test',
+        git: subject.git,
+      }),
+    ).resolves.toMatchObject({ kind: 'captured' });
+    await writeFile(join(subject.repo, 'operator.txt'), 'operator bytes\n');
+    await subject.git(['add', 'operator.txt']);
+
+    const source = join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'interrupted-handoff.json');
+    const receipt = await readFile(source, 'utf8');
+    const destination = join(
+      subject.repo,
+      '.pipeline',
+      'children',
+      String(child2),
+      'fallback-validator-handoffs',
+      'interrupted-handoff.json',
+    );
+
+    // Simulate a second interruption after the durable copy but before the
+    // source acknowledgement. Recovery must recognize the exact copy, mark
+    // the source delivered, and never duplicate or apply product bytes itself.
+    await mkdir(join(subject.repo, '.pipeline', 'children', String(child2), 'fallback-validator-handoffs'), {
+      recursive: true,
+    });
+    await writeFile(destination, receipt);
+    await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 })).resolves.toEqual({
+      kind: 'delivered',
+      ids: ['interrupted-handoff'],
+    });
+    await expect(readFile(destination, 'utf8')).resolves.toBe(receipt);
+    await expect(readFile(source, 'utf8')).resolves.toContain('"state":"delivered"');
+    await expect(subject.git(['diff', '--cached', '--name-only'])).resolves.toMatchObject({
+      stdout: expect.stringContaining('operator.txt'),
+    });
+    await expect(readFile(join(subject.repo, 'product.txt'), 'utf8')).resolves.toBe('validator edit\n');
     await expect(deliverFallbackValidatorHandoffs({ worktree: subject.repo, host: child2 })).resolves.toEqual({
       kind: 'delivered',
       ids: [],

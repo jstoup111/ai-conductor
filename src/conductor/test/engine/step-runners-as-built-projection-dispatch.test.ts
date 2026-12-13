@@ -30,7 +30,9 @@ async function fixture(): Promise<string> {
   await git('config', 'user.email', 'test@example.com');
   await git('config', 'user.name', 'Test');
   for (const dir of ['plans', 'stories', 'decisions']) await mkdir(join(root, '.docs', dir), { recursive: true });
-  await writeFile(join(root, '.docs', 'plans', 'feature.md'), `# Plan
+  await writeFile(
+    join(root, '.docs', 'plans', 'feature.md'),
+    `# Plan
 
 **Stories:** .docs/stories/feature.md
 
@@ -44,15 +46,22 @@ async function fixture(): Promise<string> {
 
 **Done when:**
 - first done condition
-`);
-  await writeFile(join(root, '.docs', 'stories', 'feature.md'), `# Stories
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'stories', 'feature.md'),
+    `# Stories
 
 ## Story 1: Projection
 
 ### Happy Path
 - Given a sealed criterion, when projected, then it remains authoritative.
-`);
-  await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), '# ADR\n\nStatus: APPROVED\n\n## Decision\n\n1. First.\n');
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+    '# ADR\n\nStatus: APPROVED\n\n## Decision\n\n1. First.\n',
+  );
   await writeFile(join(root, 'tracked.ts'), 'export const unchanged = true;\n');
   await git('add', '.');
   await git('commit', '-m', 'base');
@@ -66,21 +75,26 @@ async function fixture(): Promise<string> {
 const APPROVED = { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'APPROVED', reachability: [], driftNotes: [] };
 
 function harness(projectDir: string, featureDesc?: string, finalStructuredResult: unknown = APPROVED) {
-  const invoke = vi.fn(async (_options: InvokeOptions): Promise<InvokeResult> => ({
-    success: true,
-    output: 'review complete',
-    finalStructuredResult,
-  } as unknown as InvokeResult));
+  const invoke = vi.fn(
+    async (_options: InvokeOptions): Promise<InvokeResult> =>
+      ({
+        success: true,
+        output: 'review complete',
+        finalStructuredResult,
+      }) as unknown as InvokeResult,
+  );
   const provider = { name: 'claude', invoke } as unknown as LLMProvider;
-  const runtimes = new ProviderRuntimeSet([{
-    key: 'claude',
-    provider,
-    lifecycleCapability: { synchronousSpawnPermit: true },
-    nativeSchemaCapability: { nativeOutputSchema: true },
-    policy: CLAUDE_MODEL_POLICY,
-    builtIn: true,
-    availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
-  }]);
+  const runtimes = new ProviderRuntimeSet([
+    {
+      key: 'claude',
+      provider,
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      policy: CLAUDE_MODEL_POLICY,
+      builtIn: true,
+      availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
+    },
+  ]);
   const sessions = new ProviderSessionStore();
   const stepRunner = new DefaultStepRunner({ invoke: vi.fn() }, 'as-built-dispatch', projectDir, {
     mode: 'auto',
@@ -90,8 +104,15 @@ function harness(projectDir: string, featureDesc?: string, finalStructuredResult
     providerRuntimes: runtimes,
     sessionStore: sessions,
     providerExecution: {
-      configuredProviders: ['claude'], runtimes, sessions,
-      prepareCandidateSelfHost: async () => ({ executable: 'test-provider', env: {}, args: [], teardown: async () => {} }),
+      configuredProviders: ['claude'],
+      runtimes,
+      sessions,
+      prepareCandidateSelfHost: async () => ({
+        executable: 'test-provider',
+        env: {},
+        args: [],
+        teardown: async () => {},
+      }),
     },
   });
   return { invoke, stepRunner };
@@ -114,9 +135,12 @@ describe('architecture_review_as_built dispatch with the real input projection',
     expect(invoke.mock.calls[0]![0].prompt).toContain('c-big.ts');
   });
 
-  it('projects the feature\'s own plan when the repository holds plans for other features', async () => {
+  it("projects the feature's own plan when the repository holds plans for other features", async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'plans', 'other-feature.md'), '# Plan\n\n**Stories:** .docs/stories/missing.md\n');
+    await writeFile(
+      join(root, '.docs', 'plans', 'other-feature.md'),
+      '# Plan\n\n**Stories:** .docs/stories/missing.md\n',
+    );
     await execFileAsync('git', ['-C', root, 'add', '.']);
     await execFileAsync('git', ['-C', root, 'commit', '-m', 'another feature plan']);
     const { invoke, stepRunner } = harness(root, 'feature');
@@ -128,15 +152,24 @@ describe('architecture_review_as_built dispatch with the real input projection',
     expect(invoke.mock.calls[0]![0].prompt).toContain('first done condition');
   });
 
-  it('resolves a BLOCKED verdict\'s plan-task reference against the feature\'s own plan when other plans exist', async () => {
+  it("resolves a BLOCKED verdict's plan-task reference against the feature's own plan when other plans exist", async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'plans', 'other-feature.md'), '# Plan\n\n**Stories:** .docs/stories/missing.md\n');
+    await writeFile(
+      join(root, '.docs', 'plans', 'other-feature.md'),
+      '# Plan\n\n**Stories:** .docs/stories/missing.md\n',
+    );
     await execFileAsync('git', ['-C', root, 'add', '.']);
     await execFileAsync('git', ['-C', root, 'commit', '-m', 'another feature plan']);
     const { invoke, stepRunner } = harness(root, 'feature', {
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'BLOCKED', reachability: [], driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '1' }, summary: 'Task 1 is unreached.' }],
-      violations: 'Task 1 has no caller.', resolution: 'Wire task 1.',
+      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+      verdict: 'BLOCKED',
+      reachability: [],
+      driftNotes: [],
+      findings: [
+        { class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '1' }, summary: 'Task 1 is unreached.' },
+      ],
+      violations: 'Task 1 has no caller.',
+      resolution: 'Wire task 1.',
     });
 
     const result = await stepRunner.run('architecture_review_as_built', { complexity_tier: 'M' });
@@ -152,21 +185,32 @@ describe('architecture_review_as_built dispatch with the real input projection',
 
     const result = await stepRunner.run('architecture_review_as_built', { complexity_tier: 'M' });
 
-    expect(result).toMatchObject({ success: false, asBuiltFault: { kind: 'input', reason: expect.stringContaining('story-criteria') } });
+    expect(result).toMatchObject({
+      success: false,
+      asBuiltFault: { kind: 'input', reason: expect.stringContaining('story-criteria') },
+    });
     expect(invoke).not.toHaveBeenCalled();
     expect(stepRunner.callCount).toBe(0);
   });
 
   it('halts with an input fault and no provider dispatch when a governing ADR is unparseable', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), '# ADR\n\nStatus: APPROVED\n\nNo decision heading.\n');
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+      '# ADR\n\nStatus: APPROVED\n\nNo decision heading.\n',
+    );
     const { invoke, stepRunner } = harness(root);
 
     const result = await stepRunner.run('architecture_review_as_built', { complexity_tier: 'M' });
 
     expect(result).toMatchObject({
       success: false,
-      asBuiltFault: { kind: 'input', reason: expect.stringMatching(/governing-adr-decisions.*adr-plan-one.*parseAdrDecisions diagnostic \(missing-decision-heading\)/) },
+      asBuiltFault: {
+        kind: 'input',
+        reason: expect.stringMatching(
+          /governing-adr-decisions.*adr-plan-one.*parseAdrDecisions diagnostic \(missing-decision-heading\)/,
+        ),
+      },
     });
     expect(invoke).not.toHaveBeenCalled();
     expect(stepRunner.callCount).toBe(0);
