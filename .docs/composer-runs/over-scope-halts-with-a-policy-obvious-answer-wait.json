@@ -56,7 +56,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:28:27.878Z",
+      "at": "2026-12-13T22:21:39.883Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md",
@@ -206,7 +206,6 @@
     ]
   },
   "needsReconfirm": [
-    "architecture_review",
     "stories",
     "conflict_check"
   ],
@@ -270,6 +269,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T22:20:53.429Z"
+    "at": "2026-12-13T22:21:39.883Z"
   }
 }
