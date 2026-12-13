@@ -64,7 +64,6 @@ async function freshDir(): Promise<string> {
   return d;
 }
 
-
 // ─────────────────────────────────────────────────────────────────────────────
 // (a) Queued restart with busy marker, driven against a REAL tmux session,
 // using the real idle-boundary loop in runDaemon and a real respawnPane-backed
@@ -72,72 +71,68 @@ async function freshDir(): Promise<string> {
 // Skips cleanly (with a note) when tmux is unavailable on PATH.
 // ─────────────────────────────────────────────────────────────────────────────
 describe('FR-9 — queued restart fires against a real tmux session', () => {
-  it(
-    'runDaemon fires the respawnPane-backed triggerSelfRestart at idle boundary when RESTART-PENDING is queued',
-    async () => {
-      if (!(await tmuxInstalled())) {
-        // tmux unavailable in this sandbox — skip the real-session assertion.
-        // (See report: the wiring logic itself is still covered by (b) and (c)
-        // below via hasSession/respawnPane-shaped stubs mirroring the real
-        // function signatures exactly.)
-        return;
+  it('runDaemon fires the respawnPane-backed triggerSelfRestart at idle boundary when RESTART-PENDING is queued', async () => {
+    if (!(await tmuxInstalled())) {
+      // tmux unavailable in this sandbox — skip the real-session assertion.
+      // (See report: the wiring logic itself is still covered by (b) and (c)
+      // below via hasSession/respawnPane-shaped stubs mirroring the real
+      // function signatures exactly.)
+      return;
+    }
+
+    const projectRoot = await freshDir();
+    const suffix = randomBytes(4).toString('hex');
+    const name = `cc-daemon-restart-wiring-${suffix}`;
+    const dummyCommand = 'bash -c "while true; do echo BOOT_$$; sleep 1; done"';
+    const prevNoRealExec = process.env.AI_CONDUCTOR_NO_REAL_EXEC;
+    delete process.env.AI_CONDUCTOR_NO_REAL_EXEC;
+
+    try {
+      await newDetachedSession(name, dummyCommand, projectRoot);
+      expect(await realHasSession(name)).toBe(true);
+      expect(listDaemonSessions()).toContain(name);
+      await setRemainOnExit(name);
+
+      // Real marker mechanism: `.daemon/RESTART-PENDING` via restart-marker.ts.
+      await writeRestartPending(projectRoot, { blockingSlug: 'feature-a' });
+      expect(await readRestartPending(projectRoot)).not.toBeNull();
+
+      const logs: string[] = [];
+      let triggerCalled = 0;
+
+      const deps: DaemonDeps = {
+        discoverBacklog: async () => [],
+        runFeature: async (item) => ({ slug: item.slug, status: 'done' }),
+        log: (msg) => logs.push(msg),
+        sleep: async () => {},
+        hasRestartPending: async () => (await readRestartPending(projectRoot)) !== null,
+        // Mirrors index.ts's real wiring exactly: () => respawnPane(sessionName).
+        triggerSelfRestart: async () => {
+          triggerCalled++;
+          await realRespawnPane(name, defaultTmuxRunner, dummyCommand);
+        },
+      };
+
+      const result = await runDaemon(deps, { concurrency: 1, once: true });
+
+      expect(triggerCalled).toBe(1);
+      expect(result.stoppedReason).toBe('backlog_drained');
+      expect(logs.join('\n')).toContain('self-restart marker found');
+
+      // Real tmux session actually respawned (proves the callback fired
+      // against the real pane, not just a stub).
+      expect(await realHasSession(name)).toBe(true);
+    } finally {
+      await killSession(name);
+      if (prevNoRealExec === undefined) {
+        delete process.env.AI_CONDUCTOR_NO_REAL_EXEC;
+      } else {
+        process.env.AI_CONDUCTOR_NO_REAL_EXEC = prevNoRealExec;
       }
+    }
 
-      const projectRoot = await freshDir();
-      const suffix = randomBytes(4).toString('hex');
-      const name = `cc-daemon-restart-wiring-${suffix}`;
-      const dummyCommand = 'bash -c "while true; do echo BOOT_$$; sleep 1; done"';
-      const prevNoRealExec = process.env.AI_CONDUCTOR_NO_REAL_EXEC;
-      delete process.env.AI_CONDUCTOR_NO_REAL_EXEC;
-
-      try {
-        await newDetachedSession(name, dummyCommand, projectRoot);
-        expect(await realHasSession(name)).toBe(true);
-        expect(listDaemonSessions()).toContain(name);
-        await setRemainOnExit(name);
-
-        // Real marker mechanism: `.daemon/RESTART-PENDING` via restart-marker.ts.
-        await writeRestartPending(projectRoot, { blockingSlug: 'feature-a' });
-        expect(await readRestartPending(projectRoot)).not.toBeNull();
-
-        const logs: string[] = [];
-        let triggerCalled = 0;
-
-        const deps: DaemonDeps = {
-          discoverBacklog: async () => [],
-          runFeature: async (item) => ({ slug: item.slug, status: 'done' }),
-          log: (msg) => logs.push(msg),
-          sleep: async () => {},
-          hasRestartPending: async () => (await readRestartPending(projectRoot)) !== null,
-          // Mirrors index.ts's real wiring exactly: () => respawnPane(sessionName).
-          triggerSelfRestart: async () => {
-            triggerCalled++;
-            await realRespawnPane(name, defaultTmuxRunner, dummyCommand);
-          },
-        };
-
-        const result = await runDaemon(deps, { concurrency: 1, once: true });
-
-        expect(triggerCalled).toBe(1);
-        expect(result.stoppedReason).toBe('backlog_drained');
-        expect(logs.join('\n')).toContain('self-restart marker found');
-
-        // Real tmux session actually respawned (proves the callback fired
-        // against the real pane, not just a stub).
-        expect(await realHasSession(name)).toBe(true);
-      } finally {
-        await killSession(name);
-        if (prevNoRealExec === undefined) {
-          delete process.env.AI_CONDUCTOR_NO_REAL_EXEC;
-        } else {
-          process.env.AI_CONDUCTOR_NO_REAL_EXEC = prevNoRealExec;
-        }
-      }
-
-      expect(listDaemonSessions()).not.toContain(name);
-    },
-    30_000,
-  );
+    expect(listDaemonSessions()).not.toContain(name);
+  }, 30_000);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -187,38 +182,42 @@ describe('FR-9 — buildDaemonModeOptions (real index.ts dispatch logic)', () =>
     // the session name resolved above — not just present but disconnected.
     expect(respawnPaneCalls).toEqual([]);
     await options.triggerSelfRestart!();
-    expect(respawnPaneCalls).toEqual([{
-      name: 'cc-daemon-fake-abcdef',
-      cmd: expect.stringContaining('daemon exit-witness'),
-    }]);
+    expect(respawnPaneCalls).toEqual([
+      {
+        name: 'cc-daemon-fake-abcdef',
+        cmd: expect.stringContaining('daemon exit-witness'),
+      },
+    ]);
     expect(respawnPaneCalls[0].cmd).toContain('--max-old-space-size=6144');
   });
 
   it('replays captured daemon flags through the exit witness and respawn pane', async () => {
     const witnessedCommands: string[] = [];
     const respawnedCommands: string[] = [];
-    const options = await buildDaemonModeOptions('/fake/repo/replay', {
-      ...baseCmd,
-      operatorFlagArgs: ['--concurrency', '3', '--max-runtime', '3600'],
-    }, {
-      sessionNameForRepo: () => 'cc-daemon-fake-replay',
-      hasSession: async () => true,
-      respawnPane: async (_name, _run, command) => {
-        respawnedCommands.push(command ?? '');
-        return { scrollbackPreserved: true };
+    const options = await buildDaemonModeOptions(
+      '/fake/repo/replay',
+      {
+        ...baseCmd,
+        operatorFlagArgs: ['--concurrency', '3', '--max-runtime', '3600'],
       },
-      resolveDaemonForegroundCommand: async () => 'conduct daemon --continuous',
-      buildDaemonExitWitnessCommand: (command) => {
-        witnessedCommands.push(command ?? '');
-        return `witness ${command ?? ''}`;
+      {
+        sessionNameForRepo: () => 'cc-daemon-fake-replay',
+        hasSession: async () => true,
+        respawnPane: async (_name, _run, command) => {
+          respawnedCommands.push(command ?? '');
+          return { scrollbackPreserved: true };
+        },
+        resolveDaemonForegroundCommand: async () => 'conduct daemon --continuous',
+        buildDaemonExitWitnessCommand: (command) => {
+          witnessedCommands.push(command ?? '');
+          return `witness ${command ?? ''}`;
+        },
       },
-    });
+    );
 
     await options.triggerSelfRestart!();
 
-    expect(witnessedCommands).toEqual([
-      "conduct daemon --continuous '--concurrency' '3' '--max-runtime' '3600'",
-    ]);
+    expect(witnessedCommands).toEqual(["conduct daemon --continuous '--concurrency' '3' '--max-runtime' '3600'"]);
     expect(respawnedCommands).toEqual([
       "witness conduct daemon --continuous '--concurrency' '3' '--max-runtime' '3600'",
     ]);
@@ -226,19 +225,24 @@ describe('FR-9 — buildDaemonModeOptions (real index.ts dispatch logic)', () =>
 
   it('keeps the resolved command byte-for-byte when captured flags are empty', async () => {
     const witnessedCommands: string[] = [];
-    const options = await buildDaemonModeOptions('/fake/repo/empty-flags', {
-      ...baseCmd,
-      operatorFlagArgs: [],
-    }, {
-      sessionNameForRepo: () => 'cc-daemon-fake-empty',
-      hasSession: async () => true,
-      respawnPane: async () => ({ scrollbackPreserved: true }),
-      resolveDaemonForegroundCommand: async () => 'NODE_OPTIONS=--max-old-space-size=6144 conduct daemon --continuous',
-      buildDaemonExitWitnessCommand: (command) => {
-        witnessedCommands.push(command ?? '');
-        return command ?? '';
+    const options = await buildDaemonModeOptions(
+      '/fake/repo/empty-flags',
+      {
+        ...baseCmd,
+        operatorFlagArgs: [],
       },
-    });
+      {
+        sessionNameForRepo: () => 'cc-daemon-fake-empty',
+        hasSession: async () => true,
+        respawnPane: async () => ({ scrollbackPreserved: true }),
+        resolveDaemonForegroundCommand: async () =>
+          'NODE_OPTIONS=--max-old-space-size=6144 conduct daemon --continuous',
+        buildDaemonExitWitnessCommand: (command) => {
+          witnessedCommands.push(command ?? '');
+          return command ?? '';
+        },
+      },
+    );
 
     await options.triggerSelfRestart!();
 
@@ -265,19 +269,23 @@ describe('FR-9 — buildDaemonModeOptions (real index.ts dispatch logic)', () =>
 
   it('single-quotes a captured value containing shell metacharacters', async () => {
     const witnessedCommands: string[] = [];
-    const options = await buildDaemonModeOptions('/fake/repo/quoted-flags', {
-      ...baseCmd,
-      operatorFlagArgs: ['--max-runtime', '1;touch pwned'],
-    }, {
-      sessionNameForRepo: () => 'cc-daemon-fake-quoted',
-      hasSession: async () => true,
-      respawnPane: async () => ({ scrollbackPreserved: true }),
-      resolveDaemonForegroundCommand: async () => 'conduct daemon --continuous',
-      buildDaemonExitWitnessCommand: (command) => {
-        witnessedCommands.push(command ?? '');
-        return command ?? '';
+    const options = await buildDaemonModeOptions(
+      '/fake/repo/quoted-flags',
+      {
+        ...baseCmd,
+        operatorFlagArgs: ['--max-runtime', '1;touch pwned'],
       },
-    });
+      {
+        sessionNameForRepo: () => 'cc-daemon-fake-quoted',
+        hasSession: async () => true,
+        respawnPane: async () => ({ scrollbackPreserved: true }),
+        resolveDaemonForegroundCommand: async () => 'conduct daemon --continuous',
+        buildDaemonExitWitnessCommand: (command) => {
+          witnessedCommands.push(command ?? '');
+          return command ?? '';
+        },
+      },
+    );
 
     await options.triggerSelfRestart!();
 

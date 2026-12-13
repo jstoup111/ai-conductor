@@ -9,11 +9,7 @@
 import { buildDaemonForegroundCommand, makeTmuxSupervisor, type Supervisor } from './daemon-tmux.js';
 import { loadConfig } from './config.js';
 import type { DaemonSupervisorCommand } from './daemon-command.js';
-import {
-  ensureInstallFresh,
-  relinkSkillsForSelfBuild,
-  resolveInstalledHarnessRoot,
-} from './install-freshness.js';
+import { ensureInstallFresh, relinkSkillsForSelfBuild, resolveInstalledHarnessRoot } from './install-freshness.js';
 import { defaultSelfHostDetector } from './self-host/detector.js';
 import { clearStaleLockForRestart, readPidRecord, reclaim, isLive, type KillProbe } from './daemon-lock.js';
 import { isPaused, writePauseMarker, removePauseMarker } from './pause-marker.js';
@@ -366,9 +362,7 @@ export async function dispatchDaemonSupervisor(
         } else if (cmd.detach) {
           out("daemon started (detached). Attach with 'conduct daemon connect'.");
         } else if (!isInteractive) {
-          out(
-            "daemon started (no interactive terminal to attach to). Attach with 'conduct daemon connect'.",
-          );
+          out("daemon started (no interactive terminal to attach to). Attach with 'conduct daemon connect'.");
         } else {
           await supervisor.attach(cwd, { readOnly: true });
         }
