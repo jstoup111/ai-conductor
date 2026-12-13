@@ -39,6 +39,18 @@
           "sha256": "2f4ac01e1efef7326688d4bcc91e4ca4456e0cfb29a4bb74709aa70536f7fb1e"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:00:57.405Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "e91c8199ad4f6865eb91797ad6ae517f1155a6756f5099b9158f8540e18243f7"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "2f4ac01e1efef7326688d4bcc91e4ca4456e0cfb29a4bb74709aa70536f7fb1e"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "e91c8199ad4f6865eb91797ad6ae517f1155a6756f5099b9158f8540e18243f7"
       }
     ]
   },
@@ -90,11 +108,17 @@
         "How to verify temporary grant authority and validity?",
         "How to bound applicability judgment to explicit requirements?"
       ]
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Operator approved the current-state over-scope routing diagram for serial and concurrent reviews."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T18:59:18.486Z"
+    "at": "2026-12-13T19:00:57.405Z"
   }
 }
