@@ -119,6 +119,18 @@
           "sha256": "43db2020fab95d8dedd63d5d1ba61368d3feb7cff372fb91dda2cb6cb856d63e"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:31:25.134Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "e4aa1f9909c4bb3e462d659bdf82245d518bd01429623267d627f066191b56cb"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -195,6 +207,12 @@
         "path": ".docs/plans/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
         "sha256": "43db2020fab95d8dedd63d5d1ba61368d3feb7cff372fb91dda2cb6cb856d63e"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "e4aa1f9909c4bb3e462d659bdf82245d518bd01429623267d627f066191b56cb"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -253,11 +271,17 @@
         "Single implementation PR. Accepted 19 tasks, 33 independently reviewed criteria, 16 architecture obligations and the updated diagram. Prior decisions and stories retained."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Approved coherence mapping for four outcomes, eleven stories, thirty-three criteria, nineteen tasks and sixteen architectural obligations. No waivers."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:28:21.828Z"
+    "at": "2026-12-13T19:31:25.134Z"
   }
 }
