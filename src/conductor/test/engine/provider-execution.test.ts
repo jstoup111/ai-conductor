@@ -2901,7 +2901,7 @@ describe('executeProviderCandidates', () => {
     }
   });
 
-  it('gives concurrent validation-group members sharing a run and attempt separate schema scratch homes', async () => {
+  it('gives concurrent validation-group members sharing a run and attempt their prepared schema homes', async () => {
     const worktreeRoot = await mkdtemp(join(tmpdir(), 'provider-schema-scratch-group-'));
     const homes: string[] = [];
     let releaseFirst: () => void = () => undefined;
@@ -2909,11 +2909,13 @@ describe('executeProviderCandidates', () => {
       releaseFirst = resolve;
     });
     const invoke = vi.fn(async (options: InvokeOptions): Promise<InvokeResult> => {
-      homes.push(options.nativeSchemaScratchHome!);
+      // A self-host invocation writes its schema in its prepared provider
+      // home, rather than allocating a second engine-owned schema home.
+      homes.push(options.selfHost!.env.CODEX_HOME);
+      expect(options.nativeSchemaScratchHome).toBeUndefined();
       // Hold the first member inside its home until the sibling has finished
       // and released its own, as a parallel prd_audit / as-built pair does.
       if (homes.length === 1) await firstMayFinish;
-      await access(join(options.nativeSchemaScratchHome!, 'owner.json'));
       return { success: true, output: 'constrained result', exitCode: 0, finalStructuredResult: { version: 'v1' } };
     });
     const { executeProviderCandidates } = await import('../../src/engine/provider-execution.js');
@@ -2929,6 +2931,20 @@ describe('executeProviderCandidates', () => {
         attempt: 1,
         nativeSchemaScratch: { worktreeRoot, repository: 'acme/repo', featureSlug: 'feature' },
         options: { prompt: 'Return the constrained result.', cwd: worktreeRoot, nativeSchema: { type: 'object' } },
+        prepareCandidateSelfHost: async (candidate) => ({
+          executable: 'protected-validator',
+          env: {
+            CODEX_HOME: join(
+              worktreeRoot,
+              '.daemon',
+              'scratch',
+              'feature-run',
+              `1-codex-${candidate.step}`,
+            ),
+          },
+          args: [],
+          teardown: async () => {},
+        }),
       });
     try {
       const first = execute('prd_audit');
