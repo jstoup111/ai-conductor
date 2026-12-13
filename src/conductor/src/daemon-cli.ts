@@ -2793,7 +2793,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
             // Transition recording is a durable two-phase operation.  A retry
             // must continue the matching record rather than let verdict
             // application overwrite it with a fresh provisional descriptor.
-            const recorded = (await readVerdict(worktreePath, 'rebase'))?.rebaseOperation;
+            const recorded = (await readVerdict(worktreePath, 'rebase', child))?.rebaseOperation;
             // `applyRebaseVerdicts` first publishes a preparing-* descriptor.
             // That descriptor deliberately has no caller-supplied operation
             // id yet, but it describes this same completed replay.  Resume it
