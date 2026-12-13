@@ -68,11 +68,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:30:10.858Z",
+      "at": "2026-12-13T20:18:46.345Z",
       "artifacts": [
         {
           "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
-          "sha256": "19ebd1cfba376553437698642f820f9549f66e9b5381aa044446d1a1be81034d"
+          "sha256": "3831f1ac21a2c09759bc3ecd61cded9d382652d991e5f46d777e1e7507745933"
         }
       ]
     },
@@ -123,7 +123,7 @@
     "plan": [
       {
         "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
-        "sha256": "19ebd1cfba376553437698642f820f9549f66e9b5381aa044446d1a1be81034d"
+        "sha256": "3831f1ac21a2c09759bc3ecd61cded9d382652d991e5f46d777e1e7507745933"
       }
     ],
     "architecture_diagram": [
@@ -133,9 +133,7 @@
       }
     ]
   },
-  "needsReconfirm": [
-    "plan"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -177,8 +175,7 @@
     },
     "plan": {
       "decisions": [
-        "9 tasks, single PR, unsliced",
-        "outcome-1 gap waived by the operator approach decision of 2026-12-13"
+        "Accepted under the operator spec-ahead grant; approach A and tier M confirmed by the operator 2026-12-13"
       ],
       "openQuestions": []
     },
@@ -192,6 +189,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T20:18:43.789Z"
+    "at": "2026-12-13T20:18:46.346Z"
   }
 }
