@@ -84,6 +84,20 @@ recovery action named, following the harness unsupported-capability contract.
 > authority is not lifecycle recovery: it consumes no lifecycle replacement (decision 6) and is
 > not preparation timeout (decision 5).
 
+> **Amended 2026-12-13 by #1455:** decision 4 bars output silence *alone* from termination
+> authority, and that still holds. Decision 5's bar on external discovery governs recovery after a
+> preparation timeout and the finding of processes by name, pane or scan; it does not bar reading
+> the CPU time of the child process the engine itself spawned, looked up by process id. The
+> accepted consequence that a wedged process after spawn is never ended automatically now holds
+> only while `provider_dead_turn` is not configured.
+> 9. **Dead-turn ending is a distinct, opt-in authority.** A spawned provider attempt may be ended
+> only under adr-2026-12-13-dead-provider-turn-ending: the project configured
+> `provider_dead_turn.end_after_minutes`, the attempt has shown both no output and near-zero CPU
+> growth in the engine's own child process tree for that long, and a warning was emitted first.
+> Unknown CPU evidence never ends an attempt. This authority is not lifecycle recovery: it
+> consumes no lifecycle replacement (decision 6), is not preparation timeout (decision 5), and is
+> separate from active-stall ending (decision 8).
+
 ## Consequences
 
 ### Positive

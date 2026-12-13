@@ -84,7 +84,7 @@ As a daemon operator, I want slow but genuine work to be safe from this mechanis
 - Given a `build_active_stall` with `action: "warn"` was emitted, when the attempt later moves and then stays `active-not-committing` for the bound again, then a second `build_active_stall` is emitted for the new episode.
 
 #### Negative Paths
-- Given `active_stall_action: end_attempt` and a provider whose heartbeat is stale for longer than the bound, when no movement occurs, then the attempt is not ended, because quiet output never authorises ending an attempt.
+- Given `active_stall_action: end_attempt` and a provider whose heartbeat is stale for longer than the bound, when no movement occurs, then the active-stall bound does not end the attempt, because quiet output never arms that bound.
 - Given `active_stall_action: end_attempt`, when a task-progress change without a new commit is observed before the bound, then the episode is cleared and the attempt is not ended at the original deadline.
 
 ### Done When
