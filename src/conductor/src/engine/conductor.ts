@@ -949,9 +949,7 @@ export class Conductor {
             startedAttempts: current?.startedAttempts ?? 0,
             pending: request,
             reservation:
-              reservation !== undefined &&
-              !reservation.started &&
-              reservation.requestId === request.id
+              reservation !== undefined && !reservation.started && reservation.requestId === request.id
                 ? {
                     ...reservation,
                     requestId: request.id,

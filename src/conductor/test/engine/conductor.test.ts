@@ -205,17 +205,23 @@ describe('build-review proof recovery admission', () => {
       (
         conductor as unknown as {
           buildReviewProofRecovery(context: string): {
-            admit(): Promise<{ status: 'ADMITTED'; start(): Promise<boolean> } | { status: 'EXHAUSTED'; message: string }>;
+            admit(): Promise<
+              { status: 'ADMITTED'; start(): Promise<boolean> } | { status: 'EXHAUSTED'; message: string }
+            >;
           };
         }
-      ).buildReviewProofRecovery(context).admit();
+      )
+        .buildReviewProofRecovery(context)
+        .admit();
 
     try {
       const prior = await admit(new Conductor(options()), 'build_review');
       expect(prior.status).toBe('ADMITTED');
       if (prior.status !== 'ADMITTED') return;
 
-      await expect(new Conductor(options()).requestBuildReviewProofRecovery('build_review:child:2')).resolves.toMatchObject({
+      await expect(
+        new Conductor(options()).requestBuildReviewProofRecovery('build_review:child:2'),
+      ).resolves.toMatchObject({
         status: 'PENDING',
       });
       expect(await prior.start()).toBe(false);
