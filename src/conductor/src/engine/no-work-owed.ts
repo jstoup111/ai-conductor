@@ -36,7 +36,12 @@ export async function checkNoWorkOwed(input: NoWorkOwedInput): Promise<NoWorkOwe
     ...(input.activeChild === undefined ? {} : { activeChild: input.activeChild }),
     ...(input.completionContext === undefined ? {} : { completionContext: input.completionContext }),
   };
-  const completion = await input.readers.checkCompletion({ ...readerInput, step: 'build' });
+  let completion: CompletionResult;
+  try {
+    completion = await input.readers.checkCompletion({ ...readerInput, step: 'build' });
+  } catch {
+    return { kind: 'work-present', reasons: ['BUILD state was unreadable'] };
+  }
   if (!completion.done) {
     return { kind: 'work-present', reasons: [completion.reason ?? 'BUILD completion is unreadable'] };
   }

@@ -47,6 +47,13 @@ describe('checkNoWorkOwed', () => {
     })).resolves.toEqual({ kind: 'work-present', reasons: ['task 7 is pending'] });
   });
 
+  it('reports unreadable state when the completion reader throws', async () => {
+    await expect(checkNoWorkOwed({
+      projectRoot,
+      readers: readers({ checkCompletion: async () => { throw new Error('completion unreadable'); } }),
+    })).resolves.toEqual({ kind: 'work-present', reasons: ['BUILD state was unreadable'] });
+  });
+
   it('calls the completion reader for BUILD with the active child and plan path', async () => {
     let received: unknown;
     await checkNoWorkOwed({
