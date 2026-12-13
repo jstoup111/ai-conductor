@@ -132,7 +132,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T22:21:54.944Z",
+      "at": "2026-12-13T23:02:55.060Z",
       "artifacts": [
         {
           "path": ".docs/plans/over-scope-halts-with-a-policy-obvious-answer-wait.md",
@@ -250,7 +250,6 @@
     ]
   },
   "needsReconfirm": [
-    "plan",
     "coherence_check"
   ],
   "ownerHistory": [
@@ -323,6 +322,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T23:02:49.403Z"
+    "at": "2026-12-13T23:02:55.060Z"
   }
 }
