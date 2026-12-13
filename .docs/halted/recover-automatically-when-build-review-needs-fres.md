@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-13T19:42:46.760Z
 Slug: recover-automatically-when-build-review-needs-fres
 Class: needs-human
 Halting step: unknown
