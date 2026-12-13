@@ -9,11 +9,7 @@
 import { buildDaemonForegroundCommand, makeTmuxSupervisor, type Supervisor } from './daemon-tmux.js';
 import { loadConfig } from './config.js';
 import type { DaemonSupervisorCommand } from './daemon-command.js';
-import {
-  ensureInstallFresh,
-  relinkSkillsForSelfBuild,
-  resolveInstalledHarnessRoot,
-} from './install-freshness.js';
+import { ensureInstallFresh, relinkSkillsForSelfBuild, resolveInstalledHarnessRoot } from './install-freshness.js';
 import { defaultSelfHostDetector } from './self-host/detector.js';
 import { clearStaleLockForRestart, readPidRecord, reclaim, isLive, type KillProbe } from './daemon-lock.js';
 import { isPaused, writePauseMarker, removePauseMarker } from './pause-marker.js';
@@ -27,12 +23,17 @@ type FastForwardOutcome = import('./daemon-backlog.js').FastForwardOutcome;
 export async function resolveDaemonForegroundCommand(
   repo: string,
   loadDaemonConfig: typeof loadConfig = loadConfig,
+  opts: { tolerateInvalidConfig?: boolean; env?: NodeJS.ProcessEnv } = {},
 ): Promise<string> {
   const result = await loadDaemonConfig(repo);
   // A missing config has always allowed daemon management with defaults.
   // A present invalid config must refuse before any tmux action.
   if (!result.ok && result.error.type !== 'missing') {
-    throw new Error(result.error.message);
+    if (!opts.tolerateInvalidConfig) throw new Error(result.error.message);
+    // Self-restart (#3756): this process's schema is stale, so its successor
+    // judges the config. Carry over the heap cap this daemon was launched with.
+    const runningCap = /--max-old-space-size=(\d+)/.exec((opts.env ?? process.env).NODE_OPTIONS ?? '')?.[1];
+    return buildDaemonForegroundCommand(runningCap ? { daemon_heap_limit_mb: Number(runningCap) } : {});
   }
   return buildDaemonForegroundCommand(result.ok ? result.config : {});
 }
@@ -361,9 +362,7 @@ export async function dispatchDaemonSupervisor(
         } else if (cmd.detach) {
           out("daemon started (detached). Attach with 'conduct daemon connect'.");
         } else if (!isInteractive) {
-          out(
-            "daemon started (no interactive terminal to attach to). Attach with 'conduct daemon connect'.",
-          );
+          out("daemon started (no interactive terminal to attach to). Attach with 'conduct daemon connect'.");
         } else {
           await supervisor.attach(cwd, { readOnly: true });
         }
