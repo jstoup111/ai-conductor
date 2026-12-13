@@ -143,24 +143,38 @@ export async function writeHaltMarker(
   // This is the same feature-scoped ownership boundary used by verified
   // rebase admission.  A recovery cannot validate an old halt while a writer
   // replaces it, then clear the replacement after its own transition.
+  const markerPath = join(projectRoot, HALT_MARKER);
+  // Preserve the writer's established filesystem failure contract before
+  // entering the cross-process boundary. Creating this containing directory
+  // cannot publish or clear either marker, while doing it first still reports
+  // an unusable worktree as that concrete error rather than as a lease error.
+  try {
+    await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    await events?.emit({ type: 'halt_marker_write_failed', path: markerPath, reason }).catch(() => {});
+    return { status: 'failed', path: markerPath, reason };
+  }
+
   const mainRoot = await resolveMainRepoRoot(projectRoot);
   return withFeatureDispatchSerialization(mainRoot, basename(projectRoot), async () => {
     const acquired = await acquireFeatureDispatchLease(mainRoot, basename(projectRoot), 'halt marker write');
     if (acquired.kind !== 'acquired') {
+      const path = markerPath;
+      const reason = 'feature serialization boundary unavailable';
+      await events?.emit({ type: 'halt_marker_write_failed', path, reason }).catch(() => {});
       return {
         status: 'failed' as const,
-        path: join(projectRoot, HALT_MARKER),
-        reason: 'feature serialization boundary unavailable',
+        path,
+        reason,
       };
     }
     const release = () => acquired.lease.release().catch(() => undefined);
-    const markerPath = join(projectRoot, HALT_MARKER);
     const haltClassPath = join(projectRoot, HALT_CLASS_MARKER);
     const haltClassTempPath = `${haltClassPath}.tmp`;
 
     try {
       await recoverRestackBeforeHalt(projectRoot, events);
-      await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
       await unlink(haltClassPath).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error;
       });

@@ -222,7 +222,8 @@ describe('writeHaltMarker', () => {
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
     const events: string[] = [];
     vi.mocked(writeFile).mockImplementation(async (path: any, ...rest: any[]) => {
-      events.push(path === join(root, HALT_MARKER) ? 'body' : 'class-temp');
+      if (path === join(root, HALT_MARKER)) events.push('body');
+      if (path === `${join(root, HALT_CLASS_MARKER)}.tmp`) events.push('class-temp');
       return (actual.writeFile as any)(path, ...rest);
     });
     vi.mocked(rename).mockImplementation(async (from: any, to: any) => {
@@ -242,7 +243,7 @@ describe('writeHaltMarker', () => {
     await actual.writeFile(join(root, HALT_CLASS_MARKER), 'mechanical\n', 'utf-8');
     const mockedWriteFile = vi.mocked(writeFile);
     mockedWriteFile.mockImplementation(async (path: any, ...rest: any[]) => {
-      if (path !== join(root, HALT_MARKER)) {
+      if (path === `${join(root, HALT_CLASS_MARKER)}.tmp`) {
         throw new Error('interrupted class write');
       }
       return (actual.writeFile as any)(path, ...rest);

@@ -18,6 +18,7 @@ const seams = vi.hoisted(() => ({
 
 vi.mock('../../src/engine/feature-dispatch-lease.js', () => ({
   acquireFeatureDispatchLease: seams.acquire,
+  registerFeatureDispatchLease: (_root: string, _slug: string, lease: { release(): Promise<{ ok: true }> }) => lease,
 }));
 
 vi.mock('../../src/engine/child-cursor.js', () => ({
@@ -27,6 +28,7 @@ vi.mock('../../src/engine/child-cursor.js', () => ({
 
 vi.mock('../../src/engine/park-marker.js', () => ({
   isOperatorParked: seams.parked,
+  resolveMainRepoRoot: async (root: string) => root,
 }));
 
 const ITEM: BacklogItem = { slug: 'stacked' };
