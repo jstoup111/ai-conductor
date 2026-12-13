@@ -857,6 +857,59 @@ export class Conductor {
    * allowance. A reservation is reclaimable before the executor begins; the
    * owner token fences a superseded conductor from starting it later.
    */
+  async requestBuildReviewProofRecovery(reviewContext: string): Promise<
+    | { status: 'PENDING'; id: string }
+    | { status: 'UNAVAILABLE'; message: string }
+  > {
+    for (let retry = 0; retry < 3; retry += 1) {
+      const read = await readState(this.stateFilePath);
+      if (!read.ok) return { status: 'UNAVAILABLE', message: read.error.message };
+      const current = read.value.build_review_proof_recovery;
+      const child = this.activeRegionChild;
+      const pending = current?.pending;
+      if (pending?.reviewContext === reviewContext && pending.child === child) {
+        return { status: 'PENDING', id: pending.id };
+      }
+      const next = {
+        startedAttempts: current?.startedAttempts ?? 0,
+        pending: {
+          id: randomUUID(),
+          reviewContext,
+          ...(child === undefined ? {} : { child }),
+        },
+        ...(current?.reservation === undefined ? {} : { reservation: current.reservation }),
+      };
+      const mutation = await this.rootStateStore.apply({
+        field: 'build_review_proof_recovery',
+        expected: current,
+        intent: 'record pending build-review proof recovery request',
+        next,
+      });
+      if (mutation.kind === 'conflict') continue;
+      if ('message' in mutation) return { status: 'UNAVAILABLE', message: mutation.message };
+      return { status: 'PENDING', id: next.pending.id };
+    }
+    return { status: 'UNAVAILABLE', message: 'proof recovery request conflicted repeatedly' };
+  }
+
+  /** Settle the scheduler request after native test_suite has reported a result. */
+  async settleBuildReviewProofRecovery(requestId: string): Promise<void> {
+    for (let retry = 0; retry < 3; retry += 1) {
+      const read = await readState(this.stateFilePath);
+      if (!read.ok) return;
+      const current = read.value.build_review_proof_recovery;
+      if (current?.pending?.id !== requestId) return;
+      const next = { startedAttempts: current.startedAttempts };
+      const mutation = await this.rootStateStore.apply({
+        field: 'build_review_proof_recovery',
+        expected: current,
+        intent: 'settle build-review proof recovery request',
+        next,
+      });
+      if (mutation.kind !== 'conflict') return;
+    }
+  }
+
   buildReviewProofRecovery(reviewContext: string): FullSuiteRecoveryAdmission {
     return {
       admit: async () => {
@@ -869,15 +922,22 @@ export class Conductor {
           }
           const ownerToken = randomUUID();
           const reservation = current?.reservation;
+          const pending = current?.pending;
+          const child = this.activeRegionChild;
+          const request = pending?.reviewContext === reviewContext && pending.child === child
+            ? pending
+            : { id: randomUUID(), reviewContext, ...(child === undefined ? {} : { child }) };
           const next = {
             startedAttempts: current?.startedAttempts ?? 0,
+            pending: request,
             reservation: reservation !== undefined && !reservation.started
-              ? { ...reservation, ownerToken, reviewContext, ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }) }
+              ? { ...reservation, requestId: request.id, ownerToken, reviewContext, ...(child === undefined ? {} : { child }) }
               : {
                   id: randomUUID(),
+                  requestId: request.id,
                   ownerToken,
                   reviewContext,
-                  ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }),
+                  ...(child === undefined ? {} : { child }),
                   started: false,
                 },
           };

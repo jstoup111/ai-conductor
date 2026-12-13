@@ -177,6 +177,46 @@ describe('build-review proof recovery admission', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  // Covers: task:2
+  it('persists an idempotent pending request and settles it without changing spent attempts', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'proof-recovery-pending-'));
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeState(statePath, {
+      build_review_proof_recovery: { startedAttempts: 1 },
+    });
+    const options = () => ({
+      projectRoot: root,
+      stateFilePath: statePath,
+      stepRunner: createMockStepRunner(),
+      events: new ConductorEventEmitter(),
+    });
+    try {
+      const first = await new Conductor(options()).requestBuildReviewProofRecovery('child-2/build_review');
+      const resumed = await new Conductor(options()).requestBuildReviewProofRecovery('child-2/build_review');
+      expect(first).toEqual({ status: 'PENDING', id: expect.any(String) });
+      expect(resumed).toEqual(first);
+      if (first.status !== 'PENDING') return;
+      await expect(readState(statePath)).resolves.toMatchObject({
+        ok: true,
+        value: {
+          build_review_proof_recovery: {
+            startedAttempts: 1,
+            pending: { id: first.id, reviewContext: 'child-2/build_review' },
+          },
+        },
+      });
+
+      await new Conductor(options()).settleBuildReviewProofRecovery(first.id);
+      await expect(readState(statePath)).resolves.toEqual({
+        ok: true,
+        value: { build_review_proof_recovery: { startedAttempts: 1 } },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 const NOOP_GROUP_BRANCH_LIFECYCLE_OBSERVER: GroupBranchLifecycleObserver = {

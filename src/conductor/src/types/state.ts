@@ -12,9 +12,20 @@ export interface FeatureApplicabilityDeclaration {
 export interface BuildReviewProofRecoveryState {
   /** Recovery executions that crossed the executor start boundary. */
   startedAttempts: number;
+  /**
+   * The scheduler's durable request to restage test_suite before returning to
+   * build_review. This is separate from a verifier reservation: a restart can
+   * resume the request without charging an attempt.
+   */
+  pending?: {
+    id: string;
+    reviewContext: string;
+    child?: number;
+  };
   /** A durable identity prevents replay/restart from charging an admission twice. */
   reservation?: {
     id: string;
+    requestId: string;
     ownerToken: string;
     reviewContext: string;
     child?: number;
