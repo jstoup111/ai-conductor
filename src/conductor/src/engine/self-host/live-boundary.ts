@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile as execFileCb } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import { readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -369,21 +370,74 @@ function isExcluded(path: string, exclude: readonly string[]): boolean {
 }
 
 /**
- * Content to digest for one walked entry. A socket, FIFO, or device (directly or through a
+ * How many entries one fingerprint pass digests at once, and how many bytes of each it holds.
+ * Together they bound a pass's file-content memory at `FINGERPRINT_DIGEST_CONCURRENCY *
+ * FINGERPRINT_READ_CHUNK_BYTES` whatever sits under the surface. Reading every file whole under
+ * one `Promise.all` made peak RSS track the surface's TOTAL bytes: Codex keeps a ~290 MB binary
+ * per auto-updated release under `packages/app-server-daemon/releases`, so a pass reached 6-11 GB
+ * and the kernel OOM-killed the daemon (#3728).
+ */
+const FINGERPRINT_DIGEST_CONCURRENCY = 8;
+const FINGERPRINT_READ_CHUNK_BYTES = 1024 * 1024;
+
+const sha256 = (content: Buffer | string): string => createHash('sha256').update(content).digest('hex');
+
+/** sha256 of a file's bytes, read as a stream: identical to hashing the whole file, at chunk-sized memory. */
+async function streamedFileDigest(file: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file, { highWaterMark: FINGERPRINT_READ_CHUNK_BYTES })) {
+    hash.update(chunk as Buffer);
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * Digest for one walked entry. A socket, FIFO, or device (directly or through a
  * symlink) is fingerprinted by its kind and link target, never read: reading a socket throws
  * ENXIO and reading a FIFO blocks. Codex's managed app-server leaves exactly such a link at
  * `app-server-control/app-server-control.sock` while an operator session is open.
+ *
+ * `semanticEmptyJson` names the few small config files whose parsed content decides the digest;
+ * only those are read whole. Every other file is streamed.
  */
-async function entryContent(file: string): Promise<Buffer | string> {
+async function entryDigest(file: string, semanticEmptyJson: boolean): Promise<string> {
   const info = await stat(file).catch(() => undefined);
   if (info && !info.isFile() && !info.isDirectory()) {
     const kind = info.isSocket() ? 'socket' : info.isFIFO() ? 'fifo' : 'device';
-    return `special:${kind}:${await readlink(file).catch(() => '')}`;
+    return sha256(`special:${kind}:${await readlink(file).catch(() => '')}`);
   }
-  return readFile(file).catch(async (error: NodeJS.ErrnoException) => {
-    if (error.code === 'EISDIR' || error.code === 'ENOENT') return readlink(file);
+  try {
+    if (!semanticEmptyJson) return await streamedFileDigest(file);
+    const bytes = await readFile(file);
+    return isSemanticEmptyJson(bytes) ? sha256('semantic-empty-json') : sha256(bytes);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EISDIR' || code === 'ENOENT') return sha256(await readlink(file));
     throw error;
-  });
+  }
+}
+
+/**
+ * `Promise.all(items.map(fn))` with at most `limit` calls in flight; results keep `items` order.
+ * After a rejection no further item is started.
+ */
+async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index] as T);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 function isSemanticEmptyJson(bytes: Buffer): boolean {
@@ -433,17 +487,10 @@ async function manifest(
     }
     throw error;
   }
-  const entries = await Promise.all(
-    files.map(async (file) => {
-      const path = relative(root, file);
-      const bytes = await entryContent(file);
-      const digest =
-        Buffer.isBuffer(bytes) && semanticEmptyJson.includes(path) && isSemanticEmptyJson(bytes)
-          ? createHash('sha256').update('semantic-empty-json').digest('hex')
-          : createHash('sha256').update(bytes).digest('hex');
-      return { path, digest };
-    }),
-  );
+  const entries = await mapBounded(files, FINGERPRINT_DIGEST_CONCURRENCY, async (file) => {
+    const path = relative(root, file);
+    return { path, digest: await entryDigest(file, semanticEmptyJson.includes(path)) };
+  });
   const filteredEntries = entries
     .filter((entry) => !exclude.includes(entry.path))
     .sort((a, b) => a.path.localeCompare(b.path));
