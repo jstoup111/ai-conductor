@@ -111,8 +111,8 @@ As the engine, I want a BUILD stall that only cites settled or foreign remediati
 ### Acceptance Criteria
 
 #### Happy Path
-- Given child 3's BUILD stalls with a question naming a case that is resolved in child 4's store, when the engine handles the stall, then no remediation session is dispatched, the stall marker is cleared, and BUILD is dispatched again for child 3 in the same run.
-- Given child 3's BUILD stalls with a question naming a case that is open only in child 4's store, when the engine handles the stall, then BUILD is dispatched again for child 3 and no remediation session is dispatched.
+- Given neither stale-citation limit will be reached and child 3's BUILD stalls with a question naming a case that is resolved in child 4's store, when the engine handles the stall, then no remediation session is dispatched, the stall marker is cleared, and BUILD is dispatched again for child 3 in the same run.
+- Given neither stale-citation limit will be reached and child 3's BUILD stalls with a question naming a case that is open only in child 4's store, when the engine handles the stall, then BUILD is dispatched again for child 3 and no remediation session is dispatched.
 - Given a stale citation of a case owned by child 4, when BUILD is dispatched again, then its prompt states that the case is settled or belongs to child 4 and is not this session's work.
 - Given a stale citation, when the engine handles it, then the feature event log records one stale-citation event carrying the case id, the owning child, whether the case is resolved or foreign, and the attempt number.
 - Given a stale citation is re-dispatched, when the run's remediation round count is read, then it is unchanged.
@@ -142,7 +142,7 @@ As an operator, I want repeated stale citations of the same case to stop after a
 - Given two stale citations of one case followed by a completed task, when a stale citation of the same case occurs again, then it is counted as attempt 1 and BUILD is re-dispatched.
 
 #### Negative Paths
-- Given two stale citations of one case, when a stale citation of a different case occurs, then it is counted as attempt 1 for that case and BUILD is re-dispatched.
+- Given the first two stale citations since task progress name one case, when a different case is cited third, then its same-case attempt is 1, the cumulative count is 3, and BUILD is re-dispatched.
 - Given the stale-citation event cannot be written to the event log, when the engine handles the stale citation, then it writes a `needs-human` HALT and does not re-dispatch BUILD.
 - Given a stale citation HALT of either class, when the operator runs `ai-conductor build-review resolve-case` for the cited case, then the command still refuses a resolved case and the HALT text names halt clear as the way forward and does not suggest resolve-case.
 - Given the engine process restarts after two stale citations of the same case, when a third occurs, then it is counted as attempt 3 and halts `mechanical`.
@@ -150,5 +150,5 @@ As an operator, I want repeated stale citations of the same case to stop after a
 ### Done When
 - [ ] A test drives attempts 1 to 4 across a simulated re-kick and observes two re-dispatches, a `mechanical` HALT, then a `needs-human` HALT.
 - [ ] The HALT body carries the session's question verbatim and names the case id, its owning child, and the halt clear command.
-- [ ] Tests show the count reset by a completed task and by a different case, and preserved across a restart.
+- [ ] Tests show that task completion resets both counts, a different case resets only the same-case count, and restart preserves both.
 - [ ] A test with a failing event write shows a `needs-human` HALT and no re-dispatch.
