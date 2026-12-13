@@ -13,7 +13,11 @@ vi.mock('../../../src/engine/blocker-resolver.js', async (importOriginal) => {
     ...actual,
     createBlockerResolver: (...args: Parameters<typeof actual.createBlockerResolver>) => {
       if (resolverControl.throwOnResolve) {
-        return { resolve: async () => { throw new Error('injected resolver failure'); } };
+        return {
+          resolve: async () => {
+            throw new Error('injected resolver failure');
+          },
+        };
       }
       return actual.createBlockerResolver(...args);
     },
@@ -113,7 +117,9 @@ describe('engineer claim intake lease contention', () => {
     const queue = await seed(first, second);
     const ledger = createLedger(join(engineerDir, 'ledger.json'));
     const holder = await createConductStateLease(join(engineerDir, 'inbox'), {
-      label: 'intake claim', pid: HOLDER_PID, processIsLive: () => true,
+      label: 'intake claim',
+      pid: HOLDER_PID,
+      processIsLive: () => true,
     }).acquire();
     if (!holder.ok) throw new Error(holder.message);
 
@@ -133,13 +139,17 @@ describe('engineer claim intake lease contention', () => {
     const beforeLedger = await readFile(join(engineerDir, 'ledger.json'), 'utf8');
     const contender = claimOptions({ waitMs: 500 });
     let settled = false;
-    const claimB = dispatchEngineer({ kind: 'claim' }, contender.opts).finally(() => { settled = true; });
+    const claimB = dispatchEngineer({ kind: 'claim' }, contender.opts).finally(() => {
+      settled = true;
+    });
 
     // Hold across several 10 ms lease polls: B must still be waiting at the lease.
-    await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(settled).toBe(false);
     expect(await inboxNames()).toEqual(beforeInbox);
-    expect(await readFile(join(engineerDir, 'ledger.json',), 'utf8')).toBe(beforeLedger);
+    expect(await readFile(join(engineerDir, 'ledger.json'), 'utf8')).toBe(beforeLedger);
     expect(contender.calls).toEqual([]);
 
     await holder.handle.release();
@@ -152,7 +162,9 @@ describe('engineer claim intake lease contention', () => {
   it('reports a live holder pid on timeout without changing the inbox or ledger', async () => {
     await seed(envelope('503', '2026-10-03T00:00:00.000Z'));
     const holder = await createConductStateLease(join(engineerDir, 'inbox'), {
-      label: 'intake claim', pid: HOLDER_PID, processIsLive: () => true,
+      label: 'intake claim',
+      pid: HOLDER_PID,
+      processIsLive: () => true,
     }).acquire();
     if (!holder.ok) throw new Error(holder.message);
     const beforeInbox = await inboxNames();
@@ -203,13 +215,8 @@ describe('engineer claim intake lease contention', () => {
     const failing = claimOptions();
 
     expect(await dispatchEngineer({ kind: 'claim' }, failing.opts)).toBe(1);
-    expect(failing.err).toContainEqual(
-      expect.stringMatching(/engineer claim: injected resolver failure/),
-    );
-    expect(await inboxNames()).toEqual([
-      '2026-10-03T00_00_00.000Z__506.json',
-      '2026-10-03T00_01_00.000Z__507.json',
-    ]);
+    expect(failing.err).toContainEqual(expect.stringMatching(/engineer claim: injected resolver failure/));
+    expect(await inboxNames()).toEqual(['2026-10-03T00_00_00.000Z__506.json', '2026-10-03T00_01_00.000Z__507.json']);
     await assertLeaseAbsent();
 
     resolverControl.throwOnResolve = false;

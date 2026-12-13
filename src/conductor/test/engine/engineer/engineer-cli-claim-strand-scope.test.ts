@@ -105,8 +105,9 @@ describe('engineer claim stranded-envelope recovery scope (Task 7)', () => {
 
     expect(code).toBe(0);
     expect(JSON.parse(out[0] ?? '')).toMatchObject({ kind: 'claim', sourceRef: pending.sourceRef });
-    expect(err.filter((line) => line.includes('stranded intake claim')))
-      .toEqual(['released 1 stranded intake claim(s)']);
+    expect(err.filter((line) => line.includes('stranded intake claim'))).toEqual([
+      'released 1 stranded intake claim(s)',
+    ]);
     const afterClaimed = await claimedBytes(join(engineerDir, 'inbox'));
     for (const [filename, bytes] of beforeClaimed) {
       if (!filename.includes(`__${pending.id}.claimed`)) {
@@ -117,10 +118,12 @@ describe('engineer claim stranded-envelope recovery scope (Task 7)', () => {
     const labelReads = calls
       .filter((args) => args[0] === 'api' && args[1]?.includes('/issues/'))
       .map((args) => args[1]);
-    expect(labelReads).toEqual(expect.arrayContaining([
-      `repos/o/a/issues/${pending.id}`,
-      `repos/o/a/issues/${pending.id}/dependencies/blocked_by`,
-    ]));
+    expect(labelReads).toEqual(
+      expect.arrayContaining([
+        `repos/o/a/issues/${pending.id}`,
+        `repos/o/a/issues/${pending.id}/dependencies/blocked_by`,
+      ]),
+    );
     for (const envelope of [claimed, done]) {
       expect(JSON.stringify(calls)).not.toContain(`/issues/${envelope.id}`);
       expect(JSON.stringify(out)).not.toContain(envelope.sourceRef);
@@ -166,8 +169,9 @@ describe('engineer claim stranded-envelope recovery scope (Task 7)', () => {
 
     expect(code).toBe(0);
     expect(JSON.parse(out[0] ?? '')).toMatchObject({ kind: 'claim', allBlocked: true });
-    expect(err.filter((line) => line.includes('stranded intake claim')))
-      .toEqual(['released 1 stranded intake claim(s)']);
+    expect(err.filter((line) => line.includes('stranded intake claim'))).toEqual([
+      'released 1 stranded intake claim(s)',
+    ]);
     expect(await readFile(ledgerPath)).toEqual(before);
   });
 });

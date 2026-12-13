@@ -88,8 +88,9 @@ describe('engineer claim stranded-envelope recovery', () => {
 
     expect(code).toBe(0);
     expect(JSON.parse(out[0])).toMatchObject({ kind: 'claim', sourceRef: stranded.sourceRef });
-    expect(err.filter((line) => line.includes('stranded intake claim')))
-      .toEqual(['released 1 stranded intake claim(s)']);
+    expect(err.filter((line) => line.includes('stranded intake claim'))).toEqual([
+      'released 1 stranded intake claim(s)',
+    ]);
     expect((await queue.list()).map(({ sourceRef }) => sourceRef)).toEqual([later.sourceRef]);
     expect((await queue.listClaimed()).map(({ sourceRef }) => sourceRef)).toEqual([]);
     expect((await ledger.get(SOURCE, stranded.sourceRef))?.status).toBe('claimed');
@@ -147,12 +148,15 @@ describe('engineer claim stranded-envelope recovery', () => {
     await ledger.record({ source: SOURCE, sourceRef: winner.sourceRef });
     await ledger.record({ source: SOURCE, sourceRef: remaining.sourceRef });
     await mkdir(join(engineerDir, 'inbox.lease'));
-    await writeFile(join(engineerDir, 'inbox.lease', 'owner.json'), JSON.stringify({
-      version: 1,
-      pid: 999_999_999,
-      token: 'dead-owner',
-      acquiredAt: '2026-10-01T00:00:00.000Z',
-    }));
+    await writeFile(
+      join(engineerDir, 'inbox.lease', 'owner.json'),
+      JSON.stringify({
+        version: 1,
+        pid: 999_999_999,
+        token: 'dead-owner',
+        acquiredAt: '2026-10-01T00:00:00.000Z',
+      }),
+    );
 
     const { out, err, opts } = captureOpts();
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
@@ -162,8 +166,9 @@ describe('engineer claim stranded-envelope recovery', () => {
     await expect(stat(join(engineerDir, 'inbox.lease'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await queue.list()).map(({ sourceRef }) => sourceRef)).toEqual([remaining.sourceRef]);
     expect((await queue.listClaimed()).map(({ sourceRef }) => sourceRef)).toEqual([]);
-    expect(err.filter((line) => line.includes('stranded intake claim')))
-      .toEqual(['released 2 stranded intake claim(s)']);
+    expect(err.filter((line) => line.includes('stranded intake claim'))).toEqual([
+      'released 2 stranded intake claim(s)',
+    ]);
   });
 
   it('does not rename an inbox file before the claim walk when no strands need recovery', async () => {
@@ -185,8 +190,9 @@ describe('engineer claim stranded-envelope recovery', () => {
     expect((await queue.list()).map(({ sourceRef }) => sourceRef)).toEqual([later.sourceRef]);
     expect(err.filter((line) => line.includes('stranded intake claim'))).toEqual([]);
 
-    const inboxRenames = renameSpy.mock.calls.filter(([from, to]) =>
-      typeof from === 'string' && typeof to === 'string' && from.includes('/inbox/') && to.includes('/inbox/'),
+    const inboxRenames = renameSpy.mock.calls.filter(
+      ([from, to]) =>
+        typeof from === 'string' && typeof to === 'string' && from.includes('/inbox/') && to.includes('/inbox/'),
     );
     expect(inboxRenames.map(([from, to]) => [basename(String(from)), basename(String(to))])).toEqual([
       ['2026-10-01T00_00_00.000Z__703.json', '2026-10-01T00_00_00.000Z__703.claimed'],

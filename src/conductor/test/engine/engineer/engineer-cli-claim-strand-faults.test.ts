@@ -187,7 +187,12 @@ describe('engineer claim stranded-envelope recovery faults', () => {
     const { err, ghCalls, opts } = capture();
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
 
-    expect({ code, namesLease: err.join('\n').includes('intake claim lease'), ghCalls, inbox: await readdir(join(engineerDir, 'inbox')) }).toEqual({
+    expect({
+      code,
+      namesLease: err.join('\n').includes('intake claim lease'),
+      ghCalls,
+      inbox: await readdir(join(engineerDir, 'inbox')),
+    }).toEqual({
       code: 1,
       namesLease: true,
       ghCalls: [],
@@ -205,7 +210,12 @@ describe('engineer claim stranded-envelope recovery faults', () => {
     const { err, ghCalls, opts } = capture();
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
 
-    expect({ code, corrupt: err.join('\n').includes('intake ledger is corrupt'), ghCalls, inbox: await readdir(join(engineerDir, 'inbox')) }).toEqual({
+    expect({
+      code,
+      corrupt: err.join('\n').includes('intake ledger is corrupt'),
+      ghCalls,
+      inbox: await readdir(join(engineerDir, 'inbox')),
+    }).toEqual({
       code: 1,
       corrupt: true,
       ghCalls: [],
