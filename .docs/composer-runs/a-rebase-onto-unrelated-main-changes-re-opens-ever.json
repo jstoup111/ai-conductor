@@ -63,6 +63,26 @@
           "sha256": "da765abf0d8bce71116de50eaf363854562aefd8c797fe0bbe953440fd28b394"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:11:00.830Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/build-review-re-raises-already-decided-findings-ev.md",
+          "sha256": "cef683ce2ca175dce49b187dba84831d7f94d86504a7dde9e083cf2e961d66f8"
+        },
+        {
+          "path": ".docs/stories/post-rebase-invalidation-re-runs-every-judged-gate.md",
+          "sha256": "bce65d41624883c753f8971b32f8fdb978a9382b13e0edcee78e4b530b4fb13c"
+        },
+        {
+          "path": ".docs/stories/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "f00a62f4b419bd1f694cf372ead334f077d7ca95b38cc71cffbb43ba860991f0"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -100,6 +120,20 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
         "sha256": "da765abf0d8bce71116de50eaf363854562aefd8c797fe0bbe953440fd28b394"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/build-review-re-raises-already-decided-findings-ev.md",
+        "sha256": "cef683ce2ca175dce49b187dba84831d7f94d86504a7dde9e083cf2e961d66f8"
+      },
+      {
+        "path": ".docs/stories/post-rebase-invalidation-re-runs-every-judged-gate.md",
+        "sha256": "bce65d41624883c753f8971b32f8fdb978a9382b13e0edcee78e4b530b4fb13c"
+      },
+      {
+        "path": ".docs/stories/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "f00a62f4b419bd1f694cf372ead334f077d7ca95b38cc71cffbb43ba860991f0"
       }
     ]
   },
@@ -139,11 +173,17 @@
         "Approved adr-2026-12-13-review-coverage-across-replay and amendments to lap scope D2-D3 and October regrade rules."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Accepted all 11 stories and 32 criteria for #3750 and the two existing story corrections. Preserve verified coverage, require fresh review for affected obligations and keep independent runtime and suite checks."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:06:12.236Z"
+    "at": "2026-12-13T19:11:00.830Z"
   }
 }
