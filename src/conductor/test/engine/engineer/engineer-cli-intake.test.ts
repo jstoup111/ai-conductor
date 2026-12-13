@@ -23,6 +23,7 @@ import { computeReviewedDigest, renderPlanReviewArtifact } from '../../../src/en
 import type { HandoffDeps } from '../../../src/engine/engineer/handoff.js';
 import type { InteractiveGithubOperationConfirmation } from '../../../src/engine/github-operation-approval.js';
 import type { GithubIssueTarget } from '../../../src/engine/github-operations.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const execFile = promisify(execFileCb);
 
@@ -93,12 +94,13 @@ async function writeRegistry(repos: Array<{ name: string }>): Promise<void> {
 function captureOut() {
   const out: string[] = [];
   const err: string[] = [];
+  const assignment = claimAssignmentFixture();
   const opts = (extra: Partial<DispatchEngineerOpts>): DispatchEngineerOpts => ({
     registryPath,
     engineerDir,
     print: (s) => out.push(s),
     printErr: (s) => err.push(s),
-    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+    intakeResolveActor: assignment.intakeResolveActor,
     ...extra,
   });
   return { out, err, opts };
