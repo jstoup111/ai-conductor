@@ -272,7 +272,14 @@ describe('routed host region entry (real local Git)', () => {
     await expect(entered(subject)).resolves.toMatchObject({ kind: 'entered' });
     await expect(
       readFile(
-        join(subject.repo, '.pipeline', 'children', String(child), 'fallback-validator-handoffs', 'fallback-entry.json'),
+        join(
+          subject.repo,
+          '.pipeline',
+          'children',
+          String(child),
+          'fallback-validator-handoffs',
+          'fallback-entry.json',
+        ),
         'utf8',
       ),
     ).resolves.toBe(JSON.stringify(handoff) + '\n');
