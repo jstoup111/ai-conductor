@@ -32,7 +32,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:26:30.038Z",
+      "at": "2026-12-13T20:18:38.255Z",
       "artifacts": [
         {
           "path": ".docs/decisions/architecture-review-2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
@@ -134,7 +134,6 @@
     ]
   },
   "needsReconfirm": [
-    "architecture_review",
     "stories",
     "conflict_check",
     "plan"
@@ -162,9 +161,7 @@
     },
     "architecture_review": {
       "decisions": [
-        "Lightweight review APPROVED WITH CONDITIONS; no ADR created or amended",
-        "Gate settles a PLAN_GAP only from an engine record disposition in the same verdict",
-        "Fence charges the re-opened validator in the feature-level ledger and halts needs-human at exhaustion"
+        "Accepted under the operator spec-ahead grant; approach A and tier M confirmed by the operator 2026-12-13"
       ],
       "openQuestions": []
     },
@@ -198,6 +195,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T20:18:35.735Z"
+    "at": "2026-12-13T20:18:38.256Z"
   }
 }
