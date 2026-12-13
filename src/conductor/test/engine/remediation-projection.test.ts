@@ -840,6 +840,17 @@ describe('remediation projection', () => {
       'resolved-archive',
       'resolved-archive-2',
     ]);
+    expect(active.priorAsBuiltCases).toEqual(
+      cases
+        .filter((entry) => entry.status !== 'resolved' || entry.sources[0].findingId === 'as-built:pending:1')
+        .map((entry) => ({
+          ...entry,
+          sources: entry.sources.map(({ summary, ...source }) =>
+            source.findingId === 'as-built:pending:1' ? source : { ...source, summary },
+          ),
+          repairTasks: [{ id: entry.repairTaskIds[0], resolution: 'completed' }],
+        })),
+    );
     expect(
       [...active.priorAsBuiltCases, ...resolved.priorAsBuiltCases].sort((left: { id: string }, right: { id: string }) =>
         left.id.localeCompare(right.id),

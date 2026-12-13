@@ -1,5 +1,6 @@
 // Covers: task:16, task:17
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -257,6 +258,16 @@ describe('remediate gap-plan native-schema dispatch', () => {
       });
       if (!built.ok) throw new Error(built.fault.detail);
       const rendered = renderRemediationPromptProjection(built.projection, built.history);
+      const digestFor = async (relativePath: string) =>
+        `sha256:${createHash('sha256').update(await readFile(join(projectRoot, relativePath))).digest('hex')}`;
+      expect(rendered.history.active).toEqual({
+        path: '.pipeline/remediation-history/history-index-attempt.active.json',
+        digest: await digestFor(rendered.history.active.path),
+      });
+      expect(rendered.history.resolved).toEqual({
+        path: '.pipeline/remediation-history/history-index-attempt.resolved.json',
+        digest: await digestFor(rendered.history.resolved.path),
+      });
       expect(rendered.history.priorAsBuiltCases).toEqual({
         count: 2,
         ids: ['active-case', { id: 'archived-case', sourceFindingIds: ['as-built:archived:1', 'as-built:archived:2'] }],
