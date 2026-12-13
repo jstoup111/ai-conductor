@@ -22,6 +22,18 @@
       "provider": "unrecorded",
       "at": "2026-12-13T19:25:00.449Z",
       "artifacts": []
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:26:30.038Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "42c4cf3ff7bfe0b06a24595e14166e855528fdf98d2871f84d207295ea6060a7"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -31,7 +43,13 @@
         "sha256": "56297f81bb089cb35aad5f0b1ae74dca54b494640e737ceaf053118be62f055d"
       }
     ],
-    "complexity": []
+    "complexity": [],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "42c4cf3ff7bfe0b06a24595e14166e855528fdf98d2871f84d207295ea6060a7"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -54,11 +72,19 @@
         "Tier M, operator-confirmed 2026-12-13"
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Lightweight review APPROVED WITH CONDITIONS; no ADR created or amended",
+        "Gate settles a PLAN_GAP only from an engine record disposition in the same verdict",
+        "Fence charges the re-opened validator in the feature-level ledger and halts needs-human at exhaustion"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:25:00.449Z"
+    "at": "2026-12-13T19:26:30.038Z"
   }
 }
