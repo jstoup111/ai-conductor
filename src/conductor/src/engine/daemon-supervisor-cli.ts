@@ -27,12 +27,17 @@ type FastForwardOutcome = import('./daemon-backlog.js').FastForwardOutcome;
 export async function resolveDaemonForegroundCommand(
   repo: string,
   loadDaemonConfig: typeof loadConfig = loadConfig,
+  opts: { tolerateInvalidConfig?: boolean; env?: NodeJS.ProcessEnv } = {},
 ): Promise<string> {
   const result = await loadDaemonConfig(repo);
   // A missing config has always allowed daemon management with defaults.
   // A present invalid config must refuse before any tmux action.
   if (!result.ok && result.error.type !== 'missing') {
-    throw new Error(result.error.message);
+    if (!opts.tolerateInvalidConfig) throw new Error(result.error.message);
+    // Self-restart (#3756): this process's schema is stale, so its successor
+    // judges the config. Carry over the heap cap this daemon was launched with.
+    const runningCap = /--max-old-space-size=(\d+)/.exec((opts.env ?? process.env).NODE_OPTIONS ?? '')?.[1];
+    return buildDaemonForegroundCommand(runningCap ? { daemon_heap_limit_mb: Number(runningCap) } : {});
   }
   return buildDaemonForegroundCommand(result.ok ? result.config : {});
 }

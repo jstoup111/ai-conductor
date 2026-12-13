@@ -29,7 +29,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -282,6 +282,32 @@ describe('FR-9 — buildDaemonModeOptions (real index.ts dispatch logic)', () =>
     await options.triggerSelfRestart!();
 
     expect(witnessedCommands).toEqual(["conduct daemon --continuous '--max-runtime' '1;touch pwned'"]);
+  });
+
+  it('respawns when the running engine rejects a config key its successor may know (#3756)', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'self-restart-unknown-key-'));
+    workDirs.push(projectRoot);
+    await mkdir(join(projectRoot, '.ai-conductor'));
+    await writeFile(
+      join(projectRoot, '.ai-conductor', 'config.yml'),
+      'test_suite:\n  key_only_a_newer_engine_knows: true\n',
+    );
+    const respawnedCommands: string[] = [];
+    // No resolveDaemonForegroundCommand stub: the real resolver reads the config above.
+    const options = await buildDaemonModeOptions(projectRoot, baseCmd, {
+      sessionNameForRepo: () => 'cc-daemon-fake-unknown-key',
+      hasSession: async () => true,
+      respawnPane: async (_name, _run, command) => {
+        respawnedCommands.push(command ?? '');
+        return { scrollbackPreserved: true };
+      },
+      buildDaemonExitWitnessCommand: (command) => command ?? '',
+    });
+
+    await options.triggerSelfRestart!();
+
+    expect(respawnedCommands).toHaveLength(1);
+    expect(respawnedCommands[0]).toMatch(/--max-old-space-size=\d+ .* daemon --continuous$/);
   });
 
   it('omits triggerSelfRestart entirely when hasSession resolves false', async () => {

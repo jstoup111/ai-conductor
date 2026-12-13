@@ -815,3 +815,22 @@ describe('dispatchDaemonSupervisor: restart — immediate (idle/paused) vs queue
     expect(intent!.blockingSlug).toBe('test-feature');
   });
 });
+
+describe('resolveDaemonForegroundCommand — config the running engine rejects (#3756)', () => {
+  const rejected = async () => ({
+    ok: false as const,
+    error: { type: 'validation_error' as const, message: 'Unknown key in test_suite: "pre_check"' },
+  });
+
+  it('refuses by default and, when tolerant, keeps the heap cap the running daemon was launched with', async () => {
+    const resolve = requireFn(await load(), 'resolveDaemonForegroundCommand');
+
+    await expect(resolve('/fake/repo', rejected)).rejects.toThrow('Unknown key in test_suite: "pre_check"');
+
+    const command = await resolve('/fake/repo', rejected, {
+      tolerateInvalidConfig: true,
+      env: { NODE_OPTIONS: '--enable-source-maps --max-old-space-size=6144' },
+    });
+    expect(command).toMatch(/^NODE_OPTIONS=--max-old-space-size=6144 .* daemon --continuous$/);
+  });
+});
