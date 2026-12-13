@@ -27,6 +27,18 @@
           "sha256": "ac4326185fb66d2a8817da3599a88544e1ffcdb032745d5140c855890dc77853"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:02:46.291Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "d0f6e82a9ae89b7196543c0a80affbe21a104663c4e387a33d4f29091c78e82e"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
         "sha256": "ac4326185fb66d2a8817da3599a88544e1ffcdb032745d5140c855890dc77853"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "d0f6e82a9ae89b7196543c0a80affbe21a104663c4e387a33d4f29091c78e82e"
       }
     ]
   },
@@ -66,11 +84,17 @@
         "Large tier approved. Full architecture review for shared review preservation across rebase, restack and recovery."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Ordinary rebase and stacked restack share per-gate decisions. Preserve proven passes, narrow known changes, reopen when uncertain. Independently enforce suite and finish obligations."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:01:08.514Z"
+    "at": "2026-12-13T19:02:46.291Z"
   }
 }
