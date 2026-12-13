@@ -17,6 +17,7 @@ import { persistFixtureProjectedRemediationPlan } from './remediation-plan-fixtu
 import { parseChildId } from '../../src/engine/child-context.js';
 import { leafBranchFor } from '../../src/engine/feature-branch-identity.js';
 import { makeGitRunner } from '../../src/engine/rebase.js';
+import { verdictProducedByRun } from '../../src/engine/gate-code-validity.js';
 import { readRouteRecord } from '../../src/engine/routing/route-record-store.js';
 import { closureRefFor } from '../../src/engine/routing/routing-refs.js';
 import { parseRoundId } from '../../src/engine/routing/route-types.js';
@@ -63,7 +64,7 @@ async function fixture(): Promise<{ dir: string; statePath: string }> {
   return { dir, statePath };
 }
 
-async function writePrdPass(dir: string, options?: StepRunOptions): Promise<void> {
+async function writePrdPass(dir: string, options?: StepRunOptions, codeStamp = 'fixture-head'): Promise<void> {
   await persistPrdAuditVerdict(
     dir,
     {
@@ -86,7 +87,7 @@ async function writePrdPass(dir: string, options?: StepRunOptions): Promise<void
       diagnostics: [],
       recordedDispositions: [],
     },
-    { attemptId: options?.runId ?? 'fixture-run', codeStamp: 'fixture-head' },
+    { attemptId: options?.runId ?? 'fixture-run', codeStamp },
   );
 }
 
@@ -155,6 +156,34 @@ async function seedRoutedTasklessFixture(dir: string): Promise<void> {
 }
 
 describe('validation-group dispatch handshake retries', () => {
+  // Covers: task:5
+  it('invalidates a PRD-audit verdict when its reviewed code revision changes', async () => {
+    const { dir } = await fixture();
+    await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+    await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    await execa('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+    await mkdir(join(dir, 'src'), { recursive: true });
+    await writeFile(join(dir, 'src', 'runtime.ts'), 'export const version = 1;\n');
+    await execa('git', ['add', 'src/runtime.ts'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'fixture: baseline'], { cwd: dir });
+    const reviewedRevision = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+    await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', reviewedRevision], { cwd: dir });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
+    await writePrdPass(dir, { runId: 'prior-audit' }, reviewedRevision);
+    await writeFile(join(dir, 'src', 'runtime.ts'), 'export const version = 2;\n');
+    await execa('git', ['add', 'src/runtime.ts'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'fixture: independent code change'], { cwd: dir });
+
+    await expect(
+      verdictProducedByRun(dir, 'prd_audit', 'current-audit', { gate_code_validity: { enabled: true } }),
+    ).resolves.toEqual({
+      state: 'invalidated-code-stamp',
+      runId: 'prior-audit',
+      reason: 'gate-code-validity-rerun',
+    });
+  });
+
   it('persists a current taskless manual-test product defect and restages BUILD, test_suite, and build_review on the routed repair host', async () => {
     const { dir, statePath } = await fixture();
     await seedRoutedTasklessFixture(dir);
