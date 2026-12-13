@@ -18,6 +18,7 @@ const REMEDIATION_DISPOSITIONS = [
   ...REMEDIATION_TARGET_STEPS,
   REMEDIATION_PUBLICATION_DISPOSITION,
   REMEDIATION_EXISTING_TASK_DISPOSITION,
+  'no-work-owed',
   'halt',
 ] as const;
 
@@ -347,6 +348,16 @@ export function validateRemediationPlan(raw: unknown, projection: RemediationPro
     if (candidate.disposition === 'build' && candidate.tasks.length === 0 && projection.source !== 'build-stall') {
       diagnostics.push(`${field}.tasks requires at least one task for build`);
       continue;
+    }
+    if (candidate.disposition === 'no-work-owed') {
+      if (projection.source !== 'build-stall') {
+        diagnostics.push(`${field}.disposition no-work-owed is only valid for build-stall source`);
+        continue;
+      }
+      if (candidate.tasks.length !== 0) {
+        diagnostics.push(`${field}.tasks must be empty for no-work-owed`);
+        continue;
+      }
     }
     if (kind === 'stall' || kind === 'test') {
       const grammar = kind === 'stall' ? /^stall:[A-Za-z0-9][A-Za-z0-9._-]*$/ : /^test:[A-Za-z0-9][A-Za-z0-9._-]*$/;

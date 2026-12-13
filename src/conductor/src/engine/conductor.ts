@@ -5200,6 +5200,7 @@ export class Conductor {
         routingFence?: true;
       }
     | { kind: 'none'; reason: string }
+    | { kind: 'no-work-owed'; rationale: string; reason: string }
   > {
     // All production callers supply the provenance array. Keep this private
     // routing seam tolerant of legacy direct callers while the older fixture
@@ -5406,6 +5407,16 @@ export class Conductor {
     }
     if (typedPlan?.kind !== 'present') {
       return { kind: 'none', reason: lastFault };
+    }
+    const noWorkOwed = typedPlan.value.dispositions.find(
+      (disposition) => disposition.disposition === 'no-work-owed',
+    );
+    if (noWorkOwed !== undefined) {
+      return {
+        kind: 'no-work-owed',
+        rationale: noWorkOwed.rationale,
+        reason: noWorkOwed.rationale,
+      };
     }
     const plan = {
       gaps: remediationGapsFromTypedPlan(typedPlan.value.dispositions),
@@ -11597,7 +11608,8 @@ export class Conductor {
                   })();
                   if (
                     remediationOutcome === undefined ||
-                    (remediationOutcome.kind !== 'route' && (await haltGroupedRefusalRework(remediationOutcome)))
+                    (remediationOutcome.kind !== 'route' &&
+                      (await haltGroupedRefusalRework(remediationOutcome as unknown as RefusalRoundOutcome)))
                   )
                     return;
                   if (remediationOutcome.kind === 'route') {
@@ -11730,7 +11742,7 @@ export class Conductor {
                   }
                   if (
                     terminalAsBuiltRemediation.kind !== 'route' &&
-                    (await haltGroupedRefusalRework(terminalAsBuiltRemediation))
+                    (await haltGroupedRefusalRework(terminalAsBuiltRemediation as unknown as RefusalRoundOutcome))
                   )
                     return;
                 } else if (
@@ -11936,7 +11948,8 @@ export class Conductor {
                   })();
                   if (
                     remediationOutcome === undefined ||
-                    (remediationOutcome.kind !== 'route' && (await haltGroupedRefusalRework(remediationOutcome)))
+                    (remediationOutcome.kind !== 'route' &&
+                      (await haltGroupedRefusalRework(remediationOutcome as unknown as RefusalRoundOutcome)))
                   )
                     return;
 
@@ -12126,7 +12139,8 @@ export class Conductor {
                   })();
                   if (
                     remediationOutcome === undefined ||
-                    (remediationOutcome.kind !== 'route' && (await haltGroupedRefusalRework(remediationOutcome)))
+                    (remediationOutcome.kind !== 'route' &&
+                      (await haltGroupedRefusalRework(remediationOutcome as unknown as RefusalRoundOutcome)))
                   )
                     return;
 
@@ -14948,6 +14962,7 @@ export class Conductor {
                           routingFence?: true;
                         }
                       | { kind: 'none'; reason: string }
+                      | { kind: 'no-work-owed'; rationale: string; reason: string }
                       | undefined;
                     try {
                       outcome = await this.planRemediation(
@@ -15025,7 +15040,7 @@ export class Conductor {
                       process.off('SIGTERM', sigterm);
                       return;
                     }
-                    plannerFault = refusalRoundFault(outcome);
+                    plannerFault = refusalRoundFault(outcome as unknown as RefusalRoundOutcome);
                     // A `halt` or `none` (or an append-side throw) from
                     // planRemediation on a refusal round falls through to the
                     // refused over-scope block below: the operator must see the
