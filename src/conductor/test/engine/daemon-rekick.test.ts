@@ -13,6 +13,7 @@ import {
   resumeRebaseFirst,
   hasRebaseInProgress,
   abortRebase,
+  clearOrphanedUnmergedIndex,
   clearMarker,
   clearRetryableHaltMarker,
   listHaltedWorktrees,
@@ -984,6 +985,44 @@ function fakeDeps(opts: {
 }
 
 describe('engine/daemon-rekick — rekickSweep (FR-7/FR-9)', () => {
+  it('clears an orphaned unmerged index (no rebase in progress) before clearing the marker, and logs the paths', async () => {
+    const { deps, trace } = fakeDeps({ halted: ['orphan'] });
+    deps.clearOrphanedUnmergedIndex = async (slug) => {
+      trace.events.push(`reset:${slug}`);
+      return ['src/a.ts', 'src/b.ts'];
+    };
+
+    await expect(rekickSweep(deps, SHA_B)).resolves.toEqual({ cleared: ['orphan'], skipped: [] });
+    expect(trace.events).toContain('log:re-kick orphan: cleared orphaned unmerged index (src/a.ts, src/b.ts)');
+    expect(trace.events.indexOf('reset:orphan')).toBeLessThan(trace.events.indexOf('clear:orphan'));
+    expect(trace.events).not.toContain('abort:orphan');
+  });
+
+  it('never resets the index of a worktree whose rebase is really in progress', async () => {
+    const { deps, trace } = fakeDeps({ halted: ['mid-rebase'], rebasing: new Set(['mid-rebase']) });
+    deps.clearOrphanedUnmergedIndex = async (slug) => {
+      trace.events.push(`reset:${slug}`);
+      return ['src/a.ts'];
+    };
+
+    await expect(rekickSweep(deps, SHA_B)).resolves.toEqual({ cleared: ['mid-rebase'], skipped: [] });
+    expect(trace.events).toContain('abort:mid-rebase');
+    expect(trace.events).not.toContain('reset:mid-rebase');
+  });
+
+  it('leaves the marker intact and skips when the orphaned-index reset fails', async () => {
+    const { deps, trace } = fakeDeps({ halted: ['stuck'] });
+    deps.clearOrphanedUnmergedIndex = async () => {
+      throw new Error('reset refused');
+    };
+
+    await expect(rekickSweep(deps, SHA_B)).resolves.toEqual({ cleared: [], skipped: ['stuck'] });
+    expect(trace.events).not.toContain('clear:stuck');
+    expect(trace.events).toContain(
+      'log:re-kick stuck: unmerged-index reset FAILED (reset refused); leaving marker intact',
+    );
+  });
+
   it('clears every halted worktree and records the triggering SHA', async () => {
     const last = new Map<string, string>();
     const { deps, trace } = fakeDeps({ halted: ['a', 'b', 'c'], lastRekickSha: last });
@@ -1529,6 +1568,32 @@ describe('engine/daemon-rekick — real primitives (isolated repo)', () => {
     await git('add', '.');
     await git('commit', '-m', 'init');
     expect(await hasRebaseInProgress(dir)).toBe(false);
+  });
+
+  it('clearOrphanedUnmergedIndex resets unmerged paths left with no rebase state and reports them', async () => {
+    // A rebase that succeeds but whose autostash pop conflicts: git exits 0,
+    // removes the rebase state, and leaves the index unmerged.
+    await initTestRepo(dir);
+    await git('config', 'commit.gpgsign', 'false');
+    await writeFile(join(dir, 'f.txt'), 'init\n');
+    await git('add', '.');
+    await git('commit', '-m', 'init');
+    await git('checkout', '-b', 'feature/foo');
+    await writeFile(join(dir, 'g.txt'), 'branch\n');
+    await git('add', '.');
+    await git('commit', '-m', 'branch');
+    await git('checkout', 'main');
+    await writeFile(join(dir, 'f.txt'), 'base\n');
+    await git('commit', '-am', 'base');
+    await git('checkout', 'feature/foo');
+    await writeFile(join(dir, 'f.txt'), 'dirty\n');
+    await git('rebase', '--autostash', 'main');
+    expect(await hasRebaseInProgress(dir)).toBe(false);
+    expect(await git('diff', '--name-only', '--diff-filter=U')).toBe('f.txt');
+
+    expect(await clearOrphanedUnmergedIndex(dir)).toEqual(['f.txt']);
+    expect(await git('status', '--porcelain')).toBe('');
+    expect(await clearOrphanedUnmergedIndex(dir)).toEqual([]);
   });
 
   it('abortRebase throws when there is no rebase to abort', async () => {

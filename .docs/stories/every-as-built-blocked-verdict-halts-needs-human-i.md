@@ -69,7 +69,7 @@ tasks and route back to BUILD so that the feature converges without an operator.
 - [ ] Appended tasks render with the gate source, governing clause line, parent linkage, and Done when block; the plan amendment is committed the same way prd-audit appends are
 - [ ] The config kill switch exists, is validated, defaults to enabled, and its off state restores halt-always behavior in a test
 
-## Story 4: Remediation terminates — one lap, shared growth allowance
+## Story 4: Remediation terminates under a lap cap and shared growth allowance
 
 As the operator, I want as-built remediation bounded so that a surviving finding reaches me
 instead of looping.
@@ -80,13 +80,13 @@ instead of looping.
 - Given no prior as-built remediation lap, when tasks within the growth allowance are appended and build dispatches on them, then at that dispatch the ledger records one lap under the as-built gate key and the growth record's byGate breakdown gains the as-built key
 
 #### Negative Paths
-- Given one as-built lap already recorded, when the gate returns an all-REMEDIABLE BLOCKED outcome again, then its tasks are appended as pending, the feature halts with class kickback-cap at the build transition, no lap or growth is charged, and the halt body listing every finding with its class and clause
+- Given a configured one-lap limit, one as-built lap already recorded and no eligible extension, when the gate returns an all-REMEDIABLE BLOCKED outcome again, then its tasks are appended as pending, the feature halts with class kickback-cap at the build transition, no lap or growth is charged, and the halt body listing every finding with its class and clause
 - Given the requested task count exceeds the remaining shared growth allowance, when admission runs, then the tasks are appended as pending and the feature halts with class kickback-cap at the build transition naming the allowance and the findings, with no lap or growth charged
 - Given a remediation lap whose rebuild produced no tree movement or net resolved-task progress and whose effective review still fails unchanged, when the no-op escalation check runs for the as-built gate, then the lap escalates to a halt instead of re-dispatching; a passing effective review ends the cycle even without tree movement
 - Given an as-built lap is recorded, when the ledger is inspected, then build_review's cumulative counter and prd_audit's lap counter are unchanged (isolation test)
 
 ### Done When
-- [ ] The as-built gate has its own lap cap config key (default 1) resolved through the per-gate cap function, validated in config, and documented
+- [ ] The as-built gate has its own lap cap config key (tier-derived default) resolved through the per-gate cap function, validated in config, and documented
 - [ ] Ledger tests prove lap recording under the as-built gate key at build dispatch, growth byGate accounting at build dispatch, cap and allowance halts with class kickback-cap at the build transition with nothing charged, and counter isolation
 - [ ] The capture/check no-op escalation pair is armed for the as-built gate with a test for the zero-progress halt
 

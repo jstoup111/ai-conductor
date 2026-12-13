@@ -47,11 +47,15 @@ or surfaced as a halt instead of being counted as a failed claim and deleted by 
 #### Happy Path
 - Given a routed BUILD attempt that wrote `.pipeline/halt-user-input-required` containing `Need user decision: sync the worktree` and returned a malformed claim, when the attempt settles in daemon auto mode, then a `build_stall` event with reason `halt_marker` is emitted, `.pipeline/build-stall-question.md` contains `Need user decision: sync the worktree`, the marker is cleared by the conductor, and no `step_retry` event carries a reason beginning `routed prerequisite claim`.
 - Given a routed BUILD attempt that wrote the same marker and returned a well-formed `blocked-by-prerequisite` claim, when the attempt settles, then the claim is not settled, no reroute happens, the routed host's branch tip and repair marker are unchanged, and a `build_stall` event with reason `halt_marker` is emitted.
+- Given a BUILD attempt on any path, routed or not, that wrote `.pipeline/halt-user-input-required` and whose step runner then reported failure, when the attempt settles, then it reaches the same halt-marker stall handling as a successful attempt: a `build_stall` event with reason `halt_marker` is emitted, the marker is cleared by the conductor, no `step_retry` event is emitted for that attempt, and the engine does not commit the failed attempt's uncommitted work (#3706).
 
 #### Negative Paths
+- Given a failed BUILD attempt that wrote no `.pipeline/halt-user-input-required` marker, when the attempt settles, then it keeps the ordinary retry with the runner's failure as the `step_retry` reason and no `build_stall` event with reason `halt_marker` is emitted (#3706).
 - Given a routed BUILD attempt that returned a malformed claim and wrote no `.pipeline/halt-user-input-required` marker, when the attempt settles, then it remains an ordinary failed attempt whose `step_retry` reason is the Story 1 malformed detail and no `build_stall` event with reason `halt_marker` is emitted.
 
 ### Done When
 - [ ] A conductor test with a marker and a malformed claim shows a `build_stall` event with reason `halt_marker`, the marker text in `.pipeline/build-stall-question.md`, and no `step_retry` event whose reason begins `routed prerequisite claim`.
 - [ ] A conductor test with a marker and a well-formed claim shows `settleRoutedBuildClaim` is not called and the host branch tip and repair marker are unchanged.
 - [ ] A conductor test without a marker shows the malformed-claim attempt still emits `step_retry` with the Story 1 detail.
+- [ ] A conductor test with a marker and a failed step runner result shows one `build_stall` event with reason `halt_marker`, no `step_retry` event for `build`, no `build_uncommitted_work` event, and the marker removed (#3706).
+- [ ] A conductor test with a failed step runner result and no marker shows `step_retry` events carrying the runner's failure output and no `halt_marker` stall (#3706).

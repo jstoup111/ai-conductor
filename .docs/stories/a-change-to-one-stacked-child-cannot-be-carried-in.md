@@ -336,12 +336,12 @@ judged against the right base, so that a restack neither wipes valid passes nor 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a restack moves the active child 2 with an unchanged replay, when the transition runs, then child 2's passed region gates stay passed in `.pipeline/children/2/`.
+- Given a restack moves the active child 2 with an unchanged replay and valid evidence that all required gate inputs including dependencies remain unchanged, when the transition runs, then child 2's passed region gates stay passed in `.pipeline/children/2/`.
 - Given a restack moves the active child 2, and the new parent's changes intersect a passed region gate's inputs, when the transition runs, then that gate is invalidated in `.pipeline/children/2/`, and no flat region verdict is written.
 - Given a restack moves closed child 1, when it applies, then: child 1's verdict files and closure position are unchanged; `restack_applied` for child 1 lists, in `wouldInvalidate`, the gates the same policy would invalidate.
 - Given a restack moves a child whose commits carry evidence stamps and `task-status` commits, when it applies, then evidence stamps, task-status commits, the retained RED proof and `provenanceHeadSha` resolve to the new SHAs.
 - Given a `feature-repair` restack whose originating commit `X` changes a path in the leaf's review inputs, when whole-feature and leaf gates are re-judged, then the gates whose inputs include that path are invalidated, even though the default branch did not move.
-- Given a `feature-repair` restack whose commit `X` changes only paths outside every passed gate's inputs, when the gates are re-judged, then they stay passed.
+- Given a `feature-repair` restack whose commit `X` changes only paths outside every passed gate's inputs and whose evidence proves those inputs remain valid, when the gates are re-judged, then they stay passed.
 
 #### Negative Paths
 - Given a restack leaves the leaf in place while the last intermediate child has just closed, when the cursor checks for a pending leaf move, then the leaf move is still reported pending.

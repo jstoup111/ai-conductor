@@ -151,6 +151,8 @@ Adopt **Option A**.
    - **Lap cap is the bound:** the gate's existing tier lap cap (S2, M3, L4, operator-configurable)
      remains the bound on repeated laps. A recurrence costs a lap and no plan growth. No separate
      recurrence limit or halt class is added.
+
+     > **Amended 2026-12-12 by #3746:** The ordinary lap bound permits one shared extension for verified progress. A recurrence disqualifies the repair. Individual closure evidence on a blocked review cannot pass the gate. See [the shared extension decision](adr-2026-12-12-verified-progress-extension.md).
 6. **Every source finding is recorded with its result.**
    - **Accepted plan:** after an accepted gap-plan and its successful append or binding, the engine
      writes each as-built finding to the store:

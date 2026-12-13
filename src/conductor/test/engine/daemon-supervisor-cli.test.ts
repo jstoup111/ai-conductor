@@ -53,7 +53,8 @@ function makeFakeSupervisor(throwOn?: { method: string; error: Error }): {
   >;
 } {
   const calls: MethodCall[] = [];
-  const makeMethod = (method: string) =>
+  const makeMethod =
+    (method: string) =>
     async (...args: unknown[]): Promise<void> => {
       calls.push({ method, args });
       if (throwOn?.method === method) throw throwOn.error;
@@ -108,10 +109,7 @@ describe('dispatchDaemonSupervisor: verb → supervisor method routing', () => {
     const { calls, supervisor } = makeFakeSupervisor();
     const out: string[] = [];
 
-    const code: number = await dispatch(
-      { verb: 'stop' },
-      { supervisor, cwd: CWD, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'stop' }, { supervisor, cwd: CWD, out: (l: string) => out.push(l) });
 
     expect(code).toBe(0);
     expect(calls).toHaveLength(1);
@@ -140,10 +138,7 @@ describe('dispatchDaemonSupervisor: verb → supervisor method routing', () => {
     const { calls, supervisor } = makeFakeSupervisor();
     const out: string[] = [];
 
-    const code: number = await dispatch(
-      { verb: 'connect' },
-      { supervisor, cwd: CWD, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'connect' }, { supervisor, cwd: CWD, out: (l: string) => out.push(l) });
 
     expect(code).toBe(0);
     expect(calls).toHaveLength(1);
@@ -157,10 +152,7 @@ describe('dispatchDaemonSupervisor: verb → supervisor method routing', () => {
     const { calls, supervisor } = makeFakeSupervisor();
     const out: string[] = [];
 
-    const code: number = await dispatch(
-      { verb: 'debug' },
-      { supervisor, cwd: CWD, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'debug' }, { supervisor, cwd: CWD, out: (l: string) => out.push(l) });
 
     expect(code).toBe(0);
     expect(calls).toHaveLength(1);
@@ -184,10 +176,11 @@ describe('dispatchDaemonSupervisor: heap-cap command validation', () => {
         cwd: CWD,
         out: (line: string) => out.push(line),
         ensureFresh: async () => {},
-        loadConfig: async () => ({
-          ok: false,
-          error: { type: 'validation_error', message: `${message}: ${value}` },
-        }) as never,
+        loadConfig: async () =>
+          ({
+            ok: false,
+            error: { type: 'validation_error', message: `${message}: ${value}` },
+          }) as never,
       },
     );
 
@@ -420,10 +413,7 @@ describe('dispatchDaemonSupervisor: generic Error from attach forwards message (
     const { supervisor } = makeFakeSupervisor({ method: 'attach', error: sessionError });
     const out: string[] = [];
 
-    const code: number = await dispatch(
-      { verb: 'connect' },
-      { supervisor, cwd: CWD, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'connect' }, { supervisor, cwd: CWD, out: (l: string) => out.push(l) });
 
     expect(code).not.toBe(0);
     expect(out.length).toBeGreaterThan(0);
@@ -438,10 +428,7 @@ describe('dispatchDaemonSupervisor: generic Error from attach forwards message (
     const { supervisor } = makeFakeSupervisor({ method: 'attach', error: sessionError });
     const out: string[] = [];
 
-    const code: number = await dispatch(
-      { verb: 'debug' },
-      { supervisor, cwd: CWD, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'debug' }, { supervisor, cwd: CWD, out: (l: string) => out.push(l) });
 
     expect(code).not.toBe(0);
     expect(out.join('\n')).toMatch(/No daemon session/);
@@ -469,10 +456,7 @@ describe('dispatchDaemonSupervisor: pause/resume drive the pause marker, not the
     const { calls, supervisor } = makeFakeSupervisor();
     const out: string[] = [];
 
-    const code: number = await dispatch(
-      { verb: 'pause' },
-      { supervisor, cwd: repo, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'pause' }, { supervisor, cwd: repo, out: (l: string) => out.push(l) });
 
     expect(code).toBe(0);
     expect(await isPaused(repo)).toBe(true);
@@ -486,10 +470,7 @@ describe('dispatchDaemonSupervisor: pause/resume drive the pause marker, not the
     const out: string[] = [];
 
     await dispatch({ verb: 'pause' }, { supervisor, cwd: repo, out: (l: string) => out.push(l) });
-    const code: number = await dispatch(
-      { verb: 'pause' },
-      { supervisor, cwd: repo, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'pause' }, { supervisor, cwd: repo, out: (l: string) => out.push(l) });
 
     expect(code).toBe(0);
     expect(await isPaused(repo)).toBe(true);
@@ -503,10 +484,7 @@ describe('dispatchDaemonSupervisor: pause/resume drive the pause marker, not the
     const out: string[] = [];
 
     await dispatch({ verb: 'pause' }, { supervisor, cwd: repo, out: (l: string) => out.push(l) });
-    const code: number = await dispatch(
-      { verb: 'resume' },
-      { supervisor, cwd: repo, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'resume' }, { supervisor, cwd: repo, out: (l: string) => out.push(l) });
 
     expect(code).toBe(0);
     expect(await isPaused(repo)).toBe(false);
@@ -519,10 +497,7 @@ describe('dispatchDaemonSupervisor: pause/resume drive the pause marker, not the
     const { supervisor } = makeFakeSupervisor();
     const out: string[] = [];
 
-    const code: number = await dispatch(
-      { verb: 'resume' },
-      { supervisor, cwd: repo, out: (l: string) => out.push(l) },
-    );
+    const code: number = await dispatch({ verb: 'resume' }, { supervisor, cwd: repo, out: (l: string) => out.push(l) });
 
     expect(code).toBe(0);
     expect(await isPaused(repo)).toBe(false);
@@ -627,9 +602,7 @@ describe('dispatchDaemonSupervisor: restart — immediate (idle/paused) vs queue
     expect(calls).toHaveLength(0); // no tmux respawn — the daemon fires it later
     expect(out.join('\n')).toMatch(/feature-in-flight/);
 
-    const intent = await (consumeOnBoot as (r: string) => Promise<{ blockingSlug?: string } | null>)(
-      repo,
-    );
+    const intent = await (consumeOnBoot as (r: string) => Promise<{ blockingSlug?: string } | null>)(repo);
     expect(intent).toBeTruthy();
     expect(intent!.blockingSlug).toBe('feature-in-flight');
   });
@@ -808,10 +781,27 @@ describe('dispatchDaemonSupervisor: restart — immediate (idle/paused) vs queue
     expect(calls).toHaveLength(0); // supervisor.restart was NOT called
     expect(out.join('\n')).toMatch(/test-feature/);
 
-    const intent = await (consumeOnBoot as (r: string) => Promise<{ blockingSlug?: string } | null>)(
-      repo,
-    );
+    const intent = await (consumeOnBoot as (r: string) => Promise<{ blockingSlug?: string } | null>)(repo);
     expect(intent).toBeTruthy();
     expect(intent!.blockingSlug).toBe('test-feature');
+  });
+});
+
+describe('resolveDaemonForegroundCommand — config the running engine rejects (#3756)', () => {
+  const rejected = async () => ({
+    ok: false as const,
+    error: { type: 'validation_error' as const, message: 'Unknown key in test_suite: "pre_check"' },
+  });
+
+  it('refuses by default and, when tolerant, keeps the heap cap the running daemon was launched with', async () => {
+    const resolve = requireFn(await load(), 'resolveDaemonForegroundCommand');
+
+    await expect(resolve('/fake/repo', rejected)).rejects.toThrow('Unknown key in test_suite: "pre_check"');
+
+    const command = await resolve('/fake/repo', rejected, {
+      tolerateInvalidConfig: true,
+      env: { NODE_OPTIONS: '--enable-source-maps --max-old-space-size=6144' },
+    });
+    expect(command).toMatch(/^NODE_OPTIONS=--max-old-space-size=6144 .* daemon --continuous$/);
   });
 });

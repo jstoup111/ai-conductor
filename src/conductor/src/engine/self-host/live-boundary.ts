@@ -185,13 +185,25 @@ const CLAUDE_PROVIDER_STATE_VOLATILE: readonly string[] = [
   // (medium-tier-evaluator-policy-enforce-at-the-conduc). Patterns are
   // segment-anchored (see `matchesSegmentPattern`), so a renamed cache version
   // still matches. STAY FINGERPRINTED: `plugins/installed_plugins.json` (what is
-  // installed), `plugins/cache/` (installed plugin code), `plugins/store/`, and
-  // every synced plugin content file.
+  // installed), `plugins/cache/` (installed plugin code), and every synced
+  // plugin content file. (`plugins/store` is excluded separately, below.)
   'plugins/plugin-*-cache*.json',
   'plugins/.last_inuse_sweep',
   'plugins/synced/.bucket-*',
   'plugins/synced/**/.marketplaces.json',
   'plugins/synced/**/.last-complete-round',
+  'plugins/store', // per-plugin runtime key/value state the CLI's BUILT-IN plugins write, one
+  // `cc-plugin-<name>_builtin-<hash>.json` each. Usage telemetry, not
+  // installed plugin content: the agents-md plugin rewrites its file
+  // (`{"usage-rows-queued": "<uuid> claude-md-or-agents-md ok"}`) whenever
+  // ANY Claude session on the machine reads CLAUDE.md/AGENTS.md, so every
+  // concurrent session trips the guard. No config, hook wiring, skills,
+  // or credential material lives here. Verified 2026-12-13 as the sole
+  // diff ("0 added, 0 removed, 1 changed: changed
+  // plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json") behind
+  // 2 false halts, one discarding a 19-minute build_review run. Only this
+  // subtree: `installed_plugins.json`, `plugins/cache/` and synced plugin
+  // content stay fingerprinted.
   'policy-limits.json.stamp.json', // fetch stamp the CLI rewrites on its own policy-limits refresh
   // cycle; verified 2026-09-25 as the sole diff ("changed
   // policy-limits.json.stamp.json", 3 occurrences) behind a false
@@ -246,6 +258,24 @@ const CODEX_PROVIDER_STATE_VOLATILE: readonly string[] = [
   'tui-thread-reference-capabilities', // one zero-byte marker per Codex thread id, added as threads
   // open — same category as thread-writer-locks. Verified 2026-11-20 as
   // the sole diff ("1 added") behind 3 false halts.
+  'app-server-daemon/daemon.stderr.log', // the app-server daemon's own stderr log, sibling of the
+  // updater log above: ERROR lines ("failed to refresh available models:
+  // request timed out", "write_stdin failed: Unknown process id") appended
+  // by the long-lived daemon whenever any Codex session misbehaves.
+  // Verified 2026-12-13 as the sole diff ("0 added, 0 removed, 1 changed:
+  // changed app-server-daemon/daemon.stderr.log") behind a false halt.
+  // The daemon's pid files and socket link stay fingerprinted.
+  'app-server-daemon/daemon.stderr.log.previous', // the same log's rotation target, rewritten when
+  // the daemon restarts; entries match exact-or-subtree, so the rotated
+  // name needs its own entry.
+  'slash_command_usage.json', // recency lists the TUI rewrites on every slash command / @-mention in
+  'mention_usage.json', // ANY Codex session: a JSON array of command names (`["model","clear"]`)
+  // and one of mentioned file paths. Usage history like history.jsonl —
+  // no config, hook wiring, or credential material. Verified 2026-12-13
+  // as the sole diff ("0 added, 0 removed, 2 changed: changed
+  // mention_usage.json; changed slash_command_usage.json") behind 2
+  // false halts. Their zero-byte `.lock` siblings showed no churn and
+  // stay fingerprinted.
   // Codex's own SQLite stores at the provider-state ROOT — `goals_1`, `logs_2`,
   // `memories_1`, `state_5` today — plus their WAL sidecars, written continuously
   // by any running session. Matched by pattern rather than enumerated because the

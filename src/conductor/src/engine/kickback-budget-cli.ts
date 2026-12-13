@@ -38,7 +38,7 @@ import {
 import { HALT_CLASS_MARKER } from './halt-marker.js';
 import { RECOVERABLE_CAP_HALT_CLASS_BY_GATE } from './halt-classification.js';
 import { readKickbackHaltGeneration } from './daemon-rekick.js';
-import { loadConfig, loadMergedConfig } from './config.js';
+import { loadMergedConfig } from './config.js';
 import {
   kickbackBudgetFallbackLimit,
   readPlanGrowthBudget,
@@ -110,13 +110,13 @@ async function defaultsFor(worktree: string, root: string): Promise<BudgetDefaul
   };
 }
 
-/** Resolve the shared plan-growth accounting view without consulting halt prose. */
+/** Resolve the shared plan-growth view from the merged config BUILD enforces (#3705), never halt prose. */
 async function planGrowthViewFor(
   worktree: string,
   root: string,
   ledger: KickbackLedger,
 ): Promise<KickbackPlanGrowthView> {
-  const config = await loadConfig(root);
+  const config = await loadMergedConfig(root);
   const budget = await readPlanGrowthBudget(worktree, config.ok ? config.config : ({} as HarnessConfig), {
     persist: false,
   });

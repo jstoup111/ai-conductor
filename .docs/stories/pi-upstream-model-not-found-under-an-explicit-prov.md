@@ -63,7 +63,7 @@ As an operator, I want auth failures, rate limits, balance refusals, and server 
 
 #### Happy Path
 - Given each committed Pi 1.0.0 capture E2, E3, E4, E5, E6, E7, E8, and E9, when it is replayed through the adapter, then its result keeps the classification it had before this change and has no `modelUnavailable`
-- Given the committed capture E11 (DeepSeek's `402: {"message":"Insufficient Balance ...` refusal, request id masked to zeros), when it is replayed, then the result is an ordinary failure with none of `modelUnavailable`, `authFailure`, `rateLimited`, or `usageExhausted`
+- Given the committed capture E11 (DeepSeek's `402: {"message":"Insufficient Balance ...` refusal, request id masked to zeros), when it is replayed, then the result is usage exhaustion (`rateLimited: true`, `usageExhausted: true`) with neither `modelUnavailable` nor `authFailure` (#3703)
 - Given Pi exits 1 with the plain stderr `Error: Model "x" not found. Use --list-models to see available models.`, when the adapter classifies the run, then the result still has `modelUnavailable: true` as before this change
 
 #### Negative Paths
@@ -73,6 +73,6 @@ As an operator, I want auth failures, rate limits, balance refusals, and server 
 - Given the default test suite runs, when the Pi capture tests execute, then every Pi run is served by an injected fake subprocess and the real `execa` is never called
 
 ### Done When
-- [ ] The committed fixture `pi-1.0.0-e11-insufficient-balance-deepseek.jsonl` exists, contains no unmasked request id, and replays to an ordinary failure
+- [ ] The committed fixture `pi-1.0.0-e11-insufficient-balance-deepseek.jsonl` exists, contains no unmasked request id, and replays to usage exhaustion with no `modelUnavailable` (#3703)
 - [ ] The capture test asserts the E10 and E11 fixtures' terminal `errorMessage` values byte for byte, and that `execa` is not called
 - [ ] Tests for the 401-, 429-, and stderr-channel look-alikes observe no `modelUnavailable`

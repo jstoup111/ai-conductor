@@ -19,6 +19,7 @@ I can judge the right requirements without losing obligations to truncation.
 #### Happy Path
 - Given an active plan with sealed stories, applicable PRD intent, coherence mapping, changes and available prior findings/decisions, when an audit is prepared, then the reviewer receives one versioned input containing every authoritative criterion and its happy/negative classification, task ownership and completion conditions, plan intent, applicable requirements and mappings, changes, and attributable available history.
 - Given technical-track work with no applicable PRD and no prior history, when an audit is prepared, then those absences are explicit and the complete story/task evidence remains available.
+- Given an active plan with no Technical Approach section, when an audit is prepared, then the reviewer receives the plan's title as its plan intent and the audit proceeds (amended 2026-12-13 by #3765).
 - Given changed-source excerpts that exceed the permitted diff capacity, when the audit is prepared, then the omitted files are identified with their content identity and remain available for read-only inspection, while structured obligations stay complete.
 
 #### Negative Paths
@@ -138,7 +139,7 @@ As an operator, I want the new carrier to preserve the decisions the audit alrea
 
 #### Negative Paths
 - Given a proposed repair not owned by an active task, when repair admission checks it, then no new repair authority is inferred from a report, a requirement association or a no-owner scope observation.
-- Given exhausted lap or growth allowance, when the next admitted BUILD repair would dispatch, then the existing cap halt and pending-repair state are preserved rather than resetting the allowance during conversion.
+- Given an exhausted lap allowance without an eligible extension or an exhausted growth allowance, when the next admitted BUILD repair would dispatch, then the existing cap halt and pending-repair state are preserved rather than resetting the allowance during conversion.
 - Given a happy/negative criterion classification that cannot be resolved, when a PLAN_GAP is evaluated, then it halts as a plan gap like every other PLAN_GAP and nothing is recorded as shippable (amended 2026-12-13 by #3326).
 - Given mixed blocking grades or incomplete evidence, when a recordable gap or widening is also present, then that recordable item cannot override the other blockers and pass the gate.
 

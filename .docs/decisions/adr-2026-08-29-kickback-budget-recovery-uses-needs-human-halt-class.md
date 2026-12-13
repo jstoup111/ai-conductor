@@ -124,6 +124,11 @@ and the pure budget view remain authoritative; and mechanical-fault state remain
 > 3. Authority is unchanged: the same TTY-bound operator command, park, lease, staged adjustment,
 >    authorization event (which records the allowance), resume authorization, and daemon-side clear.
 >    No unattended or automatic grant of either allowance exists.
+>
+> **Amended 2026-12-12 by #3746:** The sole exception is one project-preauthorized repair
+> before a lap-limit halt under [the verified progress decision](adr-2026-12-12-verified-progress-extension.md).
+> It cannot raise either cap, grant growth, admit persistent refusal rework at exhaustion,
+> or clear a halt. Recovery after a halt still requires operator action.
 > 4. The halt body names the exhausted allowance and the exact recovery command. That text is
 >    diagnostic only; nothing parses it (D2).
 

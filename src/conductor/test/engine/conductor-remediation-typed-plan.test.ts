@@ -1,10 +1,13 @@
 // Covers: task:19, task:20
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { Conductor, type StepRunner } from '../../src/engine/conductor.js';
+import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
+import { AS_BUILT_VERDICT_CONTRACT_VERSION, stampAsBuiltFindingIds } from '../../src/engine/as-built-contract.js';
+import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { REMEDIATION_TYPED_PLAN_PATH, remediationTypedPlanPath } from '../../src/engine/remediation-plan-store.js';
 import { parseChildId } from '../../src/engine/child-context.js';
@@ -14,7 +17,14 @@ import { DefaultStepRunner } from '../../src/engine/step-runners.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import type { RemediationPlanProviderOutcome } from './remediation-plan-fixtures.js';
-import type { RemediationProjectionLimits } from '../../src/engine/remediation-projection.js';
+import type {
+  RemediationProjectionDependencies,
+  RemediationProjectionLimits,
+} from '../../src/engine/remediation-projection.js';
+import {
+  buildRemediationProjection,
+  renderRemediationPromptProjection,
+} from '../../src/engine/remediation-projection.js';
 import type { ConductState } from '../../src/types/index.js';
 import { createRemediationPlanProviderFixture } from './remediation-plan-fixtures.js';
 
@@ -111,11 +121,53 @@ function buildStallOutput() {
   };
 }
 
+function asBuiltOutput() {
+  return {
+    version: 'v1',
+    dispositions: [
+      {
+        reference: { kind: 'as-built-finding', id: 'as-built:fixture-as-built:1' },
+        disposition: 'existing-task',
+        category: null,
+        rationale: 'Task 1 owns the as-built repair.',
+        tasks: [],
+        boundTaskIds: ['1'],
+        reconciliation: { relation: 'new', reason: 'This fixture finding has no prior case.' },
+      },
+    ],
+  };
+}
+
+function validationGroupOutput(refusalEvidence: readonly { readonly decisionId: string }[]) {
+  return {
+    ...output(),
+    dispositions: [
+      ...output().dispositions,
+      ...asBuiltOutput().dispositions,
+      ...refusalEvidence.map((entry) => ({
+        reference: { kind: 'refusal', id: entry.decisionId },
+        disposition: 'build',
+        category: null,
+        rationale: 'Remove the refused behavior from the delivered flow.',
+        tasks: [{ id: `remove-${entry.decisionId}`, title: 'Remove the refused behavior.' }],
+        boundTaskIds: [],
+      })),
+    ],
+  };
+}
+
 const refusal = {
   key: 'S9.1',
   decisionId: 'decision-refused-9',
   revision: 2,
   rationale: 'The operator declined this behavior.',
+};
+
+const asBuiltPolicy: AsBuiltPolicy = {
+  reachability: { enabled: true, reason: 'fixture' },
+  planGap: { enabled: true, reason: 'fixture' },
+  adrCompliance: { enabled: true, reason: 'fixture' },
+  diagramDrift: { enabled: true, reason: 'fixture' },
 };
 
 function refusalOutput(overrides: Record<string, unknown> = {}) {
@@ -149,7 +201,13 @@ async function fixture(
     evidenceDirectory?: boolean;
     skipPlanRemediation?: boolean;
     activeChild?: 3 | 4;
+    asBuiltRound?: boolean;
+    asBuiltCases?: readonly Record<string, unknown>[];
+    attemptRunId?: string;
+    corruptKickbackLedger?: boolean;
+    malformedCaseStore?: boolean;
     remediationProjectionLimitOverrides?: Partial<RemediationProjectionLimits>;
+    remediationProjectionDependencies?: RemediationProjectionDependencies;
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'conductor-remediation-typed-plan-'));
@@ -168,6 +226,21 @@ async function fixture(
     }),
     'utf8',
   );
+  if (options.asBuiltCases !== undefined) {
+    await writeFile(
+      join(root, '.pipeline', 'remediation-cases.json'),
+      JSON.stringify({
+        version: 'v4',
+        feature: { version: 'v1', repository: 'acme/conductor', feature: 'typed-plan-fixture' },
+        cases: [],
+        prdWideningCases: [],
+        asBuiltCases: options.asBuiltCases,
+        suppressions: [],
+        outbox: [],
+      }),
+      'utf8',
+    );
+  }
   await persistPrdAuditVerdict(
     root,
     {
@@ -189,8 +262,32 @@ async function fixture(
       diagnostics: [],
       recordedDispositions: [],
     },
-    { attemptId: 'fixture-prd-audit', codeStamp: null },
+    { attemptId: options.attemptRunId ?? 'fixture-prd-audit', codeStamp: null },
   );
+  if (options.asBuiltRound) {
+    await persistAsBuiltVerdict(
+      root,
+      stampAsBuiltFindingIds(
+        {
+          version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+          verdict: 'BLOCKED',
+          reachability: [],
+          driftNotes: [],
+          violations: 'Fixture as-built finding.',
+          resolution: 'Repair Task 1.',
+          findings: [
+            {
+              class: 'REMEDIABLE',
+              reference: { kind: 'plan-task', taskId: '1' },
+              summary: 'Fixture as-built finding.',
+            },
+          ],
+        },
+        'fixture-as-built',
+      ),
+      { attemptId: 'fixture-as-built', codeStamp: null, policy: asBuiltPolicy },
+    );
+  }
   // This is intentionally contradictory legacy prose. The conductor must not
   // read it after the typed-plan migration.
   await writeFile(
@@ -243,11 +340,15 @@ async function fixture(
     verifyArtifacts: false,
     config,
     remediationProjectionLimitOverrides: options.remediationProjectionLimitOverrides,
+    remediationProjectionDependencies: options.remediationProjectionDependencies,
   });
   if (options.activeChild !== undefined) {
     (conductor as unknown as { activeRegionChild: ReturnType<typeof parseChildId> }).activeRegionChild = parseChildId(
       options.activeChild,
     );
+  }
+  if (options.attemptRunId !== undefined) {
+    (conductor as unknown as { currentRunId: string }).currentRunId = options.attemptRunId;
   }
   const source = options.source ?? 'prd-audit';
   const evidenceFile = options.evidenceFile ?? '.pipeline/prd-audit.md';
@@ -257,6 +358,8 @@ async function fixture(
     await mkdir(dirname(join(root, evidenceFile)), { recursive: true });
     await writeFile(join(root, evidenceFile), options.stallQuestion, 'utf8');
   }
+  if (options.corruptKickbackLedger) await writeFile(join(root, '.pipeline', 'kickback-ledger.json'), '{', 'utf8');
+  if (options.malformedCaseStore) await writeFile(join(root, '.pipeline', 'remediation-cases.json'), '{', 'utf8');
   const state = { session_started_at: Date.now() - 1_000, feature_desc: 'feature' } as ConductState;
   // This focused planner seam normally runs after Conductor.run has captured
   // the mutation baseline. Seed that lifecycle-owned baseline so a mechanical
@@ -276,7 +379,16 @@ async function fixture(
         }
       ).planRemediation(state, ALL_STEPS, 'PRD audit reported repairable criteria.', {
         source,
-        evidence: [{ gate: source.includes('stall') ? 'build' : 'prd_audit', evidenceFile }],
+        evidence: [
+          {
+            gate: source.includes('stall')
+              ? 'build'
+              : source === 'as-built'
+                ? 'architecture_review_as_built'
+                : 'prd_audit',
+            evidenceFile,
+          },
+        ],
       } as never);
   return {
     root,
@@ -509,6 +621,181 @@ describe('Conductor typed remediation-plan admission', () => {
     },
   );
 
+  // Covers: task:1
+  it('writes attempt history before invoking the as-built remediate runner', async () => {
+    const cases = Array.from({ length: 11 }, (_, index) => ({
+      id: `case-${index + 1}`,
+      domain: 'as_built',
+      status: 'open',
+      recurrenceCount: 1,
+      repairTaskIds: ['1'],
+      sources: [
+        {
+          findingId: `as-built:prior:${index + 1}`,
+          attemptId: 'prior',
+          class: 'REMEDIABLE',
+          reference: { kind: 'plan-task', taskId: '1' },
+          summary: `Case ${index + 1}: ${'complete durable source '.repeat(40)}`,
+          relation: 'new',
+          reason: 'The prior as-built review recorded this source.',
+        },
+      ],
+    }));
+    const result = await fixture('codex', [{ kind: 'structured', finalStructuredResult: asBuiltOutput() }], 2, {
+      source: 'as-built',
+      asBuiltRound: true,
+      asBuiltCases: cases,
+    });
+
+    expect(result.provider.invocationCount).toBe(1);
+    const history = await readdir(join(result.root, '.pipeline', 'remediation-history'));
+    const activeName = history.find((name) => name.endsWith('.active.json'));
+    expect(activeName).toBeDefined();
+    const active = JSON.parse(
+      await readFile(join(result.root, '.pipeline', 'remediation-history', activeName!), 'utf8'),
+    );
+    expect(Buffer.byteLength(JSON.stringify(active.priorAsBuiltCases), 'utf8')).toBeGreaterThan(8 * 1024);
+    expect(active.priorAsBuiltCases).toEqual(
+      expect.arrayContaining(
+        cases.map((entry) =>
+          expect.objectContaining({
+            id: entry.id,
+            repairTasks: [{ id: '1', resolution: 'completed' }],
+          }),
+        ),
+      ),
+    );
+  });
+
+  // Covers: task:1
+  it('writes both empty history files before invoking the as-built remediate runner', async () => {
+    const result = await fixture('codex', [{ kind: 'structured', finalStructuredResult: asBuiltOutput() }], 2, {
+      source: 'as-built',
+      asBuiltRound: true,
+    });
+
+    expect(result.provider.invocationCount).toBe(1);
+    const history = await readdir(join(result.root, '.pipeline', 'remediation-history'));
+    const activeName = history.find((name) => name.endsWith('.active.json'));
+    const resolvedName = history.find((name) => name.endsWith('.resolved.json'));
+    expect(activeName).toBeDefined();
+    expect(resolvedName).toBeDefined();
+    await expect(readFile(join(result.root, '.pipeline', 'remediation-history', activeName!), 'utf8')).resolves.toBe(
+      JSON.stringify({ pendingAsBuiltFindings: [], priorAsBuiltCases: [], priorLaps: [], refusals: [] }),
+    );
+    await expect(readFile(join(result.root, '.pipeline', 'remediation-history', resolvedName!), 'utf8')).resolves.toBe(
+      JSON.stringify({ pendingAsBuiltFindings: [], priorAsBuiltCases: [], priorLaps: [], refusals: [] }),
+    );
+  });
+
+  // Covers: task:2
+  it('omits prior as-built cases from both files in a PRD-audit-only dispatch', async () => {
+    const result = await fixture('codex');
+
+    expect(result.provider.invocationCount).toBe(1);
+    const history = await readdir(join(result.root, '.pipeline', 'remediation-history'));
+    const [activeName, resolvedName] = [
+      history.find((name) => name.endsWith('.active.json')),
+      history.find((name) => name.endsWith('.resolved.json')),
+    ];
+    expect(activeName).toBeDefined();
+    expect(resolvedName).toBeDefined();
+    const [active, resolved] = await Promise.all(
+      [activeName, resolvedName].map((name) =>
+        readFile(join(result.root, '.pipeline', 'remediation-history', name!), 'utf8').then(JSON.parse),
+      ),
+    );
+    expect(active).not.toHaveProperty('priorAsBuiltCases');
+    expect(resolved).not.toHaveProperty('priorAsBuiltCases');
+  });
+
+  // Covers: task:1
+  it('dispatches a validation-group gap plan with over 512 KiB of complete history', async () => {
+    const refusals = Array.from({ length: 3 }, (_, index) => ({
+      key: `S9.${index + 1}`,
+      decisionId: `refusal-large-${index + 1}`,
+      revision: 1,
+      rationale: `Refusal ${index + 1} remains part of the complete history.`,
+    }));
+    const result = await fixture(
+      'codex',
+      [{ kind: 'structured', finalStructuredResult: validationGroupOutput(refusals) }],
+      2,
+      {
+        source: 'validation-group',
+        asBuiltRound: true,
+        skipPlanRemediation: true,
+      },
+    );
+    const pending = Array.from({ length: 3 }, (_, index) => ({
+      gate: 'architecture_review_as_built',
+      finding: `as-built:large:${index + 1}`,
+      class: 'REMEDIABLE',
+      governingClause: 'Task 1',
+      reference: { kind: 'plan-task', taskId: '1' },
+      summary: `Pending ${index + 1}: ${'complete pending finding text '.repeat(7_000)}`,
+      outcome: 'remediated',
+    }));
+    await writeFile(
+      join(result.root, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        gates: {
+          architecture_review_as_built: {
+            count: 1,
+            cumulative: 1,
+            laps: 1,
+            treeHash: null,
+            lastReason: 'prior',
+            priorVerdict: true,
+            resolvedBefore: 0,
+          },
+        },
+        pendingAsBuiltRemediationFindings: pending,
+      }),
+      'utf8',
+    );
+    (
+      result.conductor as unknown as { routeCurrentPrdAuditOverScope: () => Promise<unknown> }
+    ).routeCurrentPrdAuditOverScope = async () => ({
+      kind: 'refusal-rework',
+      refusals,
+      refused: [],
+      findings: [],
+      detail: 'Fixture refusal rework.',
+    });
+    const outcome = await (
+      result.conductor as unknown as {
+        planRemediation(
+          state: ConductState,
+          steps: typeof ALL_STEPS,
+          context: string,
+          source: { source: string; evidence: readonly { gate: string; evidenceFile: string }[] },
+        ): Promise<{ kind: string }>;
+      }
+    ).planRemediation(result.state, ALL_STEPS, 'Validation group requires remediation.', {
+      source: 'validation-group',
+      evidence: [
+        { gate: 'prd_audit', evidenceFile: '.pipeline/prd-audit.md' },
+        { gate: 'architecture_review_as_built', evidenceFile: '.pipeline/architecture-review-as-built.md' },
+      ],
+    });
+
+    expect(outcome).toMatchObject({ kind: 'route' });
+    expect(result.provider.invocationCount).toBe(1);
+    const activeName = (await readdir(join(result.root, '.pipeline', 'remediation-history'))).find((name) =>
+      name.endsWith('.active.json'),
+    );
+    expect(activeName).toBeDefined();
+    const active = JSON.parse(
+      await readFile(join(result.root, '.pipeline', 'remediation-history', activeName!), 'utf8'),
+    );
+    expect(Buffer.byteLength(JSON.stringify({ pending, refusals }), 'utf8')).toBeGreaterThan(512 * 1024);
+    expect(active.pendingAsBuiltFindings).toEqual(pending);
+    expect(active.priorLaps).toEqual([{ gate: 'architecture_review_as_built', laps: 1 }]);
+    expect(active.refusals).toEqual(refusals);
+  });
+
   // Covers: task:19
   it('keeps Claude and Codex disposition effects equal apart from attempt metadata', async () => {
     const claude = await fixture('claude');
@@ -565,6 +852,118 @@ describe('Conductor typed remediation-plan admission', () => {
     expect(result.provider.invocationCount).toBe(2);
     expect(result.rejectedDispositions).toEqual(['invented-disposition']);
   });
+
+  // Covers: task:3
+  it('keeps the same history files byte-identical through a rejected-plan retry', async () => {
+    const rejected = {
+      version: 'v1',
+      dispositions: [
+        {
+          reference: { kind: 'prd-criterion', id: 'S1.1' },
+          disposition: 'invented-disposition',
+          category: null,
+          rationale: 'Rejected fixture disposition.',
+          tasks: [],
+          boundTaskIds: [],
+        },
+      ],
+    };
+    const result = await fixture('codex', [
+      { kind: 'structured', finalStructuredResult: rejected },
+      { kind: 'structured', finalStructuredResult: output() },
+    ]);
+
+    expect(result.provider.invocationCount).toBe(2);
+    const directory = join(result.root, '.pipeline', 'remediation-history');
+    const files = (await readdir(directory)).filter((name) => name.endsWith('.json'));
+    expect(files).toHaveLength(2);
+    const contents = await Promise.all(files.map((name) => readFile(join(directory, name), 'utf8')));
+    expect(contents).toEqual(contents.map((content) => JSON.stringify(JSON.parse(content))));
+  });
+
+  // Covers: task:3
+  it.each([
+    ['the same run id', 'attempt-one'],
+    ['no run id', undefined],
+  ] as const)(
+    'leaves an earlier round history intact when a new remediation round is prepared with %s',
+    async (_label, runId) => {
+      const result = await fixture(
+        'codex',
+        [
+          { kind: 'structured', finalStructuredResult: output() },
+          { kind: 'structured', finalStructuredResult: output() },
+        ],
+        1,
+        runId === undefined ? {} : { attemptRunId: runId },
+      );
+      const directory = join(result.root, '.pipeline', 'remediation-history');
+      const firstFiles = (await readdir(directory)).sort();
+      const firstBytes = await Promise.all(firstFiles.map((name) => readFile(join(directory, name), 'utf8')));
+      await settlePendingRepair(result.root, [
+        {
+          gate: 'prd_audit',
+          lapCap: 2,
+          growthCap: 2,
+          authoredSource: 'plan',
+          growth: { authored: 8, added: 0, byGate: {}, remaining: 2 },
+        },
+      ]);
+      await persistPrdAuditVerdict(
+        result.root,
+        {
+          complete: true,
+          judgment: {
+            version: 'v1',
+            criterionJudgments: ['S1.1', 'S1.2'].map((criterion, index) => ({
+              criterion: { storyId: '1', ordinal: index + 1 },
+              criterionId: criterion,
+              grade: 'FIXABLE' as const,
+              evidence: `${criterion} has a repairable gap.`,
+              rationale: `${criterion} requires repair.`,
+              requirementAssociations: [],
+              evidenceTaskIds: [String(index + 1)],
+              ownerTaskId: String(index + 1),
+            })),
+            noOwnerObservations: [],
+          },
+          diagnostics: [],
+          recordedDispositions: [],
+        },
+        { attemptId: runId ?? 'attempt-two', codeStamp: null },
+      );
+      const next = new Conductor({
+        stateFilePath: join(result.root, '.pipeline', 'conduct-state.json'),
+        stepRunner: result.runner,
+        events: new ConductorEventEmitter(),
+        projectRoot: result.root,
+        mode: 'auto',
+        daemon: true,
+        verifyArtifacts: false,
+        config: result.config,
+      });
+      (next as unknown as { persistedStateSnapshot: ConductState }).persistedStateSnapshot = { ...result.state };
+      if (runId !== undefined) (next as unknown as { currentRunId: string }).currentRunId = runId;
+      await (
+        next as unknown as {
+          planRemediation(
+            state: ConductState,
+            steps: typeof ALL_STEPS,
+            context: string,
+            source: { source: string; evidence: readonly { gate: string; evidenceFile: string }[] },
+          ): Promise<unknown>;
+        }
+      ).planRemediation(result.state, ALL_STEPS, 'Retry after a new attempt.', {
+        source: 'prd-audit',
+        evidence: [{ gate: 'prd_audit', evidenceFile: '.pipeline/prd-audit.md' }],
+      });
+      const allFiles = (await readdir(directory)).sort();
+      expect(allFiles).toHaveLength(4);
+      await expect(Promise.all(firstFiles.map((name) => readFile(join(directory, name), 'utf8')))).resolves.toEqual(
+        firstBytes,
+      );
+    },
+  );
 
   // Covers: task:20
   it("carries the rejected attempt's validator diagnostic into the retry prompt", async () => {
@@ -750,6 +1149,188 @@ describe('Conductor typed remediation-plan admission', () => {
     await expect(readFile(join(result.root, REMEDIATION_TYPED_PLAN_PATH), 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     });
+  });
+
+  // Covers: task:8
+  it('halts before dispatch when the rendered gap-plan payload exceeds its total limit', async () => {
+    const result = await fixture('codex', undefined, 2, {
+      remediationProjectionLimitOverrides: { totalBytes: 1 },
+    });
+
+    expect(result.outcome).toMatchObject({ kind: 'halt' });
+    expect(result.provider.invocationCount).toBe(0);
+    const projected = await buildRemediationProjection(result.root, {
+      source: 'prd-audit',
+      activePlanPath: result.planPath,
+      config: result.config,
+    });
+    if (!projected.ok) throw new Error(projected.fault.detail);
+    const { evidence: _evidence, ...compactPrompt } = renderRemediationPromptProjection(
+      projected.projection,
+      projected.history,
+    );
+    const halt = await readFile(join(result.root, '.pipeline', 'HALT'), 'utf8');
+    const actual = /dimension total \(actual (\d+), limit 1\)/.exec(halt)?.[1];
+    expect(actual).toBe(String(Buffer.byteLength(JSON.stringify(compactPrompt), 'utf8')));
+  });
+
+  // Covers: task:4
+  it('halts mechanically without invoking remediate when every history write fails', async () => {
+    const result = await fixture('codex', undefined, 2, {
+      remediationProjectionDependencies: {
+        filesystem: {
+          mkdir,
+          rename,
+          writeFile: async () => {
+            throw new Error('fixture history writer failed');
+          },
+        },
+      },
+    });
+    expect(result.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
+    expect(result.provider.invocationCount).toBe(0);
+    await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
+      /history snapshot.*fixture history writer failed/,
+    );
+  });
+
+  // Covers: task:4
+  it('does not invoke remediate when the resolved history write fails', async () => {
+    const result = await fixture('codex', undefined, 2, {
+      remediationProjectionDependencies: {
+        filesystem: {
+          mkdir,
+          rename,
+          writeFile: async (path, data, options) => {
+            if (String(path).includes('.resolved.json')) throw new Error('disk full');
+            return writeFile(path, data, options);
+          },
+        },
+      },
+    });
+    expect(result.outcome).toMatchObject({ kind: 'halt' });
+    expect(result.provider.invocationCount).toBe(0);
+    const halt = await readFile(join(result.root, '.pipeline', 'HALT'), 'utf8');
+    expect(halt).toContain('.pipeline/remediation-history/');
+    expect(halt).toContain('.resolved.json');
+    expect(halt).toContain('disk full');
+    expect(halt).not.toContain('.active.json');
+  });
+
+  // Covers: task:4
+  it('halts before history writing when the kickback ledger is corrupt', async () => {
+    const result = await fixture('codex', undefined, 2, { corruptKickbackLedger: true });
+    expect(result.outcome).toMatchObject({ kind: 'halt' });
+    expect(result.provider.invocationCount).toBe(0);
+    await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain('kickback ledger');
+    await expect(readdir(join(result.root, '.pipeline', 'remediation-history'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  // Covers: task:5
+  it('halts needs-human without history when the as-built case store is unreadable', async () => {
+    const result = await fixture('codex', [{ kind: 'structured', finalStructuredResult: asBuiltOutput() }], 2, {
+      source: 'as-built',
+      asBuiltRound: true,
+      malformedCaseStore: true,
+    });
+    expect(result.outcome).toMatchObject({ kind: 'halt' });
+    expect(result.provider.invocationCount).toBe(0);
+    await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
+      /remediation case store.*unreadable/,
+    );
+    await expect(readdir(join(result.root, '.pipeline', 'remediation-history'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  // Covers: task:9
+  it('uses preparation-fault causes for needs-human versus mechanical remediation halts', async () => {
+    const unreadable = await fixture('codex', [{ kind: 'structured', finalStructuredResult: asBuiltOutput() }], 2, {
+      source: 'as-built',
+      asBuiltRound: true,
+      malformedCaseStore: true,
+    });
+    expect(unreadable.outcome).toMatchObject({ kind: 'halt', haltClass: 'needs-human' });
+    const mechanical = await fixture('codex', undefined, 2, {
+      remediationProjectionDependencies: {
+        filesystem: {
+          mkdir,
+          rename,
+          writeFile: async () => {
+            throw new Error('history failure');
+          },
+        },
+      },
+    });
+    expect(mechanical.provider.invocationCount).toBe(0);
+    expect(mechanical.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
+  });
+
+  // Covers: task:9
+  it('keeps input preparation faults mechanical', async () => {
+    const oversized = await fixture('codex', undefined, 2, {
+      planText: plan.replace('Authored task 1', 'x'.repeat(600)),
+      remediationProjectionLimitOverrides: { tasksBytes: 1 },
+    });
+    const ledger = await fixture('codex', undefined, 2, { corruptKickbackLedger: true });
+    expect(oversized.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
+    expect(ledger.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
+  });
+
+  // Covers: task:9
+  it('classes a missing as-built typed verdict as mechanical', async () => {
+    const result = await fixture('codex', undefined, 2, { source: 'as-built' });
+    expect(result.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
+    expect(result.provider.invocationCount).toBe(0);
+  });
+
+  // Covers: task:9
+  it('halts needs-human before remediate when a prior as-built repair task is missing from the active plan', async () => {
+    const missingRepairTaskId = 'rem-as-built-t9';
+    const result = await fixture('codex', undefined, 2, {
+      source: 'as-built',
+      asBuiltRound: true,
+      asBuiltCases: [
+        {
+          id: 'case-prior-repair',
+          domain: 'as_built',
+          status: 'open',
+          repairTaskIds: [missingRepairTaskId],
+          recurrenceCount: 1,
+          sources: [
+            {
+              findingId: 'as-built:prior:9',
+              attemptId: 'prior-attempt',
+              class: 'REMEDIABLE',
+              reference: { kind: 'plan-task', taskId: '1' },
+              summary: 'A prior repair is still open.',
+              relation: 'new',
+              reason: 'The repair was first observed.',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.outcome).toMatchObject({ kind: 'halt', haltClass: 'needs-human' });
+    expect(result.provider.invocationCount).toBe(0);
+    await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(missingRepairTaskId);
+  });
+
+  // Covers: task:9
+  it('halts mechanically when a missing active-plan owner is not a prior as-built repair task', async () => {
+    const result = await fixture('codex', undefined, 2, {
+      source: 'as-built',
+      asBuiltRound: true,
+      planText: plan.replace('### Task 1: Authored task 1', '### Task 9: Replacement task'),
+      asBuiltCases: [],
+    });
+
+    expect(result.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
+    expect(result.provider.invocationCount).toBe(0);
+    await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain('task 1');
   });
 
   // Covers: task:21

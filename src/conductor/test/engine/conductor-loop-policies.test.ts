@@ -795,6 +795,93 @@ describe('build-step stall circuit breaker', () => {
     expect(markerStillThere).toBe(false);
   });
 
+  // #3706: the failed-attempt branch never read the marker, so a builder that
+  // asked for operator input and then exited unsuccessfully was just retried.
+  function failedBuildFixture(): {
+    runner: StepRunner & { runInteractive: ReturnType<typeof vi.fn> };
+    git: GitRunner;
+    stalls: string[];
+    retries: string[];
+    uncommittedWork: string[];
+  } {
+    const stalls: string[] = [];
+    const retries: string[] = [];
+    const uncommittedWork: string[] = [];
+    events.on('build_stall', (e) => {
+      if (e.type === 'build_stall') stalls.push(e.reason);
+    });
+    events.on('step_retry', (e) => {
+      if (e.type === 'step_retry' && e.step === 'build') retries.push(e.reason ?? '');
+    });
+    events.on('build_uncommitted_work', (e) => {
+      if (e.type === 'build_uncommitted_work') uncommittedWork.push(e.outcome);
+    });
+    return {
+      runner: {
+        run: vi.fn(async (step: StepName) =>
+          step === 'build' ? { success: false, output: 'provider crashed' } : { success: true },
+        ),
+        runInteractive: vi.fn().mockResolvedValue(undefined),
+      },
+      // The failed attempt left a dirty tree: the engine must not commit it.
+      git: async (args) => ({ stdout: args[0] === 'status' ? ' M src/half-written.ts\n' : '' }),
+      stalls,
+      retries,
+      uncommittedWork,
+    };
+  }
+
+  const buildRuns = (runner: StepRunner): number =>
+    vi.mocked(runner.run).mock.calls.filter(([step]) => step === 'build').length;
+
+  it('surfaces the halt marker as a build_stall when the BUILD attempt itself failed', async () => {
+    await seedAllArtifactsExceptTaskStatus();
+    await writeTaskStatus(3, 10);
+    await writeFile(join(dir, '.pipeline/halt-user-input-required'), 'Need user decision: sync the worktree');
+    const fixture = failedBuildFixture();
+
+    await new Conductor({
+      stateFilePath: statePath,
+      stepRunner: fixture.runner,
+      events,
+      projectRoot: dir,
+      verifyArtifacts: true,
+      maxRetries: 3,
+      git: fixture.git,
+      onRecovery: vi.fn().mockResolvedValue('quit' as const),
+    }).run();
+
+    expect(fixture.stalls).toEqual(['halt_marker']);
+    expect(fixture.retries).toEqual([]);
+    expect(buildRuns(fixture.runner)).toBe(1);
+    expect(fixture.runner.runInteractive).toHaveBeenCalledTimes(1);
+    // adr-2026-08-03 D10 covers completed attempts only.
+    expect(fixture.uncommittedWork).toEqual([]);
+    await expect(access(join(dir, '.pipeline/halt-user-input-required'))).rejects.toThrow();
+  });
+
+  it('keeps the ordinary retry for a failed BUILD attempt that wrote no halt marker', async () => {
+    await seedAllArtifactsExceptTaskStatus();
+    await writeTaskStatus(3, 10);
+    const fixture = failedBuildFixture();
+
+    await new Conductor({
+      stateFilePath: statePath,
+      stepRunner: fixture.runner,
+      events,
+      projectRoot: dir,
+      verifyArtifacts: true,
+      maxRetries: 3,
+      git: fixture.git,
+      onRecovery: vi.fn().mockResolvedValue('quit' as const),
+    }).run();
+
+    expect(fixture.stalls).not.toContain('halt_marker');
+    expect(fixture.retries).toEqual(['provider crashed', 'provider crashed']);
+    expect(buildRuns(fixture.runner)).toBe(3);
+    expect(fixture.runner.runInteractive).not.toHaveBeenCalled();
+  });
+
   it('attributes an inline build-stall marker clear to stall remediation in the audit trail', async () => {
     await seedAllArtifactsExceptTaskStatus();
     await writeTaskStatus(3, 10);

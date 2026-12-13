@@ -13,7 +13,11 @@ import {
   MergeBaseError,
   TestSuiteProofError,
 } from '../../src/engine/build-review-inputs.js';
-import type { BuildReviewFrozenInputs, BuildReviewInputOptions, BuildReviewPinnedScopeEvidence } from '../../src/engine/build-review-inputs.js';
+import type {
+  BuildReviewFrozenInputs,
+  BuildReviewInputOptions,
+  BuildReviewPinnedScopeEvidence,
+} from '../../src/engine/build-review-inputs.js';
 import type { BuildReviewTestScope } from '../../src/engine/build-review-test-scope.js';
 import { buildReviewFindingReferenceContext, parseBuildReviewLapId } from '../../src/engine/build-review-domain.js';
 import { deriveBuildReviewRubricProjections } from '../../src/engine/build-review-projections.js';
@@ -22,7 +26,7 @@ import { makeGitRunner, type GitRunner, type GitResult } from '../../src/engine/
 import { BuildReviewSourceReadError } from '../../src/engine/build-review-scope-source.js';
 import { recordTestSuiteRemediation } from '../../src/engine/test-suite-remediation.js';
 import { setupStaleTrackingRefFixture } from '../fixtures/git-repo.js';
-import type { FullSuiteInspectionResult } from '../../src/engine/full-suite-verifier.js';
+import { FullSuiteVerifier, type FullSuiteInspectionResult } from '../../src/engine/full-suite-verifier.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { materializeBuildReviewLap } from '../../src/engine/build-review-materialization.js';
 
@@ -47,24 +51,28 @@ function assembleBuildReviewInputs(
 
 // A scripted GitRunner: matches argv prefixes to canned results (same pattern
 // as test/engine/rebase.test.ts's fakeGit).
-function fakeGit(
-  script: Array<{ match: string[]; result: Partial<GitResult> }>,
-): { git: GitRunner; calls: string[][] } {
+function fakeGit(script: Array<{ match: string[]; result: Partial<GitResult> }>): {
+  git: GitRunner;
+  calls: string[][];
+} {
   const calls: string[][] = [];
   const git: GitRunner = async (args) => {
     calls.push(args);
     for (const entry of script) {
-      if (entry.match.every((tok, i) =>
-        args[i] === tok
-        || (tok === 'HEAD' && i > 0)
-        // Some base-branch fixtures describe the merge-base in terms of the
-        // symbolic review ref. Assembly resolves that label before issuing
-        // the command, so accept the fixture alias without weakening the
-        // production command's pinned-identity contract.
-        || (tok === 'origin/main' && args[i] === 'base-tip123')
-        || (tok.endsWith('..HEAD') && args[i]?.startsWith(tok.slice(0, -4)))
-        || (tok.startsWith('HEAD:') && args[i]?.endsWith(tok.slice(4)))
-      )) {
+      if (
+        entry.match.every(
+          (tok, i) =>
+            args[i] === tok ||
+            (tok === 'HEAD' && i > 0) ||
+            // Some base-branch fixtures describe the merge-base in terms of the
+            // symbolic review ref. Assembly resolves that label before issuing
+            // the command, so accept the fixture alias without weakening the
+            // production command's pinned-identity contract.
+            (tok === 'origin/main' && args[i] === 'base-tip123') ||
+            (tok.endsWith('..HEAD') && args[i]?.startsWith(tok.slice(0, -4))) ||
+            (tok.startsWith('HEAD:') && args[i]?.endsWith(tok.slice(4))),
+        )
+      ) {
         return {
           exitCode: entry.result.exitCode ?? 0,
           stdout: entry.result.stdout ?? '',
@@ -81,9 +89,15 @@ function fakeGit(
       return { exitCode: 0, stdout: '', stderr: '' };
     }
     if (args[0] === 'diff' && args.includes('--name-status')) {
-      const humanDiff = script.find((entry) => entry.match[0] === 'diff' && !entry.match.includes('--name-status'))?.result.stdout ?? '';
+      const humanDiff =
+        script.find((entry) => entry.match[0] === 'diff' && !entry.match.includes('--name-status'))?.result.stdout ??
+        '';
       const paths = [...humanDiff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm)].map((match) => match[2]!);
-      return { exitCode: 0, stdout: paths.flatMap((path) => ['M', path]).join('\0') + (paths.length ? '\0' : ''), stderr: '' };
+      return {
+        exitCode: 0,
+        stdout: paths.flatMap((path) => ['M', path]).join('\0') + (paths.length ? '\0' : ''),
+        stderr: '',
+      };
     }
     return { exitCode: 1, stdout: '', stderr: '' };
   };
@@ -93,6 +107,36 @@ function fakeGit(
 const execFileAsync = promisify(execFile);
 
 describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
+  // Covers: task:1
+  it('forwards the active child base to default proof inspection', async () => {
+    const child = parseChildId(2)!;
+    const root = await mkdtemp(join(tmpdir(), 'build-review-child-base-proof-'));
+    const planPath = join(root, '.docs/plans/example.md');
+    await mkdir(join(root, '.docs/plans'), { recursive: true });
+    await writeFile(planPath, '# Plan\n');
+    const inspect = vi.spyOn(FullSuiteVerifier.prototype, 'inspect').mockResolvedValue({
+      status: 'STALE',
+      reason: 'source_changed',
+    });
+
+    try {
+      await expect(
+        assembleInputs(async () => ({ exitCode: 1, stdout: '', stderr: '' }), planPath, {
+          childBase: { slug: 'feature', child },
+          activeChild: { child, isLeaf: true },
+        }),
+      ).rejects.toBeInstanceOf(TestSuiteProofError);
+
+      expect(inspect).toHaveBeenCalledWith({
+        childBase: { slug: 'feature', child },
+        activeChild: { child, isLeaf: true },
+      });
+    } finally {
+      inspect.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('binds the suite-proof inspection to the active leaf child', async () => {
     const child = parseChildId(2)!;
     const root = await mkdtemp(join(tmpdir(), 'build-review-leaf-proof-'));
@@ -140,7 +184,10 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
     // rev-parse tracking ref → ls-remote (fresh when shas match).
     const freshProbeScript = [
       { match: ['remote'], result: { exitCode: 0, stdout: 'origin\n' } },
-      { match: ['symbolic-ref', 'refs/remotes/origin/HEAD'], result: { exitCode: 0, stdout: 'refs/remotes/origin/main\n' } },
+      {
+        match: ['symbolic-ref', 'refs/remotes/origin/HEAD'],
+        result: { exitCode: 0, stdout: 'refs/remotes/origin/main\n' },
+      },
       { match: ['rev-parse', 'refs/remotes/origin/main'], result: { exitCode: 0, stdout: 'abc1234\n' } },
       { match: ['ls-remote', 'origin', 'main'], result: { exitCode: 0, stdout: 'abc1234\trefs/heads/main\n' } },
       { match: ['rev-parse', 'origin/main'], result: { exitCode: 0, stdout: 'base-tip123\n' } },
@@ -160,19 +207,32 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       // exported-step-cost-under-records-spend-20x-so-ever).
       const { git } = fakeGit([
         { match: ['remote'], result: { exitCode: 0, stdout: 'origin\n' } },
-        { match: ['symbolic-ref', 'refs/remotes/origin/HEAD'], result: { exitCode: 0, stdout: 'refs/remotes/origin/main\n' } },
+        {
+          match: ['symbolic-ref', 'refs/remotes/origin/HEAD'],
+          result: { exitCode: 0, stdout: 'refs/remotes/origin/main\n' },
+        },
         { match: ['rev-parse', 'refs/remotes/origin/main'], result: { exitCode: 0, stdout: 'abc1234\n' } },
         { match: ['ls-remote', 'origin', 'main'], result: { exitCode: 0, stdout: 'abc1234\trefs/heads/main\n' } },
         { match: ['rev-parse', 'origin/main'], result: { exitCode: 0, stdout: 'base-tip456\n' } },
         { match: ['rev-parse', 'HEAD'], result: { exitCode: 0, stdout: 'live456\n' } },
         { match: ['merge-base', 'base-tip456', 'live456'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..live456'], result: { stdout: [
-          'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-          '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+change',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..live456'],
+          result: {
+            stdout: [
+              'diff --git a/test/widget.test.ts b/test/widget.test.ts',
+              '--- a/test/widget.test.ts',
+              '+++ b/test/widget.test.ts',
+              '+change',
+            ].join('\n'),
+          },
+        },
         // Changed-test titles must be read from the graded tree (live HEAD),
         // not from the evidence's attested commit.
-        { match: ['show', 'live456:test/widget.test.ts'], result: { stdout: "describe('widget', () => it('persists state', () => {}));" } },
+        {
+          match: ['show', 'live456:test/widget.test.ts'],
+          result: { stdout: "describe('widget', () => it('persists state', () => {}));" },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -201,7 +261,9 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       ]);
 
       await expect(assembleBuildReviewInputs(git, planPath)).rejects.toMatchObject({
-        name: 'BuildReviewSourceReadError', kind: 'required-read-failed', path: 'plan.md',
+        name: 'BuildReviewSourceReadError',
+        kind: 'required-read-failed',
+        path: 'plan.md',
       } satisfies Partial<BuildReviewSourceReadError>);
     });
 
@@ -215,7 +277,10 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
           result: { stdout: '**Stories:** .docs/stories/selected.md\n\n### Task 1: source handling\n' },
         },
         { match: ['show', 'head123:.docs/stories/selected.md'], result: { exitCode: 128, stderr: 'x'.repeat(2_000) } },
-        { match: ['ls-tree', '-z', 'head123', '--', '.docs/stories/selected.md'], result: { stdout: '100644 blob selected\t.docs/stories/selected.md\0' } },
+        {
+          match: ['ls-tree', '-z', 'head123', '--', '.docs/stories/selected.md'],
+          result: { stdout: '100644 blob selected\t.docs/stories/selected.md\0' },
+        },
       ]);
 
       await expect(assembleBuildReviewInputs(git, planPath)).rejects.toMatchObject({
@@ -228,9 +293,18 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'merge123\n' } },
-        { match: ['cherry', '-v', 'base-tip123', 'head123'], result: { stdout: '- 1234567 replayed upstream patch\n' } },
-        { match: ['log', '--format=%H%x00', '--name-only', '--no-renames', '-z', 'merge123..head123'], result: { stdout: '1234567\0\0\nsrc/replayed.ts\0' } },
-        { match: ['diff', 'merge123..head123'], result: { stdout: 'diff --git a/src/replayed.ts b/src/replayed.ts\n+replayed\n' } },
+        {
+          match: ['cherry', '-v', 'base-tip123', 'head123'],
+          result: { stdout: '- 1234567 replayed upstream patch\n' },
+        },
+        {
+          match: ['log', '--format=%H%x00', '--name-only', '--no-renames', '-z', 'merge123..head123'],
+          result: { stdout: '1234567\0\0\nsrc/replayed.ts\0' },
+        },
+        {
+          match: ['diff', 'merge123..head123'],
+          result: { stdout: 'diff --git a/src/replayed.ts b/src/replayed.ts\n+replayed\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -238,7 +312,9 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(inputs.sourceSnapshot.headSha).toBe('head123');
       const resolvedAt = calls.findIndex((args) => args[0] === 'rev-parse' && args[1] === 'HEAD');
       expect(resolvedAt).toBeGreaterThanOrEqual(0);
-      expect(calls.slice(resolvedAt + 1).every((args) => !args.includes('HEAD') && !args.includes('origin/main'))).toBe(true);
+      expect(calls.slice(resolvedAt + 1).every((args) => !args.includes('HEAD') && !args.includes('origin/main'))).toBe(
+        true,
+      );
     });
 
     it('freezes one source snapshot and admits only an injected CURRENT test-suite proof', async () => {
@@ -254,7 +330,10 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(inspectTestSuite).toHaveBeenCalledOnce();
       expect(inputs.testSuiteProof).toBe(CURRENT_PROOF.evidence);
       expect(inputs.sourceSnapshot).toMatchObject({
-        mergeBase: 'base123', headSha: 'head123', diff: inputs.diff, planBody: inputs.planBody,
+        mergeBase: 'base123',
+        headSha: 'head123',
+        diff: inputs.diff,
+        planBody: inputs.planBody,
       });
       expect(inputs.sourceSnapshot.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
       expect(JSON.stringify(inputs)).not.toMatch(/makerNarrative/i);
@@ -265,13 +344,25 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-          '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+change',
-          'diff --git a/test/dynamic.test.ts b/test/dynamic.test.ts',
-          '--- a/test/dynamic.test.ts', '+++ b/test/dynamic.test.ts', '+change',
-        ].join('\n') } },
-        { match: ['show', 'head123:test/widget.test.ts'], result: { stdout: "describe('widget', () => it('persists state', () => {}));" } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/widget.test.ts b/test/widget.test.ts',
+              '--- a/test/widget.test.ts',
+              '+++ b/test/widget.test.ts',
+              '+change',
+              'diff --git a/test/dynamic.test.ts b/test/dynamic.test.ts',
+              '--- a/test/dynamic.test.ts',
+              '+++ b/test/dynamic.test.ts',
+              '+change',
+            ].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:test/widget.test.ts'],
+          result: { stdout: "describe('widget', () => it('persists state', () => {}));" },
+        },
         { match: ['show', 'head123:test/dynamic.test.ts'], result: { stdout: 'it(titleFromFixture, () => {});' } },
       ]);
 
@@ -286,30 +377,49 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-          '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+changed assertion',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/widget.test.ts b/test/widget.test.ts',
+              '--- a/test/widget.test.ts',
+              '+++ b/test/widget.test.ts',
+              '+changed assertion',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: Typed frozen scope\n' } },
-        { match: ['show', 'base123:test/widget.test.ts'], result: { stdout: [
-          "it('changed assertion', () => { expect(true).toBe(true); });",
-          "it('unchanged sibling', () => { expect(true).toBe(true); });",
-        ].join('\n') } },
-        { match: ['show', 'head123:test/widget.test.ts'], result: { stdout: [
-          '// Covers: task:8',
-          "it('changed assertion', () => { expect(true).toBe(false); });",
-          "it('unchanged sibling', () => { expect(true).toBe(true); });",
-        ].join('\n') } },
+        {
+          match: ['show', 'base123:test/widget.test.ts'],
+          result: {
+            stdout: [
+              "it('changed assertion', () => { expect(true).toBe(true); });",
+              "it('unchanged sibling', () => { expect(true).toBe(true); });",
+            ].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:test/widget.test.ts'],
+          result: {
+            stdout: [
+              '// Covers: task:8',
+              "it('changed assertion', () => { expect(true).toBe(false); });",
+              "it('unchanged sibling', () => { expect(true).toBe(true); });",
+            ].join('\n'),
+          },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
-      const testScope = (inputs.sourceSnapshot as typeof inputs.sourceSnapshot & {
-        testScope?: {
-          changedDeclarations: readonly { titleChain: readonly string[] }[];
-          targets: readonly { declaration: { titleChain: readonly string[] } }[];
-          candidates: readonly unknown[];
-        };
-      }).testScope;
+      const testScope = (
+        inputs.sourceSnapshot as typeof inputs.sourceSnapshot & {
+          testScope?: {
+            changedDeclarations: readonly { titleChain: readonly string[] }[];
+            targets: readonly { declaration: { titleChain: readonly string[] } }[];
+            candidates: readonly unknown[];
+          };
+        }
+      ).testScope;
 
       expect({
         recursivelyFrozen: Object.isFrozen(testScope) && Object.isFrozen(testScope?.targets[0]),
@@ -322,7 +432,12 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         targets: [['changed assertion']],
         candidates: [],
       });
-      const evidence = inputs.sourceSnapshot.testScopeEvidence?.find((entry) => entry.source.fileName === 'test/widget.test.ts' && entry.source.side === 'head' && entry.contentHash.startsWith('sha256:'));
+      const evidence = inputs.sourceSnapshot.testScopeEvidence?.find(
+        (entry) =>
+          entry.source.fileName === 'test/widget.test.ts' &&
+          entry.source.side === 'head' &&
+          entry.contentHash.startsWith('sha256:'),
+      );
       expect(evidence).toMatchObject({ startLine: 2, endLine: 2 });
     });
 
@@ -336,11 +451,19 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/dash.test.ts b/test/dash.test.ts',
-          '--- a/test/dash.test.ts', '+++ b/test/dash.test.ts',
-          '@@ -1 +1,2 @@', `+${prefix.trimEnd()}`, `+${declaration}`,
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/dash.test.ts b/test/dash.test.ts',
+              '--- a/test/dash.test.ts',
+              '+++ b/test/dash.test.ts',
+              '@@ -1 +1,2 @@',
+              `+${prefix.trimEnd()}`,
+              `+${declaration}`,
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: Typed frozen scope\n' } },
         { match: ['show', 'base123:test/dash.test.ts'], result: { stdout: declaration } },
         { match: ['show', 'head123:test/dash.test.ts'], result: { stdout: headSource } },
@@ -351,32 +474,41 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
           changedDeclarations: [],
           targets: [],
           candidates: [],
-          notes: [{
-            kind: 'declaration-uncertainty',
-            diagnostic: {
-              reason: 'syntax-diagnostic',
-              message: 'fixed fixture region',
-              span: { start: prefix.length, end: prefix.length + declaration.length },
+          notes: [
+            {
+              kind: 'declaration-uncertainty',
+              diagnostic: {
+                reason: 'syntax-diagnostic',
+                message: 'fixed fixture region',
+                span: { start: prefix.length, end: prefix.length + declaration.length },
+              },
             },
-          }],
+          ],
           affectedGroups: [],
           sharedSources: [],
         }),
       });
-      const evidence = inputs.sourceSnapshot.testScopeEvidence?.find((entry) =>
-        entry.source.fileName === 'test/dash.test.ts' && entry.source.side === 'head' && entry.region.start === prefix.length,
+      const evidence = inputs.sourceSnapshot.testScopeEvidence?.find(
+        (entry) =>
+          entry.source.fileName === 'test/dash.test.ts' &&
+          entry.source.side === 'head' &&
+          entry.region.start === prefix.length,
       );
 
       const headBytes = Buffer.from(headSource, 'utf8');
       const byteShift = Buffer.byteLength(prefix) - prefix.length;
       expect(byteShift).toBe(2);
-      expect(evidence?.byteRegion).toEqual({ start: prefix.length + byteShift, end: prefix.length + byteShift + declaration.length });
+      expect(evidence?.byteRegion).toEqual({
+        start: prefix.length + byteShift,
+        end: prefix.length + byteShift + declaration.length,
+      });
       expect(evidence?.contentHash).toBe(
         `sha256:${createHash('sha256').update(headBytes.subarray(evidence!.byteRegion!.start, evidence!.byteRegion!.end)).digest('hex')}`,
       );
       // The character offsets read as bytes select the wrong span.
-      expect(createHash('sha256').update(headBytes.subarray(evidence!.region.start, evidence!.region.end)).digest('hex'))
-        .not.toBe(evidence!.contentHash.slice('sha256:'.length));
+      expect(
+        createHash('sha256').update(headBytes.subarray(evidence!.region.start, evidence!.region.end)).digest('hex'),
+      ).not.toBe(evidence!.contentHash.slice('sha256:'.length));
     });
 
     it('pins each source region by identity and hash, never its bytes', async () => {
@@ -385,14 +517,25 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/hash.test.ts b/test/hash.test.ts',
-          '--- a/test/hash.test.ts', '+++ b/test/hash.test.ts',
-          '@@ -1 +1,2 @@', `+${FIXTURE_TASK_8_MARKER}`, `+${declaration}`,
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/hash.test.ts b/test/hash.test.ts',
+              '--- a/test/hash.test.ts',
+              '+++ b/test/hash.test.ts',
+              '@@ -1 +1,2 @@',
+              `+${FIXTURE_TASK_8_MARKER}`,
+              `+${declaration}`,
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: Typed frozen scope\n' } },
         { match: ['show', 'base123:test/hash.test.ts'], result: { stdout: declaration } },
-        { match: ['show', 'head123:test/hash.test.ts'], result: { stdout: `${FIXTURE_TASK_8_MARKER}\n${declaration}` } },
+        {
+          match: ['show', 'head123:test/hash.test.ts'],
+          result: { stdout: `${FIXTURE_TASK_8_MARKER}\n${declaration}` },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath, {
@@ -400,24 +543,37 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
           changedDeclarations: [],
           targets: [],
           candidates: [],
-          notes: [{
-            kind: 'declaration-uncertainty',
-            diagnostic: {
-              reason: 'syntax-diagnostic',
-              message: 'fixed fixture region',
-              span: { start: 18, end: 378 },
+          notes: [
+            {
+              kind: 'declaration-uncertainty',
+              diagnostic: {
+                reason: 'syntax-diagnostic',
+                message: 'fixed fixture region',
+                span: { start: 18, end: 378 },
+              },
             },
-          }],
+          ],
           affectedGroups: [],
           sharedSources: [],
         }),
       });
-      const evidence = inputs.sourceSnapshot.testScopeEvidence?.find((entry) =>
-        entry.source.fileName === 'test/hash.test.ts' && entry.source.side === 'head' && entry.region.end - entry.region.start === 360,
+      const evidence = inputs.sourceSnapshot.testScopeEvidence?.find(
+        (entry) =>
+          entry.source.fileName === 'test/hash.test.ts' &&
+          entry.source.side === 'head' &&
+          entry.region.end - entry.region.start === 360,
       );
 
       expect(evidence).toBeDefined();
-      expect(Object.keys(evidence ?? {})).toEqual(['id', 'source', 'region', 'byteRegion', 'startLine', 'endLine', 'contentHash']);
+      expect(Object.keys(evidence ?? {})).toEqual([
+        'id',
+        'source',
+        'region',
+        'byteRegion',
+        'startLine',
+        'endLine',
+        'contentHash',
+      ]);
       expect(evidence?.contentHash).toBe('sha256:551d000b3463d87eba283a50b63a3cde45460465eda3c4c10f2f2d1f6ea0652f');
 
       const invalidEvidence: BuildReviewPinnedScopeEvidence = {
@@ -448,30 +604,45 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       };
       const scope: BuildReviewTestScope = {
         changedDeclarations: [declaration],
-        targets: [{
-          source: { fileName: 'test/added-helper.test.ts', side: 'head' },
-          declaration,
-          bindings: [{
-            kind: 'bound',
-            target: declaration,
-            marker: { span: { start: 0, end: 17 }, reference: { kind: 'task', id: '8' } },
-            owner: { kind: 'test', association: 'leading-comment', declaration },
-          }],
-          associationChanges: [],
-        }],
-        candidates: [], notes: [], affectedGroups: [],
-        sharedSources: [{
-          source: { fileName: 'src/added-helper.ts', side: 'base' },
-          region: { start: 0, end: 20 },
-        }],
+        targets: [
+          {
+            source: { fileName: 'test/added-helper.test.ts', side: 'head' },
+            declaration,
+            bindings: [
+              {
+                kind: 'bound',
+                target: declaration,
+                marker: { span: { start: 0, end: 17 }, reference: { kind: 'task', id: '8' } },
+                owner: { kind: 'test', association: 'leading-comment', declaration },
+              },
+            ],
+            associationChanges: [],
+          },
+        ],
+        candidates: [],
+        notes: [],
+        affectedGroups: [],
+        sharedSources: [
+          {
+            source: { fileName: 'src/added-helper.ts', side: 'base' },
+            region: { start: 0, end: 20 },
+          },
+        ],
       };
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/added-helper.test.ts b/test/added-helper.test.ts',
-          '--- /dev/null', '+++ b/test/added-helper.test.ts', '+added helper',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/added-helper.test.ts b/test/added-helper.test.ts',
+              '--- /dev/null',
+              '+++ b/test/added-helper.test.ts',
+              '+added helper',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: Typed frozen scope\n' } },
         { match: ['show', 'base123:test/added-helper.test.ts'], result: { stdout: headSource } },
         { match: ['show', 'head123:test/added-helper.test.ts'], result: { stdout: headSource } },
@@ -481,26 +652,43 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
 
       const inputs = await assembleBuildReviewInputs(git, planPath, { analyzeTestScope: () => scope });
       const evidence = inputs.sourceSnapshot.testScopeEvidence ?? [];
-      expect(evidence).not.toContainEqual(expect.objectContaining({ source: { fileName: 'src/added-helper.ts', side: 'base' } }));
-      expect(evidence).toContainEqual(expect.objectContaining({
-        id: `source:head:test/added-helper.test.ts:${declaration.span.start}:${declaration.span.end}`,
-        source: { fileName: 'test/added-helper.test.ts', side: 'head' },
-        region: declaration.span,
-        contentHash: `sha256:${createHash('sha256').update(headSource.slice(declaration.span.start)).digest('hex')}`,
-      }));
+      expect(evidence).not.toContainEqual(
+        expect.objectContaining({ source: { fileName: 'src/added-helper.ts', side: 'base' } }),
+      );
+      expect(evidence).toContainEqual(
+        expect.objectContaining({
+          id: `source:head:test/added-helper.test.ts:${declaration.span.start}:${declaration.span.end}`,
+          source: { fileName: 'test/added-helper.test.ts', side: 'head' },
+          region: declaration.span,
+          contentHash: `sha256:${createHash('sha256').update(headSource.slice(declaration.span.start)).digest('hex')}`,
+        }),
+      );
     });
 
     it('selects a changed hash-marked unsupported-language spec but not an unchanged one', async () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/spec/example_spec.rb b/spec/example_spec.rb',
-          '--- a/spec/example_spec.rb', '+++ b/spec/example_spec.rb', '+changed expectation',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/spec/example_spec.rb b/spec/example_spec.rb',
+              '--- a/spec/example_spec.rb',
+              '+++ b/spec/example_spec.rb',
+              '+changed expectation',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
-        { match: ['show', 'head123:spec/example_spec.rb'], result: { stdout: '# Covers: task:8\n# changed expectation\n' } },
-        { match: ['show', 'head123:spec/unchanged_spec.rb'], result: { stdout: '# Covers: task:8\n# unchanged expectation\n' } },
+        {
+          match: ['show', 'head123:spec/example_spec.rb'],
+          result: { stdout: '# Covers: task:8\n# changed expectation\n' },
+        },
+        {
+          match: ['show', 'head123:spec/unchanged_spec.rb'],
+          result: { stdout: '# Covers: task:8\n# unchanged expectation\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -510,26 +698,39 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(inputs.sourceSnapshot.testScope?.targets).toEqual([]);
       expect(inputs.sourceSnapshot.testScope?.candidates).toHaveLength(1);
       expect(inputs.sourceSnapshot.testScope).toMatchObject({
-        candidates: [{
-          source: { fileName: 'spec/example_spec.rb', side: 'head' },
-          reasons: ['unsupported-declaration'],
-          diagnostic: { reason: 'unsupported-source-language' },
-          markers: [{ reference: { kind: 'task', id: '8' } }],
-        }],
+        candidates: [
+          {
+            source: { fileName: 'spec/example_spec.rb', side: 'head' },
+            reasons: ['unsupported-declaration'],
+            diagnostic: { reason: 'unsupported-source-language' },
+            markers: [{ reference: { kind: 'task', id: '8' } }],
+          },
+        ],
       });
       expect(inputs.sourceSnapshot.testQuality?.counterfactualFileSelectors).toEqual(['spec/example_spec.rb']);
-      expect(inputs.sourceSnapshot.testScope?.candidates.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb')).toBe(false);
-      expect(inputs.sourceSnapshot.testScope?.targets.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb')).toBe(false);
+      expect(
+        inputs.sourceSnapshot.testScope?.candidates.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb'),
+      ).toBe(false);
+      expect(
+        inputs.sourceSnapshot.testScope?.targets.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb'),
+      ).toBe(false);
     });
 
     it('admits a marker-bearing file outside test conventions as an uncertainty candidate', async () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/tools/test_widget.sh b/tools/test_widget.sh',
-          '--- a/tools/test_widget.sh', '+++ b/tools/test_widget.sh', '+# Covers: task:8',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/tools/test_widget.sh b/tools/test_widget.sh',
+              '--- a/tools/test_widget.sh',
+              '+++ b/tools/test_widget.sh',
+              '+# Covers: task:8',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
         { match: ['show', 'head123:tools/test_widget.sh'], result: { stdout: '# Covers: task:8\n' } },
       ]);
@@ -541,28 +742,46 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         counterfactualFileSelectors: ['tools/test_widget.sh'],
         excludedMarkerFiles: [],
       });
-      expect(inputs.sourceSnapshot.testScope?.candidates).toMatchObject([{
-        source: { fileName: 'tools/test_widget.sh', side: 'head' },
-        diagnostic: { reason: 'unsupported-source-language' },
-      }]);
+      expect(inputs.sourceSnapshot.testScope?.candidates).toMatchObject([
+        {
+          source: { fileName: 'tools/test_widget.sh', side: 'head' },
+          diagnostic: { reason: 'unsupported-source-language' },
+        },
+      ]);
     });
 
     it('admits a bound .check.ts selector outside test paths and ignores unmarked changed files', async () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/src/widget/widget.check.ts b/src/widget/widget.check.ts',
-          '--- a/src/widget/widget.check.ts', '+++ b/src/widget/widget.check.ts', '+widget check',
-          'diff --git a/src/widget/widget.ts b/src/widget/widget.ts',
-          '--- a/src/widget/widget.ts', '+++ b/src/widget/widget.ts', '+widget implementation',
-          'diff --git a/scripts/test_a.sh b/scripts/test_a.sh',
-          '--- a/scripts/test_a.sh', '+++ b/scripts/test_a.sh', '+script',
-          'diff --git a/pkg/a_test.go b/pkg/a_test.go',
-          '--- a/pkg/a_test.go', '+++ b/pkg/a_test.go', '+go test',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/src/widget/widget.check.ts b/src/widget/widget.check.ts',
+              '--- a/src/widget/widget.check.ts',
+              '+++ b/src/widget/widget.check.ts',
+              '+widget check',
+              'diff --git a/src/widget/widget.ts b/src/widget/widget.ts',
+              '--- a/src/widget/widget.ts',
+              '+++ b/src/widget/widget.ts',
+              '+widget implementation',
+              'diff --git a/scripts/test_a.sh b/scripts/test_a.sh',
+              '--- a/scripts/test_a.sh',
+              '+++ b/scripts/test_a.sh',
+              '+script',
+              'diff --git a/pkg/a_test.go b/pkg/a_test.go',
+              '--- a/pkg/a_test.go',
+              '+++ b/pkg/a_test.go',
+              '+go test',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
-        { match: ['show', 'head123:src/widget/widget.check.ts'], result: { stdout: "// Covers: task:8\nit('widget', () => {});\n" } },
+        {
+          match: ['show', 'head123:src/widget/widget.check.ts'],
+          result: { stdout: "// Covers: task:8\nit('widget', () => {});\n" },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -584,21 +803,37 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/tools/old_check.sh b/tools/old_check.sh',
-          '--- a/tools/old_check.sh', '+++ b/tools/old_check.sh', '+old check',
-          'diff --git a/src/hints.ts b/src/hints.ts',
-          '--- a/src/hints.ts', '+++ b/src/hints.ts', '+hint',
-          'diff --git a/src/spec-text.ts b/src/spec-text.ts',
-          '--- a/src/spec-text.ts', '+++ b/src/spec-text.ts', '+spec text',
-          'diff --git a/src/widget/other.check.ts b/src/widget/other.check.ts',
-          '--- a/src/widget/other.check.ts', '+++ b/src/widget/other.check.ts', '+other check',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/tools/old_check.sh b/tools/old_check.sh',
+              '--- a/tools/old_check.sh',
+              '+++ b/tools/old_check.sh',
+              '+old check',
+              'diff --git a/src/hints.ts b/src/hints.ts',
+              '--- a/src/hints.ts',
+              '+++ b/src/hints.ts',
+              '+hint',
+              'diff --git a/src/spec-text.ts b/src/spec-text.ts',
+              '--- a/src/spec-text.ts',
+              '+++ b/src/spec-text.ts',
+              '+spec text',
+              'diff --git a/src/widget/other.check.ts b/src/widget/other.check.ts',
+              '--- a/src/widget/other.check.ts',
+              '+++ b/src/widget/other.check.ts',
+              '+other check',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
         { match: ['show', 'head123:tools/old_check.sh'], result: { stdout: '# Covers: task:99\n' } },
         { match: ['show', 'head123:src/hints.ts'], result: { stdout: '// Covers: task:8\nexport const x = 1;\n' } },
         { match: ['show', 'head123:src/spec-text.ts'], result: { stdout: '// Covers: comment lines\n' } },
-        { match: ['show', 'head123:src/widget/other.check.ts'], result: { stdout: "// Covers: task:99\nit('other', () => {});\n" } },
+        {
+          match: ['show', 'head123:src/widget/other.check.ts'],
+          result: { stdout: "// Covers: task:99\nit('other', () => {});\n" },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -622,25 +857,44 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/src/widget/multi.check.ts b/src/widget/multi.check.ts',
-          '--- a/src/widget/multi.check.ts', '+++ b/src/widget/multi.check.ts', '+multi check',
-          'diff --git a/tools/old_check.sh b/tools/old_check.sh',
-          '--- a/tools/old_check.sh', '+++ b/tools/old_check.sh', '+old check',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/src/widget/multi.check.ts b/src/widget/multi.check.ts',
+              '--- a/src/widget/multi.check.ts',
+              '+++ b/src/widget/multi.check.ts',
+              '+multi check',
+              'diff --git a/tools/old_check.sh b/tools/old_check.sh',
+              '--- a/tools/old_check.sh',
+              '+++ b/tools/old_check.sh',
+              '+old check',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
-        { match: ['show', 'base123:src/widget/multi.check.ts'], result: { stdout: [
-          '// Covers: task:99',
-          'it(titleVar, () => {});',
-          "test.each([])('unsupported wrapper', () => {});",
-          "it('base', () => {});",
-        ].join('\n') } },
-        { match: ['show', 'head123:src/widget/multi.check.ts'], result: { stdout: [
-          '// Covers: task:99',
-          'it(titleVar, () => {});',
-          "test.each([])('unsupported wrapper', () => {});",
-          "it('changed', () => {});",
-        ].join('\n') } },
+        {
+          match: ['show', 'base123:src/widget/multi.check.ts'],
+          result: {
+            stdout: [
+              '// Covers: task:99',
+              'it(titleVar, () => {});',
+              "test.each([])('unsupported wrapper', () => {});",
+              "it('base', () => {});",
+            ].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:src/widget/multi.check.ts'],
+          result: {
+            stdout: [
+              '// Covers: task:99',
+              'it(titleVar, () => {});',
+              "test.each([])('unsupported wrapper', () => {});",
+              "it('changed', () => {});",
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:tools/old_check.sh'], result: { stdout: '# Covers: task:99\n' } },
       ]);
 
@@ -656,12 +910,22 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/helpers.ts b/test/helpers.ts',
-          '--- a/test/helpers.ts', '+++ b/test/helpers.ts', '+helper',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/helpers.ts b/test/helpers.ts',
+              '--- a/test/helpers.ts',
+              '+++ b/test/helpers.ts',
+              '+helper',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
-        { match: ['show', 'head123:test/helpers.ts'], result: { stdout: '// Covers: task:8\nexport const helper = true;\n' } },
+        {
+          match: ['show', 'head123:test/helpers.ts'],
+          result: { stdout: '// Covers: task:8\nexport const helper = true;\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -673,14 +937,27 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/spec/example_spec.rb b/spec/example_spec.rb',
-          '--- a/spec/example_spec.rb', '+++ b/spec/example_spec.rb', '+changed expectation',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/spec/example_spec.rb b/spec/example_spec.rb',
+              '--- a/spec/example_spec.rb',
+              '+++ b/spec/example_spec.rb',
+              '+changed expectation',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
         { match: ['show', 'base123:spec/example_spec.rb'], result: { stdout: '# base expectation\n' } },
-        { match: ['show', 'head123:spec/example_spec.rb'], result: { stdout: '// Covers: task:8\n# changed expectation\n' } },
-        { match: ['show', 'head123:spec/unchanged_spec.rb'], result: { stdout: '// Covers: task:8\n# unchanged expectation\n' } },
+        {
+          match: ['show', 'head123:spec/example_spec.rb'],
+          result: { stdout: '// Covers: task:8\n# changed expectation\n' },
+        },
+        {
+          match: ['show', 'head123:spec/unchanged_spec.rb'],
+          result: { stdout: '// Covers: task:8\n# unchanged expectation\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -690,26 +967,39 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(inputs.sourceSnapshot.testScope?.candidates).toHaveLength(1);
       expect(inputs.sourceSnapshot.testScope).toMatchObject({
         targets: [],
-        candidates: [{
-          source: { fileName: 'spec/example_spec.rb', side: 'head' },
-          reasons: ['unsupported-declaration'],
-          diagnostic: { reason: 'unsupported-source-language' },
-          markers: [{ reference: { kind: 'task', id: '8' } }],
-        }],
+        candidates: [
+          {
+            source: { fileName: 'spec/example_spec.rb', side: 'head' },
+            reasons: ['unsupported-declaration'],
+            diagnostic: { reason: 'unsupported-source-language' },
+            markers: [{ reference: { kind: 'task', id: '8' } }],
+          },
+        ],
       });
       expect(inputs.sourceSnapshot.testQuality?.counterfactualFileSelectors).toEqual(['spec/example_spec.rb']);
-      expect(inputs.sourceSnapshot.testScope?.candidates.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb')).toBe(false);
-      expect(inputs.sourceSnapshot.testScope?.targets.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb')).toBe(false);
+      expect(
+        inputs.sourceSnapshot.testScope?.candidates.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb'),
+      ).toBe(false);
+      expect(
+        inputs.sourceSnapshot.testScope?.targets.some(({ source }) => source.fileName === 'spec/unchanged_spec.rb'),
+      ).toBe(false);
     });
 
     it('retains a marker-only unsupported Go test as a source-bound uncertainty candidate', async () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/widget_test.go b/test/widget_test.go',
-          '--- a/test/widget_test.go', '+++ b/test/widget_test.go', '+// Covers: task:8',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/widget_test.go b/test/widget_test.go',
+              '--- a/test/widget_test.go',
+              '+++ b/test/widget_test.go',
+              '+// Covers: task:8',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
         { match: ['show', 'head123:test/widget_test.go'], result: { stdout: '// Covers: task:8\n' } },
       ]);
@@ -719,12 +1009,14 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(inputs.sourceSnapshot.testScope?.candidates).toHaveLength(1);
       expect(inputs.sourceSnapshot.testScope).toMatchObject({
         targets: [],
-        candidates: [{
-          source: { fileName: 'test/widget_test.go', side: 'head' },
-          reasons: ['unsupported-declaration'],
-          diagnostic: { reason: 'unsupported-source-language' },
-          markers: [{ reference: { kind: 'task', id: '8' } }],
-        }],
+        candidates: [
+          {
+            source: { fileName: 'test/widget_test.go', side: 'head' },
+            reasons: ['unsupported-declaration'],
+            diagnostic: { reason: 'unsupported-source-language' },
+            markers: [{ reference: { kind: 'task', id: '8' } }],
+          },
+        ],
       });
     });
 
@@ -732,10 +1024,17 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/spec/example_spec.rb b/spec/example_spec.rb',
-          '--- a/spec/example_spec.rb', '+++ b/spec/example_spec.rb', '+changed expectation',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/spec/example_spec.rb b/spec/example_spec.rb',
+              '--- a/spec/example_spec.rb',
+              '+++ b/spec/example_spec.rb',
+              '+changed expectation',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'base123:spec/example_spec.rb'], result: { stdout: '# base expectation\n' } },
         { match: ['show', 'head123:spec/example_spec.rb'], result: { stdout: '# changed expectation\n' } },
       ]);
@@ -753,20 +1052,37 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-          '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+two changed assertions',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/widget.test.ts b/test/widget.test.ts',
+              '--- a/test/widget.test.ts',
+              '+++ b/test/widget.test.ts',
+              '+two changed assertions',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: Typed scope\n' } },
-        { match: ['show', 'base123:test/widget.test.ts'], result: { stdout: [
-          "it('bound assertion', () => { expect(true).toBe(true); });",
-          "it('unbound sibling', () => { expect(true).toBe(true); });",
-        ].join('\n') } },
-        { match: ['show', 'head123:test/widget.test.ts'], result: { stdout: [
-          '// Covers: task:8',
-          "it('bound assertion', () => { expect(true).toBe(false); });",
-          "it('unbound sibling', () => { expect(false).toBe(true); });",
-        ].join('\n') } },
+        {
+          match: ['show', 'base123:test/widget.test.ts'],
+          result: {
+            stdout: [
+              "it('bound assertion', () => { expect(true).toBe(true); });",
+              "it('unbound sibling', () => { expect(true).toBe(true); });",
+            ].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:test/widget.test.ts'],
+          result: {
+            stdout: [
+              '// Covers: task:8',
+              "it('bound assertion', () => { expect(true).toBe(false); });",
+              "it('unbound sibling', () => { expect(false).toBe(true); });",
+            ].join('\n'),
+          },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -804,11 +1120,13 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         source: { fileName: 'test/widget.test.ts', side: 'head' },
         declaration: { titleChain: ['bound assertion'], occurrence: 0 },
       });
-      expect(scope.evidence).toContainEqual(expect.objectContaining({
-        source: scope.targets[0]!.source,
-        region: scope.targets[0]!.declaration.span,
-        contentHash: 'sha256:605b1226af5dd5cba817dd83d7f4589cef82426125ee37f1fca4a62050bdcdf8',
-      }));
+      expect(scope.evidence).toContainEqual(
+        expect.objectContaining({
+          source: scope.targets[0]!.source,
+          region: scope.targets[0]!.declaration.span,
+          contentHash: 'sha256:605b1226af5dd5cba817dd83d7f4589cef82426125ee37f1fca4a62050bdcdf8',
+        }),
+      );
       expect(buildReviewFindingReferenceContext(projection).changedTestRegions).toEqual([
         expect.objectContaining({ path: 'test/widget.test.ts', display: 'bound assertion' }),
       ]);
@@ -825,17 +1143,29 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/side-effect.test.ts b/test/side-effect.test.ts',
-          '--- a/test/side-effect.test.ts', '+++ b/test/side-effect.test.ts', '+candidate',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/side-effect.test.ts b/test/side-effect.test.ts',
+              '--- a/test/side-effect.test.ts',
+              '+++ b/test/side-effect.test.ts',
+              '+candidate',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
-        { match: ['show', 'base123:test/side-effect.test.ts'], result: { stdout: sourceText.replace('// Covers: task:8\n', '').replace('true);', 'false);') } },
+        {
+          match: ['show', 'base123:test/side-effect.test.ts'],
+          result: { stdout: sourceText.replace('// Covers: task:8\n', '').replace('true);', 'false);') },
+        },
         { match: ['show', 'head123:test/side-effect.test.ts'], result: { stdout: sourceText } },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath, {
-        analyzeTestScope: () => { throw new Error('injected parser unavailable'); },
+        analyzeTestScope: () => {
+          throw new Error('injected parser unavailable');
+        },
       });
 
       expect({
@@ -851,11 +1181,13 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         sideEffect: undefined,
         headReads: 1,
         targets: [],
-        candidates: [{
-          reason: ['unsupported-declaration'],
-          marker: '8',
-          diagnostic: 'test declaration analysis failed: injected parser unavailable',
-        }],
+        candidates: [
+          {
+            reason: ['unsupported-declaration'],
+            marker: '8',
+            diagnostic: 'test declaration analysis failed: injected parser unavailable',
+          },
+        ],
       });
       expect(inputs.sourceSnapshot.testQuality).toMatchObject({
         inScopeTests: [],
@@ -867,18 +1199,35 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/group.test.ts b/test/group.test.ts',
-          '--- a/test/group.test.ts', '+++ b/test/group.test.ts', '+setup',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/group.test.ts b/test/group.test.ts',
+              '--- a/test/group.test.ts',
+              '+++ b/test/group.test.ts',
+              '+setup',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
-        { match: ['show', 'base123:test/group.test.ts'], result: { stdout: [
-          "describe('group', () => { beforeEach(() => seed('base')); it('one', () => {}); it('two', () => {}); });",
-        ].join('\n') } },
-        { match: ['show', 'head123:test/group.test.ts'], result: { stdout: [
-          '// Covers: task:8',
-          "describe('group', () => { beforeEach(() => seed('head')); it('one', () => {}); it('two', () => {}); });",
-        ].join('\n') } },
+        {
+          match: ['show', 'base123:test/group.test.ts'],
+          result: {
+            stdout: [
+              "describe('group', () => { beforeEach(() => seed('base')); it('one', () => {}); it('two', () => {}); });",
+            ].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:test/group.test.ts'],
+          result: {
+            stdout: [
+              '// Covers: task:8',
+              "describe('group', () => { beforeEach(() => seed('head')); it('one', () => {}); it('two', () => {}); });",
+            ].join('\n'),
+          },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -886,14 +1235,16 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(inputs.sourceSnapshot.testScope).toMatchObject({
         changedDeclarations: [],
         targets: [],
-        candidates: [{
-          declaration: { titleChain: ['group'] },
-          reasons: ['affected-opted-in-group'],
-          affectedGroup: {
-            setup: { kind: 'hook', source: { fileName: 'test/group.test.ts', side: 'head' } },
-            unchangedDescendantBodies: [{}, {}],
+        candidates: [
+          {
+            declaration: { titleChain: ['group'] },
+            reasons: ['affected-opted-in-group'],
+            affectedGroup: {
+              setup: { kind: 'hook', source: { fileName: 'test/group.test.ts', side: 'head' } },
+              unchangedDescendantBodies: [{}, {}],
+            },
           },
-        }],
+        ],
         affectedGroups: [{ suite: { titleChain: ['group'] } }],
       });
       expect(inputs.sourceSnapshot.testQuality).toMatchObject({
@@ -908,12 +1259,21 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/alpha.test.ts b/test/alpha.test.ts',
-          '--- a/test/alpha.test.ts', '+++ b/test/alpha.test.ts', '+changed group title',
-          'diff --git a/test/beta.test.ts b/test/beta.test.ts',
-          '--- a/test/beta.test.ts', '+++ b/test/beta.test.ts', '+changed group title',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/alpha.test.ts b/test/alpha.test.ts',
+              '--- a/test/alpha.test.ts',
+              '+++ b/test/alpha.test.ts',
+              '+changed group title',
+              'diff --git a/test/beta.test.ts b/test/beta.test.ts',
+              '--- a/test/beta.test.ts',
+              '+++ b/test/beta.test.ts',
+              '+changed group title',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: typed scope\n' } },
         { match: ['show', 'base123:test/alpha.test.ts'], result: { stdout: baseSource } },
         { match: ['show', 'head123:test/alpha.test.ts'], result: { stdout: headSource } },
@@ -937,10 +1297,12 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       ]);
       expect(candidates[0]?.declaration?.span).toEqual(candidates[1]?.declaration?.span);
       for (const candidate of candidates) {
-        expect(evidence).toContainEqual(expect.objectContaining({
-          source: candidate.source,
-          region: candidate.declaration?.span,
-        }));
+        expect(evidence).toContainEqual(
+          expect.objectContaining({
+            source: candidate.source,
+            region: candidate.declaration?.span,
+          }),
+        );
       }
     });
 
@@ -949,22 +1311,31 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'origin/main', 'HEAD'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..HEAD'], result: { stdout: [
-          `diff --git a/${path} b/${path}`,
-          `--- a/${path}`, `+++ b/${path}`, '+change',
-        ].join('\n') } },
-        { match: ['show', 'head123:plan.md'], result: { stdout:
-          '### Task 1: fixtures\n**Files:**\n- test/fixtures/intake-inbound/\n- test/absent/\n' } },
+        {
+          match: ['diff', 'base123..HEAD'],
+          result: {
+            stdout: [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '+change'].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:plan.md'],
+          result: { stdout: '### Task 1: fixtures\n**Files:**\n- test/fixtures/intake-inbound/\n- test/absent/\n' },
+        },
         { match: ['show', `base123:${path}`], result: { stdout: '' } },
-        { match: ['show', `head123:${path}`], result: { stdout:
-          "// Covers: task:1\nit('checks the fixture', () => { expect(true).toBe(true); });\n" } },
+        {
+          match: ['show', `head123:${path}`],
+          result: { stdout: "// Covers: task:1\nit('checks the fixture', () => { expect(true).toBe(true); });\n" },
+        },
       ]);
 
       const result = await assembleBuildReviewInputs(git, planPath);
 
-      expect(result.sourceSnapshot.changedTestTitles).toContainEqual(expect.objectContaining({
-        selector: path, titleText: 'checks the fixture',
-      }));
+      expect(result.sourceSnapshot.changedTestTitles).toContainEqual(
+        expect.objectContaining({
+          selector: path,
+          titleText: 'checks the fixture',
+        }),
+      );
       expect(calls.filter((args) => args[0] === 'show').some((args) => args[1]?.endsWith('/'))).toBe(false);
     });
 
@@ -973,22 +1344,33 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'origin/main', 'HEAD'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..HEAD'], result: { stdout: [
-          `diff --git a/${path} b/${path}`,
-          `--- a/${path}`, `+++ b/${path}`, '+change',
-        ].join('\n') } },
-        { match: ['show', 'head123:plan.md'], result: { stdout:
-          '### Task 1: goldens\n**Files:**\n- the five `test/fixtures/n1-golden/*-events.golden` files\n' } },
+        {
+          match: ['diff', 'base123..HEAD'],
+          result: {
+            stdout: [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '+change'].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:plan.md'],
+          result: {
+            stdout: '### Task 1: goldens\n**Files:**\n- the five `test/fixtures/n1-golden/*-events.golden` files\n',
+          },
+        },
         { match: ['show', `base123:${path}`], result: { stdout: '' } },
-        { match: ['show', `head123:${path}`], result: { stdout:
-          "// Covers: task:1\nit('checks the golden', () => { expect(true).toBe(true); });\n" } },
+        {
+          match: ['show', `head123:${path}`],
+          result: { stdout: "// Covers: task:1\nit('checks the golden', () => { expect(true).toBe(true); });\n" },
+        },
       ]);
 
       const result = await assembleBuildReviewInputs(git, planPath);
 
-      expect(result.sourceSnapshot.changedTestTitles).toContainEqual(expect.objectContaining({
-        selector: path, titleText: 'checks the golden',
-      }));
+      expect(result.sourceSnapshot.changedTestTitles).toContainEqual(
+        expect.objectContaining({
+          selector: path,
+          titleText: 'checks the golden',
+        }),
+      );
       expect(calls.filter((args) => args[0] === 'show').some((args) => args[1]?.includes('*'))).toBe(false);
     });
 
@@ -996,22 +1378,33 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/missing.test.ts b/test/missing.test.ts',
-          '--- a/test/missing.test.ts', '+++ b/test/missing.test.ts', '+missing',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/missing.test.ts b/test/missing.test.ts',
+              '--- a/test/missing.test.ts',
+              '+++ b/test/missing.test.ts',
+              '+missing',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'head123:test/missing.test.ts'], result: { exitCode: 128, stderr: 'missing pinned blob' } },
       ]);
 
       await expect(assembleBuildReviewInputs(git, planPath)).rejects.toMatchObject({
-        name: 'BuildReviewSourceReadError', kind: 'required-read-failed', path: 'test/missing.test.ts',
+        name: 'BuildReviewSourceReadError',
+        kind: 'required-read-failed',
+        path: 'test/missing.test.ts',
       } satisfies Partial<BuildReviewSourceReadError>);
     });
 
     it('enumerates only the changed declaration title while excluding its unchanged sibling', async () => {
       const diff = [
         'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-        '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+change',
+        '--- a/test/widget.test.ts',
+        '+++ b/test/widget.test.ts',
+        '+change',
       ].join('\n');
       const baseSource = [
         '// Covers: task:8',
@@ -1059,10 +1452,17 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-          '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+change',
-        ].join('\n') } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/widget.test.ts b/test/widget.test.ts',
+              '--- a/test/widget.test.ts',
+              '+++ b/test/widget.test.ts',
+              '+change',
+            ].join('\n'),
+          },
+        },
         { match: ['show', 'base123:test/widget.test.ts'], result: { stdout: baseSource } },
         { match: ['show', 'head123:test/widget.test.ts'], result: { stdout: headSource } },
       ]);
@@ -1082,11 +1482,24 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: [
-          'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-          '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+change',
-        ].join('\n') } },
-        { match: ['show', 'head123:test/widget.test.ts'], result: { stdout: "describe('workspace', function () { describe('alpha branch', function () { it('keeps the selected assertion', () => {}); }); });" } },
+        {
+          match: ['diff', 'base123..head123'],
+          result: {
+            stdout: [
+              'diff --git a/test/widget.test.ts b/test/widget.test.ts',
+              '--- a/test/widget.test.ts',
+              '+++ b/test/widget.test.ts',
+              '+change',
+            ].join('\n'),
+          },
+        },
+        {
+          match: ['show', 'head123:test/widget.test.ts'],
+          result: {
+            stdout:
+              "describe('workspace', function () { describe('alpha branch', function () { it('keeps the selected assertion', () => {}); }); });",
+          },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -1103,7 +1516,9 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
     it('constructs legacy title regions only for the changed declaration, not a reworded sibling', async () => {
       const diff = [
         'diff --git a/test/widget.test.ts b/test/widget.test.ts',
-        '--- a/test/widget.test.ts', '+++ b/test/widget.test.ts', '+change',
+        '--- a/test/widget.test.ts',
+        '+++ b/test/widget.test.ts',
+        '+change',
       ].join('\n');
       const source = [
         '// Covers: task:8',
@@ -1119,28 +1534,33 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const inputsFor = (siblingTitle: string) => {
         const baseSource = source.replace('unrelated sibling assertion', siblingTitle);
         const headSource = baseSource.replace('expect(true).toBe(true);', 'expect(true).toBe(false);');
-        return assembleBuildReviewInputs(fakeGit([
-        ...freshProbeScript,
-        { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
-        { match: ['diff', 'base123..head123'], result: { stdout: diff } },
-        { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: Typed scope\n' } },
-        { match: ['show', 'base123:test/widget.test.ts'], result: { stdout: baseSource } },
-        { match: ['show', 'head123:test/widget.test.ts'], result: { stdout: headSource } },
-        ]).git, planPath);
+        return assembleBuildReviewInputs(
+          fakeGit([
+            ...freshProbeScript,
+            { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'base123\n' } },
+            { match: ['diff', 'base123..head123'], result: { stdout: diff } },
+            { match: ['show', 'head123:plan.md'], result: { stdout: '### Task 8: Typed scope\n' } },
+            { match: ['show', 'base123:test/widget.test.ts'], result: { stdout: baseSource } },
+            { match: ['show', 'head123:test/widget.test.ts'], result: { stdout: headSource } },
+          ]).git,
+          planPath,
+        );
       };
       const titleRegions = (inputs: BuildReviewFrozenInputs) =>
-        (buildReviewFindingReferenceContext({
-          rubric: 'testQuality',
-          changedFiles: [],
-          changedTestSelectors: ['test/widget.test.ts'],
-          changedTestTitles: inputs.sourceSnapshot.changedTestTitles,
-        } as unknown as BuildReviewRubricProjection) as unknown as {
-          readonly changedTestRegions: readonly {
-          readonly path: string;
-          readonly contentHash: string;
-          readonly display: string;
-          }[];
-        }).changedTestRegions;
+        (
+          buildReviewFindingReferenceContext({
+            rubric: 'testQuality',
+            changedFiles: [],
+            changedTestSelectors: ['test/widget.test.ts'],
+            changedTestTitles: inputs.sourceSnapshot.changedTestTitles,
+          } as unknown as BuildReviewRubricProjection) as unknown as {
+            readonly changedTestRegions: readonly {
+              readonly path: string;
+              readonly contentHash: string;
+              readonly display: string;
+            }[];
+          }
+        ).changedTestRegions;
       const [baseline, siblingReworded] = await Promise.all([
         inputsFor('unrelated sibling assertion'),
         inputsFor('renamed unrelated sibling assertion'),
@@ -1168,15 +1588,23 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         await mkdir(join(dir, '.docs/plans'), { recursive: true });
         await mkdir(join(dir, '.pipeline'), { recursive: true });
         await writeFile(scopedPlanPath, planBody, 'utf-8');
-        await writeFile(join(dir, '.pipeline/protected-artifact-seal.json'), JSON.stringify({
-          version: 2,
-          baselineCommit: 'baseline',
-          protectedArtifacts: [],
-          rebaselines: [{
-            trigger: 'operator-reseal', fromCommit: 'before', toCommit: 'after',
-            paths: ['.docs/stories/fixture.md'], reason: resealReason,
-          }],
-        }));
+        await writeFile(
+          join(dir, '.pipeline/protected-artifact-seal.json'),
+          JSON.stringify({
+            version: 2,
+            baselineCommit: 'baseline',
+            protectedArtifacts: [],
+            rebaselines: [
+              {
+                trigger: 'operator-reseal',
+                fromCommit: 'before',
+                toCommit: 'after',
+                paths: ['.docs/stories/fixture.md'],
+                reason: resealReason,
+              },
+            ],
+          }),
+        );
         const { git } = fakeGit([
           { match: ['remote'], result: { exitCode: 0, stdout: '' } },
           { match: ['symbolic-ref', '--short', 'HEAD'], result: { stdout: `${baseRef}\n` } },
@@ -1186,21 +1614,28 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
           { match: ['diff', `${mergeBase}..${headSha}`], result: { stdout: diff } },
         ]);
 
-        return (await assembleBuildReviewInputs(git, scopedPlanPath, {
-          inspectTestSuite: async () => ({
-            status: 'CURRENT', evidence: { ...CURRENT_PROOF.evidence, provenanceHeadSha: headSha },
-          }),
-        })).sourceSnapshot.contentDigest;
+        return (
+          await assembleBuildReviewInputs(git, scopedPlanPath, {
+            inspectTestSuite: async () => ({
+              status: 'CURRENT',
+              evidence: { ...CURRENT_PROOF.evidence, provenanceHeadSha: headSha },
+            }),
+          })
+        ).sourceSnapshot.contentDigest;
       }
 
       const baseline = await contentDigestFor();
       const changedProvenance = await contentDigestFor({
-          baseRef: 'feature/rebased', mergeBase: 'base-rebased', headSha: 'head-rebased',
+        baseRef: 'feature/rebased',
+        mergeBase: 'base-rebased',
+        headSha: 'head-rebased',
       });
       const rebasedBlobIdentity = await contentDigestFor({
         diff: 'diff --git a/a b/a\nindex aaaaaaa..bbbbbbb 100644\n+change\n',
       });
-      const oneByteDiff = await contentDigestFor({ diff: 'diff --git a/a b/a\nindex 1111111..2222222 100644\n+changed\n' });
+      const oneByteDiff = await contentDigestFor({
+        diff: 'diff --git a/a b/a\nindex 1111111..2222222 100644\n+changed\n',
+      });
       const changedPlan = await contentDigestFor({ planBody: '# Plan body\n\nChanged plan content.\n' });
       const changedReseal = await contentDigestFor({ resealReason: 'Operator approved the corrected amendment.' });
       expect({
@@ -1226,9 +1661,11 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
     ] as const)('refuses a non-current test-suite proof before reading git ($status)', async (inspection) => {
       const { git, calls } = fakeGit([]);
 
-      await expect(assembleBuildReviewInputs(git, planPath, {
-        inspectTestSuite: async () => inspection,
-      })).rejects.toBeInstanceOf(TestSuiteProofError);
+      await expect(
+        assembleBuildReviewInputs(git, planPath, {
+          inspectTestSuite: async () => inspection,
+        }),
+      ).rejects.toBeInstanceOf(TestSuiteProofError);
       expect(calls).toEqual([]);
     });
 
@@ -1238,9 +1675,7 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         { match: ['merge-base', 'base-tip123', 'head123'], result: { exitCode: 1, stderr: 'fatal: no merge base' } },
       ]);
 
-      await expect(assembleBuildReviewInputs(git, planPath)).rejects.toBeInstanceOf(
-        MergeBaseError,
-      );
+      await expect(assembleBuildReviewInputs(git, planPath)).rejects.toBeInstanceOf(MergeBaseError);
     });
 
     it('empty diff signals no-diff (empty diff string returned)', async () => {
@@ -1306,9 +1741,14 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         },
         {
           match: ['log', '--format=%H%x00', '--name-only', '--no-renames', '-z', 'abc1234..head123'],
-          result: { stdout: '7654321\0\0\nsrc/novel.ts\0\u0031' + '234567\0\0\nsrc/replayed.ts\0src/also-replayed.ts\0' },
+          result: {
+            stdout: '7654321\0\0\nsrc/novel.ts\0\u0031' + '234567\0\0\nsrc/replayed.ts\0src/also-replayed.ts\0',
+          },
         },
-        { match: ['diff', 'abc1234..head123'], result: { stdout: 'diff --git a/src/novel.ts b/src/novel.ts\n+novel\n' } },
+        {
+          match: ['diff', 'abc1234..head123'],
+          result: { stdout: 'diff --git a/src/novel.ts b/src/novel.ts\n+novel\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -1333,7 +1773,10 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'abc1234\n' } },
         { match: ['cherry', '-v', 'base-tip123', 'head123'], result: { stdout: '+ 7654321 novel feature work\n' } },
-        { match: ['diff', 'abc1234..head123'], result: { stdout: 'diff --git a/src/novel.ts b/src/novel.ts\n+novel\n' } },
+        {
+          match: ['diff', 'abc1234..head123'],
+          result: { stdout: 'diff --git a/src/novel.ts b/src/novel.ts\n+novel\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -1353,8 +1796,14 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'abc1234\n' } },
-        { match: ['cherry', '-v', 'base-tip123', 'head123'], result: { stdout: '- 1234567 replayed upstream patch\n- not-a-sha malformed\n' } },
-        { match: ['diff', 'abc1234..head123'], result: { stdout: 'diff --git a/src/replayed.ts b/src/replayed.ts\n+replayed\n' } },
+        {
+          match: ['cherry', '-v', 'base-tip123', 'head123'],
+          result: { stdout: '- 1234567 replayed upstream patch\n- not-a-sha malformed\n' },
+        },
+        {
+          match: ['diff', 'abc1234..head123'],
+          result: { stdout: 'diff --git a/src/replayed.ts b/src/replayed.ts\n+replayed\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
@@ -1375,12 +1824,18 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git, calls } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'abc1234\n' } },
-        { match: ['cherry', '-v', 'base-tip123', 'head123'], result: { stdout: '- 1234567 replayed upstream patch\n' } },
+        {
+          match: ['cherry', '-v', 'base-tip123', 'head123'],
+          result: { stdout: '- 1234567 replayed upstream patch\n' },
+        },
         {
           match: ['log', '--format=%H%x00', '--name-only', '--no-renames', '-z', 'abc1234..head123'],
           result: { stdout: '1234567\0\0\n:(glob)*\0' },
         },
-        { match: ['diff', 'abc1234..head123'], result: { stdout: 'diff --git a/:\(glob\)\* b/:\(glob\)\*\n+replayed\n' } },
+        {
+          match: ['diff', 'abc1234..head123'],
+          result: { stdout: 'diff --git a/:\(glob\)\* b/:\(glob\)\*\n+replayed\n' },
+        },
       ]);
 
       await expect(assembleBuildReviewInputs(git, planPath)).rejects.toMatchObject({
@@ -1411,13 +1866,19 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
           match: ['log', '--format=%H%x00', '--name-only', '--no-renames', '-z', 'abc1234..head123'],
           result: { stdout: '1234567\0\0' },
         },
-        { match: ['diff', 'abc1234..head123'], result: { stdout: 'diff --git a/merge-only.ts b/merge-only.ts\n+resolved in merge\n' } },
+        {
+          match: ['diff', 'abc1234..head123'],
+          result: { stdout: 'diff --git a/merge-only.ts b/merge-only.ts\n+resolved in merge\n' },
+        },
       ]);
 
       const inputs = await assembleBuildReviewInputs(git, planPath);
 
       expect(calls.find((call) => call[0] === 'diff')).toEqual([
-        'diff', 'abc1234..head123', '--', '.',
+        'diff',
+        'abc1234..head123',
+        '--',
+        '.',
         ...MACHINERY_AUTHORED_PATHS.map((path) => `:(exclude)${path}`),
       ]);
       expect(inputs.diff).toContain('merge-only.ts');
@@ -1518,19 +1979,17 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
     });
 
     it('names exactly the engine-authored surfaces as machinery paths', () => {
-      expect([...MACHINERY_AUTHORED_PATHS].sort()).toEqual([
-        '.docs/shipped/',
-        '.pipeline/',
-        'CHANGELOG.md',
-        'docs/',
-      ]);
+      expect([...MACHINERY_AUTHORED_PATHS].sort()).toEqual(['.docs/shipped/', '.pipeline/', 'CHANGELOG.md', 'docs/']);
     });
 
     it('derives removal context from the exact assembled diff', async () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'abc1234\n' } },
-        { match: ['diff', 'abc1234..head123'], result: { stdout: 'diff --git a/src/old.ts b/src/old.ts\ndeleted file mode 100644\n' } },
+        {
+          match: ['diff', 'abc1234..head123'],
+          result: { stdout: 'diff --git a/src/old.ts b/src/old.ts\ndeleted file mode 100644\n' },
+        },
       ]);
       await expect(assembleBuildReviewInputs(git, planPath)).resolves.toMatchObject({
         removalContext: { deletedFiles: ['src/old.ts'], removedDeclarations: [], removedMembers: [] },
@@ -1541,7 +2000,10 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const { git } = fakeGit([
         ...freshProbeScript,
         { match: ['merge-base', 'base-tip123', 'head123'], result: { stdout: 'abc1234\n' } },
-        { match: ['diff', 'abc1234..head123'], result: { stdout: 'diff --git a/src/new.ts b/src/new.ts\n+export const added = true;\n' } },
+        {
+          match: ['diff', 'abc1234..head123'],
+          result: { stdout: 'diff --git a/src/new.ts b/src/new.ts\n+export const added = true;\n' },
+        },
       ]);
       await expect(assembleBuildReviewInputs(git, planPath)).resolves.toMatchObject({
         removalContext: { deletedFiles: [], removedDeclarations: [], removedMembers: [] },
@@ -1551,7 +2013,10 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
     it('stale base: fetches, recomputes merge-base against the refreshed ref, fresh=false', async () => {
       const { git } = fakeGit([
         { match: ['remote'], result: { exitCode: 0, stdout: 'origin\n' } },
-        { match: ['symbolic-ref', 'refs/remotes/origin/HEAD'], result: { exitCode: 0, stdout: 'refs/remotes/origin/main\n' } },
+        {
+          match: ['symbolic-ref', 'refs/remotes/origin/HEAD'],
+          result: { exitCode: 0, stdout: 'refs/remotes/origin/main\n' },
+        },
         { match: ['rev-parse', 'refs/remotes/origin/main'], result: { exitCode: 0, stdout: 'stale111\n' } },
         { match: ['ls-remote', 'origin', 'main'], result: { exitCode: 0, stdout: 'fresh222\trefs/heads/main\n' } },
         // resolveBaseCore's fetch path (stale → refetch):
@@ -1666,16 +2131,14 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       await mkdir(join(dir, 'test'), { recursive: true });
       await writeFile(planPath, '# Plan body\n\n### Task 1: fixture behavior\n', 'utf-8');
       await Promise.all([
-        writeFile(join(dir, 'test/alpha.test.ts'), [
-          '// Covers: Task: 32',
-          "it('alpha malformed marker', () => {});",
-          '',
-        ].join('\n')),
-        writeFile(join(dir, 'test/beta.test.ts'), [
-          '// Covers: Task: 32',
-          "it('beta malformed marker', () => {});",
-          '',
-        ].join('\n')),
+        writeFile(
+          join(dir, 'test/alpha.test.ts'),
+          ['// Covers: Task: 32', "it('alpha malformed marker', () => {});", ''].join('\n'),
+        ),
+        writeFile(
+          join(dir, 'test/beta.test.ts'),
+          ['// Covers: Task: 32', "it('beta malformed marker', () => {});", ''].join('\n'),
+        ),
       ]);
       await git('add', 'plan.md', 'test');
       await git('commit', '-m', 'add malformed Covers fixture tests');
@@ -1706,16 +2169,14 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(JSON.stringify(projections)).not.toContain('malformedCoversMarkers');
 
       await Promise.all([
-        writeFile(join(dir, 'test/alpha.test.ts'), [
-          '// Covers: task:1',
-          "it('alpha malformed marker', () => {});",
-          '',
-        ].join('\n')),
-        writeFile(join(dir, 'test/beta.test.ts'), [
-          '// Covers: task:1',
-          "it('beta malformed marker', () => {});",
-          '',
-        ].join('\n')),
+        writeFile(
+          join(dir, 'test/alpha.test.ts'),
+          ['// Covers: task:1', "it('alpha malformed marker', () => {});", ''].join('\n'),
+        ),
+        writeFile(
+          join(dir, 'test/beta.test.ts'),
+          ['// Covers: task:1', "it('beta malformed marker', () => {});", ''].join('\n'),
+        ),
       ]);
       await git('add', 'test');
       await git('commit', '-m', 'correct fixture Covers markers');
@@ -1741,9 +2202,11 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       await git('checkout', 'feature/foo');
 
       const result = await assembleInputs(realGit(), planPath, {
-        inspectTestSuite: async () => ({
-          status: 'CURRENT', evidence: { provenanceHeadSha: await git('rev-parse', 'HEAD'), outcome: 'PASS' },
-        } as Extract<FullSuiteInspectionResult, { status: 'CURRENT' }>),
+        inspectTestSuite: async () =>
+          ({
+            status: 'CURRENT',
+            evidence: { provenanceHeadSha: await git('rev-parse', 'HEAD'), outcome: 'PASS' },
+          }) as Extract<FullSuiteInspectionResult, { status: 'CURRENT' }>,
       });
 
       expect(result.sourceSnapshot.changedTestTitles).toEqual([
@@ -1758,28 +2221,37 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       await mkdir(join(dir, '.docs/stories'), { recursive: true });
       await mkdir(join(dir, 'test'), { recursive: true });
       await writeFile(frozenPlan, '**Stories:** .docs/stories/frozen.md\n\n### Task 1: frozen\n');
-      await writeFile(frozenStories, '# Frozen stories\n\n## Story 1: frozen\n\n#### Happy Path\n- Given frozen bytes, when assembled, then they remain pinned\n');
-      await writeFile(join(dir, 'test/old name.test.ts'), [
-        '// Retained rename fixture context.',
-        '// These unchanged lines keep Git rename detection meaningful.',
-        '// They are also intentionally inert test-source trivia.',
-        "it('pinned test', () => {});",
-        '',
-      ].join('\n'));
+      await writeFile(
+        frozenStories,
+        '# Frozen stories\n\n## Story 1: frozen\n\n#### Happy Path\n- Given frozen bytes, when assembled, then they remain pinned\n',
+      );
+      await writeFile(
+        join(dir, 'test/old name.test.ts'),
+        [
+          '// Retained rename fixture context.',
+          '// These unchanged lines keep Git rename detection meaningful.',
+          '// They are also intentionally inert test-source trivia.',
+          "it('pinned test', () => {});",
+          '',
+        ].join('\n'),
+      );
       await git('add', '.docs', 'test/old name.test.ts');
       await git('commit', '-m', 'add frozen source artifacts');
       await git('update-ref', 'refs/remotes/origin/main', 'refs/heads/main');
 
       await git('checkout', '-b', 'feature/frozen-source');
       await git('mv', 'test/old name.test.ts', 'test/new name.test.ts');
-      await writeFile(join(dir, 'test/new name.test.ts'), [
-        '// Covers: S1.1',
-        '// Retained rename fixture context.',
-        '// These unchanged lines keep Git rename detection meaningful.',
-        '// They are also intentionally inert test-source trivia.',
-        "it('pinned test', () => { expect(true).toBe(false); });",
-        '',
-      ].join('\n'));
+      await writeFile(
+        join(dir, 'test/new name.test.ts'),
+        [
+          '// Covers: S1.1',
+          '// Retained rename fixture context.',
+          '// These unchanged lines keep Git rename detection meaningful.',
+          '// They are also intentionally inert test-source trivia.',
+          "it('pinned test', () => { expect(true).toBe(false); });",
+          '',
+        ].join('\n'),
+      );
       await git('add', 'test/new name.test.ts');
       await git('commit', '-m', 'rename test with spaces');
 
@@ -1789,13 +2261,15 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       await Promise.all([
         writeFile(frozenPlan, '# MUTATED LIVE PLAN\n'),
         writeFile(frozenStories, '# MUTATED LIVE STORIES\n'),
-        writeFile(join(dir, 'test/new name.test.ts'), 'it(\'mutated live test\', () => {});\n'),
+        writeFile(join(dir, 'test/new name.test.ts'), "it('mutated live test', () => {});\n"),
       ]);
 
       const result = await assembleInputs(realGit(), frozenPlan, {
-        inspectTestSuite: async () => ({
-          status: 'CURRENT', evidence: { provenanceHeadSha: await git('rev-parse', 'HEAD'), outcome: 'PASS' },
-        } as Extract<FullSuiteInspectionResult, { status: 'CURRENT' }>),
+        inspectTestSuite: async () =>
+          ({
+            status: 'CURRENT',
+            evidence: { provenanceHeadSha: await git('rev-parse', 'HEAD'), outcome: 'PASS' },
+          }) as Extract<FullSuiteInspectionResult, { status: 'CURRENT' }>,
       });
 
       expect(result.planBody).toContain('### Task 1: frozen');
@@ -1809,7 +2283,9 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         { selector: 'test/new name.test.ts', titleText: 'pinned test', staticExtractionFallback: false },
       ]);
       expect(result.sourceSnapshot.sourceChanges).toContainEqual({
-        kind: 'R', oldPath: 'test/old name.test.ts', path: 'test/new name.test.ts',
+        kind: 'R',
+        oldPath: 'test/old name.test.ts',
+        path: 'test/new name.test.ts',
       });
     });
 
@@ -1823,33 +2299,42 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       // Criterion ids are positional: story files carry Given/When/Then
       // bullets, never literal `S<n>.<m>` ids. `S3.1` must resolve from the
       // first happy-path bullet of Story 3, not from a body grep.
-      await writeFile(selectedStoriesPath, [
-        '# Selected stories',
-        '',
-        '## Story 3: Selected behavior',
-        '',
-        '#### Happy Path',
-        '- Given the selected stories artifact, when build_review resolves markers, then the first criterion binds positionally',
-        '',
-      ].join('\n'));
+      await writeFile(
+        selectedStoriesPath,
+        [
+          '# Selected stories',
+          '',
+          '## Story 3: Selected behavior',
+          '',
+          '#### Happy Path',
+          '- Given the selected stories artifact, when build_review resolves markers, then the first criterion binds positionally',
+          '',
+        ].join('\n'),
+      );
       // This criterion must not resolve `Covers: S9.1`: the plan selects the
       // preceding artifact, and build_review must never glob `.docs/stories`.
-      await writeFile(join(dir, '.docs/stories/unrelated.md'), [
-        '# Unrelated stories',
-        '',
-        '## Story 9: Unrelated behavior',
-        '',
-        '#### Happy Path',
-        '- Given an unrelated stories artifact, when build_review resolves markers, then this criterion stays invisible',
-        '',
-      ].join('\n'));
-      await writeFile(scopedPlanPath, [
-        '**Stories:** .docs/stories/selected.md',
-        '',
-        '### Task 7: selected behavior',
-        '',
-        '**Files:** src/selected.ts',
-      ].join('\n'));
+      await writeFile(
+        join(dir, '.docs/stories/unrelated.md'),
+        [
+          '# Unrelated stories',
+          '',
+          '## Story 9: Unrelated behavior',
+          '',
+          '#### Happy Path',
+          '- Given an unrelated stories artifact, when build_review resolves markers, then this criterion stays invisible',
+          '',
+        ].join('\n'),
+      );
+      await writeFile(
+        scopedPlanPath,
+        [
+          '**Stories:** .docs/stories/selected.md',
+          '',
+          '### Task 7: selected behavior',
+          '',
+          '**Files:** src/selected.ts',
+        ].join('\n'),
+      );
       await git('add', '.');
       await git('commit', '-m', 'add selected plan and stories');
       await git('update-ref', 'refs/remotes/origin/main', 'refs/heads/main');
@@ -1858,23 +2343,27 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       await mkdir(join(dir, 'test'), { recursive: true });
       await mkdir(join(dir, 'src'), { recursive: true });
       await Promise.all([
-        writeFile(join(dir, 'src/technical-coverage.ts'), '// Covers: task:7\nexport const technicalCoverage = true;\n'),
-        writeFile(join(dir, 'test/criterion.test.ts'), '// Covers: S3.1\nit(\'criterion\', () => {});\n'),
-        writeFile(join(dir, 'test/task.test.ts'), '// Covers: task:7\nit(\'task\', () => {});\n'),
-        writeFile(join(dir, 'test/unmarked.test.ts'), 'it(\'unmarked\', () => {});\n'),
-        writeFile(join(dir, 'test/unresolved.test.ts'), '// Covers: S9.1\nit(\'unresolved\', () => {});\n'),
+        writeFile(
+          join(dir, 'src/technical-coverage.ts'),
+          '// Covers: task:7\nexport const technicalCoverage = true;\n',
+        ),
+        writeFile(join(dir, 'test/criterion.test.ts'), "// Covers: S3.1\nit('criterion', () => {});\n"),
+        writeFile(join(dir, 'test/task.test.ts'), "// Covers: task:7\nit('task', () => {});\n"),
+        writeFile(join(dir, 'test/unmarked.test.ts'), "it('unmarked', () => {});\n"),
+        writeFile(join(dir, 'test/unresolved.test.ts'), "// Covers: S9.1\nit('unresolved', () => {});\n"),
         // Story 3 has exactly one criterion: an id beyond the positional
         // count stays advisory, never a scope binding.
-        writeFile(join(dir, 'test/beyond.test.ts'), '// Covers: S3.2\nit(\'beyond criterion count\', () => {});\n'),
-        writeFile(join(dir, 'test/malformed.test.ts'), '// Covers: FR-, S3, task:\nit(\'malformed\', () => {});\n'),
+        writeFile(join(dir, 'test/beyond.test.ts'), "// Covers: S3.2\nit('beyond criterion count', () => {});\n"),
+        writeFile(join(dir, 'test/malformed.test.ts'), "// Covers: FR-, S3, task:\nit('malformed', () => {});\n"),
       ]);
       await git('add', 'test', 'src/technical-coverage.ts');
       await git('commit', '-m', 'add feature tests');
 
-      const currentProof = async (): Promise<FullSuiteInspectionResult> => ({
-        status: 'CURRENT',
-        evidence: { provenanceHeadSha: await git('rev-parse', 'HEAD'), outcome: 'PASS' },
-      } as Extract<FullSuiteInspectionResult, { status: 'CURRENT' }>);
+      const currentProof = async (): Promise<FullSuiteInspectionResult> =>
+        ({
+          status: 'CURRENT',
+          evidence: { provenanceHeadSha: await git('rev-parse', 'HEAD'), outcome: 'PASS' },
+        }) as Extract<FullSuiteInspectionResult, { status: 'CURRENT' }>;
       const assembleProjection = () => assembleInputs(realGit(), scopedPlanPath, { inspectTestSuite: currentProof });
 
       const beforeRebase = await assembleProjection();
@@ -1896,7 +2385,7 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       // It must disappear from this feature's fresh merge-base diff.
       await git('checkout', 'main');
       await mkdir(join(dir, 'test'), { recursive: true });
-      await writeFile(join(dir, 'test/other-feature.test.ts'), '// Covers: S3.1\nit(\'other feature\', () => {});\n');
+      await writeFile(join(dir, 'test/other-feature.test.ts'), "// Covers: S3.1\nit('other feature', () => {});\n");
       await git('add', 'test/other-feature.test.ts');
       await git('commit', '-m', 'add other feature test');
       await git('update-ref', 'refs/remotes/origin/main', 'refs/heads/main');
@@ -1939,8 +2428,8 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
     }
 
     const ENGINE_APPENDED_PLAN =
-      '# Plan\n\n### Task 1: do the thing\n- Files: src/fix.ts\n'
-      + '\n### Task rem-tautology-1: strengthen the test\n- Files: test/fix.test.ts\n';
+      '# Plan\n\n### Task 1: do the thing\n- Files: src/fix.ts\n' +
+      '\n### Task rem-tautology-1: strengthen the test\n- Files: test/fix.test.ts\n';
 
     it('keeps the engine’s own recorded remediation append out of the graded diff', async () => {
       const scopedPlanPath = await commitPlanRemediationFixture(ENGINE_APPENDED_PLAN, ['rem-tautology-1']);
@@ -2002,13 +2491,18 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         return (await assembleBuildReviewInputs(realGit(), scopedPlanPath)).sourceSnapshot.contentDigest;
       };
       const baselineRepair = {
-        id: 'repair-original', gate: 'test_suite', reason: 'command_failed',
-        diagnostic: 'src/base.ts changed the aggregate command expectation', rebaseInvalidatedAt: 101,
+        id: 'repair-original',
+        gate: 'test_suite',
+        reason: 'command_failed',
+        diagnostic: 'src/base.ts changed the aggregate command expectation',
+        rebaseInvalidatedAt: 101,
       };
 
       const baseline = await contentDigestFor(baselineRepair);
       const changedProvenance = await contentDigestFor({
-        ...baselineRepair, id: 'repair-rebased', rebaseInvalidatedAt: 202,
+        ...baselineRepair,
+        id: 'repair-rebased',
+        rebaseInvalidatedAt: 202,
       });
       const changedReason = await contentDigestFor({ ...baselineRepair, reason: 'timeout' });
       const changedDiagnostic = await contentDigestFor({ ...baselineRepair, diagnostic: 'src/other.ts changed' });
@@ -2023,22 +2517,35 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       await mkdir(join(dir, '.docs/plans'), { recursive: true });
       await writeFile(scopedPlanPath, '# Plan body\n\nFixture plan.\n');
       await mkdir(join(dir, '.pipeline'), { recursive: true });
-      await writeFile(join(dir, '.pipeline/protected-artifact-seal.json'), JSON.stringify({
-        version: 2,
-        baselineCommit: 'baseline',
-        protectedArtifacts: [],
-        rebaselines: [{
-          trigger: 'operator-reseal',
-          fromCommit: 'before',
-          toCommit: 'after',
-          paths: ['.docs/stories/fixture.md'],
-          reason: 'Operator approved the amendment.',
-        }, {
-          trigger: 'proactive-rebase', fromCommit: 'after', toCommit: 'rotation', paths: ['.docs/stories/fixture.md'],
-        }, {
-          trigger: 'future-machinery-trigger', fromCommit: 'rotation', toCommit: 'future', paths: ['.docs/stories/fixture.md'],
-        }],
-      }));
+      await writeFile(
+        join(dir, '.pipeline/protected-artifact-seal.json'),
+        JSON.stringify({
+          version: 2,
+          baselineCommit: 'baseline',
+          protectedArtifacts: [],
+          rebaselines: [
+            {
+              trigger: 'operator-reseal',
+              fromCommit: 'before',
+              toCommit: 'after',
+              paths: ['.docs/stories/fixture.md'],
+              reason: 'Operator approved the amendment.',
+            },
+            {
+              trigger: 'proactive-rebase',
+              fromCommit: 'after',
+              toCommit: 'rotation',
+              paths: ['.docs/stories/fixture.md'],
+            },
+            {
+              trigger: 'future-machinery-trigger',
+              fromCommit: 'rotation',
+              toCommit: 'future',
+              paths: ['.docs/stories/fixture.md'],
+            },
+          ],
+        }),
+      );
 
       const [featureInputs, looseInputs] = await Promise.all([
         assembleBuildReviewInputs(realGit(), scopedPlanPath),
@@ -2058,25 +2565,35 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       await mkdir(join(dir, '.docs/plans'), { recursive: true });
       await writeFile(scopedPlanPath, '# Plan body\n\nFixture plan.\n');
       await mkdir(join(dir, '.pipeline'), { recursive: true });
-      const writeSeal = (reason: string) => writeFile(
-        join(dir, '.pipeline/protected-artifact-seal.json'),
-        JSON.stringify({
-          version: 2,
-          baselineCommit: 'baseline',
-          protectedArtifacts: [],
-          rebaselines: [{
-            trigger: 'operator-reseal', fromCommit: 'before', toCommit: 'after',
-            paths: ['.docs/stories/fixture.md'], reason,
-          }],
-        }),
-      );
-      const project = (inputs: BuildReviewFrozenInputs) => deriveBuildReviewRubricProjections({
-        lapId: parseBuildReviewLapId('lap-input-assembly')!,
-        inputs,
-        testQuality: {
-          changedTestSelectors: [], revertedProductionManifest: [], unresolvedMarkers: [], preflight: { classification: 'not-requested' },
-        },
-      });
+      const writeSeal = (reason: string) =>
+        writeFile(
+          join(dir, '.pipeline/protected-artifact-seal.json'),
+          JSON.stringify({
+            version: 2,
+            baselineCommit: 'baseline',
+            protectedArtifacts: [],
+            rebaselines: [
+              {
+                trigger: 'operator-reseal',
+                fromCommit: 'before',
+                toCommit: 'after',
+                paths: ['.docs/stories/fixture.md'],
+                reason,
+              },
+            ],
+          }),
+        );
+      const project = (inputs: BuildReviewFrozenInputs) =>
+        deriveBuildReviewRubricProjections({
+          lapId: parseBuildReviewLapId('lap-input-assembly')!,
+          inputs,
+          testQuality: {
+            changedTestSelectors: [],
+            revertedProductionManifest: [],
+            unresolvedMarkers: [],
+            preflight: { classification: 'not-requested' },
+          },
+        });
 
       await writeSeal('Operator approved the amendment.');
       const firstInputs = await assembleBuildReviewInputs(realGit(), scopedPlanPath);
@@ -2297,7 +2814,8 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
     async function assemble(calls: string[][], failCherry = false): Promise<BuildReviewFrozenInputs> {
       return assembleInputs(realGit(calls, failCherry), planPath, {
         inspectTestSuite: async () => ({
-          status: 'CURRENT', evidence: { ...CURRENT_PROOF.evidence, provenanceHeadSha: await git('rev-parse', 'HEAD') },
+          status: 'CURRENT',
+          evidence: { ...CURRENT_PROOF.evidence, provenanceHeadSha: await git('rev-parse', 'HEAD') },
         }),
       });
     }
@@ -2312,7 +2830,8 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
         testQuality: {
           changedTestSelectors: inputs.sourceSnapshot.testQuality!.inScopeTests,
           unresolvedMarkers: inputs.sourceSnapshot.testQuality!.unresolvedMarkers,
-          revertedProductionManifest: [], preflight: { classification: 'not-requested' },
+          revertedProductionManifest: [],
+          preflight: { classification: 'not-requested' },
         },
       });
 
@@ -2324,12 +2843,27 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(inputs.sourceSnapshot.testQuality).toMatchObject({ inScopeTests: ['test/novel.test.ts'] });
       expect(inputs.removalContext?.deletedFiles).toEqual(['removed/novel.ts']);
       expect(projections.testQuality.changedFiles.map(({ path }) => path)).toEqual([
-        'novel.ts', 'removed/novel.ts', 'shared.ts', 'test/novel.test.ts', 'variant.ts',
+        'novel.ts',
+        'removed/novel.ts',
+        'shared.ts',
+        'test/novel.test.ts',
+        'variant.ts',
       ]);
       expect(inputs.diff).toContain('shared.ts');
       expect(inputs.diff).toContain('variant.ts');
 
-      const readOnlyCommands = new Set(['remote', 'symbolic-ref', 'rev-parse', 'ls-remote', 'merge-base', 'cherry', 'log', 'diff', 'show', 'ls-tree']);
+      const readOnlyCommands = new Set([
+        'remote',
+        'symbolic-ref',
+        'rev-parse',
+        'ls-remote',
+        'merge-base',
+        'cherry',
+        'log',
+        'diff',
+        'show',
+        'ls-tree',
+      ]);
       expect(calls.every((args) => readOnlyCommands.has(args[0]!))).toBe(true);
     });
 
@@ -2338,7 +2872,12 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       const failedProbe = await assemble(calls, true);
       const mergeBase = await git('merge-base', 'origin/main', 'HEAD');
       const { stdout: disabledDiff } = await execFileAsync('git', [
-        '-C', dir, 'diff', `${mergeBase}..HEAD`, '--', '.',
+        '-C',
+        dir,
+        'diff',
+        `${mergeBase}..HEAD`,
+        '--',
+        '.',
         ...MACHINERY_AUTHORED_PATHS.map((path) => `:(exclude)${path}`),
       ]);
 
@@ -2347,7 +2886,6 @@ describe('engine/build-review-inputs — assembleBuildReviewInputs', () => {
       expect(failedProbe.patchEquivalentExclusion).toBeUndefined();
       expect(calls.find((args) => args[0] === 'log')).toBeUndefined();
     });
-
   });
 });
 
@@ -2355,12 +2893,17 @@ describe('engine/build-review-inputs — custom-lap source preparation', () => {
   it('does not require a source materialization for a built-in-only lap', async () => {
     const git = vi.fn<GitRunner>(async () => ({ exitCode: 1, stdout: '', stderr: 'must not run' }));
     const snapshot = {
-      digest: 'sha256:snapshot', contentDigest: 'sha256:content', mergeBase: 'a'.repeat(40), headSha: 'b'.repeat(40),
+      digest: 'sha256:snapshot',
+      contentDigest: 'sha256:content',
+      mergeBase: 'a'.repeat(40),
+      headSha: 'b'.repeat(40),
     } as BuildReviewFrozenInputs['sourceSnapshot'];
 
-    await expect(materializeBuildReviewLap(git, snapshot, [{ id: 'testQuality', kind: 'builtin' }], {
-      projectRoot: '/fixture',
-    })).resolves.toBeUndefined();
+    await expect(
+      materializeBuildReviewLap(git, snapshot, [{ id: 'testQuality', kind: 'builtin' }], {
+        projectRoot: '/fixture',
+      }),
+    ).resolves.toBeUndefined();
     expect(git).not.toHaveBeenCalled();
   });
 });

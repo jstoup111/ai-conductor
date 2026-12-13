@@ -194,6 +194,7 @@ describe('live self-host boundary', () => {
         'plugins/synced/.bucket-*',
         'plugins/synced/**/.marketplaces.json',
         'plugins/synced/**/.last-complete-round',
+        'plugins/store',
         'policy-limits.json.stamp.json',
         'policy-limits.json.stamp.json.tmp.*',
         'policy-limits.json.signature.json',
@@ -216,6 +217,10 @@ describe('live self-host boundary', () => {
         'session_index.jsonl',
         'app-server-daemon/daemon-updater.stderr.log',
         'tui-thread-reference-capabilities',
+        'app-server-daemon/daemon.stderr.log',
+        'app-server-daemon/daemon.stderr.log.previous',
+        'slash_command_usage.json',
+        'mention_usage.json',
         '*.sqlite',
         '*.sqlite-shm',
         '*.sqlite-wal',
@@ -1968,6 +1973,97 @@ describe('live self-host boundary', () => {
       expect(rewritten.ok ? '' : rewritten.reason).toContain(
         'plugins/cache/claude-plugins-official/skill-creator/b8e53f1c/SKILL.md',
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // Observed 2026-12-13 behind three false halts: the Codex app-server daemon
+  // appends ERROR lines to `app-server-daemon/daemon.stderr.log`, and every
+  // slash command / @-mention in any Codex session rewrites the usage lists.
+  it('ignores the Codex daemon stderr log and usage lists but still halts on the daemon pid, config.toml and hooks.json', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'live-boundary-codex-daemon-log-usage-'));
+    const live = join(root, 'live');
+    const provider = join(root, 'provider');
+    const daemon = join(provider, 'app-server-daemon');
+    await Promise.all([mkdir(live), mkdir(daemon, { recursive: true })]);
+    await writeFile(join(daemon, 'daemon.stderr.log'), 'ERROR failed to refresh available models\n');
+    await writeFile(join(daemon, 'daemon.pid'), '{"pid":1}');
+    await writeFile(join(provider, 'slash_command_usage.json'), '["model"]');
+    await writeFile(join(provider, 'mention_usage.json'), '["/repo/a.md"]');
+    await writeFile(join(provider, 'config.toml'), 'before');
+    await writeFile(join(provider, 'hooks.json'), '{}');
+    const verify = (b: Awaited<ReturnType<typeof fingerprintLiveBoundary>>) =>
+      verifyLiveBoundary(b, { contained: false, reason: 'per-step verification' });
+
+    try {
+      const baseline = await fingerprintLiveBoundary({
+        liveCheckout: live,
+        unrelatedProviderState: provider,
+        provider: 'codex',
+      });
+      await writeFile(join(daemon, 'daemon.stderr.log'), 'ERROR write_stdin failed: Unknown process id\n');
+      await writeFile(join(daemon, 'daemon.stderr.log.previous'), 'ERROR failed to refresh available models\n');
+      await writeFile(join(provider, 'slash_command_usage.json'), '["model","clear"]');
+      await writeFile(join(provider, 'mention_usage.json'), '["/repo/a.md","/repo/b.md"]');
+      expect(await verify(baseline)).toEqual({ ok: true });
+
+      for (const [path, before, after] of [
+        [join('app-server-daemon', 'daemon.pid'), '{"pid":1}', '{"pid":2}'],
+        ['config.toml', 'before', 'after'],
+        ['hooks.json', '{}', '{"hooks":{"evil":[]}}'],
+      ] as const) {
+        await writeFile(join(provider, path), after);
+        const result = await verify(baseline);
+        expect(result.ok ? '' : result.reason).toContain(path);
+        await writeFile(join(provider, path), before);
+        expect(await verify(baseline)).toEqual({ ok: true });
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // Built-in Claude Code plugins keep runtime usage state under plugins/store;
+  // any session reading CLAUDE.md rewrites it. Observed 2026-12-13 behind two
+  // false halts ("changed plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json").
+  it('ignores Claude built-in plugin runtime state under plugins/store but still halts on plugin content and settings.json', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'live-boundary-claude-plugin-store-'));
+    const live = join(root, 'live');
+    const provider = join(root, 'provider');
+    const plugins = join(provider, 'plugins');
+    const store = join(plugins, 'store');
+    const code = join(plugins, 'cache', 'claude-plugins-official', 'skill-creator', 'b8e53f1c');
+    const usage = join(store, 'cc-plugin-agents-md_builtin-b049b47b3618.json');
+    await Promise.all([mkdir(live), mkdir(store, { recursive: true }), mkdir(code, { recursive: true })]);
+    await writeFile(usage, '{"usage-rows-queued":"a claude-md-or-agents-md ok"}');
+    await writeFile(join(code, 'SKILL.md'), 'plugin code');
+    await writeFile(join(provider, 'settings.json'), '{"hooks":{}}');
+    const verify = (b: Awaited<ReturnType<typeof fingerprintLiveBoundary>>) =>
+      verifyLiveBoundary(b, { contained: false, reason: 'per-step verification' });
+
+    try {
+      const baseline = await fingerprintLiveBoundary({
+        liveCheckout: live,
+        unrelatedProviderState: provider,
+        provider: 'claude',
+      });
+      // A concurrent session reads CLAUDE.md: one store file rewritten, another created.
+      await writeFile(usage, '{"usage-rows-queued":"b claude-md-or-agents-md ok"}');
+      await writeFile(join(store, 'cc-plugin-diff_builtin-3903e77c01b1.json'), '{}');
+      expect(await verify(baseline)).toEqual({ ok: true });
+
+      await writeFile(join(code, 'SKILL.md'), 'rewritten by the self-host process');
+      const rewritten = await verify(baseline);
+      expect(rewritten.ok ? '' : rewritten.reason).toContain(
+        'plugins/cache/claude-plugins-official/skill-creator/b8e53f1c/SKILL.md',
+      );
+      await writeFile(join(code, 'SKILL.md'), 'plugin code');
+      expect(await verify(baseline)).toEqual({ ok: true });
+
+      await writeFile(join(provider, 'settings.json'), '{"hooks":{"evil":[]}}');
+      const settings = await verify(baseline);
+      expect(settings.ok ? '' : settings.reason).toContain('settings.json');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

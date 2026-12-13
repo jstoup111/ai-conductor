@@ -48,11 +48,13 @@ exhausted provider.
 #### Happy Path
 - Given Pi exits 0 with an error stop whose `errorMessage` is the captured E7 text beginning `429: {"message":"You exceeded your current quota`, when the adapter classifies the run, then the result has `success: false`, `rateLimited: true`, `usageExhausted: true`, and `waitSeconds` 3600.
 - Given a terminal error stop whose `errorMessage` begins `429: ` and contains `Monthly usage limit reached`, when the adapter classifies the run, then the result has `usageExhausted: true`.
+- Given Pi exits 0 with an error stop whose `errorMessage` begins `402: ` or `402 ` and contains `Insufficient Balance` or a quota vocabulary term, including the captured E11 text, when the adapter classifies the run, then the result has `success: false`, `rateLimited: true`, `usageExhausted: true`, and `waitSeconds` 3600 (#3703).
 - Given the conductor's serial loop dispatches a step to a ladder of pi then claude and Pi returns the E7 usage exhaustion, when the loop handles the result, then `providerAvailability` reports `pi` unavailable and a `rate_limit` event with reason `usage-exhausted` and provider `pi` is emitted; and given a second dispatch through `executeProviderCandidates` with the same availability store before that deadline, then it records a `provider-suppressed` refusal for pi and invokes claude.
 
 #### Negative Paths
 - Given a terminal error stop whose `errorMessage` begins `500: ` and contains `insufficient_quota`, when the adapter classifies the run, then the result has no `usageExhausted` or `rateLimited` flag.
-- Given a terminal error stop whose `errorMessage` begins `402: ` and contains `Insufficient Balance`, when the adapter classifies the run, then the result has no `usageExhausted` or `rateLimited` flag.
+- Given a terminal error stop whose `errorMessage` begins `403: ` and contains `Insufficient Balance`, when the adapter classifies the run, then the result has no `usageExhausted` or `rateLimited` flag.
+- Given a terminal error stop whose `errorMessage` begins `402: ` and contains no balance or quota wording, or contains `Insufficient Balance` with no `402` at the start of a line, or given Pi exits 1 with stderr `402: Insufficient Balance`, when the adapter classifies the run, then the result has no `usageExhausted` or `rateLimited` flag (#3703).
 - Given a usage-exhausted Pi result, when the adapter returns it, then its output names Pi and usage exhaustion and contains neither `insufficient_quota` nor `billing details`.
 
 ### Done When

@@ -148,9 +148,10 @@ You should see `{"kind":"worktree","slug":"…","branch":"spec/<slug>","worktree
   primary checkout; fix the error and retry.
 
 `--source-ref` is optional and normally comes from an intake-claimed idea. With `--source-ref` and no
-`--body`, the command first loads the Desired-outcome body from the claim record written at claim
-time. If no record is available, it reads the referenced GitHub issue through the configured tracker
-instead. A resolved empty or bulletless body still creates an outcomes file with the source reference
+`--body`, the command reads the referenced GitHub issue through the configured tracker, so an issue
+edited after it was claimed stages its current outcomes. If the issue cannot be read, it falls back to
+the claim record written at claim time and prints a line saying the outcomes came from that stored
+record. A resolved empty or bulletless body still creates an outcomes file with the source reference
 and zero bullets. An unreadable, missing, or unparseable source leaves no outcomes file, prints a
 diagnostic that names `--body`, and still creates the worktree. `--body` always takes precedence.
 

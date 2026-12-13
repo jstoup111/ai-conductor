@@ -13,11 +13,7 @@ import {
   isEngineAppendedRemediationAmendment,
   readRecordedAppendedRemediationTaskIds,
 } from './protected-artifact-seal.js';
-import {
-  FullSuiteVerifier,
-  type FullSuiteActiveChild,
-  type FullSuiteInspectionResult,
-} from './full-suite-verifier.js';
+import { FullSuiteVerifier, type FullSuiteActiveChild, type FullSuiteInspectionResult } from './full-suite-verifier.js';
 import type { FullSuitePassEvidence } from './full-suite-evidence.js';
 import { parsePlanTaskPaths } from './plan-task-parse.js';
 import { resolveFeatureStoriesRef } from './plan-stories-reference.js';
@@ -151,14 +147,16 @@ export function resolveBuildReviewLapParticipation(
   changedFiles: readonly ChangedFileReference[],
 ): BuildReviewLapParticipation {
   const changedPaths = changedFiles.flatMap((file) =>
-    file.previousPath === undefined ? [file.path] : [file.path, file.previousPath]);
+    file.previousPath === undefined ? [file.path] : [file.path, file.previousPath],
+  );
   const participating: ResolvedBuildReviewCatalogEntry[] = [];
   const withheld: string[] = [];
 
   for (const entry of catalog) {
-    const matched = entry.kind !== 'custom'
-      || entry.paths === undefined
-      || entry.paths.some((glob) => changedPaths.some((path) => matchesGlob(path, glob)));
+    const matched =
+      entry.kind !== 'custom' ||
+      entry.paths === undefined ||
+      entry.paths.some((glob) => changedPaths.some((path) => matchesGlob(path, glob)));
     if (matched) participating.push(entry);
     else withheld.push(entry.id);
   }
@@ -223,9 +221,7 @@ export interface BuildReviewSourceViewIdentity {
 }
 
 /** Return the one stable identity shared by all members of a custom lap. */
-export function buildReviewSourceViewIdentity(
-  snapshot: BuildReviewSourceSnapshot,
-): BuildReviewSourceViewIdentity {
+export function buildReviewSourceViewIdentity(snapshot: BuildReviewSourceSnapshot): BuildReviewSourceViewIdentity {
   return Object.freeze({
     snapshotDigest: snapshot.digest,
     contentDigest: snapshot.contentDigest,
@@ -279,9 +275,8 @@ export interface BuildReviewTestQualityScope {
   readonly excludedMarkerFiles: readonly BuildReviewExcludedMarkerFile[];
 }
 
-export type BuildReviewExcludedMarkerReason = TestDeclarationUncertaintyReason
-  | 'no-changed-test-declarations'
-  | 'no-current-feature-binding';
+export type BuildReviewExcludedMarkerReason =
+  TestDeclarationUncertaintyReason | 'no-changed-test-declarations' | 'no-current-feature-binding';
 
 export interface BuildReviewExcludedMarkerFile {
   readonly selector: string;
@@ -336,16 +331,14 @@ export type BuildReviewRepairProvenance =
  * artifacts named above belong here. Other agent-authored paths stay in the
  * graded diff.
  */
-export const MACHINERY_AUTHORED_PATHS: readonly string[] = [
-  '.docs/shipped/',
-  '.pipeline/',
-  'docs/',
-  'CHANGELOG.md',
-];
+export const MACHINERY_AUTHORED_PATHS: readonly string[] = ['.docs/shipped/', '.pipeline/', 'docs/', 'CHANGELOG.md'];
 
 /** Raised when the default branch's merge-base with HEAD cannot be computed. */
 export class MergeBaseError extends Error {
-  constructor(message: string, readonly ref: string) {
+  constructor(
+    message: string,
+    readonly ref: string,
+  ) {
     super(message);
     this.name = 'MergeBaseError';
   }
@@ -412,7 +405,9 @@ async function engineAppendedPlanExclusion(
 
 const GIT_SHA = /^[0-9a-f]{7,64}$/i;
 
-function patchEquivalentCommits(cherryOutput: string): readonly { readonly sha: string; readonly subject: string }[] | undefined {
+function patchEquivalentCommits(
+  cherryOutput: string,
+): readonly { readonly sha: string; readonly subject: string }[] | undefined {
   const commits: { sha: string; subject: string }[] = [];
   for (const line of cherryOutput.split('\n')) {
     if (line === '') continue;
@@ -427,7 +422,9 @@ function equivalentShaFor(
   commitSha: string,
   equivalentCommits: readonly { readonly sha: string; readonly subject: string }[],
 ): string | undefined {
-  const matches = equivalentCommits.filter(({ sha }) => commitSha === sha || commitSha.startsWith(sha) || sha.startsWith(commitSha));
+  const matches = equivalentCommits.filter(
+    ({ sha }) => commitSha === sha || commitSha.startsWith(sha) || sha.startsWith(commitSha),
+  );
   return matches.length === 1 ? matches[0]!.sha : undefined;
 }
 
@@ -474,7 +471,10 @@ async function patchEquivalentExclusion(
   }
 
   const excludedPaths = [...touchingCommits.entries()]
-    .filter(([, commits]) => commits.size > 0 && [...commits].every((sha) => equivalentShaFor(sha, filteredCommits) !== undefined))
+    .filter(
+      ([, commits]) =>
+        commits.size > 0 && [...commits].every((sha) => equivalentShaFor(sha, filteredCommits) !== undefined),
+    )
     .map(([path]) => path)
     .sort();
   return Object.freeze({
@@ -493,27 +493,49 @@ function snapshotDigest(snapshot: Omit<BuildReviewSourceSnapshot, 'digest' | 'co
   return `sha256:${createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')}`;
 }
 
-function contentSnapshotDigest(snapshot: Pick<
-  BuildReviewSourceSnapshot,
-  'diff' | 'planBody' | 'repairContext' | 'removalContext' | 'testQuality' | 'testScope' | 'testScopeAnalysisVersion' | 'testScopeEvidence'
->): string {
-  const { diff, planBody, repairContext, removalContext, testQuality, testScope, testScopeAnalysisVersion, testScopeEvidence } = snapshot;
-  return `sha256:${createHash('sha256').update(JSON.stringify({
-    diff: withoutDiffBlobIdentities(diff),
+function contentSnapshotDigest(
+  snapshot: Pick<
+    BuildReviewSourceSnapshot,
+    | 'diff'
+    | 'planBody'
+    | 'repairContext'
+    | 'removalContext'
+    | 'testQuality'
+    | 'testScope'
+    | 'testScopeAnalysisVersion'
+    | 'testScopeEvidence'
+  >,
+): string {
+  const {
+    diff,
     planBody,
-    repairContext: semanticRepairContext(repairContext),
+    repairContext,
     removalContext,
     testQuality,
     testScope,
     testScopeAnalysisVersion,
     testScopeEvidence,
-  })).digest('hex')}`;
+  } = snapshot;
+  return `sha256:${createHash('sha256')
+    .update(
+      JSON.stringify({
+        diff: withoutDiffBlobIdentities(diff),
+        planBody,
+        repairContext: semanticRepairContext(repairContext),
+        removalContext,
+        testQuality,
+        testScope,
+        testScopeAnalysisVersion,
+        testScopeEvidence,
+      }),
+    )
+    .digest('hex')}`;
 }
 
 /** Git's index header anchors a patch to blob objects without changing its reviewed bytes. */
 function withoutDiffBlobIdentities(diff: string): string {
   return diff.replace(
-    /^index [0-9a-f]+(?:,[0-9a-f]+)?\.\.[0-9a-f]+(?:,[0-9a-f]+)?(?= \d+$|$)/gmi,
+    /^index [0-9a-f]+(?:,[0-9a-f]+)?\.\.[0-9a-f]+(?:,[0-9a-f]+)?(?= \d+$|$)/gim,
     'index <blob>..<blob>',
   );
 }
@@ -599,7 +621,14 @@ async function pinScopeEvidence(
     references.set(buildReviewScopeCandidateIdentityKey(reference), reference);
   };
   const addSourceReference = (reference: BuildReviewTestSourceReference): void => add(reference);
-  const addBinding = (binding: { readonly marker: { readonly span: TestDeclarationSpan }; readonly owner?: { readonly declaration: { readonly span: TestDeclarationSpan } } }, fileName: string, side: PinnedScopeSourceSide): void => {
+  const addBinding = (
+    binding: {
+      readonly marker: { readonly span: TestDeclarationSpan };
+      readonly owner?: { readonly declaration: { readonly span: TestDeclarationSpan } };
+    },
+    fileName: string,
+    side: PinnedScopeSourceSide,
+  ): void => {
     add(frozenScopeReference(fileName, binding.marker.span, side));
     if (binding.owner) add(frozenScopeReference(fileName, binding.owner.declaration.span, side));
   };
@@ -608,7 +637,8 @@ async function pinScopeEvidence(
     for (const target of file.scope.targets) {
       add(frozenScopeReference(file.path, target.declaration.span));
       for (const binding of target.bindings) addBinding(binding, file.path, 'head');
-      for (const change of target.associationChanges) addBinding(change.binding, file.path, associationSide(change.kind));
+      for (const change of target.associationChanges)
+        addBinding(change.binding, file.path, associationSide(change.kind));
     }
     for (const candidate of file.scope.candidates) {
       // Candidate evidence is identified by the analyzer's frozen source,
@@ -616,38 +646,26 @@ async function pinScopeEvidence(
       // contain equal offsets from different paths; keeping this identity
       // makes later candidate resolution source-bound rather than offset-only.
       const candidateSource = candidate.source;
-      if (candidate.declaration) add(frozenScopeReference(
-        candidateSource.fileName,
-        candidate.declaration.span,
-        candidateSource.side,
-      ));
-      if (candidate.diagnostic) add(frozenScopeReference(
-        candidateSource.fileName,
-        candidate.diagnostic.span,
-        candidateSource.side,
-      ));
-      for (const marker of candidate.markers) add(frozenScopeReference(
-        candidateSource.fileName,
-        marker.span,
-        candidateSource.side,
-      ));
+      if (candidate.declaration)
+        add(frozenScopeReference(candidateSource.fileName, candidate.declaration.span, candidateSource.side));
+      if (candidate.diagnostic)
+        add(frozenScopeReference(candidateSource.fileName, candidate.diagnostic.span, candidateSource.side));
+      for (const marker of candidate.markers)
+        add(frozenScopeReference(candidateSource.fileName, marker.span, candidateSource.side));
       for (const change of candidate.associationChanges) {
         addBinding(change.binding, candidateSource.fileName, associationSide(change.kind));
       }
       if (candidate.affectedGroup) {
-        add(frozenScopeReference(
-          candidateSource.fileName,
-          candidate.affectedGroup.suite.span,
-          candidateSource.side,
-        ));
+        add(frozenScopeReference(candidateSource.fileName, candidate.affectedGroup.suite.span, candidateSource.side));
         addSourceReference(candidate.affectedGroup.setup);
         candidate.affectedGroup.sharedSources.forEach(addSourceReference);
         candidate.affectedGroup.unchangedDescendantBodies.forEach(addSourceReference);
       }
       if (candidate.affectedDependencies) {
-        for (const effect of candidate.affectedDependencies) for (const dependency of [...effect.chain, ...effect.changedSources]) {
-          add({ source: dependency.source });
-        }
+        for (const effect of candidate.affectedDependencies)
+          for (const dependency of [...effect.chain, ...effect.changedSources]) {
+            add({ source: dependency.source });
+          }
       }
     }
     for (const group of file.scope.affectedGroups) {
@@ -666,30 +684,34 @@ async function pinScopeEvidence(
     }
   }
 
-  const records = await Promise.all([...references.values()].map(async (reference) => {
-    const commitSha = reference.source.side === 'base' ? mergeBaseSha : source.headSha;
-    const sourceRead = await source.readAtOptional(commitSha, reference.source.fileName);
-    // A missing optional base side (for example an added helper) has no
-    // invented empty payload. The concrete candidate still retains its source
-    // reference and later validation can classify unavailable evidence.
-    if (sourceRead.kind === 'absent') return undefined;
-    const sourceText = sourceRead.value;
-    const region = reference.region ?? { start: 0, end: sourceText.length };
-    const content = sourceText.slice(region.start, region.end);
-    const byteStart = Buffer.byteLength(sourceText.slice(0, region.start));
-    return Object.freeze({
-      id: `source:${reference.source.side}:${reference.source.fileName}:${region.start}:${region.end}`,
-      source: Object.freeze({ ...reference.source }),
-      region: Object.freeze({ ...region }),
-      byteRegion: Object.freeze({ start: byteStart, end: byteStart + Buffer.byteLength(content) }),
-      startLine: sourceText.slice(0, region.start).split('\n').length,
-      endLine: sourceText.slice(0, Math.max(region.start, region.end - 1)).split('\n').length,
-      contentHash: `sha256:${createHash('sha256').update(content).digest('hex')}`,
-    } satisfies BuildReviewPinnedScopeEvidence);
-  }));
-  return Object.freeze(records
-    .filter((record): record is NonNullable<typeof record> => record !== undefined)
-    .sort((left, right) => left.id.localeCompare(right.id)));
+  const records = await Promise.all(
+    [...references.values()].map(async (reference) => {
+      const commitSha = reference.source.side === 'base' ? mergeBaseSha : source.headSha;
+      const sourceRead = await source.readAtOptional(commitSha, reference.source.fileName);
+      // A missing optional base side (for example an added helper) has no
+      // invented empty payload. The concrete candidate still retains its source
+      // reference and later validation can classify unavailable evidence.
+      if (sourceRead.kind === 'absent') return undefined;
+      const sourceText = sourceRead.value;
+      const region = reference.region ?? { start: 0, end: sourceText.length };
+      const content = sourceText.slice(region.start, region.end);
+      const byteStart = Buffer.byteLength(sourceText.slice(0, region.start));
+      return Object.freeze({
+        id: `source:${reference.source.side}:${reference.source.fileName}:${region.start}:${region.end}`,
+        source: Object.freeze({ ...reference.source }),
+        region: Object.freeze({ ...region }),
+        byteRegion: Object.freeze({ start: byteStart, end: byteStart + Buffer.byteLength(content) }),
+        startLine: sourceText.slice(0, region.start).split('\n').length,
+        endLine: sourceText.slice(0, Math.max(region.start, region.end - 1)).split('\n').length,
+        contentHash: `sha256:${createHash('sha256').update(content).digest('hex')}`,
+      } satisfies BuildReviewPinnedScopeEvidence);
+    }),
+  );
+  return Object.freeze(
+    records
+      .filter((record): record is NonNullable<typeof record> => record !== undefined)
+      .sort((left, right) => left.id.localeCompare(right.id)),
+  );
 }
 
 /**
@@ -711,18 +733,21 @@ async function snapshotTypedTestScope(
   readonly changedTestTitles: readonly BuildReviewChangedTestTitle[];
   readonly malformedCoversMarkers: readonly MalformedCoversMarker[];
 }> {
-  const renamedFrom = new Map(changes.flatMap((change) => change.kind === 'R' || change.kind === 'C'
-    ? [[change.path, change.oldPath] as const]
-    : []));
+  const renamedFrom = new Map(
+    changes.flatMap((change) =>
+      change.kind === 'R' || change.kind === 'C' ? [[change.path, change.oldPath] as const] : [],
+    ),
+  );
   const changedPaths = new Set(changes.filter((change) => change.kind !== 'D').map((change) => change.path));
   const changeByPath = new Map(changes.filter((change) => change.kind !== 'D').map((change) => [change.path, change]));
-  const conventionalPaths = new Set([
-    ...changedPaths,
-    // Directory and glob hints describe task scope, not a blob to parse.
-    // Changed files beneath them remain included through the Git inventory.
-    ...[...parsePlanTaskPaths(planBody).values()].flatMap((taskPaths) =>
-      [...taskPaths].filter(isPlanFileHint)),
-  ].filter(isTestPath));
+  const conventionalPaths = new Set(
+    [
+      ...changedPaths,
+      // Directory and glob hints describe task scope, not a blob to parse.
+      // Changed files beneath them remain included through the Git inventory.
+      ...[...parsePlanTaskPaths(planBody).values()].flatMap((taskPaths) => [...taskPaths].filter(isPlanFileHint)),
+    ].filter(isTestPath),
+  );
   const admittedMarkerPaths = new Set<string>();
   for (const path of changedPaths) {
     if (isTestPath(path)) continue;
@@ -750,8 +775,16 @@ async function snapshotTypedTestScope(
     const baseText = baseRead.kind === 'present' ? baseRead.value : undefined;
     const headText = headRead.value;
     const input: BuildReviewTestScopeInput = {
-      base: { source: { fileName: basePath, bytes: Buffer.from(baseText ?? '', 'utf-8') }, storiesText: storiesBody, planText: planBody },
-      head: { source: { fileName: path, bytes: Buffer.from(headText, 'utf-8') }, storiesText: storiesBody, planText: planBody },
+      base: {
+        source: { fileName: basePath, bytes: Buffer.from(baseText ?? '', 'utf-8') },
+        storiesText: storiesBody,
+        planText: planBody,
+      },
+      head: {
+        source: { fileName: path, bytes: Buffer.from(headText, 'utf-8') },
+        storiesText: storiesBody,
+        planText: planBody,
+      },
     };
     let scope: BuildReviewTestScope;
     try {
@@ -774,8 +807,16 @@ async function snapshotTypedTestScope(
   });
   const files = initial.map((file) => {
     const input: BuildReviewTestScopeInput = {
-      base: { source: { fileName: file.basePath, bytes: Buffer.from(file.baseText, 'utf-8') }, storiesText: storiesBody, planText: planBody },
-      head: { source: { fileName: file.path, bytes: Buffer.from(file.headText, 'utf-8') }, storiesText: storiesBody, planText: planBody },
+      base: {
+        source: { fileName: file.basePath, bytes: Buffer.from(file.baseText, 'utf-8') },
+        storiesText: storiesBody,
+        planText: planBody,
+      },
+      head: {
+        source: { fileName: file.path, bytes: Buffer.from(file.headText, 'utf-8') },
+        storiesText: storiesBody,
+        planText: planBody,
+      },
       dependencyEffects: dependencies.effects,
     };
     try {
@@ -799,20 +840,30 @@ async function snapshotTypedTestScope(
     .filter((file) => file.scope.targets.length > 0 || file.scope.candidates.length > 0)
     .map((file) => file.path)
     .sort();
-  const unresolvedMarkers = files.flatMap((file) => file.scope.notes.flatMap((note) => note.kind === 'unresolved-reference'
-    ? [Object.freeze({ selector: file.path, reference: markerReferenceForScope(note.marker.reference) })]
-    : []));
-  const excludedMarkerFiles = files.flatMap<BuildReviewExcludedMarkerFile>((file) => {
-    if (!admittedMarkerPaths.has(file.path) || file.scope.targets.length > 0 || file.scope.candidates.length > 0) return [];
-    const uncertainty = file.scope.notes.find((note) => note.kind === 'declaration-uncertainty');
-    return [Object.freeze({
-      selector: file.path,
-      reason: uncertainty?.diagnostic.reason
-        ?? (file.scope.changedDeclarations.length === 0
-          ? 'no-changed-test-declarations'
-          : 'no-current-feature-binding'),
-    })];
-  }).sort((left, right) => left.selector.localeCompare(right.selector));
+  const unresolvedMarkers = files.flatMap((file) =>
+    file.scope.notes.flatMap((note) =>
+      note.kind === 'unresolved-reference'
+        ? [Object.freeze({ selector: file.path, reference: markerReferenceForScope(note.marker.reference) })]
+        : [],
+    ),
+  );
+  const excludedMarkerFiles = files
+    .flatMap<BuildReviewExcludedMarkerFile>((file) => {
+      if (!admittedMarkerPaths.has(file.path) || file.scope.targets.length > 0 || file.scope.candidates.length > 0)
+        return [];
+      const uncertainty = file.scope.notes.find((note) => note.kind === 'declaration-uncertainty');
+      return [
+        Object.freeze({
+          selector: file.path,
+          reason:
+            uncertainty?.diagnostic.reason ??
+            (file.scope.changedDeclarations.length === 0
+              ? 'no-changed-test-declarations'
+              : 'no-current-feature-binding'),
+        }),
+      ];
+    })
+    .sort((left, right) => left.selector.localeCompare(right.selector));
   // Kept as a compatibility projection until no live consumer remains. Its
   // title regions must be the same established targets that v3 projects,
   // never every changed declaration in a file that happens to contain one.
@@ -820,20 +871,26 @@ async function snapshotTypedTestScope(
   // established direct target at all.
   const changedTestTitles: BuildReviewChangedTestTitle[] = files.flatMap<BuildReviewChangedTestTitle>((file) => {
     const targets = file.scope.targets.filter((target) => target.declaration.kind === 'test');
-    if (targets.length > 0) return targets.map((target) => Object.freeze({
-      selector: target.source.fileName,
-      titleText: target.declaration.titleChain.join(' > '),
-      staticExtractionFallback: false,
-    }));
+    if (targets.length > 0)
+      return targets.map((target) =>
+        Object.freeze({
+          selector: target.source.fileName,
+          titleText: target.declaration.titleChain.join(' > '),
+          staticExtractionFallback: false,
+        }),
+      );
     // No established target leaves legacy consumers with their pre-v3
     // changed-declaration behavior; it must not weaken an existing target
     // file by appending its unbound siblings.
     const declarations = file.scope.changedDeclarations.filter((declaration) => declaration.kind === 'test');
-    if (declarations.length > 0) return declarations.map((declaration) => Object.freeze({
-      selector: file.path,
-      titleText: declaration.titleChain.join(' > '),
-      staticExtractionFallback: false,
-    }));
+    if (declarations.length > 0)
+      return declarations.map((declaration) =>
+        Object.freeze({
+          selector: file.path,
+          titleText: declaration.titleChain.join(' > '),
+          staticExtractionFallback: false,
+        }),
+      );
     return file.scope.notes.some((note) => note.kind === 'declaration-uncertainty')
       ? [Object.freeze({ selector: file.path, titleText: '', staticExtractionFallback: true })]
       : [];
@@ -844,18 +901,24 @@ async function snapshotTypedTestScope(
     testQuality: Object.freeze({
       inScopeTests: Object.freeze(establishedTargetFiles.map((file) => file.path)),
       counterfactualFileSelectors: Object.freeze(counterfactualFileSelectors),
-      unresolvedMarkers: Object.freeze(unresolvedMarkers.sort((left, right) =>
-        `${left.selector}\u0000${left.reference}`.localeCompare(`${right.selector}\u0000${right.reference}`),
-      )),
+      unresolvedMarkers: Object.freeze(
+        unresolvedMarkers.sort((left, right) =>
+          `${left.selector}\u0000${left.reference}`.localeCompare(`${right.selector}\u0000${right.reference}`),
+        ),
+      ),
       excludedMarkerFiles: Object.freeze(excludedMarkerFiles),
     }),
     changedTestTitles: Object.freeze(changedTestTitles),
-    malformedCoversMarkers: Object.freeze(files.flatMap((file) => file.malformedCoversMarkers).sort((left, right) => {
-      if (left.path !== right.path) return left.path < right.path ? -1 : 1;
-      if (left.line !== right.line) return left.line - right.line;
-      if (left.token !== right.token) return left.token < right.token ? -1 : 1;
-      return 0;
-    })),
+    malformedCoversMarkers: Object.freeze(
+      files
+        .flatMap((file) => file.malformedCoversMarkers)
+        .sort((left, right) => {
+          if (left.path !== right.path) return left.path < right.path ? -1 : 1;
+          if (left.line !== right.line) return left.line - right.line;
+          if (left.token !== right.token) return left.token < right.token ? -1 : 1;
+          return 0;
+        }),
+    ),
   });
 }
 
@@ -877,19 +940,21 @@ export async function assembleBuildReviewInputs(
   planPath: string,
   options: BuildReviewInputOptions = {},
 ): Promise<BuildReviewFrozenInputs> {
-  const inspection = await (
-    options.inspectTestSuite?.(options.activeChild) ??
+  const inspection = await (options.inspectTestSuite?.(options.activeChild) ??
     new FullSuiteVerifier({
       projectRoot: projectRootForPlan(planPath),
       ...(options.activeChild === undefined ? {} : { activeChild: options.activeChild }),
-    }).inspect()
-  );
+    }).inspect({
+      ...(options.childBase === undefined ? {} : { childBase: options.childBase }),
+      ...(options.activeChild === undefined ? {} : { activeChild: options.activeChild }),
+    }));
   if (inspection.status !== 'CURRENT') throw new TestSuiteProofError(inspection);
 
   const projectRoot = projectRootForPlan(planPath);
-  const childBase = options.childBase === undefined
-    ? { kind: 'none' as const }
-    : await resolveChildBase(projectRoot, options.childBase.slug, options.childBase.child, { git });
+  const childBase =
+    options.childBase === undefined
+      ? { kind: 'none' as const }
+      : await resolveChildBase(projectRoot, options.childBase.slug, options.childBase.child, { git });
   let baseRef: string;
   let baseKind: BuildReviewInputs['baseKind'];
   let trackingRefSha: string | null;
@@ -956,18 +1021,12 @@ export async function assembleBuildReviewInputs(
   const baseTipResult = await git(['rev-parse', baseRef]);
   const baseTipSha = baseTipResult.stdout.trim();
   if (baseTipResult.exitCode !== 0 || !baseTipSha) {
-    throw new MergeBaseError(
-      `git rev-parse ${baseRef} failed: ${baseTipResult.stderr || 'no HEAD found'}`,
-      baseRef,
-    );
+    throw new MergeBaseError(`git rev-parse ${baseRef} failed: ${baseTipResult.stderr || 'no HEAD found'}`, baseRef);
   }
   const headResult = await git(['rev-parse', 'HEAD']);
   const liveHeadSha = headResult.stdout.trim();
   if (headResult.exitCode !== 0 || !liveHeadSha) {
-    throw new MergeBaseError(
-      `git rev-parse HEAD failed: ${headResult.stderr || 'no HEAD found'}`,
-      baseRef,
-    );
+    throw new MergeBaseError(`git rev-parse HEAD failed: ${headResult.stderr || 'no HEAD found'}`, baseRef);
   }
   const source = new BuildReviewScopeSource(git, liveHeadSha);
   const planRepoPath = safeRepoRelativePath(relative(projectRoot, planPath).replaceAll('\\', '/'));
@@ -981,13 +1040,7 @@ export async function assembleBuildReviewInputs(
     );
   }
 
-  const planExclusion = await engineAppendedPlanExclusion(
-    source,
-    mergeBaseSha,
-    projectRoot,
-    planRepoPath,
-    liveHeadSha,
-  );
+  const planExclusion = await engineAppendedPlanExclusion(source, mergeBaseSha, projectRoot, planRepoPath, liveHeadSha);
   const equivalentExclusion = await patchEquivalentExclusion(git, baseTipSha, mergeBaseSha, liveHeadSha);
 
   const diffArgs = [
@@ -997,10 +1050,7 @@ export async function assembleBuildReviewInputs(
     ...planExclusion,
     ...(equivalentExclusion?.excludedPaths.map((path) => `:(exclude)${path}`) ?? []),
   ];
-  const diffResult = await git([
-    'diff', `${mergeBaseSha}..${liveHeadSha}`,
-    ...diffArgs,
-  ]);
+  const diffResult = await git(['diff', `${mergeBaseSha}..${liveHeadSha}`, ...diffArgs]);
   if (diffResult.exitCode !== 0) {
     throw new MergeBaseError(
       `git diff ${mergeBaseSha}..${liveHeadSha} failed: ${diffResult.stderr || 'unknown error'}`,
@@ -1024,19 +1074,18 @@ export async function assembleBuildReviewInputs(
   const planIsInFeatureRoot =
     basename(dirname(planPath)) === 'plans' && basename(dirname(dirname(planPath))) === '.docs';
 
-  const repairContext = planIsInFeatureRoot
-    ? await readTestSuiteRemediations(featureRoot)
-    : [];
+  const repairContext = planIsInFeatureRoot ? await readTestSuiteRemediations(featureRoot) : [];
 
   // Provenance is advisory: a failure to classify never fails input assembly,
   // it just leaves the grading unattributed.
   let repairProvenance: BuildReviewRepairProvenance | undefined;
   try {
-    repairProvenance = repairContext.length > 0
-      ? { disposition: 'context_available', repairCount: repairContext.length }
-      : planIsInFeatureRoot && (await readBaseAdvanceHistory(featureRoot)).length > 0
-        ? { disposition: 'no_join' }
-        : { disposition: 'none_warranted' };
+    repairProvenance =
+      repairContext.length > 0
+        ? { disposition: 'context_available', repairCount: repairContext.length }
+        : planIsInFeatureRoot && (await readBaseAdvanceHistory(featureRoot)).length > 0
+          ? { disposition: 'no_join' }
+          : { disposition: 'none_warranted' };
   } catch {
     repairProvenance = undefined;
   }
@@ -1065,10 +1114,14 @@ export async function assembleBuildReviewInputs(
       deletedFiles: Object.freeze([...removalContext.deletedFiles]),
       removedDeclarations: Object.freeze([...removalContext.removedDeclarations]),
       removedMembers: Object.freeze([...removalContext.removedMembers]),
-      removedTestAssertions: Object.freeze((removalContext.removedTestAssertions ?? []).map((assertion) => Object.freeze({
-        path: assertion.path,
-        line: assertion.line,
-      }))),
+      removedTestAssertions: Object.freeze(
+        (removalContext.removedTestAssertions ?? []).map((assertion) =>
+          Object.freeze({
+            path: assertion.path,
+            line: assertion.line,
+          }),
+        ),
+      ),
     }),
     // Legacy title identity remains readable until result-v3 consumers move
     // to the source-bound scope; it is not the v3 target set.
@@ -1084,20 +1137,18 @@ export async function assembleBuildReviewInputs(
     digest: snapshotDigest(snapshotWithoutDigest),
     contentDigest: contentSnapshotDigest(snapshotWithoutDigest),
   });
-  const participation = options.catalog === undefined
-    ? undefined
-    : resolveBuildReviewLapParticipation(options.catalog, deriveChangedFileReferences(diffResult.stdout));
-  const lapMembers = participation === undefined
-    ? options.lapMembers
-    : participation.participating.map((entry) => ({ id: entry.id, kind: entry.kind }));
-  const sourceMaterialization = lapMembers === undefined
-    ? undefined
-    : await materializeBuildReviewLap(
-        git,
-        sourceSnapshot,
-        lapMembers,
-        options.materialization ?? { projectRoot },
-      );
+  const participation =
+    options.catalog === undefined
+      ? undefined
+      : resolveBuildReviewLapParticipation(options.catalog, deriveChangedFileReferences(diffResult.stdout));
+  const lapMembers =
+    participation === undefined
+      ? options.lapMembers
+      : participation.participating.map((entry) => ({ id: entry.id, kind: entry.kind }));
+  const sourceMaterialization =
+    lapMembers === undefined
+      ? undefined
+      : await materializeBuildReviewLap(git, sourceSnapshot, lapMembers, options.materialization ?? { projectRoot });
 
   const assembled: BuildReviewFrozenInputs = {
     diff: diffResult.stdout,

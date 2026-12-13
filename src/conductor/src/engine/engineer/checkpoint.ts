@@ -62,6 +62,8 @@ export interface CheckpointDeps {
   readonly localOnly?: boolean;
   /** The committed owner retained by a local-only resumed run. */
   readonly localOnlyOwner?: string;
+  /** The spec branch's `.docs` change set; lets `--accept` see artifacts an earlier checkpoint committed. */
+  readonly changeSet?: () => Promise<readonly string[]>;
   /** Intake identity is staged before the owner marker is first committed. */
   readonly sourceRef?: string;
   /** Guarded publication seam. Keeping transport outside record mutation makes retries idempotent. */
@@ -336,9 +338,20 @@ export async function checkpointComposerRun(
   const savedDraftPaths = acceptingSavedDraft ? (savedStep.artifacts ?? []) : [];
   const reconfirming =
     request.state === 'accepted' && record.needsReconfirm.includes(step) && record.steps[step]?.state === 'accepted';
+  const isStepArtifact = (path: string): boolean =>
+    stepForArtifactPath(path) === step && path !== '.docs/coherence/.gitkeep' && !path.startsWith('.docs/plan-review/');
+  // Every checkpoint commits all of `.docs`, so this step's artifacts may already
+  // be committed and clean. Accept those whose digest is not yet recorded (#3799).
+  const recorded = new Map((savedStep?.state === 'accepted' ? savedStep.artifacts : []).map((a) => [a.path, a.sha256]));
+  const committedPaths: string[] = [];
+  for (const path of request.state === 'accepted' ? ((await deps.changeSet?.()) ?? []).filter(isStepArtifact) : []) {
+    const contents = await fs.readFile(join(request.worktree, path)).catch(() => undefined);
+    if (contents !== undefined && digestArtifact(path, Buffer.from(contents)).sha256 !== recorded.get(path))
+      committedPaths.push(path);
+  }
   // A clean retry must still publish the previously committed checkpoint.  A
   // clean reconfirmation is the one exception: it changes the run record only.
-  if (dirtyDocs.length === 0 && savedDraftPaths.length === 0 && !reconfirming) {
+  if (dirtyDocs.length === 0 && savedDraftPaths.length === 0 && committedPaths.length === 0 && !reconfirming) {
     if (!recordExists) {
       await deps.emit(event);
       return { slug, state: request.state, committed: false, published: false };
@@ -347,18 +360,13 @@ export async function checkpointComposerRun(
   }
   const notes = await notesFor(request, fs);
   if (request.state === 'accepted') {
-    const paths = [...new Set([...savedDraftPaths, ...dirtyDocs])];
+    const paths = [...new Set([...savedDraftPaths, ...dirtyDocs, ...committedPaths])];
     const priorArtifacts =
       record.lastAcceptedArtifacts?.[step] ??
       (record.steps[step]?.state === 'accepted' ? record.steps[step].artifacts : []);
     const changedArtifacts = await Promise.all(
       paths
-        .filter(
-          (path) =>
-            stepForArtifactPath(path) === step &&
-            path !== '.docs/coherence/.gitkeep' &&
-            !path.startsWith('.docs/plan-review/'),
-        )
+        .filter(isStepArtifact)
         .map(async (path) => digestArtifact(path, Buffer.from(await fs.readFile(join(request.worktree, path))))),
     );
     // A checkpoint often carries one changed file from a multi-artifact step. Keep
@@ -375,12 +383,7 @@ export async function checkpointComposerRun(
       ...notes,
     });
   } else {
-    const draftArtifacts = dirtyDocs.filter(
-      (path) =>
-        stepForArtifactPath(path) === step &&
-        path !== '.docs/coherence/.gitkeep' &&
-        !path.startsWith('.docs/plan-review/'),
-    );
+    const draftArtifacts = dirtyDocs.filter(isStepArtifact);
     record = { ...recordDraft(record, step, draftArtifacts), notes: { ...record.notes, [step]: notes } };
   }
 

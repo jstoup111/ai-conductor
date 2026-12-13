@@ -718,6 +718,36 @@ hand-edit `conduct-state.json`, gate files, `HALT`, or `HALT.class`.
 explicit HALT. After a rewind, confirm it also prints
 `Rewound to test_suite.` and that the next dispatch starts at `test_suite`.
 
+#### Build review proof recovery exhausted
+
+**Symptom:** `.pipeline/HALT` reads `build_review halted: unusable test-suite proof; build_review
+requires test_suite recovery, but two attempts have already started.` and `HALT.class` is
+`needs-human`.
+
+**Diagnosis:** the daemon already reran `test_suite` twice to give `build_review` current proof
+(see [the build verification group](../reference/steps.md#the-build-verification-group)), and the
+proof went stale again. Something keeps changing the suite's inputs between `test_suite` and
+`build_review`. Check the attempt count and the drifting files:
+
+```bash
+cd .worktrees/<slug>
+jq .build_review_proof_recovery .pipeline/conduct-state.json
+git status --short
+```
+
+**Recovery:** remove the source of drift — commit or discard stray worktree changes, or stop the
+process writing into the worktree. Then rewind:
+
+```bash
+ai-conductor rewind --to test_suite
+```
+
+`rewind` does not reset the allowance. If proof is stale again at `build_review`, the feature
+re-HALTs without another recovery rerun.
+
+**Verification:** the log shows a `test_suite` settle line followed by a `build_review` dispatch, not
+a new proof-recovery HALT.
+
 #### Build review cannot resolve the feature plan
 
 **Symptom:** `.pipeline/HALT` begins `build_review cannot resolve a plan for feature` and lists
@@ -2250,7 +2280,8 @@ confirm the record itself in `.pipeline/build-review-dispositions.json`.
 | HALT text | `HALT.class` | Meaning |
 | --- | --- | --- |
 | `Remediation planner fault: <fault>`, after the gate's own halt reason | the gate's terminal class | The bounded planner retries are exhausted. `<fault>` is the last attempt's fault |
-| `remediation projection input fault: source <source>, dimension <dimension> (actual <n>, limit <n>): <detail>` | `mechanical` | The engine could not prepare the planner input. The source was unreadable, stale, or a prior contract version, or a dimension exceeded its byte limit |
+| `remediation projection input fault: source <source>, dimension <dimension> (actual <n>, limit <n>): <detail>` | `mechanical`, except as below | The engine could not prepare the planner input. The source was unreadable, stale, or a prior contract version; the `history snapshot` write under `.pipeline/remediation-history/` failed; or the `required-references`, `tasks`, or `total` dimension exceeded its byte limit. Remediation history has no byte limit |
+| `remediation projection input fault: source remediation case store: <detail>`, or `source active plan: <detail>` when the missing task is a prior as-built repair task | `needs-human` | The as-built case store is unreadable, or a repair task recorded in prior as-built history is gone from the active plan. Decide whether that prior case was superseded before resuming |
 | `remediate gap-plan cannot enforce its native output schema: candidate set [...]` | `mechanical` | No configured provider declares `nativeSchemaCapability.nativeOutputSchema` |
 
 A build-stall halt keeps the original stall question as its first lines.

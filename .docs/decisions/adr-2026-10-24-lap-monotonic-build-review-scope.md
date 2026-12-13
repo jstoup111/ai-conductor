@@ -124,6 +124,8 @@ only D7 uses it.
 
 ### D2 — A hunk is settled when a lap at the current merge base judged it and nothing on it still blocks
 
+> **Amended 2026-12-13 by #3750:** A prior base is eligible only for individual units carried by verified replay evidence with matching policy, input context and original judgment. All existing settlement and open-source conditions still apply. See [review coverage across replay](adr-2026-12-13-review-coverage-across-replay.md).
+
 A new pure module, `build-review-review-frontier.ts`, derives the settled set per rubric. It
 considers only "eligible" prior laps: those whose `reviewScope` for the rubric has the current
 `mergeBase` and `policyIdentity`, excluding a record at the current lap id (D3). A hunk
@@ -157,6 +159,8 @@ because non-blocking is judged against current state. Because open cases always 
 scope, a rubric that owns an open case's source never has an empty delta.
 
 ### D3 — The engine decides each rubric's scope before projection, and uncertainty fails toward full
+
+> **Amended 2026-12-13 by #3750:** A base change forces full review only when the engine cannot establish safe cross-base scope. Proven unchanged units may settle across ordinary rebases and restacks regardless of kickback cause. Other full-review triggers remain in force. See [review coverage across replay](adr-2026-12-13-review-coverage-across-replay.md).
 
 The scope is decided inside the build_review runner, after `assembleBuildReviewInputs` and before
 projection derivation.

@@ -36,6 +36,7 @@ import { readMachineOwnerConfig } from './owner-gate/machine-identity.js';
 import { resolveDaemonOwner } from './owner-gate/identity.js';
 import { findExistingSpecPullRequest, openSpecPr, type HandoffDeps } from './engineer/handoff.js';
 import { checkpointComposerRun, type CheckpointDeps } from './engineer/checkpoint.js';
+import { resolveIdeaFiles } from './engineer/spec-change-set.js';
 import { parseRunRecord, serializeRunRecord, summarizeRun } from './engineer/run-record.js';
 import { parseResumeTarget, resumeComposerRun, resumeOwnershipMode, type ResumeTarget } from './engineer/resume.js';
 import { writeIntakeMarker } from './engineer/intake-marker.js';
@@ -1214,7 +1215,7 @@ export function initialSpecPublication(
  * this is where that seam is bound to the same guarded remote/GitHub paths as
  * handoff.  In particular, a clean retry reaches this adapter too.
  */
-function checkpointPublication(
+export function checkpointPublication(
   target: { remote?: string; canonicalPath: string },
   branch: string,
   worktree: string,
@@ -1238,7 +1239,7 @@ function checkpointPublication(
       const stdout = await runTrackerRepositoryRead(
         gh,
         worktree,
-        'pull-request.read',
+        'repository.read',
         repository,
         { kind: 'repository' },
         ['repo', 'view', repository, '--json', 'defaultBranchRef'],
@@ -1374,6 +1375,8 @@ async function prepareCheckpointDeps(input: {
     sourceRef,
     localOnly,
     localOnlyOwner: markerOwner,
+    // An unresolvable change set keeps the dirty-files-only behaviour instead of failing the save.
+    changeSet: async () => [...(await resolveIdeaFiles(input.worktree, input.target.canonicalPath).catch(() => []))],
     publication:
       input.target.remote && input.branch.startsWith('spec/')
         ? checkpointPublication(
@@ -2495,21 +2498,17 @@ export async function dispatchEngineer(dispatch: EngineerDispatch, opts: Dispatc
           return 1;
         }
 
-        // FR-13: when --source-ref is given without an explicit --body, resolve the
-        // Desired-outcome body from the claim record persisted at claim time. An
-        // explicit --body always wins. A missing/unreadable record degrades to no
-        // staging (matches worktree-authoring.ts's chat-origin negative path) — never throws.
+        // FR-13: when --source-ref is given without an explicit --body, the live issue
+        // wins: read it through the canonical tracker seam so the injected runner stays
+        // the sole external boundary. The claim record persisted at claim time is only
+        // the offline fallback, and using it is reported. An explicit --body always wins.
         let resolvedBody = body;
         let inbound: Envelope['inbound'];
         if (sourceRef) {
           const engDir = engineerDir ?? resolveEngineerDir({});
           const record = await loadClaimRecord(engDir, sourceRef);
-          if (resolvedBody == null) resolvedBody = record?.body ?? undefined;
           inbound = record?.inbound;
 
-          // An unclaimed GitHub issue has no local record yet. Resolve its body through
-          // the canonical tracker seam so the injected runner remains the sole external
-          // boundary for this deterministic command.
           if (resolvedBody == null) {
             try {
               const fetched = await fetchSanitizedIssueBody(gh, sourceRef, target.canonicalPath);
@@ -2519,7 +2518,13 @@ export async function dispatchEngineer(dispatch: EngineerDispatch, opts: Dispatc
               }
             } catch {
               // Tracker reachability must not prevent offline worktree creation.
-              // Leave the body unresolved so staging remains a no-op.
+            }
+            if (resolvedBody == null && record?.body != null) {
+              resolvedBody = record.body;
+              printErr(
+                `engineer worktree: staged outcomes for ${sourceRef} from the stored claim record, ` +
+                  `not the live issue, which could not be read.`,
+              );
             }
           }
 

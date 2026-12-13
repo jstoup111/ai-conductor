@@ -32,7 +32,7 @@ import {
   resolveRemediationLapAllowance,
 } from './remediation-caps.js';
 import { readState } from './state.js';
-import { loadConfig, loadMergedConfig } from './config.js';
+import { loadMergedConfig } from './config.js';
 import { isUnreadableKickbackGate, isUnreadableKickbackLedger, readKickbackLedger } from './kickback-ledger.js';
 import { renderKickbackBudgetView, withPendingGrowth } from './kickback-budget-view.js';
 import { readWatch } from './mergeable-sweep.js';
@@ -759,14 +759,13 @@ async function renderPlanGrowthSection(repoPath: string, out: (line: string) => 
       : stackStatus && 'cause' in stackStatus
         ? ` stack unavailable: ${stackStatus.cause}`
         : '';
-    // Lap allowances use the config the dispatching executor enforces (#3502).
+    // Lap allowances and the growth cap use the config the dispatching executor enforces (#3502, #3705).
     const config = await loadMergedConfig(repoPath);
-    const growthConfig = await loadConfig(repoPath);
     const ledger = await readKickbackLedger(featureRoot, child);
     try {
       const { growth, cap, capSource, authoredSource } = await readPlanGrowthBudget(
         featureRoot,
-        growthConfig.ok ? growthConfig.config : ({} as HarnessConfig),
+        config.ok ? config.config : ({} as HarnessConfig),
         { persist: false },
       );
       const byGate = Object.entries(growth.byGate)

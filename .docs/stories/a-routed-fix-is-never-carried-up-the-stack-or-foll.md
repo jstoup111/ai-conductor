@@ -55,8 +55,6 @@ Terms used below:
 As a reviewer of the children above a fix, I want the fix carried into every child above its host
 once the host is green, so that no child ships without the correction beneath it.
 
-Scope: this story governs every `operator` and `revalidate` round, and `audit` rounds admitted with `stacked_prs.fold_routed_fixes` set to `false`. An `audit` round admitted with the setting on executes its hosts on the leaf and defers placement to the fold (`.docs/stories/late-gate-fixes-restack-the-whole-stack-every-repa.md` Stories 1 to 3 and 9).
-
 ### Acceptance Criteria
 
 #### Happy Path
@@ -86,8 +84,6 @@ Scope: this story governs every `operator` and `revalidate` round, and `audit` r
 
 As an operator, I want a host whose repair produced no commits to leave its round without a
 restack, so that a no-op repair never rewrites the stack.
-
-Scope: this story governs every `operator` and `revalidate` round, and `audit` rounds admitted with `stacked_prs.fold_routed_fixes` set to `false`. An `audit` round admitted with the setting on executes its hosts on the leaf and defers placement to the fold (`.docs/stories/late-gate-fixes-restack-the-whole-stack-every-repa.md` Stories 1 to 3 and 9).
 
 ### Acceptance Criteria
 
@@ -219,7 +215,7 @@ queued for re-validation, so that a lower fix cannot silently break an upper chi
 
 #### Happy Path
 - Given host 1's exit restack moved closed child 2 and invalidated child 2's `test_suite`, when `applied` commits, then the queue's next generation holds one entry for child 2 with its new closure SHA, its position, its invalidated gates and its old and new replay parent.
-- Given a base-refresh restack, or a repair caused by an operator commit on a closed child (carried by an operator round, or with routing off), when its `applied` transaction commits, then every moved closed child with an invalidated gate is queued in that same transaction.
+- Given routing is eligible and a restack follows a base refresh or an operator repair on a closed child, when its `applied` transaction commits, then every moved closed child with an invalidated gate is queued in that same transaction.
 - Given a restack moved closed child 2 whose verdict files are missing or unreadable, when the queue is written, then child 2 is queued.
 - Given a delta that changes the signature of `parseA` in `src/a.ts`, a file child 2 does not own, when the restack moves child 2, then child 2 is queued because its `test_suite` is invalidated.
 - Given a restack whose replay of child 2 is proven unchanged and which leaves each of child 2's region gate verdicts present and fresh, when the queue is written, then child 2 is not queued.
@@ -231,13 +227,13 @@ queued for re-validation, so that a lower fix cannot silently break an upper chi
 - Given two restacks each queue child 2, the first invalidating `test_suite` and the second only `build_review`, when the generations merge, then exactly one child-2 entry remains, with the newest closure SHA and gates `test_suite` and `build_review`.
 - Given recovery completes a restack from `synced`, when it writes the queue, then the queue is byte-identical to the uninterrupted run.
 - Given a concurrent writer changed the queue after the restack journal was created, when `applied` is attempted, then it fails, and recovery halts needs-human naming `refs/conductor/demo/revalidate`.
-- Given routing is off for a stacked feature, when a restack moves closed children, then no queue ref is written.
+- Given routing is off for a stacked feature, when a restack moves closed children, then affected gates are reported without reading or writing the queue ref.
 - Given a restack rolls back, when its state is read, then the queue is unchanged.
 - Given a restack that moves only the leaf, when `applied` commits, then the queue's generation and entries are unchanged.
 - Given a queue blob with a duplicate child, entries out of position order, or an abbreviated SHA, when it is read, then it is reported unreadable and no partial generation is used.
 
 ### Done When
-- [ ] A recording git runner shows the queue ref written only inside the `applied` transaction, on every restack cause and on recovery.
+- [ ] A recording git runner shows that eligible restacks write the queue ref only inside the `applied` transaction across all causes and recovery, and routing-off restacks never access it.
 - [ ] Tests assert the skip rule, missing verdicts counting as invalidated, the API-change case, and the union of gates on merge.
 
 ## Story 8: Queued children are re-validated bottom-up and acknowledged safely

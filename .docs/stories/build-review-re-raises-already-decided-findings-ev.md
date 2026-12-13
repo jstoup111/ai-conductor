@@ -43,7 +43,7 @@ narrowing a later lap never hides unreviewed code.
 #### Happy Path
 - Given a feature's first build_review lap, when R is judged, then R's scope record has mode `full`, reason `first-lap`, sequence 1, the lap's merge base and head, no predecessor lap, every current hunk in reviewed hunks, and an empty out-of-delta list.
 - Given L1 recorded R at merge base M and L2 reviews the same merge base M with unchanged contract and projection versions, when L2 decides R's scope, then R's mode is `delta` with reason `delta` and its predecessor lap is L1.
-- Given L1 recorded R at merge base M and L2 reviews a different merge base, when L2 decides R's scope, then R's mode is `full` with reason `merge-base-changed`, whatever cause the rebase kickback recorded, including `feature-repair` on a restacked child.
+- Given L1 recorded R at merge base M and L2 reviews a different merge base without a verified carry of settled hunks, when L2 decides R's scope, then R's mode is `full` with reason `merge-base-changed`, whatever cause the rebase kickback recorded, including `feature-repair` on a restacked child.
 - Given any lap's scope decision for R, when it is made, then one `build_review_review_scope` event is persisted carrying the rubric, lap id, mode, reason, delta hunk count and settled hunk count, and it is not rendered to the operator log.
 
 #### Negative Paths
@@ -51,11 +51,11 @@ narrowing a later lap never hides unreviewed code.
 - Given L1's branch artifact for R exists but its scope record cannot be parsed, when L2 decides R's scope, then R's mode is `full` with reason `record-unreadable`, and the unreadable artifact is neither rewritten nor deleted.
 - Given L2 ran a `record-unreadable` full lap for L1's unreadable record of R, when L3 decides R's scope, then L1's record is ignored and L3 is not `full` because of it.
 - Given L1 recorded R under projection v4 and L2 runs under a different projection or contract version, when L2 decides R's scope, then R's mode is `full` with reason `version-changed`.
-- Given L1 failed R with an infrastructure fault and so recorded no scope for R, when L2 decides R's scope, then L1 contributes no reviewed hunks for R and only earlier successful laps of R at merge base M can settle anything.
-- Given a rebase that moved the merge base of a stacked child whose kickback cause is `feature-repair`, when the child's next lap decides scope, then no rubric of that child is delta-scoped against records from the old merge base.
+- Given L1 failed R with an infrastructure fault and so recorded no scope for R, when L2 decides R's scope, then L1 contributes no reviewed hunks for R and only successful earlier judgments valid at M or verifiably carried to M can settle anything.
+- Given a rebase that moved the merge base of a stacked child whose kickback cause is `feature-repair` and whose replay evidence is missing, when the child's next lap decides scope, then no rubric of that child is delta-scoped against records from the old merge base.
 - Given R already has a readable scope record at the current lap id, merge base and policy identity, as after a mechanical retry, a halt-clear re-dispatch or a disposition-only rejoin, when the lap decides R's scope, then it reuses that record's scope unchanged and R's earlier reviewed hunks are not lost.
 - Given L1 recorded R and before L2 the rubric's skill bundle digest, custom declaration, or provider, model or effort changes, when L2 decides R's scope, then R's mode is `full` with reason `version-changed`.
-- Given L1 recorded R and before L2 only the engine build identity changes, when L2 decides R's scope, then R's mode is `delta`.
+- Given L1 recorded R and before L2 only the engine build identity changes at the same engine version and base, when L2 decides R's scope, then R's mode is `delta`.
 
 ### Done When
 - [ ] Frontier unit tests cover each `full` reason, the `delta` decision, the feature-repair restack case, a policy-identity change and the same-head scope reuse.
@@ -230,9 +230,9 @@ self-host features stop halting on decided substance.
 
 #### Negative Paths
 - Given a change in L2's delta that breaks unchanged code on settled hunk H, when the reviewer names the delta hunk as cause, then the finding blocks and kicks back.
-- Given a base refresh between L1 and L2, when L2 re-raises an unchanged finding on unchanged H with the same concern kind, then L2 is a full lap, the finding keeps its L1 id, and the existing exact-id settlement applies.
+- Given a base refresh between L1 and L2 that cannot establish safe reuse, when L2 re-raises an unchanged finding on unchanged H with the same concern kind, then L2 is a full lap, the finding keeps its L1 id, and the existing exact-id settlement applies.
 - Given a repair chain in which every repair introduces a new defect on the hunk it changed, when the fourth applied attempt in the lineage is due, then the feature halts with the recurrence-limit halt instead of continuing to kick back.
-- Given a stacked child whose parent was repaired and restacked between L1 and L2, when the child's L2 runs, then L2 is a full lap and the child's unchanged hunks keep their L1 ids, so exact-id settlement still applies.
+- Given a stacked child whose parent was repaired and restacked between L1 and L2 without sufficient evidence to scope review, when the child's L2 runs, then L2 is a full lap and the child's unchanged hunks keep their L1 ids, so exact-id settlement still applies.
 - Given a delta lap in which every finding any rubric raises is `outOfDelta`, when the lap completes, then build_review passes without a remediate dispatch.
 
 ### Done When

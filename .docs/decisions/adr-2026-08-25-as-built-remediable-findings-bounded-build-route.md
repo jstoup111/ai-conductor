@@ -113,6 +113,8 @@ closed schema, with all bookkeeping (parsing, caps, ledger, halts) mechanical an
 > halts `kickback-cap` as before, and the halt names the tier and allowance it was measured
 > against.
 
+> **Amended 2026-12-12 by #3746:** An opted-in as-built review may exceed its effective lap cap by one for verified progress on known defects. The feature shares this single repair with PRD audit. Growth and no-op limits still apply. See [the shared extension decision](adr-2026-12-12-verified-progress-extension.md).
+
 5. **One appender, restated (amends adr-2026-08-22-one-owner-per-review-question).** The
    binding principle becomes: *a gate may fail a lap or halt, and only the
    `planRemediation` → remediation-append seam may append plan tasks — with `prd_audit` and

@@ -414,6 +414,8 @@ export async function buildDaemonModeOptions(
     ? async () => {
         const foregroundCommand = await (deps.resolveDaemonForegroundCommand ?? resolveDaemonForegroundCommand)(
           projectRoot,
+          undefined,
+          { tolerateInvalidConfig: true },
         );
         const replayedFlags = daemonCmd.operatorFlagArgs?.length
           ? ` ${daemonCmd.operatorFlagArgs.map(shellQuote).join(' ')}`

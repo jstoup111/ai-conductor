@@ -119,7 +119,7 @@ As the operator, I want the engine to recognize successful repair while stopping
 
 #### Negative Paths
 - Given a repair that only reopens and recloses task status without net progress and whose effective review still fails unchanged, when the existing no-progress check runs, then it stops the cycle with the prior and current failure context rather than granting another lap because status moved.
-- Given exhausted existing lap allowance, or a repeated unresolved semantic case where the existing adjudicator governs it, when another repair route is considered, then the existing bound stops the route; reopening does not reset counters or bypass that authority.
+- Given exhausted existing lap allowance without an eligible extension, or a repeated unresolved semantic case where the existing adjudicator governs it, when another repair route is considered, then the existing bound stops the route; reopening does not reset counters or bypass that authority.
 
 ### Done When
 - [ ] A passing effective review is a terminal observation for the repair cycle, including an evidence-only close.

@@ -218,6 +218,7 @@ import {
   readHaltReason,
   hasRebaseInProgress,
   abortRebase,
+  clearOrphanedUnmergedIndex,
   clearMarker,
   clearRetryableHaltMarker,
   clearHaltForResume,
@@ -2209,6 +2210,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
     readHaltReason: (slug) => readHaltReason(worktreeBase, slug),
     hasRebaseInProgress: (slug) => hasRebaseInProgress(join(worktreeBase, slug)),
     abortRebase: (slug) => abortRebase(join(worktreeBase, slug)),
+    clearOrphanedUnmergedIndex: (slug) => clearOrphanedUnmergedIndex(join(worktreeBase, slug)),
     clearMarker: (slug) => clearMarker(join(worktreeBase, slug)),
     // Real disposition read wired into the sweep: mechanical/legacy HALTs use
     // the canonical clear path; needs-human/unclassified HALTs are retained.

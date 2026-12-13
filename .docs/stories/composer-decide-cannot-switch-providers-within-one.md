@@ -17,6 +17,7 @@ As an operator, I want each DECIDE step I accept saved to the shared repository 
 #### Happy Path
 - Given a Composer run in its per-idea worktree with a reachable remote, when the operator accepts the explore step and the step is checkpointed as accepted, then a commit containing the step's `.docs` artifacts and the run record exists on `spec/<slug>` both locally and on the remote before the next step begins.
 - Given an accepted checkpoint, when the run record on the spec branch is read, then it lists the step as accepted with the accepting operator's owner id, the provider the session ran under, the acceptance time, every accepted artifact path with its SHA-256 digest, and the operator decisions and open questions supplied for that step.
+- Given a step's artifact was already committed on `spec/<slug>` by an earlier step's checkpoint and the worktree is clean, when that step is checkpointed as accepted, then the run record lists the artifact with its SHA-256 digest under that step, and land accepts it with no rewriting of branch history; an identical retry creates no second commit or run-record change.
 - Given the first checkpoint of a run, when it is committed, then the branch also carries the intake owner marker keyed by the run's slug and naming the current machine owner, so the remote push is authorized by committed provenance and pushed with the same write credential handoff uses.
 
 #### Negative Paths
@@ -87,6 +88,7 @@ As a teammate, I want an in-progress run to appear as a draft pull request so th
 - Given an intake run with no spec PR, when its first checkpoint is pushed, then one draft spec PR for `spec/<slug>` is opened against the default base, and its body carries a non-closing `Refs <owner/repo#N>` line.
 - Given a non-intake run, when its first checkpoint is pushed, then a draft spec PR is opened with no `Refs` line.
 - Given the repository requires release metadata in PR bodies, when the draft spec PR is opened, then its body already carries the release-metadata section, so the required metadata check does not fail on the draft.
+- Given a run with no spec PR, when its first checkpoint resolves the base for the draft, then the repository's default branch is read through the repository read operation and is not refused, so the draft is opened against that branch.
 
 #### Negative Paths
 - Given a draft spec PR already exists for `spec/<slug>`, when any later checkpoint is pushed, then no second PR is created and the existing PR is reused.
