@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-13T00:58:39.309Z
 Slug: prd-audit-halts-needs-human-when-as-built-case-his
 Class: needs-human
 Halting step: unknown
