@@ -1187,7 +1187,7 @@ describe('Conductor typed remediation-plan admission', () => {
         },
       },
     });
-    expect(result.outcome).toMatchObject({ kind: 'halt' });
+    expect(result.outcome).toMatchObject({ kind: 'halt', haltClass: 'mechanical' });
     expect(result.provider.invocationCount).toBe(0);
     await expect(readFile(join(result.root, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
       /history snapshot.*fixture history writer failed/,

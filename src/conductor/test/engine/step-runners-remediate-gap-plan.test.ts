@@ -157,9 +157,55 @@ describe('remediate gap-plan native-schema dispatch', () => {
   });
 
   // Covers: task:6
-  it('renders every history index dimension with paths and digests', () => {
-    const rendered = renderRemediationPromptProjection(projection, history);
-    expect(rendered).toMatchObject({ version: 3, history });
+  it('renders every history index dimension with paths and digests', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'remediation-history-prompt-'));
+    const activePath = '.pipeline/remediation-history/prompt.active.json';
+    const resolvedPath = '.pipeline/remediation-history/prompt.resolved.json';
+    const invoke = vi.fn(async (): Promise<InvokeResult> => ({
+      success: true,
+      output: 'planned',
+      exitCode: 0,
+      finalStructuredResult: { version: 'v1', dispositions: [] },
+    }));
+    try {
+      await mkdir(join(projectRoot, '.pipeline', 'remediation-history'), { recursive: true });
+      await writeFile(join(projectRoot, activePath), '{"active":true}', 'utf8');
+      await writeFile(join(projectRoot, resolvedPath), '{"resolved":true}', 'utf8');
+      const digestFor = async (relativePath: string) =>
+        `sha256:${createHash('sha256').update(await readFile(join(projectRoot, relativePath))).digest('hex')}`;
+      const indexedHistory: RemediationProjectionHistory = {
+        active: { path: activePath, digest: await digestFor(activePath) },
+        resolved: { path: resolvedPath, digest: await digestFor(resolvedPath) },
+        pendingAsBuiltFindings: { ids: ['as-built:pending:1', 'as-built:pending:2'], count: 2 },
+        priorAsBuiltCases: {
+          ids: ['case-open', { id: 'case-resolved', sourceFindingIds: ['as-built:resolved:1'] }],
+          count: 2,
+        },
+        priorLaps: { ids: ['lap:1'], count: 1 },
+        refusals: { ids: ['refusal:1', 'refusal:2'], count: 2 },
+      };
+      const runner = runnerFor('codex', invoke, true, memoryFilesystem(), projectRoot);
+      await runner.run('remediate', {}, {
+        remediationRequest: { mode: 'gap-plan', projection, history: indexedHistory },
+      });
+
+      const rendered = renderRemediationPromptProjection(projection, indexedHistory);
+      const options = (invoke.mock.calls as unknown as [InvokeOptions][])[0]?.[0];
+      expect(options.prompt).toContain(JSON.stringify(rendered));
+      expect(rendered.history).toEqual({
+        active: { path: activePath, digest: await digestFor(activePath) },
+        resolved: { path: resolvedPath, digest: await digestFor(resolvedPath) },
+        pendingAsBuiltFindings: { ids: ['as-built:pending:1', 'as-built:pending:2'], count: 2 },
+        priorAsBuiltCases: {
+          ids: ['case-open', { id: 'case-resolved', sourceFindingIds: ['as-built:resolved:1'] }],
+          count: 2,
+        },
+        priorLaps: { ids: ['lap:1'], count: 1 },
+        refusals: { ids: ['refusal:1', 'refusal:2'], count: 2 },
+      });
+    } finally {
+      await rm(projectRoot, { recursive: true, force: true });
+    }
   });
 
   // Covers: task:6
