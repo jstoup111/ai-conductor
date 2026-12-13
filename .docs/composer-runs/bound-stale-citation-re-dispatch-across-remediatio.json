@@ -55,6 +55,18 @@
           "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:38:51.355Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-11-15-remediation-build-inputs-are-region-state-retired-on-settlement.md",
+          "sha256": "247d4502bb1355ab921b5789e34761581efa4c64813d99f34ef3e673d732575a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -84,6 +96,12 @@
       {
         "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md",
         "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-11-15-remediation-build-inputs-are-region-state-retired-on-settlement.md",
+        "sha256": "247d4502bb1355ab921b5789e34761581efa4c64813d99f34ef3e673d732575a"
       }
     ]
   },
@@ -119,11 +137,17 @@
         "Single PR with two sequential tasks. Derive the cumulative count from the existing events and apply the stronger halt through BUILD. All 10 criteria passed coverage review and the contradiction check found no conflicts."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Approved dual limits in decision 6 for #3739: keep the same-case 3/4 thresholds and apply cumulative 5/6 thresholds using the same event history. Stronger halt wins. Task completion resets both counts, restart preserves them."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T18:37:44.451Z"
+    "at": "2026-12-13T18:38:51.355Z"
   }
 }

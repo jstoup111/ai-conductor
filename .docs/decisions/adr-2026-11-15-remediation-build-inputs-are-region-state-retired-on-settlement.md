@@ -138,7 +138,7 @@ requirement, and no new operator command.
 - A stale citation costs at most two extra BUILD dispatches before the feature stops, and stops
   mechanical first.
 
-  > **Amended 2026-12-13 by #3739:** Two extra dispatches remains the limit for one
+  > **Amended 2026-12-13 by #3739:** The limit remains two extra dispatches for one
   > repeated case. A sequence of changing cases allows at most four extra dispatches
   > before a halt without task progress.
 
