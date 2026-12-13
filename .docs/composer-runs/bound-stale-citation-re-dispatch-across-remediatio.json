@@ -43,6 +43,18 @@
           "sha256": "46e8425a1a95afe3e3c943a4daf84bb0b7c5467b7736ac6897d18451b5404664"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:37:44.451Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md",
+          "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -66,6 +78,12 @@
       {
         "path": ".docs/stories/bound-stale-citation-re-dispatch-across-remediatio.md",
         "sha256": "46e8425a1a95afe3e3c943a4daf84bb0b7c5467b7736ac6897d18451b5404664"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md",
+        "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
       }
     ]
   },
@@ -95,11 +113,17 @@
         "Accepted two stories for dual limits, stronger halt precedence, child isolation, task progress, restart recovery and event failures. Reconciled prior story and ADR."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Single PR with two sequential tasks. Derive the cumulative count from the existing events and apply the stronger halt through BUILD. All 10 criteria passed coverage review and the contradiction check found no conflicts."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T18:30:03.429Z"
+    "at": "2026-12-13T18:37:44.451Z"
   }
 }
