@@ -859,6 +859,7 @@ export class Conductor {
    */
   async requestBuildReviewProofRecovery(reviewContext: string): Promise<
     | { status: 'PENDING'; id: string }
+    | { status: 'EXHAUSTED'; message: string }
     | { status: 'UNAVAILABLE'; message: string }
   > {
     for (let retry = 0; retry < 3; retry += 1) {
@@ -869,6 +870,12 @@ export class Conductor {
       const pending = current?.pending;
       if (pending?.reviewContext === reviewContext && pending.child === child) {
         return { status: 'PENDING', id: pending.id };
+      }
+      if ((current?.startedAttempts ?? 0) >= 2) {
+        return {
+          status: 'EXHAUSTED',
+          message: 'unusable test-suite proof; build_review requires test_suite recovery, but two attempts have already started',
+        };
       }
       const next = {
         startedAttempts: current?.startedAttempts ?? 0,
@@ -995,7 +1002,7 @@ export class Conductor {
   private async restageBuildReviewProofRecovery(
     state: ConductState,
     indexOf: (step: StepName) => number,
-  ): Promise<number | undefined> {
+  ): Promise<number | 'halted' | undefined> {
     if (
       !this.daemon ||
       !this.verifyArtifacts ||
@@ -1015,12 +1022,24 @@ export class Conductor {
       ? 'build_review'
       : `build_review:child:${this.activeRegionChild}`;
     const requested = await this.requestBuildReviewProofRecovery(reviewContext);
+    if (requested.status === 'EXHAUSTED') {
+      await this.haltBuildReviewProofRecoveryExhaustion(state, requested.message);
+      return 'halted';
+    }
     if (requested.status !== 'PENDING') return undefined;
     await this.commitStateChanges(state, 'restage test_suite for build-review proof recovery', {
       test_suite: 'stale',
       build_review: 'stale',
     });
     return indexOf('test_suite');
+  }
+
+  private async haltBuildReviewProofRecoveryExhaustion(state: ConductState, detail: string): Promise<void> {
+    const reason = `build_review halted: ${detail}.`;
+    state.build_review = 'failed';
+    await this.writeHaltMarker(reason + '\n', 'needs-human');
+    await this.persistPendingStateChanges(state, 'persist exhausted build-review proof recovery');
+    await this.emitLoopHalt(reason);
   }
   private readonly remediationProjectionLimitOverrides: Partial<RemediationProjectionLimits> | undefined;
   private readonly executionLifecycle: ExecutionLifecycle;
@@ -9718,6 +9737,9 @@ export class Conductor {
         // build_review can refuse its own immutable input.
         if (step.name === 'build_review') {
           const recoveryIndex = await this.restageBuildReviewProofRecovery(state, indexOf);
+          if (recoveryIndex === 'halted') {
+            return;
+          }
           if (recoveryIndex !== undefined) {
             i = recoveryIndex - 1;
             continue stepLoop;
@@ -17290,6 +17312,12 @@ export class Conductor {
                   ? 'build_review'
                   : `build_review:child:${this.activeRegionChild}`;
                 const requested = await this.requestBuildReviewProofRecovery(reviewContext);
+                if (requested.status === 'EXHAUSTED') {
+                  await this.haltBuildReviewProofRecoveryExhaustion(state, requested.message);
+                  process.off('SIGINT', sigintHandler);
+                  process.off('SIGTERM', sigterm);
+                  return;
+                }
                 if (requested.status === 'PENDING') {
                   await this.commitStateChanges(state, 'restage test_suite after late build-review proof refusal', {
                     test_suite: 'stale',

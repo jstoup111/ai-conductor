@@ -280,6 +280,154 @@ describe('engine/conductor typed unretryable-input halts', () => {
     ]);
   });
 
+  // Covers: task:5
+  it('halts before a third stale-proof recovery and names the exhausted build-review prerequisite', async () => {
+    const state: Record<string, unknown> = {
+      complexity_tier: 'M',
+      build_review_proof_recovery: { startedAttempts: 2 },
+    };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'build_review') break;
+      state[step.name] = 'done';
+    }
+    await writeState(statePath, state as ConductState);
+
+    const verifier = {
+      inspect: vi.fn(async () => ({ status: 'STALE' as const, reason: 'source_changed' as const })),
+      ensure: vi.fn(async () => ({
+        status: 'FAILED' as const,
+        reason: 'missing_evidence' as const,
+        message: 'test suite must not run after recovery exhaustion',
+      })),
+    };
+    const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+    }).run();
+
+    expect(verifier.ensure).not.toHaveBeenCalled();
+    expect(runner.run).not.toHaveBeenCalled();
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
+      /unusable test-suite proof.*build_review.*test_suite.*two attempts/is,
+    );
+    await expect(readFile(join(dir, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
+  });
+
+  // Covers: task:5
+  it('halts a late stale-proof refusal before a third suite recovery', async () => {
+    const state: Record<string, unknown> = {
+      complexity_tier: 'M',
+      build_review_proof_recovery: { startedAttempts: 2 },
+    };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'build_review') break;
+      state[step.name] = 'done';
+    }
+    await writeState(statePath, state as ConductState);
+
+    const evidence = { outcome: 'PASS' } as FullSuitePassEvidence;
+    const verifier = {
+      inspect: vi.fn(async () => ({ status: 'CURRENT' as const, evidence })),
+      ensure: vi.fn(),
+    };
+    const runner: StepRunner = {
+      run: vi.fn(async () => ({
+        success: false,
+        unretryableInputs: { retryAfterStep: 'test_suite' as const },
+      })),
+    };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+    }).run();
+
+    expect(runner.run).toHaveBeenCalledTimes(1);
+    expect(verifier.ensure).not.toHaveBeenCalled();
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
+      /unusable test-suite proof.*build_review.*test_suite.*two attempts/is,
+    );
+  });
+
+  // Covers: task:5
+  it('uses the durable second recovery for a late proof refusal and proceeds when it is current', async () => {
+    const state: Record<string, unknown> = {
+      complexity_tier: 'M',
+      build_review_proof_recovery: { startedAttempts: 1 },
+    };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'build_review') break;
+      state[step.name] = 'done';
+    }
+    await writeState(statePath, state as ConductState);
+
+    const evidence = { outcome: 'PASS' } as FullSuitePassEvidence;
+    const verifier = {
+      inspect: vi.fn(async () => ({ status: 'CURRENT' as const, evidence })),
+      ensure: vi.fn(async (_inspection: unknown, options: FullSuiteVerifyOptions) => {
+        const admission = await options.recovery?.admit();
+        expect(admission?.status).toBe('ADMITTED');
+        if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
+        return {
+          status: 'EXECUTED' as const,
+          freshness: { status: 'CURRENT' as const, evidence },
+          evidence,
+        };
+      }),
+    };
+    let reviewDispatches = 0;
+    const runner: StepRunner = {
+      run: vi.fn(async (step: StepName) => {
+        if (step !== 'build_review') return { success: true };
+        reviewDispatches += 1;
+        return reviewDispatches === 1
+          ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+          : (await writeFile(
+              join(dir, '.pipeline', 'build-review.json'),
+              JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false } }),
+            ), { success: true });
+      }),
+    };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+    }).run();
+
+    expect(reviewDispatches).toBe(2);
+    expect(verifier.ensure).toHaveBeenCalledTimes(1);
+    await expect(readState(statePath)).resolves.toMatchObject({
+      ok: true,
+      value: { build_review_proof_recovery: { startedAttempts: 2 } },
+    });
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.not.toMatch(
+      /unusable test-suite proof|two attempts/i,
+    );
+  });
+
   it('keeps ordinary build_review runner failures on the existing generic halt', async () => {
     await expect(runBuildReviewFailure({ success: false, output: 'ordinary failure' })).resolves.toEqual({
       halt: "step 'build_review' failed in auto mode (retries exhausted)\n",
