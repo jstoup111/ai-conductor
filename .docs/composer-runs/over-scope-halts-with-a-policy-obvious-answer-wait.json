@@ -151,6 +151,13 @@
           "sha256": "fe5162229d4cedcd05c0adbe77375b4ad79aaecfd9eb2d8bb48d0c663928ae43"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T23:03:09.848Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -247,7 +254,8 @@
         "path": ".docs/coherence/over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "fe5162229d4cedcd05c0adbe77375b4ad79aaecfd9eb2d8bb48d0c663928ae43"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -315,11 +323,17 @@
         "Approved all 87 coherence rows with no gaps or waivers."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Operator accepted first-round independent review with zero findings, reconfirmed downstream approvals and authorized landing and handoff."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T23:02:59.595Z"
+    "at": "2026-12-13T23:03:09.848Z"
   }
 }
