@@ -34,6 +34,18 @@
           "sha256": "42c4cf3ff7bfe0b06a24595e14166e855528fdf98d2871f84d207295ea6060a7"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:26:32.515Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "7d00aab1a93b93062b0789a2e455cc02028be65f4f83a2ebd5195aa97c052550"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -48,6 +60,12 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
         "sha256": "42c4cf3ff7bfe0b06a24595e14166e855528fdf98d2871f84d207295ea6060a7"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "7d00aab1a93b93062b0789a2e455cc02028be65f4f83a2ebd5195aa97c052550"
       }
     ]
   },
@@ -80,11 +98,18 @@
         "Fence charges the re-opened validator in the feature-level ledger and halts needs-human at exhaustion"
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Two stories: recorded PLAN_GAP settlement; fence re-open count and cap",
+        "Outcome 1 is delivered only for happy-path PLAN_GAP (already true on main); negative/edge PLAN_GAP stays recorded by operator decision"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:26:30.038Z"
+    "at": "2026-12-13T19:26:32.515Z"
   }
 }
