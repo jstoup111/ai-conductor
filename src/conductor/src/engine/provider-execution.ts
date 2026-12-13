@@ -1122,9 +1122,10 @@ export async function executeProviderCandidates({
           resolved,
           options: candidateInvocationOptions,
           prepareInvocationOptions: async (rungOptions) => {
-            // A protected validator still needs a per-invocation schema scratch
-            // home. Its provider home protects product/Git paths; it is not an
-            // evidence or runtime-scratch destination shared by siblings.
+            // Non-self-host invocations need an engine-owned, per-invocation
+            // schema scratch home. A prepared self-host invocation instead
+            // owns its provider home, which is the schema destination for
+            // self-host native-schema dispatches.
             if (
               supportsNativeSchemaCapability &&
               rungOptions.nativeSchema !== undefined &&

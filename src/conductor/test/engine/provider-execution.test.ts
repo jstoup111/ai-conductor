@@ -2929,12 +2929,6 @@ describe('executeProviderCandidates', () => {
         attempt: 1,
         nativeSchemaScratch: { worktreeRoot, repository: 'acme/repo', featureSlug: 'feature' },
         options: { prompt: 'Return the constrained result.', cwd: worktreeRoot, nativeSchema: { type: 'object' } },
-        prepareCandidateSelfHost: async () => ({
-          executable: 'protected-validator',
-          env: {},
-          args: [],
-          teardown: async () => {},
-        }),
       });
     try {
       const first = execute('prd_audit');
