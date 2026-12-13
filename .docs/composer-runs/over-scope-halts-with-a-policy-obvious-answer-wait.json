@@ -111,6 +111,18 @@
           "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:32:59.557Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "8df6ee03dadb15c81fa745eef3f0e12abe28196ee40659f914cfbc6c82d939ed"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -185,6 +197,12 @@
         "path": ".docs/stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md",
         "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
       }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "8df6ee03dadb15c81fa745eef3f0e12abe28196ee40659f914cfbc6c82d939ed"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -237,11 +255,17 @@
         "Operator approved both #2204 conflict resolutions. Qualify manual review for visible and no-owner findings while keeping machine clears inert and rework bounded."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Accepted clean conflict report after both approved resolutions. No outstanding conflicts."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:29:02.409Z"
+    "at": "2026-12-13T19:32:59.557Z"
   }
 }

@@ -1,43 +1,22 @@
 # Conflict check for explicit operator policy (#2204)
 
-**Status:** BLOCKED
+**Status:** PASS
+**Date:** 2026-12-13
+**Blocking conflicts:** 0
+**Degrading conflicts:** 0
+**Resolved:** 2, both approved by the operator on 2026-12-13
 
-Two blocking conflicts await operator resolution. No degrading conflict identified. The approved authority model remains the proposed resolution.
+## Recheck
 
-## Conflict: Unconditional human halt for visible changes
+All 12 [accepted stories](../stories/over-scope-halts-with-a-policy-obvious-answer-wait.md) retain their original criteria. The review covered both the initial decision and the outcome on retry. The changes apply the [approved authority decision](../decisions/adr-2026-12-13-explicit-policy-over-scope-authority.md) without expanding it. No superseding decision was needed.
 
-**Stories involved:** One owner per review question, Story 9 vs #2204 Stories 2–4 and 12.
-**Files:** [Earlier Story 9](../stories/build-review-re-judges-what-the-plan-architecture-.md) and [new stories](../stories/over-scope-halts-with-a-policy-obvious-answer-wait.md).
-**Type:** contradiction
-**Severity:** blocking
+### Visible changes outside intent
 
-**Description:** Verified, 99% confidence. Earlier FR-9 and Story 9 say a visible change outside intent stops for a human. Story 2 requires refusing 20 against an active ceiling of 10 without waiting. An unconditional stop would defeat that requirement. Conversely a refusal admitted to bounded rework would violate the unconditional stop. The existing [FR-9](../specs/build-review-re-judges-what-the-plan-architecture-.md) is the product root. The later dispositions already qualify the August rule, but the visible halt wording still needs an explicit cross-reference.
+The unconditional halt in [FR-9](../specs/build-review-re-judges-what-the-plan-architecture-.md), [Story 9](../stories/build-review-re-judges-what-the-plan-architecture-.md) and [decision 4](../decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md) conflicted with Stories 2–4 and 12. The operator chose to qualify the halt. With an independently verified active ceiling of 10, a proposed 20 is refused without waiting for another choice. With only an unverified default, the same proposal still halts. A valid acceptance cannot clear a separate plan gap. Existing rework limits can still halt a refusal. Verified against the amended requirements, 99% confidence.
 
-**ADR filename stem:** adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback
-**Story ID:** 2
-**ADR opposing sentence (verbatim):** "Within intent → self-accepted and recorded as a widening; outside intent, not user-visible → recorded, ships; outside intent, user-visible → HALT."
-**Story opposing sentence (verbatim):** "Given a verified ceiling of 10 tasks, when a change raises that allowance to 20, then the finding is automatically refused without waiting for me."
+### Findings without an owning criterion and machine clears
 
-**Resolution Options:**
-1. Add the approved #2204 exception beside FR-9 and decision 4. Update Story 9 in place to require a human choice only for unresolved findings. Keep independent blockers and bounded refusal halts.
-2. Retain mandatory human approval for every new visible widening and reopen the #2204 PRD and authority decision.
-
-**Recommendation:** Option 1 preserves the approved product scope and applies the existing approved ADR without introducing another authority.
-
-## Conflict: Exclusive manual route for findings without a criterion
-
-**Stories involved:** No-owner Story 5 and decision-block Story 3 vs #2204 Stories 1–4, 8 and 12.
-**Files:** [No-owner findings](../stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md), [decision block](../stories/over-scope-halt-accepts-one-criterion-per-clear-so.md), [refusal routing](../stories/over-scope-refusal-should-route-to-build-rework-in.md) and [new stories](../stories/over-scope-halts-with-a-policy-obvious-answer-wait.md).
-**Type:** overlap
-**Severity:** blocking
-
-**Description:** Verified, 98% confidence. No-owner Story 5 says a finding without a refusal “routes only to the operator decision block”. Decision-block Story 3 says “only an operator's explicit edits confer acceptance or refusal.” A fully authorized notice with no owning criterion must instead be accepted under Story 4. Requiring a manual offer would discard that acceptance. Treating a machine clear as the approval would undermine both stories. The distinction is between inert clear processing and a separate, independently authorized review.
-
-**Resolution Options:**
-1. Qualify the manual-only language in both older stories and the unconditional repeat-halt criteria in decision-block Story 2 and refusal-routing Story 2. Capture still records nothing from untouched entries. Subsequent routing prompts only for findings that remain unresolved. Only an eligible refusal admits bounded removal.
-2. Exclude findings without a criterion from automatic decisions. This drops the originating NC.2 example and requires reopening #2204.
-
-**Recommendation:** Option 1. Preserve the human fallback and prohibit inferring permission from a clear, including on retries.
+The operator chose to retain one authority rule for both kinds of finding. [No-owner Story 5](../stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md), [decision-block Stories 1–3](../stories/over-scope-halt-accepts-one-criterion-per-clear-so.md) and [refusal Story 2](../stories/over-scope-refusal-should-route-to-build-rework-in.md) now distinguish processing a clear from applying policy to unresolved findings. Clearing untouched entries produces zero decisions. On review, full permission for a notice resolves that finding while an unapproved external export stays pending. Without independent authority the same pending halt recurs. Only a valid refusal can admit bounded rework. This reconciles Stories 1–4, 8 and 12 in both directions. Verified against the amended criteria, 99% confidence.
 
 ## Compatibility checks
 
@@ -122,5 +101,4 @@ Scanned 749 story files including the 12 new stories, 69 specification files, 26
 
 ### Narrowed-out ADRs
 
-The other 355 ADR files under .docs/decisions at 90f42209dd outside the list above address other subjects, with no governing rule for finding authority, capture, freshness, routing or reporting.
-
+The other 355 ADR files under .docs/decisions at 5ecf74c2c3 outside the list above address other subjects, with no governing rule for finding authority, capture, freshness, routing or reporting.
