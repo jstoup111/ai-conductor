@@ -887,7 +887,6 @@ export class Conductor {
           reviewContext,
           ...(child === undefined ? {} : { child }),
         },
-        ...(current?.reservation === undefined ? {} : { reservation: current.reservation }),
       };
       const mutation = await this.rootStateStore.apply({
         field: 'build_review_proof_recovery',
@@ -934,7 +933,8 @@ export class Conductor {
           if ((current?.startedAttempts ?? 0) >= 2) {
             return {
               status: 'EXHAUSTED' as const,
-              message: 'two build_review test_suite proof recovery attempts already started',
+              message:
+                'unusable test-suite proof; build_review requires test_suite recovery, but two attempts have already started',
             };
           }
           const ownerToken = randomUUID();
@@ -949,7 +949,9 @@ export class Conductor {
             startedAttempts: current?.startedAttempts ?? 0,
             pending: request,
             reservation:
-              reservation !== undefined && !reservation.started
+              reservation !== undefined &&
+              !reservation.started &&
+              reservation.requestId === request.id
                 ? {
                     ...reservation,
                     requestId: request.id,
@@ -982,7 +984,12 @@ export class Conductor {
               const latest = await readState(this.stateFilePath);
               if (!latest.ok) return false;
               const saved = latest.value.build_review_proof_recovery;
-              if (saved?.reservation?.id !== identity.id || saved.reservation.ownerToken !== identity.ownerToken)
+              if (
+                saved?.pending?.id !== identity.requestId ||
+                saved.reservation?.id !== identity.id ||
+                saved.reservation.requestId !== identity.requestId ||
+                saved.reservation.ownerToken !== identity.ownerToken
+              )
                 return false;
               if (saved.reservation.started) return true;
               const started = {
@@ -1033,12 +1040,30 @@ export class Conductor {
     const inspection = await this.fullSuiteVerifier.inspect(this.fullSuiteVerifyOptions());
     if (inspection.status === 'CURRENT') return undefined;
     if (inspection.status === 'PRESERVED_WITHIN_BUDGET') {
-      await this.recordFullSuitePreservation(inspection);
+      await this.settlePreservedSuiteProof(state, inspection);
       return undefined;
     }
     // A verifier infrastructure fault is not a recoverable freshness request.
     if (inspection.status === 'FAILED') return undefined;
 
+    return this.beginBuildReviewProofRecovery(state, indexOf);
+  }
+
+  /**
+   * The shared transition after either build_review proof boundary refuses its
+   * input. Both callers decide whether proof is stale; this owns the durable
+   * request, cap, restaging, and rewind so the two routes cannot diverge.
+   */
+  private async beginBuildReviewProofRecovery(
+    state: ConductState,
+    indexOf: (step: StepName) => number,
+  ): Promise<number | 'halted' | undefined> {
+    if (
+      !this.daemon ||
+      !this.verifyArtifacts ||
+      !(this.config.retry_routing?.enabled ?? RETRY_ROUTING_DEFAULTS.enabled)
+    )
+      return undefined;
     const reviewContext =
       this.activeRegionChild === undefined ? 'build_review' : `build_review:child:${this.activeRegionChild}`;
     const requested = await this.requestBuildReviewProofRecovery(reviewContext);
@@ -14113,6 +14138,16 @@ export class Conductor {
               retryHint = `Previous attempt failed: ${lastError}. Finish the work now.`;
 
               const fullSuiteFailure = result.fullSuiteVerification;
+              // Recovery exhaustion is neither a suite test failure nor an
+              // infrastructure retry.  It is the build_review proof-recovery
+              // cap, including the restart window after an attempt was charged
+              // but before its request could settle.
+              if (step.name === 'test_suite' && fullSuiteFailure?.status === 'EXHAUSTED') {
+                await this.haltBuildReviewProofRecoveryExhaustion(state, fullSuiteFailure.message);
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
               if (
                 step.name === 'test_suite' &&
                 fullSuiteFailure?.status === 'FAILED' &&
@@ -17328,23 +17363,14 @@ export class Conductor {
                 unretryableInputFailure?.failingStep === 'build_review' &&
                 unretryableInputFailure.retryAfterStep === 'test_suite'
               ) {
-                const reviewContext =
-                  this.activeRegionChild === undefined
-                    ? 'build_review'
-                    : `build_review:child:${this.activeRegionChild}`;
-                const requested = await this.requestBuildReviewProofRecovery(reviewContext);
-                if (requested.status === 'EXHAUSTED') {
-                  await this.haltBuildReviewProofRecoveryExhaustion(state, requested.message);
+                const recoveryIndex = await this.beginBuildReviewProofRecovery(state, indexOf);
+                if (recoveryIndex === 'halted') {
                   process.off('SIGINT', sigintHandler);
                   process.off('SIGTERM', sigterm);
                   return;
                 }
-                if (requested.status === 'PENDING') {
-                  await this.commitStateChanges(state, 'restage test_suite after late build-review proof refusal', {
-                    test_suite: 'stale',
-                    build_review: 'stale',
-                  });
-                  i = indexOf('test_suite') - 1;
+                if (recoveryIndex !== undefined) {
+                  i = recoveryIndex - 1;
                   continue;
                 }
               }
@@ -18069,7 +18095,16 @@ export class Conductor {
     });
     const inspection = await this.fullSuiteVerifier.inspect(verifyOptions);
     const verification = await this.fullSuiteVerifier.ensure(inspection, verifyOptions);
-    if (pendingRecovery !== undefined) await this.settleBuildReviewProofRecovery(pendingRecovery.id);
+    // A command verdict settles this request. Infrastructure failures retain it
+    // so the next suite dispatch must be admitted and charged before executing.
+    if (
+      pendingRecovery !== undefined &&
+      (verification.status === 'EXECUTED' ||
+        verification.status === 'REUSED' ||
+        (verification.status === 'FAILED' && verification.reason === 'nonzero_exit'))
+    ) {
+      await this.settleBuildReviewProofRecovery(pendingRecovery.id);
+    }
     if (verification.status === 'FAILED') {
       if (verification.evidence?.entries !== undefined) {
         await this.events.emit({
@@ -18171,10 +18206,13 @@ export class Conductor {
    * one boundary all of them cross. A failure leaves assembly's own proof check
    * to refuse; it is never treated as proof.
    */
-  private async settlePreservedSuiteProof(state: ConductState): Promise<void> {
+  private async settlePreservedSuiteProof(
+    state: ConductState,
+    knownInspection?: FullSuiteInspectionResult,
+  ): Promise<void> {
     if (!this.verifyArtifacts || getStepStatus(state, 'test_suite') !== 'done') return;
     try {
-      const inspection = await this.fullSuiteVerifier.inspect(this.fullSuiteVerifyOptions());
+      const inspection = knownInspection ?? (await this.fullSuiteVerifier.inspect(this.fullSuiteVerifyOptions()));
       if (inspection.status !== 'PRESERVED_WITHIN_BUDGET') return;
       await this.recordFullSuitePreservation(inspection);
       const budgetVerdict = testSuiteBudgetVerdict(inspection);

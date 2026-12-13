@@ -332,6 +332,100 @@ describe('engine/conductor typed unretryable-input halts', () => {
     await expect(readFile(join(dir, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
   });
 
+  // Covers: task:2, task:5
+  it('halts an exhausted suite recovery after restart instead of treating it as an ordinary suite failure', async () => {
+    const state: Record<string, unknown> = {
+      complexity_tier: 'M',
+      build_review_proof_recovery: {
+        startedAttempts: 2,
+        pending: { id: 'charged-but-unsettled', reviewContext: 'build_review' },
+      },
+    };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'test_suite') break;
+      state[step.name] = 'done';
+    }
+    state.test_suite = 'stale';
+    await writeState(statePath, state as ConductState);
+
+    const verifier = {
+      inspect: vi.fn(async () => ({ status: 'STALE' as const, reason: 'source_changed' as const })),
+      ensure: vi.fn(async () => ({
+        status: 'EXHAUSTED' as const,
+        message:
+          'unusable test-suite proof; build_review requires test_suite recovery, but two attempts have already started',
+      })),
+    };
+    const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'test_suite',
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+    }).run();
+
+    expect(verifier.ensure).toHaveBeenCalledTimes(1);
+    expect(runner.run).not.toHaveBeenCalled();
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
+      /unusable test-suite proof.*build_review.*test_suite.*two attempts/is,
+    );
+  });
+
+  // Covers: task:2, task:4
+  it('keeps a timed-out recovery pending until two admitted starts are spent', async () => {
+    const state: Record<string, unknown> = {
+      complexity_tier: 'M',
+      build_review_proof_recovery: {
+        startedAttempts: 0,
+        pending: { id: 'timeout-recovery', reviewContext: 'build_review' },
+      },
+    };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'test_suite') break;
+      state[step.name] = 'done';
+    }
+    state.test_suite = 'stale';
+    await writeState(statePath, state as ConductState);
+
+    let starts = 0;
+    const verifier = {
+      inspect: vi.fn(async () => ({ status: 'STALE' as const, reason: 'source_changed' as const })),
+      ensure: vi.fn(async (_inspection: unknown, options: FullSuiteVerifyOptions) => {
+        const admission = await options.recovery?.admit();
+        if (admission?.status === 'EXHAUSTED') return admission;
+        expect(admission?.status).toBe('ADMITTED');
+        if (admission?.status === 'ADMITTED' && (await admission.start())) starts += 1;
+        return { status: 'FAILED' as const, reason: 'timeout' as const, message: 'recovery suite timed out' };
+      }),
+    };
+    const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'test_suite',
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+    }).run();
+
+    expect(starts).toBe(2);
+    expect(verifier.ensure).toHaveBeenCalledTimes(3);
+    expect(runner.run).not.toHaveBeenCalled();
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
+      /unusable test-suite proof.*two attempts/is,
+    );
+  });
+
   // Covers: task:5
   it('halts a late stale-proof refusal before a third suite recovery', async () => {
     const state: Record<string, unknown> = {

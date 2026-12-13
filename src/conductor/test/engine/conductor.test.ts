@@ -176,11 +176,58 @@ describe('build-review proof recovery admission', () => {
 
       await expect(admit(new Conductor(options()))).resolves.toEqual({
         status: 'EXHAUSTED',
-        message: 'two build_review test_suite proof recovery attempts already started',
+        message:
+          'unusable test-suite proof; build_review requires test_suite recovery, but two attempts have already started',
       });
       await expect(readState(statePath)).resolves.toMatchObject({
         ok: true,
         value: { build_review_proof_recovery: { startedAttempts: 2 } },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:2
+  it('invalidates an unstarted reservation when a different review context supersedes its request', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'proof-recovery-superseded-reservation-'));
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeState(statePath, {});
+    const runner = createMockStepRunner();
+    const options = () => ({
+      projectRoot: root,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    });
+    const admit = async (conductor: Conductor, context: string) =>
+      (
+        conductor as unknown as {
+          buildReviewProofRecovery(context: string): {
+            admit(): Promise<{ status: 'ADMITTED'; start(): Promise<boolean> } | { status: 'EXHAUSTED'; message: string }>;
+          };
+        }
+      ).buildReviewProofRecovery(context).admit();
+
+    try {
+      const prior = await admit(new Conductor(options()), 'build_review');
+      expect(prior.status).toBe('ADMITTED');
+      if (prior.status !== 'ADMITTED') return;
+
+      await expect(new Conductor(options()).requestBuildReviewProofRecovery('build_review:child:2')).resolves.toMatchObject({
+        status: 'PENDING',
+      });
+      expect(await prior.start()).toBe(false);
+      expect(runner.run).not.toHaveBeenCalled();
+      await expect(readState(statePath)).resolves.toMatchObject({
+        ok: true,
+        value: {
+          build_review_proof_recovery: {
+            startedAttempts: 0,
+            pending: { reviewContext: 'build_review:child:2' },
+          },
+        },
       });
     } finally {
       await rm(root, { recursive: true, force: true });
