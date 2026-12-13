@@ -135,6 +135,18 @@
           "sha256": "c847e14af940f8c1559bcb4cc14383f7a60ab8ebb62af0dc93ee8207d87553c1"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T22:23:28.778Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "fe5162229d4cedcd05c0adbe77375b4ad79aaecfd9eb2d8bb48d0c663928ae43"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -221,6 +233,12 @@
         "path": ".docs/plans/over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "c847e14af940f8c1559bcb4cc14383f7a60ab8ebb62af0dc93ee8207d87553c1"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "fe5162229d4cedcd05c0adbe77375b4ad79aaecfd9eb2d8bb48d0c663928ae43"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -285,11 +303,17 @@
         "Approved the 19-task single-PR plan. Independent authorization works without a PR, CI or a live GitHub lookup. Include direct operator revision. File broader refusal follow-up after spec land."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Approved all 87 coherence rows with no gaps or waivers."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T22:21:54.945Z"
+    "at": "2026-12-13T22:23:28.778Z"
   }
 }
