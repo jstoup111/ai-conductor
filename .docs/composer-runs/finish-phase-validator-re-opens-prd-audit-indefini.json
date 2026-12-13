@@ -20,8 +20,13 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T20:17:48.974Z",
-      "artifacts": []
+      "at": "2026-12-13T20:18:32.960Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "4c484d3914051c0c58acf98c21f2741adcd64b8ef9687f9db4591188f3aef3c7"
+        }
+      ]
     },
     "architecture_review": {
       "state": "accepted",
@@ -79,7 +84,12 @@
         "sha256": "56297f81bb089cb35aad5f0b1ae74dca54b494640e737ceaf053118be62f055d"
       }
     ],
-    "complexity": [],
+    "complexity": [
+      {
+        "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "4c484d3914051c0c58acf98c21f2741adcd64b8ef9687f9db4591188f3aef3c7"
+      }
+    ],
     "architecture_review": [
       {
         "path": ".docs/decisions/architecture-review-2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
@@ -105,7 +115,12 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "architecture_review",
+    "stories",
+    "conflict_check",
+    "plan"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -159,6 +174,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T20:17:48.974Z"
+    "at": "2026-12-13T20:18:32.961Z"
   }
 }
