@@ -1,9 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import {
-  epochAnchoredMonotonicClock,
-  type IntervalClock,
-} from '../execution/observed-interval.js';
+import { epochAnchoredMonotonicClock, type IntervalClock } from '../execution/observed-interval.js';
 import type {
   CiRepairDiagnosticDisposition,
   CiRepairDiagnosticReason,
@@ -16,8 +13,37 @@ import { persistedEventTypes } from './event-sinks.js';
 import { CloseoutEventTail } from './closeout-tail.js';
 
 const MAX_CI_REPAIR_DIAGNOSTIC_BYTES = 8_192;
-const CI_REPAIR_STAGES = new Set<CiRepairDiagnosticStage>(['context', 'log-enrichment', 'branch', 'readiness', 'execution', 'guard', 'verification', 'publication']);
-const CI_REPAIR_REASONS = new Set<CiRepairDiagnosticReason>(['auth', 'permission', 'timeout', 'api', 'capability', 'malformed-context', 'missing-context', 'missing-branch', 'log-unavailable', 'context-truncated', 'provider-unavailable', 'readiness-degraded', 'flag-invalid', 'spawn-env', 'unknown', 'guard-refused', 'verification-failed', 'publication-refused', 'verified-publication']);
+const CI_REPAIR_STAGES = new Set<CiRepairDiagnosticStage>([
+  'context',
+  'log-enrichment',
+  'branch',
+  'readiness',
+  'execution',
+  'guard',
+  'verification',
+  'publication',
+]);
+const CI_REPAIR_REASONS = new Set<CiRepairDiagnosticReason>([
+  'auth',
+  'permission',
+  'timeout',
+  'api',
+  'capability',
+  'malformed-context',
+  'missing-context',
+  'missing-branch',
+  'log-unavailable',
+  'context-truncated',
+  'provider-unavailable',
+  'readiness-degraded',
+  'flag-invalid',
+  'spawn-env',
+  'unknown',
+  'guard-refused',
+  'verification-failed',
+  'publication-refused',
+  'verified-publication',
+]);
 const CI_REPAIR_DISPOSITIONS = new Set<CiRepairDiagnosticDisposition>(['deferred', 'degraded', 'failed', 'published']);
 
 /** Bound untrusted attribution; raw output and hints are not event fields. */
@@ -39,7 +65,9 @@ export function boundCiRepairDiagnostic(event: ConductorEvent): ConductorEvent {
       return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash
         ? truncate(url.toString(), 2_048)
         : '[invalid]';
-    } catch { return '[invalid]'; }
+    } catch {
+      return '[invalid]';
+    }
   };
   let bounded: ConductorEvent = {
     ...event,
@@ -51,11 +79,15 @@ export function boundCiRepairDiagnostic(event: ConductorEvent): ConductorEvent {
     // Provider identity is attribution, not diagnostic text. Never preserve a
     // prefix of an oversized value: a malformed adapter could otherwise place
     // a credential in that prefix. Known production identities are tiny.
-    ...(event.provider === undefined ? {} : {
-      provider: /^[A-Za-z0-9._-]+$/.test(event.provider)
-        ? (Buffer.byteLength(event.provider, 'utf8') <= 64 ? event.provider : '[truncated]')
-        : 'unknown',
-    }),
+    ...(event.provider === undefined
+      ? {}
+      : {
+          provider: /^[A-Za-z0-9._-]+$/.test(event.provider)
+            ? Buffer.byteLength(event.provider, 'utf8') <= 64
+              ? event.provider
+              : '[truncated]'
+            : 'unknown',
+        }),
   };
   if (Buffer.byteLength(JSON.stringify(bounded), 'utf8') > MAX_CI_REPAIR_DIAGNOSTIC_BYTES) {
     bounded = { ...bounded, provider: '[truncated]' };
@@ -71,9 +103,7 @@ export class EventPersistError extends Error {
     public readonly filePath: string,
     public override readonly cause?: unknown,
   ) {
-    super(
-      `EventPersister failed to write to ${filePath}: ${cause instanceof Error ? cause.message : String(cause)}`,
-    );
+    super(`EventPersister failed to write to ${filePath}: ${cause instanceof Error ? cause.message : String(cause)}`);
     this.name = 'EventPersistError';
   }
 }
@@ -175,9 +205,7 @@ export class EventPersister {
         mkdirSync(dirname(this.filePath), { recursive: true });
         this.dirEnsured = true;
       }
-      const step = 'step' in event && typeof event.step === 'string'
-        ? event.step
-        : undefined;
+      const step = 'step' in event && typeof event.step === 'string' ? event.step : undefined;
       const executionContext = 'executionContext' in event ? event.executionContext : undefined;
       // A refusal ends a serial step's attempt, so it closes that step's
       // interval exactly as a completion or failure does (adr-2026-08-12 D1:
@@ -185,51 +213,51 @@ export class EventPersister {
       // member never opened `step:<member>` — the group owns `parallel:<entry>`
       // — so its refusal finds no open interval here, carries none, and closes
       // nothing; `parallel_failure` still closes the group.
-      const closesStep = (
-        event.type === 'step_completed'
-        || event.type === 'step_failed'
-        || event.type === 'step_interrupted'
-        || event.type === 'step_refused'
-      );
-      const closesGroup = (
-        event.type === 'parallel_completed'
-        || (event.type === 'parallel_failure' && event.terminal !== false)
-      );
-      const intervalKey = step === undefined
-        ? undefined
-        : this.intervalKey(step, executionContext);
+      const closesStep =
+        event.type === 'step_completed' ||
+        event.type === 'step_failed' ||
+        event.type === 'step_interrupted' ||
+        event.type === 'step_refused';
+      const closesGroup =
+        event.type === 'parallel_completed' || (event.type === 'parallel_failure' && event.terminal !== false);
+      const intervalKey = step === undefined ? undefined : this.intervalKey(step, executionContext);
       const openIntervals = closesGroup ? this.openGroups : this.openSteps;
-      const startedAtMs = intervalKey !== undefined && (closesStep || closesGroup)
-        ? openIntervals.get(intervalKey)
-        : undefined;
-      const finishedAtMs = startedAtMs === undefined
-        ? undefined
-        : closesStep ? this.settledSteps.get(intervalKey!) ?? this.clock.nowMs() : this.clock.nowMs();
-      const activeInterval = closesStep
-        || closesGroup
-        ? startedAtMs === undefined || finishedAtMs === undefined ? undefined : {
-            startedAtMs,
-            durationMs: Math.max(0, finishedAtMs - startedAtMs),
-          }
-        : undefined;
+      const startedAtMs =
+        intervalKey !== undefined && (closesStep || closesGroup) ? openIntervals.get(intervalKey) : undefined;
+      const finishedAtMs =
+        startedAtMs === undefined
+          ? undefined
+          : closesStep
+            ? (this.settledSteps.get(intervalKey!) ?? this.clock.nowMs())
+            : this.clock.nowMs();
+      const activeInterval =
+        closesStep || closesGroup
+          ? startedAtMs === undefined || finishedAtMs === undefined
+            ? undefined
+            : {
+                startedAtMs,
+                durationMs: Math.max(0, finishedAtMs - startedAtMs),
+              }
+          : undefined;
       const lifecycleEvent = event.type === 'provider_attempt' ? event : undefined;
       const lifecycle = lifecycleEvent?.lifecycle;
-      const lifecycleIdentity = lifecycleEvent === undefined
-        ? undefined
-        : this.intervalKey(lifecycleEvent.step, lifecycleEvent.executionContext);
-      const lifecycleKey = lifecycle === undefined || lifecycleIdentity === undefined
-        ? undefined
-        : `provider-lifecycle:${lifecycleIdentity}:${lifecycle.attemptId}`;
+      const lifecycleIdentity =
+        lifecycleEvent === undefined
+          ? undefined
+          : this.intervalKey(lifecycleEvent.step, lifecycleEvent.executionContext);
+      const lifecycleKey =
+        lifecycle === undefined || lifecycleIdentity === undefined
+          ? undefined
+          : `provider-lifecycle:${lifecycleIdentity}:${lifecycle.attemptId}`;
       const lifecycleNow = lifecycle === undefined ? undefined : this.clock.nowMs();
-      const lifecycleStartedAt = lifecycleKey === undefined
-        ? undefined
-        : this.openSteps.get(lifecycleKey);
-      const lifecycleInterval = lifecycleStartedAt === undefined || lifecycleNow === undefined
-        ? undefined
-        : {
-            startedAtMs: lifecycleStartedAt,
-            durationMs: Math.max(0, lifecycleNow - lifecycleStartedAt),
-          };
+      const lifecycleStartedAt = lifecycleKey === undefined ? undefined : this.openSteps.get(lifecycleKey);
+      const lifecycleInterval =
+        lifecycleStartedAt === undefined || lifecycleNow === undefined
+          ? undefined
+          : {
+              startedAtMs: lifecycleStartedAt,
+              durationMs: Math.max(0, lifecycleNow - lifecycleStartedAt),
+            };
       const record = JSON.stringify({
         ...boundCiRepairDiagnostic(event),
         ...(lifecycleInterval
@@ -309,7 +337,8 @@ export async function persistOnActiveEventSpine(
   event: ConductorEvent,
 ): Promise<'persisted' | 'duplicate'> {
   const persister = activePersisters.get(events);
-  if (persister === undefined) throw new EventPersistError('<active event spine>', new Error('no active event persister'));
+  if (persister === undefined)
+    throw new EventPersistError('<active event spine>', new Error('no active event persister'));
   return persister.persistDurably(event);
 }
 
@@ -326,22 +355,30 @@ const OBSERVATION_EVENT_TYPES = new Set<ConductorEvent['type']>([
   'session_event_delivery_diagnostic',
 ]);
 const ROUTING_OCCURRENCE_TYPES = new Set<ConductorEvent['type']>([
-  'remediation_routed', 'remediation_rerouted', 'routed_repair_phase', 'routing_rounds_stalled', 'operator_round', 'routing_round_superseded', 'child_revalidated',
+  'remediation_routed',
+  'remediation_rerouted',
+  'routed_repair_phase',
+  'routing_rounds_stalled',
+  'operator_round',
+  'routing_round_superseded',
+  'child_revalidated',
 ]);
 const REMEDIATION_CASE_OCCURRENCE_TYPES = new Set<ConductorEvent['type']>([
-  'build_review_acceptance_carried', 'remediation_case_operator_resolved', 'remediation_case_reconciled',
+  'build_review_acceptance_carried',
+  'remediation_case_operator_resolved',
+  'remediation_case_reconciled',
   'as_built_finding_reconciled',
 ]);
 
 /** Producer observations and at-least-once lifecycle events are replay-deduplicated; ordinary events still append. */
 function observationEventId(event: ConductorEvent): string | undefined {
-  return (OBSERVATION_EVENT_TYPES.has(event.type)
-    || ROUTING_OCCURRENCE_TYPES.has(event.type)
-    || REMEDIATION_CASE_OCCURRENCE_TYPES.has(event.type)
-    || event.type === 'stack_member_lifecycle'
-    || event.type === 'halt_cleared')
-    && 'eventId' in event
-    && typeof event.eventId === 'string'
+  return (OBSERVATION_EVENT_TYPES.has(event.type) ||
+    ROUTING_OCCURRENCE_TYPES.has(event.type) ||
+    REMEDIATION_CASE_OCCURRENCE_TYPES.has(event.type) ||
+    event.type === 'stack_member_lifecycle' ||
+    event.type === 'halt_cleared') &&
+    'eventId' in event &&
+    typeof event.eventId === 'string'
     ? event.eventId
     : undefined;
 }
@@ -371,7 +408,10 @@ export function forwardedFeatureOf(event: ConductorEvent): string | undefined {
 }
 
 class ForwardingEventEmitter extends ConductorEventEmitter {
-  constructor(private readonly globalEvents: ConductorEventEmitter, private readonly slug?: string) {
+  constructor(
+    private readonly globalEvents: ConductorEventEmitter,
+    private readonly slug?: string,
+  ) {
     super();
   }
 
@@ -419,11 +459,7 @@ export async function withFeatureEventPersistence<T>(input: {
   featureSlug?: string;
   run: (featureEvents: ConductorEventEmitter) => Promise<T>;
 }): Promise<T> {
-  const scope = startFeatureEventPersistence(
-    input.worktreePath,
-    input.globalEvents,
-    input.featureSlug,
-  );
+  const scope = startFeatureEventPersistence(input.worktreePath, input.globalEvents, input.featureSlug);
   try {
     return await input.run(scope.events);
   } finally {
@@ -498,20 +534,13 @@ export function startFeatureEventPersistence(
   slug?: string,
 ): { events: ConductorEventEmitter; stop: () => void; drain: () => Promise<void>; flush: () => Promise<void> } {
   const featureEvents = createForwardingFeatureEventEmitter(globalEvents, slug ?? basename(worktreePath));
-  const persister = new EventPersister(
-    join(worktreePath, FEATURE_EVENT_LOG_PATH),
-    featureEvents,
-  );
+  const persister = new EventPersister(join(worktreePath, FEATURE_EVENT_LOG_PATH), featureEvents);
   persister.start();
   // Session producers can run during any feature step.  The feature scope is
   // therefore the sole lifecycle owner: it starts before provider invocation
   // and drains before feature listeners detach, rather than adding a daemon
   // observer or coupling the tail to BUILD.
-  const tail = startSessionEventTail(
-    worktreePath,
-    featureEvents,
-    slug ?? basename(worktreePath),
-  );
+  const tail = startSessionEventTail(worktreePath, featureEvents, slug ?? basename(worktreePath));
   let drainPromise: Promise<void> | undefined;
   return {
     events: featureEvents,
@@ -540,7 +569,9 @@ export function startFeatureEventPersistence(
         })();
         // Do not retain a rejected promise: a subsequent closeout owner must
         // be able to attempt delivery again after a transient failure.
-        drainPromise.catch(() => { drainPromise = undefined; });
+        drainPromise.catch(() => {
+          drainPromise = undefined;
+        });
       }
       return drainPromise;
     },
@@ -561,14 +592,21 @@ export function startDaemonEventPersistence(
   let loggedMemorySampleFailure = false;
   const handler: EventHandler = (event) => {
     if (isForwardedFromFeature(event)) return;
-    return persister.persistDurably(event).then(() => undefined).catch((error: unknown) => {
-      if (event.type === 'daemon_memory_sample' && loggedMemorySampleFailure) return;
-      if (event.type === 'daemon_memory_sample') loggedMemorySampleFailure = true;
-      log(`[daemon] event persistence failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
+    return persister
+      .persistDurably(event)
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        if (event.type === 'daemon_memory_sample' && loggedMemorySampleFailure) return;
+        if (event.type === 'daemon_memory_sample') loggedMemorySampleFailure = true;
+        log(`[daemon] event persistence failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
   };
   for (const type of persistedEventTypes()) events.on(type, handler);
-  return { stop: () => { for (const type of persistedEventTypes()) events.off(type, handler); } };
+  return {
+    stop: () => {
+      for (const type of persistedEventTypes()) events.off(type, handler);
+    },
+  };
 }
 
 /**

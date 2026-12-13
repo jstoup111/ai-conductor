@@ -47,7 +47,9 @@ export async function readRebaseRecoveryAttempt(
   filesystem: RebaseRecoveryAttemptReader,
 ): Promise<RebaseRecoveryAttempt | undefined> {
   try {
-    const parsed: unknown = JSON.parse(await filesystem.readFile(join(projectRoot, REBASE_RECOVERY_ATTEMPT_PATH), 'utf8'));
+    const parsed: unknown = JSON.parse(
+      await filesystem.readFile(join(projectRoot, REBASE_RECOVERY_ATTEMPT_PATH), 'utf8'),
+    );
     return validAttempt(parsed) ? parsed : undefined;
   } catch {
     return undefined;

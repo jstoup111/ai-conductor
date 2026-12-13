@@ -1,5 +1,6 @@
 // Covers: task:3
 import { execFile as execFileCallback } from 'node:child_process';
+import type { PathLike } from 'node:fs';
 import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,12 +32,12 @@ function scripted(results: ReadonlyArray<{ exitCode: number; stdout?: string; st
   };
 }
 
-function absentRebaseStateFilesystem(): { access: (path: string) => Promise<never>; calls: string[] } {
+function absentRebaseStateFilesystem(): { access: (path: PathLike) => Promise<never>; calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
-    async access(path: string): Promise<never> {
-      calls.push(path);
+    async access(path: PathLike): Promise<never> {
+      calls.push(String(path));
       throw Object.assign(new Error('missing'), { code: 'ENOENT' });
     },
   };
@@ -179,14 +180,19 @@ describe('compareReplayTree', () => {
     await chmod(blocked, 0o000);
     try {
       await expect(
-        verifyCompletedReplay(scripted([{ exitCode: 0, stdout: `${join(blocked, 'state')}\n` }]), root, {
-          version: 1,
-          generation: 'attempt-1',
-          feature: 'verified-rebase',
-          preRebaseHead: 'a'.repeat(40),
-          mergeBase: 'b'.repeat(40),
-          target: 'c'.repeat(40),
-        }, { access }),
+        verifyCompletedReplay(
+          scripted([{ exitCode: 0, stdout: `${join(blocked, 'state')}\n` }]),
+          root,
+          {
+            version: 1,
+            generation: 'attempt-1',
+            feature: 'verified-rebase',
+            preRebaseHead: 'a'.repeat(40),
+            mergeBase: 'b'.repeat(40),
+            target: 'c'.repeat(40),
+          },
+          { access },
+        ),
       ).resolves.toEqual({ kind: 'blocked', reason: 'cannot inspect whether rebase is still active' });
     } finally {
       await chmod(blocked, 0o700);
@@ -271,7 +277,9 @@ describe('verifyCompletedReplay', () => {
     ['a failed git-path lookup', { exitCode: 128, stderr: 'not a repository' }],
     ['an empty git-path lookup', { exitCode: 0, stdout: '' }],
   ])('retains the HALT when %s makes rebase-state inspection inconclusive', async (_name, lookup) => {
-    await expect(verifyCompletedReplay(scripted([lookup]), '/fixture', attempt, absentRebaseStateFilesystem())).resolves.toEqual({
+    await expect(
+      verifyCompletedReplay(scripted([lookup]), '/fixture', attempt, absentRebaseStateFilesystem()),
+    ).resolves.toEqual({
       kind: 'blocked',
       reason: 'cannot inspect whether rebase is still active',
     });

@@ -221,40 +221,40 @@ export async function admitVerifiedRebaseRecoveries(deps: VerifiedRebaseRecovery
 
       await deps.beforeAdmission?.(slug);
       const admitUnderLease = async (): Promise<boolean> => {
-      const acquired = await deps.acquireFeatureDispatchLease(slug);
-      if (acquired.kind !== 'acquired') {
-        deps.log?.(`verified-rebase ${slug}: retained — feature dispatch lease unavailable`);
-        return false;
-      }
-      try {
-        const liveHaltClass = (await deps.readHaltClass(slug)).trim();
-        const decision = validateRebaseRecoveryAdmission({
-          expectedGeneration: verification.proof.attemptGeneration,
-          liveAttempt: await deps.readAttempt(slug),
-          expectedHead,
-          liveHead: await deps.readHead(slug),
-          expectedChild,
-          liveChild: await deps.readExecutionChild(slug),
-          operatorParked: await deps.isOperatorParked(slug),
-          independentBlocker: liveHaltClass !== 'rebase-recovery',
-          liveHaltClass,
-          liveHaltGeneration: (await deps.readHaltGeneration(slug)).trim(),
-        });
-        if (decision.kind !== 'admitted') {
-          deps.log?.(`verified-rebase ${slug}: retained — ${decision.reason}`);
+        const acquired = await deps.acquireFeatureDispatchLease(slug);
+        if (acquired.kind !== 'acquired') {
+          deps.log?.(`verified-rebase ${slug}: retained — feature dispatch lease unavailable`);
           return false;
         }
-        if (!(await deps.recheckScheduler(slug))) {
-          deps.log?.(`verified-rebase ${slug}: retained — scheduler ownership changed before admission`);
-          return false;
+        try {
+          const liveHaltClass = (await deps.readHaltClass(slug)).trim();
+          const decision = validateRebaseRecoveryAdmission({
+            expectedGeneration: verification.proof.attemptGeneration,
+            liveAttempt: await deps.readAttempt(slug),
+            expectedHead,
+            liveHead: await deps.readHead(slug),
+            expectedChild,
+            liveChild: await deps.readExecutionChild(slug),
+            operatorParked: await deps.isOperatorParked(slug),
+            independentBlocker: liveHaltClass !== 'rebase-recovery',
+            liveHaltClass,
+            liveHaltGeneration: (await deps.readHaltGeneration(slug)).trim(),
+          });
+          if (decision.kind !== 'admitted') {
+            deps.log?.(`verified-rebase ${slug}: retained — ${decision.reason}`);
+            return false;
+          }
+          if (!(await deps.recheckScheduler(slug))) {
+            deps.log?.(`verified-rebase ${slug}: retained — scheduler ownership changed before admission`);
+            return false;
+          }
+          await deps.admit(slug, verification.proof);
+          return true;
+        } finally {
+          const released = await acquired.lease.release();
+          if (!released.ok)
+            deps.log?.(`verified-rebase ${slug}: feature dispatch lease release failed (${released.message})`);
         }
-        await deps.admit(slug, verification.proof);
-        return true;
-      } finally {
-        const released = await acquired.lease.release();
-        if (!released.ok)
-          deps.log?.(`verified-rebase ${slug}: feature dispatch lease release failed (${released.message})`);
-      }
       };
       const admittedNow = await (deps.serializeFeatureMutation
         ? deps.serializeFeatureMutation(slug, admitUnderLease)

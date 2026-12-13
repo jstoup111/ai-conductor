@@ -1395,7 +1395,7 @@ export async function publishVerifiedRebaseHaltCleared(input: {
     };
     // EventPersister's ordinary listener is deliberately best-effort.  This
     // recovery cannot clear its durable HALT until this occurrence is durable.
-    if (await persistFeatureEventDurably(scope.events, event) === 'persisted') await scope.events.emit(event);
+    if ((await persistFeatureEventDurably(scope.events, event)) === 'persisted') await scope.events.emit(event);
   } finally {
     await scope.drain();
   }
@@ -2760,8 +2760,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           readHaltGeneration: (slug) => readRebaseRecoveryHaltGeneration(join(worktreeBase, slug)),
           acquireFeatureDispatchLease: (slug) =>
             acquireFeatureDispatchLease(projectRoot, slug, 'verified rebase recovery'),
-          serializeFeatureMutation: (slug, run) =>
-            withFeatureDispatchSerialization(projectRoot, slug, run),
+          serializeFeatureMutation: (slug, run) => withFeatureDispatchSerialization(projectRoot, slug, run),
           recheckScheduler: async (slug) => !(await isOperatorParked(projectRoot, slug)),
           admit: async (slug, proof) => {
             const worktreePath = join(worktreeBase, slug);
@@ -2851,7 +2850,8 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
               (await readRawHaltClass(worktreePath)).trim() === 'rebase-recovery' &&
               (await readRebaseRecoveryHaltGeneration(worktreePath)).trim() === proof.attemptGeneration &&
               liveChild === child &&
-              liveHeadResult.exitCode === 0 && liveHeadResult.stdout.trim() === proof.completedHead &&
+              liveHeadResult.exitCode === 0 &&
+              liveHeadResult.stdout.trim() === proof.completedHead &&
               liveProof.kind === 'verified' &&
               liveProof.proof.attemptGeneration === proof.attemptGeneration &&
               liveProof.proof.completedHead === proof.completedHead;

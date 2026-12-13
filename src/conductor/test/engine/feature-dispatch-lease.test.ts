@@ -41,12 +41,7 @@ async function acquire(
   processStarts: Record<number, string | undefined> = { 123: 'current-start' },
   token = 'current-token',
 ) {
-  return acquireFeatureDispatchLease(
-    repositoryRoot,
-    'demo',
-    purpose,
-    leaseOptions(processStarts, token),
-  );
+  return acquireFeatureDispatchLease(repositoryRoot, 'demo', purpose, leaseOptions(processStarts, token));
 }
 
 function expectAcquired(
@@ -56,10 +51,14 @@ function expectAcquired(
 }
 
 afterEach(async () => {
-  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, {
-    recursive: true,
-    force: true,
-  })));
+  await Promise.all(
+    temporaryDirectories.splice(0).map((directory) =>
+      rm(directory, {
+        recursive: true,
+        force: true,
+      }),
+    ),
+  );
 });
 
 describe('feature dispatch lease', () => {
@@ -122,15 +121,18 @@ describe('feature dispatch lease', () => {
 
   it('reclaims a lease from a dead pid', async () => {
     const repositoryRoot = await createRepository();
-    const held = await acquireFeatureDispatchLease(
-      repositoryRoot,
-      'demo',
-      'operator stack land',
-      { ...leaseOptions({ 456: 'dead-owner-start' }, 'dead-owner-token'), pid: 456 },
-    );
+    const held = await acquireFeatureDispatchLease(repositoryRoot, 'demo', 'operator stack land', {
+      ...leaseOptions({ 456: 'dead-owner-start' }, 'dead-owner-token'),
+      pid: 456,
+    });
     expectAcquired(held);
 
-    const reclaimed = await acquire(repositoryRoot, 'daemon dispatch', { 123: 'replacement-start' }, 'replacement-token');
+    const reclaimed = await acquire(
+      repositoryRoot,
+      'daemon dispatch',
+      { 123: 'replacement-start' },
+      'replacement-token',
+    );
     expectAcquired(reclaimed);
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).resolves.toContain('replacement-token');
     await reclaimed.lease.release();
@@ -141,7 +143,12 @@ describe('feature dispatch lease', () => {
     const held = await acquire(repositoryRoot, 'operator stack land');
     expectAcquired(held);
 
-    const reclaimed = await acquire(repositoryRoot, 'daemon dispatch', { 123: 'replacement-start' }, 'replacement-token');
+    const reclaimed = await acquire(
+      repositoryRoot,
+      'daemon dispatch',
+      { 123: 'replacement-start' },
+      'replacement-token',
+    );
     expectAcquired(reclaimed);
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).resolves.toContain('replacement-token');
     await reclaimed.lease.release();

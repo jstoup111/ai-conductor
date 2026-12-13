@@ -145,45 +145,49 @@ export async function writeHaltMarker(
   // replaces it, then clear the replacement after its own transition.
   const mainRoot = await resolveMainRepoRoot(projectRoot);
   return withFeatureDispatchSerialization(mainRoot, basename(projectRoot), async () => {
-  const acquired = await acquireFeatureDispatchLease(mainRoot, basename(projectRoot), 'halt marker write');
-  if (acquired.kind !== 'acquired') {
-    return { status: 'failed' as const, path: join(projectRoot, HALT_MARKER), reason: 'feature serialization boundary unavailable' };
-  }
-  const release = () => acquired.lease.release().catch(() => undefined);
-  const markerPath = join(projectRoot, HALT_MARKER);
-  const haltClassPath = join(projectRoot, HALT_CLASS_MARKER);
-  const haltClassTempPath = `${haltClassPath}.tmp`;
+    const acquired = await acquireFeatureDispatchLease(mainRoot, basename(projectRoot), 'halt marker write');
+    if (acquired.kind !== 'acquired') {
+      return {
+        status: 'failed' as const,
+        path: join(projectRoot, HALT_MARKER),
+        reason: 'feature serialization boundary unavailable',
+      };
+    }
+    const release = () => acquired.lease.release().catch(() => undefined);
+    const markerPath = join(projectRoot, HALT_MARKER);
+    const haltClassPath = join(projectRoot, HALT_CLASS_MARKER);
+    const haltClassTempPath = `${haltClassPath}.tmp`;
 
-  try {
-    await recoverRestackBeforeHalt(projectRoot, events);
-    await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
-    await unlink(haltClassPath).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    await writeFile(markerPath, body, 'utf-8');
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    await events?.emit({ type: 'halt_marker_write_failed', path: markerPath, reason }).catch(() => {});
-    await release();
-    return { status: 'failed', path: markerPath, reason };
-  }
+    try {
+      await recoverRestackBeforeHalt(projectRoot, events);
+      await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
+      await unlink(haltClassPath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      await writeFile(markerPath, body, 'utf-8');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await events?.emit({ type: 'halt_marker_write_failed', path: markerPath, reason }).catch(() => {});
+      await release();
+      return { status: 'failed', path: markerPath, reason };
+    }
 
-  try {
-    await writeFile(haltClassTempPath, haltClass, 'utf-8');
-    await rename(haltClassTempPath, haltClassPath);
-    await writeHaltRecord(projectRoot, body, haltClass, events, {
-      ...recordRemote,
-      events: recordRemote?.events ?? events,
-    });
-    await release();
-    return { status: 'written' };
-  } catch (error) {
-    await unlink(haltClassTempPath).catch(() => {});
-    const reason = error instanceof Error ? error.message : String(error);
-    await events?.emit({ type: 'halt_marker_write_failed', path: haltClassPath, reason }).catch(() => {});
-    await release();
-    return { status: 'partial', writtenPath: markerPath, path: haltClassPath, reason };
-  }
+    try {
+      await writeFile(haltClassTempPath, haltClass, 'utf-8');
+      await rename(haltClassTempPath, haltClassPath);
+      await writeHaltRecord(projectRoot, body, haltClass, events, {
+        ...recordRemote,
+        events: recordRemote?.events ?? events,
+      });
+      await release();
+      return { status: 'written' };
+    } catch (error) {
+      await unlink(haltClassTempPath).catch(() => {});
+      const reason = error instanceof Error ? error.message : String(error);
+      await events?.emit({ type: 'halt_marker_write_failed', path: haltClassPath, reason }).catch(() => {});
+      await release();
+      return { status: 'partial', writtenPath: markerPath, path: haltClassPath, reason };
+    }
   });
 }
 

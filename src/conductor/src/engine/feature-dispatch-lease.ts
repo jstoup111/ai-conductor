@@ -41,7 +41,9 @@ export async function withFeatureDispatchSerialization<T>(
   const key = localLeaseKey(repositoryRoot, slug);
   const prior = localSerializationTails.get(key) ?? Promise.resolve();
   let release!: () => void;
-  const mine = new Promise<void>((resolve) => { release = resolve; });
+  const mine = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const tail = prior.then(() => mine);
   localSerializationTails.set(key, tail);
   await prior;
@@ -128,11 +130,18 @@ function isMissing(error: unknown): boolean {
 function isOwner(value: unknown): value is FeatureDispatchLeaseOwner {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const owner = value as Record<string, unknown>;
-  return typeof owner.host === 'string' && owner.host.length > 0 &&
-    Number.isInteger(owner.pid) && (owner.pid as number) > 0 &&
-    typeof owner.processStartTime === 'string' && owner.processStartTime.length > 0 &&
-    typeof owner.token === 'string' && owner.token.length > 0 &&
-    typeof owner.purpose === 'string' && owner.purpose.length > 0;
+  return (
+    typeof owner.host === 'string' &&
+    owner.host.length > 0 &&
+    Number.isInteger(owner.pid) &&
+    (owner.pid as number) > 0 &&
+    typeof owner.processStartTime === 'string' &&
+    owner.processStartTime.length > 0 &&
+    typeof owner.token === 'string' &&
+    owner.token.length > 0 &&
+    typeof owner.purpose === 'string' &&
+    owner.purpose.length > 0
+  );
 }
 
 function parseOwner(serialized: string): FeatureDispatchLeaseOwner | undefined {
@@ -149,7 +158,10 @@ async function linuxProcessStartTime(pid: number): Promise<string | undefined> {
     const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
     // The executable name is parenthesized and may itself contain spaces. Field
     // 22 is therefore index 19 only after the final closing parenthesis.
-    return stat.slice(stat.lastIndexOf(') ') + 2).trim().split(/\s+/)[19];
+    return stat
+      .slice(stat.lastIndexOf(') ') + 2)
+      .trim()
+      .split(/\s+/)[19];
   } catch {
     return undefined;
   }
@@ -169,7 +181,7 @@ async function writeOwner(path: string, serializedOwner: string): Promise<void> 
 
 async function removeOwnedRecoveryClaim(path: string, serializedClaim: string): Promise<void> {
   try {
-    if (await readFile(path, 'utf8') === serializedClaim) await unlink(path);
+    if ((await readFile(path, 'utf8')) === serializedClaim) await unlink(path);
   } catch {
     // A changed or already-consumed claim is owned by another recovery attempt.
   }
@@ -210,14 +222,15 @@ export async function acquireFeatureDispatchLease(
 
   async function release(): Promise<{ ok: true } | { ok: false; message: string }> {
     try {
-      if (await readFile(ownerPath(leasePath), 'utf8') !== serializedOwner) {
+      if ((await readFile(ownerPath(leasePath), 'utf8')) !== serializedOwner) {
         return { ok: false, message: 'Feature dispatch lease ownership was lost before release' };
       }
       try {
         await readFile(recoveryClaimPath(leasePath), 'utf8');
         return { ok: false, message: 'Feature dispatch lease recovery is in progress' };
       } catch (error) {
-        if (!isMissing(error)) return { ok: false, message: `Unable to inspect feature dispatch lease recovery: ${String(error)}` };
+        if (!isMissing(error))
+          return { ok: false, message: `Unable to inspect feature dispatch lease recovery: ${String(error)}` };
       }
       await rm(leasePath, { recursive: true });
       return { ok: true };
@@ -252,9 +265,7 @@ export async function acquireFeatureDispatchLease(
     const previousOwner = parseOwner(serializedPreviousOwner);
     if (previousOwner === undefined) return { kind: 'unreadable-owner', leasePath };
 
-    const observedStartTime = previousOwner.host === hostname()
-      ? await processStartTime(previousOwner.pid)
-      : undefined;
+    const observedStartTime = previousOwner.host === hostname() ? await processStartTime(previousOwner.pid) : undefined;
     if (observedStartTime === previousOwner.processStartTime) {
       return { kind: 'live-owner', owner: previousOwner };
     }
