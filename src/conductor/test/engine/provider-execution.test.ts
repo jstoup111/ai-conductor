@@ -2911,7 +2911,10 @@ describe('executeProviderCandidates', () => {
     const invoke = vi.fn(async (options: InvokeOptions): Promise<InvokeResult> => {
       // A self-host invocation writes its schema in its prepared provider
       // home, rather than allocating a second engine-owned schema home.
-      homes.push(options.selfHost!.env.CODEX_HOME);
+      const home = options.selfHost?.env.CODEX_HOME;
+      expect(home).toEqual(expect.any(String));
+      if (home === undefined) throw new Error('prepared validator is missing CODEX_HOME');
+      homes.push(home);
       expect(options.nativeSchemaScratchHome).toBeUndefined();
       // Hold the first member inside its home until the sibling has finished
       // and released its own, as a parallel prd_audit / as-built pair does.
@@ -2934,13 +2937,7 @@ describe('executeProviderCandidates', () => {
         prepareCandidateSelfHost: async (candidate) => ({
           executable: 'protected-validator',
           env: {
-            CODEX_HOME: join(
-              worktreeRoot,
-              '.daemon',
-              'scratch',
-              'feature-run',
-              `1-codex-${candidate.step}`,
-            ),
+            CODEX_HOME: join(worktreeRoot, '.daemon', 'scratch', 'feature-run', `1-codex-${candidate.step}`),
           },
           args: [],
           teardown: async () => {},

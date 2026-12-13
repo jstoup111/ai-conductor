@@ -311,15 +311,15 @@ describe('routed host region entry (real local Git)', () => {
   });
 
   // Covers: task:3
-  it('delivers captured fallback edits when the routed BUILD owner enters its region', async () => {
+  it('preserves captured fallback edits and restages BUILD verification when the routed owner enters its region', async () => {
     const subject = await fixture();
     const handoff = {
       version: 1,
       id: 'fallback-entry',
       revision: subject.closure,
       step: 'manual_test',
-      patch: 'diff --git a/product.txt b/product.txt\n',
-      additions: [],
+      patch: 'diff --git a/product.txt b/product.txt\n+fallback product edit\n',
+      additions: [{ path: 'added.txt', mode: 0o644, bytes: Buffer.from('fallback addition\n').toString('base64') }],
       state: 'captured',
     };
     await mkdir(join(subject.repo, '.pipeline', 'fallback-validator-handoffs'), { recursive: true });
@@ -345,6 +345,17 @@ describe('routed host region entry (real local Git)', () => {
     await expect(
       readFile(join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'fallback-entry.json'), 'utf8'),
     ).resolves.toContain('"state":"delivered"');
+    // A routed fallback edit reopens the whole BUILD verification chain. SHIP
+    // cannot consume its validators while the required BUILD gates are pending.
+    await expect(
+      readFile(join(subject.repo, '.pipeline', 'children', String(child), 'conduct-state.json'), 'utf8').then(
+        JSON.parse,
+      ),
+    ).resolves.toMatchObject({
+      build: 'pending',
+      test_suite: 'pending',
+      build_review: 'pending',
+    });
   });
 
   // Covers: task:1
