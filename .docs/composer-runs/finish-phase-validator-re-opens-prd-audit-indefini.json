@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "finish-phase-validator-re-opens-prd-audit-indefini",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3326",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,23 @@
           "sha256": "56297f81bb089cb35aad5f0b1ae74dca54b494640e737ceaf053118be62f055d"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:25:00.449Z",
+      "artifacts": []
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "56297f81bb089cb35aad5f0b1ae74dca54b494640e737ceaf053118be62f055d"
+      }
+    ],
+    "complexity": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -31,20 +48,17 @@
         "No amendment to adr-2026-08-22"
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Tier M, operator-confirmed 2026-12-13"
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
-        "sha256": "56297f81bb089cb35aad5f0b1ae74dca54b494640e737ceaf053118be62f055d"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:24:31.442Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3326"
+    "at": "2026-12-13T19:25:00.449Z"
+  }
 }
