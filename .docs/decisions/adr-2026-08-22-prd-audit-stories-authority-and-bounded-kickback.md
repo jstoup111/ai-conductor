@@ -154,6 +154,14 @@ halt (adr-2026-07-27-daemon-decide-kickback-halt, adr-2026-08-03-fail-closed-dec
 7. **PLAN_GAP.** Happy-path criterion unmet with no owning task → HALT (class `plan-gap`); negative/
    edge criterion → recorded in the verdict and the shipped record, ships, unless configuration
    requires a halt. Never a kickback; the daemon DECIDE-halt rule is unchanged.
+
+   > **Amended 2026-12-13 by #3326:** Every `PLAN_GAP` criterion finding halts with class
+   > `plan-gap` on the audit that reports it, whichever story section the criterion sits under.
+   > The negative and edge record-and-ship branch is removed: no `PLAN_GAP` is recorded as a
+   > shippable disposition and none ships. `prd_audit.halt_on_any_plan_gap` is retired; a
+   > configuration that still sets it loads, the key is ignored, and it is reported as a
+   > deprecated key. Still never a kickback, and the daemon DECIDE-halt rule is unchanged.
+   > Decision 8 continues to apply to `OVER_SCOPE` dispositions.
 8. **Recorded findings** are persisted in the verdict artifact and copied into the shipped record
    in a shape #1810 can consume without re-review. Every halt carries a class and a clearable lever.
 
