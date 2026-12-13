@@ -12,7 +12,7 @@ import { joinBuildReviewRubricOutcomes } from '../../src/engine/build-review-agg
 import { parseChildId } from '../../src/engine/child-context.js';
 import { detectBuildReviewRecordReducedCoverageCommand } from '../../src/cli.js';
 import { bumpMechanicalFaultsInLedgerResult } from '../../src/engine/kickback-ledger.js';
-import type { ConductState, StepName } from '../../src/types/index.js';
+import type { ConductState, ConductorEvent, StepName } from '../../src/types/index.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { readState, writeState } from '../../src/engine/state.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
@@ -174,6 +174,110 @@ describe('engine/conductor typed unretryable-input halts', () => {
       ok: true,
       value: { build_review_proof_recovery: { startedAttempts: 1 } },
     });
+  });
+
+  // Covers: task:4
+  it('bypasses proof recovery when retry routing is disabled while preserving unrelated routes and advisory skips', async () => {
+    const buildReviewState: Record<string, unknown> = { complexity_tier: 'M' };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'build_review') break;
+      buildReviewState[step.name] = 'done';
+    }
+    await writeState(statePath, buildReviewState as ConductState);
+    const verifier = {
+      inspect: vi.fn(),
+      ensure: vi.fn(),
+    };
+    const disabledRunner: StepRunner = {
+      run: vi.fn(async (step: StepName) => step === 'build_review'
+        ? {
+            success: false,
+            unretryableInputs: { retryAfterStep: 'test_suite' as const },
+          }
+        : { success: true }),
+    };
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: disabledRunner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      maxRetries: 1,
+      verifyArtifacts: true,
+      fullSuiteVerifier: verifier,
+      config: { retry_routing: { enabled: false } },
+    }).run();
+    expect(vi.mocked(disabledRunner.run).mock.calls.map(([step]) => step)).toEqual(['build_review']);
+    expect(verifier.inspect).toHaveBeenCalledWith({});
+    expect(verifier.ensure).not.toHaveBeenCalled();
+
+    await rm(join(dir, '.pipeline', 'HALT'), { force: true });
+    await rm(join(dir, '.pipeline', 'HALT.class'), { force: true });
+    const finishState: Record<string, unknown> = { complexity_tier: 'M' };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'finish') break;
+      finishState[step.name] = 'done';
+    }
+    await writeState(statePath, finishState as ConductState);
+    const routedEvents: ConductorEvent[] = [];
+    const routedEmitter = new ConductorEventEmitter();
+    routedEmitter.on('retry_decision', (event) => {
+      routedEvents.push(event);
+    });
+    const routedRunner: StepRunner = {
+      run: vi.fn(async (step: StepName) => step === 'finish'
+        ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+        : { success: true }),
+    };
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: routedRunner,
+      events: routedEmitter,
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'finish',
+      maxRetries: 1,
+    }).run();
+    expect(routedEvents).toContainEqual(expect.objectContaining({
+      step: 'finish', decision: 'route', signal: 'unretryable-inputs',
+    }));
+
+    await rm(join(dir, '.pipeline', 'HALT'), { force: true });
+    await rm(join(dir, '.pipeline', 'HALT.class'), { force: true });
+    const advisoryState: Record<string, unknown> = { complexity_tier: 'M' };
+    for (const step of ALL_STEPS) {
+      if (step.name === 'architecture_diagram') break;
+      advisoryState[step.name] = 'done';
+    }
+    for (const step of ALL_STEPS) {
+      if (step.name === 'architecture_review') continue;
+      if (ALL_STEPS.indexOf(step) > ALL_STEPS.findIndex(({ name }) => name === 'architecture_review')) {
+        advisoryState[step.name] = 'done';
+      }
+    }
+    await writeState(statePath, advisoryState as ConductState);
+    const advisoryRunner: StepRunner = {
+      run: vi.fn(async (step: StepName) => step === 'architecture_diagram'
+        ? { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } }
+        : { success: true }),
+    };
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: advisoryRunner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'architecture_diagram',
+      maxRetries: 1,
+    }).run();
+    expect(vi.mocked(advisoryRunner.run).mock.calls.map(([step]) => step)).toEqual([
+      'architecture_diagram',
+      'architecture_review',
+    ]);
   });
 
   it('keeps ordinary build_review runner failures on the existing generic halt', async () => {
