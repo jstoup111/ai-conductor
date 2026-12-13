@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  getRecoveryOptions,
-  handleRecoveryChoice,
-  shouldRetry,
-} from '../../src/engine/recovery.js';
+import { getRecoveryOptions, handleRecoveryChoice, shouldRetry } from '../../src/engine/recovery.js';
 
 describe('recovery', () => {
   describe('getRecoveryOptions', () => {
