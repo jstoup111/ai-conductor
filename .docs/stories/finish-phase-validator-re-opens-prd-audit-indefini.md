@@ -1,37 +1,44 @@
 **Status:** Accepted
 
-# Stories: a recorded PLAN_GAP satisfies prd_audit, and finish-fence re-opens are capped
+# Stories: every PLAN_GAP halts, and finish-fence re-opens are capped
 
 Technical track (no PRD). Each story names the decision of
 `architecture-review-2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini` it delivers.
+Story 1 delivers decision 7 of `adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback`
+as amended by this spec.
 
-## Story 1: A recorded PLAN_GAP no longer re-opens the audit that recorded it
+## Story 1: Every PLAN_GAP halts on the audit that reports it
 
-**Requirement:** review decisions 1, 2, 3
+**Requirement:** review decisions 1, 2, 3, 4
 
-As an operator running the daemon, I want a PRD-audit finding the engine has already recorded as a shippable plan gap to count as settled at every later check so that the feature publishes instead of re-running the same audit.
+As an operator running the daemon, I want every plan gap the PRD audit finds to stop the feature for me the first time it is reported so that I can amend the story or plan instead of the feature shipping, or looping, with the gap.
 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a complete PRD-audit verdict whose only non-PASS judgment is a `PLAN_GAP` on a negative-path criterion, and the default PRD-audit policy, when the `prd_audit` step completes, then the feature does not halt, the persisted `prd_audit` gate verdict is satisfied, and the verdict holds an engine `record` disposition for that criterion.
-- Given that recorded verdict and an unchanged HEAD, when the finish validation fence recomputes the validators, then `prd_audit` is green, no `kickback` event from `finish` to `prd_audit` is emitted, and `finish` is dispatched.
-- Given the validation group ran `prd_audit` and the group join recorded a negative-path `PLAN_GAP`, when the finish validation fence recomputes the validators at the same HEAD, then `prd_audit` is green and `finish` is dispatched.
-- Given a feature whose audit records a negative-path `PLAN_GAP`, when the run continues to `finish`, then the `prd_audit` provider is dispatched exactly once for that HEAD.
-- Given a complete verdict whose only non-PASS judgment is a `PLAN_GAP` carrying an engine `record` disposition, when the engine classifies the audit's gaps for routing, then it reports no blocking gap.
+- Given a complete PRD-audit verdict with a `PLAN_GAP` on a negative-path criterion, when the `prd_audit` step completes, then the feature halts with class `plan-gap` on that first audit, the halt reason names the criterion, and `finish` is not dispatched.
+- Given a complete PRD-audit verdict with a `PLAN_GAP` on a happy-path criterion, when the `prd_audit` step completes, then the feature halts with class `plan-gap` on that first audit, the halt reason names the criterion, and `finish` is not dispatched.
+- Given a complete PRD-audit verdict with a `PLAN_GAP` on a criterion whose story section cannot be resolved, when the `prd_audit` step completes, then the feature halts with class `plan-gap` on that first audit and the halt reason names the criterion.
+- Given the validation group ran `prd_audit` and its verdict has a `PLAN_GAP` on a negative-path criterion, when the group join routes the audit, then the feature halts with class `plan-gap`, the halt reason names the criterion, and `finish` is not dispatched.
+- Given a complete PRD-audit verdict with a `PLAN_GAP` on one happy-path criterion and a `PLAN_GAP` on one negative-path criterion, when the `prd_audit` step completes, then the feature halts once with class `plan-gap` and the halt reason names both criteria.
+- Given a feature whose audit reports a `PLAN_GAP` on a negative-path criterion, when the run ends, then the `prd_audit` provider was dispatched exactly once.
 
 #### Negative Paths
-- Given a complete PRD-audit verdict with a `PLAN_GAP` on a happy-path criterion, when the `prd_audit` step completes, then the feature halts with class `plan-gap` on that first audit, the halt reason names the criterion, and `finish` is not dispatched.
-- Given a complete verdict with a `PLAN_GAP` judgment and no recorded disposition for that criterion, when the `prd_audit` gate is scored, then the gate is unsatisfied and its reason names that criterion with grade `PLAN_GAP`.
-- Given a complete verdict with a `PLAN_GAP` judgment on one criterion and an engine `record` disposition that names a different criterion, when the `prd_audit` gate is scored, then the gate is unsatisfied and its reason names the criterion that has no disposition.
-- Given a complete verdict with a `PLAN_GAP` judgment and a disposition for the same criterion whose decision is not `record` or whose authority is not `engine`, when the `prd_audit` gate is scored, then the gate is unsatisfied and its reason names that criterion.
-- Given a complete verdict with a `PLAN_GAP` on a negative-path criterion and a `FIXABLE` judgment on another criterion, when the `prd_audit` step completes, then no `record` disposition is written and the gate is unsatisfied with a reason naming both criteria.
-- Given `prd_audit.halt_on_any_plan_gap` is enabled and a verdict with a `PLAN_GAP` on a negative-path criterion, when the `prd_audit` step completes, then the feature halts with class `plan-gap` and no `record` disposition is written.
+- Given a complete PRD-audit verdict with a `PLAN_GAP` on a negative-path criterion, when the `prd_audit` step completes, then the persisted verdict holds no `record` disposition for that criterion and the persisted `prd_audit` gate verdict is unsatisfied.
+- Given a complete PRD-audit verdict with a `PLAN_GAP` on a negative-path criterion and a `FIXABLE` judgment on another criterion, when the `prd_audit` step completes, then the feature halts with class `plan-gap` naming the `PLAN_GAP` criterion and neither `remediate` nor `build` is dispatched.
+- Given a configuration that sets `prd_audit.halt_on_any_plan_gap` to false and a verdict with a `PLAN_GAP` on a negative-path criterion, when the `prd_audit` step completes, then the feature halts with class `plan-gap`.
+- Given a configuration that sets `prd_audit.halt_on_any_plan_gap` to true or to false, when the configuration is loaded, then it loads without error, a warning states the key is retired and ignored, and one `config_deprecated_key` event names `prd_audit.halt_on_any_plan_gap`.
+- Given a configuration that sets `prd_audit.halt_on_any_plan_gap` to a value that is not a boolean, when the configuration is loaded, then it loads without error and the same retired-and-ignored warning is given.
+- Given a configuration that does not set `prd_audit.halt_on_any_plan_gap`, when the configuration is loaded, then no warning and no `config_deprecated_key` event mentions that key.
+- Given a PRD-audit verdict already on disk whose `PLAN_GAP` judgment carries an engine `record` disposition, and an unchanged HEAD, when the finish validation fence recomputes the validators, then `prd_audit` is non-green, the fence re-opens `prd_audit`, and `finish` is not dispatched before the audit runs again.
+- Given a complete PRD-audit verdict in which every criterion is `PASS`, when the `prd_audit` step completes, then the feature does not halt and the run continues to `finish`.
+- Given a complete PRD-audit verdict whose only non-PASS judgment is an `OVER_SCOPE` within intent, when the `prd_audit` step completes, then the finding is still recorded in the verdict and the feature does not halt.
 
 ### Done When
-- [ ] A gate-scoring test asserts a verdict whose only non-PASS judgment is an engine-recorded `PLAN_GAP` scores satisfied, and the same verdict without the disposition scores unsatisfied naming the criterion
-- [ ] A conductor test drives a negative-path `PLAN_GAP` through `prd_audit` to `finish` and asserts one `prd_audit` dispatch, no fence kickback, and a `finish` dispatch
-- [ ] A conductor test asserts a happy-path `PLAN_GAP` still halts `plan-gap` on the first audit
+- [ ] A conductor test asserts a `PLAN_GAP` on a negative-path, a happy-path, and an unresolvable criterion each halt `plan-gap` on the first audit, naming the criterion
+- [ ] A conductor test asserts the validation-group join halts `plan-gap` for a negative-path `PLAN_GAP`
+- [ ] A configuration test asserts the retired key loads, is ignored, and is reported as deprecated
+- [ ] A conductor test asserts a verdict on disk with a recorded `PLAN_GAP` is re-audited, not published
 
 ## Story 2: Finish-fence re-opens are counted and stop at the cap
 

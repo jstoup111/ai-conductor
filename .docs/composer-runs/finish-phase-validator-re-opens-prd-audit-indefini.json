@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "slug": "finish-phase-validator-re-opens-prd-audit-indefini",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T20:48:34.409Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "870fb9c9cd3e9ac355491ab60ace1a859cd764ec9f71053ced1cfe21dc0cbc2b"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-13T20:48:34.410Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Operator decision 2026-12-13: every plan gap should halt; the outcome-1 waiver is rejected and removed",
+        "Decision 7 of adr-2026-08-22 amended; prd_audit.halt_on_any_plan_gap retired as an ignored, reported key",
+        "Finish-fence ledger charge, real count and cap halt kept",
+        "Blocked by #3746 and #2204, which amend other decisions of the same ADR"
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "870fb9c9cd3e9ac355491ab60ace1a859cd764ec9f71053ced1cfe21dc0cbc2b"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-13T20:48:34.410Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3326"
+}

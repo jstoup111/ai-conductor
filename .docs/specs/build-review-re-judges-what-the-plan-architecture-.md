@@ -102,6 +102,10 @@ A second problem compounds this: most features are classified technical, so SHIP
   scenario; for negative-path or edge scenarios it is recorded in the verdict and the shipped
   record and the feature may ship, unless operator configuration requires a halt.
 
+  > **Amended 2026-12-13 by #3326:** A PLAN_GAP finding now halts for the operator on every
+  > criterion, including negative-path and edge scenarios. None is recorded and shipped, and the
+  > operator setting that required a halt is retired.
+
 ### As-built architecture review
 
 - **FR-15:** The as-built architecture review runs on every feature. Its individual checks are
