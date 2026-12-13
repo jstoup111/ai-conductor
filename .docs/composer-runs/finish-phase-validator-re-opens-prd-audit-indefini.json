@@ -27,6 +27,18 @@
           "sha256": "e1c0157ff0ca8e23393f0534a341af9c6a6f68fe36b20fb6297a02aaf25efd5b"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T20:49:21.545Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "a898d7ba882ffb1eb6a95aee5727428206931c114de205c982f2084c698a85d6"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md",
         "sha256": "e1c0157ff0ca8e23393f0534a341af9c6a6f68fe36b20fb6297a02aaf25efd5b"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "a898d7ba882ffb1eb6a95aee5727428206931c114de205c982f2084c698a85d6"
       }
     ]
   },
@@ -68,11 +86,20 @@
         "Blocked by #3746 and #2204, which amend other decisions of the same ADR"
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Operator decision 2026-12-13: every plan gap should halt; the outcome-1 waiver is rejected and removed",
+        "Decision 7 of adr-2026-08-22 amended; prd_audit.halt_on_any_plan_gap retired as an ignored, reported key",
+        "Finish-fence ledger charge, real count and cap halt kept",
+        "Blocked by #3746 and #2204, which amend other decisions of the same ADR"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T20:49:17.315Z"
+    "at": "2026-12-13T20:49:21.545Z"
   }
 }
