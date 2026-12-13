@@ -525,6 +525,7 @@ import {
   type GateVerdict as GateObjectiveVerdict,
 } from './gate-verdicts.js';
 import { checkNoWorkOwed } from './no-work-owed.js';
+import { readEarlierHaltReasons } from './earlier-halt-reasons.js';
 import {
   classifyBuildProgress,
   shouldEscalateKickback,
@@ -9878,13 +9879,29 @@ export class Conductor {
         // BUILD has no provider work when its ordinary completion authority is
         // satisfied and no engine-owned obligation remains.  Settle at the
         // dispatch boundary so an otherwise idle BUILD never opens an attempt.
-        if (step.name === 'build' && currentStatus !== 'done' && currentStatus !== 'skipped') {
+        if (
+          step.name === 'build' &&
+          currentStatus !== 'done' &&
+          currentStatus !== 'skipped' &&
+          this.fromStep !== 'build'
+        ) {
           const completionContext = await this.completionCtx(state);
           const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
-          const noWork = await checkNoWorkOwed({
-            projectRoot: this.projectRoot,
-            completionContext,
-            readers: {
+          const execution = slug === undefined
+            ? undefined
+            : resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
+          // An operator-selected host is an explicit instruction just like
+          // --from build: it must reach the normal BUILD dispatch boundary.
+          const route = execution?.source === 'routed-host' && execution.roundId !== undefined && slug !== undefined
+            ? await readRouteRecord(this.projectRoot, slug, execution.roundId)
+            : undefined;
+          if (route?.kind === 'record' && route.record.kind === 'operator') {
+            // Fall through to the ordinary attempt path below.
+          } else {
+            const noWork = await checkNoWorkOwed({
+              projectRoot: this.projectRoot,
+              completionContext,
+              readers: {
               checkCompletion: async ({ step: completionStep, completionContext: suppliedContext }) =>
                 checkStepCompletion(this.projectRoot, completionStep, suppliedContext ?? completionContext),
               readEligibleBuildCase: async () => {
@@ -9912,37 +9929,49 @@ export class Conductor {
                   ? `taskless obligation on host ${execution.target.child}`
                   : null;
               },
-              readPendingRepair: async () => null,
-              readPendingBuildKickback: async () => null,
-            },
-          });
-          if (noWork.kind === 'no-work-owed') {
-            const priorVerdict = await readVerdict(this.projectRoot, step.name, this.activeRegionChild);
-            if (priorVerdict?.satisfied && priorVerdict.outcome === 'no-work-owed') {
+              readPendingRepair: async () => {
+                const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
+                if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
+                return ledger.pendingRepair === undefined ? null : `pending repair ${ledger.pendingRepair.receiptId}`;
+              },
+              readPendingBuildKickback: async () => {
+                const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
+                if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
+                const pending = Object.entries(ledger.gates)
+                  .filter(([, entry]) => !entry.priorVerdict)
+                  .map(([gate]) => gate);
+                return pending.length === 0 ? null : `pending BUILD kickback from ${pending.join(', ')}`;
+              },
+              },
+            });
+            if (noWork.kind === 'no-work-owed') {
+              const priorVerdict = await readVerdict(this.projectRoot, step.name, this.activeRegionChild);
+              if (priorVerdict?.satisfied && priorVerdict.outcome === 'no-work-owed') {
+                await this.saveConductorStepStatus(state, step.name, 'done');
+                state[step.name] = 'done';
+                continue;
+              }
+              const verdict = await computeAndWriteVerdict(this.projectRoot, step.name, completionContext, {
+                outcome: 'no-work-owed',
+                origin: 'dispatch-boundary',
+                retainReplayPreservation: false,
+              });
               await this.saveConductorStepStatus(state, step.name, 'done');
               state[step.name] = 'done';
+              await emitTracked({
+                type: 'gate_verdict',
+                step: step.name,
+                satisfied: verdict.satisfied,
+                reason: verdict.reason,
+              });
+              await this.events.emit(this.stampGateTier(this.withActiveRegionChild({
+                type: 'step_completed',
+                step: step.name,
+                status: 'done',
+                unmetered: true,
+              })));
               continue;
             }
-            const verdict = await computeAndWriteVerdict(this.projectRoot, step.name, completionContext, {
-              outcome: 'no-work-owed',
-              origin: 'dispatch-boundary',
-              retainReplayPreservation: false,
-            });
-            await this.saveConductorStepStatus(state, step.name, 'done');
-            state[step.name] = 'done';
-            await emitTracked({
-              type: 'gate_verdict',
-              step: step.name,
-              satisfied: verdict.satisfied,
-              reason: verdict.reason,
-            });
-            await this.events.emit(this.stampGateTier(this.withActiveRegionChild({
-              type: 'step_completed',
-              step: step.name,
-              status: 'done',
-              unmetered: true,
-            })));
-            continue;
           }
         }
         // A repaired tree cannot rely on a suite verdict that attested the
@@ -15664,10 +15693,18 @@ export class Conductor {
                       remediationRounds++;
                       let outcome;
                       try {
+                        const earlierHaltReasons = await readEarlierHaltReasons(
+                          this.projectRoot,
+                          'build',
+                          this.activeRegionChild,
+                        );
+                        const earlierHaltContext = earlierHaltReasons.length === 0
+                          ? ''
+                          : `\n\nEarlier cleared halt reasons (no longer in force):\n${earlierHaltReasons.map((reason) => `- ${reason}`).join('\n')}`;
                         outcome = await this.planRemediation(
                           state,
                           steps,
-                          `Remediate build stall: ${effectiveQuestion}`,
+                          `Remediate build stall: ${effectiveQuestion}${earlierHaltContext}`,
                           {
                             source: isZeroWorkStall ? 'build_stall_zero_work' : 'build_stall',
                             evidence: [
@@ -15720,6 +15757,30 @@ export class Conductor {
                       // so fall straight through to the end of this dispatch
                       // block without touching outcome.kind.
                       if (outcome) {
+                        if (outcome.kind === 'no-work-owed') {
+                          const completionContext = await this.completionCtx(state);
+                          const completion = await checkStepCompletion(this.projectRoot, 'build', completionContext);
+                          if (completion.done) {
+                            const verdict = await computeAndWriteVerdict(this.projectRoot, 'build', completionContext, {
+                              outcome: 'no-work-owed',
+                              origin: 'stall-remediation',
+                              retainReplayPreservation: false,
+                            });
+                            await this.saveConductorStepStatus(state, 'build', 'done');
+                            state.build = 'done';
+                            await emitTracked({
+                              type: 'gate_verdict', step: 'build', satisfied: verdict.satisfied, reason: verdict.reason,
+                            });
+                            await emitTracked({ type: 'step_completed', step: 'build', status: 'done', unmetered: true });
+                            await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
+                            succeeded = true;
+                            break;
+                          }
+                          retryHint = `No-work-owed remediation was contradicted by current BUILD state: ${completion.reason ?? 'BUILD work is still owed'}`;
+                          await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
+                          attempt--;
+                          continue;
+                        }
                         if (outcome.kind === 'route') {
                           // Task 5: answerable build stall — resume within the retry loop
                           // instead of rewinding to the outer step loop. When remediation
