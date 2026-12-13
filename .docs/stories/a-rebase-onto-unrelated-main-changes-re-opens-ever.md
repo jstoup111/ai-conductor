@@ -32,11 +32,12 @@ As a stack owner, I want a parent repair to trigger only the review work its des
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a repaired parent, a closed child with changed evidence and an unaffected active child, when the stack moves, then the closed child acquires its required revalidation once, the active child keeps its passes and whole-feature reviews use the combined change.
+- Given eligible routing, a repaired parent, a closed child with changed evidence and an active child with proven unchanged inputs, when the stack moves, then the closed child acquires its required revalidation once, the active child keeps its passes and whole-feature reviews use the combined change.
 
 #### Negative Paths
 - Given two children with identical hunk text but different parents, when proof from one is offered for the other, then it cannot satisfy the second child's review.
 - Given a pending closed-child check, when publication is attempted with a passing leaf, then publication remains blocked until that obligation is resolved.
+- Given routing is off, when a restack moves a closed child with affected gates, then the result identifies those gates without reading or writing the queue or changing closed verdicts.
 
 ### Done When
 - [ ] A repeated restack decision leaves one obligation for the affected child and zero for the unaffected child.

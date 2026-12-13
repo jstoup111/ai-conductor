@@ -53,7 +53,7 @@ As an operator, I want a child whose resolution changed its parent's tests to be
 - Given that applied restack, when child 2 is next dispatched, then `build_review` runs again for child 2 before child 2 completes.
 
 #### Negative Paths
-- Given child 2 with satisfied verdicts and a clean replay whose child-owned content is unchanged and which has no adapted paths, when the restack applies, then child 2's `build_review` verdict stays satisfied, as before this change.
+- Given child 2 with satisfied verdicts and a clean replay whose child-owned content is unchanged and which has no adapted paths, with valid evidence that the review inputs and dependencies remain unchanged, when the restack applies, then child 2's `build_review` verdict stays satisfied, as before this change.
 - Given child 2's resolved tip with an adapted path and child 3 replaying cleanly onto it, when the restack applies, then child 3's `restack_applied` has `adaptedPaths: []`.
 
 ### Done When

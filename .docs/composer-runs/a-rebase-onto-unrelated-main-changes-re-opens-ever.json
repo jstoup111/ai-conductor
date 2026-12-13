@@ -68,7 +68,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:11:00.830Z",
+      "at": "2026-12-13T19:14:17.853Z",
       "artifacts": [
         {
           "path": ".docs/stories/build-review-re-raises-already-decided-findings-ev.md",
@@ -80,7 +80,19 @@
         },
         {
           "path": ".docs/stories/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
-          "sha256": "f00a62f4b419bd1f694cf372ead334f077d7ca95b38cc71cffbb43ba860991f0"
+          "sha256": "fbaf89f03e6c16776e14ce8050213000d2e013457d5d708cbe10c09f1a9f19c5"
+        },
+        {
+          "path": ".docs/stories/a-change-to-one-stacked-child-cannot-be-carried-in.md",
+          "sha256": "dc627185efc914d5aaa6c73960252844cbd00b64ed65b8dd9b39498f79a99b88"
+        },
+        {
+          "path": ".docs/stories/a-routed-fix-is-never-carried-up-the-stack-or-foll.md",
+          "sha256": "216f46eab60ae52b0e1f92d9d71d7efe740928c7d881d9b0adfa13685c0b9fab"
+        },
+        {
+          "path": ".docs/stories/restack-refuses-child-resolution-that-adapts-tests.md",
+          "sha256": "0cb9bdc436aeb8a1a7313ddbb86f477b5580790a7f204bff99a67ea59b37c833"
         }
       ]
     }
@@ -133,7 +145,19 @@
       },
       {
         "path": ".docs/stories/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
-        "sha256": "f00a62f4b419bd1f694cf372ead334f077d7ca95b38cc71cffbb43ba860991f0"
+        "sha256": "fbaf89f03e6c16776e14ce8050213000d2e013457d5d708cbe10c09f1a9f19c5"
+      },
+      {
+        "path": ".docs/stories/a-change-to-one-stacked-child-cannot-be-carried-in.md",
+        "sha256": "dc627185efc914d5aaa6c73960252844cbd00b64ed65b8dd9b39498f79a99b88"
+      },
+      {
+        "path": ".docs/stories/a-routed-fix-is-never-carried-up-the-stack-or-foll.md",
+        "sha256": "216f46eab60ae52b0e1f92d9d71d7efe740928c7d881d9b0adfa13685c0b9fab"
+      },
+      {
+        "path": ".docs/stories/restack-refuses-child-resolution-that-adapts-tests.md",
+        "sha256": "0cb9bdc436aeb8a1a7313ddbb86f477b5580790a7f204bff99a67ea59b37c833"
       }
     ]
   },
@@ -176,7 +200,8 @@
     },
     "stories": {
       "decisions": [
-        "Accepted all 11 stories and 32 criteria for #3750 and the two existing story corrections. Preserve verified coverage, require fresh review for affected obligations and keep independent runtime and suite checks."
+        "Accepted all 11 stories and 32 criteria for #3750 and the two existing story corrections. Preserve verified coverage, require fresh review for affected obligations and keep independent runtime and suite checks.",
+        "Approved both conflict resolutions. Restrict queueing to eligible routing and retain reporting without queue access otherwise. Require valid dependency and review input evidence even for clean child replays. Story 2 now covers routing off explicitly, bringing the total to 33 criteria."
       ],
       "openQuestions": []
     }
@@ -184,6 +209,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:11:00.830Z"
+    "at": "2026-12-13T19:14:17.853Z"
   }
 }
