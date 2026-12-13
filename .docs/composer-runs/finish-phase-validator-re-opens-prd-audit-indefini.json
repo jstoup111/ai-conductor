@@ -116,11 +116,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T20:49:47.060Z",
+      "at": "2026-12-13T20:51:29.629Z",
       "artifacts": [
         {
           "path": ".docs/coherence/finish-phase-validator-re-opens-prd-audit-indefini.md",
-          "sha256": "cf5750d81fe26e3287e2be27be6a3eb4c5bd5a45fcd5d21a2b7d2178b9d9ecd5"
+          "sha256": "b6ca403d3548794880bcf7c2437ec60cbce265e5bdd11058335b3976faf615ab"
         }
       ]
     }
@@ -189,13 +189,11 @@
     "coherence_check": [
       {
         "path": ".docs/coherence/finish-phase-validator-re-opens-prd-audit-indefini.md",
-        "sha256": "cf5750d81fe26e3287e2be27be6a3eb4c5bd5a45fcd5d21a2b7d2178b9d9ecd5"
+        "sha256": "b6ca403d3548794880bcf7c2437ec60cbce265e5bdd11058335b3976faf615ab"
       }
     ]
   },
-  "needsReconfirm": [
-    "coherence_check"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -288,6 +286,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T20:51:24.993Z"
+    "at": "2026-12-13T20:51:29.630Z"
   }
 }

@@ -65,7 +65,7 @@
 ## Architecture decision judgement (§4f)
 
 - **adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback**
-  - D7 (`task`, task-1): the amended decision says every `PLAN_GAP` criterion finding halts
+  - D7 (`task`, task-1 and task-4): the amended decision says every `PLAN_GAP` criterion finding halts
     `plan-gap` on the audit that reports it, whichever story section the criterion sits under.
     Task 1's first check requires exactly that for a negative-path, a happy-path, and an
     unresolvable criterion, with one audit dispatch and no `finish` dispatch; its third check
