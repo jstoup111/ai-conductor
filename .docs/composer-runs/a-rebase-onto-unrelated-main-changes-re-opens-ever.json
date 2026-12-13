@@ -44,7 +44,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:06:12.236Z",
+      "at": "2026-12-13T19:28:06.429Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-07-20-post-rebase-delta-aware-invalidation.md",
@@ -180,7 +180,6 @@
     ]
   },
   "needsReconfirm": [
-    "architecture_review",
     "stories",
     "conflict_check"
   ],
@@ -238,6 +237,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:28:00.937Z"
+    "at": "2026-12-13T19:28:06.430Z"
   }
 }
