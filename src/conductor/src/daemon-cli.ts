@@ -1395,6 +1395,8 @@ export async function publishVerifiedRebaseHaltCleared(input: {
     };
     // EventPersister's ordinary listener is deliberately best-effort.  This
     // recovery cannot clear its durable HALT until this occurrence is durable.
+    // Only the writer that won the ledger append forwards it: emitting after a
+    // duplicate append would replay the same occurrence on the daemon bus.
     if ((await persistFeatureEventDurably(scope.events, event)) === 'persisted') await scope.events.emit(event);
   } finally {
     await scope.drain();
@@ -2759,7 +2761,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           readHaltClass: (slug) => readRawHaltClass(join(worktreeBase, slug)),
           readHaltGeneration: (slug) => readRebaseRecoveryHaltGeneration(join(worktreeBase, slug)),
           acquireFeatureDispatchLease: (slug) =>
-            acquireFeatureDispatchLease(projectRoot, slug, 'verified rebase recovery'),
+            acquireFeatureDispatchLease(projectRoot, slug, 'verified rebase recovery', { allowReentrant: false }),
           serializeFeatureMutation: (slug, run) => withFeatureDispatchSerialization(projectRoot, slug, run),
           recheckScheduler: async (slug) => !(await isOperatorParked(projectRoot, slug)),
           admit: async (slug, proof) => {
@@ -2792,8 +2794,18 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
             // must continue the matching record rather than let verdict
             // application overwrite it with a fresh provisional descriptor.
             const recorded = (await readVerdict(worktreePath, 'rebase'))?.rebaseOperation;
+            // `applyRebaseVerdicts` first publishes a preparing-* descriptor.
+            // That descriptor deliberately has no caller-supplied operation
+            // id yet, but it describes this same completed replay.  Resume it
+            // rather than overwriting it with a second provisional record and
+            // re-evaluating the replay on every daemon restart.
+            const recordedMatchesReplay =
+              recorded?.replay.completedHead === proof.completedHead &&
+              recorded.replay.preRebaseHead === result.replay.preRebaseHead &&
+              recorded.replay.mergeBase === result.replay.mergeBase &&
+              recorded.replay.target === result.replay.target;
             const transition =
-              recorded?.id === operationId && recorded.status === 'applying'
+              recordedMatchesReplay && recorded?.status === 'applying'
                 ? await completeInterruptedRebaseOperation({
                     projectRoot: worktreePath,
                     stateFilePath: statePath,
@@ -2803,7 +2815,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
                     preVerify: makeRekickBuildPreVerify(worktreePath, slug),
                     ...(child === undefined ? {} : { child }),
                   })
-                : recorded?.id === operationId && recorded.status === 'applied'
+                : recordedMatchesReplay && recorded?.status === 'applied'
                   ? { stateResult: 'already-applied' as const }
                   : await (async () => {
                       const verdict = await applyRebaseVerdicts(

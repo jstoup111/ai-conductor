@@ -119,6 +119,23 @@ describe('feature dispatch lease', () => {
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('refuses a recovery admission while this process owns the dispatch lease', async () => {
+    const repositoryRoot = await createRepository();
+    const dispatch = await acquire(repositoryRoot, 'daemon dispatch');
+    expectAcquired(dispatch);
+    const owner = registerFeatureDispatchLease(repositoryRoot, 'demo', dispatch.lease);
+
+    await expect(
+      acquireFeatureDispatchLease(repositoryRoot, 'demo', 'verified rebase recovery', {
+        ...leaseOptions({ 123: 'current-start' }, 'recovery-token'),
+        allowReentrant: false,
+      }),
+    ).resolves.toEqual({ kind: 'unavailable', message: 'feature dispatch lease is held by this process' });
+    await expect(readFile(ownerPath(repositoryRoot), 'utf8')).resolves.toContain('daemon dispatch');
+
+    await owner.release();
+  });
+
   it('reclaims a lease from a dead pid', async () => {
     const repositoryRoot = await createRepository();
     const held = await acquireFeatureDispatchLease(repositoryRoot, 'demo', 'operator stack land', {

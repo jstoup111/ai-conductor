@@ -2167,6 +2167,16 @@ describe('admitVerifiedRebaseRecoveries', () => {
       await run();
       await run();
       await run();
+      // A duplicate durable occurrence is a retry acknowledgement, not a new
+      // daemon-bus delivery. This models a retry that reaches publication
+      // after its first append succeeded but before HALT cleanup completed.
+      const { publishVerifiedRebaseHaltCleared } = await import('../../src/daemon-cli.js');
+      await publishVerifiedRebaseHaltCleared({
+        worktreePath: worktree,
+        globalEvents,
+        featureSlug: 'feature',
+        completedHead: 'd'.repeat(40),
+      });
 
       const events = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
         .trim()

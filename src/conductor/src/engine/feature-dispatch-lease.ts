@@ -99,6 +99,12 @@ export interface FeatureDispatchLeaseOptions {
   readonly pid?: number;
   readonly processStartTime?: (pid: number) => Promise<string | undefined>;
   readonly newToken?: () => string;
+  /**
+   * Marker writers invoked by the owning dispatch may share its lease. A
+   * competing admission must opt out: treating an already-running dispatch
+   * as re-entrant would let it clear a newly-written halt or park.
+   */
+  readonly allowReentrant?: boolean;
 }
 
 interface RecoveryClaim {
@@ -198,8 +204,11 @@ export async function acquireFeatureDispatchLease(
   purpose: string,
   options: FeatureDispatchLeaseOptions = {},
 ): Promise<FeatureDispatchLeaseAcquireResult> {
-  if (locallyOwnedLeases.has(localLeaseKey(repositoryRoot, slug))) {
+  if (locallyOwnedLeases.has(localLeaseKey(repositoryRoot, slug)) && options.allowReentrant !== false) {
     return { kind: 'acquired', lease: { release: async () => ({ ok: true }) } };
+  }
+  if (locallyOwnedLeases.has(localLeaseKey(repositoryRoot, slug))) {
+    return { kind: 'unavailable', message: 'feature dispatch lease is held by this process' };
   }
   const leasePath = featureDispatchLeasePath(repositoryRoot, slug);
   const hostname = options.hostname ?? localHostname;
