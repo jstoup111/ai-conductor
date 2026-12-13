@@ -68,7 +68,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:14:17.853Z",
+      "at": "2026-12-13T19:28:12.011Z",
       "artifacts": [
         {
           "path": ".docs/stories/build-review-re-raises-already-decided-findings-ev.md",
@@ -180,7 +180,6 @@
     ]
   },
   "needsReconfirm": [
-    "stories",
     "conflict_check"
   ],
   "ownerHistory": [
@@ -237,6 +236,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:28:06.430Z"
+    "at": "2026-12-13T19:28:12.012Z"
   }
 }
