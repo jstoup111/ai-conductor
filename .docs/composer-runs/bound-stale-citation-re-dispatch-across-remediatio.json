@@ -15,6 +15,18 @@
           "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:25:00.297Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/bound-stale-citation-re-dispatch-across-remediatio.md",
+          "sha256": "8ad2972c180e76bc37d96c4cacbeb68dbb28d2890db868f8aa8e5c3836c24310"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -22,6 +34,12 @@
       {
         "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md",
         "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/bound-stale-citation-re-dispatch-across-remediatio.md",
+        "sha256": "8ad2972c180e76bc37d96c4cacbeb68dbb28d2890db868f8aa8e5c3836c24310"
       }
     ]
   },
@@ -39,11 +57,17 @@
         "Preserve same-case mechanical/needs-human thresholds 3/4 and add cumulative thresholds 5/6. Reset on task completion and preserve counts across restarts."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Small tier. Extend the existing retry decision using the same event history, with no new integrations or models."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T18:18:14.136Z"
+    "at": "2026-12-13T18:25:00.297Z"
   }
 }
