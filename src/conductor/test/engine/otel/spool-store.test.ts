@@ -303,12 +303,11 @@ describe('SpoolStore', () => {
     await expect(readdir(directory)).resolves.not.toContain('.cap.lock.acquire.41004.dead-reclaimer');
   });
 
-  it('does not recursively remove a live successor from a stale private recovery attempt', async () => {
+  it('keeps a second contender\'s recovered cap owner when a stale recovery cleanup resumes', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
     const attemptPath = join(directory, '.cap.lock.acquire.41005.reused-recovery-token');
     const staleEntry = ownerEntry(41_005, 'reused-recovery-token');
-    const liveEntry = ownerEntry(41_006, 'successor-recovery-token');
     await mkdir(attemptPath, { recursive: true });
     await writeFile(join(attemptPath, staleEntry), owner(41_005, 'reused-recovery-token'));
     let removalReached!: () => void;
@@ -319,29 +318,89 @@ describe('SpoolStore', () => {
     const resume = new Promise<void>((resolve) => {
       resumeRemoval = resolve;
     });
-    let pause = true;
-    const store = new SpoolStore(directory, {
-      maxBytes: 1024,
-      isProcessAlive: (pid) => pid === 41_006,
-      filesystem: filesystem({
-        async rm(path, options): Promise<void> {
-          if (pause && path === join(attemptPath, staleEntry)) {
-            pause = false;
-            removalReached();
-            await resume;
+    let pauseStaleRemoval = true;
+    let holdSuccessorPublication = false;
+    let successorCriticalSectionReached!: () => void;
+    const successorCriticalSection = new Promise<void>((resolve) => {
+      successorCriticalSectionReached = resolve;
+    });
+    let releaseSuccessorCriticalSection!: () => void;
+    const releaseSuccessor = new Promise<void>((resolve) => {
+      releaseSuccessorCriticalSection = resolve;
+    });
+    let firstWaitedForSuccessor!: () => void;
+    const firstWaited = new Promise<void>((resolve) => {
+      firstWaitedForSuccessor = resolve;
+    });
+    let resumeFirstWait!: () => void;
+    const resumeFirst = new Promise<void>((resolve) => {
+      resumeFirstWait = resolve;
+    });
+    let activeCriticalSections = 0;
+    let maximumCriticalSections = 0;
+    const contenderFilesystem = filesystem({
+      async rm(path, options): Promise<void> {
+        if (pauseStaleRemoval && path === join(attemptPath, staleEntry)) {
+          pauseStaleRemoval = false;
+          removalReached();
+          await resume;
+        }
+        await rm(path, options);
+      },
+      async rename(source, destination): Promise<void> {
+        if (destination.endsWith('.pb')) {
+          activeCriticalSections += 1;
+          maximumCriticalSections = Math.max(maximumCriticalSections, activeCriticalSections);
+          if (holdSuccessorPublication) {
+            successorCriticalSectionReached();
+            await releaseSuccessor;
           }
-          await rm(path, options);
-        },
-      }),
+          activeCriticalSections -= 1;
+        }
+        await rename(source, destination);
+      },
+    });
+    const first = new SpoolStore(directory, {
+      maxBytes: 12,
+      pid: 41_006,
+      randomBytes: (size) => Buffer.alloc(size, 6),
+      isProcessAlive: (pid) => pid !== 41_005,
+      filesystem: contenderFilesystem,
+      yieldForCapLock: async () => {
+        firstWaitedForSuccessor();
+        await resumeFirst;
+      },
+    });
+    const successor = new SpoolStore(directory, {
+      maxBytes: 12,
+      pid: 41_007,
+      randomBytes: (size) => Buffer.alloc(size, 7),
+      isProcessAlive: (pid) => pid !== 41_005,
+      filesystem: contenderFilesystem,
     });
 
-    const write = store.write('traces', Buffer.from('span'));
+    const staleReclaimer = first.write('traces', Buffer.alloc(8));
     await removal;
-    await writeFile(join(attemptPath, liveEntry), owner(41_006, 'successor-recovery-token'));
+    await successor.write('metrics', Buffer.alloc(8));
+    holdSuccessorPublication = true;
+    const successorWrite = successor.write('metrics', Buffer.alloc(8));
+    await successorCriticalSection;
     resumeRemoval();
-    await write;
+    await firstWaited;
 
-    await expect(readdir(attemptPath)).resolves.toEqual([liveEntry]);
+    await expect(readdir(join(directory, '.cap.lock'))).resolves.toEqual([
+      ownerEntry(41_007, '07070707070707070707070707070707'),
+    ]);
+    await expect(readdir(directory)).resolves.not.toContain('.cap.lock.acquire.41005.reused-recovery-token');
+
+    releaseSuccessorCriticalSection();
+    resumeFirstWait();
+    await Promise.all([staleReclaimer, successorWrite]);
+
+    expect({ maximumCriticalSections, totalBytes: await first.totalBytes() }).toEqual({
+      maximumCriticalSections: 1,
+      totalBytes: 8,
+    });
   });
 
   it('keeps a fresh cap owner through a stale reclaimer and delayed release without overlapping capped writes', async () => {
