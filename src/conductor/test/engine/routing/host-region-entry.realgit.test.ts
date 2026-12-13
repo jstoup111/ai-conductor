@@ -251,6 +251,36 @@ describe('routed host region entry (real local Git)', () => {
     });
   });
 
+  // Covers: task:3
+  it('delivers captured fallback edits when the routed BUILD owner enters its region', async () => {
+    const subject = await fixture();
+    const handoff = {
+      version: 1,
+      id: 'fallback-entry',
+      revision: subject.closure,
+      step: 'manual_test',
+      patch: 'diff --git a/product.txt b/product.txt\n',
+      additions: [],
+      state: 'captured',
+    };
+    await mkdir(join(subject.repo, '.pipeline', 'fallback-validator-handoffs'), { recursive: true });
+    await writeFile(
+      join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'fallback-entry.json'),
+      JSON.stringify(handoff) + '\n',
+    );
+
+    await expect(entered(subject)).resolves.toMatchObject({ kind: 'entered' });
+    await expect(
+      readFile(
+        join(subject.repo, '.pipeline', 'children', String(child), 'fallback-validator-handoffs', 'fallback-entry.json'),
+        'utf8',
+      ),
+    ).resolves.toBe(JSON.stringify(handoff) + '\n');
+    await expect(
+      readFile(join(subject.repo, '.pipeline', 'fallback-validator-handoffs', 'fallback-entry.json'), 'utf8'),
+    ).resolves.toContain('"state":"delivered"');
+  });
+
   // Covers: task:1
   it('enters taskless manual-test and custom-step obligations despite complete authored BUILD work', async () => {
     const manualTest = await fixture('audit', { host: child4, taskless: true, retryHint: 'FAIL: screenshot differs' });

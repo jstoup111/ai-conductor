@@ -731,6 +731,8 @@ export async function enterHostRegion(input: EnterHostRegionInput): Promise<Ente
   if (switched.kind === 'refused') return switched;
   const planPath = input.planPath ?? (await resolveFeaturePlanPath(input.worktree, input.slug));
   if (!planPath) return { kind: 'refused', detail: `cannot resolve routed host plan for ${input.slug}` };
+  const delivered = await deliverFallbackValidatorHandoffs({ worktree: input.worktree, host: input.host });
+  if (delivered.kind === 'refused') return { kind: 'refused', detail: delivered.detail };
   if (stored.record.hosts[input.host] === 'repairing') {
     const reconciled = await reconcileHostObligations(input, stored.record, planPath);
     if (reconciled.kind === 'refused') return reconciled;
