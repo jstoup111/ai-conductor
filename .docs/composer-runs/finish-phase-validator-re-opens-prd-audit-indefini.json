@@ -58,6 +58,18 @@
           "sha256": "741d5c0974198ed5b6e0ba05c6bbb29cc2c359fdd4505747aaae3ab4960031c8"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:30:10.858Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "19ebd1cfba376553437698642f820f9549f66e9b5381aa044446d1a1be81034d"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -84,6 +96,12 @@
       {
         "path": ".docs/conflicts/2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md",
         "sha256": "741d5c0974198ed5b6e0ba05c6bbb29cc2c359fdd4505747aaae3ab4960031c8"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "19ebd1cfba376553437698642f820f9549f66e9b5381aa044446d1a1be81034d"
       }
     ]
   },
@@ -129,11 +147,18 @@
         "Conflict check passed with no conflicts"
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "9 tasks, single PR, unsliced",
+        "outcome-1 gap waived by the operator approach decision of 2026-12-13"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:28:03.889Z"
+    "at": "2026-12-13T19:30:10.858Z"
   }
 }
