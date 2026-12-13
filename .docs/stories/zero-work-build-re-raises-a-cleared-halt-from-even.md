@@ -105,7 +105,7 @@ that a cleared halt is raised again only when live state still supports it.
 
 #### Negative Paths
 - Given a build stall for child 3 and a ledger whose only earlier `loop_halt` entries belong to child 4 or to a step other than BUILD, when the engine dispatches the stall remediation, then the remediation input lists no earlier halt reasons.
-- Given an event ledger that is missing or holds a line that is not valid JSON, when the engine dispatches the stall remediation, then the remediation is dispatched with no earlier halt reasons and the stall question unchanged.
+- Given an event ledger that is missing, or one that holds a line that is not valid JSON, when the engine dispatches the stall remediation, then the remediation is dispatched with the stall question unchanged, the invalid line is skipped, and the input lists no earlier halt reasons for the missing ledger and only the reasons from the valid matching entries otherwise.
 - Given a ledger with twenty earlier `loop_halt` entries for the child's BUILD, eighteen of them with identical text, when the engine dispatches the stall remediation, then the input lists each distinct reason once and no more than the engine's fixed bound.
 - Given a stall question that repeats a cleared halt reason and an open remediation case that still supports it, when the remediation policy is applied, then the policy directs the halt category that fits the question and does not direct `no-work-owed`.
 

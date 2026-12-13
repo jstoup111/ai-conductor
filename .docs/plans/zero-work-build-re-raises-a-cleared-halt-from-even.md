@@ -430,7 +430,8 @@ events read through `EventPersister` from `.pipeline/events.jsonl`, and verdicts
 **Done when:**
 - [test] A test with two earlier `loop_halt` entries for child 3's BUILD asserts the `remediate` dispatch context for child 3's stall lists both reasons under a heading stating they are no longer in force.
 - [test] A test whose ledger holds earlier `loop_halt` entries only for child 4 and for `test_suite` asserts the `remediate` dispatch context for child 3's BUILD stall lists no earlier halt reasons.
-- [test] A test with no ledger file, and a test with a malformed ledger line, each assert the `remediate` step is still dispatched and its context carries the stall question unchanged and lists no earlier halt reasons.
+- [test] A test with no ledger file, and a test whose ledger holds only a malformed line, each assert the `remediate` step is still dispatched and its context carries the stall question unchanged and lists no earlier halt reasons.
+- [test] A test whose ledger holds a malformed line between two valid `loop_halt` entries for child 3's BUILD asserts the `remediate` step is still dispatched, its context carries the stall question unchanged, and it lists both valid reasons.
 - [test] A test with twenty earlier entries, eighteen identical, asserts the dispatch context lists each distinct reason once and no more than five.
 
 **Files likely touched:**
@@ -442,6 +443,7 @@ events read through `EventPersister` from `.pipeline/events.jsonl`, and verdicts
 ### Task 17: The remediate policy directs how a repeated cleared halt is judged
 **Story:** Story 4
 **Type:** happy-path
+**Coverage note:** The wording assertions in this task are supplementary, not the sole behavioral coverage of S4.2, S4.3 and S4.7. Decisions 6 to 8 of `adr-2026-11-15-build-settles-without-dispatch-when-no-work-is-owed` leave the planner's decision to judgment and put the input and outcome boundaries in engine code, and engine tests prove both boundaries. S4.2: Task 16 proves the cleared reasons reach the remediation input, and Task 14 proves a route to `build` with an answer resumes BUILD with that answer and does not settle `no-work-owed`. S4.3: Task 13 proves a `no-work-owed` plan settles BUILD with no HALT. S4.7: Task 14 proves a `no-work-owed` plan contradicted by owed work resumes BUILD, and that a halt-category result ends in a HALT whose first line is the stall question.
 
 **Steps:**
 1. Write failing assertions in `src/conductor/test/engine/remediate-skill-contract.test.ts` on the text of `skills/remediate/SKILL.md` and `agents/remediation-planner.md`.
