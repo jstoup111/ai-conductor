@@ -24,13 +24,18 @@ function makeGh(
   assignees: Record<string, Array<{ login: string }>>,
   states: Record<string, 'OPEN' | 'CLOSED'> = {},
   calls?: string[][],
+  assigneeReadResults: Record<string, string | Error> = {},
 ) {
   return async (args: string[]) => {
     calls?.push(args);
     if (args[0] === 'issue' && args[1] === 'view') {
       const number = String(args[2]);
       const json = args[args.indexOf('--json') + 1];
-      if (json === 'assignees') return { stdout: JSON.stringify({ assignees: assignees[number] ?? [] }) };
+      if (json === 'assignees') {
+        const result = assigneeReadResults[number];
+        if (result instanceof Error) throw result;
+        return { stdout: result ?? JSON.stringify({ assignees: assignees[number] ?? [] }) };
+      }
       if (json === 'state') return { stdout: states[number] ?? 'OPEN' };
     }
     if (args[0] === 'issue' && args[1] === 'list') return { stdout: '[]' };
@@ -71,6 +76,13 @@ function capture(gh: Awaited<ReturnType<typeof makeGh>>) {
     printErr: (line) => err.push(line),
   };
   return { out, err, opts };
+}
+
+function isGithubWrite(args: string[]): boolean {
+  if (args[0] === 'issue' && ['comment', 'edit', 'close'].includes(args[1] ?? '')) return true;
+  if (args[0] !== 'api') return false;
+  const method = args.indexOf('--method');
+  return method >= 0 && ['POST', 'PUT', 'PATCH', 'DELETE'].includes((args[method + 1] ?? '').toUpperCase());
 }
 
 // Covers: task:1
@@ -232,8 +244,7 @@ describe('engineer claim assignment guard', () => {
       inbound: item.inbound,
     });
     const claimed = await ledger.get(SOURCE, item.sourceRef);
-    expect(claimed).toEqual({ ...before, status: 'claimed', lastSeenAt: claimed?.lastSeenAt });
-    expect(claimed?.lastSeenAt).toEqual(expect.any(String));
+    expect(claimed).toEqual({ ...before, status: 'claimed', lastSeenAt: expect.any(String) });
     await expect(import('node:fs/promises').then(({ readFile }) => readFile(join(engineerDir, 'claims', 'o-a-1.json'), 'utf8'))).resolves.toBe(
       JSON.stringify({ sourceRef: item.sourceRef, body: item.text, inbound: item.inbound }),
     );
@@ -256,5 +267,74 @@ describe('engineer claim assignment guard', () => {
     });
     expect(err).toEqual([]);
     expect(calls.some((args) => args[args.indexOf('--json') + 1] === 'assignees')).toBe(false);
+  });
+
+  it.each([
+    ['a throwing assignees read', new Error('gh unavailable')],
+    ['an assignee without a login', JSON.stringify({ assignees: [{ name: 'x' }] })],
+    ['a non-JSON assignees response', 'OPEN'],
+  ])('keeps an issue pending when assignment is unknown from %s', async (_name, assigneeReadResult) => {
+    const item = envelope(1);
+    const { queue, ledger } = await seed(item);
+    const before = await ledger.get(SOURCE, item.sourceRef);
+    const calls: string[][] = [];
+    const { out, err, opts } = capture(makeGh({}, {}, calls, { '1': assigneeReadResult }));
+
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(out).toEqual([JSON.stringify({ kind: 'claim', empty: true })]);
+    expect(err).toEqual(['Skipped o/a#1: assignment unknown (assignees read failed)']);
+    expect(await ledger.get(SOURCE, item.sourceRef)).toMatchObject({ status: 'pending', attempts: before?.attempts });
+    expect(await queue.list()).toEqual([item]);
+    expect(calls.some(isGithubWrite)).toBe(false);
+  });
+
+  it('keeps an issue pending when the default machine owner resolver is unresolved', async () => {
+    const item = envelope(1);
+    const { queue, ledger } = await seed(item);
+    const before = await ledger.get(SOURCE, item.sourceRef);
+    const calls: string[][] = [];
+    const baseGh = makeGh({ '1': [{ login: 'owner' }] }, {}, calls);
+    const gh = async (args: string[]) => {
+      if (args[0] === 'api' && args[1] === 'user') {
+        calls.push(args);
+        throw new Error('not authenticated');
+      }
+      return baseGh(args);
+    };
+    const { out, err, opts } = capture(gh);
+    opts.intakeResolveActor = undefined;
+    const priorConfigDir = process.env.AI_CONDUCTOR_USER_CONFIG_DIR;
+    const configDir = join(workDir, 'empty-user-config');
+    process.env.AI_CONDUCTOR_USER_CONFIG_DIR = configDir;
+    try {
+      expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    } finally {
+      if (priorConfigDir === undefined) delete process.env.AI_CONDUCTOR_USER_CONFIG_DIR;
+      else process.env.AI_CONDUCTOR_USER_CONFIG_DIR = priorConfigDir;
+    }
+
+    expect(out).toEqual([JSON.stringify({ kind: 'claim', empty: true })]);
+    expect(err).toEqual(['Skipped o/a#1: assignment unknown (machine owner unresolved)']);
+    expect(await ledger.get(SOURCE, item.sourceRef)).toMatchObject({ status: 'pending', attempts: before?.attempts });
+    expect(await queue.list()).toEqual([item]);
+    expect(calls.some(isGithubWrite)).toBe(false);
+    expect(calls.some((args) => args[0] === 'api' && args[1] === 'user')).toBe(true);
+  });
+
+  it('serves an issue after an unreadable assignment becomes readable', async () => {
+    const item = envelope(1);
+    const { ledger } = await seed(item);
+    const assigneeReadResults: Record<string, string | Error> = { '1': new Error('gh unavailable') };
+    const { out, err, opts } = capture(makeGh({ '1': [{ login: 'owner' }] }, {}, undefined, assigneeReadResults));
+
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(out).toEqual([JSON.stringify({ kind: 'claim', empty: true })]);
+    expect(err).toEqual(['Skipped o/a#1: assignment unknown (assignees read failed)']);
+    expect((await ledger.get(SOURCE, item.sourceRef))?.status).toBe('pending');
+
+    delete assigneeReadResults['1'];
+    expect(await dispatchEngineer({ kind: 'claim' }, opts)).toBe(0);
+    expect(JSON.parse(out[1])).toMatchObject({ kind: 'claim', sourceRef: item.sourceRef });
+    expect((await ledger.get(SOURCE, item.sourceRef))?.status).toBe('claimed');
   });
 });

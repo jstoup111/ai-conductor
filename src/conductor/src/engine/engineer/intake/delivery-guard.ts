@@ -399,13 +399,13 @@ export function createDeliveryGuardedQueue(
           if (deps.resolveOwner) {
             const owner = await resolveClaimOwner();
             if (!owner.resolved) {
-              logger.info(`Skipped ${sourceRef}: assignment unknown`);
+              logger.info(`Skipped ${sourceRef}: assignment unknown (machine owner unresolved)`);
               held.push(candidate);
               return innerClaim();
             }
             const assignees = await readIssueAssignees(deps.gh, process.cwd(), parsed.repo, Number(parsed.issue));
             if (assignees === null) {
-              logger.info(`Skipped ${sourceRef}: assignment unknown`);
+              logger.info(`Skipped ${sourceRef}: assignment unknown (assignees read failed)`);
               held.push(candidate);
               return innerClaim();
             }
