@@ -32,11 +32,15 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T18:59:18.486Z",
+      "at": "2026-12-13T22:59:47.941Z",
       "artifacts": [
         {
           "path": ".docs/specs/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
           "sha256": "2f4ac01e1efef7326688d4bcc91e4ca4456e0cfb29a4bb74709aa70536f7fb1e"
+        },
+        {
+          "path": ".docs/specs/build-review-re-judges-what-the-plan-architecture-.md",
+          "sha256": "22e3b8a33c46e15905c196525d1bd250cbd594ed0cb0afac03c52a9b4754e5d5"
         }
       ]
     },
@@ -166,6 +170,10 @@
       {
         "path": ".docs/specs/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "2f4ac01e1efef7326688d4bcc91e4ca4456e0cfb29a4bb74709aa70536f7fb1e"
+      },
+      {
+        "path": ".docs/specs/build-review-re-judges-what-the-plan-architecture-.md",
+        "sha256": "22e3b8a33c46e15905c196525d1bd250cbd594ed0cb0afac03c52a9b4754e5d5"
       }
     ],
     "architecture_diagram": [
@@ -241,7 +249,14 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "architecture_diagram",
+    "architecture_review",
+    "stories",
+    "conflict_check",
+    "plan",
+    "coherence_check"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -264,12 +279,10 @@
     },
     "prd": {
       "decisions": [
-        "Approved FR-1 through FR-10 for explicit policy, preserved human review, durable attribution and bounded rework. Broader refusal follows after land."
+        "Approved FR-1 through FR-10 for explicit policy, preserved human review, durable attribution and bounded rework. Broader refusal follows after land.",
+        "Operator approved the FR-9 amendment during conflict resolution. Unresolved visible findings halt for the operator. A clear cannot create authority."
       ],
-      "openQuestions": [
-        "How to verify temporary grant authority and validity?",
-        "How to bound applicability judgment to explicit requirements?"
-      ]
+      "openQuestions": []
     },
     "architecture_diagram": {
       "decisions": [
@@ -314,6 +327,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T22:23:28.778Z"
+    "at": "2026-12-13T22:59:47.941Z"
   }
 }
