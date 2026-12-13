@@ -217,6 +217,58 @@ describe('build-review proof recovery admission', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  // Covers: task:3
+  it('durably restages test_suite before build_review when its proof is stale', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'proof-recovery-restage-'));
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    const state: ConductState = {
+      feature_desc: 'proof-recovery',
+      test_suite: 'done',
+      build_review: 'pending',
+    };
+    await writeState(statePath, state);
+    const conductor = new Conductor({
+      projectRoot: root,
+      stateFilePath: statePath,
+      stepRunner: createMockStepRunner(),
+      events: new ConductorEventEmitter(),
+      daemon: true,
+      verifyArtifacts: true,
+      fullSuiteVerifier: {
+        inspect: async () => ({ status: 'STALE', reason: 'source_changed' }),
+        ensure: async () => { throw new Error('test_suite should be scheduled, not executed at review entry'); },
+      },
+    });
+
+    try {
+      const index = await (
+        conductor as unknown as {
+          restageBuildReviewProofRecovery(
+            saved: ConductState,
+            indexOf: (step: StepName) => number,
+          ): Promise<number | undefined>;
+        }
+      ).restageBuildReviewProofRecovery(state, (step) => step === 'test_suite' ? 7 : 8);
+
+      expect(index).toBe(7);
+      expect(state).toMatchObject({ test_suite: 'stale', build_review: 'stale' });
+      await expect(readState(statePath)).resolves.toMatchObject({
+        ok: true,
+        value: {
+          build_review_proof_recovery: {
+            startedAttempts: 0,
+            pending: { reviewContext: 'build_review' },
+          },
+          test_suite: 'stale',
+          build_review: 'stale',
+        },
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 const NOOP_GROUP_BRANCH_LIFECYCLE_OBSERVER: GroupBranchLifecycleObserver = {

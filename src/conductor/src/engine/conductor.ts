@@ -977,6 +977,51 @@ export class Conductor {
       },
     };
   }
+
+  /** Return the recovery request that belongs to the currently active BUILD region. */
+  private async pendingBuildReviewProofRecovery(): Promise<{ id: string; reviewContext: string } | undefined> {
+    const read = await readState(this.stateFilePath);
+    if (!read.ok) return undefined;
+    const pending = read.value.build_review_proof_recovery?.pending;
+    if (pending === undefined || pending.child !== this.activeRegionChild) return undefined;
+    return { id: pending.id, reviewContext: pending.reviewContext };
+  }
+
+  /**
+   * A review cannot repair its own suite-proof input.  Restage the native
+   * suite before the normal gate check, retaining a durable request so resume
+   * takes the same path rather than trusting an old `done` status.
+   */
+  private async restageBuildReviewProofRecovery(
+    state: ConductState,
+    indexOf: (step: StepName) => number,
+  ): Promise<number | undefined> {
+    if (
+      !this.daemon ||
+      !this.verifyArtifacts ||
+      !(this.config.retry_routing?.enabled ?? RETRY_ROUTING_DEFAULTS.enabled)
+    ) return undefined;
+
+    const inspection = await this.fullSuiteVerifier.inspect(this.fullSuiteVerifyOptions());
+    if (inspection.status === 'CURRENT') return undefined;
+    if (inspection.status === 'PRESERVED_WITHIN_BUDGET') {
+      await this.recordFullSuitePreservation(inspection);
+      return undefined;
+    }
+    // A verifier infrastructure fault is not a recoverable freshness request.
+    if (inspection.status === 'FAILED') return undefined;
+
+    const reviewContext = this.activeRegionChild === undefined
+      ? 'build_review'
+      : `build_review:child:${this.activeRegionChild}`;
+    const requested = await this.requestBuildReviewProofRecovery(reviewContext);
+    if (requested.status !== 'PENDING') return undefined;
+    await this.commitStateChanges(state, 'restage test_suite for build-review proof recovery', {
+      test_suite: 'stale',
+      build_review: 'stale',
+    });
+    return indexOf('test_suite');
+  }
   private readonly remediationProjectionLimitOverrides: Partial<RemediationProjectionLimits> | undefined;
   private readonly executionLifecycle: ExecutionLifecycle;
   /** Route every conductor-owned marker failure through the existing event spine. */
@@ -9667,6 +9712,18 @@ export class Conductor {
           }
         }
 
+        // This is intentionally before the completed-status and prerequisite
+        // checks below: direct entry, routed entry, and resume all cross this
+        // boundary, and a stale `test_suite: done` must be made runnable before
+        // build_review can refuse its own immutable input.
+        if (step.name === 'build_review') {
+          const recoveryIndex = await this.restageBuildReviewProofRecovery(state, indexOf);
+          if (recoveryIndex !== undefined) {
+            i = recoveryIndex - 1;
+            continue stepLoop;
+          }
+        }
+
         // Skip already-completed work. Without this, re-invoking the conductor
         // against a project with existing `done` / `skipped` state (e.g. after
         // a crash, a terminal close, or a fresh `ai-conductor` call without
@@ -17930,9 +17987,16 @@ export class Conductor {
 
   private async runTestSuiteStep(): Promise<StepRunResult> {
     this.retainedFullSuiteInspection = undefined;
-    const verifyOptions = this.fullSuiteVerifyOptions({ requireAggregate: this.testSuiteRequiresAggregate });
+    const pendingRecovery = await this.pendingBuildReviewProofRecovery();
+    const verifyOptions = this.fullSuiteVerifyOptions({
+      requireAggregate: this.testSuiteRequiresAggregate,
+      ...(pendingRecovery === undefined
+        ? {}
+        : { recovery: this.buildReviewProofRecovery(pendingRecovery.reviewContext) }),
+    });
     const inspection = await this.fullSuiteVerifier.inspect(verifyOptions);
     const verification = await this.fullSuiteVerifier.ensure(inspection, verifyOptions);
+    if (pendingRecovery !== undefined) await this.settleBuildReviewProofRecovery(pendingRecovery.id);
     if (verification.status === 'FAILED') {
       if (verification.evidence?.entries !== undefined) {
         await this.events.emit({
