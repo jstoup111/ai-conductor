@@ -13773,6 +13773,14 @@ export class Conductor {
               result = { ...result, success: true };
             }
 
+            // #3706: a failed BUILD attempt that left the operator-input marker
+            // is a request for input, not an ordinary failure. Promote it into
+            // the completion check so the existing stall breaker reads the
+            // marker; D10 still commits only attempts that settled completed.
+            const failedBuildAskedForInput =
+              step.name === 'build' && !result.success && (await haltMarkerExists(this.projectRoot));
+            if (failedBuildAskedForInput) result = { ...result, success: true };
+
             if (!result.success && !activeStallEndedNoTaskProgress) {
               // D3: a verdict dispatch that returns a non-success outcome still
               // needs its post-settle write observation before this serial loop
@@ -14133,7 +14141,7 @@ export class Conductor {
               // any reader below (closure judgement, completion predicate,
               // stall accounting) observes the tree.
               let engineCommitFailure: string | undefined;
-              if (step.name === 'build') {
+              if (step.name === 'build' && !failedBuildAskedForInput) {
                 const settled = await this.commitSettledBuildWork(state, attempt, emitTracked);
                 if (settled?.kind === 'failed') engineCommitFailure = settled.reason;
               }
