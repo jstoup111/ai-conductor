@@ -428,6 +428,124 @@ describe('engine/conductor typed unretryable-input halts', () => {
     );
   });
 
+  // Covers: task:5
+  it('persists an early child recovery across restart and uses the second recovery for another child late refusal', async () => {
+    const childOne = parseChildId(1)!;
+    const childTwo = parseChildId(2)!;
+    await mkdir(join(dir, '.pipeline', 'children', '1'), { recursive: true });
+    await mkdir(join(dir, '.pipeline', 'children', '2'), { recursive: true });
+    const reviewState = (): ConductState => {
+      const state: Record<string, unknown> = { complexity_tier: 'M' };
+      for (const step of ALL_STEPS) {
+        if (step.name === 'build_review') break;
+        state[step.name] = 'done';
+      }
+      return state as ConductState;
+    };
+    const evidence = { outcome: 'PASS' } as FullSuitePassEvidence;
+
+    await writeState(statePath, reviewState());
+    let firstInspection = true;
+    const earlyVerifier = {
+      inspect: vi.fn(async () => firstInspection
+        ? (firstInspection = false, { status: 'STALE' as const, reason: 'source_changed' as const })
+        : { status: 'CURRENT' as const, evidence }),
+      ensure: vi.fn(async (_inspection: unknown, options: FullSuiteVerifyOptions) => {
+        const admission = await options.recovery?.admit();
+        expect(admission?.status).toBe('ADMITTED');
+        if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
+        return { status: 'EXECUTED' as const, freshness: { status: 'CURRENT' as const, evidence }, evidence };
+      }),
+    };
+    const earlyRunner: StepRunner = {
+      run: vi.fn(async (step: StepName) => {
+        if (step === 'build_review') {
+          await writeFile(
+            join(dir, '.pipeline', 'children', '1', 'build-review.json'),
+            JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false } }),
+          );
+        }
+        return { success: true };
+      }),
+    };
+    const first = new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: earlyRunner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      verifyArtifacts: true,
+      fullSuiteVerifier: earlyVerifier,
+      childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
+    });
+    (first as unknown as { activeRegionChild: typeof childOne; activeRegionIsLeaf: boolean }).activeRegionChild = childOne;
+    (first as unknown as { activeRegionIsLeaf: boolean }).activeRegionIsLeaf = true;
+    await first.run();
+
+    expect(earlyVerifier.ensure).toHaveBeenCalledTimes(1);
+    await expect(readState(statePath)).resolves.toMatchObject({
+      ok: true,
+      value: { build_review_proof_recovery: { startedAttempts: 1 } },
+    });
+    await rm(join(dir, '.pipeline', 'HALT'), { force: true });
+    await rm(join(dir, '.pipeline', 'HALT.class'), { force: true });
+
+    const afterFirst = await readState(statePath);
+    if (!afterFirst.ok) throw afterFirst.error;
+    await writeState(statePath, { ...afterFirst.value, ...reviewState(), build_review: 'pending' });
+    const lateVerifier = {
+      inspect: vi.fn(async () => ({ status: 'CURRENT' as const, evidence })),
+      ensure: vi.fn(async (_inspection: unknown, options: FullSuiteVerifyOptions) => {
+        const admission = await options.recovery?.admit();
+        expect(admission?.status).toBe('ADMITTED');
+        if (admission?.status === 'ADMITTED') expect(await admission.start()).toBe(true);
+        return { status: 'EXECUTED' as const, freshness: { status: 'CURRENT' as const, evidence }, evidence };
+      }),
+    };
+    let lateReviewDispatches = 0;
+    const lateRunner: StepRunner = {
+      run: vi.fn(async (step: StepName) => {
+        if (step !== 'build_review') return { success: true };
+        lateReviewDispatches += 1;
+        if (lateReviewDispatches === 1) {
+          return { success: false, unretryableInputs: { retryAfterStep: 'test_suite' as const } };
+        }
+        await writeFile(
+          join(dir, '.pipeline', 'children', '2', 'build-review.json'),
+          JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false } }),
+        );
+        return { success: true };
+      }),
+    };
+    const second = new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: lateRunner,
+      events: new ConductorEventEmitter(),
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      verifyArtifacts: true,
+      fullSuiteVerifier: lateVerifier,
+      childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
+    });
+    (second as unknown as { activeRegionChild: typeof childTwo; activeRegionIsLeaf: boolean }).activeRegionChild = childTwo;
+    (second as unknown as { activeRegionIsLeaf: boolean }).activeRegionIsLeaf = true;
+    await second.run();
+
+    expect(lateReviewDispatches).toBe(2);
+    expect(lateVerifier.ensure).toHaveBeenCalledTimes(1);
+    await expect(readState(statePath)).resolves.toMatchObject({
+      ok: true,
+      value: { build_review_proof_recovery: { startedAttempts: 2 } },
+    });
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.not.toMatch(
+      /unusable test-suite proof|two attempts/i,
+    );
+  });
+
   it('keeps ordinary build_review runner failures on the existing generic halt', async () => {
     await expect(runBuildReviewFailure({ success: false, output: 'ordinary failure' })).resolves.toEqual({
       halt: "step 'build_review' failed in auto mode (retries exhausted)\n",
