@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "a-rebase-onto-unrelated-main-changes-re-opens-ever",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3750",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "9be0e31d42073182a570da5dcd19e4427967eb5910bcded9e68a4e37bd9a383d"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T19:01:08.514Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+          "sha256": "ac4326185fb66d2a8817da3599a88544e1ffcdb032745d5140c855890dc77853"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "9be0e31d42073182a570da5dcd19e4427967eb5910bcded9e68a4e37bd9a383d"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
+        "sha256": "ac4326185fb66d2a8817da3599a88544e1ffcdb032745d5140c855890dc77853"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -33,20 +60,17 @@
       "openQuestions": [
         "How should the approved 2026-10-24 full-review rule on merge-base changes be revised and what evidence suffices per gate?"
       ]
+    },
+    "complexity": {
+      "decisions": [
+        "Large tier approved. Full architecture review for shared review preservation across rebase, restack and recovery."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/a-rebase-onto-unrelated-main-changes-re-opens-ever.md",
-        "sha256": "9be0e31d42073182a570da5dcd19e4427967eb5910bcded9e68a4e37bd9a383d"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T18:55:49.575Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3750"
+    "at": "2026-12-13T19:01:08.514Z"
+  }
 }
