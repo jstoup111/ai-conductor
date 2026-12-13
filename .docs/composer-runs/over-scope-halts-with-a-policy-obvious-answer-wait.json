@@ -27,6 +27,18 @@
           "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-13T18:59:18.486Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "2f4ac01e1efef7326688d4bcc91e4ca4456e0cfb29a4bb74709aa70536f7fb1e"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md",
         "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "2f4ac01e1efef7326688d4bcc91e4ca4456e0cfb29a4bb74709aa70536f7fb1e"
       }
     ]
   },
@@ -63,11 +81,20 @@
         "Operator accepted Medium complexity for explicit policy only. Follow-up remains deferred until spec land."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Approved FR-1 through FR-10 for explicit policy, preserved human review, durable attribution and bounded rework. Broader refusal follows after land."
+      ],
+      "openQuestions": [
+        "How to verify temporary grant authority and validity?",
+        "How to bound applicability judgment to explicit requirements?"
+      ]
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T18:57:37.254Z"
+    "at": "2026-12-13T18:59:18.486Z"
   }
 }
