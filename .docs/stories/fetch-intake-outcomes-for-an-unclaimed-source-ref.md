@@ -17,17 +17,20 @@ As an operator pointing the composer loop at a specific issue, I want the outcom
 #### Happy Path
 
 - Given a source ref with no persisted claim record and no explicit body argument, when the per-idea worktree is created, then the worktree carries a staged outcomes file naming that ref and the Desired-outcome bullets from its sanitized projection: ordinary bullet text is preserved, while instruction-like content is neutralized under the approved intake trust-boundary rules.
-- Given a persisted claim record or an explicit body argument for the same ref, when the per-idea worktree is created, then that body is staged and no issue lookup is performed.
+- Given an explicit body argument for the ref, when the per-idea worktree is created, then that body is staged and no issue lookup is performed.
+- Given a persisted claim record for the ref, no explicit body argument, and a readable issue, when the per-idea worktree is created, then the issue's current Desired-outcome bullets are staged, not the record's, and no stored-record report is emitted (#3796).
 
 #### Negative Paths
 
-- Given the issue lookup fails or reports the issue does not exist, when the per-idea worktree is created, then the command still succeeds, the worktree exists, and no staged outcomes file is written.
+- Given the issue lookup fails or reports the issue does not exist and no claim record is persisted, when the per-idea worktree is created, then the command still succeeds, the worktree exists, and no staged outcomes file is written.
+- Given the issue lookup fails and a claim record is persisted for the ref, when the per-idea worktree is created, then the record's body is staged and the command's diagnostic output states once, naming the source ref, that the outcomes came from the stored claim record and not the live issue (#3796).
 - Given a source ref that the GitHub issue-reference grammar cannot parse, when the per-idea worktree is created, then no issue lookup is attempted and the command still succeeds with the worktree present.
 
 ### Done When
 
 - [ ] Command-level fixtures with an injected tracker runner and no claim record produce a staged outcomes file with the supplied source reference, preserve ordinary Desired-outcome bullet text, and neutralize instruction-like content without retaining its raw form.
-- [ ] A claim-record fixture and an explicit-body fixture each record zero issue-view invocations on the injected runner.
+- [ ] An explicit-body fixture records zero issue-view invocations on the injected runner.
+- [ ] A claim-record fixture with a differing live issue body stages the live bullets and none of the record's, with no stored-record report; the same fixture with a failing lookup stages the record's bullets and captures exactly one stored-record report naming the source ref.
 - [ ] Lookup-failure, issue-not-found, and unparseable-reference fixtures each exit zero with the worktree directory present and no staged outcomes file.
 
 ## Story 2: Report a missing outcome layer while the worktree is being created
@@ -74,4 +77,4 @@ As an operator reading a land refusal, I want the message to say when the outcom
 
 ## Negative-category review
 
-Dependency unavailability and timeouts are covered by the lookup-failure path, which must never fail worktree creation; invalid input is covered by the unparseable-reference and bulletless-body paths; data integrity is covered by the requirement that an explicit body and a persisted claim record still win over a lookup, so a stale or edited issue cannot silently displace an operator-supplied body. Partial failure is covered by the rule that a failed lookup leaves no half-written staging file and still yields a usable worktree. Authorization failure surfaces through the same lookup-failure path, because the tracker seam reports a credential refusal the same way it reports an outage, and both must degrade rather than abort. Concurrency, resource exhaustion, cascade deletion, and immutability categories are inapplicable: this slice adds one read of a single issue and one write of an already-specified gitignored file, introduces no shared mutable state, no queue, no datastore, and no deletion. Idempotency is inherent — re-running worktree creation rewrites the same staging file from the same source.
+Dependency unavailability and timeouts are covered by the lookup-failure path, which must never fail worktree creation; invalid input is covered by the unparseable-reference and bulletless-body paths; data integrity is covered by the requirement that an explicit body still wins over a lookup, so an edited issue cannot silently displace an operator-supplied body, and that a readable live issue wins over a persisted claim record, so a record left from before an issue edit cannot silently displace the issue's current outcomes; the record is the offline fallback and its use is reported (#3796). Partial failure is covered by the rule that a failed lookup leaves no half-written staging file and still yields a usable worktree. Authorization failure surfaces through the same lookup-failure path, because the tracker seam reports a credential refusal the same way it reports an outage, and both must degrade rather than abort. Concurrency, resource exhaustion, cascade deletion, and immutability categories are inapplicable: this slice adds one read of a single issue and one write of an already-specified gitignored file, introduces no shared mutable state, no queue, no datastore, and no deletion. Idempotency is inherent — re-running worktree creation rewrites the same staging file from the same source.
