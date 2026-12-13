@@ -74,51 +74,70 @@ describe('writeHaltMarker', () => {
 
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toBe('operator decision required\n');
     await expect(readFile(join(root, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
-    await expect(readFile(join(root, '.docs', 'halted', 'operator-decision.md'), 'utf8')).resolves.toContain('Status: halted');
-    expect(emitted).toEqual([expect.objectContaining({
-      type: 'halt_record_push_failed',
-      path: '.docs/halted/operator-decision.md',
-      reason: 'could not fetch refs/heads/feat/operator-decision before force push',
-    })]);
+    await expect(readFile(join(root, '.docs', 'halted', 'operator-decision.md'), 'utf8')).resolves.toContain(
+      'Status: halted',
+    );
+    expect(emitted).toEqual([
+      expect.objectContaining({
+        type: 'halt_record_push_failed',
+        path: '.docs/halted/operator-decision.md',
+        reason: 'could not fetch refs/heads/feat/operator-decision before force push',
+      }),
+    ]);
   });
 
   it('uses the marker emitter for a halt-record push credential fallback', async () => {
     ({ worktree: root, repositoryRoot } = await makeFeatureRepository());
     const emitter = new ConductorEventEmitter();
     const emitted: unknown[] = [];
-    emitter.on('github_write_credential_fallback', (event) => { emitted.push(event); });
+    emitter.on('github_write_credential_fallback', (event) => {
+      emitted.push(event);
+    });
     const pushes: Array<string | undefined> = [];
     const remoteTip = 'a'.repeat(40);
 
-    await expect(writeHaltMarker(root, 'operator decision required\n', 'needs-human', emitter, {
-      mutation: {
-        provenance: {
-          repository: 'acme/repo', defaultBranch: 'main', specBranch: 'feat/operator-decision',
-          featureMarker: '.docs/intake/operator-decision.md', publication: 'merged',
+    await expect(
+      writeHaltMarker(root, 'operator decision required\n', 'needs-human', emitter, {
+        mutation: {
+          provenance: {
+            repository: 'acme/repo',
+            defaultBranch: 'main',
+            specBranch: 'feat/operator-decision',
+            featureMarker: '.docs/intake/operator-decision.md',
+            publication: 'merged',
+          },
+          dependencies: {
+            resolveMachineOwner: async () => ({ resolved: true, id: 'operator' }),
+            provenanceDiscovery: {
+              readCommittedRecords: async () => [
+                { path: '.docs/intake/operator-decision.md', content: 'Owner: operator\n' },
+              ],
+            },
+          },
         },
-        dependencies: {
-          resolveMachineOwner: async () => ({ resolved: true, id: 'operator' }),
-          provenanceDiscovery: { readCommittedRecords: async () => [{ path: '.docs/intake/operator-decision.md', content: 'Owner: operator\n' }] },
-        },
-      },
-      git: async (args) => ({
-        stdout: args[0] === 'rev-parse' ? `${remoteTip}\n` : '',
-        exitCode: 0,
+        git: async (args) => ({
+          stdout: args[0] === 'rev-parse' ? `${remoteTip}\n` : '',
+          exitCode: 0,
+        }),
+        remoteGit: (args, options) =>
+          executeRemoteGit(args, {
+            ...options,
+            config: async () => ({ stdout: 'https://github.com/acme/repo.git\n' }),
+            runRemoteGit: async (_args, remoteOptions) => {
+              pushes.push(remoteOptions.credential);
+              if (remoteOptions.credential === 'write') throw new GithubBotAuthRefusalError('auth-refused');
+              return { stdout: '' };
+            },
+          }),
       }),
-      remoteGit: (args, options) => executeRemoteGit(args, {
-        ...options,
-        config: async () => ({ stdout: 'https://github.com/acme/repo.git\n' }),
-        runRemoteGit: async (_args, remoteOptions) => {
-          pushes.push(remoteOptions.credential);
-          if (remoteOptions.credential === 'write') throw new GithubBotAuthRefusalError('auth-refused');
-          return { stdout: '' };
-        },
-      }),
-    })).resolves.toEqual({ status: 'written' });
+    ).resolves.toEqual({ status: 'written' });
 
-    expect(emitted).toEqual([expect.objectContaining({
-      type: 'github_write_credential_fallback', reason: 'auth-refused',
-    })]);
+    expect(emitted).toEqual([
+      expect.objectContaining({
+        type: 'github_write_credential_fallback',
+        reason: 'auth-refused',
+      }),
+    ]);
     expect(pushes).toEqual(['write', 'operator']);
   });
 
@@ -153,11 +172,13 @@ describe('writeHaltMarker', () => {
 
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toBe('operator decision required\n');
     await expect(readFile(join(root, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
-    expect(emitted).toEqual([expect.objectContaining({
-      type: 'halt_record_write_failed',
-      path: '.docs/halted/operator-decision.md',
-      reason: 'halt record disk full',
-    })]);
+    expect(emitted).toEqual([
+      expect.objectContaining({
+        type: 'halt_record_write_failed',
+        path: '.docs/halted/operator-decision.md',
+        reason: 'halt record disk full',
+      }),
+    ]);
   });
 
   it('reports a failed marker write and emits its path and reason', async () => {
@@ -178,11 +199,13 @@ describe('writeHaltMarker', () => {
       path: join(root, HALT_MARKER),
       reason: 'disk full',
     });
-    expect(emitted).toEqual([{
-      type: 'halt_marker_write_failed',
-      path: join(root, HALT_MARKER),
-      reason: 'disk full',
-    }]);
+    expect(emitted).toEqual([
+      {
+        type: 'halt_marker_write_failed',
+        path: join(root, HALT_MARKER),
+        reason: 'disk full',
+      },
+    ]);
   });
 
   it('returns the write failure even when emitting it fails', async () => {
@@ -315,9 +338,7 @@ describe('readHaltClass', () => {
     root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
     await mkdir(join(root, '.pipeline'), { recursive: true });
 
-    await expect(readHaltClass('/nonexistent/root/that/does/not/exist')).resolves.toBe(
-      'unclassified',
-    );
+    await expect(readHaltClass('/nonexistent/root/that/does/not/exist')).resolves.toBe('unclassified');
   });
 
   it('returns unclassified for unrecognized garbage content', async () => {
@@ -366,7 +387,9 @@ async function makeFeatureRepository(): Promise<{ worktree: string; repositoryRo
   await execa('git', ['init', '-q', '-b', 'main'], { cwd: main });
   await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: main });
   await execa('git', ['config', 'user.name', 'Test User'], { cwd: main });
-  await (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).writeFile(join(main, 'README.md'), 'test\n');
+  await (
+    await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  ).writeFile(join(main, 'README.md'), 'test\n');
   await execa('git', ['add', 'README.md'], { cwd: main });
   await execa('git', ['commit', '-q', '-m', 'initial'], { cwd: main });
   await execa('git', ['init', '--bare', '-b', 'main', '-q', remote]);
