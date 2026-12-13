@@ -151,6 +151,12 @@ export const PI_FAILURE_SIGNATURES = Object.freeze([
 export const PI_QUOTA_VOCABULARY_RE =
   /GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient_quota|out of budget|quota exceeded|billing|subscription_sharing_usage_limit_exceeded/i;
 
+/** A 402 is usage exhaustion only on an error stop whose text also names a balance or quota (ADR D1, #3703). */
+const PI_PAYMENT_REQUIRED_RE = /^402(?:: | )/m;
+const isPiBalanceExhausted = (errorStop: string): boolean =>
+  PI_PAYMENT_REQUIRED_RE.test(errorStop) &&
+  (PI_QUOTA_VOCABULARY_RE.test(errorStop) || /insufficient balance/i.test(errorStop));
+
 function classifyPiFailure(
   text: string,
 ): 'usage-exhausted' | 'rate-limited' | { auth: 'missing' | 'unusable' } | undefined {
@@ -803,7 +809,11 @@ export class PiProvider implements LLMProvider {
           ? (parsed.terminalAssistantErrorMessage ?? '')
           : undefined;
       const classifiedText = terminalErrorMessage ?? (exitCode !== 0 ? stderr : '');
-      const classification = classifyPiFailure(classifiedText);
+      const classification =
+        classifyPiFailure(classifiedText) ??
+        (terminalErrorMessage !== undefined && isPiBalanceExhausted(terminalErrorMessage)
+          ? ('usage-exhausted' as const)
+          : undefined);
       if (classification !== undefined) {
         const common = { success: false as const, exitCode, ...failedUsage, gitGuardInstalled: guardDir !== null };
         if (classification === 'usage-exhausted')
