@@ -3,7 +3,6 @@ import {
   getRecoveryOptions,
   handleRecoveryChoice,
   shouldRetry,
-  isRateLimitError,
 } from '../../src/engine/recovery.js';
 
 describe('recovery', () => {
@@ -74,28 +73,6 @@ describe('recovery', () => {
     it('respects custom maxRetries', () => {
       expect(shouldRetry(4, 5)).toBe(true);
       expect(shouldRetry(5, 5)).toBe(false);
-    });
-  });
-
-  describe('isRateLimitError', () => {
-    it('returns true for "rate limit"', () => {
-      expect(isRateLimitError('Error: rate limit exceeded')).toBe(true);
-    });
-
-    it('returns true for "429"', () => {
-      expect(isRateLimitError('HTTP 429 Too Many Requests')).toBe(true);
-    });
-
-    it('returns true for "overloaded"', () => {
-      expect(isRateLimitError('server overloaded')).toBe(true);
-    });
-
-    it('returns true for "usage limit"', () => {
-      expect(isRateLimitError('usage limit reached')).toBe(true);
-    });
-
-    it('returns false for normal output', () => {
-      expect(isRateLimitError('All good')).toBe(false);
     });
   });
 });

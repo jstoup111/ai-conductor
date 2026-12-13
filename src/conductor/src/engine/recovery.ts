@@ -50,9 +50,3 @@ export function shouldRetry(
 ): boolean {
   return retryCount < maxRetries;
 }
-
-const RATE_LIMIT_RE = /rate limit|429|overloaded|usage limit/i;
-
-export function isRateLimitError(output: string): boolean {
-  return RATE_LIMIT_RE.test(output);
-}
