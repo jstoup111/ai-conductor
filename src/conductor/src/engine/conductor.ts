@@ -2329,6 +2329,63 @@ export class Conductor {
   }
 
   /**
+   * Reads every BUILD obligation before a no-work result may settle the step.
+   * Both the dispatch boundary and a stall-remediation claim use this authority.
+   */
+  private async checkBuildNoWorkOwed(
+    state: ConductState,
+    completionContext: CompletionContext,
+  ) {
+    const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
+    return checkNoWorkOwed({
+      projectRoot: this.projectRoot,
+      completionContext,
+      readers: {
+        checkCompletion: async ({ step: completionStep, completionContext: suppliedContext }) =>
+          checkStepCompletion(this.projectRoot, completionStep, suppliedContext ?? completionContext),
+        readEligibleBuildCase: async () => {
+          const feature = await readRemediationCaseStoreFeature(
+            this.projectRoot,
+            undefined,
+            this.activeRegionChild,
+          );
+          if (!feature.ok) throw new Error(`case store ${feature.reason}`);
+          if (feature.feature === undefined) return null;
+          const cases = await new RemediationCaseStore(this.projectRoot, feature.feature, {
+            ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }),
+          }).read();
+          if (!cases.ok) throw new Error(`case store ${cases.reason}`);
+          const open = cases.state.cases.find(isBuildEligibleActionCase);
+          return open === undefined ? null : `open remediation case ${open.id}`;
+        },
+        readTasklessObligation: async () => {
+          if (!slug) return null;
+          const execution = resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
+          if (execution.source !== 'routed-host' || execution.roundId === undefined) return null;
+          const route = await readRouteRecord(this.projectRoot, slug, execution.roundId);
+          if (route.kind !== 'record') throw new Error(`route record ${route.kind}`);
+          return hostCarriesTasklessObligation(route.record, execution.target.child)
+            ? `taskless obligation on host ${execution.target.child}`
+            : null;
+        },
+        readPendingRepair: async () => {
+          const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
+          if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
+          return ledger.pendingRepair === undefined ? null : `pending repair ${ledger.pendingRepair.receiptId}`;
+        },
+        readPendingBuildKickback: async () => {
+          const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
+          if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
+          const pending = Object.entries(ledger.gates)
+            .filter(([, entry]) => !entry.priorVerdict)
+            .map(([gate]) => gate);
+          return pending.length === 0 ? null : `pending BUILD kickback from ${pending.join(', ')}`;
+        },
+      },
+    });
+  }
+
+  /**
    * The CompletionContext handed to every gate evaluation. `getHeadSha` feeds
    * the manual_test whitewash guard (#367); it resolves the worktree's real
    * HEAD and returns null (never throws) when there is no usable repo, which
@@ -9898,52 +9955,7 @@ export class Conductor {
           if (route?.kind === 'record' && route.record.kind === 'operator') {
             // Fall through to the ordinary attempt path below.
           } else {
-            const noWork = await checkNoWorkOwed({
-              projectRoot: this.projectRoot,
-              completionContext,
-              readers: {
-              checkCompletion: async ({ step: completionStep, completionContext: suppliedContext }) =>
-                checkStepCompletion(this.projectRoot, completionStep, suppliedContext ?? completionContext),
-              readEligibleBuildCase: async () => {
-                const feature = await readRemediationCaseStoreFeature(
-                  this.projectRoot,
-                  undefined,
-                  this.activeRegionChild,
-                );
-                if (!feature.ok) throw new Error(`case store ${feature.reason}`);
-                if (feature.feature === undefined) return null;
-                const cases = await new RemediationCaseStore(this.projectRoot, feature.feature, {
-                  ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }),
-                }).read();
-                if (!cases.ok) throw new Error(`case store ${cases.reason}`);
-                const open = cases.state.cases.find(isBuildEligibleActionCase);
-                return open === undefined ? null : `open remediation case ${open.id}`;
-              },
-              readTasklessObligation: async () => {
-                if (!slug) return null;
-                const execution = resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
-                if (execution.source !== 'routed-host' || execution.roundId === undefined) return null;
-                const route = await readRouteRecord(this.projectRoot, slug, execution.roundId);
-                if (route.kind !== 'record') throw new Error(`route record ${route.kind}`);
-                return hostCarriesTasklessObligation(route.record, execution.target.child)
-                  ? `taskless obligation on host ${execution.target.child}`
-                  : null;
-              },
-              readPendingRepair: async () => {
-                const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
-                if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
-                return ledger.pendingRepair === undefined ? null : `pending repair ${ledger.pendingRepair.receiptId}`;
-              },
-              readPendingBuildKickback: async () => {
-                const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
-                if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
-                const pending = Object.entries(ledger.gates)
-                  .filter(([, entry]) => !entry.priorVerdict)
-                  .map(([gate]) => gate);
-                return pending.length === 0 ? null : `pending BUILD kickback from ${pending.join(', ')}`;
-              },
-              },
-            });
+            const noWork = await this.checkBuildNoWorkOwed(state, completionContext);
             if (noWork.kind === 'no-work-owed') {
               const priorVerdict = await readVerdict(this.projectRoot, step.name, this.activeRegionChild);
               if (priorVerdict?.satisfied && priorVerdict.outcome === 'no-work-owed') {
@@ -15759,8 +15771,8 @@ export class Conductor {
                       if (outcome) {
                         if (outcome.kind === 'no-work-owed') {
                           const completionContext = await this.completionCtx(state);
-                          const completion = await checkStepCompletion(this.projectRoot, 'build', completionContext);
-                          if (completion.done) {
+                          const noWork = await this.checkBuildNoWorkOwed(state, completionContext);
+                          if (noWork.kind === 'no-work-owed') {
                             const verdict = await computeAndWriteVerdict(this.projectRoot, 'build', completionContext, {
                               outcome: 'no-work-owed',
                               origin: 'stall-remediation',
@@ -15776,7 +15788,7 @@ export class Conductor {
                             succeeded = true;
                             break;
                           }
-                          retryHint = `No-work-owed remediation was contradicted by current BUILD state: ${completion.reason ?? 'BUILD work is still owed'}`;
+                          retryHint = `No-work-owed remediation was contradicted by current BUILD state: ${noWork.reasons.join('; ')}`;
                           await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
                           attempt--;
                           continue;
