@@ -80,6 +80,8 @@ halt (adr-2026-07-27-daemon-decide-kickback-halt, adr-2026-08-03-fail-closed-dec
    user-visible → HALT. Operator-reseal rationale justification (formerly a Scope sub-rule) is judged
    here; seal detection stays mechanical at commit.
 
+   > **Amended 2026-12-13 by #2204:** Apply adr-2026-12-13-explicit-policy-over-scope-authority D1–D4 before requesting a human decision on a visible widening. Retain valid human decisions. Only independently verified explicit policy can settle a remaining finding automatically. Unresolved findings still halt, and neither acceptance nor bounded refusal rework bypasses other blockers.
+
    > **Amended 2026-08-24 by #1846:** The outside-intent, user-visible HALT now carries a fourth
    > durable disposition: an operator **refusal**, recorded per criterion (with rationale,
    > operator identity, and time) alongside accepted widenings. A refused criterion still blocks

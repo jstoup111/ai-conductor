@@ -56,11 +56,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-13T19:05:52.055Z",
+      "at": "2026-12-13T19:28:27.878Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md",
-          "sha256": "1f4b99e03bc880d2c87e02fbcdaa1c5a60c9b2b4a782c5b02d8b6d83e099a2b7"
+          "sha256": "76b5991d2a303c17fbf0c2656a198670fb83b70b4f9022b3927a69ee4307d3f3"
         },
         {
           "path": ".docs/decisions/adr-2026-08-24-over-scope-decision-block-and-durable-refusals.md",
@@ -125,7 +125,7 @@
     "architecture_review": [
       {
         "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md",
-        "sha256": "1f4b99e03bc880d2c87e02fbcdaa1c5a60c9b2b4a782c5b02d8b6d83e099a2b7"
+        "sha256": "76b5991d2a303c17fbf0c2656a198670fb83b70b4f9022b3927a69ee4307d3f3"
       },
       {
         "path": ".docs/decisions/adr-2026-08-24-over-scope-decision-block-and-durable-refusals.md",
@@ -155,7 +155,9 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "stories"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -194,7 +196,8 @@
     "architecture_review": {
       "decisions": [
         "Operator approved delegated authority under explicit independent policy including verified written grants. Retain human precedence, current evidence, existing decision store and event spine.",
-        "Approved lightweight architecture review and scoped changes to manual authority rules."
+        "Approved lightweight architecture review and scoped changes to manual authority rules.",
+        "Operator approved both #2204 conflict resolutions. Qualify manual review for visible and no-owner findings while keeping machine clears inert and rework bounded."
       ],
       "openQuestions": []
     },
@@ -208,6 +211,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-13T19:07:16.593Z"
+    "at": "2026-12-13T19:28:27.878Z"
   }
 }
