@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "rebase-reports-success-when-its-set-aside-work-cou",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3824",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "f4a57c9e85e923856150ce2037f48fce3deab5d050d1867af5cc60a0d1ab140e"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:11:57.931Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/rebase-reports-success-when-its-set-aside-work-cou.md",
+          "sha256": "bf8235f103a6423117f9f0a26507810c17d609ebd6a90c8c6f1bcc96b1ae776b"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/rebase-reports-success-when-its-set-aside-work-cou.md",
+        "sha256": "f4a57c9e85e923856150ce2037f48fce3deab5d050d1867af5cc60a0d1ab140e"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/rebase-reports-success-when-its-set-aside-work-cou.md",
+        "sha256": "bf8235f103a6423117f9f0a26507810c17d609ebd6a90c8c6f1bcc96b1ae776b"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Preserve the approved Git replay and report failed restoration through existing recovery paths. Technical track covers the issue outcomes only."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Small technical defect under existing replay and human recovery contracts. No architectural changes."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/rebase-reports-success-when-its-set-aside-work-cou.md",
-        "sha256": "f4a57c9e85e923856150ce2037f48fce3deab5d050d1867af5cc60a0d1ab140e"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:11:54.141Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3824"
+    "at": "2026-12-14T02:11:57.932Z"
+  }
 }
