@@ -98,6 +98,30 @@ describe('verified repair ledger evidence', () => {
     await expect(readVerifiedRepairBaseline(root)).resolves.toEqual({ kind: 'absent' });
   });
 
+  it('retains an opted-in ordinary receipt baseline in the same settlement as its lap', async () => {
+    await recordPendingRepair(root, {
+      receiptId: 'ordinary-repair',
+      charges: { prd_audit: { laps: 1, growth: 0 } },
+      taskIds: ['2'],
+      baseline: evidence,
+    });
+
+    await expect(
+      settlePendingRepair(root, [
+        {
+          gate: 'prd_audit',
+          lapCap: 3,
+          growthCap: 3,
+          growth: { authored: 1, added: 0, byGate: {}, remaining: 3 },
+          authoredSource: 'plan',
+        },
+      ]),
+    ).resolves.toEqual({ kind: 'settled' });
+
+    await expect(readVerifiedRepairBaseline(root)).resolves.toEqual({ kind: 'ok', evidence });
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: { prd_audit: { laps: 1 } } });
+  });
+
   it('fails closed when a grant or outcome has a different feature owner', async () => {
     await mkdir(join(root, '.pipeline'), { recursive: true });
     await writeFile(
