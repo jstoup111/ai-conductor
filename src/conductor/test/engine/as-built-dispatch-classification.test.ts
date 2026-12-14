@@ -95,6 +95,7 @@ function runner(projectDir: string, llm: LLMProvider, nativeOutputSchema = true)
         executable: 'test-provider',
         env: {},
         args: [],
+        shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
         teardown: async () => {},
       }),
     },

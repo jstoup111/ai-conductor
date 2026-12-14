@@ -775,82 +775,187 @@ describe('executeProviderCandidates', () => {
     },
   );
 
+  /** A fallback checkout that records the order of everything done to it. */
+  function recordingFallback(trace: string[], options: { settle?: () => Promise<void> } = {}) {
+    return vi.fn(async () => {
+      trace.push('fallback prepared');
+      return {
+        cwd: '/isolated-fallback-checkout',
+        settle: async () => {
+          trace.push('fallback settled');
+          await options.settle?.();
+        },
+        release: async () => {
+          trace.push('fallback released');
+        },
+      };
+    });
+  }
+
   // Covers: task:2, S1.3
-  it.each(['manual_test', 'prd_audit', 'architecture_review_as_built'] as const)(
-    'warns and invokes the opted-in SHIP fallback when no protected boundary is available: %s',
-    async (step) => {
-      const invoke = vi.fn(async (): Promise<InvokeResult> => ({
-        success: true,
-        output: 'validator evidence',
-        exitCode: 0,
-      }));
-      const warn = vi.fn();
+  it.each([
+    ['manual_test', undefined, 'no verified product and Git write protection is available for this launch'],
+    ['prd_audit', undefined, 'no verified product and Git write protection is available for this launch'],
+    [
+      'architecture_review_as_built',
+      undefined,
+      'no verified product and Git write protection is available for this launch',
+    ],
+    // A self-host launch that proved only its live root read-only is unprotected.
+    ['manual_test', 'self-host containment keeps the feature worktree and its Git state writable', undefined],
+    ['prd_audit', 'protection probe was inconclusive', undefined],
+  ] as const)(
+    'warns, then launches %s in its fallback checkout when protection is not proven (%s)',
+    async (step, unprotectedReason, defaultReason) => {
+      const trace: string[] = [];
+      const invoke = vi.fn(async (options: InvokeOptions): Promise<InvokeResult> => {
+        trace.push(`invoked in ${options.cwd}`);
+        return { success: true, output: 'validator evidence', exitCode: 0 };
+      });
+      const warn = vi.fn(async (_message: string, transition?: { type: string }) => {
+        if (transition?.type === 'ship_validator_fallback') trace.push('warned');
+      });
       const result = await executeProviderCandidates({
         step,
         configuredProviders: ['codex'],
         runtimes: new ProviderRuntimeSet([runtime('codex', { invoke })]),
         sessions: new ProviderSessionScope(vi.fn()),
         options: { prompt: 'validate', cwd: '/authoritative-worktree' },
-        allowShipValidatorFallback: true,
         warn,
-        prepareCandidateSelfHost: async () => ({
-          executable: 'fallback-validator',
-          env: {},
-          args: [],
-          cwd: '/isolated-fallback-checkout',
-          shipValidatorFallbackReason: 'product write protection unavailable',
-          teardown: async () => {},
-        }),
+        prepareShipValidatorFallback: recordingFallback(trace),
+        ...(unprotectedReason === undefined
+          ? {}
+          : {
+              prepareCandidateSelfHost: async () => ({
+                executable: 'live-root-contained-provider',
+                env: {},
+                args: [],
+                shipValidatorProtection: { kind: 'unprotected' as const, reason: unprotectedReason },
+                teardown: async () => {
+                  trace.push('self-host torn down');
+                },
+              }),
+            }),
       });
+
       expect(result).toMatchObject({ success: true, output: 'validator evidence' });
-      expect(invoke).toHaveBeenCalledOnce();
-      expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/isolated-fallback-checkout' }));
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining(`SHIP validator ${step}`),
-        expect.objectContaining({ type: 'ship_validator_fallback', step, provider: 'codex' }),
-      );
+      const reason = unprotectedReason ?? defaultReason;
+      expect(warn).toHaveBeenCalledWith(`SHIP validator ${step}: ${reason}.`, {
+        type: 'ship_validator_fallback',
+        step,
+        provider: 'codex',
+        reason,
+      });
+      // The warning precedes the launch, capture precedes every cleanup, and
+      // the checkout is released only once its edits are settled.
+      expect(trace).toEqual([
+        'fallback prepared',
+        'warned',
+        'invoked in /isolated-fallback-checkout',
+        'fallback settled',
+        'fallback released',
+        ...(unprotectedReason === undefined ? [] : ['self-host torn down']),
+      ]);
     },
   );
 
+  // Covers: task:1, task:2
+  it('refuses a SHIP validator whose launch is neither proven protected nor given a fallback', async () => {
+    const invoke = vi.fn(async (): Promise<InvokeResult> => ({ success: true, output: 'must not run', exitCode: 0 }));
+    const teardown = vi.fn(async () => {});
+    const result = await executeProviderCandidates({
+      step: 'manual_test',
+      configuredProviders: ['codex'],
+      runtimes: new ProviderRuntimeSet([runtime('codex', { invoke })]),
+      sessions: new ProviderSessionScope(vi.fn()),
+      options: { prompt: 'validate', cwd: '/authoritative-worktree' },
+      // Prepared, live-root contained, and silent about the feature worktree:
+      // this is not protection, and there is no fallback to capture edits.
+      prepareCandidateSelfHost: async () => ({ executable: 'contained-provider', env: {}, args: [], teardown }),
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      providerSetupExhaustion: { candidates: [{ provider: 'codex', capability: 'ship-validator-write-protection' }] },
+    });
+    expect(invoke).not.toHaveBeenCalled();
+    expect(teardown).toHaveBeenCalledOnce();
+  });
+
+  // Covers: task:2
+  it('never prepares a SHIP fallback for a step outside the three SHIP validators', async () => {
+    const prepareShipValidatorFallback = vi.fn();
+    const invoke = vi.fn(async (): Promise<InvokeResult> => ({ success: true, output: 'built', exitCode: 0 }));
+    const result = await executeProviderCandidates({
+      step: 'build',
+      configuredProviders: ['codex'],
+      runtimes: new ProviderRuntimeSet([runtime('codex', { invoke })]),
+      sessions: new ProviderSessionScope(vi.fn()),
+      options: { prompt: 'build', cwd: '/authoritative-worktree' },
+      prepareShipValidatorFallback,
+    });
+
+    expect(result.success).toBe(true);
+    expect(prepareShipValidatorFallback).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/authoritative-worktree' }));
+  });
+
+  // Covers: task:2, task:3
+  it('releases the self-host resource when the fallback checkout cannot be prepared', async () => {
+    const invoke = vi.fn(async (): Promise<InvokeResult> => ({ success: true, output: 'must not run', exitCode: 0 }));
+    const teardown = vi.fn(async () => {});
+    await expect(
+      executeProviderCandidates({
+        step: 'prd_audit',
+        configuredProviders: ['codex'],
+        runtimes: new ProviderRuntimeSet([runtime('codex', { invoke })]),
+        sessions: new ProviderSessionScope(vi.fn()),
+        options: { prompt: 'validate', cwd: '/authoritative-worktree' },
+        prepareCandidateSelfHost: async () => ({ executable: 'contained-provider', env: {}, args: [], teardown }),
+        prepareShipValidatorFallback: async () => {
+          throw new Error('git worktree add failed');
+        },
+      }),
+    ).rejects.toThrow('git worktree add failed');
+
+    expect(invoke).not.toHaveBeenCalled();
+    // The provider resource and its lease are owned by this teardown.
+    expect(teardown).toHaveBeenCalledOnce();
+  });
+
   // Covers: task:3, S2.2
-  it('settles a fallback handoff after the validator invocation and before its teardown', async () => {
-    const settled: string[] = [];
+  it('retains the fallback checkout and fails the validator when its edits cannot be captured', async () => {
+    const trace: string[] = [];
     const result = await executeProviderCandidates({
       step: 'manual_test',
       configuredProviders: ['codex'],
       runtimes: new ProviderRuntimeSet([
-        runtime('codex', { invoke: async () => ({ success: true, output: 'evidence', exitCode: 0 }) }),
+        runtime('codex', { invoke: async () => ({ success: true, output: 'PASS', exitCode: 0 }) }),
       ]),
       sessions: new ProviderSessionScope(vi.fn()),
-      options: { prompt: 'validate', cwd: '/authoritative' },
-      allowShipValidatorFallback: true,
-      prepareCandidateSelfHost: async () => ({
-        executable: 'fallback',
-        env: {},
-        args: [],
-        cwd: '/fallback',
-        shipValidatorFallbackReason: 'uncontained',
-        shipValidatorFallback: {
-          root: '/fallback',
-          settle: async () => {
-            settled.push('settled');
-          },
-        },
-        teardown: async () => {
-          settled.push('torn-down');
+      options: { prompt: 'validate', cwd: '/authoritative-worktree' },
+      prepareShipValidatorFallback: recordingFallback(trace, {
+        settle: async () => {
+          throw new Error('cannot capture unstaged validator edits: git diff exited 128');
         },
       }),
     });
-    expect(result.success).toBe(true);
-    expect(settled).toEqual(['settled', 'torn-down']);
+
+    expect(result.success).toBe(false);
+    expect(result.output).toContain('cannot capture unstaged validator edits');
+    expect(result.output).toContain('/isolated-fallback-checkout');
+    // Never released: the checkout is still the only copy of the edits.
+    expect(trace).toEqual(['fallback prepared', 'fallback settled']);
   });
 
   // Covers: task:1, S1.1, S1.2
-  it('keeps every SHIP validator inside its prepared boundary in serial and grouped launches', async () => {
-    const calls: Array<{ step: StepName; protected: boolean }> = [];
+  it('launches every SHIP validator in the feature worktree only on proven protection, serial and grouped', async () => {
+    const calls: Array<{ step: StepName; cwd: string | undefined; executable: string | undefined }> = [];
+    const prepareShipValidatorFallback = vi.fn();
+    const warn = vi.fn();
     const execute = async (step: 'manual_test' | 'prd_audit' | 'architecture_review_as_built') => {
       const invoke = vi.fn(async (options: InvokeOptions): Promise<InvokeResult> => {
-        calls.push({ step, protected: options.selfHost?.executable === 'protected-validator' });
+        calls.push({ step, cwd: options.cwd, executable: options.selfHost?.executable });
         return { success: true, output: `${step} evidence`, exitCode: 0 };
       });
       return executeProviderCandidates({
@@ -859,10 +964,16 @@ describe('executeProviderCandidates', () => {
         runtimes: new ProviderRuntimeSet([runtime('codex', { invoke })]),
         sessions: new ProviderSessionScope(vi.fn()),
         options: { prompt: 'validate', cwd: '/workspace' },
+        warn,
+        prepareShipValidatorFallback,
         prepareCandidateSelfHost: async () => ({
           executable: 'protected-validator',
           env: {},
           args: [],
+          shipValidatorProtection: {
+            kind: 'protected' as const,
+            evidence: 'probe confirmed product-not-writable and git-not-writable',
+          },
           teardown: async () => {},
         }),
       });
@@ -873,10 +984,15 @@ describe('executeProviderCandidates', () => {
       expect.objectContaining({ success: true }),
     ]);
     expect(calls).toEqual([
-      { step: 'manual_test', protected: true },
-      { step: 'prd_audit', protected: true },
-      { step: 'architecture_review_as_built', protected: true },
+      { step: 'manual_test', cwd: '/workspace', executable: 'protected-validator' },
+      { step: 'prd_audit', cwd: '/workspace', executable: 'protected-validator' },
+      { step: 'architecture_review_as_built', cwd: '/workspace', executable: 'protected-validator' },
     ]);
+    expect(prepareShipValidatorFallback).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: 'ship_validator_fallback' }),
+    );
   });
 
   it('falls through a typed setup-unavailable candidate without treating ordinary errors as fallback authority', async () => {
@@ -2940,6 +3056,7 @@ describe('executeProviderCandidates', () => {
             CODEX_HOME: join(worktreeRoot, '.daemon', 'scratch', 'feature-run', `1-codex-${candidate.step}`),
           },
           args: [],
+          shipValidatorProtection: { kind: 'protected' as const, evidence: 'fixture probe' },
           teardown: async () => {},
         }),
       });

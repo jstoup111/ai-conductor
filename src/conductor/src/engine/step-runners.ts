@@ -301,6 +301,7 @@ import {
 } from './build-review-scoped-run.js';
 import { resolveProviderModelPolicy, type ProviderModelPolicy } from './provider-model-policy.js';
 import type { ProviderSessionScope, ProviderSessionStore } from './provider-session.js';
+import { prepareShipValidatorFallbackCheckout } from './routing/host-region-entry.js';
 import {
   buildProviderAttemptMetadata,
   executeProviderCandidates,
@@ -1189,6 +1190,33 @@ export class DefaultStepRunner implements StepRunner {
     return this.worktreeLifecycle ? this.worktreeLifecycle.run(work) : work();
   }
 
+  /**
+   * The one place a dispatch learns how its SHIP validator falls back.  Every
+   * provider dispatch of this runner — ordinary, structured one-shot, serial,
+   * grouped or retried, self-host or not — spreads this same value, so no path
+   * can launch a validator without a fallback and no other step can obtain one.
+   */
+  private shipValidatorFallbackOption(
+    step: StepName,
+  ): Pick<ExecuteProviderCandidatesInput, 'prepareShipValidatorFallback'> {
+    if (!SHIP_VALIDATOR_STEPS.has(step)) return {};
+    return {
+      prepareShipValidatorFallback: (candidate, identity) =>
+        // Creating and removing the checkout both rewrite the shared .git.
+        this.mutateWorktree(() =>
+          prepareShipValidatorFallbackCheckout({
+            worktree: this.projectDir,
+            step: candidate.step,
+            providerKey: candidate.providerKey,
+            runId: identity.runId ?? this.runId,
+            attempt: identity.attempt,
+            nonce: randomUUID(),
+            ...(this.events === undefined ? {} : { emitter: this.events }),
+          }),
+        ).then((checkout) => ({ ...checkout, release: () => this.mutateWorktree(() => checkout.release()) })),
+    };
+  }
+
   private nextAuxiliaryTranscriptCaptureAttempt(step: StepName): number {
     const next = (this.auxiliaryTranscriptCaptureAttempts.get(step) ?? 0) + 1;
     this.auxiliaryTranscriptCaptureAttempts.set(step, next);
@@ -2066,7 +2094,7 @@ export class DefaultStepRunner implements StepRunner {
             prepareCandidateSelfHost:
               this.providerExecutionContext?.prepareCandidateSelfHost ?? this.prepareCandidateSelfHost,
             onPreparationRevoked,
-            allowShipValidatorFallback: SHIP_VALIDATOR_STEPS.has(step),
+            ...this.shipValidatorFallbackOption(step),
             prepareManagedSessionObservation: this.providerExecutionContext?.prepareManagedSessionObservation,
             onAttempt: this.providerAttempt,
             onCandidateStart: this.providerCandidateStart,
@@ -2179,6 +2207,7 @@ export class DefaultStepRunner implements StepRunner {
           prepareCandidateSelfHost:
             this.providerExecutionContext?.prepareCandidateSelfHost ?? this.prepareCandidateSelfHost,
           onPreparationRevoked,
+          ...this.shipValidatorFallbackOption(request.step),
           prepareManagedSessionObservation: this.providerExecutionContext?.prepareManagedSessionObservation,
           onAttempt: this.providerAttempt,
           onCandidateStart: this.providerCandidateStart,

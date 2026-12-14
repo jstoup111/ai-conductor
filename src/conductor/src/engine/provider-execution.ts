@@ -157,8 +157,72 @@ export interface ProviderCandidate {
  */
 export const SHIP_VALIDATOR_STEPS = new Set<StepName>(['manual_test', 'prd_audit', 'architecture_review_as_built']);
 
-function requiresPreparedShipValidatorBoundary(step: StepName): boolean {
-  return SHIP_VALIDATOR_STEPS.has(step);
+/**
+ * A dispatch-owned checkout for a SHIP validator whose write protection could
+ * not be established.  Its cwd, capture and release are one value: a fallback
+ * cannot be launched without the callback that preserves its edits.
+ */
+export interface ShipValidatorFallbackCheckout {
+  /** Detached checkout of the dispatch revision the validator runs in. */
+  readonly cwd: string;
+  /**
+   * Captures every product edit left in the checkout.  Resolves only once a
+   * verified durable copy exists or the checkout is confirmed unchanged.
+   */
+  settle(): Promise<void>;
+  /** Removes and deregisters the checkout.  Called only after `settle` resolved. */
+  release(): Promise<void>;
+}
+
+/** Allocates the fallback checkout for one candidate of one SHIP dispatch. */
+export type PrepareShipValidatorFallback = (
+  candidate: ProviderCandidate,
+  identity: { readonly runId: string | undefined; readonly attempt: number },
+) => Promise<ShipValidatorFallbackCheckout>;
+
+/**
+ * The single launch state of a SHIP validator.  It is either protected by a
+ * probe whose evidence is carried here, or it runs in a fallback checkout that
+ * always carries its reason and its capture callback.  No other combination
+ * can be constructed, so none can launch.
+ */
+export type ShipValidatorLaunch =
+  | { readonly kind: 'protected'; readonly evidence: string }
+  | { readonly kind: 'fallback'; readonly reason: string; readonly checkout: ShipValidatorFallbackCheckout };
+
+const SHIP_VALIDATOR_UNPREPARED_REASON = 'no verified product and Git write protection is available for this launch';
+
+/**
+ * Decides how a SHIP validator launches.  Protection must be affirmatively
+ * proven by the candidate's preparation; a prepared invocation that says
+ * nothing about the feature worktree (self-host live-root containment, for
+ * example, keeps that worktree writable) is unprotected and takes the fallback.
+ */
+export async function resolveShipValidatorLaunch(input: {
+  readonly candidate: ProviderCandidate;
+  readonly prepared: SelfHostInvocation | undefined;
+  readonly identity: { readonly runId: string | undefined; readonly attempt: number };
+  readonly prepareFallback: PrepareShipValidatorFallback | undefined;
+}): Promise<ShipValidatorLaunch | undefined> {
+  if (!SHIP_VALIDATOR_STEPS.has(input.candidate.step)) return undefined;
+  const protection = input.prepared?.shipValidatorProtection;
+  if (protection?.kind === 'protected' && protection.evidence.trim() !== '') {
+    return { kind: 'protected', evidence: protection.evidence };
+  }
+  const reason =
+    protection?.kind === 'unprotected' && protection.reason.trim() !== ''
+      ? protection.reason
+      : SHIP_VALIDATOR_UNPREPARED_REASON;
+  if (input.prepareFallback === undefined) {
+    throw new ProviderSetupUnavailableError({
+      provider: input.candidate.providerKey,
+      capability: 'ship-validator-write-protection',
+      reason: `SHIP validator ${input.candidate.step} cannot establish its protected launch boundary: ${reason}.`,
+      recoveryAction: 'Provide a protected validator launch or an isolated fallback checkout before retrying.',
+    });
+  }
+  const checkout = await input.prepareFallback(input.candidate, input.identity);
+  return { kind: 'fallback', reason, checkout };
 }
 
 /** Identity of one actual model ladder rung; step ownership remains unchanged. */
@@ -340,12 +404,11 @@ export interface ExecuteProviderCandidatesInput {
   /** Ends candidate-local preparation ownership when its lifecycle lease expires. */
   onPreparationRevoked?: (callback: () => void) => () => void;
   /**
-   * SHIP dispatches opt in to the unprotected fallback only after their caller
-   * has arranged its isolated checkout.  Keeping the opt-in at the caller
-   * prevents an ordinary provider invocation from silently weakening Task 1's
-   * prepared-boundary contract.
+   * Allocates the dispatch-owned checkout a SHIP validator runs in when its
+   * write protection is not proven.  Absent, an unprotected SHIP validator is
+   * refused before launch.  Never consulted for any other step.
    */
-  allowShipValidatorFallback?: boolean;
+  prepareShipValidatorFallback?: PrepareShipValidatorFallback;
   /** Candidate setup proving narrow telemetry access under a native read-only review policy. */
   prepareManagedSessionObservation?: (input: {
     readonly provider: string;
@@ -915,7 +978,7 @@ export async function executeProviderCandidates({
   withCandidateSafety,
   prepareCandidateSelfHost,
   onPreparationRevoked,
-  allowShipValidatorFallback = false,
+  prepareShipValidatorFallback,
   prepareManagedSessionObservation,
   warn,
   options,
@@ -1076,6 +1139,9 @@ export async function executeProviderCandidates({
       ReturnType<NonNullable<typeof ownedCandidateOptions.providerStreamObserverForCandidate>> | undefined;
     let invocation: Awaited<ReturnType<typeof invokeProviderCandidate>> | undefined;
     let selfHost: SelfHostInvocation | undefined;
+    let shipLaunch: ShipValidatorLaunch | undefined;
+    let shipFallbackSettled = false;
+    let shipFallbackFailure: string | undefined;
     let setupUnavailable: ProviderSetupUnavailable | undefined;
     const cachedUnavailable = runtime.runWideUnavailable !== undefined;
     let schemaScratchHome: string | undefined;
@@ -1102,7 +1168,7 @@ export async function executeProviderCandidates({
           ? {
               ...ownedCandidateOptions,
               ...overrides,
-              ...(selfHost?.cwd === undefined ? {} : { cwd: selfHost.cwd }),
+              ...(shipLaunch?.kind === 'fallback' ? { cwd: shipLaunch.checkout.cwd } : {}),
               streamConsumer: candidateObserver,
               onProviderStream: candidateObserver.onProviderStream,
               ...(selfHost ? { selfHost } : {}),
@@ -1111,10 +1177,14 @@ export async function executeProviderCandidates({
             ? {
                 ...ownedCandidateOptions,
                 ...overrides,
-                ...(selfHost.cwd === undefined ? {} : { cwd: selfHost.cwd }),
+                ...(shipLaunch?.kind === 'fallback' ? { cwd: shipLaunch.checkout.cwd } : {}),
                 selfHost,
               }
-            : { ...ownedCandidateOptions, ...overrides };
+            : {
+                ...ownedCandidateOptions,
+                ...overrides,
+                ...(shipLaunch?.kind === 'fallback' ? { cwd: shipLaunch.checkout.cwd } : {}),
+              };
         invocation = await invokeProviderCandidate({
           providerKey,
           runtime,
@@ -1173,6 +1243,20 @@ export async function executeProviderCandidates({
       return invocationResult;
     };
     const invoke = async (): Promise<InvokeResult> => {
+      const result = await invokeCandidate();
+      if (shipFallbackFailure === undefined || shipLaunch?.kind !== 'fallback') return result;
+      // The validator ran, but its product edits are not durably preserved.
+      // Its verdict cannot settle as though they were.
+      return {
+        ...result,
+        success: false,
+        exitCode: result.exitCode === 0 ? 1 : result.exitCode,
+        output:
+          `SHIP validator ${step} fallback edits could not be captured: ${shipFallbackFailure}. ` +
+          `The fallback checkout is retained at ${shipLaunch.checkout.cwd}.`,
+      };
+    };
+    const invokeCandidate = async (): Promise<InvokeResult> => {
       try {
         // The REPL path supplies no stream consumer
         // (adr-2026-08-24-one-dispatch-member-on-the-provider-contract, and the
@@ -1191,23 +1275,20 @@ export async function executeProviderCandidates({
             selfHostCaptureIdentity,
             onPreparationRevoked,
           );
-          const fallbackReason = selfHost?.shipValidatorFallbackReason;
-          if (requiresPreparedShipValidatorBoundary(step) && (selfHost === undefined || fallbackReason !== undefined)) {
-            if (!allowShipValidatorFallback || selfHost === undefined || selfHost.cwd === undefined) {
-              throw new ProviderSetupUnavailableError({
-                provider: providerKey,
-                capability: 'ship-validator-write-protection',
-                reason: `SHIP validator ${step} cannot establish its protected launch boundary.`,
-                recoveryAction:
-                  'Provide a protected validator launch or an isolated fallback checkout before retrying.',
-              });
-            }
-            const reason = fallbackReason ?? 'protected launch boundary unavailable';
-            await warn?.(`SHIP validator ${step}: ${reason}.`, {
+          shipLaunch = await resolveShipValidatorLaunch({
+            candidate,
+            prepared: selfHost,
+            identity: { runId, attempt: captureAttempt ?? attempt },
+            prepareFallback: prepareShipValidatorFallback,
+          });
+          if (shipLaunch?.kind === 'fallback') {
+            // ADR ship-validator-protection-fallback D1: the operator sees the
+            // validator and reason before the launch, and nothing waits on it.
+            await warn?.(`SHIP validator ${step}: ${shipLaunch.reason}.`, {
               type: 'ship_validator_fallback',
               step,
               provider: providerKey,
-              reason,
+              reason: shipLaunch.reason,
             });
           }
           // ADR daemon-session-command-contracts D6 (#3022): a read-only
@@ -1284,7 +1365,18 @@ export async function executeProviderCandidates({
         } finally {
           try {
             try {
-              await selfHost?.shipValidatorFallback?.settle();
+              // Capture precedes every cleanup that could destroy its source.
+              // A failed capture keeps the checkout: releasing it would
+              // discard the only copy of the validator's edits.
+              if (shipLaunch?.kind === 'fallback') {
+                try {
+                  await shipLaunch.checkout.settle();
+                  shipFallbackSettled = true;
+                } catch (error) {
+                  shipFallbackFailure = error instanceof Error ? error.message : String(error);
+                }
+                if (shipFallbackSettled) await shipLaunch.checkout.release();
+              }
             } finally {
               await selfHost?.teardown();
             }

@@ -99,7 +99,13 @@ describe('self-host live-boundary events', () => {
   });
 
   let lastPrepared:
-    { originalCatalogHome?: string; scratchRoot?: string; cwd?: string; env: NodeJS.ProcessEnv } | undefined;
+    | {
+        originalCatalogHome?: string;
+        scratchRoot?: string;
+        shipValidatorProtection?: { kind: 'protected' | 'unprotected' };
+        env: NodeJS.ProcessEnv;
+      }
+    | undefined;
   function harness(
     work: () => Promise<StepRunResult>,
     options: {
@@ -484,34 +490,57 @@ describe('self-host live-boundary events', () => {
     expect(lastPrepared?.scratchRoot).toBe(projectRoot);
   });
 
-  // Covers: task:2, S1.3
-  it('gives concurrent uncontained SHIP validators independent fallback checkouts', async () => {
-    await writeState(join(projectRoot, 'conduct-state.json'), { ...BUILD_ONLY, manual_test: 'pending' });
-    const { conductor, persister, providerExecution } = harness(
-      async () => {
-        const first = lastPrepared!;
-        const sibling = await providerExecution.prepareCandidateSelfHost!(
-          { step: 'manual_test', providerKey: 'claude', model: 'opus', effort: 'high' } as never,
-          {} as never,
-          { step: 'manual_test', runId: 'live-boundary-events', attempt: 2 },
-        );
-        try {
-          expect(first.cwd).toBeDefined();
-          expect(sibling?.cwd).toBeDefined();
-          expect(sibling?.cwd).not.toBe(first.cwd);
-          await writeFile(join(first.cwd!, 'fixture.txt'), 'first validator\n');
-          await execa('git', ['add', 'fixture.txt'], { cwd: first.cwd });
-          await execa('git', ['commit', '-m', 'validator edit'], { cwd: first.cwd });
-          expect(await readFile(join(projectRoot, 'fixture.txt'), 'utf8')).toBe('original\n');
-          expect(await readFile(join(sibling!.cwd!, 'fixture.txt'), 'utf8')).toBe('original\n');
+  // Covers: task:1, task:2
+  it.each([
+    [true, 'self-host containment keeps the feature worktree and its Git state writable'],
+    [false, 'self-host containment unavailable (containment disabled by configuration)'],
+  ] as const)(
+    'never prepares a SHIP validator as write-protected on self-host containment alone (contained: %s)',
+    async (contained, reason) => {
+      // The containment probe proves the live checkout read-only, which this
+      // fixture models with the directory mode as the contained-drift case does.
+      if (contained) await chmod(liveCheckout, 0o555);
+      const prepared: Array<{ step: string; protection: unknown }> = [];
+      const { conductor, persister, providerExecution } = harness(
+        async () => {
+          prepared.push({ step: 'build', protection: lastPrepared?.shipValidatorProtection });
+          for (const [index, step] of (
+            ['manual_test', 'prd_audit', 'architecture_review_as_built'] as const
+          ).entries()) {
+            const validator = await providerExecution.prepareCandidateSelfHost!(
+              { step, providerKey: 'claude', model: 'opus', effort: 'high' } as never,
+              {} as never,
+              { step, runId: 'live-boundary-events', attempt: index + 2 },
+            );
+            try {
+              prepared.push({ step, protection: validator?.shipValidatorProtection });
+            } finally {
+              await validator?.teardown();
+            }
+          }
           return { success: true, output: 'done' };
-        } finally {
-          await sibling?.teardown();
-        }
-      },
-      { containment: false, fromStep: 'manual_test' },
-    );
-    await conductor.run();
-    persister.stop();
-  });
+        },
+        { containment: contained },
+      );
+
+      await conductor.run();
+      persister.stop();
+
+      // Asserted after the run, so a preparation that never happened fails
+      // here.  Every SHIP validator is reported unprotected, with the reason
+      // the operator will be shown; BUILD carries no such verdict.
+      const unprotected = { kind: 'unprotected', reason };
+      expect(prepared).toEqual([
+        { step: 'build', protection: undefined },
+        { step: 'manual_test', protection: unprotected },
+        { step: 'prd_audit', protection: unprotected },
+        { step: 'architecture_review_as_built', protection: unprotected },
+      ]);
+      if (contained) {
+        expect((await events()).filter((event) => event.type === 'self_host_containment_verdict')).toEqual([
+          expect.objectContaining({ contained: true }),
+        ]);
+      }
+    },
+  );
 });

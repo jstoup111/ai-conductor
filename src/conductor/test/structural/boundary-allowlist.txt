@@ -76,7 +76,6 @@ engine/closeout-tail.ts -> filesystem
 engine/conduct-state-lease.ts -> filesystem
 engine/conductor.ts -> clock
 engine/conductor.ts -> filesystem
-engine/conductor.ts -> git
 engine/conductor.ts -> process
 engine/config.ts -> filesystem
 engine/cost-rollup.ts -> filesystem

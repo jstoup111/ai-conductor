@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -74,7 +74,12 @@ async function fixture(): Promise<string> {
 
 const APPROVED = { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'APPROVED', reachability: [], driftNotes: [] };
 
-function harness(projectDir: string, featureDesc?: string, finalStructuredResult: unknown = APPROVED) {
+function harness(
+  projectDir: string,
+  featureDesc?: string,
+  finalStructuredResult: unknown = APPROVED,
+  options: { readonly unprotected?: (step: string) => void } = {},
+) {
   const invoke = vi.fn(
     async (_options: InvokeOptions): Promise<InvokeResult> =>
       ({
@@ -107,12 +112,22 @@ function harness(projectDir: string, featureDesc?: string, finalStructuredResult
       configuredProviders: ['claude'],
       runtimes,
       sessions,
-      prepareCandidateSelfHost: async () => ({
-        executable: 'test-provider',
-        env: {},
-        args: [],
-        teardown: async () => {},
-      }),
+      ...(options.unprotected === undefined
+        ? {
+            prepareCandidateSelfHost: async () => ({
+              executable: 'test-provider',
+              env: {},
+              args: [],
+              shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
+              teardown: async () => {},
+            }),
+          }
+        : {
+            // No candidate preparation at all: the non-self-host default.
+            warn: (_message, transition) => {
+              if (transition.type === 'ship_validator_fallback') options.unprotected!(transition.step);
+            },
+          }),
     },
   });
   return { invoke, stepRunner };
@@ -133,6 +148,25 @@ describe('architecture_review_as_built dispatch with the real input projection',
     expect(result.asBuiltFault).toBeUndefined();
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke.mock.calls[0]![0].prompt).toContain('c-big.ts');
+  });
+
+  // Covers: task:2
+  it('runs the structured review in its own checkout when no write protection is proven', async () => {
+    const root = await fixture();
+    const warned: string[] = [];
+    const { invoke, stepRunner } = harness(root, 'feature', APPROVED, { unprotected: (step) => warned.push(step) });
+
+    const result = await stepRunner.run('architecture_review_as_built', { complexity_tier: 'M' });
+
+    expect(result).toMatchObject({ success: true });
+    expect(result.asBuiltFault).toBeUndefined();
+    expect(warned).toEqual(['architecture_review_as_built']);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    const cwd = invoke.mock.calls[0]![0].cwd!;
+    expect(cwd.startsWith(join(root, '.daemon', 'fallback-validators'))).toBe(true);
+    expect(cwd).toContain(`${sep}architecture_review_as_built${sep}`);
+    const { stdout } = await execFileAsync('git', ['-C', root, 'worktree', 'list', '--porcelain']);
+    expect(stdout).not.toContain('fallback-validators');
   });
 
   it("projects the feature's own plan when the repository holds plans for other features", async () => {

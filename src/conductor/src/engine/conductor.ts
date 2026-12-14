@@ -6,7 +6,6 @@ import {
   access as accessFile,
   unlink as unlinkFile,
   stat,
-  symlink,
 } from 'node:fs/promises';
 import { registerSighupPersistence } from './sighup-persistence.js';
 import { manualTestBlockerClause } from './manual-test-blocker.js';
@@ -299,9 +298,13 @@ import {
   routedWorkOutstanding,
 } from './routing/round-admission.js';
 import {
-  captureFallbackValidatorHandoff,
+  deliverFallbackValidatorHandoffs,
   enterHostRegion,
   hostCarriesTasklessObligation,
+  FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX,
+  heldFallbackValidatorHandoffs,
+  pendingFallbackValidatorHandoffs,
+  retireFlatFallbackValidatorHandoffs,
   verifyGreenAcceptance,
 } from './routing/host-region-entry.js';
 import { settleDerivedNoOpHost } from './routing/routed-exit.js';
@@ -8444,52 +8447,22 @@ export class Conductor {
             if (!acquiredBoundaryLease.containment.contained) return invocation;
             return { ...invocation, ...wrapForContainment(invocation, bindSet) };
           };
-          const prepareShipValidatorFallback = async (): Promise<
-            { cwd: string; fallback: NonNullable<SelfHostInvocation['shipValidatorFallback']> } | undefined
-          > => {
-            if (acquiredBoundaryLease.containment.contained || !SHIP_VALIDATOR_STEPS.has(candidate.step))
-              return undefined;
-            // The fallback is deliberately a detached worktree at the exact
-            // inspected revision. It keeps the authoritative feature worktree
-            // and sibling validators untouched while the validator itself
-            // remains able to write its local evidence and runtime scratch.
-            const fallbackRoot = join(
-              this.projectRoot,
-              '.daemon',
-              'fallback-validators',
-              identity!.runId,
-              String(identity!.attempt),
-              candidate.step,
-              `${candidate.providerKey}-${randomUUID()}`,
-            );
-            await mkdir(dirname(fallbackRoot), { recursive: true });
-            const revision = await currentCommitSha(this.projectRoot);
-            if (!revision) throw new Error('Cannot provision SHIP validator fallback without a dispatch revision.');
-            await execa('git', ['worktree', 'add', '--detach', fallbackRoot, revision], { cwd: this.projectRoot });
-            // Validators own evidence below .pipeline; link only that owned
-            // destination back to the feature worktree while keeping every
-            // product and Git path in the independent detached checkout.
-            const evidenceRoot = join(this.projectRoot, '.pipeline');
-            await mkdir(evidenceRoot, { recursive: true });
-            await symlink(evidenceRoot, join(fallbackRoot, '.pipeline'), 'dir');
-            const id = `${identity!.runId}-${identity!.attempt}-${candidate.step}-${randomUUID()}`;
-            return {
-              cwd: fallbackRoot,
-              fallback: {
-                root: fallbackRoot,
-                settle: async () => {
-                  await captureFallbackValidatorHandoff({
-                    fallbackRoot,
-                    evidenceRoot,
-                    id,
-                    revision,
-                    step: candidate.step,
-                    git: makeGitRunner(fallbackRoot),
-                  });
+          // Self-host containment proves the LIVE checkout read-only and the
+          // feature worktree WRITABLE.  That is the opposite of SHIP validator
+          // protection, so a SHIP validator never launches as protected on the
+          // strength of it: the executor sends it to its fallback checkout.
+          const shipValidatorProtection: Pick<SelfHostInvocation, 'shipValidatorProtection'> = SHIP_VALIDATOR_STEPS.has(
+            candidate.step,
+          )
+            ? {
+                shipValidatorProtection: {
+                  kind: 'unprotected',
+                  reason: acquiredBoundaryLease.containment.contained
+                    ? 'self-host containment keeps the feature worktree and its Git state writable'
+                    : `self-host containment unavailable (${acquiredBoundaryLease.containment.reason})`,
                 },
-              },
-            };
-          };
+              }
+            : {};
           // Until a context is returned its setup owns this window.  If any
           // allocation or verification precondition fails, there is no executor
           // teardown to close it on the candidate's behalf.
@@ -8528,20 +8501,13 @@ export class Conductor {
               events: this.events,
             });
             ownershipTransferred = true;
-            const fallback = await prepareShipValidatorFallback();
             return prepareInvocation({
               executable,
               env: home.childEnv(),
               args: home.childArgs(),
               originalCatalogHome: providerHome,
               scratchRoot: this.projectRoot,
-              ...(fallback === undefined
-                ? {}
-                : {
-                    cwd: fallback.cwd,
-                    shipValidatorFallback: fallback.fallback,
-                    shipValidatorFallbackReason: 'self-host containment unavailable',
-                  }),
+              ...shipValidatorProtection,
               teardown: async () => {
                 try {
                   await home.teardown();
@@ -8566,20 +8532,13 @@ export class Conductor {
             injectedToken: daemonToken,
           });
           ownershipTransferred = true;
-          const fallback = await prepareShipValidatorFallback();
           return prepareInvocation({
             executable: provider.defaultExecutable,
             env: { ...sandbox.childEnv(), ...(daemonToken ? { CLAUDE_CODE_OAUTH_TOKEN: daemonToken } : {}) },
             args: [],
             originalCatalogHome: providerHome,
             scratchRoot: this.projectRoot,
-            ...(fallback === undefined
-              ? {}
-              : {
-                  cwd: fallback.cwd,
-                  shipValidatorFallback: fallback.fallback,
-                  shipValidatorFallbackReason: 'self-host containment unavailable',
-                }),
+            ...shipValidatorProtection,
             teardown: async () => {
               try {
                 await sandbox.teardown();
@@ -9964,6 +9923,78 @@ export class Conductor {
       return { action: 'return' };
     };
 
+    // How many times captured validator edits have sent this run back to
+    // BUILD.  Bounded like every other gate kickback so edits BUILD cannot
+    // settle eventually reach a human instead of cycling.
+    let validatorHandoffKickbacks = 0;
+    /**
+     * ADR ship-validator-protection-fallback D2: product edits a fallback
+     * validator left behind are unverified code.  While any captured handoff
+     * has not reached a BUILD owner, nothing after the BUILD region may run:
+     * the run returns to BUILD through the existing kickback and routed-round
+     * path, which restages test_suite, build_review and the validators.
+     */
+    const routePendingValidatorHandoffs = async (): Promise<
+      { action: 'none' } | { action: 'return' } | { action: 'continue'; nextIndex: number }
+    > => {
+      const halt = async (reason: string): Promise<{ action: 'return' }> => {
+        await this.writeHaltMarker(reason + '\n', 'needs-human');
+        await this.persistPendingStateChanges(state, 'persist conductor transition');
+        const prUrl = await this.surfaceRemediationPr(reason);
+        await this.emitLoopHalt(reason, prUrl);
+        process.off('SIGINT', sigintHandler);
+        process.off('SIGTERM', sigterm);
+        return { action: 'return' };
+      };
+      // Reaching a post-BUILD step means the flat BUILD region completed with
+      // whatever handoffs it held; a later BUILD must not be handed them again.
+      await retireFlatFallbackValidatorHandoffs(this.projectRoot);
+      const pending = await pendingFallbackValidatorHandoffs(this.projectRoot);
+      if (pending.kind === 'refused') {
+        return halt(`SHIP validator edits cannot be handed to BUILD: ${pending.detail}`);
+      }
+      if (pending.handoffs.length === 0) return { action: 'none' };
+      const ids = pending.handoffs.map((handoff) => handoff.id);
+      const evidence =
+        `SHIP validation ran without write protection and left unverified product edits ` +
+        `(captured handoff ${ids.join(', ')}). BUILD must apply, test and review them before SHIP can finish.`;
+      if (validatorHandoffKickbacks >= MAX_KICKBACKS_PER_GATE) {
+        return halt(
+          `SHIP validator edits were handed to BUILD ${validatorHandoffKickbacks} times and validation ` +
+            `still leaves unverified product edits.\n${evidence}`,
+        );
+      }
+      validatorHandoffKickbacks++;
+      const source = pending.handoffs[0]!.step;
+      await this.events.emit(
+        this.stampGateTier({
+          type: 'kickback',
+          from: source,
+          to: 'build',
+          evidence,
+          count: validatorHandoffKickbacks,
+        }),
+      );
+      const routedAdmission = await this.admitRoutedValidatorHandoffKickback(
+        state,
+        ids,
+        source,
+        validatorHandoffKickbacks,
+      );
+      switch (routedAdmission.kind) {
+        case 'admitted':
+          break;
+        case 'exhausted':
+        case 'halted':
+          return halt(routedAdmission.reason);
+        default:
+          return assertNever(routedAdmission);
+      }
+      if (await this.stopIfPrMerged(state, sigintHandler, sigterm)) return { action: 'return' };
+      const navigationIndex = await this.navigateStateBack(state, 'build', steps);
+      return { action: 'continue', nextIndex: navigationIndex - 1 }; // for-loop i++ lands on build
+    };
+
     const breadcrumb = this._breadcrumb;
     const emitTracked = (ev: Parameters<typeof this.events.emit>[0]) => {
       breadcrumb.lastEventType = ev.type;
@@ -10154,6 +10185,15 @@ export class Conductor {
             activeChild = routed.activeChild;
             i = routed.index - 1;
             continue stepLoop;
+          }
+          // Unverified validator edits are unfinished BUILD work too.
+          if (indexOf('build') >= 0) {
+            const handoffs = await routePendingValidatorHandoffs();
+            if (handoffs.action === 'return') return;
+            if (handoffs.action === 'continue') {
+              i = handoffs.nextIndex;
+              continue stepLoop;
+            }
           }
         }
 
@@ -13181,6 +13221,9 @@ export class Conductor {
         pendingRetryHints.delete(step.name);
         if (step.name === 'build') {
           const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
+          // A routed host owns only the handoffs its round's record bound to
+          // it.  Any other BUILD is the flat feature, which owns them all.
+          let handoffOwner: { host: ChildId; roundId: RoundId } | undefined;
           if (slug) {
             const execution = resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
             if (execution.source === 'routed-host' && execution.roundId !== undefined) {
@@ -13189,31 +13232,10 @@ export class Conductor {
                 route.kind === 'record' ? route.record.allocation[execution.target.child]?.retryHint : undefined;
               if (workOrder && !retryHint?.includes(workOrder))
                 retryHint = [retryHint, workOrder].filter(Boolean).join('\n\n');
-              // A validator fallback cannot safely apply its own product delta.
-              // The routed BUILD owner receives a durable exact copy instead;
-              // make that input explicit in the BUILD dispatch so the owner
-              // applies, tests, and reviews it in its normal region.
-              const handoffDir = join(
-                this.projectRoot,
-                '.pipeline',
-                'children',
-                String(execution.target.child),
-                'fallback-validator-handoffs',
-              );
-              try {
-                const handoffs = (await readdir(handoffDir)).filter((entry) => entry.endsWith('.json')).sort();
-                if (handoffs.length > 0) {
-                  const handoffHint =
-                    `Apply and verify the captured validator product edits from ${relative(this.projectRoot, handoffDir)}/` +
-                    `${handoffs.join(', ')}. Preserve any conflicting operator edits; do not treat the handoff files themselves as product evidence.`;
-                  if (!retryHint?.includes(handoffHint))
-                    retryHint = [retryHint, handoffHint].filter(Boolean).join('\n\n');
-                }
-              } catch {
-                // No captured fallback edits is the ordinary routed BUILD case.
-              }
+              handoffOwner = { host: execution.target.child, roundId: execution.roundId };
             }
           }
+          retryHint = await this.withValidatorHandoffHint(retryHint, handoffOwner);
         }
         // Adopt compatibility inputs before durable recovery reads its child
         // region. Otherwise an open action case with only a legacy flat work
@@ -18977,6 +18999,8 @@ export class Conductor {
     state: ConductState,
     input: {
       readonly findingId: (host: ChildId) => string;
+      /** Further taskless findings of the same round, owner and host. */
+      readonly additionalFindingIds?: readonly string[];
       readonly reason: string;
       readonly retryHint?: string;
       readonly preflightReceipt?: (input: {
@@ -19117,16 +19141,14 @@ export class Conductor {
     const created = await createRouteRecord(this.projectRoot, slug, {
       roundId,
       kind: 'audit',
-      items: [
-        {
-          findingId: input.findingId(host),
-          kind: 'audit',
-          owner: ownership.owner as ChildId,
-          host,
-          reason,
-          fallback: [],
-        },
-      ],
+      items: [input.findingId(host), ...(input.additionalFindingIds ?? [])].map((findingId) => ({
+        findingId,
+        kind: 'audit' as const,
+        owner: ownership.owner as ChildId,
+        host,
+        reason,
+        fallback: [],
+      })),
       allocation: {
         [host]: {
           remTaskIds: [],
@@ -19232,6 +19254,83 @@ export class Conductor {
             : { kind: 'halted', reason: charged.reason };
       },
     });
+  }
+
+  /**
+   * Routes captured validator edits to their BUILD owner.  Each handoff
+   * becomes one finding of the round, so the route record itself names the
+   * host that must receive it; nothing else decides ownership.
+   */
+  private async admitRoutedValidatorHandoffKickback(
+    state: ConductState,
+    handoffIds: readonly string[],
+    source: StepName,
+    count: number,
+  ): ReturnType<Conductor['admitRoutedTasklessKickback']> {
+    const findingIds = handoffIds.map((id) => `${FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX}${id}`);
+    return this.admitRoutedTasklessKickback(state, {
+      findingId: () => findingIds[0]!,
+      additionalFindingIds: findingIds.slice(1),
+      reason: 'ship-validator-handoff',
+      retryHint:
+        'SHIP validation ran without write protection and left product edits in its own checkout. ' +
+        'Apply, test and commit the captured validator handoffs delivered to this BUILD region.',
+      mutateReceipt: async ({ slug, roundId }) => {
+        const stored = await readRouteRecord(this.projectRoot, slug, roundId);
+        if (stored.kind !== 'record') return { kind: 'halted', reason: `record is ${stored.kind}` };
+        const receipt = {
+          ...emptyUnsettledReceipt(),
+          ...stored.record.receipt,
+          echo: { ...stored.record.receipt.echo, [source]: count },
+        };
+        const wrote = await writeRouteRecord(this.projectRoot, stored, { ...stored.record, receipt });
+        return wrote.kind === 'updated'
+          ? { kind: 'charged' }
+          : { kind: 'halted', reason: `echo.${source} write refused: ${wrote.kind}` };
+      },
+    });
+  }
+
+  /**
+   * Tells a BUILD dispatch which captured validator edits it owns.  The hint
+   * is derived from what the owner durably holds on every dispatch, so it
+   * survives a restart and never names another round's handoffs.
+   */
+  private async withValidatorHandoffHint(
+    retryHint: string | undefined,
+    owner: { readonly host: ChildId; readonly roundId: RoundId } | undefined,
+  ): Promise<string | undefined> {
+    if (owner === undefined) {
+      const pending = await pendingFallbackValidatorHandoffs(this.projectRoot);
+      const delivered =
+        pending.kind === 'refused'
+          ? pending
+          : await deliverFallbackValidatorHandoffs({
+              worktree: this.projectRoot,
+              ids: pending.handoffs.map((handoff) => handoff.id),
+              owner: undefined,
+              emitter: this.events,
+            });
+      if (delivered.kind === 'refused') {
+        this.log?.(`WARNING: SHIP validator handoff not delivered to BUILD — ${delivered.detail}`);
+      }
+    }
+    const held = await heldFallbackValidatorHandoffs(this.projectRoot, owner);
+    if (held.kind === 'refused') {
+      this.log?.(`WARNING: SHIP validator handoff unreadable for BUILD — ${held.detail}`);
+      return retryHint;
+    }
+    if (held.paths.length === 0) return retryHint;
+    const hint =
+      'SHIP validation ran without write protection and left product edits in its own checkout. ' +
+      'They are NOT in this worktree. Each file below is one captured handoff (JSON): `transitions` holds ' +
+      'base64 `git diff --binary` patches that replay in order from commit `revision`, and `additions` holds ' +
+      'untracked files (base64 `bytes`, `mode`) and symlinks (`target`). Apply the edits that are correct to ' +
+      'this worktree, verify them, and COMMIT the result. Where an edit conflicts with existing or operator ' +
+      'changes, keep both versions and resolve them here. Content already applied needs no second application. ' +
+      'The handoff files are engine evidence, not product code:\n' +
+      held.paths.map((path) => `- ${relative(this.projectRoot, path)}`).join('\n');
+    return retryHint?.includes(hint) ? retryHint : [retryHint, hint].filter(Boolean).join('\n\n');
   }
 
   /** Records the taskless routed receipt for a post-region custom-step kickback. */

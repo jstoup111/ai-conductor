@@ -94,6 +94,7 @@ function runner(
           env: providerKey === 'codex' ? { CODEX_HOME: home } : {},
           args: [],
           scratchRoot: projectDir,
+          shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
           teardown: async () => {
             if (providerKey === 'codex') await rm(home, { recursive: true, force: true });
           },
