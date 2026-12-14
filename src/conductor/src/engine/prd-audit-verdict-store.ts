@@ -8,6 +8,13 @@ import {
   type PrdAuditJudgment,
 } from './prd-audit-contract.js';
 import { recordPrdAuditLap, type PrdAuditHistoryEvents } from './prd-audit-history.js';
+import {
+  captureReviewCoverage,
+  parseReviewCoverage,
+  type ReviewCoverage,
+  type ReviewCoverageAuthority,
+  type ReviewCoverageInventory,
+} from './review-coverage.js';
 
 /** Engine-owned authority; the adjacent Markdown report is only a derived view. */
 export const PRD_AUDIT_VERDICT_PATH = '.pipeline/prd-audit.json';
@@ -39,6 +46,18 @@ export interface PersistedPrdAuditVerdict {
   readonly diagnostics: readonly string[];
   /** Engine-derived routing/display projections, never reviewer or operator authority. */
   readonly recordedDispositions: readonly PrdAuditRecordedDisposition[];
+  /** Optional complete replay authority for a successful audit judgment. */
+  readonly reviewCoverage?: ReviewCoverage;
+}
+
+export interface PrdAuditCoverageAuthority extends Omit<ReviewCoverageAuthority, 'gate' | 'attempt'> {}
+
+export interface PrdAuditVerdictEvidence extends Omit<
+  PersistedPrdAuditVerdict,
+  'attemptId' | 'codeStamp' | 'reviewCoverage'
+> {
+  readonly reviewCoverageInventory?: ReviewCoverageInventory;
+  readonly reviewCoverageAuthority?: PrdAuditCoverageAuthority;
 }
 
 export type ReadPrdAuditVerdictResult =
@@ -190,6 +209,12 @@ function validRecordedDisposition(value: unknown): value is PrdAuditRecordedDisp
   );
 }
 
+function successfulJudgment(value: PrdAuditJudgment): boolean {
+  return (
+    value.criterionJudgments.every((judgment) => judgment.grade === 'PASS') && value.noOwnerObservations.length === 0
+  );
+}
+
 /** Render a human-readable view. No machine reader may treat this text as authority. */
 export function renderPrdAuditReport(value: PersistedPrdAuditVerdict): string {
   const lines = [
@@ -246,11 +271,39 @@ async function atomicWrite(path: string, contents: string): Promise<void> {
  */
 export async function persistPrdAuditVerdict(
   worktree: string,
-  evidence: Omit<PersistedPrdAuditVerdict, 'attemptId' | 'codeStamp'>,
+  evidence: PrdAuditVerdictEvidence,
   identity: Pick<PersistedPrdAuditVerdict, 'attemptId' | 'codeStamp'>,
   dependencies: PrdAuditVerdictStoreDependencies = {},
 ): Promise<PersistedPrdAuditVerdict> {
-  const value: PersistedPrdAuditVerdict = { ...evidence, ...identity };
+  if ((evidence.reviewCoverageInventory === undefined) !== (evidence.reviewCoverageAuthority === undefined)) {
+    throw new PrdAuditVerdictPersistenceError(
+      'authority',
+      new Error('review coverage inventory and authority must be supplied together'),
+    );
+  }
+  const coverage =
+    evidence.reviewCoverageInventory === undefined
+      ? undefined
+      : captureReviewCoverage(evidence.reviewCoverageInventory, {
+          ...evidence.reviewCoverageAuthority!,
+          gate: 'prd_audit',
+          attempt: identity.attemptId,
+        });
+  if (
+    evidence.reviewCoverageInventory !== undefined &&
+    (!evidence.complete || !successfulJudgment(evidence.judgment) || coverage === undefined)
+  ) {
+    throw new PrdAuditVerdictPersistenceError(
+      'authority',
+      new Error('review coverage requires a complete successful judgment with valid engine bindings'),
+    );
+  }
+  const { reviewCoverageInventory: _inventory, reviewCoverageAuthority: _authority, ...bareEvidence } = evidence;
+  const value: PersistedPrdAuditVerdict = {
+    ...bareEvidence,
+    ...identity,
+    ...(coverage === undefined ? {} : { reviewCoverage: coverage }),
+  };
   const write = dependencies.write ?? atomicWrite;
   const render = dependencies.render ?? renderPrdAuditReport;
   try {
@@ -306,9 +359,18 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: unsupported typed evidence version ${raw.judgment.version}`,
     };
   }
+  const expectedKeys = [
+    'attemptId',
+    'codeStamp',
+    'complete',
+    'judgment',
+    'diagnostics',
+    'recordedDispositions',
+    ...(raw && isRecord(raw) && raw.reviewCoverage !== undefined ? ['reviewCoverage'] : []),
+  ];
   if (
     !isRecord(raw) ||
-    !exactKeys(raw, ['attemptId', 'codeStamp', 'complete', 'judgment', 'diagnostics', 'recordedDispositions']) ||
+    !exactKeys(raw, expectedKeys) ||
     !nonEmptyText(raw.attemptId) ||
     (raw.codeStamp !== null && !nonEmptyText(raw.codeStamp)) ||
     typeof raw.complete !== 'boolean' ||
@@ -320,6 +382,21 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
   ) {
     return { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid persisted envelope` };
   }
+  const coverage = raw.reviewCoverage === undefined ? undefined : parseReviewCoverage(raw.reviewCoverage);
+  if (
+    coverage !== undefined &&
+    (coverage.kind !== 'available' ||
+      coverage.coverage.gate !== 'prd_audit' ||
+      coverage.coverage.attempt !== raw.attemptId ||
+      !raw.complete ||
+      raw.diagnostics.length > 0 ||
+      !successfulJudgment(raw.judgment))
+  ) {
+    return {
+      kind: 'unreadable',
+      reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid review coverage binding`,
+    };
+  }
   return {
     kind: 'present',
     value: {
@@ -329,6 +406,7 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       judgment: raw.judgment,
       diagnostics: raw.diagnostics,
       recordedDispositions: raw.recordedDispositions,
+      ...(coverage?.kind === 'available' ? { reviewCoverage: coverage.coverage } : {}),
     },
   };
 }

@@ -37,6 +37,36 @@ export interface ReviewCoverage {
 export type ReviewCoverageParseResult =
   { readonly kind: 'available'; readonly coverage: ReviewCoverage } | { readonly kind: 'full-verification-due' };
 
+/** Structured inputs enumerated by the gate projection rather than supplied by a reviewer. */
+export interface ReviewCoverageInventory {
+  readonly scope: ReviewCoverage['scope'];
+  readonly base: string;
+  readonly head: string;
+  readonly units: readonly ReviewCoverageUnit[];
+}
+
+/** Identity and compatibility bindings stamped by the engine for one successful judgment. */
+export interface ReviewCoverageAuthority {
+  readonly gate: StepName;
+  readonly attempt: string;
+  readonly engineContentStamp: string;
+  readonly bundle: string;
+  readonly policyDigest: string;
+  readonly sourceDigest: string;
+  readonly projectionVersion: string;
+  readonly contractVersion: string;
+}
+
+/** Build replay authority only from a complete, engine-supplied structured
+ * inventory.  A malformed value never yields a partially usable record. */
+export function captureReviewCoverage(
+  inventory: ReviewCoverageInventory,
+  authority: ReviewCoverageAuthority,
+): ReviewCoverage | undefined {
+  const parsed = parseReviewCoverage({ ...inventory, ...authority, version: REVIEW_COVERAGE_VERSION });
+  return parsed.kind === 'available' ? parsed.coverage : undefined;
+}
+
 export type ReviewCoverageUnitComparison =
   | { readonly kind: 'full-verification-due' }
   | {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validRebaseOperationRecord, type RebaseOperationRecord } from '../../src/engine/gate-verdicts.js';
-import { compareReviewCoverageUnits } from '../../src/engine/review-coverage.js';
+import { captureReviewCoverage, compareReviewCoverageUnits } from '../../src/engine/review-coverage.js';
 
 function operationWith(): RebaseOperationRecord;
 function operationWith(coverage: unknown): unknown;
@@ -37,6 +37,40 @@ function completeCoverage(overrides: Record<string, unknown> = {}) {
 }
 
 describe('review coverage on rebase operations', () => {
+  // Covers: task:3
+  it('captures engine-owned complete coverage for a successful judgment', () => {
+    expect(
+      captureReviewCoverage(
+        {
+          scope: { feature: 'feature-a' },
+          base: 'a'.repeat(40),
+          head: 'b'.repeat(40),
+          units: [{ key: 'hunk-a', dependencies: [], references: [{ kind: 'git-object', value: 'f'.repeat(40) }] }],
+        },
+        {
+          gate: 'build_review',
+          attempt: 'attempt-a',
+          engineContentStamp: 'c'.repeat(12),
+          bundle: 'rubric-v1',
+          policyDigest: `sha256:${'d'.repeat(64)}`,
+          sourceDigest: `sha256:${'e'.repeat(64)}`,
+          projectionVersion: 'projection-v1',
+          contractVersion: 'contract-v1',
+        },
+      ),
+    ).toEqual(
+      completeCoverage({
+        engineContentStamp: 'c'.repeat(12),
+        bundle: 'rubric-v1',
+        policyDigest: `sha256:${'d'.repeat(64)}`,
+        sourceDigest: `sha256:${'e'.repeat(64)}`,
+        projectionVersion: 'projection-v1',
+        contractVersion: 'contract-v1',
+        units: [{ key: 'hunk-a', dependencies: [], references: [{ kind: 'git-object', value: 'f'.repeat(40) }] }],
+      }),
+    );
+  });
+
   // Covers: S7.3
   it('requires full verification when persisted coverage is unreadable or incomplete', () => {
     // A legacy operation remains structurally readable but has no optional
