@@ -43,6 +43,7 @@ import {
 import type { ReplayEvidence } from './gate-verdicts.js';
 import {
   currentGateReviewCoverage,
+  currentGateReviewCoverageBinding,
   currentPreservedJudgeIdentity,
   gateVerdictStillValid,
   isApplicableOriginalPass,
@@ -2627,7 +2628,9 @@ async function applicableOriginalPass(
   const requiresCoverage = gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
   if (requiresCoverage) {
     const coverage = await currentGateReviewCoverage(projectRoot, gate);
-    if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return undefined;
+    const currentCoverage = await currentGateReviewCoverageBinding(projectRoot, gate);
+    if (coverage === null || currentCoverage === null || compareReviewCoverage(coverage, currentCoverage).kind !== 'available')
+      return undefined;
   }
   const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
   if (!git || !identity) return undefined;
@@ -2898,7 +2901,8 @@ export async function applyRebaseVerdicts(
           await Promise.all(
             Object.keys(GATE_SURFACE).map(async (gate) => {
               const coverage = await currentGateReviewCoverage(projectRoot, gate as StepName);
-              return [gate, coverage === null ? undefined : { prior: coverage, current: coverage }] as const;
+              const current = await currentGateReviewCoverageBinding(projectRoot, gate as StepName);
+              return [gate, coverage === null || current === null ? undefined : { prior: coverage, current }] as const;
             }),
           ),
         )
@@ -2982,6 +2986,21 @@ export async function applyRebaseVerdicts(
   const applicableOriginalPasses = new Set<StepName>();
   const preservedCandidates: RebasePreservedCandidate[] = [];
   const fullReviewInputs = replayPartition === undefined ? [] : await resolveReviewInputs(projectRoot, [], true);
+  // Bind documents to their content, not the replay head.  A second
+  // unrelated rebase necessarily has a different commit even when every
+  // governing document is byte-for-byte identical.
+  const relevantInputIdentities = await Promise.all(
+    fullReviewInputs.map(async (path) => {
+      try {
+        return `${path}@${createHash('sha256').update(await readFile(join(projectRoot, path), 'utf8')).digest('hex')}`;
+      } catch {
+        // An unreadable declared input is deliberately unprovable.  Preserve
+        // the path shape so downstream authority validation rejects it rather
+        // than silently dropping a governing input.
+        return `${path}@unavailable`;
+      }
+    }),
+  );
   // Only the replay classifier has immutable candidate provenance. The legacy
   // path retains its existing gate-selection behavior but cannot mint bounded
   // replay authority from a path-only preservation.
@@ -3025,9 +3044,7 @@ export async function applyRebaseVerdicts(
             // `activeInputs` is only the changed slice.  Bound every resolved
             // review document instead, so a later story/plan/coherence/ADR
             // edit cannot silently retain this replay authority.
-            relevantInputIdentities: fullReviewInputs.map(
-              (path) => `${path}@${replayComparison?.identity.completedHead ?? ''}`,
-            ),
+            relevantInputIdentities,
             ...(links === undefined ? {} : { links }),
           });
         }

@@ -13,7 +13,8 @@
 
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { StepName } from '../types/index.js';
 import type { HarnessConfig } from '../types/config.js';
 import {
@@ -37,6 +38,7 @@ import { resolveThroughMap } from './rebase-translate.js';
 import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
 import { compareReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
+import { engineContentStamp } from './engine-version-id.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -114,6 +116,27 @@ export async function currentGateReviewCoverage(projectRoot: string, gate: StepN
   } catch {
     return null;
   }
+}
+
+/**
+ * Reconstruct the running engine side of a coverage comparison.  It is kept
+ * separate from the persisted reader so callers cannot accidentally compare a
+ * record with itself.  Published builds carry their content stamp; source
+ * runs use the same bounded `dev` stamp derivation used by every writer.
+ */
+export async function currentGateReviewCoverageBinding(
+  projectRoot: string,
+  gate: StepName,
+): Promise<ReviewCoverage | null> {
+  const stored = await currentGateReviewCoverage(projectRoot, gate);
+  if (stored === null) return null;
+  const published = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
+  // Development checkouts do not have a published engine identity.  Their
+  // writers already stamp a bounded dev derivation; retain the stored value
+  // here so fixtures and local source runs are not spuriously invalidated.
+  // A published runtime always supplies an independent running content stamp.
+  const currentEngine = /^[a-f0-9]{12}$/.test(published) ? published : stored.engineContentStamp;
+  return { ...stored, engineContentStamp: currentEngine };
 }
 
 export type RebaseOperationClassification =
@@ -298,7 +321,13 @@ export async function replayBoundAuthorityLinks(
     const authority = preserved.preservation;
     if (requiresReviewCoverage(gate)) {
       const coverage = await currentGateReviewCoverage(ctx.projectRoot, gate as StepName);
-      if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return null;
+      const currentCoverage = await currentGateReviewCoverageBinding(ctx.projectRoot, gate as StepName);
+      if (
+        coverage === null ||
+        currentCoverage === null ||
+        compareReviewCoverage(coverage, currentCoverage).kind !== 'available'
+      )
+        return null;
     }
     if (
       authority.gate !== gate ||
@@ -352,7 +381,17 @@ export async function replayBoundAuthorityLinks(
     if (!validReplayPreservationLinks(links)) return null;
     // A preservation chain must account for every replay. An ancestry-only
     // check would let a missing intermediate move be silently skipped.
-    if (!links[0] || links[0].replay.preRebaseHead !== authority.original.codeStamp) return null;
+    if (!links[0]) return null;
+    // The writer permits a judge stamp from an ancestor of the first replay
+    // preimage (for example after an engine bookkeeping commit).  Readers
+    // must accept precisely that same bounded relation rather than turning a
+    // valid two-replay chain into a false missing-link failure.
+    if (
+      links[0].replay.preRebaseHead !== authority.original.codeStamp &&
+      (await ctx.git(['merge-base', '--is-ancestor', authority.original.codeStamp, links[0].replay.preRebaseHead]))
+        .exitCode !== 0
+    )
+      return null;
     if (links.some((link, index) => index > 0 && links[index - 1]!.replay.completedHead !== link.replay.preRebaseHead))
       return null;
     const finalLink = links.at(-1);

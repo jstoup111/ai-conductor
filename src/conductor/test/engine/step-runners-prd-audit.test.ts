@@ -341,6 +341,11 @@ describe('PRD audit typed provider dispatch', () => {
         judgment.criterionId.startsWith('S2.'),
       ),
     );
+    expect(
+      persisted.judgment.criterionJudgments
+        .filter((judgment: { criterionId: string }) => judgment.criterionId.startsWith('S1.'))
+        .map((judgment: { judgingAttempt?: string }) => judgment.judgingAttempt),
+    ).toEqual(['prd-attempt', 'prd-attempt']);
   });
 
   // Covers: task:3
@@ -547,7 +552,16 @@ describe('PRD audit typed provider dispatch', () => {
       ...codexComparable
     } = codexVerdict;
     expect(codexCoverage).toEqual(claudeCoverage);
-    expect(codexComparable).toEqual(claudeComparable);
+    const withoutCriterionAttempts = (verdict: typeof claudeVerdict) => ({
+      ...verdict,
+      judgment: {
+        ...verdict.judgment,
+        criterionJudgments: verdict.judgment.criterionJudgments.map(
+          ({ judgingAttempt: _judgingAttempt, ...judgment }: { judgingAttempt?: string }) => judgment,
+        ),
+      },
+    });
+    expect(withoutCriterionAttempts(codexComparable)).toEqual(withoutCriterionAttempts(claudeComparable));
   });
 
   it.each(['auto', 'interactive'] as const)(
