@@ -149,12 +149,27 @@ export interface PrdAuditProjection {
     | {
         readonly decisions: readonly AcceptedWideningDecision[];
         readonly cases: readonly RemediationCasePrdWideningRecord[];
-      readonly laps: readonly {
-        readonly attemptId: string; readonly ordinal: number; readonly codeStamp: string | null; readonly complete: boolean; readonly passCount: number;
-        readonly findings: readonly { readonly id: string; readonly kind: 'criterion' | 'no-owner'; readonly key: string; readonly grade: string; readonly rationale: string; readonly disposition: unknown }[];
-        readonly repairs: readonly { readonly receiptId: string; readonly criteria: readonly string[]; readonly taskIds: readonly { readonly id: string; readonly status: string }[] }[];
-      }[];
-      readonly lapHistory?: { readonly path: typeof PRD_AUDIT_HISTORY_PATH; readonly digest: string };
+        readonly laps: readonly {
+          readonly attemptId: string;
+          readonly ordinal: number;
+          readonly codeStamp: string | null;
+          readonly complete: boolean;
+          readonly passCount: number;
+          readonly findings: readonly {
+            readonly id: string;
+            readonly kind: 'criterion' | 'no-owner';
+            readonly key: string;
+            readonly grade: string;
+            readonly rationale: string;
+            readonly disposition: unknown;
+          }[];
+          readonly repairs: readonly {
+            readonly receiptId: string;
+            readonly criteria: readonly string[];
+            readonly taskIds: readonly { readonly id: string; readonly status: string }[];
+          }[];
+        }[];
+        readonly lapHistory?: { readonly path: typeof PRD_AUDIT_HISTORY_PATH; readonly digest: string };
       };
 }
 
@@ -183,7 +198,9 @@ export type PrdAuditProjectionResult =
 function serializedBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf-8');
 }
-function isObject(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value); }
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
 function projectionLimitFault(
   projection: PrdAuditProjection,
@@ -432,10 +449,12 @@ async function scopedChanges(
   };
 }
 
-type WideningOnlyHistory = { readonly kind: 'absent' } | {
-  readonly decisions: readonly AcceptedWideningDecision[];
-  readonly cases: readonly RemediationCasePrdWideningRecord[];
-};
+type WideningOnlyHistory =
+  | { readonly kind: 'absent' }
+  | {
+      readonly decisions: readonly AcceptedWideningDecision[];
+      readonly cases: readonly RemediationCasePrdWideningRecord[];
+    };
 type WideningHistoryResult =
   | { readonly kind: 'available'; readonly history: WideningOnlyHistory }
   | { readonly kind: 'fault'; readonly detail: string };
@@ -688,21 +707,42 @@ export async function buildPrdAuditProjection(
   ]);
   if (!changes) return { ok: false, fault: { dimension: 'changes', detail: 'scoped git changes are unavailable' } };
   if (history.kind === 'fault') return { ok: false, fault: { dimension: 'history', detail: history.detail } };
-  if (lapHistory.kind === 'unreadable') return { ok: false, fault: { dimension: 'history', detail: lapHistory.detail } };
+  if (lapHistory.kind === 'unreadable')
+    return { ok: false, fault: { dimension: 'history', detail: lapHistory.detail } };
   const taskStatuses = new Map<string, string>();
-  if (isObject(taskStatus) && Array.isArray(taskStatus.tasks)) for (const row of taskStatus.tasks) {
-    if (isObject(row) && typeof row.id === 'string' && typeof row.status === 'string') taskStatuses.set(row.id, row.status);
-  }
-  const laps = lapHistory.kind === 'present' ? lapHistory.value.laps.filter(lap => lap.attemptId !== dispatchingAttemptId).map(lap => ({
-    attemptId: lap.attemptId, ordinal: lap.ordinal, codeStamp: lap.codeStamp, complete: lap.complete, passCount: lap.passCount,
-    findings: lap.findings.map(({ evidence: _evidence, ...finding }) => finding),
-    repairs: lap.repairs.map(repair => ({ ...repair, taskIds: repair.taskIds.map(id => ({ id, status: taskStatuses.get(id) ?? 'unknown' })) })),
-  })) : [];
+  if (isObject(taskStatus) && Array.isArray(taskStatus.tasks))
+    for (const row of taskStatus.tasks) {
+      if (isObject(row) && typeof row.id === 'string' && typeof row.status === 'string')
+        taskStatuses.set(row.id, row.status);
+    }
+  const laps =
+    lapHistory.kind === 'present'
+      ? lapHistory.value.laps
+          .filter((lap) => lap.attemptId !== dispatchingAttemptId)
+          .map((lap) => ({
+            attemptId: lap.attemptId,
+            ordinal: lap.ordinal,
+            codeStamp: lap.codeStamp,
+            complete: lap.complete,
+            passCount: lap.passCount,
+            findings: lap.findings.map(({ evidence: _evidence, ...finding }) => finding),
+            repairs: lap.repairs.map((repair) => ({
+              ...repair,
+              taskIds: repair.taskIds.map((id) => ({ id, status: taskStatuses.get(id) ?? 'unknown' })),
+            })),
+          }))
+      : [];
   const widening = history.history;
-  const projectedHistory: PrdAuditProjection['history'] = !('decisions' in widening) && lapHistory.kind === 'absent' ? { kind: 'absent' as const } : {
-    ...(!('decisions' in widening) ? { decisions: [], cases: [] } : widening), laps,
-    ...(lapHistory.kind === 'present' && laps.length > 0 ? { lapHistory: { path: PRD_AUDIT_HISTORY_PATH, digest: prdAuditHistoryDigest(lapHistory.bytes) } } : {}),
-  };
+  const projectedHistory: PrdAuditProjection['history'] =
+    !('decisions' in widening) && lapHistory.kind === 'absent'
+      ? { kind: 'absent' as const }
+      : {
+          ...(!('decisions' in widening) ? { decisions: [], cases: [] } : widening),
+          laps,
+          ...(lapHistory.kind === 'present' && laps.length > 0
+            ? { lapHistory: { path: PRD_AUDIT_HISTORY_PATH, digest: prdAuditHistoryDigest(lapHistory.bytes) } }
+            : {}),
+        };
 
   const projection: PrdAuditProjection = {
     version: PRD_AUDIT_PROJECTION_VERSION,

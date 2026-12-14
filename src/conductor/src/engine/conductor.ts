@@ -6182,9 +6182,16 @@ export class Conductor {
           const verdict = await readPrdAuditVerdict(this.projectRoot);
           if (verdict.kind === 'present') {
             await recordPrdAuditLap(this.projectRoot, verdict.value, { emit: (event) => this.events.emit(event) });
-            await recordPrdAuditRepair(this.projectRoot, verdict.value.attemptId, {
-              receiptId: pendingRepair.receiptId, criteria: pendingRepair.prdAuditCriteria, taskIds: pendingRepair.taskIds,
-            }, { emit: (event) => this.events.emit(event) });
+            await recordPrdAuditRepair(
+              this.projectRoot,
+              verdict.value.attemptId,
+              {
+                receiptId: pendingRepair.receiptId,
+                criteria: pendingRepair.prdAuditCriteria,
+                taskIds: pendingRepair.taskIds,
+              },
+              { emit: (event) => this.events.emit(event) },
+            );
           }
         }
       }
@@ -6637,9 +6644,16 @@ export class Conductor {
               const verdict = await readPrdAuditVerdict(this.projectRoot);
               if (verdict.kind === 'present') {
                 await recordPrdAuditLap(this.projectRoot, verdict.value, { emit: (event) => this.events.emit(event) });
-                await recordPrdAuditRepair(this.projectRoot, verdict.value.attemptId, {
-                  receiptId: pendingRepair.receiptId, criteria: pendingRepair.prdAuditCriteria, taskIds: pendingRepair.taskIds,
-                }, { emit: (event) => this.events.emit(event) });
+                await recordPrdAuditRepair(
+                  this.projectRoot,
+                  verdict.value.attemptId,
+                  {
+                    receiptId: pendingRepair.receiptId,
+                    criteria: pendingRepair.prdAuditCriteria,
+                    taskIds: pendingRepair.taskIds,
+                  },
+                  { emit: (event) => this.events.emit(event) },
+                );
               }
             }
           } catch (error) {

@@ -1459,7 +1459,12 @@ export class DefaultStepRunner implements StepRunner {
           },
         };
       }
-      const projection = await buildPrdAuditProjection(this.projectDir, this.featureDesc || undefined, {}, opts?.runId ?? this.runId);
+      const projection = await buildPrdAuditProjection(
+        this.projectDir,
+        this.featureDesc || undefined,
+        {},
+        opts?.runId ?? this.runId,
+      );
       if (!projection.ok) {
         const { dimension, detail, actual, limit } = projection.fault;
         const bounds = actual === undefined || limit === undefined ? '' : ` (actual ${actual}, limit ${limit})`;
@@ -1573,8 +1578,8 @@ export class DefaultStepRunner implements StepRunner {
                   error instanceof PrdAuditVerdictPersistenceError && error.stage === 'history'
                     ? `history file ${'.pipeline/prd-audit-history.json'}`
                     : error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
-                    ? `report output ${'.pipeline/prd-audit.md'}`
-                    : 'authority persistence';
+                      ? `report output ${'.pipeline/prd-audit.md'}`
+                      : 'authority persistence';
                 return {
                   ...this.toStepRunResult(step, result),
                   success: false,
@@ -1606,8 +1611,8 @@ export class DefaultStepRunner implements StepRunner {
               error instanceof PrdAuditVerdictPersistenceError && error.stage === 'history'
                 ? `history file ${'.pipeline/prd-audit-history.json'}`
                 : error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
-                ? `report output ${'.pipeline/prd-audit.md'}`
-                : 'authority persistence';
+                  ? `report output ${'.pipeline/prd-audit.md'}`
+                  : 'authority persistence';
             return {
               ...this.toStepRunResult(step, result),
               success: false,
