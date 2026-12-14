@@ -360,9 +360,16 @@ import {
   buildPrdAuditProjection,
   PRD_AUDIT_PROJECTION_VERSION,
   selectPrdAuditAssignment,
+  type PrdAuditAssignment,
+  type PrdAuditDependencyReference,
   type PrdAuditProjection,
 } from './prd-audit-projection.js';
-import { persistPrdAuditVerdict, PrdAuditVerdictPersistenceError, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
+import {
+  persistPrdAuditVerdict,
+  PrdAuditVerdictPersistenceError,
+  readPrdAuditVerdict,
+  type PersistedPrdAuditVerdict,
+} from './prd-audit-verdict-store.js';
 
 function sha256(value: string): string {
   return `sha256:${createHash('sha256').update(value, 'utf8').digest('hex')}`;
@@ -411,6 +418,70 @@ async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: s
       contractVersion: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
     },
   };
+}
+
+function prdDependencyIdentity(reference: PrdAuditDependencyReference): string {
+  return reference.kind === 'criterion'
+    ? `criterion\u0000${reference.id}\u0000${reference.digest}`
+    : reference.kind === 'requirement'
+      ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
+      : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
+}
+
+function prdDependencySubject(reference: PrdAuditDependencyReference): string {
+  return reference.kind === 'criterion'
+    ? `criterion\u0000${reference.id}`
+    : reference.kind === 'requirement'
+      ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
+      : `task-evidence\u0000${reference.taskId}`;
+}
+
+/**
+ * Only engine-stored assignment inventories can narrow a later audit.  The
+ * comparison deliberately treats additions, removals, malformed history and
+ * changed dependencies which no longer exist as a full audit: a partial
+ * judgment cannot manufacture a retained criterion.
+ */
+function changedPrdAuditDependencies(
+  prior: PersistedPrdAuditVerdict | undefined,
+  current: PrdAuditAssignment,
+): readonly PrdAuditDependencyReference[] | undefined {
+  const old = prior?.assignment;
+  if (old === undefined || old.version !== current.version || old.units.length !== current.units.length) return undefined;
+  const oldByCriterion = new Map(old.units.map((unit) => [unit.criterionId, unit]));
+  const changed: PrdAuditDependencyReference[] = [];
+  for (const unit of current.units) {
+    const before = oldByCriterion.get(unit.criterionId);
+    if (before === undefined) return undefined;
+    const priorDependencies = new Set(before.dependencies.map(prdDependencyIdentity));
+    const currentDependencies = new Set(unit.dependencies.map(prdDependencyIdentity));
+    // Propagate only the dependency that changed. Adding every dependency of
+    // an affected unit would turn a shared-but-unchanged requirement into an
+    // accidental whole-audit trigger.
+    const added = unit.dependencies.filter((dependency) => !priorDependencies.has(prdDependencyIdentity(dependency)));
+    // A digest replacement has the same stable subject and is represented by
+    // its new identity above. A genuinely removed subject is unassignable.
+    if (
+      before.dependencies.some(
+        (dependency) =>
+          !currentDependencies.has(prdDependencyIdentity(dependency)) &&
+          !unit.dependencies.some((candidate) => prdDependencySubject(candidate) === prdDependencySubject(dependency)),
+      )
+    )
+      return undefined;
+    changed.push(...added);
+  }
+  return changed;
+}
+
+function supportingReferencesForAssignment(
+  assignment: PrdAuditAssignment,
+  ids: ReadonlySet<string>,
+): readonly PrdAuditDependencyReference[] {
+  return assignment.units
+    .filter((unit) => ids.has(unit.criterionId))
+    .flatMap((unit) => unit.dependencies)
+    .filter((reference, index, all) => all.findIndex((candidate) => prdDependencyIdentity(candidate) === prdDependencyIdentity(reference)) === index);
 }
 
 /** Engine-owned replay authority for a complete as-built judgment. */
@@ -1626,11 +1697,12 @@ export class DefaultStepRunner implements StepRunner {
       // The assignment is the production scoping boundary. Missing prior
       // typed authority deliberately selects the whole current inventory.
       const priorAudit = await readPrdAuditVerdict(this.projectDir);
-      const changedDependencies = projection.projection.assignment.units.flatMap((unit) => unit.dependencies);
-      const auditAssignment = selectPrdAuditAssignment(
-        priorAudit.kind === 'present' ? projection.projection.assignment : undefined,
-        changedDependencies,
-      );
+      const priorValue = priorAudit.kind === 'present' && priorAudit.value.complete ? priorAudit.value : undefined;
+      const changedDependencies = changedPrdAuditDependencies(priorValue, projection.projection.assignment);
+      const auditAssignment =
+        changedDependencies === undefined || changedDependencies.length === 0
+          ? { kind: 'full' as const, reason: 'invalid-assignment' as const }
+          : selectPrdAuditAssignment(projection.projection.assignment, changedDependencies);
       const assignedCriterionIds =
         auditAssignment.kind === 'scoped'
           ? new Set(auditAssignment.assignedCriterionIds)
@@ -1639,11 +1711,12 @@ export class DefaultStepRunner implements StepRunner {
         ...projection.projection,
         criteria: projection.projection.criteria.filter((criterion) => assignedCriterionIds.has(criterion.id)),
       };
+      const scopedDispatch = auditAssignment.kind === 'scoped';
       try {
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {
-            prompt: `PRD-AUDIT EVIDENCE (engine-owned, versioned):\n${JSON.stringify(auditProjection)}\n\nEvery fresh criterion judgment must include structured supportingReferences. Terminal judgment shape (engine-owned): ${renderPrdAuditJudgmentShape(PRD_AUDIT_JUDGMENT_SCHEMA)}`,
+            prompt: `PRD-AUDIT EVIDENCE (engine-owned, versioned):\n${JSON.stringify(auditProjection)}\n\nTerminal judgment shape (engine-owned): ${renderPrdAuditJudgmentShape(PRD_AUDIT_JUDGMENT_SCHEMA)}${scopedDispatch ? '\n\nEvery fresh criterion judgment must include structured supportingReferences.' : ''}`,
             systemPrompt,
             cwd: this.projectDir,
             dangerouslySkipPermissions: true,
@@ -1694,7 +1767,8 @@ export class DefaultStepRunner implements StepRunner {
             tasks: projection.projection.tasks,
             waivedRequirements:
               'waivedRequirements' in projection.projection.prd ? projection.projection.prd.waivedRequirements : [],
-            requireSupportingReferences: true,
+            supportingReferences: supportingReferencesForAssignment(projection.projection.assignment, assignedCriterionIds),
+            requireSupportingReferences: scopedDispatch,
           });
           let currentHead: string | null = null;
           try {
@@ -1753,19 +1827,69 @@ export class DefaultStepRunner implements StepRunner {
               output: `structured-result-rejected: ${validated.diagnostics.join('; ')}`,
             };
           }
+          let completeJudgment = validated.judgment;
+          if (validated.ok && auditAssignment.kind === 'scoped') {
+            const retained = priorValue?.judgment.criterionJudgments.filter((judgment) =>
+              auditAssignment.retainedCriterionIds.includes(judgment.criterionId),
+            );
+            const retainable =
+              retained !== undefined &&
+              retained.length === auditAssignment.retainedCriterionIds.length &&
+              retained.every((judgment) => judgment.grade === 'PASS') &&
+              priorValue?.judgment.noOwnerObservations.length === 0;
+            if (!retainable) {
+              return {
+                ...this.toStepRunResult(step, result),
+                success: false,
+                output: 'scoped prd-audit retention unavailable; full audit is required',
+              };
+            }
+            const joined = validatePrdAuditJudgment(
+              {
+                version: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
+                // The typed store carries engine-added criterionId. Re-run
+                // the public contract over the reviewer-shaped fields so the
+                // full-set join remains the single authority check.
+                criterionJudgments: [...validated.judgment.criterionJudgments, ...retained].map(
+                  ({ criterionId: _criterionId, ...judgment }) => judgment,
+                ),
+                noOwnerObservations: [],
+              },
+              {
+                criteria: projection.projection.criteria,
+                requirements,
+                tasks: projection.projection.tasks,
+                waivedRequirements:
+                  'waivedRequirements' in projection.projection.prd ? projection.projection.prd.waivedRequirements : [],
+                supportingReferences: supportingReferencesForAssignment(
+                  projection.projection.assignment,
+                  new Set(projection.projection.criteria.map((criterion) => criterion.id)),
+                ),
+              },
+            );
+            if (!joined.ok) {
+              return {
+                ...this.toStepRunResult(step, result),
+                success: false,
+                output: `scoped prd-audit join rejected: ${joined.diagnostics.join('; ')}`,
+              };
+            }
+            completeJudgment = joined.judgment;
+          }
           try {
             const reusableCoverage =
-              validated.judgment.criterionJudgments.every((judgment) => judgment.grade === 'PASS') &&
-              validated.judgment.noOwnerObservations.length === 0
+              completeJudgment.criterionJudgments.every((judgment) => judgment.grade === 'PASS') &&
+              completeJudgment.noOwnerObservations.length === 0
                 ? await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))
                 : {};
             await persistPrdAuditVerdict(
               this.projectDir,
               {
                 complete: true,
-                judgment: validated.judgment,
+                judgment: completeJudgment,
                 diagnostics: [],
                 recordedDispositions: [],
+                assignment: projection.projection.assignment,
                 ...reusableCoverage,
               },
               { attemptId: opts?.runId ?? this.runId, codeStamp },

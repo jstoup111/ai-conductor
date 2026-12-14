@@ -18,7 +18,7 @@ import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
 import { ProviderSessionStore } from '../../src/engine/provider-session.js';
 import { ProviderSetupUnavailableError } from '../../src/execution/provider-setup-failure.js';
 import { PRD_AUDIT_JUDGMENT_SCHEMA } from '../../src/engine/prd-audit-contract.js';
-import { PRD_AUDIT_REPORT_PATH, PRD_AUDIT_VERDICT_PATH } from '../../src/engine/prd-audit-verdict-store.js';
+import { PRD_AUDIT_REPORT_PATH, PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { DefaultStepRunner } from '../../src/engine/step-runners.js';
 
 const execFileAsync = promisify(execFile);
@@ -241,6 +241,95 @@ const passingJudgment = {
 };
 
 describe('PRD audit typed provider dispatch', () => {
+  // Covers: task:11
+  it('regrades only two criteria sharing changed task evidence and retains the third stored judgment', async () => {
+    const root = await fixture();
+    const git = (...args: string[]) => execFileAsync('git', ['-C', root, ...args]);
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      `${await readFile(join(root, '.docs', 'plans', 'feature.md'), 'utf8')}
+### Task 3: Separate criterion
+
+**Story:** Story 2
+
+**Done when:**
+- the separate criterion remains attributable
+`,
+    );
+    await writeFile(
+      join(root, '.docs', 'stories', 'feature.md'),
+      `${await readFile(join(root, '.docs', 'stories', 'feature.md'), 'utf8')}
+
+## Story 2: Independent audit obligation
+
+**Requirements:** FR-1
+
+### Happy Path
+- Given an independent criterion, when audited, then it retains its prior judgment.
+
+### Negative Paths
+- Given an independent criterion, when evidence is invalid, then it stays attributable.
+`,
+    );
+    await git('add', '.');
+    await git('commit', '-m', 'add independent audit criterion');
+
+    const threePasses = {
+      ...passingJudgment,
+      criterionJudgments: [
+        ...passingJudgment.criterionJudgments,
+        {
+          criterion: { storyId: '2', ordinal: 1 },
+          grade: 'PASS',
+          evidence: 'Independent path is covered.',
+          rationale: 'The independent criterion is proven.',
+          requirementAssociations: [],
+          evidenceTaskIds: ['3'],
+        },
+        {
+          criterion: { storyId: '2', ordinal: 2 },
+          grade: 'PASS',
+          evidence: 'Independent negative path is covered.',
+          rationale: 'The independent negative criterion is proven.',
+          requirementAssociations: [],
+          evidenceTaskIds: ['3'],
+        },
+      ],
+    };
+    const first = runner(root, { success: true, output: 'done', finalStructuredResult: threePasses } as InvokeResult);
+    const firstResult = await first.runner.run('prd_audit', { complexity_tier: 'S' });
+    expect(firstResult.success, firstResult.output).toBe(true);
+    const original = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    expect(await readPrdAuditVerdict(root)).toMatchObject({ kind: 'present' });
+
+    const plan = await readFile(join(root, '.docs', 'plans', 'feature.md'), 'utf8');
+    await writeFile(join(root, '.docs', 'plans', 'feature.md'), plan.replace('the audit dispatches typed evidence', 'the audit dispatches revised typed evidence'));
+    await git('add', '.docs/plans/feature.md');
+    await git('commit', '-m', 'change shared audit task evidence');
+
+    const supports = original.assignment.units
+      .filter((unit: { criterionId: string }) => !unit.criterionId.startsWith('S2.'))
+      .map((unit: { dependencies: unknown[] }) => unit.dependencies[0]);
+    const fresh = {
+      ...passingJudgment,
+      criterionJudgments: passingJudgment.criterionJudgments.map((judgment, index) => ({
+        ...judgment,
+        evidence: `Fresh shared evidence ${index}`,
+        supportingReferences: [supports[index]],
+      })),
+    };
+    const second = runner(root, { success: true, output: 'done', finalStructuredResult: fresh } as InvokeResult);
+    const secondResult = await second.runner.run('prd_audit', { complexity_tier: 'S' });
+    expect(dispatchedProjection(second.invoke).criteria.map((criterion) => criterion.id)).toEqual(['S1.1', 'S1.2']);
+    expect(secondResult.success, secondResult.output).toBe(true);
+
+    const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    expect(persisted.judgment.criterionJudgments).toHaveLength(4);
+    expect(persisted.judgment.criterionJudgments.filter((judgment: { criterionId: string }) => judgment.criterionId.startsWith('S2.'))).toEqual(
+      original.judgment.criterionJudgments.filter((judgment: { criterionId: string }) => judgment.criterionId.startsWith('S2.')),
+    );
+  });
+
   // Covers: task:3
   it('dispatches a committed coherence-waived FR and settles the complete verdict', async () => {
     const root = await fixture({ waivedRequirement: true });
