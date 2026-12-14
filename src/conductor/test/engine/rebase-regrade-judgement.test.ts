@@ -53,6 +53,24 @@ vi.mock('../../src/engine/gate-code-validity.js', async (importOriginal) => {
       contractVersion: 'fixture-contract',
       units: [{ key: 'fixture-unit', references: [{ kind: 'git-object', value: 'f'.repeat(40) }] }],
     }),
+    // Replay classification compares persisted coverage with an independently
+    // reconstructed current binding. This fixture isolates the subsequent
+    // semantic-judgement seam, so provide both halves of that authority.
+    currentGateReviewCoverageBinding: async (gate: string) => ({
+      version: 1,
+      scope: { feature: 'fixture' },
+      gate,
+      attempt: 'fixture-attempt',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      engineContentStamp: 'e'.repeat(12),
+      bundle: 'fixture-bundle',
+      projectionVersion: 'fixture-projection',
+      contractVersion: 'fixture-contract',
+      units: [{ key: 'fixture-unit', references: [{ kind: 'git-object', value: 'f'.repeat(40) }] }],
+    }),
   };
 });
 

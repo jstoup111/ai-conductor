@@ -538,7 +538,28 @@ function withBuildReviewCoverage(
 ): BuildReviewBranchArtifactWrite {
   const successful = artifact.result.kind === 'judged' && artifact.result.verdict === 'PASS';
   const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
-  if (!successful || changes.length === 0 || artifact.reviewCoverage !== undefined) return artifact;
+  const units = changes.flatMap((change) =>
+    change.hunks.map((hunk, index) => {
+      const dependency = inputs.sourceSnapshot.hunkDependencyFingerprints?.find(
+        (entry) => entry.path === change.path && entry.contentHash === hunk.contentHash,
+      )?.fingerprint;
+      return {
+        key: `${artifact.rubric}:${change.path}:${index}:${hunk.contentHash}`,
+        // Dependency identities are content-bound inputs, not other review
+        // units. Keep them as a second engine-owned reference so the generic
+        // coverage grammar can compare them without treating a fingerprint as
+        // a nonexistent unit key.
+        references: [
+          { kind: 'artifact' as const, value: change.path },
+          ...(dependency === undefined ? [] : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
+        ],
+      };
+    }),
+  );
+  // A header-only diff has a changed path but no reviewable hunk. It is valid
+  // review input for the existing branch artifact contract, but cannot form a
+  // complete replay-coverage inventory (which requires at least one unit).
+  if (!successful || units.length === 0 || artifact.reviewCoverage !== undefined) return artifact;
   // Development checkouts legitimately have the engine's `dev` sentinel. It
   // is not acceptable replay authority, so derive the same bounded identity
   // shape used by the other typed writers rather than persisting the sentinel.
@@ -556,24 +577,7 @@ function withBuildReviewCoverage(
       },
       base: inputs.sourceSnapshot.mergeBase,
       head: inputs.sourceSnapshot.headSha,
-      units: changes.flatMap((change) =>
-        change.hunks.map((hunk, index) => {
-          const dependency = inputs.sourceSnapshot.hunkDependencyFingerprints?.find(
-            (entry) => entry.path === change.path && entry.contentHash === hunk.contentHash,
-          )?.fingerprint;
-          return {
-            key: `${artifact.rubric}:${change.path}:${index}:${hunk.contentHash}`,
-            // Dependency identities are content-bound inputs, not other
-            // review units. Keep them as a second engine-owned reference so
-            // the generic coverage grammar can compare them without treating
-            // a fingerprint as a nonexistent unit key.
-            references: [
-              { kind: 'artifact' as const, value: change.path },
-              ...(dependency === undefined ? [] : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
-            ],
-          };
-        }),
-      ),
+      units,
     },
     reviewCoverageAuthority: {
       engineContentStamp: stampedEngine,
