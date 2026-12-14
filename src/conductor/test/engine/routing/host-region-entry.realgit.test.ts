@@ -70,7 +70,7 @@ async function fixture(
   await git(['config', 'gc.auto', '0']);
   await git(['config', 'user.email', 'host-region@example.invalid']);
   await git(['config', 'user.name', 'Host region']);
-  await writeFile(join(repo, '.gitignore'), '.pipeline/\n');
+  await writeFile(join(repo, '.gitignore'), '.pipeline/\nignored-source.cfg\n');
   await mkdir(join(repo, '.docs', 'plans'), { recursive: true });
   await writeFile(join(repo, planPath), '### Task T1: Existing work\n');
   await git(['add', '.gitignore', planPath]);
@@ -276,6 +276,29 @@ describe('routed host region entry (real local Git)', () => {
       readFile(join(subject.repo, '.pipeline', 'children', '1', 'conduct-state.json'), 'utf8').then(JSON.parse),
     ).resolves.toMatchObject({ build: 'pending' });
     await expect(readVerdict(subject.repo, 'build', child)).resolves.toBeNull();
+  });
+
+  // Covers: rem-as-built-1
+  it('captures an ignored unclassified source addition for BUILD instead of releasing it with the fallback checkout', async () => {
+    const subject = await fixture();
+    const revision = await tree(subject.git, 'HEAD');
+    await writeFile(join(subject.repo, 'ignored-source.cfg'), 'validator-owned=true\n');
+
+    const result = await captureFallbackValidatorHandoff({
+      fallbackRoot: subject.repo,
+      evidenceRoot: join(subject.repo, '.pipeline'),
+      id: 'ignored-source',
+      revision,
+      step: 'manual_test',
+      git: subject.git,
+    });
+
+    expect(result).toEqual({ kind: 'captured', path: pendingPath(subject.repo, 'ignored-source') });
+    const parsed = parseFallbackValidatorHandoff(await readFile(pendingPath(subject.repo, 'ignored-source'), 'utf8'), 'ignored-source');
+    if (parsed.kind !== 'valid') throw new Error(parsed.detail);
+    expect(parsed.handoff.additions).toEqual([expect.objectContaining({
+      path: 'ignored-source.cfg', type: 'file', bytes: Buffer.from('validator-owned=true\n').toString('base64'),
+    })]);
   });
 
   // Covers: task:3

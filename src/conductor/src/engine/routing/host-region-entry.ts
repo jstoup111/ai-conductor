@@ -86,6 +86,8 @@ export const FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX = 'ship-validator-handoff
 const FALLBACK_VALIDATOR_HANDOFF_VERSION = 2;
 const HANDOFF_TRANSITION_ORDER = ['committed', 'staged', 'unstaged'] as const;
 type HandoffTransitionKind = (typeof HANDOFF_TRANSITION_ORDER)[number];
+/** Validator-owned runtime output is never product input for BUILD. */
+const DECLARED_VALIDATOR_RUNTIME_PATHS = ['.pipeline', '.daemon', '.cache'] as const;
 
 /**
  * The durable content of one fallback validator's product edits.  It holds
@@ -245,10 +247,19 @@ export async function captureFallbackValidatorHandoff(input: {
       'capture staged validator edits',
     );
     await gitOrThrow(git, [...diff, `--output=${patchFile('unstaged')}`], 'capture unstaged validator edits');
+    // `--ignored` is deliberate. A validator can create a source/config file
+    // matching a project's broad ignore rule; losing it before BUILD sees it
+    // is worse than preserving an ambiguous addition. Provisioned dependency
+    // trees and declared runtime output remain the only exclusions.
     const untracked = await gitOrThrow(
       git,
       ['ls-files', '--others', '--exclude-standard', '-z'],
       'list untracked validator additions',
+    );
+    const ignored = await gitOrThrow(
+      git,
+      ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'],
+      'list ignored validator additions',
     );
 
     // The trees the checkout itself holds at each stage.  An index copy keeps
@@ -291,10 +302,10 @@ export async function captureFallbackValidatorHandoff(input: {
     }
 
     const additions: FallbackValidatorHandoff['additions'][number][] = [];
-    for (const path of untracked.split('\0')) {
-      // Declared validator evidence is not product code.
-      if (!path || path === '.pipeline' || path.startsWith('.pipeline/')) continue;
-      if (input.provisionedPaths?.includes(path)) continue;
+    for (const path of [...new Set([...untracked.split('\0'), ...ignored.split('\0')])].sort()) {
+      if (!path) continue;
+      if (DECLARED_VALIDATOR_RUNTIME_PATHS.some((root) => path === root || path.startsWith(`${root}/`))) continue;
+      if (input.provisionedPaths?.some((root) => path === root || path.startsWith(`${root}/`))) continue;
       const absolute = join(input.fallbackRoot, path);
       // lstat, never stat: a link is captured as a link, dangling or not.
       const details = await lstat(absolute);

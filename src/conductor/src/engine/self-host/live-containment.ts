@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, readdirSync } from 'node:fs';
+import { type Dirent, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { LIVE_CHECKOUT_VOLATILE } from './live-boundary.js';
 
@@ -77,6 +77,47 @@ export function deriveBindSet(liveCheckout: string, worktreeRoot: string): reado
   ];
 }
 
+/**
+ * The SHIP validators inspect product code but must never be able to alter it.
+ * Keep this separate from `deriveBindSet`: that bind set deliberately leaves a
+ * BUILD worktree writable, whereas this one is an execution boundary for a
+ * validator.  Bubblewrap applies later binds last, so the evidence bind is
+ * intentionally after the read-only worktree and Git binds.
+ */
+export function deriveShipValidatorBindSet(
+  worktreeRoot: string,
+  writablePaths: readonly string[] = [],
+): readonly string[] {
+  const gitPointer = join(worktreeRoot, '.git');
+  let gitPointerText = '';
+  try {
+    gitPointerText = existsSync(gitPointer) ? readFileSync(gitPointer, 'utf8').trim() : '';
+  } catch {
+    // A normal checkout has a .git directory rather than a linked-worktree
+    // pointer. The worktree read-only bind below still protects that case.
+  }
+  const gitDirMatch = /^gitdir:\s*(.+)$/m.exec(gitPointerText);
+  const gitDir = gitDirMatch ? realpathSync(join(worktreeRoot, gitDirMatch[1]!)) : undefined;
+  const commonDir = gitDir && existsSync(join(gitDir, 'commondir'))
+    ? realpathSync(join(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim()))
+    : undefined;
+  const evidence = join(worktreeRoot, '.pipeline');
+  const writable = [...new Set([evidence, ...writablePaths].filter(existsSync))];
+
+  return [
+    '--dev-bind', '/', '/',
+    '--unshare-pid',
+    '--proc', '/proc',
+    '--ro-bind', worktreeRoot, worktreeRoot,
+    // A linked-worktree's Git metadata is outside its product root.  Bind all
+    // three surfaces explicitly so ref/index/config writes cannot escape via
+    // the .git pointer or its shared common directory.
+    ...(gitDir ? ['--ro-bind', gitDir, gitDir] : []),
+    ...(commonDir ? ['--ro-bind', commonDir, commonDir] : []),
+    ...writable.flatMap((path) => ['--bind', path, path]),
+  ];
+}
+
 /** Wraps an invocation command in bubblewrap without changing its environment. */
 export function wrapForContainment<TEnv>(
   command: { readonly executable: string; readonly args: readonly string[]; readonly env: TEnv },
@@ -101,6 +142,15 @@ const CONTAINMENT_PROBE = [
   // containment.
   'if bwrap --dev-bind / / -- true >/dev/null 2>&1;'
   + ' then printf "nested-sandbox-available\\n"; else printf "nested-sandbox-denied\\n"; fi',
+].join('; ');
+
+const SHIP_VALIDATOR_CONTAINMENT_PROBE = [
+  // Do not infer protection from mount arguments.  Exercise both prohibited
+  // surfaces from inside precisely the wrapper that will launch the provider.
+  'if (printf validator-probe > "$1/.validator-product-write") 2>/dev/null; then rm -f "$1/.validator-product-write"; printf "product-write-allowed\\n"; else printf "product-write-refused\\n"; fi',
+  'if git -C "$1" update-ref refs/conductor-validator-probe HEAD >/dev/null 2>&1; then git -C "$1" update-ref -d refs/conductor-validator-probe >/dev/null 2>&1; printf "git-write-allowed\\n"; else printf "git-write-refused\\n"; fi',
+  'if (printf validator-probe > "$2/.validator-evidence-write") 2>/dev/null; then rm -f "$2/.validator-evidence-write"; printf "evidence-writable\\n"; else printf "evidence-not-writable\\n"; fi',
+  'if bwrap --dev-bind / / -- true >/dev/null 2>&1; then printf "nested-sandbox-available\\n"; else printf "nested-sandbox-denied\\n"; fi',
 ].join('; ');
 
 function unavailableProbeFailure(error: unknown): ContainmentVerdict {
@@ -202,5 +252,36 @@ export async function probeContainment(
   return {
     contained: true,
     evidence: 'probe confirmed live-root-not-writable, worktree-writable, and nested-sandbox-available',
+  };
+}
+
+/** Proves the validator-only boundary rather than trusting a generic wrap. */
+export async function probeShipValidatorContainment(
+  bindSet: readonly string[],
+  worktreeRoot: string,
+  runner: ContainmentProbeRunner,
+): Promise<ContainmentVerdict> {
+  let probe: Awaited<ReturnType<ContainmentProbeRunner>>;
+  try {
+    probe = await runner('bwrap', [
+      ...bindSet, '--', '/bin/sh', '-c', SHIP_VALIDATOR_CONTAINMENT_PROBE,
+      'ship-validator-containment-probe', worktreeRoot, join(worktreeRoot, '.pipeline'),
+    ]);
+  } catch (error) {
+    return unavailableProbeFailure(error);
+  }
+  if (probe.exitCode !== 0) {
+    return unavailableProbeFailure({ message: `bwrap exited ${probe.exitCode}`, stderr: probe.stderr });
+  }
+  const observations = probe.stdout.trim().split(/\s+/);
+  const expected = new Set([
+    'product-write-refused', 'git-write-refused', 'evidence-writable', 'nested-sandbox-available',
+  ]);
+  if (observations.length !== expected.size || new Set(observations).size !== expected.size || observations.some((item) => !expected.has(item))) {
+    return { contained: false, reason: 'containment unavailable: validator probe produced unparseable or incomplete output' };
+  }
+  return {
+    contained: true,
+    evidence: 'probe confirmed product-write-refused, git-write-refused, evidence-writable, and nested-sandbox-available',
   };
 }

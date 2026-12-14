@@ -521,7 +521,13 @@ import { parseReleaseDisposition } from './release-metadata.js';
 import { resolveReleaseMetadataFlow } from './self-host/release-metadata-flow.js';
 import { DispatchLiveBoundary } from './self-host/dispatch-live-boundary.js';
 import { LiveBoundaryCoordinator, type OpenAdmittedWindow } from './self-host/live-boundary-coordinator.js';
-import { deriveBindSet, probeContainment, wrapForContainment } from './self-host/live-containment.js';
+import {
+  deriveBindSet,
+  deriveShipValidatorBindSet,
+  probeContainment,
+  probeShipValidatorContainment,
+  wrapForContainment,
+} from './self-host/live-containment.js';
 import { auditEnvironmentBlockerClaims } from './self-host/environment-claim-audit.js';
 import {
   asTranscriptCaptureDispatchIdentity,
@@ -8444,26 +8450,33 @@ export class Conductor {
           // verify lifetime before provisioning the provider so a concurrent
           // mutation either finishes first or waits for this exact snapshot to
           // verify. Outside daemon concurrency this seam is intentionally inert.
+          const isShipValidator = SHIP_VALIDATOR_STEPS.has(candidate.step);
+          const validatorBindSet = isShipValidator
+            ? deriveShipValidatorBindSet(this.projectRoot, [providerHome])
+            : undefined;
+          const validatorContainment = isShipValidator
+            ? sh.liveContainment
+              ? await probeShipValidatorContainment(validatorBindSet!, this.projectRoot, async (executable, args) => {
+                  const result = await execa(executable, args, { reject: false });
+                  return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
+                })
+              : { contained: false as const, reason: 'containment disabled by configuration' }
+            : undefined;
           const prepareInvocation = (invocation: SelfHostInvocation): SelfHostInvocation => {
-            if (!acquiredBoundaryLease.containment.contained) return invocation;
-            return { ...invocation, ...wrapForContainment(invocation, bindSet) };
+            const selectedBindSet = isShipValidator ? validatorBindSet : bindSet;
+            const selectedContainment = isShipValidator ? validatorContainment : acquiredBoundaryLease.containment;
+            if (!selectedContainment?.contained || !selectedBindSet) return invocation;
+            return { ...invocation, ...wrapForContainment(invocation, selectedBindSet) };
           };
-          // Self-host containment proves the LIVE checkout read-only and the
-          // feature worktree WRITABLE.  That is the opposite of SHIP validator
-          // protection, so a SHIP validator never launches as protected on the
-          // strength of it: the executor sends it to its fallback checkout.
-          const shipValidatorProtection: Pick<SelfHostInvocation, 'shipValidatorProtection'> = SHIP_VALIDATOR_STEPS.has(
-            candidate.step,
-          )
-            ? {
-                shipValidatorProtection: {
-                  kind: 'unprotected',
-                  reason: acquiredBoundaryLease.containment.contained
-                    ? 'self-host containment keeps the feature worktree and its Git state writable'
-                    : `self-host containment unavailable (${acquiredBoundaryLease.containment.reason})`,
-                },
-              }
-            : {};
+          const shipValidatorProtection: Pick<SelfHostInvocation, 'shipValidatorProtection'> = (() => {
+            if (!isShipValidator) return {};
+            const containment = validatorContainment!;
+            return {
+              shipValidatorProtection: containment.contained
+                ? { kind: 'protected', evidence: containment.evidence }
+                : { kind: 'unprotected', reason: containment.reason },
+            };
+          })();
           // Until a context is returned its setup owns this window.  If any
           // allocation or verification precondition fails, there is no executor
           // teardown to close it on the candidate's behalf.

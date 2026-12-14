@@ -527,3 +527,35 @@ describe('probeContainment', () => {
     expect(script).toContain('nested-sandbox-denied');
   });
 });
+
+describe('probeShipValidatorContainment', () => {
+  it('requires attempted product and Git refusals while preserving validator evidence writes', async () => {
+    const { worktreeRoot } = await createCheckout();
+    const probe = Reflect.get(liveContainment, 'probeShipValidatorContainment');
+    if (typeof probe !== 'function') throw new Error('probeShipValidatorContainment is not available');
+    const calls: Array<readonly string[]> = [];
+    const verdict = await probe([], worktreeRoot, async (_executable: string, args: readonly string[]) => {
+      calls.push(args);
+      return {
+        stdout: 'product-write-refused\ngit-write-refused\nevidence-writable\nnested-sandbox-available\n',
+        stderr: '', exitCode: 0,
+      };
+    });
+
+    expect(verdict).toEqual({ contained: true, evidence: expect.stringContaining('git-write-refused') });
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0]?.[calls[0]!.indexOf('-c') + 1])).toContain('update-ref');
+  });
+
+  it('refuses a protected verdict when any validator boundary observation is missing or writable', async () => {
+    const { worktreeRoot } = await createCheckout();
+    const probe = Reflect.get(liveContainment, 'probeShipValidatorContainment');
+    if (typeof probe !== 'function') throw new Error('probeShipValidatorContainment is not available');
+    const verdict = await probe([], worktreeRoot, async () => ({
+      stdout: 'product-write-allowed\ngit-write-refused\nevidence-writable\nnested-sandbox-available\n',
+      stderr: '', exitCode: 0,
+    }));
+
+    expect(verdict).toEqual({ contained: false, reason: expect.stringMatching(/unparseable|incomplete/i) });
+  });
+});

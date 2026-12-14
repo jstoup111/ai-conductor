@@ -492,13 +492,14 @@ describe('self-host live-boundary events', () => {
 
   // Covers: task:1, task:2
   it.each([
-    [true, 'self-host containment keeps the feature worktree and its Git state writable'],
-    [false, 'self-host containment unavailable (containment disabled by configuration)'],
+    [true, 'containment unavailable: validator probe produced unparseable or incomplete output'],
+    [false, 'containment disabled by configuration'],
   ] as const)(
-    'never prepares a SHIP validator as write-protected on self-host containment alone (contained: %s)',
+    'falls back when the validator-specific protection probe is unavailable (contained: %s)',
     async (contained, reason) => {
-      // The containment probe proves the live checkout read-only, which this
-      // fixture models with the directory mode as the contained-drift case does.
+      // The generic containment probe is deliberately insufficient: this fake
+      // bwrap does not enforce mounts, so the validator probe must decline a
+      // protected verdict and preserve the fallback path.
       if (contained) await chmod(liveCheckout, 0o555);
       const prepared: Array<{ step: string; protection: unknown }> = [];
       const { conductor, persister, providerExecution } = harness(
@@ -527,8 +528,8 @@ describe('self-host live-boundary events', () => {
       persister.stop();
 
       // Asserted after the run, so a preparation that never happened fails
-      // here.  Every SHIP validator is reported unprotected, with the reason
-      // the operator will be shown; BUILD carries no such verdict.
+      // here. Every SHIP validator retains a reason fit for the existing
+      // warned fallback; BUILD carries no such verdict.
       const unprotected = { kind: 'unprotected', reason };
       expect(prepared).toEqual([
         { step: 'build', protection: undefined },

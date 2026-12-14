@@ -1689,6 +1689,10 @@ export class DefaultStepRunner implements StepRunner {
       }
       const featurePlanPath =
         this.planPathOverride ?? (await resolveFeaturePlanPath(this.projectDir, this.featureDesc || undefined));
+      const dispatchHeadResult = await this.gitRunner(['rev-parse', 'HEAD']);
+      const dispatchHead = dispatchHeadResult.exitCode === 0 && dispatchHeadResult.stdout.trim().length > 0
+        ? dispatchHeadResult.stdout.trim()
+        : null;
       const projection = await buildAsBuiltProjection(
         this.projectDir,
         undefined,
@@ -1779,7 +1783,18 @@ export class DefaultStepRunner implements StepRunner {
             };
           }
           const head = await this.gitRunner(['rev-parse', 'HEAD']);
-          const codeStamp = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
+          const currentHead = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
+          // A production dispatch always has a Git revision. Keep the legacy
+          // unstamped fixture/adapter path intact, but never persist an
+          // authority result when a known dispatch revision changed in flight.
+          if (dispatchHead !== null && currentHead !== dispatchHead) {
+            return {
+              ...this.toStepRunResult(step, result),
+              success: false,
+              output: `reviewed HEAD moved during architecture_review_as_built review (projected ${dispatchHead}, current ${currentHead ?? 'unavailable'})`,
+            };
+          }
+          const codeStamp = dispatchHead ?? currentHead;
           const attemptId = opts?.runId ?? this.runId;
           await persistAsBuiltVerdict(this.projectDir, stampAsBuiltFindingIds(references.verdict, attemptId), {
             attemptId,
