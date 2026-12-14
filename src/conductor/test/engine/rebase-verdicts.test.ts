@@ -57,6 +57,11 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
         satisfied: true,
         kickedBack: ['build_review', 'prd_audit', 'architecture_review_as_built'],
         reverified: ['build', 'test_suite'],
+        gateOutcomes: {
+          build_review: { scope: 'full', reason: 'feature surface uncomputable' },
+          prd_audit: { scope: 'full', reason: 'feature surface uncomputable' },
+          architecture_review_as_built: { scope: 'full', reason: 'feature surface uncomputable' },
+        },
       },
       testSuite: expect.objectContaining({
         satisfied: true,
@@ -281,8 +286,8 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
         type: 'rebase_gate_invalidated',
         gate: 'build_review',
         owner: { kind: 'child', id: '2' },
-        scope: 'subset',
-        reason: 'replay changed reviewed inputs',
+        scope: 'full',
+        reason: 'preservation evidence unavailable',
         matchedPaths: ['src/feature-change.ts'],
       }),
     ]);

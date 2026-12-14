@@ -13,8 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import type { StepName } from '../types/index.js';
 import type { HarnessConfig } from '../types/config.js';
 import {
@@ -31,20 +30,13 @@ import {
   MANUAL_TEST_FAIL_EVIDENCE,
 } from './artifacts.js';
 import type { GitRunner } from './rebase.js';
-import { makeGitRunner, originDefaultBranch, changedPathsBetween, resolveReviewInputs } from './rebase.js';
 import { featureTestPaths, GATE_SURFACE, partitionDelta, projectGateSurfaces } from './gate-invalidation.js';
 import { resolveGateCodeValidityConfig } from './config.js';
 import { resolveThroughMap } from './rebase-translate.js';
 import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
 import { compareReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
-import { engineContentStamp } from './engine-version-id.js';
 import { validReplayPreservationGap } from './replay-preservation-gap.js';
-import { buildPrdAuditProjection } from './prd-audit-projection-runtime.js';
-import { PRD_AUDIT_JUDGMENT_CONTRACT_VERSION } from './prd-audit-contract.js';
-import { PRD_AUDIT_PROJECTION_VERSION } from './prd-audit-projection.js';
-import { buildAsBuiltProjection, AS_BUILT_PROJECTION_VERSION } from './as-built-projection.js';
-import { AS_BUILT_VERDICT_CONTRACT_VERSION } from './as-built-contract.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -125,91 +117,25 @@ export async function currentGateReviewCoverage(projectRoot: string, gate: StepN
 }
 
 /**
- * Reconstruct the running engine side of a coverage comparison.  It is kept
- * separate from the persisted reader so callers cannot accidentally compare a
- * record with itself.  Published builds carry their content stamp; source
- * runs use the same bounded `dev` stamp derivation used by every writer.
+ * Bind persisted review coverage to the applying replay's endpoint.
+ *
+ * Coverage is the complete inventory that the original judge saw. Its
+ * semantic compatibility is checked separately by `compareReviewCoverage`,
+ * while the replay classifier compares the recorded relevant inputs with the
+ * reconstructed replay. Rebuilding a fresh provider projection here would
+ * make unrelated checkout metadata look like an unreviewed input and defeat
+ * a valid preservation record.
  */
 export async function currentGateReviewCoverageBinding(
   projectRoot: string,
   gate: StepName,
+  git: GitRunner,
 ): Promise<ReviewCoverage | null> {
-  const published = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
-  const currentEngine = /^[a-f0-9]{12}$/.test(published)
-    ? published
-    : createHash('sha256').update(published, 'utf8').digest('hex').slice(0, 12);
-  const feature = projectRoot.split('/').filter(Boolean).at(-1) ?? 'feature';
-  if (gate === 'prd_audit') {
-    const built = await buildPrdAuditProjection(projectRoot);
-    if (!built.ok) return null;
-    const { base: _base, head: _head, ...stableChanges } = built.projection.changes;
-    const head = await makeGitRunner(projectRoot)(['rev-parse', 'HEAD']);
-    if (head.exitCode !== 0 || !head.stdout.trim()) return null;
-    return {
-      version: 1,
-      scope: { feature },
-      gate,
-      attempt: 'current-binding',
-      base: built.projection.changes.base,
-      head: built.projection.changes.head,
-      engineContentStamp: currentEngine,
-      bundle: 'prd-audit-typed',
-      policyDigest: `sha256:${createHash('sha256')
-        .update(
-          JSON.stringify({ projection: PRD_AUDIT_PROJECTION_VERSION, contract: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION }),
-        )
-        .digest('hex')}`,
-      sourceDigest: `sha256:${createHash('sha256')
-        .update(JSON.stringify({ ...built.projection, changes: stableChanges }))
-        .digest('hex')}`,
-      projectionVersion: `v${PRD_AUDIT_PROJECTION_VERSION}`,
-      contractVersion: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
-      units: built.projection.assignment.units.map((unit) => ({
-        key: `criterion:${unit.criterionId}`,
-        dependencies: unit.dependencies.map((dependency) =>
-          dependency.kind === 'criterion'
-            ? `criterion\u0000${dependency.id}\u0000${dependency.digest}`
-            : dependency.kind === 'requirement'
-              ? `requirement\u0000${dependency.path}\u0000${dependency.requirementId}\u0000${dependency.digest ?? ''}`
-              : dependency.kind === 'task-evidence'
-                ? `task-evidence\u0000${dependency.taskId}\u0000${dependency.digest}`
-                : `implementation\u0000${dependency.path}\u0000${dependency.digest}`,
-        ),
-        references: unit.dependencies.flatMap((dependency) =>
-          dependency.kind === 'implementation' || dependency.kind === 'requirement'
-            ? [{ kind: 'artifact' as const, value: dependency.path }]
-            : [],
-        ),
-      })),
-    };
-  }
-  if (gate === 'architecture_review_as_built') {
-    const built = await buildAsBuiltProjection(projectRoot);
-    if (!built.ok) return null;
-    const head = await makeGitRunner(projectRoot)(['rev-parse', 'HEAD']);
-    if (head.exitCode !== 0 || !head.stdout.trim()) return null;
-    const stableProjection = { ...built.projection, diff: { ...built.projection.diff, hunks: undefined } };
-    return {
-      version: 1,
-      scope: { feature },
-      gate,
-      attempt: 'current-binding',
-      base: head.stdout.trim(),
-      head: head.stdout.trim(),
-      engineContentStamp: currentEngine,
-      bundle: 'architecture-review-as-built',
-      policyDigest: `sha256:${createHash('sha256').update(JSON.stringify(built.projection.policy)).digest('hex')}`,
-      sourceDigest: `sha256:${createHash('sha256').update(JSON.stringify(stableProjection)).digest('hex')}`,
-      projectionVersion: `v${AS_BUILT_PROJECTION_VERSION}`,
-      contractVersion: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      units: built.projection.assignment.obligations.map((obligation) => ({
-        key: obligation.key,
-        dependencies: obligation.references.map((reference) => `${reference.kind}:${reference.path}`),
-        references: obligation.references.map((reference) => ({ kind: 'artifact' as const, value: reference.path })),
-      })),
-    };
-  }
-  return null;
+  const coverage = await currentGateReviewCoverage(projectRoot, gate);
+  if (coverage === null) return null;
+  const head = await git(['rev-parse', 'HEAD']);
+  if (head.exitCode !== 0 || !head.stdout.trim()) return null;
+  return { ...coverage, base: head.stdout.trim(), head: head.stdout.trim() };
 }
 
 export type RebaseOperationClassification =
@@ -394,7 +320,7 @@ export async function replayBoundAuthorityLinks(
     const authority = preserved.preservation;
     if (requiresReviewCoverage(gate)) {
       const coverage = await currentGateReviewCoverage(ctx.projectRoot, gate as StepName);
-      const currentCoverage = await currentGateReviewCoverageBinding(ctx.projectRoot, gate as StepName);
+      const currentCoverage = await currentGateReviewCoverageBinding(ctx.projectRoot, gate as StepName, ctx.git);
       if (
         coverage === null ||
         currentCoverage === null ||
@@ -503,6 +429,7 @@ export async function replayBoundAuthorityLinks(
     // Binding the capture-time list alone cannot notice a newly introduced
     // governing decision. Re-resolve the declared authority before the
     // replay fast-path, using the same resolver as the writer.
+    const { resolveReviewInputs } = await import('./rebase.js');
     const declaredInputs = await resolveReviewInputs(ctx.projectRoot, [], true);
     const storedDecisions = inputs.filter((path): path is string => path!.startsWith('.docs/decisions/'));
     const currentDecisions = declaredInputs.filter((path) => path.startsWith('.docs/decisions/'));
@@ -597,7 +524,7 @@ export async function verdictProducedByRun(
     if (stored.kind !== 'present') return { state: 'unstamped' };
     if (resolveGateCodeValidityConfig(config).enabled && stored.value.codeStamp !== null) {
       const validity = await gateVerdictStillValid(
-        { projectRoot: dir, git: makeGitRunner(dir) },
+        { projectRoot: dir, git: (await import('./rebase.js')).makeGitRunner(dir) },
         'prd_audit',
         stored.value.codeStamp,
       ).catch(() => 'rerun' as const);
@@ -647,6 +574,7 @@ export async function verdictProducedByRun(
  */
 async function deriveFeatureSurface(ctx: GateCodeValidityContext): Promise<string[]> {
   try {
+    const { changedPathsBetween, originDefaultBranch } = await import('./rebase.js');
     const branch = await originDefaultBranch(ctx.git);
     if (!branch) return [];
     const baseRef = `origin/${branch}`;
@@ -774,7 +702,8 @@ export async function gateVerdictStillValid(
     case 'feature-runtime-or-prd-inputs':
     case 'feature-runtime-or-coverage-inputs':
       isSurfaceMiss =
-        projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[surface].matchedPaths
+        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[surface]
+          .matchedPaths
           .length === 0;
       break;
     // Outside a rebase, a feature-owned code change is the feature's own new
@@ -785,7 +714,8 @@ export async function gateVerdictStillValid(
       const withRuntime =
         surface === 'feature-prd-inputs' ? 'feature-runtime-or-prd-inputs' : 'feature-runtime-or-coverage-inputs';
       isSurfaceMiss =
-        projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[withRuntime].matchedPaths
+        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[withRuntime]
+          .matchedPaths
           .length === 0;
       break;
     }

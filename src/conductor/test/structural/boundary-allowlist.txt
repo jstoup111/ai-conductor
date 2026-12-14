@@ -311,7 +311,6 @@ engine/rate-card-cli.ts -> filesystem
 engine/rate-limit-episode.ts -> clock
 engine/rebase-fence-decision-note.ts -> filesystem
 engine/rebase-transition.ts -> clock
-engine/rebase-transition.ts -> filesystem
 engine/rebase-translate.ts -> filesystem
 engine/rebase.ts -> clock
 engine/rebase.ts -> filesystem
@@ -322,6 +321,7 @@ engine/registry-cli.ts -> filesystem
 engine/registry-cli.ts -> git
 engine/registry-cli.ts -> process
 engine/registry.ts -> filesystem
+engine/relevant-input-identity.ts -> filesystem
 engine/remediation-append.ts -> filesystem
 engine/remediation-case-artifact.ts -> filesystem
 engine/remediation-case-effects.ts -> clock
