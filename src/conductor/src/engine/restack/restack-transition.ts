@@ -425,7 +425,7 @@ async function applyDecision(
       reverified: transition.operation.transition.reverified,
       preservedGates: transition.preserved,
       convergenceCredit: transition.convergenceCredit,
-    });
+    }, child === undefined ? { kind: 'feature' } : { kind: 'child', id: String(child) });
   }
 }
 

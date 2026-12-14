@@ -3306,6 +3306,9 @@ type AppliedRebaseGateDecision = {
   convergenceCredit?: { gate: 'build_review' };
 };
 
+/** The state scope whose replay decision this event records. */
+export type RebaseReplayEventOwner = { readonly kind: 'feature' | 'child'; readonly id?: string };
+
 function isAppliedRebaseGateDecision(
   applied: AppliedRebaseGateDecision | readonly RebaseGatePreservation[] | undefined,
 ): applied is AppliedRebaseGateDecision {
@@ -3326,6 +3329,7 @@ export async function emitGateInvalidationEvents(
   outcome: RebaseOutcome,
   ranManualTest: boolean,
   applied?: AppliedRebaseGateDecision | readonly RebaseGatePreservation[],
+  owner: RebaseReplayEventOwner = { kind: 'feature' },
 ): Promise<void> {
   if (outcome.kind !== 'changed') return;
 
@@ -3352,7 +3356,7 @@ export async function emitGateInvalidationEvents(
         surface: ['<feature surface uncomputable>'],
         deltaConsidered: [],
         basis,
-        owner: { kind: 'feature' },
+        owner,
         scope: 'preserve',
       });
     }
@@ -3374,7 +3378,7 @@ export async function emitGateInvalidationEvents(
           type: 'rebase_gate_invalidated',
           gate,
           matchedPaths: ['<feature surface uncomputable>'],
-          owner: { kind: 'feature' },
+          owner,
           scope: 'full',
           reason: 'feature surface uncomputable',
         });
@@ -3419,7 +3423,7 @@ export async function emitGateInvalidationEvents(
       type: 'rebase_gate_invalidated',
       gate: gate as StepName,
       matchedPaths: projections[GATE_SURFACE[gate]!].matchedPaths,
-      owner: { kind: 'feature' },
+      owner,
       scope: projections[GATE_SURFACE[gate]!].matchedPaths.length === 0 ? 'full' : 'subset',
       reason: 'replay changed reviewed inputs',
     });
@@ -3432,7 +3436,7 @@ export async function emitGateInvalidationEvents(
       gate: gate as StepName,
       surface: projections[GATE_SURFACE[gate]!].declaredSurface,
       deltaConsidered: projections[GATE_SURFACE[gate]!].matchedPaths,
-      owner: { kind: 'feature' },
+      owner,
       scope: 'preserve',
       reason: 'replay preserved reviewed inputs',
       ...(preservationBases.has(gate as StepName) ? { basis: preservationBases.get(gate as StepName)! } : {}),
