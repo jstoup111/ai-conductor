@@ -39,6 +39,12 @@ import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-st
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
 import { compareReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 import { engineContentStamp } from './engine-version-id.js';
+import { validReplayPreservationGap } from './replay-preservation-gap.js';
+import { buildPrdAuditProjection } from './prd-audit-projection-runtime.js';
+import { PRD_AUDIT_JUDGMENT_CONTRACT_VERSION } from './prd-audit-contract.js';
+import { PRD_AUDIT_PROJECTION_VERSION } from './prd-audit-projection.js';
+import { buildAsBuiltProjection, AS_BUILT_PROJECTION_VERSION } from './as-built-projection.js';
+import { AS_BUILT_VERDICT_CONTRACT_VERSION } from './as-built-contract.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -128,15 +134,78 @@ export async function currentGateReviewCoverageBinding(
   projectRoot: string,
   gate: StepName,
 ): Promise<ReviewCoverage | null> {
-  const stored = await currentGateReviewCoverage(projectRoot, gate);
-  if (stored === null) return null;
   const published = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
-  // Development checkouts do not have a published engine identity.  Their
-  // writers already stamp a bounded dev derivation; retain the stored value
-  // here so fixtures and local source runs are not spuriously invalidated.
-  // A published runtime always supplies an independent running content stamp.
-  const currentEngine = /^[a-f0-9]{12}$/.test(published) ? published : stored.engineContentStamp;
-  return { ...stored, engineContentStamp: currentEngine };
+  const currentEngine = /^[a-f0-9]{12}$/.test(published)
+    ? published
+    : createHash('sha256').update(published, 'utf8').digest('hex').slice(0, 12);
+  const feature = projectRoot.split('/').filter(Boolean).at(-1) ?? 'feature';
+  if (gate === 'prd_audit') {
+    const built = await buildPrdAuditProjection(projectRoot);
+    if (!built.ok) return null;
+    const { base: _base, head: _head, ...stableChanges } = built.projection.changes;
+    const head = await makeGitRunner(projectRoot)(['rev-parse', 'HEAD']);
+    if (head.exitCode !== 0 || !head.stdout.trim()) return null;
+    return {
+      version: 1,
+      scope: { feature },
+      gate,
+      attempt: 'current-binding',
+      base: built.projection.changes.base,
+      head: built.projection.changes.head,
+      engineContentStamp: currentEngine,
+      bundle: 'prd-audit-typed',
+      policyDigest: `sha256:${createHash('sha256')
+        .update(JSON.stringify({ projection: PRD_AUDIT_PROJECTION_VERSION, contract: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION }))
+        .digest('hex')}`,
+      sourceDigest: `sha256:${createHash('sha256').update(JSON.stringify({ ...built.projection, changes: stableChanges })).digest('hex')}`,
+      projectionVersion: `v${PRD_AUDIT_PROJECTION_VERSION}`,
+      contractVersion: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
+      units: built.projection.assignment.units.map((unit) => ({
+        key: `criterion:${unit.criterionId}`,
+        dependencies: unit.dependencies.map((dependency) =>
+          dependency.kind === 'criterion'
+            ? `criterion\u0000${dependency.id}\u0000${dependency.digest}`
+            : dependency.kind === 'requirement'
+              ? `requirement\u0000${dependency.path}\u0000${dependency.requirementId}\u0000${dependency.digest ?? ''}`
+              : dependency.kind === 'task-evidence'
+                ? `task-evidence\u0000${dependency.taskId}\u0000${dependency.digest}`
+                : `implementation\u0000${dependency.path}\u0000${dependency.digest}`,
+        ),
+        references: unit.dependencies.flatMap((dependency) =>
+          dependency.kind === 'implementation' || dependency.kind === 'requirement'
+            ? [{ kind: 'artifact' as const, value: dependency.path }]
+            : [],
+        ),
+      })),
+    };
+  }
+  if (gate === 'architecture_review_as_built') {
+    const built = await buildAsBuiltProjection(projectRoot);
+    if (!built.ok) return null;
+    const head = await makeGitRunner(projectRoot)(['rev-parse', 'HEAD']);
+    if (head.exitCode !== 0 || !head.stdout.trim()) return null;
+    const stableProjection = { ...built.projection, diff: { ...built.projection.diff, hunks: undefined } };
+    return {
+      version: 1,
+      scope: { feature },
+      gate,
+      attempt: 'current-binding',
+      base: head.stdout.trim(),
+      head: head.stdout.trim(),
+      engineContentStamp: currentEngine,
+      bundle: 'architecture-review-as-built',
+      policyDigest: `sha256:${createHash('sha256').update(JSON.stringify(built.projection.policy)).digest('hex')}`,
+      sourceDigest: `sha256:${createHash('sha256').update(JSON.stringify(stableProjection)).digest('hex')}`,
+      projectionVersion: `v${AS_BUILT_PROJECTION_VERSION}`,
+      contractVersion: AS_BUILT_VERDICT_CONTRACT_VERSION,
+      units: built.projection.assignment.obligations.map((obligation) => ({
+        key: obligation.key,
+        dependencies: obligation.references.map((reference) => `${reference.kind}:${reference.path}`),
+        references: obligation.references.map((reference) => ({ kind: 'artifact' as const, value: reference.path })),
+      })),
+    };
+  }
+  return null;
 }
 
 export type RebaseOperationClassification =
@@ -384,9 +453,31 @@ export async function replayBoundAuthorityLinks(
     if (!links[0]) return null;
     // The first link must start at the original judged code stamp. An
     // ancestry-only relation could otherwise skip an unrecorded replay.
-    if (links[0].replay.preRebaseHead !== authority.original.codeStamp) return null;
-    if (links.some((link, index) => index > 0 && links[index - 1]!.replay.completedHead !== link.replay.preRebaseHead))
+    const inputs = authority.relevantInputIdentities.map(relevantInputPath);
+    if (inputs.some((path) => path === null)) return null;
+    const reviewedPaths = inputs.filter((path): path is string => path !== null);
+    if (
+      !(await validReplayPreservationGap(
+        ctx.git,
+        links[0].gap,
+        authority.original.codeStamp,
+        links[0].replay.preRebaseHead,
+        reviewedPaths,
+      ))
+    )
       return null;
+    for (let index = 1; index < links.length; index += 1) {
+      if (
+        !(await validReplayPreservationGap(
+          ctx.git,
+          links[index]!.gap,
+          links[index - 1]!.replay.completedHead,
+          links[index]!.replay.preRebaseHead,
+          reviewedPaths,
+        ))
+      )
+        return null;
+    }
     const finalLink = links.at(-1);
     if (!finalLink || finalLink.operationId !== authority.operationId || !sameReplay(finalLink.replay, replay))
       return null;
@@ -405,8 +496,6 @@ export async function replayBoundAuthorityLinks(
       if (actualTree.exitCode !== 0 || actualTree.stdout.trim() !== link.replay.expectedTree) return null;
     }
 
-    const inputs = authority.relevantInputIdentities.map(relevantInputPath);
-    if (inputs.some((path) => path === null)) return null;
     // Binding the capture-time list alone cannot notice a newly introduced
     // governing decision. Re-resolve the declared authority before the
     // replay fast-path, using the same resolver as the writer.

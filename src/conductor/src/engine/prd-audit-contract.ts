@@ -31,7 +31,8 @@ export interface PrdAuditRequirementAssociation {
 export type PrdAuditSupportingReference =
   | { readonly kind: 'criterion'; readonly id: string; readonly digest: string }
   | { readonly kind: 'requirement'; readonly path: string; readonly requirementId: string }
-  | { readonly kind: 'task-evidence'; readonly taskId: string; readonly digest: string };
+  | { readonly kind: 'task-evidence'; readonly taskId: string; readonly digest: string }
+  | { readonly kind: 'implementation'; readonly path: string; readonly digest: string };
 
 export interface PrdAuditCriterionJudgment {
   readonly criterion: PrdAuditCriterionReference;
@@ -132,6 +133,12 @@ const supportingReferenceSchema = {
       additionalProperties: false,
       required: ['kind', 'taskId', 'digest'],
       properties: { kind: { const: 'task-evidence' }, taskId: NON_BLANK_STRING, digest: NON_BLANK_STRING },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'path', 'digest'],
+      properties: { kind: { const: 'implementation' }, path: NON_BLANK_STRING, digest: NON_BLANK_STRING },
     },
   ],
 } as const;
@@ -340,7 +347,9 @@ function supportingReferenceIdentity(reference: PrdAuditSupportingReference): st
     ? `criterion\u0000${reference.id}\u0000${reference.digest}`
     : reference.kind === 'requirement'
       ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
-      : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
+      : reference.kind === 'task-evidence'
+        ? `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`
+        : `implementation\u0000${reference.path}\u0000${reference.digest}`;
 }
 
 function parseSupportingReferences(
@@ -391,10 +400,18 @@ function parseSupportingReferences(
       /^sha256:[a-f0-9]{64}$/.test(entry.digest)
     ) {
       reference = { kind: 'task-evidence', taskId: entry.taskId, digest: entry.digest };
+    } else if (
+      entry.kind === 'implementation' &&
+      exactKeys(entry, ['kind', 'path', 'digest']) &&
+      nonEmptyText(entry.path) &&
+      typeof entry.digest === 'string' &&
+      /^sha256:[a-f0-9]{64}$/.test(entry.digest)
+    ) {
+      reference = { kind: 'implementation', path: entry.path, digest: entry.digest };
     }
     if (reference === undefined) {
       diagnostics.push(
-        `${entryField} must identify exactly one bounded criterion, requirement, or task-evidence reference`,
+        `${entryField} must identify exactly one bounded criterion, requirement, task-evidence, or implementation reference`,
       );
       continue;
     }

@@ -65,6 +65,14 @@ export interface PreservedJudgeIdentity {
 export interface ReplayPreservationLink {
   operationId: string;
   replay: ReplayEvidence;
+  /** The exact bookkeeping-only history between the preceding endpoint and this replay. */
+  gap?: ReplayPreservationGap;
+}
+
+export interface ReplayPreservationGap {
+  from: string;
+  to: string;
+  commits: readonly string[];
 }
 
 /** Keep replay provenance bounded just as other persisted review evidence is.
@@ -211,7 +219,15 @@ export function validReplayPreservationLinks(value: unknown): value is readonly 
       ids.has(entry.operationId)
     )
       return false;
-    if (previous !== undefined && entry.replay.preRebaseHead !== previous.replay.completedHead) return false;
+    if (
+      previous !== undefined &&
+      (entry.gap === undefined ||
+        entry.gap.from !== previous.replay.completedHead ||
+        entry.gap.to !== entry.replay.preRebaseHead ||
+        !Array.isArray(entry.gap.commits) ||
+        !entry.gap.commits.every((commit: unknown) => typeof commit === 'string' && commit.length > 0))
+    )
+      return false;
     ids.add(entry.operationId);
     previous = entry;
   }

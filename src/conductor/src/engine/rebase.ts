@@ -66,6 +66,7 @@ import {
   type RebaseRegradeJudge,
 } from './rebase-regrade-judgement.js';
 import type { ConductorEvent } from '../types/events.js';
+import { formatRelevantInputIdentity, unavailableRelevantInputIdentity } from './relevant-input-identity.js';
 
 const rebaseRecoveryAttemptFilesystem = { mkdir, readFile, rename, unlink, writeFile };
 
@@ -2857,6 +2858,8 @@ export async function applyRebaseVerdicts(
   /** Immutable original PASS candidates consumed by the transition service. */
   preservedCandidates?: RebasePreservedCandidate[];
   replay?: ReplayEvidence;
+  /** Applied dispatch decision, not a post-hoc path-count inference. */
+  gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
 }> {
   switch (outcome.kind) {
     case 'conflict_halt':
@@ -3093,14 +3096,12 @@ export async function applyRebaseVerdicts(
   const relevantInputIdentities = await Promise.all(
     fullReviewInputs.map(async (path) => {
       try {
-        return `${path}@${createHash('sha256')
-          .update(await readFile(join(projectRoot, path), 'utf8'))
-          .digest('hex')}`;
+        return formatRelevantInputIdentity(path, await readFile(join(projectRoot, path), 'utf8'));
       } catch {
         // An unreadable declared input is deliberately unprovable.  Preserve
         // the path shape so downstream authority validation rejects it rather
         // than silently dropping a governing input.
-        return `${path}@unavailable`;
+        return unavailableRelevantInputIdentity(path);
       }
     }),
   );
@@ -3190,6 +3191,7 @@ export async function applyRebaseVerdicts(
   const orderedTargets = [...new Set(targets)].sort(
     (left, right) => (gateOrder.get(left) ?? -1) - (gateOrder.get(right) ?? -1),
   );
+  const gateOutcomes: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>> = {};
   for (const target of orderedTargets) {
     const targetChild = isRegionStep(target) ? child : undefined;
     const before = await readVerdict(projectRoot, target, targetChild);
@@ -3211,6 +3213,20 @@ export async function applyRebaseVerdicts(
     }
     await reverifyOrInvalidateRebaseGate(projectRoot, target, undefined, evidence, true, child, cause);
     kickedBack.push(target);
+    const matched =
+      outcome.featureSurface === undefined
+        ? []
+        : projectGateSurfaces(delta, outcome.featureSurface, outcome.documentInputs)[GATE_SURFACE[target] ?? 'build']
+            ?.matchedPaths ?? [];
+    const canSubset = target === 'build_review' || target === 'prd_audit' || target === 'architecture_review_as_built';
+    gateOutcomes[target] = {
+      scope: canSubset && matched.length > 0 && !unprovedPreservations.includes(target) ? 'subset' : 'full',
+      reason: unprovedPreservations.includes(target)
+        ? 'preservation evidence unavailable'
+        : matched.length > 0
+          ? 'replay changed reviewed inputs'
+          : 'feature surface uncomputable',
+    };
   }
   // A completed changed rebase without P/B/O is still a first-class,
   // conservative transition. The current HEAD supplies only an operation
@@ -3243,6 +3259,7 @@ export async function applyRebaseVerdicts(
     ...(preservedCandidates.length === 0 ? {} : { preservedCandidates }),
     ...(preserved.length === 0 ? {} : { preserved }),
     ...(transitionReplay ? { replay: transitionReplay } : {}),
+    ...(Object.keys(gateOutcomes).length === 0 ? {} : { gateOutcomes }),
   };
 }
 
@@ -3330,6 +3347,7 @@ type AppliedRebaseGateDecision = {
   preservedGates?: readonly StepName[];
   preserved?: readonly RebaseGatePreservation[];
   convergenceCredit?: { gate: 'build_review' };
+  gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
 };
 
 /** The state scope whose replay decision this event records. */
@@ -3405,8 +3423,8 @@ export async function emitGateInvalidationEvents(
           gate,
           matchedPaths: ['<feature surface uncomputable>'],
           owner,
-          scope: 'full',
-          reason: 'feature surface uncomputable',
+          scope: application?.gateOutcomes?.[gate as StepName]?.scope ?? 'full',
+          reason: application?.gateOutcomes?.[gate as StepName]?.reason ?? 'feature surface uncomputable',
         });
       }
     }
@@ -3450,8 +3468,8 @@ export async function emitGateInvalidationEvents(
       gate: gate as StepName,
       matchedPaths: projections[GATE_SURFACE[gate]!].matchedPaths,
       owner,
-      scope: projections[GATE_SURFACE[gate]!].matchedPaths.length === 0 ? 'full' : 'subset',
-      reason: 'replay changed reviewed inputs',
+      scope: application?.gateOutcomes?.[gate as StepName]?.scope ?? 'full',
+      reason: application?.gateOutcomes?.[gate as StepName]?.reason ?? 'preservation evidence unavailable',
     });
   }
 

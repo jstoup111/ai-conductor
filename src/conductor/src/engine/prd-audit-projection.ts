@@ -227,7 +227,8 @@ export interface PrdAuditProjection {
 export type PrdAuditDependencyReference =
   | { readonly kind: 'criterion'; readonly id: string; readonly digest: string }
   | { readonly kind: 'requirement'; readonly path: string; readonly requirementId: string; readonly digest?: string }
-  | { readonly kind: 'task-evidence'; readonly taskId: string; readonly digest: string };
+  | { readonly kind: 'task-evidence'; readonly taskId: string; readonly digest: string }
+  | { readonly kind: 'implementation'; readonly path: string; readonly digest: string };
 
 export interface PrdAuditAssignmentUnit {
   readonly criterionId: string;
@@ -240,6 +241,8 @@ export interface PrdAuditAssignmentUnit {
 export interface PrdAuditAssignment {
   readonly version: typeof PRD_AUDIT_ASSIGNMENT_VERSION;
   readonly units: readonly PrdAuditAssignmentUnit[];
+  /** Changed implementation evidence that no criterion can own. */
+  readonly unassignableImplementation?: readonly { readonly path: string; readonly digest: string }[];
 }
 
 export type PrdAuditAssignmentScope =
@@ -405,6 +408,7 @@ export function buildPrdAuditAssignment(
   criteria: PrdAuditProjection['criteria'],
   tasks: PrdAuditProjection['tasks'],
   requirementSources: readonly PrdAuditRequirementSource[] = [],
+  implementationByTask: ReadonlyMap<string, readonly { readonly path: string; readonly digest: string }[]> = new Map(),
 ): PrdAuditAssignment {
   const tasksByStory = new Map<string, readonly { readonly id: string; readonly doneWhen: readonly string[] }[]>();
   for (const task of tasks) {
@@ -420,6 +424,10 @@ export function buildPrdAuditAssignment(
       const taskEvidence = (tasksByStory.get(criterion.storyId) ?? [])
         .map((task) => ({ taskId: task.id, digest: digest(JSON.stringify(task.doneWhen)) }))
         .sort((left, right) => left.taskId.localeCompare(right.taskId));
+      const implementation = (tasksByStory.get(criterion.storyId) ?? [])
+        .flatMap((task) => implementationByTask.get(task.id) ?? [])
+        .filter((entry, index, all) => all.findIndex((candidate) => candidate.path === entry.path) === index)
+        .sort((left, right) => left.path.localeCompare(right.path));
       const requirementAssociations = [...criterion.requirementAssociations].sort((left, right) =>
         `${left.path}\u0000${left.requirementId}`.localeCompare(`${right.path}\u0000${right.requirementId}`),
       );
@@ -441,6 +449,7 @@ export function buildPrdAuditAssignment(
             };
           }),
           ...taskEvidence.map((evidence) => ({ kind: 'task-evidence' as const, ...evidence })),
+          ...implementation.map((source) => ({ kind: 'implementation' as const, ...source })),
         ],
       };
     }),
@@ -466,6 +475,14 @@ function validAssignmentReference(reference: unknown): reference is PrdAuditDepe
       (candidate.digest === undefined ||
         (typeof candidate.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(candidate.digest)))
     );
+  if (candidate.kind === 'implementation') {
+    return (
+      typeof candidate.path === 'string' &&
+      candidate.path.length > 0 &&
+      typeof candidate.digest === 'string' &&
+      /^sha256:[a-f0-9]{64}$/.test(candidate.digest)
+    );
+  }
   return (
     candidate.kind === 'task-evidence' &&
     typeof candidate.taskId === 'string' &&
@@ -500,7 +517,9 @@ export function selectPrdAuditAssignment(
       ? `criterion\u0000${reference.id}\u0000${reference.digest}`
       : reference.kind === 'requirement'
         ? `requirement\u0000${reference.path}\u0000${reference.requirementId}\u0000${reference.digest ?? ''}`
-        : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
+      : reference.kind === 'task-evidence'
+        ? `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`
+        : `implementation\u0000${reference.path}\u0000${reference.digest}`;
   const changed = new Set(changedDependencies.map(identity));
   const units = candidate.units as readonly PrdAuditAssignmentUnit[];
   const ids = new Set<string>();
@@ -969,11 +988,44 @@ export async function buildPrdAuditProjectionCore(
             : {}),
         };
 
+  const implementationByTask = new Map<string, readonly { readonly path: string; readonly digest: string }[]>();
+  const changedImplementation = changes.changedFiles.filter((file) =>
+    /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(file.path) && !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(file.path),
+  );
+  for (const task of tasks) {
+    const body = taskBodies.get(task.id) ?? '';
+    const declared = new Set(
+      [...body.matchAll(/(?<![\w-])([\w./-]+\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs))(?![\w-])/g)].map(
+        (match) => match[1]!,
+      ),
+    );
+    const sources: { path: string; digest: string }[] = [];
+    for (const file of changedImplementation) {
+      if (!declared.has(file.path)) continue;
+      try {
+        sources.push({ path: file.path, digest: digest(await readFile(join(projectRoot, file.path), 'utf8')) });
+      } catch {
+        return { ok: false, fault: { dimension: 'implementation-dependency', detail: `${file.path} is unreadable` } };
+      }
+    }
+    implementationByTask.set(task.id, sources);
+  }
+  const assignedImplementation = new Set([...implementationByTask.values()].flat().map((entry) => entry.path));
+  const unassignableImplementation: { path: string; digest: string }[] = [];
+  for (const file of changedImplementation) {
+    if (assignedImplementation.has(file.path)) continue;
+    try {
+      unassignableImplementation.push({ path: file.path, digest: digest(await readFile(join(projectRoot, file.path), 'utf8')) });
+    } catch {
+      return { ok: false, fault: { dimension: 'implementation-dependency', detail: `${file.path} is unreadable` } };
+    }
+  }
+  const assignment = buildPrdAuditAssignment(criteria, tasks, 'sources' in prd ? prd.sources : [], implementationByTask);
   const projection: PrdAuditProjection = {
     version: PRD_AUDIT_PROJECTION_VERSION,
     plan: { intent },
     criteria,
-    assignment: buildPrdAuditAssignment(criteria, tasks, 'sources' in prd ? prd.sources : []),
+    assignment: { ...assignment, ...(unassignableImplementation.length === 0 ? {} : { unassignableImplementation }) },
     tasks,
     unverifiedDoneWhen: dependencies.collectUnverifiedDoneWhenChecks(taskStatus),
     prd,
