@@ -27,6 +27,18 @@
           "sha256": "b2741528d0cb181b2917816d6adf6bded0df62d52d5293e9f3ed8dfb8888a067"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:52:08.182Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/compose-checkpoint-does-not-say-what-was-published.md",
+          "sha256": "14850e01bc27fedc1b81d7c8dc318823eb9b359b96fdd882f3d4649ce8f62232"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/compose-checkpoint-does-not-say-what-was-published.md",
         "sha256": "b2741528d0cb181b2917816d6adf6bded0df62d52d5293e9f3ed8dfb8888a067"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/compose-checkpoint-does-not-say-what-was-published.md",
+        "sha256": "14850e01bc27fedc1b81d7c8dc318823eb9b359b96fdd882f3d4649ce8f62232"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Small. Existing publication sequence and retries stay intact."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Operators can tell whether the branch and PR were saved. A clean retry continues any outstanding publication."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:51:39.730Z"
+    "at": "2026-12-14T01:52:08.182Z"
   }
 }
