@@ -78,10 +78,10 @@ export function buildStallStaleCitationOutcome(
       detail: 'Unable to record stale citation; use ai-conductor halt clear after checking the event spine.',
     };
   }
-  if (recorded.attempt >= 3) {
+  if (recorded.attempt >= 3 || recorded.total >= 5) {
     return {
       kind: 'halt',
-      haltClass: recorded.attempt >= 4 ? 'needs-human' : 'mechanical',
+      haltClass: recorded.attempt >= 4 || recorded.total >= 6 ? 'needs-human' : 'mechanical',
       detail: `Stale citation ${citation.caseId} is ${citation.state === 'resolved' ? `settled by child ${citation.ownerChild}` : `owned by child ${citation.ownerChild}`}; use ai-conductor halt clear after reviewing the stale citation.`,
     };
   }

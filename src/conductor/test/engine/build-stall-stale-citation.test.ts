@@ -237,6 +237,25 @@ describe('build-stall stale-citation recorder', () => {
     });
   });
 
+  // Covers: task:2
+  it.each([
+    ['a changing-case fifth citation', { kind: 'recorded' as const, attempt: 1, total: 5 }, 'mechanical'],
+    ['a fourth same-case citation', { kind: 'recorded' as const, attempt: 4, total: 5 }, 'needs-human'],
+    ['a sixth changing-case citation', { kind: 'recorded' as const, attempt: 3, total: 6 }, 'needs-human'],
+  ])('applies the stronger halt to %s', (_scenario, recorded, haltClass) => {
+    expect(buildStallStaleCitationOutcome(resolvedCitation, recorded)).toMatchObject({
+      kind: 'halt',
+      haltClass,
+    });
+  });
+
+  // Covers: task:2
+  it('retries a distinct citation after progress resets both stale-citation counts', () => {
+    expect(
+      buildStallStaleCitationOutcome(resolvedCitation, { kind: 'recorded', attempt: 1, total: 1 }),
+    ).toMatchObject({ kind: 'retry' });
+  });
+
   // Covers: task:18
   it('keeps the resolved case owner in the attempt-four needs-human halt after a re-kick', async () => {
     const { root, events, persister } = await eventSpine();
