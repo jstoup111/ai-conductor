@@ -257,30 +257,40 @@ describe('build-stall stale-citation recorder', () => {
   });
 
   // Covers: task:1, task:2
-  it('retains an active child total across a sibling citation with different progress', async () => {
-    const { root, events, persister } = await eventSpine();
-    try {
-      for (const caseId of ['case-a', 'case-b', 'case-c', 'case-d']) {
+  it.each([
+    ['equal progress', 2, false],
+    ['different progress', 1, true],
+  ])(
+    'keeps the active child total separate across a sibling citation with %s',
+    async (_scenario, siblingResolvedTaskCount, expectsMechanicalHalt) => {
+      const { root, events, persister } = await eventSpine();
+      try {
+        for (const caseId of ['case-a', 'case-b', 'case-c', 'case-d']) {
+          await expect(
+            recordBuildStallStaleCitation(root, events, { ...resolvedCitation, caseId }, child3, 2),
+          ).resolves.toMatchObject({ attempt: 1 });
+        }
         await expect(
-          recordBuildStallStaleCitation(root, events, { ...resolvedCitation, caseId }, child3, 2),
-        ).resolves.toMatchObject({ attempt: 1 });
-      }
-      await expect(recordBuildStallStaleCitation(root, events, resolvedCitation, child4, 1)).resolves.toEqual({
-        kind: 'recorded',
-        attempt: 1,
-        total: 1,
-      });
+          recordBuildStallStaleCitation(root, events, resolvedCitation, child4, siblingResolvedTaskCount),
+        ).resolves.toEqual({
+          kind: 'recorded',
+          attempt: 1,
+          total: 1,
+        });
 
-      const recorded = await recordBuildStallStaleCitation(root, events, resolvedCitation, child3, 2);
-      expect(recorded).toEqual({ kind: 'recorded', attempt: 1, total: 5 });
-      expect(buildStallStaleCitationOutcome(resolvedCitation, recorded)).toMatchObject({
-        kind: 'halt',
-        haltClass: 'mechanical',
-      });
-    } finally {
-      persister.stop();
-    }
-  });
+        const recorded = await recordBuildStallStaleCitation(root, events, resolvedCitation, child3, 2);
+        expect(recorded).toEqual({ kind: 'recorded', attempt: 1, total: 5 });
+        if (expectsMechanicalHalt) {
+          expect(buildStallStaleCitationOutcome(resolvedCitation, recorded)).toMatchObject({
+            kind: 'halt',
+            haltClass: 'mechanical',
+          });
+        }
+      } finally {
+        persister.stop();
+      }
+    },
+  );
 
   // Covers: task:18
   it('keeps the resolved case owner in the attempt-four needs-human halt after a re-kick', async () => {
@@ -408,28 +418,6 @@ describe('build-stall stale-citation recorder', () => {
         kind: 'recorded',
         attempt: 1,
         total: 1,
-      });
-    } finally {
-      persister.stop();
-    }
-  });
-
-  // Covers: task:1
-  it('keeps the active child total separate from another stalled child', async () => {
-    const { root, events, persister } = await eventSpine();
-    try {
-      for (const caseId of ['case-a', 'case-b', 'case-c', 'case-d']) {
-        await recordBuildStallStaleCitation(root, events, { ...resolvedCitation, caseId }, child3, 2);
-      }
-      await expect(recordBuildStallStaleCitation(root, events, resolvedCitation, child4, 2)).resolves.toEqual({
-        kind: 'recorded',
-        attempt: 1,
-        total: 1,
-      });
-      await expect(recordBuildStallStaleCitation(root, events, resolvedCitation, child3, 2)).resolves.toEqual({
-        kind: 'recorded',
-        attempt: 1,
-        total: 5,
       });
     } finally {
       persister.stop();
