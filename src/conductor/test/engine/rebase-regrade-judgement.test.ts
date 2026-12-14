@@ -26,7 +26,10 @@ vi.mock('../../src/engine/gate-code-validity.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/engine/gate-code-validity.js')>();
   return {
     ...actual,
-    isApplicableOriginalPass: () => true,
+    // Leave absent verdicts absent. The test grants preservation authority for
+    // the two seeded PASS records, but must not turn lifecycle gates without a
+    // record into fabricated candidates.
+    isApplicableOriginalPass: (verdict: { satisfied?: unknown } | null | undefined) => verdict?.satisfied === true,
     gateVerdictStillValid: async () => 'preserve',
     currentPreservedJudgeIdentity: async () => ({ codeStamp: 'stamp' }),
   };
