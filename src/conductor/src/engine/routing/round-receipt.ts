@@ -201,12 +201,18 @@ function withTasklessCharge(receipt: RoundReceipt, gate: TasklessReceiptGate): R
 }
 
 /** Apply the durable accounting carried by one already-settled round receipt. */
-function applySettledReceiptToLedger(ledger: KickbackLedger, record: RouteRecord): KickbackLedger {
+/**
+ * Project a routed settlement into the feature ledger.  Keep the
+ * idempotency guard here (rather than solely in reconciliation): recovery
+ * may rebuild and then replay the same receipt after an interruption.
+ */
+export function applySettledReceiptToLedger(ledger: KickbackLedger, record: RouteRecord): KickbackLedger {
   if (record.receipt.settlementId === undefined) return ledger;
   if (record.sealedAuthored === undefined) {
     throw new Error(`routing round ${record.roundId} has no sealed authored denominator`);
   }
   const settlementId = record.receipt.settlementId;
+  if (ledger.settlementReceipts?.[settlementId] !== undefined) return ledger;
   const charges = receiptCharges(record);
   const gates = { ...ledger.gates };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {
