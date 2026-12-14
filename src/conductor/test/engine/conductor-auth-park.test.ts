@@ -468,9 +468,20 @@ describe('conductor auth-park: daemon-token mode', () => {
 
     await conductor.run();
 
-    expect((runner.run as ReturnType<typeof vi.fn>).mock.calls.filter(([step]) => step === 'build')).toHaveLength(4);
+    const buildDispatches = (runner.run as ReturnType<typeof vi.fn>).mock.calls
+      .filter(([step]) => step === 'build')
+      .map(([, , options]) => ({
+        attempt: options?.attempt,
+        model: options?.modelOverride,
+        provider: options?.providerOverride,
+      }));
+    expect(buildDispatches).toHaveLength(4);
+    // Recovery is a re-dispatch of the same selected rung, not a retry that
+    // consumes budget or silently changes the provider/model selection.
+    expect(buildDispatches).toEqual(Array.from({ length: 4 }, () => buildDispatches[0]));
     expect(halts).toEqual([expect.stringContaining('Codex cached-login authentication recovery was rejected three times')]);
     expect(halts[0]).toContain('Sign in again to Codex');
+    expect(halts[0]).toContain('re-queue this feature');
     expect(halts[0]).not.toContain('provider output that must not appear in the halt');
   });
 
@@ -530,6 +541,37 @@ describe('conductor auth-park: daemon-token mode', () => {
     ]);
     await expect((await import('node:fs/promises')).readFile(join(dir, '.pipeline/HALT'), 'utf8'))
       .resolves.toContain('authentication recovery was rejected three times');
+  });
+
+  it('resets serial rejected recoveries after an ordinary result before applying the next bound', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness }, policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    let calls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => { if (event.type === 'loop_halt') halts.push(event.reason); });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async (step: StepName) => {
+        if (step !== 'build') return { success: true };
+        calls += 1;
+        // Two recovered auth rejections are followed by an ordinary failure;
+        // the next auth episode must receive a fresh three-rejection budget.
+        if (calls <= 2 || calls >= 4) return codexCachedLoginFailure();
+        return { success: false, output: 'ordinary retry result' };
+      }) },
+      events, projectRoot: dir, fromStep: 'build', mode: 'auto', maxRetries: 8,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await conductor.run();
+
+    expect(calls).toBe(7);
+    expect(halts).toEqual([expect.stringContaining('authentication recovery was rejected three times')]);
   });
 
   it.each(['invalid-json', 'unsupported-schema'] as const)(
@@ -982,11 +1024,15 @@ describe('conductor auth-park: daemon-token mode', () => {
     expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
     expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
     expect(halts).toEqual([expect.stringContaining('grouped member "manual_test" was rejected three times')]);
+    expect(halts[0]).toContain('Codex cached-login authentication');
+    expect(halts[0]).toContain('Sign in again to Codex');
+    expect(halts[0]).toContain('re-queue this feature');
     const saved = JSON.parse(await (await import('node:fs/promises')).readFile(statePath, 'utf8')) as ConductState;
     expect(saved.manual_test).toBe('failed');
     expect(saved.prd_audit).toBe('done');
     expect(saved.architecture_review_as_built).toBe('done');
     expect(saved['validation__prd_audit' as keyof ConductState]).toBe('done');
+    expect(saved['validation__architecture_review_as_built' as keyof ConductState]).toBe('done');
 
     await unlink(join(dir, '.pipeline/HALT'));
     const resumedCalls: StepName[] = [];
@@ -1003,9 +1049,83 @@ describe('conductor auth-park: daemon-token mode', () => {
     });
     await resumed.run();
 
-    expect(resumedCalls).toContain('manual_test');
+    expect(resumedCalls.filter((step) => step === 'manual_test')).toHaveLength(1);
     expect(resumedCalls).not.toContain('prd_audit');
     expect(resumedCalls).not.toContain('architecture_review_as_built');
+  });
+
+  it('applies the grouped recovery bound again after a cleared halt when the credential remains rejected', async () => {
+    await writeState(statePath, {
+      ...READY_STATE, build: 'done', build_review: 'done', rebase: 'done', finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness }, policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    const rejectedRunner = (): StepRunner => ({
+      run: vi.fn(async (step: StepName) => step === 'manual_test' ? codexCachedLoginFailure() : { success: true }),
+    });
+    const firstRunner = rejectedRunner();
+    const first = new Conductor({
+      stateFilePath: statePath, stepRunner: firstRunner, events, projectRoot: dir,
+      fromStep: 'manual_test', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+    await first.run();
+    const firstHalt = await (await import('node:fs/promises')).readFile(join(dir, '.pipeline/HALT'), 'utf8');
+    await unlink(join(dir, '.pipeline/HALT'));
+
+    const secondRunner = rejectedRunner();
+    const second = new Conductor({
+      stateFilePath: statePath, stepRunner: secondRunner, events, projectRoot: dir,
+      fromStep: 'manual_test', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+    await second.run();
+
+    expect((secondRunner.run as ReturnType<typeof vi.fn>).mock.calls
+      .filter(([step]) => step === 'manual_test')).toHaveLength(4);
+    await expect((await import('node:fs/promises')).readFile(join(dir, '.pipeline/HALT'), 'utf8'))
+      .resolves.toBe(firstHalt);
+  });
+
+  it('returns a group with two rejected recoveries to its ordinary join when the next result is non-auth', async () => {
+    await writeState(statePath, {
+      ...READY_STATE, build: 'done', build_review: 'done', rebase: 'done', finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness }, policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    const calls: StepName[] = [];
+    let manualCalls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => { if (event.type === 'loop_halt') halts.push(event.reason); });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async (step: StepName) => {
+        calls.push(step);
+        if (step !== 'manual_test') return { success: true };
+        manualCalls += 1;
+        return manualCalls <= 3 ? codexCachedLoginFailure() : { success: false, output: 'ordinary failure' };
+      }) },
+      events, projectRoot: dir, fromStep: 'manual_test', mode: 'auto', maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+    await conductor.run();
+
+    // The non-auth failure then follows the ordinary retry policy; importantly
+    // it is not mistaken for a third rejected recovery.
+    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(6);
+    expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
+    expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
   });
 
   it('returns a successful grouped recovery trial while leaving completed siblings undispatched', async () => {

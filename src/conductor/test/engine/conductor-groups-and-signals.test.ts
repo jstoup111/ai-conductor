@@ -69,7 +69,7 @@ import {
 import { Conductor } from '../test-conductor.js';
 import type { StepRunner, StepRunResult, StepRunOptions } from '../../src/engine/conductor.js';
 import type { GroupBranchLifecycleObserver, GroupMember } from '../../src/engine/group-core.js';
-import { writeFile, mkdir, readFile } from 'fs/promises';
+import { writeFile, mkdir, readFile, unlink } from 'fs/promises';
 import { createHash } from 'crypto';
 import { haltMarkerExists } from '../../src/engine/task-progress.js';
 import { type RemediationGap } from '../../src/engine/artifacts.js';
@@ -1671,6 +1671,35 @@ describe('engine/conductor', () => {
       const state = result.value as Record<string, unknown>;
       // A successful dispatch with FAIL rows is not a satisfied join member.
       expect([state.manual_test, state.validation__manual_test]).not.toContain('done');
+
+      // Removing the operator marker must not treat an unsatisfied pass as a
+      // retained sibling: it and the stopped member are both dispatched again.
+      await unlink(join(dir, '.pipeline/HALT'));
+      const resumed: StepName[] = [];
+      const resumedRunner: StepRunner = {
+        run: vi.fn(async (step: StepName, _state: ConductState, options?: StepRunOptions) => {
+          resumed.push(step);
+          if (step === 'manual_test') {
+            await writeFile(join(dir, '.pipeline/manual-test-results.md'), '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+          } else if (step === 'prd_audit') {
+            await writePrdAuditFixture(dir, options?.runId);
+          }
+          return { success: true };
+        }),
+      };
+      const resumedConductor = new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: resumedRunner,
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        verifyArtifacts: true,
+      });
+      await resumedConductor.run();
+      expect(resumed).toContain('manual_test');
+      expect(resumed).toContain('prd_audit');
+      expect(resumed).not.toContain('architecture_review_as_built');
     });
   });
 
