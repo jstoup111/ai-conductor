@@ -218,6 +218,7 @@ import {
   readBuildReviewBranchArtifact,
   writeBuildReviewBranchArtifact,
   type BuildReviewBranchArtifact,
+  type BuildReviewBranchArtifactWrite,
   type BuildReviewBranchProvenance,
   type BuildReviewCustomArtifactMember,
 } from './build-review-artifacts.js';
@@ -451,6 +452,56 @@ async function asBuiltReviewCoverage(projection: AsBuiltProjection, feature: str
       sourceDigest: sha256(JSON.stringify(stableProjection)),
       projectionVersion: `v${AS_BUILT_PROJECTION_VERSION}`,
       contractVersion: AS_BUILT_VERDICT_CONTRACT_VERSION,
+    },
+  };
+}
+
+/**
+ * Build-review artifacts are written by several coordinator paths.  Keep the
+ * replay inventory at that single writer boundary so a successful built-in or
+ * installed rubric cannot accidentally become a legacy authority merely
+ * because it travelled through a cache, empty-scope, or post-processing path.
+ */
+function withBuildReviewCoverage(
+  artifact: BuildReviewBranchArtifactWrite,
+  inputs: BuildReviewFrozenInputs,
+  engineStamp: string,
+  feature: string,
+  child?: import('./child-context.js').ChildId,
+): BuildReviewBranchArtifactWrite {
+  const successful = artifact.result.kind === 'judged' && artifact.result.verdict === 'PASS';
+  const paths = deriveChangedFileReferences(inputs.sourceSnapshot.diff).map((change) => change.path);
+  if (!successful || paths.length === 0 || artifact.reviewCoverage !== undefined) return artifact;
+  // Development checkouts legitimately have the engine's `dev` sentinel. It
+  // is not acceptable replay authority, so derive the same bounded identity
+  // shape used by the other typed writers rather than persisting the sentinel.
+  const stampedEngine = /^[a-f0-9]{12}$/.test(engineStamp)
+    ? engineStamp
+    : createHash('sha256').update(engineStamp, 'utf8').digest('hex').slice(0, 12);
+  const policyIdentity = artifact.reviewScope && !('kind' in artifact.reviewScope)
+    ? artifact.reviewScope.policyIdentity
+    : 'full-review';
+  return {
+    ...artifact,
+    reviewCoverage: {
+      scope: {
+        feature,
+        ...(child === undefined ? {} : { child: String(child) }),
+      },
+      base: inputs.sourceSnapshot.mergeBase,
+      head: inputs.sourceSnapshot.headSha,
+      units: paths.map((path, index) => ({
+        key: `${artifact.rubric}:${index}:${path}`,
+        references: [{ kind: 'artifact' as const, value: path }],
+      })),
+    },
+    reviewCoverageAuthority: {
+      engineContentStamp: stampedEngine,
+      bundle: `build-review:${artifact.rubric}`,
+      policyDigest: sha256(policyIdentity),
+      sourceDigest: inputs.sourceSnapshot.contentDigest,
+      projectionVersion: 'build-review-projection-v1',
+      contractVersion: 'build-review-artifact-v2',
     },
   };
 }
@@ -4479,7 +4530,13 @@ export class DefaultStepRunner implements StepRunner {
                 writeArtifact: async (artifact) =>
                   writeBuildReviewBranchArtifact(
                     this.projectDir,
-                    artifact,
+                    withBuildReviewCoverage(
+                      artifact,
+                      inputs,
+                      engineIdentity.engineStamp,
+                      this.featureDesc || basename(this.projectDir),
+                      child,
+                    ),
                     {
                       readFile: async (path) => readFile(path, 'utf-8'),
                       mkdir: async (path) => {
@@ -4925,10 +4982,20 @@ export class DefaultStepRunner implements StepRunner {
             const { version: _version, ...writableArtifact } = artifact;
             await writeBuildReviewBranchArtifact(
               this.projectDir,
-              {
-                ...writableArtifact,
-                reviewScope: updatedScope,
-              },
+              withBuildReviewCoverage(
+                {
+                  ...writableArtifact,
+                  // This is an already validated captured record. Rebuilding
+                  // it from the frozen lap keeps the writer's inventory/
+                  // authority pair together while updating the scope.
+                  reviewCoverage: undefined,
+                  reviewScope: updatedScope,
+                },
+                inputs,
+                engineIdentity.engineStamp,
+                this.featureDesc || basename(this.projectDir),
+                child,
+              ),
               {
                 readFile: async (path) => readFile(path, 'utf-8'),
                 mkdir: async (path) => {
@@ -5048,6 +5115,7 @@ export class DefaultStepRunner implements StepRunner {
     readonly output: string;
     readonly member?: BuildReviewCustomArtifactMember;
   }> {
+    const coverageEngine = await this.resolveBuildReviewEngineIdentity();
     const declaration = {
       version: 'v1' as const,
       rubricId: entry.id,
@@ -5991,29 +6059,35 @@ export class DefaultStepRunner implements StepRunner {
         const artifactProvenance: BuildReviewBranchProvenance = cacheProvenance ?? { kind: 'fresh' };
         await writeBuildReviewBranchArtifact(
           this.projectDir,
-          {
-            rubric: entry.id,
-            lapId,
-            snapshotDigest: inputs.sourceSnapshot.digest,
-            result: durableMember.result,
-            provenance: artifactProvenance,
-            ...(durableMember.descriptor === undefined ? {} : { descriptor: durableMember.descriptor }),
-            ...(durableMember.declaration === undefined ? {} : { declaration: durableMember.declaration }),
-            ...(cacheProvenance === undefined
-              ? {}
-              : {
-                  reuse: {
-                    sourceLapId: cacheProvenance.cachedLapId,
-                    sourceSnapshotDigest: cacheProvenance.cachedSnapshotDigest,
-                  },
-                }),
-            // A failed dispatch never judged this scope. Persisting the
-            // pre-dispatch decision here would let a later lap treat failed
-            // infrastructure as settled review evidence.
-            ...(reviewScope === undefined || durableMember.result.kind === 'infrastructure-failure'
-              ? {}
-              : { reviewScope }),
-          },
+          withBuildReviewCoverage(
+            {
+              rubric: entry.id,
+              lapId,
+              snapshotDigest: inputs.sourceSnapshot.digest,
+              result: durableMember.result,
+              provenance: artifactProvenance,
+              ...(durableMember.descriptor === undefined ? {} : { descriptor: durableMember.descriptor }),
+              ...(durableMember.declaration === undefined ? {} : { declaration: durableMember.declaration }),
+              ...(cacheProvenance === undefined
+                ? {}
+                : {
+                    reuse: {
+                      sourceLapId: cacheProvenance.cachedLapId,
+                      sourceSnapshotDigest: cacheProvenance.cachedSnapshotDigest,
+                    },
+                  }),
+              // A failed dispatch never judged this scope. Persisting the
+              // pre-dispatch decision here would let a later lap treat failed
+              // infrastructure as settled review evidence.
+              ...(reviewScope === undefined || durableMember.result.kind === 'infrastructure-failure'
+                ? {}
+                : { reviewScope }),
+            },
+            inputs,
+            coverageEngine.engineStamp,
+            this.featureDesc || basename(this.projectDir),
+            child,
+          ),
           {
             readFile: async (path) => readFile(path, 'utf-8'),
             mkdir: async (path) => {
