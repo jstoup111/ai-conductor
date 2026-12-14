@@ -1,3 +1,4 @@
+// Covers: task:rem-as-built-rem-as-built-14
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

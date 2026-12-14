@@ -9,7 +9,7 @@ import {
 } from '../../src/engine/feature-dispatch-lease.js';
 import { writeHaltMarker } from '../../src/engine/halt-marker.js';
 
-// Covers: task:1
+// Covers: task:1, task:rem-as-built-rem-as-built-13, task:rem-as-built-rem-as-built-15
 
 const temporaryDirectories: string[] = [];
 
