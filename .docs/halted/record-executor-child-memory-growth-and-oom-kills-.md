@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T21:04:01.409Z
 Slug: record-executor-child-memory-growth-and-oom-kills-
 Class: needs-human
 Halting step: unknown
