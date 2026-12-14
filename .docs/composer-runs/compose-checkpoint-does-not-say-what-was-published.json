@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "compose-checkpoint-does-not-say-what-was-published",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:51:20.792Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/compose-checkpoint-does-not-say-what-was-published.md",
+          "sha256": "62b6fd8cb8186f27238eb4058f2960962890f369bfedc49d89d9e27dfbf07d26"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-14T01:51:20.793Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Report the checkpoint outcome at each publication stage and retain idempotent retries."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/compose-checkpoint-does-not-say-what-was-published.md",
+        "sha256": "62b6fd8cb8186f27238eb4058f2960962890f369bfedc49d89d9e27dfbf07d26"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-14T01:51:20.793Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3811"
+}
