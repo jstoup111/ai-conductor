@@ -472,6 +472,62 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     });
   });
 
+  it('requires complete coverage for a delivered plan gap and persists its engine-owned replay authority', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'as-built-plan-gap-coverage-'));
+    dirs.push(projectDir);
+    const scopedProjection = {
+      ...projection,
+      assignment: {
+        version: 1 as const,
+        obligations: [
+          {
+            key: 'planGap:src/example.ts',
+            check: 'planGap' as const,
+            component: 'src/example.ts',
+            references: [{ kind: 'source' as const, path: 'src/example.ts' }],
+          },
+        ],
+      },
+    };
+    buildProjection.mockResolvedValue({ ok: true, projection: scopedProjection });
+    const invoke = vi
+      .fn<LLMProvider['invoke']>()
+      .mockResolvedValueOnce({
+        success: true,
+        output: 'review complete',
+        exitCode: 0,
+        finalStructuredResult: {
+          version: 'v2', verdict: 'PLAN_GAP', reachability: [], driftNotes: [], outcomeDelivered: true,
+          affectedOutcome: 'The delivered result needs an explicit plan record.',
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        output: 'review complete',
+        exitCode: 0,
+        finalStructuredResult: {
+          version: 'v2', verdict: 'PLAN_GAP', reachability: [], driftNotes: [], outcomeDelivered: true,
+          affectedOutcome: 'The delivered result needs an explicit plan record.',
+          coverage: [{ key: 'planGap:src/example.ts', references: ['src/example.ts'] }],
+        },
+      });
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
+
+    await expect(runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }))
+      .resolves.toMatchObject({
+        success: false,
+        output: 'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
+      });
+    await expect(runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }))
+      .resolves.toMatchObject({ success: true });
+    expect(JSON.parse(await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8')))
+      .toMatchObject({ verdict: { verdict: 'PLAN_GAP', outcomeDelivered: true }, reviewCoverage: { units: [{ key: 'planGap:src/example.ts' }] } });
+  });
+
   it('carries byte-identical engine projections across two unchanged dispatches', async () => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-deterministic-dispatch-'));
     dirs.push(projectDir);

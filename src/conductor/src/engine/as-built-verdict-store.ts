@@ -249,11 +249,12 @@ export async function persistAsBuiltVerdict(
           gate: 'architecture_review_as_built',
           attempt: input.attemptId,
         });
-  if (
-    input.reviewCoverageInventory !== undefined &&
-    (stampedVerdict.verdict !== 'APPROVED' || reviewCoverage === undefined)
-  ) {
-    throw new Error('as-built review coverage requires a complete approved judgment');
+  const satisfiesGate =
+    stampedVerdict.verdict === 'APPROVED' ||
+    stampedVerdict.verdict === 'APPROVED WITH DRIFT NOTES' ||
+    (stampedVerdict.verdict === 'PLAN_GAP' && stampedVerdict.outcomeDelivered);
+  if (input.reviewCoverageInventory !== undefined && (!satisfiesGate || reviewCoverage === undefined)) {
+    throw new Error('as-built review coverage requires a complete gate-satisfying judgment');
   }
   const value: PersistedAsBuiltVerdict = {
     attemptId: input.attemptId,

@@ -593,6 +593,38 @@ describe('completeInterruptedRebaseOperation', () => {
     expect((await readVerdict(dir, 'build_review'))?.preservation).toBeUndefined();
   });
 
+  it('leaves a newer failed preservation candidate byte-identical and outstanding during recovery', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
+    dirs.push(dir);
+    const statePath = join(dir, '.pipeline/conduct-state.json');
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(statePath, JSON.stringify({ build_review: 'done' }));
+    const candidate = preservedCandidate('build_review');
+    const newerFailure = {
+      satisfied: false,
+      checkedAt: 42,
+      reason: 'newer ordinary review failure',
+      kickback: { from: 'build_review' as const, evidence: 'finding remains unresolved' },
+    };
+    await writeVerdict(dir, 'build_review', newerFailure);
+    await writeApplyingOperation(dir, {
+      id: 'do-not-overwrite-newer-failure',
+      preserved: ['build_review'],
+      invalidated: [],
+      evidence: [candidate],
+    });
+
+    const result = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps: [],
+    });
+
+    expect(result.operation.transition).toMatchObject({ preserved: [], invalidated: ['build_review'] });
+    expect(await readVerdict(dir, 'build_review')).toEqual(newerFailure);
+  });
+
   it('stamps matching persisted candidates, invalidates recorded gates, and commits the applying operation', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
     dirs.push(dir);
