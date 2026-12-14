@@ -163,7 +163,7 @@ export interface VerifiedRepairGrant {
   repairId: string;
   settlementId: string;
   /** Gates that consumed the normal lap while admitting this one exception. */
-  gates?: VerifiedRepairGate[];
+  gates?: readonly VerifiedRepairGate[];
   /** Evidence retained for inspection; it is never inferred from task text. */
   closedReferences?: string[];
   outstandingReferences?: string[];
