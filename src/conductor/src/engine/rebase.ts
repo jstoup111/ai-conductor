@@ -2884,6 +2884,22 @@ export async function applyRebaseVerdicts(
   // the completed replay supplied immutable identities; an unavailable proof
   // remains conservative through the replay classifier.
   const replayComparison = git && outcome.replay ? await compareReplayTree(git, outcome.replay) : undefined;
+  // The classifier owns the complete replay decision.  Feed it each
+  // gate's durable coverage rather than accepting a path/tree preservation
+  // and attempting to reject stale authority later in the writer.  A gate
+  // without typed coverage is explicitly represented as unavailable, which
+  // makes the classifier order full verification for that gate.
+  const replayCoverageByGate =
+    outcome.featureSurface !== undefined && replayComparison
+      ? Object.fromEntries(
+          await Promise.all(
+            Object.keys(GATE_SURFACE).map(async (gate) => {
+              const coverage = await currentGateReviewCoverage(projectRoot, gate as StepName);
+              return [gate, coverage === null ? undefined : { prior: coverage, current: coverage }] as const;
+            }),
+          ),
+        )
+      : undefined;
   const classifiedReplay =
     outcome.featureSurface !== undefined && replayComparison
       ? classifyReplayGateInvalidation(
@@ -2892,6 +2908,7 @@ export async function applyRebaseVerdicts(
           ranManualTest,
           replayComparison,
           outcome.documentInputs,
+          replayCoverageByGate,
         )
       : undefined;
   // ADR-2026-07-20 amendment: a replay that CHANGED the feature's own
