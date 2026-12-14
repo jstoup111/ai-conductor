@@ -12,6 +12,7 @@ import {
   type AsBuiltVerdict,
 } from './as-built-contract.js';
 import { AS_BUILT_CHECKS, type AsBuiltPolicy } from './as-built-policy.js';
+import type { VerifiedRepairComparison } from './verified-repair.js';
 
 /** Engine-owned authority; the adjacent Markdown report is a derived view. */
 export const AS_BUILT_VERDICT_PATH = '.pipeline/architecture-review-as-built.json';
@@ -31,6 +32,8 @@ export interface PersistedAsBuiltVerdict {
   readonly verdict: AsBuiltVerdict;
   readonly policy: AsBuiltPolicy;
   readonly recordedFindings: readonly RecordedAsBuiltFinding[];
+  /** Optional evidence for the one-time verified-repair exception. */
+  readonly verifiedRepairComparison?: VerifiedRepairComparison;
 }
 
 export type ReadAsBuiltVerdictResult =
@@ -56,6 +59,31 @@ function validRecordedFinding(value: unknown): value is RecordedAsBuiltFinding {
     typeof value.outcome !== 'string' || (value.class !== 'REMEDIABLE' && value.class !== 'DESIGN')) return false;
   if (value.class === 'REMEDIABLE') return value.reference !== undefined && isAsBuiltGoverningReference(value.reference);
   return value.reference === undefined || isAsBuiltGoverningReference(value.reference);
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).length === keys.length && Object.keys(value).every((key) => keys.includes(key));
+}
+
+function nonEmptyText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/** Keep optional exception evidence typed and gate-bound; ordinary verdicts remain unchanged. */
+function validVerifiedRepairComparison(value: unknown): value is VerifiedRepairComparison {
+  if (!isRecord(value) || !exactKeys(value, ['identity', 'dispositions', 'currentLinks']) ||
+    !isRecord(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']) ||
+    !nonEmptyText(value.identity.featureId) || !nonEmptyText(value.identity.repairId) ||
+    !nonEmptyText(value.identity.reviewedRevision) || value.identity.gate !== 'architecture_review_as_built' ||
+    !Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return false;
+  return value.dispositions.every((row) => isRecord(row) &&
+    Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
+    nonEmptyText(row.priorReference) && ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+    (row.closure === undefined || (isRecord(row.closure) && exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+      nonEmptyText(row.closure.featureId) && nonEmptyText(row.closure.repairId) && nonEmptyText(row.closure.reviewedRevision) && row.closure.gate === 'architecture_review_as_built')),
+  ) && value.currentLinks.every((link) => isRecord(link) &&
+    Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) && nonEmptyText(link.findingId) &&
+    (link.priorReference === undefined || nonEmptyText(link.priorReference)));
 }
 
 function isPriorAsBuiltVerdict(value: unknown): value is { readonly version: 'v1' } {
@@ -154,7 +182,13 @@ async function atomicWrite(path: string, contents: string): Promise<void> {
 export async function persistAsBuiltVerdict(
   worktree: string,
   verdict: AsBuiltProviderVerdict | AsBuiltVerdict,
-  input: { readonly attemptId: string; readonly codeStamp: string | null; readonly policy: AsBuiltPolicy; readonly recordedFindings?: readonly RecordedAsBuiltFinding[] },
+  input: {
+    readonly attemptId: string;
+    readonly codeStamp: string | null;
+    readonly policy: AsBuiltPolicy;
+    readonly recordedFindings?: readonly RecordedAsBuiltFinding[];
+    readonly verifiedRepairComparison?: VerifiedRepairComparison;
+  },
 ): Promise<PersistedAsBuiltVerdict> {
   // Persistence is the final authority boundary. Stamp here as well as at
   // dispatch validation so every writer, including recovery paths, records
@@ -166,6 +200,7 @@ export async function persistAsBuiltVerdict(
     verdict: stampedVerdict,
     policy: input.policy,
     recordedFindings: input.recordedFindings ?? [],
+    ...(input.verifiedRepairComparison === undefined ? {} : { verifiedRepairComparison: input.verifiedRepairComparison }),
   };
   await atomicWrite(join(worktree, AS_BUILT_VERDICT_PATH), `${JSON.stringify(value, null, 2)}\n`);
   await atomicWrite(join(worktree, AS_BUILT_REPORT_PATH), renderAsBuiltReport(value));
@@ -184,7 +219,7 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
       ? { kind: 'absent' }
       : { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} is unreadable: ${error instanceof Error ? error.message : String(error)}` };
   }
-  if (!isRecord(raw) || typeof raw.attemptId !== 'string' || raw.attemptId.length === 0 ||
+  if (!isRecord(raw) || !Object.keys(raw).every((key) => ['attemptId', 'codeStamp', 'verdict', 'policy', 'recordedFindings', 'verifiedRepairComparison'].includes(key)) || typeof raw.attemptId !== 'string' || raw.attemptId.length === 0 ||
     (raw.codeStamp !== null && typeof raw.codeStamp !== 'string') || !validPolicy(raw.policy) || !Array.isArray(raw.recordedFindings)) {
     return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has an invalid persisted envelope` };
   }
@@ -193,10 +228,14 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
   if (isPriorAsBuiltVerdict(raw.verdict)) return { kind: 'prior-version', version: 'v1' };
   const checked = validatePersistedAsBuiltVerdict(raw.verdict, raw.attemptId);
   if (!checked.ok) return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has invalid verdict field ${checked.field}: ${checked.requirement}` };
-  if (!raw.recordedFindings.every(validRecordedFinding)) {
+  if (!raw.recordedFindings.every(validRecordedFinding) ||
+    (raw.verifiedRepairComparison !== undefined && !validVerifiedRepairComparison(raw.verifiedRepairComparison))) {
     return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has invalid recorded findings` };
   }
-  return { kind: 'present', value: { attemptId: raw.attemptId, codeStamp: raw.codeStamp, verdict: checked.verdict, policy: raw.policy, recordedFindings: raw.recordedFindings } };
+  return { kind: 'present', value: {
+    attemptId: raw.attemptId, codeStamp: raw.codeStamp, verdict: checked.verdict, policy: raw.policy, recordedFindings: raw.recordedFindings,
+    ...(raw.verifiedRepairComparison === undefined ? {} : { verifiedRepairComparison: raw.verifiedRepairComparison }),
+  } };
 }
 
 /** Non-clean typed verdicts require operator review; unreadable authority fails closed. */
