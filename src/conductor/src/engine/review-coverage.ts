@@ -9,6 +9,8 @@ export interface ReviewCoverageReference {
 
 export interface ReviewCoverageUnit {
   readonly key: string;
+  /** Other reviewed units whose input changes require this unit to be judged again. */
+  readonly dependencies?: readonly string[];
   readonly references: readonly ReviewCoverageReference[];
 }
 
@@ -22,16 +24,153 @@ export interface ReviewCoverage {
   readonly head: string;
   readonly policyDigest: string;
   readonly sourceDigest: string;
+  /** Engine identity and the gate contract that produced this authority.
+   * Older records omit these fields; they remain readable but can never
+   * establish cross-replay reuse. */
+  readonly engineContentStamp?: string;
+  readonly bundle?: string;
+  readonly projectionVersion?: string;
+  readonly contractVersion?: string;
   readonly units: readonly ReviewCoverageUnit[];
 }
 
 export type ReviewCoverageParseResult =
   { readonly kind: 'available'; readonly coverage: ReviewCoverage } | { readonly kind: 'full-verification-due' };
 
+export type ReviewCoverageUnitComparison =
+  | { readonly kind: 'full-verification-due' }
+  | {
+      readonly kind: 'scoped';
+      readonly reverify: readonly string[];
+      readonly retained: readonly string[];
+      readonly removedForAssessment: readonly string[];
+    };
+
+function hasSameReferences(
+  left: readonly ReviewCoverageReference[],
+  right: readonly ReviewCoverageReference[],
+): boolean {
+  if (left.length !== right.length) return false;
+  const identities = new Set(left.map((reference) => `${reference.kind}:${reference.value}`));
+  return (
+    identities.size === right.length &&
+    right.every((reference) => identities.has(`${reference.kind}:${reference.value}`))
+  );
+}
+
+function hasSameDependencies(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const keys = new Set(left);
+  return keys.size === right.length && right.every((key) => keys.has(key));
+}
+
+function hasSameUnits(left: readonly ReviewCoverageUnit[], right: readonly ReviewCoverageUnit[]): boolean {
+  if (left.length !== right.length) return false;
+  const units = new Map(left.map((unit) => [unit.key, unit]));
+  return (
+    units.size === right.length &&
+    right.every((unit) => {
+      const prior = units.get(unit.key);
+      return (
+        prior !== undefined &&
+        hasSameDependencies(prior.dependencies ?? [], unit.dependencies ?? []) &&
+        hasSameReferences(prior.references, unit.references)
+      );
+    })
+  );
+}
+
+function hasCompatibleBindings(oldCoverage: ReviewCoverage, newCoverage: ReviewCoverage): boolean {
+  const requiredBindings = [
+    oldCoverage.engineContentStamp,
+    oldCoverage.bundle,
+    oldCoverage.projectionVersion,
+    oldCoverage.contractVersion,
+    newCoverage.engineContentStamp,
+    newCoverage.bundle,
+    newCoverage.projectionVersion,
+    newCoverage.contractVersion,
+  ];
+  return (
+    requiredBindings.every(nonEmptyString) &&
+    oldCoverage.scope.feature === newCoverage.scope.feature &&
+    oldCoverage.scope.child === newCoverage.scope.child &&
+    oldCoverage.scope.wholeStack === newCoverage.scope.wholeStack &&
+    oldCoverage.gate === newCoverage.gate &&
+    oldCoverage.policyDigest === newCoverage.policyDigest &&
+    oldCoverage.sourceDigest === newCoverage.sourceDigest &&
+    oldCoverage.engineContentStamp === newCoverage.engineContentStamp &&
+    oldCoverage.bundle === newCoverage.bundle &&
+    oldCoverage.projectionVersion === newCoverage.projectionVersion &&
+    oldCoverage.contractVersion === newCoverage.contractVersion
+  );
+}
+
+/** Compare complete per-gate authority.  Any unavailable, legacy, or changed
+ * binding deliberately leaves the caller owing a full verification. */
+export function compareReviewCoverage(prior: unknown, current: unknown): ReviewCoverageParseResult {
+  const previous = parseReviewCoverage(prior);
+  const next = parseReviewCoverage(current);
+  if (previous.kind !== 'available' || next.kind !== 'available') return { kind: 'full-verification-due' };
+
+  const oldCoverage = previous.coverage;
+  const newCoverage = next.coverage;
+  const unchanged =
+    hasCompatibleBindings(oldCoverage, newCoverage) && hasSameUnits(oldCoverage.units, newCoverage.units);
+  return unchanged ? next : { kind: 'full-verification-due' };
+}
+
+/** Identify a bounded re-review frontier from two compatible inventories. */
+export function compareReviewCoverageUnits(prior: unknown, current: unknown): ReviewCoverageUnitComparison {
+  const previous = parseReviewCoverage(prior);
+  const next = parseReviewCoverage(current);
+  if (
+    previous.kind !== 'available' ||
+    next.kind !== 'available' ||
+    !hasCompatibleBindings(previous.coverage, next.coverage)
+  )
+    return { kind: 'full-verification-due' };
+
+  const priorByKey = new Map(previous.coverage.units.map((unit) => [unit.key, unit]));
+  const changed = new Set<string>();
+  for (const unit of next.coverage.units) {
+    const before = priorByKey.get(unit.key);
+    if (
+      before === undefined ||
+      !hasSameReferences(before.references, unit.references) ||
+      !hasSameDependencies(before.dependencies ?? [], unit.dependencies ?? [])
+    )
+      changed.add(unit.key);
+  }
+
+  const reverify = new Set(changed);
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const unit of next.coverage.units) {
+      if (!reverify.has(unit.key) && (unit.dependencies ?? []).some((dependency) => reverify.has(dependency))) {
+        reverify.add(unit.key);
+        expanded = true;
+      }
+    }
+  }
+
+  return {
+    kind: 'scoped',
+    reverify: next.coverage.units.filter((unit) => reverify.has(unit.key)).map((unit) => unit.key),
+    retained: next.coverage.units.filter((unit) => !reverify.has(unit.key)).map((unit) => unit.key),
+    removedForAssessment: previous.coverage.units
+      .filter((unit) => !next.coverage.units.some((candidate) => candidate.key === unit.key))
+      .map((unit) => unit.key),
+  };
+}
+
 const MAX_UNITS = 10_000;
 const MAX_REFERENCES_PER_UNIT = 100;
+const MAX_DEPENDENCIES_PER_UNIT = 100;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const GIT_OBJECT = /^[0-9a-f]{40,64}$/;
+const ENGINE_CONTENT_STAMP = /^[a-f0-9]{12}$/;
 
 function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
@@ -85,6 +224,11 @@ export function parseReviewCoverage(value: unknown): ReviewCoverageParseResult {
     !SHA256.test(candidate.policyDigest) ||
     !nonEmptyString(candidate.sourceDigest) ||
     !SHA256.test(candidate.sourceDigest) ||
+    (candidate.engineContentStamp !== undefined &&
+      (!nonEmptyString(candidate.engineContentStamp) || !ENGINE_CONTENT_STAMP.test(candidate.engineContentStamp))) ||
+    (candidate.bundle !== undefined && !nonEmptyString(candidate.bundle)) ||
+    (candidate.projectionVersion !== undefined && !nonEmptyString(candidate.projectionVersion)) ||
+    (candidate.contractVersion !== undefined && !nonEmptyString(candidate.contractVersion)) ||
     !Array.isArray(candidate.units) ||
     candidate.units.length === 0 ||
     candidate.units.length > MAX_UNITS
@@ -100,6 +244,10 @@ export function parseReviewCoverage(value: unknown): ReviewCoverageParseResult {
     if (
       !nonEmptyString(unit.key) ||
       keys.has(unit.key) ||
+      (unit.dependencies !== undefined &&
+        (!Array.isArray(unit.dependencies) ||
+          unit.dependencies.length > MAX_DEPENDENCIES_PER_UNIT ||
+          unit.dependencies.some((dependency) => !nonEmptyString(dependency)))) ||
       !Array.isArray(unit.references) ||
       unit.references.length === 0 ||
       unit.references.length > MAX_REFERENCES_PER_UNIT
@@ -109,7 +257,15 @@ export function parseReviewCoverage(value: unknown): ReviewCoverageParseResult {
     keys.add(unit.key);
     const references = unit.references.map(parseReference);
     if (references.some((reference) => reference === undefined)) return { kind: 'full-verification-due' };
-    units.push({ key: unit.key, references: references as ReviewCoverageReference[] });
+    const dependencies = unit.dependencies === undefined ? [] : unit.dependencies;
+    if (new Set(dependencies).size !== dependencies.length || dependencies.includes(unit.key)) {
+      return { kind: 'full-verification-due' };
+    }
+    units.push({ key: unit.key, dependencies, references: references as ReviewCoverageReference[] });
+  }
+
+  if (units.some((unit) => (unit.dependencies ?? []).some((dependency) => !keys.has(dependency)))) {
+    return { kind: 'full-verification-due' };
   }
 
   return {
@@ -123,6 +279,10 @@ export function parseReviewCoverage(value: unknown): ReviewCoverageParseResult {
       head: candidate.head,
       policyDigest: candidate.policyDigest,
       sourceDigest: candidate.sourceDigest,
+      ...(candidate.engineContentStamp === undefined ? {} : { engineContentStamp: candidate.engineContentStamp }),
+      ...(candidate.bundle === undefined ? {} : { bundle: candidate.bundle }),
+      ...(candidate.projectionVersion === undefined ? {} : { projectionVersion: candidate.projectionVersion }),
+      ...(candidate.contractVersion === undefined ? {} : { contractVersion: candidate.contractVersion }),
       units,
     },
   };

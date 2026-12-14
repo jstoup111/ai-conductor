@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { validRebaseOperationRecord } from '../../src/engine/gate-verdicts.js';
+import { validRebaseOperationRecord, type RebaseOperationRecord } from '../../src/engine/gate-verdicts.js';
+import { compareReviewCoverageUnits } from '../../src/engine/review-coverage.js';
 
-function operationWith(coverage: unknown = undefined) {
+function operationWith(): RebaseOperationRecord;
+function operationWith(coverage: unknown): unknown;
+function operationWith(coverage?: unknown): unknown {
   return {
     id: 'rebase-operation-1',
     status: 'applied' as const,
@@ -62,5 +65,41 @@ describe('review coverage on rebase operations', () => {
         ) as never,
       ),
     ).toBe(false);
+  });
+
+  // Covers: task:2
+  it('reopens changed units and their consumers while retaining independent units and flagging removals', () => {
+    const prior = completeCoverage({
+      engineContentStamp: 'a'.repeat(12),
+      bundle: 'rubric-v1',
+      projectionVersion: 'projection-v1',
+      contractVersion: 'contract-v1',
+      units: [
+        { key: 'a', references: [{ kind: 'git-object', value: '1'.repeat(40) }] },
+        { key: 'b', dependencies: ['a'], references: [{ kind: 'git-object', value: '2'.repeat(40) }] },
+        { key: 'c', references: [{ kind: 'git-object', value: '3'.repeat(40) }] },
+        { key: 'retired', references: [{ kind: 'git-object', value: '4'.repeat(40) }] },
+      ],
+    });
+    const current = completeCoverage({
+      engineContentStamp: 'a'.repeat(12),
+      bundle: 'rubric-v1',
+      projectionVersion: 'projection-v1',
+      contractVersion: 'contract-v1',
+      base: 'f'.repeat(40),
+      head: 'e'.repeat(40),
+      units: [
+        { key: 'a', references: [{ kind: 'git-object', value: '5'.repeat(40) }] },
+        { key: 'b', dependencies: ['a'], references: [{ kind: 'git-object', value: '2'.repeat(40) }] },
+        { key: 'c', references: [{ kind: 'git-object', value: '3'.repeat(40) }] },
+      ],
+    });
+
+    expect(compareReviewCoverageUnits(prior, current)).toEqual({
+      kind: 'scoped',
+      reverify: ['a', 'b'],
+      retained: ['c'],
+      removedForAssessment: ['retired'],
+    });
   });
 });
