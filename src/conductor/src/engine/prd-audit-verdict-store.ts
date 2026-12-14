@@ -59,7 +59,10 @@ export interface PrdAuditVerdictStoreDependencies {
 
 /** Lets the runner name the output that failed after authority was durable. */
 export class PrdAuditVerdictPersistenceError extends Error {
-  constructor(readonly stage: 'authority' | 'report', cause: unknown) {
+  constructor(
+    readonly stage: 'authority' | 'report',
+    cause: unknown,
+  ) {
     super(cause instanceof Error ? cause.message : String(cause));
     this.name = 'PrdAuditVerdictPersistenceError';
   }
@@ -78,65 +81,156 @@ function nonEmptyText(value: unknown): value is string {
 }
 
 function validAssociation(value: unknown): boolean {
-  return isRecord(value) && exactKeys(value, ['path', 'requirementId']) &&
-    nonEmptyText(value.path) && nonEmptyText(value.requirementId);
+  return (
+    isRecord(value) &&
+    exactKeys(value, ['path', 'requirementId']) &&
+    nonEmptyText(value.path) &&
+    nonEmptyText(value.requirementId)
+  );
 }
 
 function validCriterionJudgment(value: unknown): boolean {
-  if (!isRecord(value) || !isRecord(value.criterion) ||
-    !exactKeys(value.criterion, ['storyId', 'ordinal']) || !nonEmptyText(value.criterion.storyId) ||
-    typeof value.criterion.ordinal !== 'number' || !Number.isInteger(value.criterion.ordinal) || value.criterion.ordinal < 1 ||
-    !nonEmptyText(value.criterionId) || !nonEmptyText(value.evidence) || !nonEmptyText(value.rationale) ||
-    !Array.isArray(value.requirementAssociations) || !value.requirementAssociations.every(validAssociation) ||
-    !Array.isArray(value.evidenceTaskIds) || !value.evidenceTaskIds.every(nonEmptyText)) return false;
+  if (
+    !isRecord(value) ||
+    !isRecord(value.criterion) ||
+    !exactKeys(value.criterion, ['storyId', 'ordinal']) ||
+    !nonEmptyText(value.criterion.storyId) ||
+    typeof value.criterion.ordinal !== 'number' ||
+    !Number.isInteger(value.criterion.ordinal) ||
+    value.criterion.ordinal < 1 ||
+    !nonEmptyText(value.criterionId) ||
+    !nonEmptyText(value.evidence) ||
+    !nonEmptyText(value.rationale) ||
+    !Array.isArray(value.requirementAssociations) ||
+    !value.requirementAssociations.every(validAssociation) ||
+    !Array.isArray(value.evidenceTaskIds) ||
+    !value.evidenceTaskIds.every(nonEmptyText)
+  )
+    return false;
 
   if (value.grade === 'FIXABLE') {
-    return exactKeys(value, ['criterion', 'criterionId', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds', 'ownerTaskId']) &&
-      nonEmptyText(value.ownerTaskId);
+    return (
+      exactKeys(value, [
+        'criterion',
+        'criterionId',
+        'grade',
+        'evidence',
+        'rationale',
+        'requirementAssociations',
+        'evidenceTaskIds',
+        'ownerTaskId',
+      ]) && nonEmptyText(value.ownerTaskId)
+    );
   }
   if (value.grade === 'OVER_SCOPE') {
-    return exactKeys(value, ['criterion', 'criterionId', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds', 'intentRelation']) &&
-      (value.intentRelation === 'within' || value.intentRelation === 'outside-harmless' || value.intentRelation === 'outside-visible');
+    return (
+      exactKeys(value, [
+        'criterion',
+        'criterionId',
+        'grade',
+        'evidence',
+        'rationale',
+        'requirementAssociations',
+        'evidenceTaskIds',
+        'intentRelation',
+      ]) &&
+      (value.intentRelation === 'within' ||
+        value.intentRelation === 'outside-harmless' ||
+        value.intentRelation === 'outside-visible')
+    );
   }
-  return (value.grade === 'PASS' || value.grade === 'PLAN_GAP') &&
-    exactKeys(value, ['criterion', 'criterionId', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds']);
+  return (
+    (value.grade === 'PASS' || value.grade === 'PLAN_GAP') &&
+    exactKeys(value, [
+      'criterion',
+      'criterionId',
+      'grade',
+      'evidence',
+      'rationale',
+      'requirementAssociations',
+      'evidenceTaskIds',
+    ])
+  );
 }
 
 function validNoOwnerObservation(value: unknown): boolean {
-  return isRecord(value) && exactKeys(value, ['presentationOrdinal', 'grade', 'evidence', 'rationale', 'intentRelation']) &&
-    nonEmptyText(value.presentationOrdinal) && isPrdAuditNoOwnerOrdinal(value.presentationOrdinal) && value.grade === 'OVER_SCOPE' && nonEmptyText(value.evidence) && nonEmptyText(value.rationale) &&
-    (value.intentRelation === 'within' || value.intentRelation === 'outside-harmless' || value.intentRelation === 'outside-visible');
+  return (
+    isRecord(value) &&
+    exactKeys(value, ['presentationOrdinal', 'grade', 'evidence', 'rationale', 'intentRelation']) &&
+    nonEmptyText(value.presentationOrdinal) &&
+    isPrdAuditNoOwnerOrdinal(value.presentationOrdinal) &&
+    value.grade === 'OVER_SCOPE' &&
+    nonEmptyText(value.evidence) &&
+    nonEmptyText(value.rationale) &&
+    (value.intentRelation === 'within' ||
+      value.intentRelation === 'outside-harmless' ||
+      value.intentRelation === 'outside-visible')
+  );
 }
 
 function validJudgment(value: unknown): value is PrdAuditJudgment {
-  return isRecord(value) && exactKeys(value, ['version', 'criterionJudgments', 'noOwnerObservations']) &&
-    value.version === PRD_AUDIT_JUDGMENT_CONTRACT_VERSION && Array.isArray(value.criterionJudgments) &&
-    value.criterionJudgments.every(validCriterionJudgment) && Array.isArray(value.noOwnerObservations) &&
+  return (
+    isRecord(value) &&
+    exactKeys(value, ['version', 'criterionJudgments', 'noOwnerObservations']) &&
+    value.version === PRD_AUDIT_JUDGMENT_CONTRACT_VERSION &&
+    Array.isArray(value.criterionJudgments) &&
+    value.criterionJudgments.every(validCriterionJudgment) &&
+    Array.isArray(value.noOwnerObservations) &&
     value.noOwnerObservations.every(validNoOwnerObservation) &&
-    new Set(value.noOwnerObservations.map((observation) => observation.presentationOrdinal)).size === value.noOwnerObservations.length;
+    new Set(value.noOwnerObservations.map((observation) => observation.presentationOrdinal)).size ===
+      value.noOwnerObservations.length
+  );
 }
 
 function validRecordedDisposition(value: unknown): value is PrdAuditRecordedDisposition {
-  return isRecord(value) && exactKeys(value, ['criterionId', 'grade', 'decision', 'rationale', 'authority']) &&
-    nonEmptyText(value.criterionId) && (value.grade === 'PLAN_GAP' || value.grade === 'OVER_SCOPE') &&
+  return (
+    isRecord(value) &&
+    exactKeys(value, ['criterionId', 'grade', 'decision', 'rationale', 'authority']) &&
+    nonEmptyText(value.criterionId) &&
+    (value.grade === 'PLAN_GAP' || value.grade === 'OVER_SCOPE') &&
     (value.decision === 'record' || value.decision === 'accept' || value.decision === 'refuse') &&
-    nonEmptyText(value.rationale) && nonEmptyText(value.authority);
+    nonEmptyText(value.rationale) &&
+    nonEmptyText(value.authority)
+  );
 }
 
 function validVerifiedRepairComparison(value: unknown): value is VerifiedRepairComparison {
-  if (!isRecord(value) || !exactKeys(value, ['identity', 'dispositions', 'currentLinks']) ||
-    !isRecord(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']) ||
-    !nonEmptyText(value.identity.featureId) || !nonEmptyText(value.identity.repairId) ||
-    !nonEmptyText(value.identity.reviewedRevision) || value.identity.gate !== 'prd_audit' ||
-    !Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return false;
-  return value.dispositions.every((row) => isRecord(row) &&
-    Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
-    nonEmptyText(row.priorReference) && ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
-    (row.closure === undefined || (isRecord(row.closure) && exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
-      nonEmptyText(row.closure.featureId) && nonEmptyText(row.closure.repairId) && nonEmptyText(row.closure.reviewedRevision) && row.closure.gate === 'prd_audit')),
-  ) && value.currentLinks.every((link) => isRecord(link) &&
-    Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) && nonEmptyText(link.findingId) &&
-    (link.priorReference === undefined || nonEmptyText(link.priorReference)));
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ['identity', 'dispositions', 'currentLinks']) ||
+    !isRecord(value.identity) ||
+    !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']) ||
+    !nonEmptyText(value.identity.featureId) ||
+    !nonEmptyText(value.identity.repairId) ||
+    !nonEmptyText(value.identity.reviewedRevision) ||
+    value.identity.gate !== 'prd_audit' ||
+    !Array.isArray(value.dispositions) ||
+    !Array.isArray(value.currentLinks)
+  )
+    return false;
+  return (
+    value.dispositions.every(
+      (row) =>
+        isRecord(row) &&
+        Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
+        nonEmptyText(row.priorReference) &&
+        ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+        (row.closure === undefined ||
+          (isRecord(row.closure) &&
+            exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+            nonEmptyText(row.closure.featureId) &&
+            nonEmptyText(row.closure.repairId) &&
+            nonEmptyText(row.closure.reviewedRevision) &&
+            row.closure.gate === 'prd_audit')),
+    ) &&
+    value.currentLinks.every(
+      (link) =>
+        isRecord(link) &&
+        Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) &&
+        nonEmptyText(link.findingId) &&
+        (link.priorReference === undefined || nonEmptyText(link.priorReference)),
+    )
+  );
 }
 
 /** Render a human-readable view. No machine reader may treat this text as authority. */
@@ -149,17 +243,30 @@ export function renderPrdAuditReport(value: PersistedPrdAuditVerdict): string {
     `Code stamp: ${value.codeStamp ?? 'unavailable'}`,
     '',
     '## Criterion judgments',
-    ...value.judgment.criterionJudgments.map((judgment) =>
-      `- ${judgment.criterionId}: ${judgment.grade} — ${judgment.evidence}`),
+    ...value.judgment.criterionJudgments.map(
+      (judgment) => `- ${judgment.criterionId}: ${judgment.grade} — ${judgment.evidence}`,
+    ),
   ];
   if (value.judgment.noOwnerObservations.length > 0) {
-    lines.push('', '## No-owner observations', ...value.judgment.noOwnerObservations.map((observation) =>
-      `- ${observation.presentationOrdinal}: ${observation.grade} — ${observation.evidence}`));
+    lines.push(
+      '',
+      '## No-owner observations',
+      ...value.judgment.noOwnerObservations.map(
+        (observation) => `- ${observation.presentationOrdinal}: ${observation.grade} — ${observation.evidence}`,
+      ),
+    );
   }
-  if (value.diagnostics.length > 0) lines.push('', '## Diagnostics', ...value.diagnostics.map((diagnostic) => `- ${diagnostic}`));
+  if (value.diagnostics.length > 0)
+    lines.push('', '## Diagnostics', ...value.diagnostics.map((diagnostic) => `- ${diagnostic}`));
   if (value.recordedDispositions.length > 0) {
-    lines.push('', '## Recorded dispositions', ...value.recordedDispositions.map((disposition) =>
-      `- ${disposition.criterionId}: ${disposition.grade} (${disposition.decision} by ${disposition.authority}) — ${disposition.rationale}`));
+    lines.push(
+      '',
+      '## Recorded dispositions',
+      ...value.recordedDispositions.map(
+        (disposition) =>
+          `- ${disposition.criterionId}: ${disposition.grade} (${disposition.decision} by ${disposition.authority}) — ${disposition.rationale}`,
+      ),
+    );
   }
   return `${lines.join('\n')}\n`;
 }
@@ -212,7 +319,10 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
     const code = (error as NodeJS.ErrnoException).code;
     return code === 'ENOENT'
       ? { kind: 'absent' }
-      : { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: unreadable typed evidence: ${error instanceof Error ? error.message : String(error)}` };
+      : {
+          kind: 'unreadable',
+          reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: unreadable typed evidence: ${error instanceof Error ? error.message : String(error)}`,
+        };
   }
   let raw: unknown;
   try {
@@ -223,18 +333,40 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: corrupt typed evidence: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-  if (isRecord(raw) && isRecord(raw.judgment) && typeof raw.judgment.version === 'string' &&
-    raw.judgment.version !== PRD_AUDIT_JUDGMENT_CONTRACT_VERSION) {
+  if (
+    isRecord(raw) &&
+    isRecord(raw.judgment) &&
+    typeof raw.judgment.version === 'string' &&
+    raw.judgment.version !== PRD_AUDIT_JUDGMENT_CONTRACT_VERSION
+  ) {
     return {
       kind: 'unreadable',
       reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: unsupported typed evidence version ${raw.judgment.version}`,
     };
   }
-  if (!isRecord(raw) || !Object.keys(raw).every((key) => ['attemptId', 'codeStamp', 'complete', 'judgment', 'diagnostics', 'recordedDispositions', 'verifiedRepairComparison'].includes(key)) ||
-    !nonEmptyText(raw.attemptId) || (raw.codeStamp !== null && !nonEmptyText(raw.codeStamp)) || typeof raw.complete !== 'boolean' ||
-    !validJudgment(raw.judgment) || !Array.isArray(raw.diagnostics) || !raw.diagnostics.every(nonEmptyText) ||
-    !Array.isArray(raw.recordedDispositions) || !raw.recordedDispositions.every(validRecordedDisposition) ||
-    (raw.verifiedRepairComparison !== undefined && !validVerifiedRepairComparison(raw.verifiedRepairComparison))) {
+  if (
+    !isRecord(raw) ||
+    !Object.keys(raw).every((key) =>
+      [
+        'attemptId',
+        'codeStamp',
+        'complete',
+        'judgment',
+        'diagnostics',
+        'recordedDispositions',
+        'verifiedRepairComparison',
+      ].includes(key),
+    ) ||
+    !nonEmptyText(raw.attemptId) ||
+    (raw.codeStamp !== null && !nonEmptyText(raw.codeStamp)) ||
+    typeof raw.complete !== 'boolean' ||
+    !validJudgment(raw.judgment) ||
+    !Array.isArray(raw.diagnostics) ||
+    !raw.diagnostics.every(nonEmptyText) ||
+    !Array.isArray(raw.recordedDispositions) ||
+    !raw.recordedDispositions.every(validRecordedDisposition) ||
+    (raw.verifiedRepairComparison !== undefined && !validVerifiedRepairComparison(raw.verifiedRepairComparison))
+  ) {
     return { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid persisted envelope` };
   }
   return {

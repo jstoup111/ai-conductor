@@ -19,7 +19,7 @@ export function isPrdAuditNoOwnerOrdinal(value: string): boolean {
 }
 
 export const PRD_AUDIT_JUDGMENT_GRADES = ['PASS', 'FIXABLE', 'PLAN_GAP', 'OVER_SCOPE'] as const;
-export type PrdAuditJudgmentGrade = typeof PRD_AUDIT_JUDGMENT_GRADES[number];
+export type PrdAuditJudgmentGrade = (typeof PRD_AUDIT_JUDGMENT_GRADES)[number];
 export type PrdAuditIntentRelation = 'within' | 'outside-harmless' | 'outside-visible';
 
 export interface PrdAuditCriterionReference {
@@ -87,19 +87,27 @@ export interface PrdAuditJudgmentContext {
 }
 
 export type ValidatePrdAuditJudgmentResult =
-  | { readonly ok: true; readonly judgment: PrdAuditJudgment; readonly verifiedRepairComparison?: VerifiedRepairComparison }
+  | {
+      readonly ok: true;
+      readonly judgment: PrdAuditJudgment;
+      readonly verifiedRepairComparison?: VerifiedRepairComparison;
+    }
   | { readonly ok: false; readonly judgment?: PrdAuditJudgment; readonly diagnostics: readonly string[] };
 
 const NON_BLANK_STRING = { type: 'string', minLength: 1 } as const;
 const INTENT_RELATIONS = ['within', 'outside-harmless', 'outside-visible'] as const;
 
 const criterionReferenceSchema = {
-  type: 'object', additionalProperties: false, required: ['storyId', 'ordinal'],
+  type: 'object',
+  additionalProperties: false,
+  required: ['storyId', 'ordinal'],
   properties: { storyId: NON_BLANK_STRING, ordinal: { type: 'integer', minimum: 1 } },
 } as const;
 
 const requirementAssociationSchema = {
-  type: 'object', additionalProperties: false, required: ['path', 'requirementId'],
+  type: 'object',
+  additionalProperties: false,
+  required: ['path', 'requirementId'],
   properties: { path: NON_BLANK_STRING, requirementId: NON_BLANK_STRING },
 } as const;
 
@@ -114,20 +122,27 @@ const baseCriterionProperties = {
   intentRelation: { type: 'string', enum: INTENT_RELATIONS },
 } as const;
 
-function criterionBranch(
-  grade: PrdAuditJudgmentGrade,
-  optional: readonly ('ownerTaskId' | 'intentRelation')[] = [],
-) {
-  const required = ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds'] as string[];
+function criterionBranch(grade: PrdAuditJudgmentGrade, optional: readonly ('ownerTaskId' | 'intentRelation')[] = []) {
+  const required = [
+    'criterion',
+    'grade',
+    'evidence',
+    'rationale',
+    'requirementAssociations',
+    'evidenceTaskIds',
+  ] as string[];
   if (!optional.includes('ownerTaskId') && grade === 'FIXABLE') required.push('ownerTaskId');
   if (!optional.includes('intentRelation') && grade === 'OVER_SCOPE') required.push('intentRelation');
   const properties = {
     ...baseCriterionProperties,
     grade: { const: grade },
   };
-  const permitted = Object.fromEntries(Object.entries(properties).filter(([key]) =>
-    !((key === 'ownerTaskId' && grade !== 'FIXABLE') || (key === 'intentRelation' && grade !== 'OVER_SCOPE')),
-  ));
+  const permitted = Object.fromEntries(
+    Object.entries(properties).filter(
+      ([key]) =>
+        !((key === 'ownerTaskId' && grade !== 'FIXABLE') || (key === 'intentRelation' && grade !== 'OVER_SCOPE')),
+    ),
+  );
   return { type: 'object', additionalProperties: false, required, properties: permitted } as const;
 }
 
@@ -140,23 +155,27 @@ const noOwnerProperties = {
 
 /** Engine-owned schema passed unchanged to provider-native schema adapters. */
 export const PRD_AUDIT_JUDGMENT_SCHEMA = deepFreeze({
-  type: 'object', additionalProperties: false,
+  type: 'object',
+  additionalProperties: false,
   required: ['version', 'criterionJudgments', 'noOwnerObservations'],
   properties: {
     version: { const: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION },
     criterionJudgments: {
       type: 'array',
-      items: { oneOf: [
-        criterionBranch('PASS'),
-        criterionBranch('FIXABLE'),
-        criterionBranch('PLAN_GAP'),
-        criterionBranch('OVER_SCOPE'),
-      ] },
+      items: {
+        oneOf: [
+          criterionBranch('PASS'),
+          criterionBranch('FIXABLE'),
+          criterionBranch('PLAN_GAP'),
+          criterionBranch('OVER_SCOPE'),
+        ],
+      },
     },
     noOwnerObservations: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false,
+        type: 'object',
+        additionalProperties: false,
         required: ['grade', 'evidence', 'rationale', 'intentRelation'],
         properties: noOwnerProperties,
       },
@@ -182,12 +201,14 @@ export function renderPrdAuditJudgmentShape(schema: unknown): string {
   if (!record(schema)) return 'unknown';
   if (Array.isArray(schema.enum)) return `one of ${schema.enum.map((value) => JSON.stringify(value)).join(', ')}`;
   if (schema.const !== undefined) return JSON.stringify(schema.const);
-  if (Array.isArray(schema.oneOf)) return schema.oneOf.map((alternative) => renderPrdAuditJudgmentShape(alternative)).join(' | ');
+  if (Array.isArray(schema.oneOf))
+    return schema.oneOf.map((alternative) => renderPrdAuditJudgmentShape(alternative)).join(' | ');
   if (schema.type === 'array') return `array of ${renderPrdAuditJudgmentShape(schema.items)}`;
   if (schema.type === 'object' || record(schema.properties)) {
     const properties = record(schema.properties) ? schema.properties : {};
-    return `{ ${Object.entries(properties).map(([name, property]) =>
-      `\`${name}\`: ${renderPrdAuditJudgmentShape(property)}`).join(', ')} }`;
+    return `{ ${Object.entries(properties)
+      .map(([name, property]) => `\`${name}\`: ${renderPrdAuditJudgmentShape(property)}`)
+      .join(', ')} }`;
   }
   return typeof schema.type === 'string' ? schema.type : 'unknown';
 }
@@ -229,7 +250,12 @@ function requirementKeys(context: PrdAuditJudgmentContext): ReadonlySet<string> 
   return keys;
 }
 
-function parseAssociations(value: unknown, field: string, requirements: ReadonlySet<string>, diagnostics: string[]): PrdAuditRequirementAssociation[] | undefined {
+function parseAssociations(
+  value: unknown,
+  field: string,
+  requirements: ReadonlySet<string>,
+  diagnostics: string[],
+): PrdAuditRequirementAssociation[] | undefined {
   if (!Array.isArray(value)) {
     diagnostics.push(`${field} must be an array of path-qualified requirement associations`);
     return undefined;
@@ -238,7 +264,12 @@ function parseAssociations(value: unknown, field: string, requirements: Readonly
   let invalid = false;
   for (const [index, entry] of value.entries()) {
     const entryField = `${field}[${index}]`;
-    if (!record(entry) || !exactKeys(entry, ['path', 'requirementId']) || !nonEmptyText(entry.path) || !nonEmptyText(entry.requirementId)) {
+    if (
+      !record(entry) ||
+      !exactKeys(entry, ['path', 'requirementId']) ||
+      !nonEmptyText(entry.path) ||
+      !nonEmptyText(entry.requirementId)
+    ) {
       diagnostics.push(`${entryField} requires exactly non-empty path and requirementId`);
       invalid = true;
       continue;
@@ -253,7 +284,12 @@ function parseAssociations(value: unknown, field: string, requirements: Readonly
   return invalid ? undefined : associations;
 }
 
-function parseEvidenceTaskIds(value: unknown, field: string, taskIds: ReadonlySet<string>, diagnostics: string[]): string[] | undefined {
+function parseEvidenceTaskIds(
+  value: unknown,
+  field: string,
+  taskIds: ReadonlySet<string>,
+  diagnostics: string[],
+): string[] | undefined {
   if (!Array.isArray(value) || !value.every(nonEmptyText)) {
     diagnostics.push(`${field} must be an array of non-empty task ids`);
     return undefined;
@@ -263,7 +299,9 @@ function parseEvidenceTaskIds(value: unknown, field: string, taskIds: ReadonlySe
   for (const [index, raw] of value.entries()) {
     const resolution = resolvePlanTaskReference(raw, taskIds);
     if (resolution.kind !== 'resolved') {
-      diagnostics.push(`${field}[${index}] ${resolution.kind === 'unresolvable' ? `does not resolve active task ${resolution.ids.join(', ')}` : 'must use the shared active-plan task-id grammar'}`);
+      diagnostics.push(
+        `${field}[${index}] ${resolution.kind === 'unresolvable' ? `does not resolve active task ${resolution.ids.join(', ')}` : 'must use the shared active-plan task-id grammar'}`,
+      );
       invalid = true;
       continue;
     }
@@ -272,9 +310,20 @@ function parseEvidenceTaskIds(value: unknown, field: string, taskIds: ReadonlySe
   return invalid ? undefined : resolved;
 }
 
-function parseCriterionReference(value: unknown, field: string, criteria: ReadonlyMap<string, string>, diagnostics: string[]): { reference: PrdAuditCriterionReference; id: string } | undefined {
-  if (!record(value) || !exactKeys(value, ['storyId', 'ordinal']) || !nonEmptyText(value.storyId) ||
-    typeof value.ordinal !== 'number' || !Number.isInteger(value.ordinal) || value.ordinal < 1) {
+function parseCriterionReference(
+  value: unknown,
+  field: string,
+  criteria: ReadonlyMap<string, string>,
+  diagnostics: string[],
+): { reference: PrdAuditCriterionReference; id: string } | undefined {
+  if (
+    !record(value) ||
+    !exactKeys(value, ['storyId', 'ordinal']) ||
+    !nonEmptyText(value.storyId) ||
+    typeof value.ordinal !== 'number' ||
+    !Number.isInteger(value.ordinal) ||
+    value.ordinal < 1
+  ) {
     diagnostics.push(`${field} requires exactly non-empty storyId and positive whole-number ordinal`);
     return undefined;
   }
@@ -287,8 +336,14 @@ function parseCriterionReference(value: unknown, field: string, criteria: Readon
   return { reference, id };
 }
 
-function validBase(value: Record<string, unknown>, field: string, diagnostics: string[]): value is Record<string, unknown> & {
-  evidence: string; rationale: string; grade: PrdAuditJudgmentGrade;
+function validBase(
+  value: Record<string, unknown>,
+  field: string,
+  diagnostics: string[],
+): value is Record<string, unknown> & {
+  evidence: string;
+  rationale: string;
+  grade: PrdAuditJudgmentGrade;
 } {
   if (!isGrade(value.grade)) {
     diagnostics.push(`${field}.grade must be one of ${PRD_AUDIT_JUDGMENT_GRADES.join(', ')}`);
@@ -312,19 +367,48 @@ function validBase(value: Record<string, unknown>, field: string, diagnostics: s
  */
 function verifiedRepairComparison(value: unknown): VerifiedRepairComparison | undefined {
   if (!record(value) || !exactKeys(value, ['identity', 'dispositions', 'currentLinks'])) return undefined;
-  if (!record(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate'])) return undefined;
+  if (!record(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']))
+    return undefined;
   const identity = value.identity;
-  if (!nonEmptyText(identity.featureId) || !nonEmptyText(identity.repairId) || !nonEmptyText(identity.reviewedRevision) || identity.gate !== 'prd_audit') return undefined;
+  if (
+    !nonEmptyText(identity.featureId) ||
+    !nonEmptyText(identity.repairId) ||
+    !nonEmptyText(identity.reviewedRevision) ||
+    identity.gate !== 'prd_audit'
+  )
+    return undefined;
   if (!Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return undefined;
-  if (!value.dispositions.every((row) => {
-    if (!record(row) || !Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key))) return false;
-    if (!nonEmptyText(row.priorReference) || !['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind))) return false;
-    if (row.closure === undefined) return true;
-    return record(row.closure) && exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
-      nonEmptyText(row.closure.featureId) && nonEmptyText(row.closure.repairId) && nonEmptyText(row.closure.reviewedRevision) && row.closure.gate === 'prd_audit';
-  })) return undefined;
-  if (!value.currentLinks.every((link) => record(link) && Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) &&
-    nonEmptyText(link.findingId) && (link.priorReference === undefined || nonEmptyText(link.priorReference)))) return undefined;
+  if (
+    !value.dispositions.every((row) => {
+      if (!record(row) || !Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)))
+        return false;
+      if (
+        !nonEmptyText(row.priorReference) ||
+        !['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind))
+      )
+        return false;
+      if (row.closure === undefined) return true;
+      return (
+        record(row.closure) &&
+        exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+        nonEmptyText(row.closure.featureId) &&
+        nonEmptyText(row.closure.repairId) &&
+        nonEmptyText(row.closure.reviewedRevision) &&
+        row.closure.gate === 'prd_audit'
+      );
+    })
+  )
+    return undefined;
+  if (
+    !value.currentLinks.every(
+      (link) =>
+        record(link) &&
+        Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) &&
+        nonEmptyText(link.findingId) &&
+        (link.priorReference === undefined || nonEmptyText(link.priorReference)),
+    )
+  )
+    return undefined;
   return value as unknown as VerifiedRepairComparison;
 }
 
@@ -332,19 +416,30 @@ function verifiedRepairComparison(value: unknown): VerifiedRepairComparison | un
  * Validate a provider's terminal structured result and resolve every reference against the
  * independently prepared feature context. The engine, never the reviewer, adds display IDs.
  */
-export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgmentContext): ValidatePrdAuditJudgmentResult {
+export function validatePrdAuditJudgment(
+  input: unknown,
+  context: PrdAuditJudgmentContext,
+): ValidatePrdAuditJudgmentResult {
   const diagnostics: string[] = [];
   if (!record(input)) return { ok: false, diagnostics: ['root must be a judgment object'] };
   const rootKeys = ['version', 'criterionJudgments', 'noOwnerObservations', 'verifiedRepairComparison'];
   const reviewerAuthorityRootFields = ['accept', 'refuse', 'engineIdentity', 'codeStamp', 'recordedDisposition'];
   const unsupportedRootFields = Object.keys(input).filter((key) => !rootKeys.includes(key));
-  if (unsupportedRootFields.length > 0 && unsupportedRootFields.every((field) => reviewerAuthorityRootFields.includes(field))) {
-    return { ok: false, diagnostics: unsupportedRootFields.map((field) =>
-      `root.${field} is an unsupported reviewer-supplied authority field`),
+  if (
+    unsupportedRootFields.length > 0 &&
+    unsupportedRootFields.every((field) => reviewerAuthorityRootFields.includes(field))
+  ) {
+    return {
+      ok: false,
+      diagnostics: unsupportedRootFields.map(
+        (field) => `root.${field} is an unsupported reviewer-supplied authority field`,
+      ),
     };
   }
-  if (!Object.keys(input).every((key) => rootKeys.includes(key)) ||
-    !['version', 'criterionJudgments', 'noOwnerObservations'].every((key) => key in input)) {
+  if (
+    !Object.keys(input).every((key) => rootKeys.includes(key)) ||
+    !['version', 'criterionJudgments', 'noOwnerObservations'].every((key) => key in input)
+  ) {
     return { ok: false, diagnostics: ['root permits only version, criterionJudgments, and noOwnerObservations'] };
   }
   if (input.version !== PRD_AUDIT_JUDGMENT_CONTRACT_VERSION) {
@@ -359,8 +454,9 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
     if (nonEmptyText(criterion.id)) criteria.set(criterion.id.toLowerCase(), criterion.id);
   }
   const requirements = requirementKeys(context);
-  const waivedRequirements = new Set((context.waivedRequirements ?? []).map((requirement) =>
-    `${requirement.path}\u0000${requirement.requirementId}`));
+  const waivedRequirements = new Set(
+    (context.waivedRequirements ?? []).map((requirement) => `${requirement.path}\u0000${requirement.requirementId}`),
+  );
   const taskIds = activeTaskIds(context);
   const criterionJudgments: PrdAuditCriterionJudgment[] = [];
   const criterionJudgmentIndexes: number[] = [];
@@ -372,19 +468,35 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
       continue;
     }
     if (!validBase(raw, field, diagnostics)) continue;
-    const permitted = raw.grade === 'FIXABLE'
-      ? ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds', 'ownerTaskId']
-      : raw.grade === 'OVER_SCOPE'
-        ? ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds', 'intentRelation']
-        : ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds'];
+    const permitted =
+      raw.grade === 'FIXABLE'
+        ? ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds', 'ownerTaskId']
+        : raw.grade === 'OVER_SCOPE'
+          ? [
+              'criterion',
+              'grade',
+              'evidence',
+              'rationale',
+              'requirementAssociations',
+              'evidenceTaskIds',
+              'intentRelation',
+            ]
+          : ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds'];
     if (!exactKeys(raw, permitted)) {
-      diagnostics.push(raw.grade === 'OVER_SCOPE' && !('intentRelation' in raw)
-        ? `${field}.intentRelation is required for OVER_SCOPE`
-        : `${field} has unsupported fields or is missing required fields for grade ${raw.grade}`);
+      diagnostics.push(
+        raw.grade === 'OVER_SCOPE' && !('intentRelation' in raw)
+          ? `${field}.intentRelation is required for OVER_SCOPE`
+          : `${field} has unsupported fields or is missing required fields for grade ${raw.grade}`,
+      );
       continue;
     }
     const criterion = parseCriterionReference(raw.criterion, `${field}.criterion`, criteria, diagnostics);
-    const associations = parseAssociations(raw.requirementAssociations, `${field}.requirementAssociations`, requirements, diagnostics);
+    const associations = parseAssociations(
+      raw.requirementAssociations,
+      `${field}.requirementAssociations`,
+      requirements,
+      diagnostics,
+    );
     const evidenceTaskIds = parseEvidenceTaskIds(raw.evidenceTaskIds, `${field}.evidenceTaskIds`, taskIds, diagnostics);
     if (criterion === undefined || associations === undefined || evidenceTaskIds === undefined) continue;
     if (raw.grade === 'FIXABLE') {
@@ -397,8 +509,16 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
         diagnostics.push(`${field}.ownerTaskId must identify exactly one active task for FIXABLE`);
         continue;
       }
-      criterionJudgments.push({ criterion: criterion.reference, criterionId: criterion.id, grade: raw.grade, evidence: raw.evidence,
-        rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds, ownerTaskId: owner.ids[0] });
+      criterionJudgments.push({
+        criterion: criterion.reference,
+        criterionId: criterion.id,
+        grade: raw.grade,
+        evidence: raw.evidence,
+        rationale: raw.rationale,
+        requirementAssociations: associations,
+        evidenceTaskIds,
+        ownerTaskId: owner.ids[0],
+      });
       criterionJudgmentIndexes.push(index);
       continue;
     }
@@ -407,13 +527,28 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
         diagnostics.push(`${field}.intentRelation must be one of ${INTENT_RELATIONS.join(', ')}`);
         continue;
       }
-      criterionJudgments.push({ criterion: criterion.reference, criterionId: criterion.id, grade: raw.grade, evidence: raw.evidence,
-        rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds, intentRelation: raw.intentRelation });
+      criterionJudgments.push({
+        criterion: criterion.reference,
+        criterionId: criterion.id,
+        grade: raw.grade,
+        evidence: raw.evidence,
+        rationale: raw.rationale,
+        requirementAssociations: associations,
+        evidenceTaskIds,
+        intentRelation: raw.intentRelation,
+      });
       criterionJudgmentIndexes.push(index);
       continue;
     }
-    criterionJudgments.push({ criterion: criterion.reference, criterionId: criterion.id, grade: raw.grade, evidence: raw.evidence,
-      rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds });
+    criterionJudgments.push({
+      criterion: criterion.reference,
+      criterionId: criterion.id,
+      grade: raw.grade,
+      evidence: raw.evidence,
+      rationale: raw.rationale,
+      requirementAssociations: associations,
+      evidenceTaskIds,
+    });
     criterionJudgmentIndexes.push(index);
   }
 
@@ -430,7 +565,9 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
     const duplicateCriterionId = criterionJudgments[carriers[0]].criterionId;
     for (const carrier of carriers) {
       duplicateCriterionIndexes.add(carrier);
-      diagnostics.push(`criterionJudgments[${criterionJudgmentIndexes[carrier]}].criterion duplicates normalized criterion ${duplicateCriterionId}`);
+      diagnostics.push(
+        `criterionJudgments[${criterionJudgmentIndexes[carrier]}].criterion duplicates normalized criterion ${duplicateCriterionId}`,
+      );
     }
   }
 
@@ -445,17 +582,24 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
     const permitted = ['grade', 'evidence', 'rationale', 'intentRelation'];
     const unexpected = Object.keys(raw).find((key) => !permitted.includes(key));
     if (!exactKeys(raw, permitted) || raw.grade !== 'OVER_SCOPE') {
-      diagnostics.push(raw.grade === 'OVER_SCOPE' && !('intentRelation' in raw)
-        ? `${field}.intentRelation is required for OVER_SCOPE`
-        : `${field}${unexpected === undefined ? '' : `.${unexpected}`} permits only OVER_SCOPE with evidence, rationale, and intentRelation`);
+      diagnostics.push(
+        raw.grade === 'OVER_SCOPE' && !('intentRelation' in raw)
+          ? `${field}.intentRelation is required for OVER_SCOPE`
+          : `${field}${unexpected === undefined ? '' : `.${unexpected}`} permits only OVER_SCOPE with evidence, rationale, and intentRelation`,
+      );
       continue;
     }
     if (!isIntentRelation(raw.intentRelation)) {
       diagnostics.push(`${field}.intentRelation must be one of ${INTENT_RELATIONS.join(', ')}`);
       continue;
     }
-    noOwnerObservations.push({ presentationOrdinal: formatPrdAuditNoOwnerOrdinal(noOwnerObservations.length + 1), grade: 'OVER_SCOPE', evidence: raw.evidence,
-      rationale: raw.rationale, intentRelation: raw.intentRelation });
+    noOwnerObservations.push({
+      presentationOrdinal: formatPrdAuditNoOwnerOrdinal(noOwnerObservations.length + 1),
+      grade: 'OVER_SCOPE',
+      evidence: raw.evidence,
+      rationale: raw.rationale,
+      intentRelation: raw.intentRelation,
+    });
   }
 
   const judgment = {
@@ -470,9 +614,13 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
   // An association says a reviewer considered a requirement; it is not story
   // coverage. A requirement is discharged only by the engine-projected story
   // mapping or by an explicit PLAN_GAP judgment for that requirement.
-  const planGapRequirements = new Set(judgment.criterionJudgments
-    .filter((entry) => entry.grade === 'PLAN_GAP')
-    .flatMap((entry) => entry.requirementAssociations.map((association) => `${association.path}\u0000${association.requirementId}`)));
+  const planGapRequirements = new Set(
+    judgment.criterionJudgments
+      .filter((entry) => entry.grade === 'PLAN_GAP')
+      .flatMap((entry) =>
+        entry.requirementAssociations.map((association) => `${association.path}\u0000${association.requirementId}`),
+      ),
+  );
   const requirementsById = new Map<string, string[]>();
   for (const requirement of requirements) {
     const [, requirementId] = requirement.split('\u0000');
@@ -480,21 +628,33 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
     matchingRequirements.push(requirement);
     requirementsById.set(requirementId.toUpperCase(), matchingRequirements);
   }
-  const sourceQualifiedStoryCoverage = new Set(context.criteria.flatMap((criterion) =>
-    (criterion.requirementAssociations ?? []).map((association) => `${association.path}\u0000${association.requirementId}`)
-      .filter((association) => requirements.has(association))));
-  const hasSourceQualifiedCoverage = context.criteria.some((criterion) => criterion.requirementAssociations !== undefined);
-  const legacyStoryCoverage = new Set(context.criteria.flatMap((criterion) =>
-    (criterion.requirementIds ?? []).flatMap((requirementId) => {
-      const matchingRequirements = requirementsById.get(requirementId.toUpperCase()) ?? [];
-      return matchingRequirements.length === 1 ? matchingRequirements : [];
-    })));
+  const sourceQualifiedStoryCoverage = new Set(
+    context.criteria.flatMap((criterion) =>
+      (criterion.requirementAssociations ?? [])
+        .map((association) => `${association.path}\u0000${association.requirementId}`)
+        .filter((association) => requirements.has(association)),
+    ),
+  );
+  const hasSourceQualifiedCoverage = context.criteria.some(
+    (criterion) => criterion.requirementAssociations !== undefined,
+  );
+  const legacyStoryCoverage = new Set(
+    context.criteria.flatMap((criterion) =>
+      (criterion.requirementIds ?? []).flatMap((requirementId) => {
+        const matchingRequirements = requirementsById.get(requirementId.toUpperCase()) ?? [];
+        return matchingRequirements.length === 1 ? matchingRequirements : [];
+      }),
+    ),
+  );
   const storyCoveredRequirements = hasSourceQualifiedCoverage ? sourceQualifiedStoryCoverage : legacyStoryCoverage;
-  const hasProjectedCoverage = context.criteria.some((criterion) =>
-    criterion.requirementAssociations !== undefined || criterion.requirementIds !== undefined);
-  const associatedRequirements = new Set(judgment.criterionJudgments.flatMap((entry) =>
-    entry.requirementAssociations.map((association) => `${association.path}\u0000${association.requirementId}`),
-  ));
+  const hasProjectedCoverage = context.criteria.some(
+    (criterion) => criterion.requirementAssociations !== undefined || criterion.requirementIds !== undefined,
+  );
+  const associatedRequirements = new Set(
+    judgment.criterionJudgments.flatMap((entry) =>
+      entry.requirementAssociations.map((association) => `${association.path}\u0000${association.requirementId}`),
+    ),
+  );
   for (const requirement of requirements) {
     if (waivedRequirements.has(requirement)) continue;
     // Compatibility callers that predate the projection have no story map;
@@ -521,7 +681,9 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
       expectedIdentity: context.verifiedRepairComparison.identity,
       comparison,
     });
-    return compared.kind === 'eligible' ? { ok: true, judgment, verifiedRepairComparison: comparison } : { ok: true, judgment };
+    return compared.kind === 'eligible'
+      ? { ok: true, judgment, verifiedRepairComparison: comparison }
+      : { ok: true, judgment };
   }
   return judgment.criterionJudgments.length > 0 || judgment.noOwnerObservations.length > 0
     ? { ok: false, judgment, diagnostics }
