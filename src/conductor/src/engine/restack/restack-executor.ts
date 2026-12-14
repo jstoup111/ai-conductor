@@ -1058,6 +1058,9 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
         type: 'restack_applied', opId: draft.opId, cause: draft.cause, child: range.child,
         oldTip: range.oldTip, newTip: move.newSha, wouldInvalidate: [...(transition.wouldInvalidate.get(range.child) ?? [])], parentOverlapPaths: overlaps.get(range.child) ?? [],
         adaptedPaths: await adaptedPathsFor(range, newParent, move.newSha, git),
+        owner: { kind: 'child', id: String(range.child) },
+        scope: (transition.wouldInvalidate.get(range.child) ?? []).length === 0 ? 'preserve' : 'full',
+        reason: draft.cause,
       });
     }
     if (mergeAudit.flattenedMerges.length > 0 || mergeAudit.ancestryOnlyMerges.length > 0 || mergeAudit.sideLineageCount > 0) {

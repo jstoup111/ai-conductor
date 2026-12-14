@@ -36,6 +36,7 @@ import { resolveGateCodeValidityConfig } from './config.js';
 import { resolveThroughMap } from './rebase-translate.js';
 import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
+import { compareReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -83,6 +84,27 @@ async function persistedVerdict(projectRoot: string, gate: StepName): Promise<Ga
     return parsedGateVerdict(
       JSON.parse(await readFile(join(projectRoot, '.pipeline', 'gates', `${gate}.json`), 'utf-8')),
     );
+  } catch {
+    return null;
+  }
+}
+
+/** Typed review coverage is a prerequisite for replay reuse. */
+export async function currentGateReviewCoverage(projectRoot: string, gate: StepName): Promise<ReviewCoverage | null> {
+  if (gate === 'prd_audit') {
+    const stored = await readPrdAuditVerdict(projectRoot);
+    return stored.kind === 'present' && stored.value.reviewCoverage ? stored.value.reviewCoverage : null;
+  }
+  if (gate === 'architecture_review_as_built') {
+    const stored = await readAsBuiltVerdict(projectRoot);
+    return stored.kind === 'present' && stored.value.reviewCoverage ? stored.value.reviewCoverage : null;
+  }
+  const path = PRESERVED_GATE_ARTIFACTS[gate];
+  if (!path) return null;
+  try {
+    const raw = JSON.parse(await readFile(join(projectRoot, path), 'utf8')) as { reviewCoverage?: unknown };
+    const parsed = parseReviewCoverage(raw.reviewCoverage);
+    return parsed.kind === 'available' ? parsed.coverage : null;
   } catch {
     return null;
   }
@@ -268,6 +290,8 @@ export async function replayBoundAuthorityLinks(
     if (await hasOutstandingVerificationRepair(ctx.projectRoot)) return null;
 
     const authority = preserved.preservation;
+    const coverage = await currentGateReviewCoverage(ctx.projectRoot, gate as StepName);
+    if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return null;
     if (
       authority.gate !== gate ||
       authority.original.codeStamp !== codeStamp ||
@@ -312,15 +336,21 @@ export async function replayBoundAuthorityLinks(
     )
       return null;
 
-    const currentHead = await ctx.git(['rev-parse', head]);
-    if (currentHead.exitCode !== 0 || currentHead.stdout.trim() !== replay.completedHead) return null;
+    // Engine halt-record commits and other disjoint bookkeeping may be added
+    // before the next re-kick. They do not sever a proven replay link.
+    if ((await ctx.git(['merge-base', '--is-ancestor', replay.completedHead, head])).exitCode !== 0) return null;
     const inferredCurrent: ReplayPreservationLink = { operationId: authority.operationId, replay };
     const links = authority.links === undefined ? [inferredCurrent] : authority.links;
     if (!validReplayPreservationLinks(links)) return null;
-    // The first replay begins from the exact commit the original judge
-    // attested. This makes a missing intermediate hop detectable after the
-    // rebase gate has been replaced by a later operation.
-    if (links[0]?.replay.preRebaseHead !== authority.original.codeStamp) return null;
+    // The first link may start after a bookkeeping commit, but only when the
+    // same reviewed inputs remain unchanged. Missing ancestry is still an
+    // unproved link, never a partial carry.
+    if (
+      !links[0] ||
+      (await ctx.git(['merge-base', '--is-ancestor', authority.original.codeStamp, links[0].replay.preRebaseHead]))
+        .exitCode !== 0
+    )
+      return null;
     const finalLink = links.at(-1);
     if (!finalLink || finalLink.operationId !== authority.operationId || !sameReplay(finalLink.replay, replay))
       return null;
@@ -352,15 +382,16 @@ export async function replayBoundAuthorityLinks(
       currentDecisions.some((path) => !storedDecisions.includes(path))
     )
       return null;
-    const changed = await ctx.git(['diff', '--name-only', replay.completedHead, head]);
-    if (changed.exitCode !== 0) return null;
-    const changedPaths = new Set(
-      changed.stdout
-        .split('\n')
-        .map((path) => path.trim())
-        .filter(Boolean),
-    );
-    return inputs.some((path) => changedPaths.has(path!)) ? null : links;
+    const unchangedInputs = async (from: string, to: string): Promise<boolean> => {
+      const changed = await ctx.git(['diff', '--name-only', from, to]);
+      if (changed.exitCode !== 0) return false;
+      const changedPaths = new Set(changed.stdout.split('\n').map((path) => path.trim()).filter(Boolean));
+      return !inputs.some((path) => changedPaths.has(path!));
+    };
+    return (await unchangedInputs(authority.original.codeStamp, links[0].replay.preRebaseHead)) &&
+      (await unchangedInputs(replay.completedHead, head))
+      ? links
+      : null;
   } catch {
     return null;
   }

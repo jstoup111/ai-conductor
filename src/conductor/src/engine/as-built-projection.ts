@@ -581,6 +581,7 @@ export function renderAsBuiltProjection(projection: AsBuiltProjection): string {
     ),
     '',
     'ASSIGNED ARCHITECTURE OBLIGATIONS:',
+    'Every assigned obligation requires one current coverage entry; a clean verdict without complete coverage is rejected.',
     ...projection.assignment.obligations.map(
       (obligation) =>
         `- ${obligation.key} | ${obligation.references.map((reference) => `${reference.kind}:${reference.path}`).join(', ') || 'global'}`,

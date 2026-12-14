@@ -49,6 +49,15 @@ export type ReadAsBuiltVerdictResult =
   | { readonly kind: 'unreadable'; readonly reason: string }
   | { readonly kind: 'present'; readonly value: PersistedAsBuiltVerdict };
 
+/** A delivered plan gap and drift-noted approval are complete evidence too. */
+function satisfiesAsBuiltGate(verdict: AsBuiltVerdict): boolean {
+  return (
+    verdict.verdict === 'APPROVED' ||
+    verdict.verdict === 'APPROVED WITH DRIFT NOTES' ||
+    (verdict.verdict === 'PLAN_GAP' && verdict.outcomeDelivered)
+  );
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -249,10 +258,7 @@ export async function persistAsBuiltVerdict(
           gate: 'architecture_review_as_built',
           attempt: input.attemptId,
         });
-  const satisfiesGate =
-    stampedVerdict.verdict === 'APPROVED' ||
-    stampedVerdict.verdict === 'APPROVED WITH DRIFT NOTES' ||
-    (stampedVerdict.verdict === 'PLAN_GAP' && stampedVerdict.outcomeDelivered);
+  const satisfiesGate = satisfiesAsBuiltGate(stampedVerdict);
   if (input.reviewCoverageInventory !== undefined && (!satisfiesGate || reviewCoverage === undefined)) {
     throw new Error('as-built review coverage requires a complete gate-satisfying judgment');
   }
@@ -311,7 +317,7 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
     const parsed = parseReviewCoverage(raw.reviewCoverage);
     if (
       parsed.kind !== 'available' ||
-      checked.verdict.verdict !== 'APPROVED' ||
+      !satisfiesAsBuiltGate(checked.verdict) ||
       parsed.coverage.gate !== 'architecture_review_as_built' ||
       parsed.coverage.attempt !== raw.attemptId
     ) {
