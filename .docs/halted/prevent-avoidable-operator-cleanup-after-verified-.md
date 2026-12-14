@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T20:48:58.019Z
 Slug: prevent-avoidable-operator-cleanup-after-verified-
 Class: needs-human
 Halting step: unknown
