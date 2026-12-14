@@ -1,6 +1,6 @@
 import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
 
-// Covers: task:3, task:5, task:6, task:13, task:14, task:15
+// Covers: task:3, task:5, task:6, task:11, task:13, task:14, task:15
 import { execFile } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

@@ -1,4 +1,4 @@
-// Covers: task:3, task:6, task:7, task:8
+// Covers: task:3, task:6, task:7, task:8, task:12
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';

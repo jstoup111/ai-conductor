@@ -1,4 +1,4 @@
-// Covers: task:4, task:6, task:7, task:21, task:rem-prd-audit-rem-prd-audit-12
+// Covers: task:4, task:6, task:7, task:17, task:21, task:rem-prd-audit-rem-prd-audit-12
 import { describe, expect, it, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
