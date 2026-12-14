@@ -1,10 +1,20 @@
 // Covers: task:4
 import { describe, expect, it, vi } from 'vitest';
-import { readOomEvidence } from '../../src/engine/oom-evidence.js';
+import { deathAttributionFromOomEvidence, readOomEvidence } from '../../src/engine/oom-evidence.js';
 
 const windowStart = new Date('2026-12-14T10:00:00.000Z');
 
 describe('readOomEvidence', () => {
+  it('maps journal results to the shared death-event vocabulary', () => {
+    expect(deathAttributionFromOomEvidence({ kind: 'evidence', killer: 'kernel', memoryKb: 12 }))
+      .toEqual({ cause: 'oom-kill', killer: 'kernel', oomRss: 12 * 1024 });
+    expect(deathAttributionFromOomEvidence({ kind: 'evidence', killer: 'systemd-oomd' }))
+      .toEqual({ cause: 'oom-kill', killer: 'systemd-oomd' });
+    expect(deathAttributionFromOomEvidence({ kind: 'none' })).toEqual({ cause: 'unexplained' });
+    expect(deathAttributionFromOomEvidence({ kind: 'unreadable', reason: 'missing' }))
+      .toEqual({ cause: 'unconfirmed', reason: 'missing' });
+  });
+
   it('returns kernel evidence only for the exact pid in records inside the query window', async () => {
     const runner = vi.fn().mockResolvedValue({
       stdout: [

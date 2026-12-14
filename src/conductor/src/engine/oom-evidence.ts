@@ -22,6 +22,27 @@ export type OomEvidence =
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable'; readonly reason: string };
 
+export type OomDeathAttribution =
+  | { readonly cause: 'oom-kill'; readonly killer: 'kernel' | 'systemd-oomd'; readonly oomRss?: number }
+  | { readonly cause: 'unexplained' }
+  | { readonly cause: 'unconfirmed'; readonly reason: string };
+
+/** Converts journal evidence into the shared death-event vocabulary. */
+export function deathAttributionFromOomEvidence(evidence: OomEvidence): OomDeathAttribution {
+  if (evidence.kind === 'evidence') {
+    return {
+      cause: 'oom-kill',
+      killer: evidence.killer,
+      ...(evidence.killer === 'kernel' && evidence.memoryKb !== undefined
+        ? { oomRss: evidence.memoryKb * 1024 }
+        : {}),
+    };
+  }
+  return evidence.kind === 'none'
+    ? { cause: 'unexplained' }
+    : { cause: 'unconfirmed', reason: evidence.reason };
+}
+
 function productionJournalRunner(
   program: string,
   args: readonly string[],

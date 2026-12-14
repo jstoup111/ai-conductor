@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConductorEvent } from '../types/events.js';
-import { readOomEvidence, type JournalRunner } from './oom-evidence.js';
+import { deathAttributionFromOomEvidence, readOomEvidence, type JournalRunner } from './oom-evidence.js';
 import { readLastExit } from './daemon-ledger-readers.js';
 
 export const DAEMON_LEDGER_TAIL_BYTES = 4 * 1024 * 1024;
@@ -63,7 +63,5 @@ export async function attributePreviousDaemonDeath(options: PreviousDaemonAttrib
     lastRss: previous.rss, lastRssAt: at.toISOString() };
   if (witness?.code === 134 || witness?.signal === 'SIGABRT') { await options.emit({ ...common, cause: 'heap-exhaustion' }); return; }
   const evidence = await (options.readEvidence ?? readOomEvidence)({ pid: previous.pid, windowStart: at, controlGroupPath: previous.controlGroup }, options.journalRunner);
-  if (evidence.kind === 'evidence') await options.emit({ ...common, cause: 'oom-kill', killer: evidence.killer, ...(evidence.killer === 'kernel' && evidence.memoryKb !== undefined ? { oomRss: evidence.memoryKb * 1024 } : {}) });
-  else if (evidence.kind === 'none') await options.emit({ ...common, cause: 'unexplained' });
-  else await options.emit({ ...common, cause: 'unconfirmed', reason: evidence.reason });
+  await options.emit({ ...common, ...deathAttributionFromOomEvidence(evidence) });
 }

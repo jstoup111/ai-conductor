@@ -14,7 +14,7 @@ import type { ExecutorIpcPort } from './executor-proxies.js';
 import type { ExecutorBrokerAttachment } from './executor-broker.js';
 import { removeExecutorRecord, writeExecutorRecord } from './executor-records.js';
 import type { RunningExecutorChild } from './daemon-memory.js';
-import { readOomEvidence, type JournalRunner } from './oom-evidence.js';
+import { deathAttributionFromOomEvidence, readOomEvidence, type JournalRunner } from './oom-evidence.js';
 
 export interface ForkedExecutor extends ExecutorIpcPort {
   pid?: number;
@@ -174,16 +174,14 @@ export function createChildProcessFeatureExecutor(
             const latest = child.pid === undefined ? undefined : deps.latestMemory?.(child.pid);
             const common = { type: 'process_death_attributed' as const, process: 'executor-child' as const, pid: child.pid ?? -1, slug: order.slug, signal, code,
               ...(latest === undefined ? {} : { lastRss: latest.rss, lastRssAt: latest.at.toISOString() }) };
-            if (evidence.kind === 'evidence') {
-              await deps.rootEvents.emit({ ...common, cause: 'oom-kill', killer: evidence.killer,
-                ...(evidence.killer === 'kernel' && evidence.memoryKb !== undefined ? { oomRss: evidence.memoryKb * 1024 } : {}) });
+            const attribution = deathAttributionFromOomEvidence(evidence);
+            await deps.rootEvents.emit({ ...common, ...attribution });
+            if (attribution.cause === 'oom-kill') {
               reason = `kernel out-of-memory killer killed executor${latest ? `; last observed resident memory ${latest.rss}` : ''}`;
-            } else if (evidence.kind === 'none') {
-              await deps.rootEvents.emit({ ...common, cause: 'unexplained' });
+            } else if (attribution.cause === 'unexplained') {
               reason = `executor exited before outcome (signal SIGKILL; no out-of-memory record was found)`;
             } else {
-              await deps.rootEvents.emit({ ...common, cause: 'unconfirmed', reason: evidence.reason });
-              reason = `executor exited before outcome (signal SIGKILL; ${evidence.reason})`;
+              reason = `executor exited before outcome (signal SIGKILL; ${attribution.reason})`;
             }
           }
           reason ??= `executor exited before outcome (code ${code ?? 'null'}, signal ${signal ?? 'none'})`;
