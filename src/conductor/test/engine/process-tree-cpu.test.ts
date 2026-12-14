@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { createLinuxProcessTreeCpuSampler } from '../../src/engine/process-tree-cpu.js';
+import {
+  createLinuxProcessTreeCpuSampler,
+  createMacOsProcessTreeCpuSampler,
+  createProcessTreeCpuSampler,
+} from '../../src/engine/process-tree-cpu.js';
 
 const stat = (pid: number, parentPid: number, userTicks: number, systemTicks = 0, command = 'provider') =>
   `${pid} (${command}) S ${parentPid} 0 0 0 0 0 0 0 0 0 ${userTicks} ${systemTicks} 0 0 0 0 0`;
@@ -59,5 +63,52 @@ describe('createLinuxProcessTreeCpuSampler', () => {
     });
 
     await expect(sampler.sample(101)).resolves.toBe(2);
+  });
+});
+
+describe('createMacOsProcessTreeCpuSampler', () => {
+  // Covers: task:5
+  it('sums CPU time from the root and every descendant in ps output', async () => {
+    const sampler = createMacOsProcessTreeCpuSampler({
+      run: async () => [
+        '101 1 00:00.00',
+        '102 101 01:30.50',
+        '103 102 00:29.50',
+        '104 1 09:00.00',
+      ].join('\n'),
+    });
+
+    await expect(sampler.sample(101)).resolves.toBe(120);
+  });
+
+  // Covers: task:5
+  it('returns unknown for failed, malformed, or missing-root ps output', async () => {
+    const failed = createMacOsProcessTreeCpuSampler({ run: async () => { throw new Error('ps unavailable'); } });
+    const malformed = createMacOsProcessTreeCpuSampler({ run: async () => '101 1 not-a-duration' });
+    const missingRoot = createMacOsProcessTreeCpuSampler({ run: async () => '102 1 00:01.00' });
+
+    await expect(failed.sample(101)).resolves.toBe('unknown');
+    await expect(malformed.sample(101)).resolves.toBe('unknown');
+    await expect(missingRoot.sample(101)).resolves.toBe('unknown');
+  });
+});
+
+describe('createProcessTreeCpuSampler', () => {
+  // Covers: task:5
+  it('selects samplers by platform and keeps unsupported platforms unknown', async () => {
+    const linux = createProcessTreeCpuSampler('linux', {
+      linuxReader: {
+        listProcessIds: async () => [101],
+        readStat: async () => stat(101, 1, 100),
+      },
+    });
+    const macOs = createProcessTreeCpuSampler('darwin', {
+      macOsRunner: { run: async () => '101 1 00:01.00' },
+    });
+    const unsupported = createProcessTreeCpuSampler('win32');
+
+    await expect(linux.sample(101)).resolves.toBe(1);
+    await expect(macOs.sample(101)).resolves.toBe(1);
+    await expect(unsupported.sample(101)).resolves.toBe('unknown');
   });
 });
