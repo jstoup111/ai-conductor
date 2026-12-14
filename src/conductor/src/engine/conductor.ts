@@ -11105,7 +11105,10 @@ export class Conductor {
                 // into the branch below so the provider-lifecycle `attempt.id`
                 // is this exact value.
                 const branchRunIds = new Map(members.map((member) => [member.name, randomUUID()] as const));
-                settledGroupRunIds = branchRunIds;
+                // A stale-member rerun below dispatches only a subset. Keep
+                // the still-current siblings' identities for the join rather
+                // than replacing them with the subset's map.
+                settledGroupRunIds = new Map([...settledGroupRunIds, ...branchRunIds]);
                 const roundChanges: Record<string, unknown> = {};
                 for (const member of members) {
                   const syntheticKey = `${builtinGroup.name}__${member.name}`;
@@ -11588,6 +11591,67 @@ export class Conductor {
                     handshake
                       ? { satisfied: false, reason: handshake.reason, checkedAt: Date.now() }
                       : await computeAndWriteVerdict(this.projectRoot, memberName, dispatchCtx, {
+                          retainReplayPreservation: false,
+                        }),
+                  );
+                }
+              }
+
+              // A branch can pass its own post-dispatch handshake and still
+              // become stale while a sibling is settling. Recheck the actual
+              // gate predicate before *any* reader sees its finding rows.
+              // Only an established code-stamp invalidation is retryable here;
+              // missing/corrupt evidence and a wrong run identity retain the
+              // existing no-verdict halt path.
+              const staleJoinReruns = new Map<string, number>();
+              for (;;) {
+                const staleIndexes: number[] = [];
+                for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
+                  const member = membership.dispatchable[idx]!;
+                  const outcome = outcomes[idx];
+                  if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
+                  if (branchHandshakeFailures.has(member.name)) continue;
+                  const identity = await verdictProducedByRun(
+                    this.projectRoot,
+                    member.name as StepName,
+                    settledGroupRunIds.get(member.name),
+                    this.config,
+                  );
+                  const completion = await checkStepCompletion(this.projectRoot, member.name as StepName, dispatchCtx);
+                  if (
+                    identity.state === 'invalidated-code-stamp' ||
+                    completion.verdictFreshness?.outcome === 'stale_invalidated'
+                  )
+                    staleIndexes.push(idx);
+                }
+                if (staleIndexes.length === 0) break;
+
+                const retryIndexes = staleIndexes.filter(
+                  (idx) => (staleJoinReruns.get(membership.dispatchable[idx]!.name) ?? 0) + 1 <
+                    memberAttemptBudgets.get(membership.dispatchable[idx]!.name)!,
+                );
+                if (retryIndexes.length === 0) break;
+                for (const idx of retryIndexes) {
+                  const member = membership.dispatchable[idx]!;
+                  staleJoinReruns.set(member.name, (staleJoinReruns.get(member.name) ?? 0) + 1);
+                  branchHandshakeFailures.delete(member.name);
+                  branchHandshakeRetryReasons.set(member.name, 'validator evidence was invalidated by code drift before join');
+                }
+                inFlightGroupCompletions = {};
+                const retryOutcomes = await dispatchGroupRound(retryIndexes.map((idx) => membership.dispatchable[idx]!));
+                inFlightGroupCompletions = undefined;
+                if (signalExitRequested || this.shutdownRequested) return;
+                for (const [position, idx] of retryIndexes.entries()) outcomes[idx] = retryOutcomes[position]!;
+                for (const idx of retryIndexes) {
+                  const member = membership.dispatchable[idx]!;
+                  const outcome = outcomes[idx];
+                  if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
+                  const handshake = branchHandshakeFailures.get(member.name);
+                  gateVerdicts.set(
+                    member.name,
+                    handshake
+                      ? { satisfied: false, reason: handshake.reason, checkedAt: Date.now() }
+                      : await computeAndWriteVerdict(this.projectRoot, member.name as StepName, dispatchCtx, {
                           retainReplayPreservation: false,
                         }),
                   );

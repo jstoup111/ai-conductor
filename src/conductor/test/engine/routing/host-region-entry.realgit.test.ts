@@ -70,7 +70,7 @@ async function fixture(
   await git(['config', 'gc.auto', '0']);
   await git(['config', 'user.email', 'host-region@example.invalid']);
   await git(['config', 'user.name', 'Host region']);
-  await writeFile(join(repo, '.gitignore'), '.pipeline/\nignored-source.cfg\n');
+  await writeFile(join(repo, '.gitignore'), '.pipeline/\nignored-source.cfg\n.validator-runtime/\n');
   await mkdir(join(repo, '.docs', 'plans'), { recursive: true });
   await writeFile(join(repo, planPath), '### Task T1: Existing work\n');
   await git(['add', '.gitignore', planPath]);
@@ -279,7 +279,7 @@ describe('routed host region entry (real local Git)', () => {
   });
 
   // Covers: rem-as-built-1
-  it('captures an ignored unclassified source addition for BUILD instead of releasing it with the fallback checkout', async () => {
+  it('captures and delivers an ignored unclassified source addition to BUILD instead of releasing it with the fallback checkout', async () => {
     const subject = await fixture();
     const revision = await tree(subject.git, 'HEAD');
     await writeFile(join(subject.repo, 'ignored-source.cfg'), 'validator-owned=true\n');
@@ -299,6 +299,12 @@ describe('routed host region entry (real local Git)', () => {
     expect(parsed.handoff.additions).toEqual([expect.objectContaining({
       path: 'ignored-source.cfg', type: 'file', bytes: Buffer.from('validator-owned=true\n').toString('base64'),
     })]);
+    await expect(
+      deliverFallbackValidatorHandoffs({ worktree: subject.repo, ids: ['ignored-source'], owner: undefined }),
+    ).resolves.toEqual({ kind: 'delivered', ids: ['ignored-source'] });
+    await expect(
+      readFile(join(fallbackValidatorHandoffInbox(subject.repo, undefined), 'ignored-source.json'), 'utf8'),
+    ).resolves.toContain('ignored-source.cfg');
   });
 
   // Covers: task:3
@@ -429,6 +435,10 @@ describe('routed host region entry (real local Git)', () => {
     const subject = await fixture();
     const revision = await productBaseline(subject);
     await writeFile(join(subject.repo, '.pipeline', 'validator-evidence.md'), 'owned evidence\n');
+    await mkdir(join(subject.repo, 'node_modules', 'fixture'), { recursive: true });
+    await writeFile(join(subject.repo, 'node_modules', 'fixture', 'index.js'), 'module.exports = true;\n');
+    await mkdir(join(subject.repo, '.validator-runtime'), { recursive: true });
+    await writeFile(join(subject.repo, '.validator-runtime', 'validator.log'), 'scratch\n');
 
     await expect(
       captureFallbackValidatorHandoff({
@@ -438,6 +448,7 @@ describe('routed host region entry (real local Git)', () => {
         revision,
         step: 'manual_test',
         git: subject.git,
+        provisionedPaths: ['node_modules'],
       }),
     ).resolves.toEqual({ kind: 'empty' });
     await expect(readdir(join(subject.repo, '.pipeline', 'fallback-validator-handoffs'))).resolves.toEqual([]);

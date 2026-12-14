@@ -87,7 +87,12 @@ const FALLBACK_VALIDATOR_HANDOFF_VERSION = 2;
 const HANDOFF_TRANSITION_ORDER = ['committed', 'staged', 'unstaged'] as const;
 type HandoffTransitionKind = (typeof HANDOFF_TRANSITION_ORDER)[number];
 /** Validator-owned runtime output is never product input for BUILD. */
-const DECLARED_VALIDATOR_RUNTIME_PATHS = ['.pipeline', '.daemon', '.cache'] as const;
+/**
+ * Non-product paths a validator may create while it runs. Keep this list
+ * deliberately small: an ignored path is otherwise an ambiguous product
+ * addition and must reach BUILD rather than disappearing with the checkout.
+ */
+export const DECLARED_VALIDATOR_RUNTIME_PATHS = ['.pipeline', '.daemon', '.cache', '.validator-runtime'] as const;
 
 /**
  * The durable content of one fallback validator's product edits.  It holds

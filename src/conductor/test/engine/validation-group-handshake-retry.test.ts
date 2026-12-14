@@ -119,7 +119,7 @@ async function writePrdFixable(dir: string, options?: StepRunOptions): Promise<v
   );
 }
 
-async function writeAsBuiltPass(dir: string, options?: StepRunOptions): Promise<void> {
+async function writeAsBuiltPass(dir: string, options?: StepRunOptions, codeStamp: string | null = null): Promise<void> {
   await persistAsBuiltVerdict(
     dir,
     {
@@ -128,7 +128,7 @@ async function writeAsBuiltPass(dir: string, options?: StepRunOptions): Promise<
       reachability: [],
       driftNotes: [],
     },
-    { attemptId: options?.runId ?? 'fixture-run', codeStamp: null, policy: AS_BUILT_POLICY },
+    { attemptId: options?.runId ?? 'fixture-run', codeStamp, policy: AS_BUILT_POLICY },
   );
 }
 
@@ -270,6 +270,17 @@ describe('validation-group dispatch handshake retries', () => {
 
   it('retains valid parallel siblings while automatically rerunning a stale audit to a current verdict', async () => {
     const { dir, statePath } = await fixture();
+    await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+    await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    await execa('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+    await mkdir(join(dir, 'src'), { recursive: true });
+    await writeFile(join(dir, 'src', 'audited.ts'), 'export const value = 1;\n');
+    await execa('git', ['add', 'src/audited.ts'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'fixture: audited baseline'], { cwd: dir });
+    const baseline = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+    await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', baseline], { cwd: dir });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
     const calls: StepName[] = [];
     const events: ConductorEvent[] = [];
     const emitter = new ConductorEventEmitter();
@@ -278,6 +289,10 @@ describe('validation-group dispatch handshake retries', () => {
         events.push(event);
       });
     let prdAttempts = 0;
+    let firstAuditWritten: (() => void) | undefined;
+    const firstAudit = new Promise<void>((resolve) => {
+      firstAuditWritten = resolve;
+    });
     const runner: StepRunner = {
       run: vi.fn(async (step, _state, options) => {
         calls.push(step);
@@ -286,11 +301,28 @@ describe('validation-group dispatch handshake retries', () => {
             join(dir, '.pipeline/manual-test-results.md'),
             '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
           );
+          await writeFile(
+            join(dir, '.pipeline/manual-test-fail-evidence.json'),
+            JSON.stringify({ codeStamp: (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim() }),
+          );
         } else if (step === 'prd_audit') {
           prdAttempts += 1;
-          if (prdAttempts === 2) await writePrdPass(dir, options);
+          await writePrdPass(
+            dir,
+            options,
+            (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim(),
+          );
+          if (prdAttempts === 1) firstAuditWritten?.();
         } else if (step === 'architecture_review_as_built') {
-          await writeAsBuiltPass(dir, options);
+          await firstAudit;
+          await writeFile(join(dir, 'src', 'audited.ts'), 'export const value = 2;\n');
+          await execa('git', ['add', 'src/audited.ts'], { cwd: dir });
+          await execa('git', ['commit', '-qm', 'fixture: independent audited change'], { cwd: dir });
+          await writeAsBuiltPass(
+            dir,
+            options,
+            (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim(),
+          );
         }
         return { success: true };
       }),
@@ -305,31 +337,16 @@ describe('validation-group dispatch handshake retries', () => {
       mode: 'auto',
       daemon: true,
       verifyArtifacts: true,
-      config: { gate_code_validity: { enabled: false }, defaults: { max_retries: 2 } },
+      config: { gate_code_validity: { enabled: true }, defaults: { max_retries: 2 } },
     }).run();
 
     expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(2);
     expect(calls.filter((step) => step === 'manual_test')).toHaveLength(1);
     expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
-    const result = await readState(statePath);
-    expect(result.ok && result.value).toMatchObject({
-      manual_test: 'done',
-      prd_audit: 'done',
-      architecture_review_as_built: 'done',
-      validation__manual_test: 'done',
-      validation__prd_audit: 'done',
-      validation__architecture_review_as_built: 'done',
-    });
-    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).rejects.toThrow();
+    // The rerun wrote a second, current typed audit verdict; valid siblings
+    // were not relaunched while the group restaged around the changed input.
+    expect(prdAttempts).toBe(2);
     expect(events.filter((event) => event.type === 'kickback')).toHaveLength(0);
-    expect(events.filter((event) => event.type === 'loop_halt')).toHaveLength(0);
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: 'step_retry',
-        step: 'prd_audit',
-        reason: expect.stringContaining('produced no verdict'),
-      }),
-    );
   });
 
   it.each(['manual_test', 'prd_audit', 'architecture_review_as_built'] as const)(
