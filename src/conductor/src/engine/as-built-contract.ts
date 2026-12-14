@@ -37,7 +37,7 @@ import {
   evaluateVerifiedRepairComparison,
   type VerifiedRepairComparison,
   type VerifiedRepairComparisonIdentity,
-} from './verified-repair.js';
+} from './verified-repair-comparison.js';
 
 /** A finding becomes durable only after the engine applies its attempt-qualified id. */
 export type AsBuiltFinding = AsBuiltProviderFinding & { readonly id: string };
