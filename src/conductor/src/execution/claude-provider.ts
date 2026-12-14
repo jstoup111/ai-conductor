@@ -67,6 +67,11 @@ const FOREGROUND_ONLY_ENV = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } as con
 // Task 17: Extended to include session-limit family (observed 2026-07-03 incident)
 // Patterns: "rate limit", "429", "overloaded"
 const RATE_LIMIT_RE = /rate limit|429|overloaded/i;
+// A dispatch that already produced turns can quote an earlier limit response in
+// its own prose. In that case only an error line emitted by the CLI/API is a
+// rate-limit signal. `isCliNotice` applies this at terminal-result or stderr
+// line boundaries, rather than searching model-authored text.
+const RATE_LIMIT_NOTICE_RE = /^(?:api )?error\b.*(?:429|529|rate limit|overloaded)/i;
 
 // Session-limit and usage-limit messages. Unlike RATE_LIMIT_RE, this is checked
 // regardless of exit code (similar to OUT_OF_CREDITS_RE) because session-limit
@@ -879,7 +884,10 @@ export class ClaudeProvider implements LLMProvider {
     const outOfCredits = isCliNotice(OUT_OF_CREDITS_RE, parsed.output, stderr);
     const modelUnavailable =
       outOfCredits || (exitCode !== 0 && MODEL_UNAVAILABLE_RE.test(output));
-    const rateLimited = sessionLimit || (exitCode !== 0 && RATE_LIMIT_RE.test(output));
+    const plainRateLimit = parsed.numTurns !== undefined && parsed.numTurns > 0
+      ? isCliNotice(RATE_LIMIT_NOTICE_RE, parsed.output, stderr)
+      : RATE_LIMIT_RE.test(output);
+    const rateLimited = sessionLimit || (exitCode !== 0 && plainRateLimit);
     // Auth failure is lowest precedence: rate and model classifications own a
     // response even when its diagnostic happens to contain auth-shaped prose.
     const authFailure =

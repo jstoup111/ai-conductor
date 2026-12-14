@@ -1,4 +1,4 @@
-// Covers: bound-repeated-rate-limit-waits-and-record-them-on
+// Covers: task:3
 import { describe, expect, it } from 'vitest';
 import {
   createRateLimitWaitBound,

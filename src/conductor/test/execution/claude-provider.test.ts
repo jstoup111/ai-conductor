@@ -1476,6 +1476,50 @@ describe('ClaudeProvider', () => {
       expect(result.success).toBe(false);
     });
 
+    it.each([
+      {
+        name: 'does not classify a quoted rate-limit error after the terminal result begins with ordinary prose',
+        result: 'The prior output quoted Error 429: rate limit exceeded and overloaded, but this dispatch failed elsewhere.',
+        stderr: '',
+        rateLimited: undefined,
+      },
+      {
+        name: 'classifies an API Error 429 at the terminal result start',
+        result: 'API Error: 429\n{"error":"rate limited"}',
+        stderr: '',
+        rateLimited: true,
+      },
+      {
+        name: 'classifies an API Error 529 at the start of a later stderr line',
+        result: 'ordinary failure',
+        stderr: 'unrelated diagnostic\nAPI Error: 529 Overloaded',
+        rateLimited: true,
+      },
+      {
+        name: 'classifies an Error rate-limit signature at the start of a later stderr line',
+        result: 'ordinary failure',
+        stderr: 'unrelated diagnostic\nError: rate limit exceeded, please retry later',
+        rateLimited: true,
+      },
+      {
+        name: 'does not classify an unrelated Error line',
+        result: 'ordinary failure',
+        stderr: 'Error: ENOENT',
+        rateLimited: undefined,
+      },
+    ])('Task 7: $name after a Claude session did work', async ({ result, stderr, rateLimited }) => {
+      mockExeca.mockResolvedValue({
+        stdout: JSON.stringify({ type: 'result', result, num_turns: 5 }),
+        stderr,
+        exitCode: 1,
+        failed: true,
+      } as any);
+
+      const invocation = await provider.invoke(baseOptions);
+
+      expect(invocation.rateLimited).toBe(rateLimited);
+    });
+
     it('returns success for exit code 0', async () => {
       mockExeca.mockResolvedValue({
         stdout: 'Done!',
