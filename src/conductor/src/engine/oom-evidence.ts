@@ -112,7 +112,7 @@ export async function readOomEvidence(
   try {
     const { stdout } = await runner(
       'journalctl',
-      ['--no-pager', '--output=short-iso', '--since', input.windowStart.toISOString()],
+      ['--no-pager', '--output=short-iso-precise', '--since', input.windowStart.toISOString()],
       { timeoutMs: OOM_EVIDENCE_TIMEOUT_MS },
     );
     for (const line of stdout.split('\n')) {

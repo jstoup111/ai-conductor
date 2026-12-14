@@ -36,7 +36,24 @@ describe('readOomEvidence', () => {
       killer: 'kernel',
       memoryKb: 151936,
     });
-    expect(runner).toHaveBeenCalledWith('journalctl', expect.any(Array), { timeoutMs: 5_000 });
+    expect(runner).toHaveBeenCalledWith(
+      'journalctl',
+      expect.arrayContaining(['--output=short-iso-precise']),
+      { timeoutMs: 5_000 },
+    );
+  });
+
+  it('keeps a kill later in the same second while rejecting one before the precise bound', async () => {
+    const preciseStart = new Date('2026-12-14T10:00:00.500Z');
+    const runner = vi.fn().mockResolvedValue({
+      stdout: [
+        '2026-12-14T10:00:00.499000+00:00 host kernel: Killed process 4242 (node) anon-rss:1kB',
+        '2026-12-14T10:00:00.501000+00:00 host kernel: Killed process 4242 (node) anon-rss:2kB',
+      ].join('\n'),
+    });
+    await expect(readOomEvidence({ pid: 4242, windowStart: preciseStart }, runner)).resolves.toEqual({
+      kind: 'evidence', killer: 'kernel', memoryKb: 2,
+    });
   });
 
   it('discards matching kernel records before the query window', async () => {

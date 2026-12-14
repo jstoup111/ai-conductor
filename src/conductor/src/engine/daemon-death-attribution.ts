@@ -29,12 +29,30 @@ export async function readDaemonLedgerTail(path: string, maxBytes = DAEMON_LEDGE
   }
 }
 
+function validSample(value: Record<string, unknown>): value is Sample {
+  return (
+    value.type === 'daemon_memory_sample' &&
+    typeof value.pid === 'number' &&
+    Number.isInteger(value.pid) &&
+    typeof value.rss === 'number' &&
+    Number.isFinite(value.rss) &&
+    typeof value.boundary === 'string' &&
+    ['started', 'completed', 'interval', 'shutdown'].includes(value.boundary) &&
+    typeof value.ts === 'string' &&
+    Number.isFinite(Date.parse(value.ts))
+  );
+}
+
+function validDeath(value: Record<string, unknown>): value is Death {
+  return value.type === 'process_death_attributed' && value.process === 'daemon' && typeof value.pid === 'number';
+}
+
 function records(tail: string): Array<Sample | Death> {
   const result: Array<Sample | Death> = [];
   for (const line of tail.split('\n')) {
     try {
       const parsed = JSON.parse(line) as Record<string, unknown>;
-      if (parsed.type === 'daemon_memory_sample' || parsed.type === 'process_death_attributed')
+      if (validSample(parsed) || validDeath(parsed))
         result.push(parsed as Sample | Death);
     } catch {
       /* corrupt records are observationally irrelevant */
@@ -76,15 +94,14 @@ export async function attributePreviousDaemonDeath(options: PreviousDaemonAttrib
     !samples.some((sample) => sample.pid === previous.pid && sample.boundary === 'interval')
   )
     return;
+  const at = new Date(previous.ts!);
   if (
-    all.some(
+    all.slice(all.lastIndexOf(previous) + 1).some(
       (entry) => entry.type === 'process_death_attributed' && entry.process === 'daemon' && entry.pid === previous.pid,
     )
-  )
-    return;
-  const at = previous.ts ? new Date(previous.ts) : new Date();
+  ) return;
   const exit = await (options.readExit ?? readLastExit)(options.projectRoot, previous.pid);
-  const witness = 'event' in exit ? exit.event : null;
+  const witness = 'event' in exit && exit.event !== null && Date.parse(exit.event.at) >= at.getTime() ? exit.event : null;
   const common = {
     type: 'process_death_attributed' as const,
     process: 'daemon' as const,

@@ -196,7 +196,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
             const attribution = deathAttributionFromOomEvidence(evidence);
             await deps.rootEvents.emit({ ...common, ...attribution });
             if (attribution.cause === 'oom-kill') {
-              reason = `kernel out-of-memory killer killed executor${latest ? `; last observed resident memory ${latest.rss}` : ''}`;
+              reason = `${attribution.killer} out-of-memory killer killed executor${latest ? `; last observed resident memory ${latest.rss}` : ''}`;
             } else if (attribution.cause === 'unexplained') {
               reason = `executor exited before outcome (signal SIGKILL; no out-of-memory record was found)`;
             } else {
