@@ -470,6 +470,15 @@ export async function withFeatureEventPersistence<T>(input: {
 /** The feature ledger every persisted event of a worktree is appended to. */
 export const FEATURE_EVENT_LOG_PATH = '.pipeline/events.jsonl';
 
+/** Best-effort access to the canonical feature event ledger for advisory readers. */
+export function readFeatureEventLog(projectRoot: string): string | undefined {
+  try {
+    return readCanonicalEvents(join(projectRoot, FEATURE_EVENT_LOG_PATH));
+  } catch {
+    return undefined;
+  }
+}
+
 export interface SessionEventTailOwner {
   /** Preserve the legacy synchronous stop boundary for short-lived callers. */
   stop(): void;

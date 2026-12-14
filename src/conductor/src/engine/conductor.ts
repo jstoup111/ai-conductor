@@ -541,6 +541,9 @@ import {
   removeStallQuestionEvidence,
   writeStallHalt,
   normalizeTasks,
+  readRawTaskStatus,
+  completedTaskIdsWithoutTrailers,
+  resolveChildTaskScope,
   resolveTaskIds,
 } from './task-progress.js';
 import { supersedeHaltRecord } from './halt-record.js';
@@ -2377,6 +2380,28 @@ export class Conductor {
             .filter(([, entry]) => !entry.priorVerdict)
             .map(([gate]) => gate);
           return pending.length === 0 ? null : `pending BUILD kickback from ${pending.join(', ')}`;
+        },
+        readRawTaskStatus: async () => {
+          const status = await readRawTaskStatus(this.projectRoot);
+          return status.kind === 'available' ? null : 'task-status.json is missing, unreadable, or has no usable task rows';
+        },
+        readUncommittedCompletedTasks: async () => {
+          const status = await readRawTaskStatus(this.projectRoot);
+          if (status.kind !== 'available') throw new Error('task status is unreadable');
+          let taskIds: string[];
+          if (this.activeRegionChild !== undefined) {
+            const scope = await resolveChildTaskScope(this.projectRoot, this.activeRegionChild);
+            if (scope.kind === 'refused') throw new Error(scope.reason);
+            taskIds = scope.taskIds;
+          } else {
+            const planPath = completionContext.planPath;
+            if (planPath === undefined) throw new Error('active plan is unresolved');
+            const planText = await readFile(planPath, 'utf8');
+            taskIds = [...parsePlanTaskPaths(planText).keys()];
+          }
+          const unmatched = await completedTaskIdsWithoutTrailers(this.projectRoot, taskIds, status.tasks);
+          if (unmatched.kind === 'unavailable') throw new Error('task trailers are unreadable');
+          return unmatched.ids.length === 0 ? null : `completed task rows lack Task: trailers: ${unmatched.ids.join(', ')}`;
         },
       },
     });
@@ -16282,6 +16307,7 @@ export class Conductor {
                         'Fix and commit the failure before the suite is re-run.',
                     );
                     if (await this.stopIfPrMerged(state, sigintHandler, sigterm)) return;
+                    await captureKickbackToBuildContext('test_suite');
                     const navigationIndex = await this.navigateStateBack(state, 'build', steps);
                     // The failed native gate is not covered by the done-only stale
                     // cascade; restage it explicitly for the next BUILD lap.
@@ -18015,6 +18041,22 @@ export class Conductor {
             // A gap plan is single-use routing authority. Once its target BUILD
             // passes, retaining it would make a later retry read stale input.
             await removeTypedRemediationPlan(this.projectRoot, {}, this.activeRegionChild).catch(() => undefined);
+          }
+
+          // A repaired suite has discharged its BUILD kickback. Leaving the
+          // failing baseline pending would permanently suppress a later
+          // legitimate no-work settlement for this child.
+          if (step.name === 'test_suite') {
+            await updateKickbackLedger(
+              this.projectRoot,
+              (ledger) => {
+                if (ledger.gates.test_suite === undefined) return { result: undefined };
+                const { test_suite: _settled, ...gates } = ledger.gates;
+                return { ledger: { ...ledger, gates }, result: undefined };
+              },
+              'test_suite',
+              this.activeRegionChild,
+            );
           }
 
           // For complexity + worktree, 'done' (and tier / worktree fields) are

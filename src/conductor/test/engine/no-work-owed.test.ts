@@ -26,6 +26,8 @@ describe('checkNoWorkOwed', () => {
       readTasklessObligation: async () => null,
       readPendingRepair: async () => null,
       readPendingBuildKickback: async () => null,
+      readRawTaskStatus: async () => null,
+      readUncommittedCompletedTasks: async () => null,
       ...overrides,
     };
   }
@@ -58,6 +60,37 @@ describe('checkNoWorkOwed', () => {
         }),
       }),
     ).resolves.toEqual({ kind: 'work-present', reasons: ['BUILD state was unreadable'] });
+  });
+
+  it('checks raw task status before invoking completion', async () => {
+    const calls: string[] = [];
+    await expect(
+      checkNoWorkOwed({
+        projectRoot,
+        completionContext: { planPath },
+        readers: readers({
+          readRawTaskStatus: async () => {
+            calls.push('raw');
+            return 'task-status.json is missing, unreadable, or has no usable task rows';
+          },
+          checkCompletion: async () => {
+            calls.push('completion');
+            return { done: true };
+          },
+        }),
+      }),
+    ).resolves.toEqual({
+      kind: 'work-present',
+      reasons: ['task-status.json is missing, unreadable, or has no usable task rows'],
+    });
+    expect(calls).toEqual(['raw']);
+  });
+
+  it('refuses to settle when a supplied completion context has no plan path', async () => {
+    await expect(checkNoWorkOwed({ projectRoot, completionContext: {}, readers: readers() })).resolves.toEqual({
+      kind: 'work-present',
+      reasons: ['active BUILD plan is unresolved'],
+    });
   });
 
   it('calls the completion reader for BUILD with the active child and plan path', async () => {

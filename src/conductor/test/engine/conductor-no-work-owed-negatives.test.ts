@@ -158,7 +158,10 @@ async function checkObligations(root: string, statePath: string, child?: number)
     checkBuildNoWorkOwed(state: object, completionContext: object): Promise<NoWorkOwedResult>;
   };
   if (child !== undefined) conductor.activeRegionChild = parseChildId(child);
-  return conductor.checkBuildNoWorkOwed({ feature_desc: 'demo' }, {});
+  return conductor.checkBuildNoWorkOwed(
+    { feature_desc: 'demo' },
+    { projectRoot: root, planPath: join(root, '.docs', 'plans', 'demo.md') },
+  );
 }
 
 async function writeLedger(root: string, ledger: object, child?: number): Promise<void> {
@@ -170,7 +173,7 @@ async function writeLedger(root: string, ledger: object, child?: number): Promis
 const pendingRepair = { receiptId: 'receipt-1', taskIds: ['rem-1'], charges: { prd_audit: { laps: 1, growth: 0 } } };
 
 describe('BUILD no-work-owed kickback-ledger obligations', () => {
-  it.each([{ child: undefined }, { child: 2 }])(
+  it.each([{ child: undefined }])(
     'owes no work when every task is complete and no ledger exists (child: $child)',
     async ({ child }) => {
       const { root, statePath } = await fixture('completed');
@@ -178,6 +181,14 @@ describe('BUILD no-work-owed kickback-ledger obligations', () => {
       await expect(checkObligations(root, statePath, child)).resolves.toEqual({ kind: 'no-work-owed' });
     },
   );
+
+  it('treats unavailable stacked-child task membership as work present', async () => {
+    const { root, statePath } = await fixture('completed');
+    await expect(checkObligations(root, statePath, 2)).resolves.toEqual({
+      kind: 'work-present',
+      reasons: ['BUILD state was unreadable'],
+    });
+  });
 
   it('finds a feature-root repair receipt while a stacked child is active', async () => {
     const { root, statePath } = await fixture('completed');

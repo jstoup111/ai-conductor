@@ -1,8 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { StepName } from '../types/index.js';
 import type { ChildId } from './child-context.js';
-import { FEATURE_EVENT_LOG_PATH } from './event-persister.js';
+import { readFeatureEventLog } from './event-persister.js';
 
 const MAX_EARLIER_HALT_REASONS = 5;
 
@@ -12,12 +10,8 @@ const MAX_EARLIER_HALT_REASONS = 5;
  * contributes no reasons rather than blocking the current run.
  */
 export async function readEarlierHaltReasons(projectRoot: string, step: StepName, child?: ChildId): Promise<string[]> {
-  let content: string;
-  try {
-    content = await readFile(join(projectRoot, FEATURE_EVENT_LOG_PATH), 'utf8');
-  } catch {
-    return [];
-  }
+  const content = readFeatureEventLog(projectRoot);
+  if (content === undefined) return [];
 
   const reasons: string[] = [];
   const seen = new Set<string>();

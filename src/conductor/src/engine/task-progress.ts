@@ -373,6 +373,46 @@ async function distinctTaskTrailerIds(projectRoot: string): Promise<Set<string>>
   return ids;
 }
 
+export type RawTaskStatus = { kind: 'available'; tasks: NormalizedTask[] } | { kind: 'unavailable' };
+
+/** Reads task-status without seeding it; no-work checks must see raw damage first. */
+export async function readRawTaskStatus(projectRoot: string): Promise<RawTaskStatus> {
+  try {
+    const raw = await readFile(join(projectRoot, '.pipeline/task-status.json'), 'utf-8');
+    const tasks = normalizeTasks(JSON.parse(raw));
+    return tasks.length === 0 ? { kind: 'unavailable' } : { kind: 'available', tasks };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
+
+/**
+ * Completed rows are insufficient no-work evidence unless branch history has
+ * the matching Task trailer. Skipped rows deliberately remain terminal.
+ */
+export async function completedTaskIdsWithoutTrailers(
+  projectRoot: string,
+  taskIds: readonly string[],
+  tasks: readonly NormalizedTask[],
+): Promise<{ kind: 'available'; ids: string[] } | { kind: 'unavailable' }> {
+  let commits;
+  try {
+    commits = await listCommitsWithTrailers(projectRoot);
+  } catch {
+    return { kind: 'unavailable' };
+  }
+  const trailerIds = new Set<string>();
+  for (const commit of commits) for (const value of commit.trailers.Task ?? []) trailerIds.add(canonicalTaskId(value));
+  const scoped = new Set(taskIds);
+  return {
+    kind: 'available',
+    ids: tasks
+      .filter((task) => task.status === 'completed' && task.id !== undefined && scoped.has(task.id))
+      .map((task) => task.id!)
+      .filter((id) => !trailerIds.has(canonicalTaskId(id))),
+  };
+}
+
 /** A task row after tolerating both the new array shape and the legacy
  * id-keyed map shape. `id` and `title` are best-effort — absent/malformed
  * fields degrade to `undefined` rather than throwing. */

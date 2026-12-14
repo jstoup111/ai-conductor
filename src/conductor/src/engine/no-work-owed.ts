@@ -18,6 +18,8 @@ export interface NoWorkOwedReaders {
   readonly readTasklessObligation: (input: NoWorkOwedReaderInput) => Promise<string | null>;
   readonly readPendingRepair: (input: NoWorkOwedReaderInput) => Promise<string | null>;
   readonly readPendingBuildKickback: (input: NoWorkOwedReaderInput) => Promise<string | null>;
+  readonly readRawTaskStatus: (input: NoWorkOwedReaderInput) => Promise<string | null>;
+  readonly readUncommittedCompletedTasks: (input: NoWorkOwedReaderInput) => Promise<string | null>;
 }
 
 export interface NoWorkOwedInput extends NoWorkOwedReaderInput {
@@ -35,6 +37,16 @@ export async function checkNoWorkOwed(input: NoWorkOwedInput): Promise<NoWorkOwe
     ...(input.activeChild === undefined ? {} : { activeChild: input.activeChild }),
     ...(input.completionContext === undefined ? {} : { completionContext: input.completionContext }),
   };
+  if (readerInput.completionContext !== undefined && readerInput.completionContext.planPath === undefined) {
+    return { kind: 'work-present', reasons: ['active BUILD plan is unresolved'] };
+  }
+  let rawStatus: string | null;
+  try {
+    rawStatus = await input.readers.readRawTaskStatus(readerInput);
+  } catch {
+    return { kind: 'work-present', reasons: ['BUILD state was unreadable'] };
+  }
+  if (rawStatus !== null) return { kind: 'work-present', reasons: [rawStatus] };
   let completion: CompletionResult;
   try {
     completion = await input.readers.checkCompletion({ ...readerInput, step: 'build' });
@@ -57,5 +69,11 @@ export async function checkNoWorkOwed(input: NoWorkOwedInput): Promise<NoWorkOwe
     return { kind: 'work-present', reasons: ['BUILD state was unreadable'] };
   }
   const reasons = obligations.filter((reason): reason is string => reason !== null);
-  return reasons.length === 0 ? { kind: 'no-work-owed' } : { kind: 'work-present', reasons };
+  if (reasons.length > 0) return { kind: 'work-present', reasons };
+  try {
+    const uncommitted = await input.readers.readUncommittedCompletedTasks(readerInput);
+    return uncommitted === null ? { kind: 'no-work-owed' } : { kind: 'work-present', reasons: [uncommitted] };
+  } catch {
+    return { kind: 'work-present', reasons: ['BUILD state was unreadable'] };
+  }
 }
