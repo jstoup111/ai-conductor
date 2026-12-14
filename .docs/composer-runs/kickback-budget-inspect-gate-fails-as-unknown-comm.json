@@ -51,6 +51,18 @@
           "sha256": "2b4dc4c7b21c6c5563462070480a3842a98cc32707b9d8c11838351c5e564fca"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:54:07.148Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+          "sha256": "6e20d49e7288366ec48fec55f949e7edef4d4025be5dd15c00b031b5c0eec230"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +88,12 @@
       {
         "path": ".docs/stories/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
         "sha256": "2b4dc4c7b21c6c5563462070480a3842a98cc32707b9d8c11838351c5e564fca"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+        "sha256": "6e20d49e7288366ec48fec55f949e7edef4d4025be5dd15c00b031b5c0eec230"
       }
     ]
   },
@@ -110,11 +128,17 @@
         "One operator story covers help, valid recovery, rejected gate selection and each malformed argument class."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "One task owns diagnostic parsing, executable behavior and guidance. Four criteria passed independent coverage review and no contradiction was found."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:52:00.696Z"
+    "at": "2026-12-14T01:54:07.149Z"
   }
 }
