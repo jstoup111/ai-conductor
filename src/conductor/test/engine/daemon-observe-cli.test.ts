@@ -1335,6 +1335,113 @@ describe('engine/daemon-observe-cli', () => {
         expect(raisedOut.find((line) => line.startsWith(`  PLAN GROWTH [${slug}]`))).toContain('remaining 3/9');
       });
 
+      // #3705: BUILD enforces the growth cap from the user config merged beneath the main checkout's project config.
+      describe('plan growth cap follows the merged config BUILD enforces', () => {
+        async function growthSurfaces(repo: string, name: string, slug: string) {
+          const status: string[] = [];
+          await runDaemonStatus({
+            registryPath: await registry([record(name, repo)]),
+            out: (line) => status.push(line),
+          });
+          const inspect: string[] = [];
+          expect(
+            await dispatchKickbackBudgetCommand(
+              { kind: 'kickback-budget', action: 'inspect', feature: slug, format: 'human' },
+              { cwd: repo, resolveMainRoot: async () => repo, print: (line) => inspect.push(line) },
+            ),
+          ).toBe(0);
+          return {
+            status: status.find((line) => line.startsWith(`  PLAN GROWTH [${slug}]`)),
+            inspect: inspect
+              .join('\n')
+              .split('\n')
+              .find((line) => line.startsWith('Plan growth:')),
+          };
+        }
+
+        async function growthFixture(name: string, slug: string, projectConfig: string, userConfig: string) {
+          const repo = join(root, name);
+          const featureRoot = await writeDaemonPlan(repo, slug, tasks('', 26));
+          await mkdir(join(repo, '.ai-conductor'), { recursive: true });
+          await writeFile(join(repo, '.ai-conductor', 'config.yml'), projectConfig, 'utf8');
+          const userConfigDir = join(root, `${name}-user-config`);
+          await mkdir(userConfigDir, { recursive: true });
+          await writeFile(join(userConfigDir, 'config.yml'), userConfig, 'utf8');
+          const writeLedger = (extra: Record<string, unknown> = {}) =>
+            writeFile(
+              join(featureRoot, '.pipeline', 'kickback-ledger.json'),
+              JSON.stringify({
+                version: 1,
+                ...extra,
+                gates: {
+                  prd_audit: {
+                    count: 0,
+                    cumulative: 0,
+                    laps: 1,
+                    treeHash: null,
+                    lastReason: '',
+                    priorVerdict: false,
+                    resolvedBefore: 0,
+                  },
+                },
+                growth: { authored: 20, added: 6, byGate: { prd_audit: 6 } },
+              }),
+              'utf8',
+            );
+          await writeLedger();
+          return { repo, userConfigDir, writeLedger };
+        }
+
+        async function withUserConfigDir<T>(dir: string, run: () => Promise<T>): Promise<T> {
+          const previous = process.env.AI_CONDUCTOR_USER_CONFIG_DIR;
+          process.env.AI_CONDUCTOR_USER_CONFIG_DIR = dir;
+          try {
+            return await run();
+          } finally {
+            if (previous === undefined) delete process.env.AI_CONDUCTOR_USER_CONFIG_DIR;
+            else process.env.AI_CONDUCTOR_USER_CONFIG_DIR = previous;
+          }
+        }
+
+        it('reports a growth cap set only in user config on status and inspect', async () => {
+          const slug = 'user-growth-cap-feature';
+          const fixture = await growthFixture(
+            'repo-user-growth-cap',
+            slug,
+            'architecture_review_as_built:\n  max_remediation_laps:\n    L: 5\n',
+            'prd_audit:\n  max_appended_tasks: 8\n  max_appended_ratio: 0.8\n',
+          );
+
+          const surfaces = await withUserConfigDir(fixture.userConfigDir, () =>
+            growthSurfaces(fixture.repo, 'repo-user-growth-cap', slug),
+          );
+
+          expect(surfaces.status).toContain('remaining 2/8');
+          expect(surfaces.inspect).toBe('Plan growth: 6/8 added; 2 remaining (config-derived cap)');
+        });
+
+        it('keeps a project growth cap over the user value and still reports a raised cap', async () => {
+          const slug = 'project-growth-cap-feature';
+          const fixture = await growthFixture(
+            'repo-project-growth-cap',
+            slug,
+            'prd_audit:\n  max_appended_tasks: 8\n  max_appended_ratio: 0.8\n',
+            'prd_audit:\n  max_appended_tasks: 10\n  max_appended_ratio: 1\n',
+          );
+
+          await withUserConfigDir(fixture.userConfigDir, async () => {
+            const configured = await growthSurfaces(fixture.repo, 'repo-project-growth-cap', slug);
+            expect(configured.status).toContain('remaining 2/8');
+            expect(configured.inspect).toBe('Plan growth: 6/8 added; 2 remaining (config-derived cap)');
+
+            await fixture.writeLedger({ effectiveGrowthCap: 9 });
+            const raised = await growthSurfaces(fixture.repo, 'repo-project-growth-cap', slug);
+            expect(raised.status).toContain('remaining 3/9');
+            expect(raised.inspect).toBe('Plan growth: 6/9 added; 3 remaining (raised cap)');
+          });
+        });
+      });
+
       // Covers: task:7
       it('resolves a daemon feature plan without an activePlanPath', async () => {
         const repo = join(root, 'repo-daemon-plan');
