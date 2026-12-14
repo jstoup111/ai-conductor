@@ -315,7 +315,7 @@ describe('executor child shared lifecycle', () => {
     }
   });
 
-  it('uses its admitted stacked-dispatch lease and a reentrant halt-writer lease without changing shared-conductor behavior', async () => {
+  it('uses its admitted stacked-dispatch lease once without changing shared-conductor behavior', async () => {
     const subject = await fixture('stacked-child');
     const completions: string[] = [];
     subject.rootEvents.on('feature_complete', (event) => {
@@ -325,7 +325,7 @@ describe('executor child shared lifecycle', () => {
 
     const outcome = await subject.execute();
 
-    expect(seams.acquireFeatureDispatchLease).toHaveBeenCalledTimes(2);
+    expect(seams.acquireFeatureDispatchLease).toHaveBeenCalledTimes(1);
     expect(completions).toEqual([subject.order.slug]);
     expect(outcome).not.toMatchObject({ status: 'parked', reason: 'feature-lease-held' });
   });
