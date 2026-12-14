@@ -36,12 +36,16 @@ describe('park-marker auto-park provenance (Task 22)', () => {
     expect(operatorLease.kind).toBe('acquired');
     if (operatorLease.kind !== 'acquired') return;
     await expect(writeOperatorPark(repoPath, 'operator-park')).resolves.toBeUndefined();
+    const operatorMarker = await readFile(join(repoPath, '.daemon', 'parked', 'operator-park'), 'utf-8');
+    expect(operatorMarker).toContain('parked by operator');
     await operatorLease.lease.release();
 
     const autoLease = await acquireFeatureDispatchLease(repoPath, 'auto-park', 'daemon dispatch');
     expect(autoLease.kind).toBe('acquired');
     if (autoLease.kind !== 'acquired') return;
     await expect(writeAutoPark(repoPath, 'auto-park', 'no progress')).resolves.toBeUndefined();
+    const autoMarker = await readFile(join(repoPath, '.daemon', 'parked', 'auto-park'), 'utf-8');
+    expect(autoMarker).toContain('auto-parked: no progress');
     await autoLease.lease.release();
   });
   it('writeAutoPark() creates .daemon/parked/<slug> with auto-parked: <reason> body', async () => {
