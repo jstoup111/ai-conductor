@@ -3421,7 +3421,13 @@ export function resetRenderedReclaimRetentions(): void {
  * dispatch without forwarding it to the untagged daemon logger.
  */
 export function subscribeScopedProviderRendering(events: ConductorEventEmitter, log: (msg: string) => void): void {
-  for (const type of ['provider_attempt', 'provider_fallback', 'session_policy', 'provider_attempt_started', 'provider_dead_turn'] as const) {
+  for (const type of [
+    'provider_attempt',
+    'provider_fallback',
+    'session_policy',
+    'provider_attempt_started',
+    'provider_dead_turn',
+  ] as const) {
     events.on(type, (event) => renderDaemonEvent(event, log));
   }
 }

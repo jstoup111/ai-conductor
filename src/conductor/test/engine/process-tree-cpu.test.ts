@@ -48,7 +48,9 @@ describe('createLinuxProcessTreeCpuSampler', () => {
     });
     const failedRead = createLinuxProcessTreeCpuSampler({
       listProcessIds: async () => [101],
-      readStat: async () => { throw new Error('proc unavailable'); },
+      readStat: async () => {
+        throw new Error('proc unavailable');
+      },
     });
 
     await expect(missingRoot.sample(101)).resolves.toBe('unknown');
@@ -70,12 +72,7 @@ describe('createMacOsProcessTreeCpuSampler', () => {
   // Covers: task:5
   it('sums CPU time from the root and every descendant in ps output', async () => {
     const sampler = createMacOsProcessTreeCpuSampler({
-      run: async () => [
-        '101 1 00:00.00',
-        '102 101 01:30.50',
-        '103 102 00:29.50',
-        '104 1 09:00.00',
-      ].join('\n'),
+      run: async () => ['101 1 00:00.00', '102 101 01:30.50', '103 102 00:29.50', '104 1 09:00.00'].join('\n'),
     });
 
     await expect(sampler.sample(101)).resolves.toBe(120);
@@ -83,7 +80,11 @@ describe('createMacOsProcessTreeCpuSampler', () => {
 
   // Covers: task:5
   it('returns unknown for failed, malformed, or missing-root ps output', async () => {
-    const failed = createMacOsProcessTreeCpuSampler({ run: async () => { throw new Error('ps unavailable'); } });
+    const failed = createMacOsProcessTreeCpuSampler({
+      run: async () => {
+        throw new Error('ps unavailable');
+      },
+    });
     const malformed = createMacOsProcessTreeCpuSampler({ run: async () => '101 1 not-a-duration' });
     const missingRoot = createMacOsProcessTreeCpuSampler({ run: async () => '102 1 00:01.00' });
 

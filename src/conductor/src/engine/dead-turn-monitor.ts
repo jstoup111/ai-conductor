@@ -49,7 +49,9 @@ export class DeadTurnMonitor {
     this.unavailable = false;
     this.restartIdleClock();
     if (this.timer === undefined) {
-      this.timer = this.startInterval(() => { void this.poll(); }, this.options.config.poll_seconds * 1_000);
+      this.timer = this.startInterval(() => {
+        void this.poll();
+      }, this.options.config.poll_seconds * 1_000);
     }
   }
 
@@ -102,7 +104,7 @@ export class DeadTurnMonitor {
     if (previous !== undefined) {
       const elapsedSeconds = (at - previous.at) / 1_000;
       const growth = sample - previous.cpuSeconds;
-      if (growth < 0 || growth >= elapsedSeconds * config.max_cpu_percent / 100) {
+      if (growth < 0 || growth >= (elapsedSeconds * config.max_cpu_percent) / 100) {
         this.restartIdleClock();
         return;
       }
@@ -115,7 +117,10 @@ export class DeadTurnMonitor {
     if (!config.enabled) return;
     const idleMinutes = (at - this.idleSince) / 60_000;
     const observation = (): DeadTurnObservation => ({
-      action: 'warn', idleMinutes, cpuSeconds, lastOutputAt: new Date(this.lastOutputAt).toISOString(),
+      action: 'warn',
+      idleMinutes,
+      cpuSeconds,
+      lastOutputAt: new Date(this.lastOutputAt).toISOString(),
     });
     if (!this.warned && idleMinutes >= config.warn_after_minutes) {
       this.warned = true;
@@ -138,7 +143,10 @@ export class DeadTurnMonitor {
     if (this.unavailable || this.timer === undefined) return;
     this.unavailable = true;
     this.options.onEvent({
-      action: 'unavailable', idleMinutes: 0, cpuSeconds: 0, lastOutputAt: new Date(this.lastOutputAt).toISOString(),
+      action: 'unavailable',
+      idleMinutes: 0,
+      cpuSeconds: 0,
+      lastOutputAt: new Date(this.lastOutputAt).toISOString(),
     });
   }
 }

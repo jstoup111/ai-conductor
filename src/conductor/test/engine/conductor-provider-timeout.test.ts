@@ -11,7 +11,9 @@ import { ALL_STEPS } from '../../src/engine/steps.js';
 import { withFeatureEventPersistence } from '../../src/engine/event-persister.js';
 
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
 
 async function runTimeoutCase(step: 'plan' | 'build', failures: number) {
   const root = await mkdtemp(join(tmpdir(), 'conductor-provider-timeout-'));
@@ -21,15 +23,27 @@ async function runTimeoutCase(step: 'plan' | 'build', failures: number) {
   await writeFile(state, JSON.stringify({ ...seeded, complexity_tier: 'M', conflict_check: 'done' }));
   const globalEvents = new ConductorEventEmitter();
   let attempts = 0;
-  const runner = { run: vi.fn(async (name: string) => {
-    if (name === step && attempts++ < failures) return { success: false, output: 'provider-timeout: 2 idle minutes, 0 CPU seconds' };
-    return { success: true };
-  }) };
+  const runner = {
+    run: vi.fn(async (name: string) => {
+      if (name === step && attempts++ < failures)
+        return { success: false, output: 'provider-timeout: 2 idle minutes, 0 CPU seconds' };
+      return { success: true };
+    }),
+  };
   await withFeatureEventPersistence({
     worktreePath: root,
     globalEvents,
     run: async (events) => {
-      await new Conductor({ projectRoot: root, stateFilePath: state, events, fromStep: step, maxRetries: 2, verifyArtifacts: false, stepRunner: runner, sleepFn: async () => {} }).run();
+      await new Conductor({
+        projectRoot: root,
+        stateFilePath: state,
+        events,
+        fromStep: step,
+        maxRetries: 2,
+        verifyArtifacts: false,
+        stepRunner: runner,
+        sleepFn: async () => {},
+      }).run();
     },
   });
   return { root, runner };
@@ -37,21 +51,28 @@ async function runTimeoutCase(step: 'plan' | 'build', failures: number) {
 
 async function persistedEvents(root: string): Promise<ConductorEvent[]> {
   return (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
-    .trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as ConductorEvent);
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as ConductorEvent);
 }
 
 describe('Conductor provider-timeout retry routing', () => {
   it('retries a non-build provider-timeout once and leaves no HALT marker', async () => {
-    const { root, recorded, runner } = await runTimeoutCase('plan', 1);
+    const { root, runner } = await runTimeoutCase('plan', 1);
     expect(runner.run.mock.calls.filter(([step]) => step === 'plan')).toHaveLength(2);
-    expect((await persistedEvents(root)).some((event) => event.type === 'step_retry' && event.step === 'plan')).toBe(true);
+    expect((await persistedEvents(root)).some((event) => event.type === 'step_retry' && event.step === 'plan')).toBe(
+      true,
+    );
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('stops a non-build provider-timeout at the configured retry budget', async () => {
     const { root, runner } = await runTimeoutCase('plan', 2);
     expect(runner.run.mock.calls.filter(([step]) => step === 'plan')).toHaveLength(2);
-    expect((await persistedEvents(root)).find((event) => event.type === 'step_failed' && event.step === 'plan')).toMatchObject({ error: expect.stringMatching(/^provider-timeout:/) });
+    expect(
+      (await persistedEvents(root)).find((event) => event.type === 'step_failed' && event.step === 'plan'),
+    ).toMatchObject({ error: expect.stringMatching(/^provider-timeout:/) });
   });
 
   it('retries build provider-timeout without emitting build_active_stall', async () => {

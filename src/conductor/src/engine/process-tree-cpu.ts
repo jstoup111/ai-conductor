@@ -45,7 +45,12 @@ export function createLinuxProcessTreeCpuSampler(
 ): ProcessTreeCpuSampler {
   return {
     async sample(processId: number): Promise<ProcessTreeCpuSample> {
-      if (!Number.isInteger(processId) || processId <= 0 || !Number.isFinite(clockTicksPerSecond) || clockTicksPerSecond <= 0) {
+      if (
+        !Number.isInteger(processId) ||
+        processId <= 0 ||
+        !Number.isFinite(clockTicksPerSecond) ||
+        clockTicksPerSecond <= 0
+      ) {
         return UNKNOWN_PROCESS_TREE_CPU;
       }
 
@@ -88,9 +93,7 @@ export function createLinuxProcessTreeCpuSampler(
 }
 
 /** Creates a macOS sampler from one `ps` process-table snapshot. */
-export function createMacOsProcessTreeCpuSampler(
-  runner: MacOsPsRunner = nativeMacOsPsRunner,
-): ProcessTreeCpuSampler {
+export function createMacOsProcessTreeCpuSampler(runner: MacOsPsRunner = nativeMacOsPsRunner): ProcessTreeCpuSampler {
   return {
     async sample(processId: number): Promise<ProcessTreeCpuSample> {
       if (!Number.isInteger(processId) || processId <= 0) return UNKNOWN_PROCESS_TREE_CPU;
@@ -143,7 +146,10 @@ function parseLinuxStat(expectedProcessId: number, raw: string | undefined): Pro
   if (commandEnd < 1) return undefined;
 
   const processId = Number(raw.slice(0, raw.indexOf(' ')));
-  const fields = raw.slice(commandEnd + 1).trim().split(/\s+/);
+  const fields = raw
+    .slice(commandEnd + 1)
+    .trim()
+    .split(/\s+/);
   const parentProcessId = Number(fields[1]);
   const userTicks = Number(fields[11]);
   const systemTicks = Number(fields[12]);
@@ -165,7 +171,13 @@ function parseMacOsPsLine(line: string): ProcessStat | undefined {
   const processId = Number(fields[0]);
   const parentProcessId = Number(fields[1]);
   const cpuSeconds = parseMacOsCpuTime(fields[2]);
-  if (!Number.isInteger(processId) || processId <= 0 || !Number.isInteger(parentProcessId) || parentProcessId < 0 || cpuSeconds === undefined) {
+  if (
+    !Number.isInteger(processId) ||
+    processId <= 0 ||
+    !Number.isInteger(parentProcessId) ||
+    parentProcessId < 0 ||
+    cpuSeconds === undefined
+  ) {
     return undefined;
   }
   return { processId, parentProcessId, cpuTicks: cpuSeconds };
@@ -183,7 +195,7 @@ function parseMacOsCpuTime(value: string): number | undefined {
 const nativeLinuxProcReader: LinuxProcReader = {
   async listProcessIds(): Promise<readonly number[]> {
     const entries = await readdir('/proc', { withFileTypes: true });
-    return entries.flatMap((entry) => entry.isDirectory() && /^\d+$/.test(entry.name) ? [Number(entry.name)] : []);
+    return entries.flatMap((entry) => (entry.isDirectory() && /^\d+$/.test(entry.name) ? [Number(entry.name)] : []));
   },
   async readStat(processId: number): Promise<string | undefined> {
     try {

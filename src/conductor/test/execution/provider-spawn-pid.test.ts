@@ -16,7 +16,10 @@ const baseOptions: InvokeOptions = {
 };
 
 function completeProcess(pid?: number) {
-  return Object.assign(Promise.resolve({ stdout: 'done', stderr: '', exitCode: 0, failed: false }), { pid, kill: vi.fn() });
+  return Object.assign(Promise.resolve({ stdout: 'done', stderr: '', exitCode: 0, failed: false }), {
+    pid,
+    kill: vi.fn(),
+  });
 }
 
 function piEnvironment(): PiEnvironment {
@@ -34,14 +37,17 @@ function piEnvironment(): PiEnvironment {
 }
 
 function completePiProcess(pid?: number) {
-  return Object.assign(Promise.resolve({
-    stdout: JSON.stringify({
-      type: 'message_end',
-      message: { role: 'assistant', content: [{ type: 'text', text: 'Completed.' }] },
+  return Object.assign(
+    Promise.resolve({
+      stdout: JSON.stringify({
+        type: 'message_end',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Completed.' }] },
+      }),
+      stderr: '',
+      exitCode: 0,
     }),
-    stderr: '',
-    exitCode: 0,
-  }), { pid, kill: vi.fn() });
+    { pid, kill: vi.fn() },
+  );
 }
 
 describe('provider spawn process-id observations', () => {

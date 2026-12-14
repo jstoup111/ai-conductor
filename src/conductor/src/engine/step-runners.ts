@@ -1155,7 +1155,10 @@ export class DefaultStepRunner implements StepRunner {
   private providerLifecycleTimer: ProviderLifecycleTimer;
   private providerLifecycleEpisodeStore: ProviderLifecycleEpisodeStore;
   private readonly providerDeadTurnSampler: ProcessTreeCpuSampler;
-  private readonly providerDeadTurnMonitorOptions: Pick<DeadTurnMonitorOptions, 'now' | 'setInterval' | 'clearInterval'>;
+  private readonly providerDeadTurnMonitorOptions: Pick<
+    DeadTurnMonitorOptions,
+    'now' | 'setInterval' | 'clearInterval'
+  >;
   private taskAttribution?: ExecuteProviderCandidatesInput['taskAttribution'];
   /** Shared context remains live because Conductor installs self-host hooks at dispatch time. */
   private providerExecutionContext?: ProviderExecutionContext;
@@ -2249,7 +2252,13 @@ export class DefaultStepRunner implements StepRunner {
           sampler: this.providerDeadTurnSampler,
           ...this.providerDeadTurnMonitorOptions,
           onEvent: (observation) => {
-            void this.events?.emit({ type: 'provider_dead_turn', step, provider: this.configuredProviders[0] ?? 'unknown', attemptId: dispatchRunId ?? `${this.runId}:${step}`, ...observation });
+            void this.events?.emit({
+              type: 'provider_dead_turn',
+              step,
+              provider: this.configuredProviders[0] ?? 'unknown',
+              attemptId: dispatchRunId ?? `${this.runId}:${step}`,
+              ...observation,
+            });
           },
           onEndAttempt: (observation) => {
             timeout = { idleMinutes: observation.idleMinutes, cpuSeconds: observation.cpuSeconds };
@@ -2270,11 +2279,16 @@ export class DefaultStepRunner implements StepRunner {
               ? { managedSessionContext: this.providerExecutionContext.managedSessionContext }
               : {}),
             onActivity: pulse,
-            ...(monitor === undefined ? {} : {
-              abortSignal: composedSignal,
-              onSpawn: (processId?: number) => monitor.spawned(processId),
-              onActivity: () => { pulse(); monitor.activity(); },
-            }),
+            ...(monitor === undefined
+              ? {}
+              : {
+                  abortSignal: composedSignal,
+                  onSpawn: (processId?: number) => monitor.spawned(processId),
+                  onActivity: () => {
+                    pulse();
+                    monitor.activity();
+                  },
+                }),
             providerStreamObserverForCandidate: (provider) => {
               const throttle = createProviderStreamThrottle<ProviderStreamObservation>(
                 (observation) => {

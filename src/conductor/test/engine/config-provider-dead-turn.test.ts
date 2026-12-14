@@ -75,7 +75,9 @@ describe('provider_dead_turn configuration', () => {
 
   // Covers: task:2
   it('accepts a max_cpu_percent of 100', () => {
-    expect(validateConfig({ provider_dead_turn: { warn_after_minutes: 10, max_cpu_percent: 100 } })).toMatchObject({ ok: true });
+    expect(validateConfig({ provider_dead_turn: { warn_after_minutes: 10, max_cpu_percent: 100 } })).toMatchObject({
+      ok: true,
+    });
   });
 
   // Covers: task:2
@@ -104,7 +106,8 @@ describe('provider_dead_turn configuration', () => {
 
     expect(deadTurn).toMatchObject({ ok: false, error: { type: 'validation_error' } });
     expect(buildProgress).toMatchObject({ ok: false, error: { type: 'validation_error' } });
-    expect((deadTurn as { error: { message: string } }).error.message.replace('provider_dead_turn', 'build_progress'))
-      .toBe((buildProgress as { error: { message: string } }).error.message);
+    expect(
+      (deadTurn as { error: { message: string } }).error.message.replace('provider_dead_turn', 'build_progress'),
+    ).toBe((buildProgress as { error: { message: string } }).error.message);
   });
 });

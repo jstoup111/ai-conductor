@@ -2910,16 +2910,13 @@ function validateProviderDeadTurnBlock(raw: unknown): ConfigError | null {
     };
   }
 
-  const warningMinutes = typeof obj.warn_after_minutes === 'number'
-    ? obj.warn_after_minutes
-    : typeof obj.end_after_minutes === 'number'
-      ? obj.end_after_minutes / 2
-      : undefined;
-  if (
-    typeof obj.poll_seconds === 'number' &&
-    warningMinutes !== undefined &&
-    obj.poll_seconds > warningMinutes * 60
-  ) {
+  const warningMinutes =
+    typeof obj.warn_after_minutes === 'number'
+      ? obj.warn_after_minutes
+      : typeof obj.end_after_minutes === 'number'
+        ? obj.end_after_minutes / 2
+        : undefined;
+  if (typeof obj.poll_seconds === 'number' && warningMinutes !== undefined && obj.poll_seconds > warningMinutes * 60) {
     return {
       type: 'validation_error',
       message: 'provider_dead_turn.poll_seconds must not exceed provider_dead_turn.warn_after_minutes',

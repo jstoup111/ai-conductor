@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DeadTurnMonitor, type DeadTurnObservation } from '../../src/engine/dead-turn-monitor.js';
 
-const enabled = (overrides: Partial<{ warn_after_minutes: number; end_after_minutes: number | undefined; max_cpu_percent: number; poll_seconds: number }> = {}) => ({
+const enabled = (
+  overrides: Partial<{
+    warn_after_minutes: number;
+    end_after_minutes: number | undefined;
+    max_cpu_percent: number;
+    poll_seconds: number;
+  }> = {},
+) => ({
   enabled: true as const,
   warn_after_minutes: 1,
   end_after_minutes: 2,
@@ -87,8 +94,10 @@ describe('DeadTurnMonitor', () => {
     const events: DeadTurnObservation[] = [];
     const onEndAttempt = vi.fn();
     const monitor = new DeadTurnMonitor({
-      config: enabled(), sampler: { sample: vi.fn(async () => 'unknown' as const) },
-      onEvent: (event) => events.push(event), onEndAttempt,
+      config: enabled(),
+      sampler: { sample: vi.fn(async () => 'unknown' as const) },
+      onEvent: (event) => events.push(event),
+      onEndAttempt,
     });
     monitor.spawned(42);
 

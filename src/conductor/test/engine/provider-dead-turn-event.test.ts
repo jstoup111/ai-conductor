@@ -48,17 +48,25 @@ describe('provider_dead_turn event', () => {
     await withFeatureEventPersistence({
       worktreePath: root,
       globalEvents: new ConductorEventEmitter(),
-      run: async (events) => { await events.emit(warningEvent); },
+      run: async (events) => {
+        await events.emit(warningEvent);
+      },
     });
 
     const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-    expect(events).toContainEqual(expect.objectContaining({
-      step: 'build', provider: 'codex', attemptId: 'dispatch-1:build:1',
-      action: 'warn', idleMinutes: 15, cpuSeconds: 3.25,
-    }));
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        step: 'build',
+        provider: 'codex',
+        attemptId: 'dispatch-1:build:1',
+        action: 'warn',
+        idleMinutes: 15,
+        cpuSeconds: 3.25,
+      }),
+    );
   });
 
   it('declares provider dead turns as rendered and persisted', () => {
