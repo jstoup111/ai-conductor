@@ -53,6 +53,7 @@ import {
 } from '../execution/managed-session-preparation.js';
 import type { ManagedGhObservationCoverage } from '../execution/managed-session-preparation.js';
 import type { ConductorEvent, ProviderStartIdentity } from '../types/events.js';
+import { SHIP_VALIDATOR_STEPS } from './steps.js';
 
 export interface ProviderUnavailableClassification {
   scope: 'run';
@@ -112,7 +113,11 @@ export interface ProviderExecutionResult extends InvokeResult, ProviderAttributi
   haltMarkerWrite?: HaltMarkerWriteResult;
   /** PATH, custom-client, and MCP gaps remain explicitly unknown. */
   managedGhObservationCoverage?: ManagedGhObservationCoverage;
+  /** Terminal fallback settlement failure; the provider verdict was deliberately discarded. */
+  shipValidatorCaptureFailure?: { readonly reason: string; readonly cwd: string };
 }
+
+type ProviderInvocationResult = InvokeResult & Partial<Pick<ProviderExecutionResult, 'shipValidatorCaptureFailure'>>;
 
 export type ProviderTransitionWarning =
   | {
@@ -155,8 +160,6 @@ export interface ProviderCandidate {
  * that seam is where the daemon attaches the verified read-only product/Git
  * boundary while retaining the validator's owned evidence and scratch paths.
  */
-export const SHIP_VALIDATOR_STEPS = new Set<StepName>(['manual_test', 'prd_audit', 'architecture_review_as_built']);
-
 /**
  * A dispatch-owned checkout for a SHIP validator whose write protection could
  * not be established.  Its cwd, capture and release are one value: a fallback
@@ -189,6 +192,27 @@ export type PrepareShipValidatorFallback = (
 export type ShipValidatorLaunch =
   | { readonly kind: 'protected'; readonly evidence: string }
   | { readonly kind: 'fallback'; readonly reason: string; readonly checkout: ShipValidatorFallbackCheckout };
+
+export type ShipValidatorFallbackSettlement =
+  { readonly kind: 'captured' } | { readonly kind: 'capture-failed'; readonly reason: string; readonly cwd: string };
+
+/** Capture before cleanup can discard the checkout; only a verified capture may release it. */
+async function settleShipValidatorFallback(
+  launch: ShipValidatorLaunch | undefined,
+): Promise<ShipValidatorFallbackSettlement | undefined> {
+  if (launch?.kind !== 'fallback') return undefined;
+  try {
+    await launch.checkout.settle();
+    await launch.checkout.release();
+    return { kind: 'captured' };
+  } catch (error) {
+    return {
+      kind: 'capture-failed',
+      reason: error instanceof Error ? error.message : String(error),
+      cwd: launch.checkout.cwd,
+    };
+  }
+}
 
 const SHIP_VALIDATOR_UNPREPARED_REASON = 'no verified product and Git write protection is available for this launch';
 
@@ -1140,8 +1164,7 @@ export async function executeProviderCandidates({
     let invocation: Awaited<ReturnType<typeof invokeProviderCandidate>> | undefined;
     let selfHost: SelfHostInvocation | undefined;
     let shipLaunch: ShipValidatorLaunch | undefined;
-    let shipFallbackSettled = false;
-    let shipFallbackFailure: string | undefined;
+    let shipFallbackSettlement: ShipValidatorFallbackSettlement | undefined;
     let setupUnavailable: ProviderSetupUnavailable | undefined;
     const cachedUnavailable = runtime.runWideUnavailable !== undefined;
     let schemaScratchHome: string | undefined;
@@ -1164,27 +1187,18 @@ export async function executeProviderCandidates({
       ) => Promise<InvokeResult>,
     ): Promise<InvokeResult> => {
       invocationResult ??= (async () => {
-        const candidateInvocationOptions = candidateObserver
-          ? {
-              ...ownedCandidateOptions,
-              ...overrides,
-              ...(shipLaunch?.kind === 'fallback' ? { cwd: shipLaunch.checkout.cwd } : {}),
-              streamConsumer: candidateObserver,
-              onProviderStream: candidateObserver.onProviderStream,
-              ...(selfHost ? { selfHost } : {}),
-            }
-          : selfHost
-            ? {
-                ...ownedCandidateOptions,
-                ...overrides,
-                ...(shipLaunch?.kind === 'fallback' ? { cwd: shipLaunch.checkout.cwd } : {}),
-                selfHost,
-              }
-            : {
-                ...ownedCandidateOptions,
-                ...overrides,
-                ...(shipLaunch?.kind === 'fallback' ? { cwd: shipLaunch.checkout.cwd } : {}),
-              };
+        const invocationOptions = {
+          ...ownedCandidateOptions,
+          ...overrides,
+          ...(shipLaunch?.kind === 'fallback' ? { cwd: shipLaunch.checkout.cwd } : {}),
+        };
+        const candidateInvocationOptions = {
+          ...invocationOptions,
+          ...(candidateObserver
+            ? { streamConsumer: candidateObserver, onProviderStream: candidateObserver.onProviderStream }
+            : {}),
+          ...(selfHost ? { selfHost } : {}),
+        };
         invocation = await invokeProviderCandidate({
           providerKey,
           runtime,
@@ -1242,18 +1256,25 @@ export async function executeProviderCandidates({
       })();
       return invocationResult;
     };
-    const invoke = async (): Promise<InvokeResult> => {
+    const invoke = async (): Promise<ProviderInvocationResult> => {
       const result = await invokeCandidate();
-      if (shipFallbackFailure === undefined || shipLaunch?.kind !== 'fallback') return result;
+      if (shipFallbackSettlement?.kind !== 'capture-failed') return result;
       // The validator ran, but its product edits are not durably preserved.
       // Its verdict cannot settle as though they were.
+      const {
+        finalStructuredResult: _discardedVerdict,
+        structuredResultFailure: _discardedFailure,
+        ...unpublished
+      } = result;
       return {
-        ...result,
+        ...unpublished,
         success: false,
         exitCode: result.exitCode === 0 ? 1 : result.exitCode,
-        output:
-          `SHIP validator ${step} fallback edits could not be captured: ${shipFallbackFailure}. ` +
-          `The fallback checkout is retained at ${shipLaunch.checkout.cwd}.`,
+        output: '',
+        shipValidatorCaptureFailure: {
+          reason: shipFallbackSettlement.reason,
+          cwd: shipFallbackSettlement.cwd,
+        },
       };
     };
     const invokeCandidate = async (): Promise<InvokeResult> => {
@@ -1365,18 +1386,7 @@ export async function executeProviderCandidates({
         } finally {
           try {
             try {
-              // Capture precedes every cleanup that could destroy its source.
-              // A failed capture keeps the checkout: releasing it would
-              // discard the only copy of the validator's edits.
-              if (shipLaunch?.kind === 'fallback') {
-                try {
-                  await shipLaunch.checkout.settle();
-                  shipFallbackSettled = true;
-                } catch (error) {
-                  shipFallbackFailure = error instanceof Error ? error.message : String(error);
-                }
-                if (shipFallbackSettled) await shipLaunch.checkout.release();
-              }
+              shipFallbackSettlement = await settleShipValidatorFallback(shipLaunch);
             } finally {
               await selfHost?.teardown();
             }
@@ -1467,7 +1477,7 @@ export async function executeProviderCandidates({
         managedGhObservationCoverage,
       };
     }
-    let result: InvokeResult;
+    let result: ProviderInvocationResult;
     try {
       result =
         requiresLifecycleCapability && !supportsLifecycleCapability

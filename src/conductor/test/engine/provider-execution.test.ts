@@ -930,7 +930,14 @@ describe('executeProviderCandidates', () => {
       step: 'manual_test',
       configuredProviders: ['codex'],
       runtimes: new ProviderRuntimeSet([
-        runtime('codex', { invoke: async () => ({ success: true, output: 'PASS', exitCode: 0 }) }),
+        runtime('codex', {
+          invoke: async () => ({
+            success: true,
+            output: 'PASS',
+            exitCode: 0,
+            finalStructuredResult: { verdict: 'PASS' },
+          }),
+        }),
       ]),
       sessions: new ProviderSessionScope(vi.fn()),
       options: { prompt: 'validate', cwd: '/authoritative-worktree' },
@@ -942,8 +949,12 @@ describe('executeProviderCandidates', () => {
     });
 
     expect(result.success).toBe(false);
-    expect(result.output).toContain('cannot capture unstaged validator edits');
-    expect(result.output).toContain('/isolated-fallback-checkout');
+    expect(result.output).toBe('');
+    expect(result.finalStructuredResult).toBeUndefined();
+    expect(result.shipValidatorCaptureFailure).toEqual({
+      reason: 'cannot capture unstaged validator edits: git diff exited 128',
+      cwd: '/isolated-fallback-checkout',
+    });
     // Never released: the checkout is still the only copy of the edits.
     expect(trace).toEqual(['fallback prepared', 'fallback settled']);
   });

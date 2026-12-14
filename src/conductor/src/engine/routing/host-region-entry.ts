@@ -40,6 +40,7 @@ import {
 } from './route-types.js';
 import type { ConductState } from '../../types/state.js';
 import type { StepName } from '../../types/steps.js';
+import { SHIP_VALIDATOR_STEPS } from '../steps.js';
 
 export type EnterHostRegionResult =
   | { readonly kind: 'entered'; readonly pinnedBase: CommitSha }
@@ -84,8 +85,6 @@ export const FALLBACK_VALIDATOR_HANDOFF_DIRECTORY = 'fallback-validator-handoffs
 export const FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX = 'ship-validator-handoff:';
 const FALLBACK_VALIDATOR_HANDOFF_VERSION = 2;
 const HANDOFF_TRANSITION_ORDER = ['committed', 'staged', 'unstaged'] as const;
-/** The only steps that run in a fallback checkout and can therefore leave a handoff. */
-const HANDOFF_VALIDATOR_STEPS: readonly StepName[] = ['manual_test', 'prd_audit', 'architecture_review_as_built'];
 type HandoffTransitionKind = (typeof HANDOFF_TRANSITION_ORDER)[number];
 
 /**
@@ -153,7 +152,7 @@ export function parseFallbackValidatorHandoff(
   if (!isFallbackValidatorHandoffId(value.id) || value.id !== expectedId) {
     return { kind: 'malformed', detail: 'does not carry its own repair identity' };
   }
-  if (!HANDOFF_VALIDATOR_STEPS.includes(value.step as StepName)) {
+  if (!SHIP_VALIDATOR_STEPS.has(value.step as StepName)) {
     return { kind: 'malformed', detail: 'names no SHIP validator' };
   }
   if (typeof value.revision !== 'string' || !parseCommitSha(value.revision)) {
@@ -591,12 +590,17 @@ export async function deliverFallbackValidatorHandoffs(input: {
         detail: `fallback handoff ${id} was not durably delivered: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
-    await input.emitter?.emit({
-      type: 'ship_validator_handoff',
-      phase: 'delivered',
-      handoffId: id,
-      ...(input.owner === undefined ? {} : { host: input.owner.host, roundId: input.owner.roundId }),
-    });
+    await input.emitter?.emit(
+      input.owner === undefined
+        ? { type: 'ship_validator_handoff', phase: 'delivered', handoffId: id }
+        : {
+            type: 'ship_validator_handoff',
+            phase: 'delivered',
+            handoffId: id,
+            host: input.owner.host,
+            roundId: input.owner.roundId,
+          },
+    );
     delivered.push(id);
   }
   return { kind: 'delivered', ids: delivered };

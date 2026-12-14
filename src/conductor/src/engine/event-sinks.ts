@@ -353,9 +353,9 @@ export function describeShipValidatorHandoff(
   event: Extract<ConductorEvent, { type: 'ship_validator_handoff' }>,
 ): string {
   if (event.phase === 'captured') {
-    return `SHIP validator ${event.step ?? 'validator'} edits captured for BUILD as handoff ${event.handoffId}`;
+    return `SHIP validator ${event.step} edits captured for BUILD as handoff ${event.handoffId}`;
   }
-  const owner = event.host === undefined ? 'the feature BUILD' : `child ${event.host} in round ${event.roundId ?? '?'}`;
+  const owner = event.host === undefined ? 'the feature BUILD' : `child ${event.host} in round ${event.roundId}`;
   return `SHIP validator handoff ${event.handoffId} delivered to ${owner}`;
 }
 

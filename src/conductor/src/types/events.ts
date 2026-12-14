@@ -1442,25 +1442,30 @@ type ConductorEventBody =
       reason: string;
     }
   | {
-      /**
-       * A fallback validator's product edits were captured as a durable
-       * handoff, or that handoff reached the BUILD owner that must apply it.
-       */
+      /** A fallback validator's product edits were captured as a durable handoff. */
       type: 'ship_validator_handoff';
-      phase: 'captured' | 'delivered';
+      phase: 'captured';
       handoffId: string;
-      /** Captured: the validator whose checkout held the edits. */
-      step?: StepName;
-      /** Captured: the dispatch revision the edits replay from. */
-      revision?: string;
-      /** Captured: which Git transitions carry edits, in replay order. */
-      transitions?: readonly ('committed' | 'staged' | 'unstaged')[];
-      /** Captured: how many untracked entries were preserved. */
-      additions?: number;
-      /** Delivered: the routed BUILD owner; absent for a flat feature BUILD. */
-      host?: number;
-      /** Delivered: the routing round that owns the repair. */
-      roundId?: string;
+      step: StepName;
+      revision: string;
+      transitions: readonly ('committed' | 'staged' | 'unstaged')[];
+      additions: number;
+    }
+  | {
+      /** A fallback handoff reached a flat feature BUILD. */
+      type: 'ship_validator_handoff';
+      phase: 'delivered';
+      handoffId: string;
+      host?: never;
+      roundId?: never;
+    }
+  | {
+      /** A fallback handoff reached its routed BUILD owner. */
+      type: 'ship_validator_handoff';
+      phase: 'delivered';
+      handoffId: string;
+      host: number;
+      roundId: string;
     }
   | {
       /** A provider capability suppressed a would-be session resume. */

@@ -147,7 +147,7 @@ import type {
 import type { RateLimitEpisode } from './rate-limit-episode.js';
 import { observeRateLimitWait, rateLimitEvent } from './rate-limit-observation.js';
 import type { ProviderExecutionContext, ProviderCandidate } from './provider-execution.js';
-import { formatProviderCapabilityGapMessages, SHIP_VALIDATOR_STEPS } from './provider-execution.js';
+import { formatProviderCapabilityGapMessages } from './provider-execution.js';
 import { ProviderSetupUnavailableError } from '../execution/provider-setup-failure.js';
 import {
   BUILT_IN_PROVIDERS,
@@ -331,6 +331,7 @@ import {
   getGroupForStep,
   isFeatureDeclarable,
   VALIDATION_GROUP,
+  SHIP_VALIDATOR_STEPS,
 } from './steps.js';
 import { checkGate } from './gates.js';
 import { resolvePlanContentScheduling, type PlanContentScheduling } from './plan-content-scheduling.js';
@@ -19275,19 +19276,7 @@ export class Conductor {
       retryHint:
         'SHIP validation ran without write protection and left product edits in its own checkout. ' +
         'Apply, test and commit the captured validator handoffs delivered to this BUILD region.',
-      mutateReceipt: async ({ slug, roundId }) => {
-        const stored = await readRouteRecord(this.projectRoot, slug, roundId);
-        if (stored.kind !== 'record') return { kind: 'halted', reason: `record is ${stored.kind}` };
-        const receipt = {
-          ...emptyUnsettledReceipt(),
-          ...stored.record.receipt,
-          echo: { ...stored.record.receipt.echo, [source]: count },
-        };
-        const wrote = await writeRouteRecord(this.projectRoot, stored, { ...stored.record, receipt });
-        return wrote.kind === 'updated'
-          ? { kind: 'charged' }
-          : { kind: 'halted', reason: `echo.${source} write refused: ${wrote.kind}` };
-      },
+      mutateReceipt: ({ slug, roundId }) => this.updateRoutedTasklessReceipt(slug, roundId, source, count),
     });
   }
 
@@ -19345,20 +19334,28 @@ export class Conductor {
     return this.admitRoutedTasklessKickback(state, {
       findingId: () => `custom-${target}`,
       reason: 'custom-step',
-      mutateReceipt: async ({ slug, roundId }) => {
-        const stored = await readRouteRecord(this.projectRoot, slug, roundId);
-        if (stored.kind !== 'record') return { kind: 'halted', reason: `record is ${stored.kind}` };
-        const receipt = {
-          ...emptyUnsettledReceipt(),
-          ...stored.record.receipt,
-          echo: { ...stored.record.receipt.echo, [target]: count },
-        };
-        const wrote = await writeRouteRecord(this.projectRoot, stored, { ...stored.record, receipt });
-        return wrote.kind === 'updated'
-          ? { kind: 'charged' }
-          : { kind: 'halted', reason: `echo.${target} write refused: ${wrote.kind}` };
-      },
+      mutateReceipt: ({ slug, roundId }) => this.updateRoutedTasklessReceipt(slug, roundId, target, count),
     });
+  }
+
+  /** Reread and charge a taskless route receipt before its round is admitted. */
+  private async updateRoutedTasklessReceipt(
+    slug: string,
+    roundId: RoundId,
+    sourceGate: StepName,
+    count: number,
+  ): Promise<{ readonly kind: 'charged' } | { readonly kind: 'halted'; readonly reason: string }> {
+    const stored = await readRouteRecord(this.projectRoot, slug, roundId);
+    if (stored.kind !== 'record') return { kind: 'halted', reason: `record is ${stored.kind}` };
+    const receipt = {
+      ...emptyUnsettledReceipt(),
+      ...stored.record.receipt,
+      echo: { ...stored.record.receipt.echo, [sourceGate]: count },
+    };
+    const wrote = await writeRouteRecord(this.projectRoot, stored, { ...stored.record, receipt });
+    return wrote.kind === 'updated'
+      ? { kind: 'charged' }
+      : { kind: 'halted', reason: `echo.${sourceGate} write refused: ${wrote.kind}` };
   }
 
   /**

@@ -348,6 +348,9 @@ export const VALIDATION_GROUP: StepGroup = {
   members: ['manual_test', 'prd_audit', 'architecture_review_as_built'],
 };
 
+/** The registered validators that make up the SHIP validation group. */
+export const SHIP_VALIDATOR_STEPS = new Set<StepName>(VALIDATION_GROUP.members);
+
 /**
  * Registry of built-in concurrent groups, keyed by group name. Ordinary
  * serial steps have no entry here (and no group involvement at all) — only

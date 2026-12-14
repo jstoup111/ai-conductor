@@ -55,7 +55,7 @@ import type {
 import { listCommitsWithTrailers } from './autoheal.js';
 import { readOperatorReseals } from './protected-artifact-seal.js';
 import { parseScopeTrailers } from './scope-trailer.js';
-import { ALL_STEPS, buildStepRegistry, getStepDefinition, tryGetStepIndex } from './steps.js';
+import { ALL_STEPS, buildStepRegistry, getStepDefinition, SHIP_VALIDATOR_STEPS, tryGetStepIndex } from './steps.js';
 import {
   resolveStepConfig,
   phaseForStep,
@@ -307,7 +307,6 @@ import {
   executeProviderCandidates,
   executeAuxiliaryProviderCandidates,
   prepareNativeManagedGhObservation,
-  SHIP_VALIDATOR_STEPS,
   type ExecuteProviderCandidatesInput,
   type ProviderExecutionResult,
   type ProviderExecutionContext,
@@ -1755,6 +1754,7 @@ export class DefaultStepRunner implements StepRunner {
           ) {
             return this.toStepRunResult(step, result);
           }
+          if (!result.success) return this.toStepRunResult(step, result);
           if (result.structuredResultFailure !== undefined || result.finalStructuredResult === undefined) {
             return {
               ...this.toStepRunResult(step, result),
@@ -2515,11 +2515,21 @@ export class DefaultStepRunner implements StepRunner {
       step === 'finish' && result.success ? parseFinishPrProseJudgment(result.output) : undefined;
     return {
       success: result.success,
-      ...(result.output ? { output: result.output } : {}),
+      ...(result.shipValidatorCaptureFailure
+        ? {
+            output:
+              `SHIP validator ${step} fallback edits could not be captured: ${result.shipValidatorCaptureFailure.reason}. ` +
+              `The fallback checkout is retained at ${result.shipValidatorCaptureFailure.cwd}.`,
+          }
+        : result.output
+          ? { output: result.output }
+          : {}),
       ...(result.providerTimeout ? { providerTimeout: result.providerTimeout } : {}),
       ...(result.exitFacts !== undefined ? { exitFacts: result.exitFacts } : {}),
       provider: result.actualProvider ?? result.preferredProvider,
-      ...(result.finalStructuredResult === undefined ? {} : { finalStructuredResult: result.finalStructuredResult }),
+      ...(result.shipValidatorCaptureFailure || result.finalStructuredResult === undefined
+        ? {}
+        : { finalStructuredResult: result.finalStructuredResult }),
       ...(publicationDisposition !== undefined ? { publicationDisposition } : {}),
       ...(result.authFailure ? { authFailure: true } : {}),
       ...(result.commandUnresolved
