@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T01:14:44.979Z
 Slug: zero-work-build-re-raises-a-cleared-halt-from-even
 Class: needs-human
 Halting step: unknown
