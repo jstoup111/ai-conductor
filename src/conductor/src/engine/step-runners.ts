@@ -349,7 +349,7 @@ import {
   renderAsBuiltProjection,
   type AsBuiltProjection,
 } from './as-built-projection.js';
-import { persistAsBuiltVerdict } from './as-built-verdict-store.js';
+import { persistAsBuiltVerdict, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import {
   PRD_AUDIT_JUDGMENT_SCHEMA,
   PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
@@ -1957,6 +1957,28 @@ export class DefaultStepRunner implements StepRunner {
         };
       }
       try {
+        // A prior clean, complete verdict may supply only obligations which the
+        // current engine assignment did not reopen.  The provider sees the
+        // fresh subset; the engine alone joins its coverage back into one
+        // complete verdict.  Missing assignment/coverage deliberately widens
+        // to the projection's ordinary fresh review.
+        const priorAsBuilt = await readAsBuiltVerdict(this.projectDir);
+        const priorValue = priorAsBuilt.kind === 'present' ? priorAsBuilt.value : undefined;
+        const freshAssignment = projection.projection.assignment;
+        const canRetain =
+          priorValue !== undefined &&
+          priorValue.assignment !== undefined &&
+          priorValue.verdict.verdict === 'APPROVED' &&
+          priorValue.verdict.coverage !== undefined &&
+          !freshAssignment.obligations.some((obligation) => obligation.component === '<global>');
+        const freshKeys = new Set(freshAssignment.obligations.map((obligation) => obligation.key));
+        const retainedObligations = canRetain
+          ? priorValue.assignment!.obligations.filter((obligation) => !freshKeys.has(obligation.key))
+          : [];
+        const completeAssignment = {
+          version: 1 as const,
+          obligations: [...freshAssignment.obligations, ...retainedObligations],
+        };
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {
@@ -2015,7 +2037,7 @@ export class DefaultStepRunner implements StepRunner {
               output: `structured-result-rejected: ${validated.field}: ${validated.requirement}`,
             };
           }
-          const assignedCoverage = projection.projection.assignment.obligations.map((obligation) => ({
+          const assignedCoverage = freshAssignment.obligations.map((obligation) => ({
             key: obligation.key,
             references: obligation.references,
           }));
@@ -2039,7 +2061,36 @@ export class DefaultStepRunner implements StepRunner {
                 'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
             };
           }
-          const references = await resolveAsBuiltReferences(validated.verdict, this.projectDir, featurePlanPath);
+          const retainedCoverage = retainedObligations.map((obligation) =>
+            priorValue!.verdict.coverage!.find((coverage) => coverage.key === obligation.key),
+          );
+          if (retainedCoverage.some((coverage) => coverage === undefined)) {
+            return {
+              ...this.toStepRunResult(step, result),
+              success: false,
+              output: 'scoped as-built retention unavailable; full review is required',
+            };
+          }
+          const provenRetainedCoverage = retainedCoverage as NonNullable<(typeof retainedCoverage)[number]>[];
+          const completeVerdict =
+            retainedCoverage.length === 0
+              ? validated.verdict
+              : { ...validated.verdict, coverage: [...(validated.verdict.coverage ?? []), ...provenRetainedCoverage] };
+          if (
+            completesGate &&
+            completeAssignment.obligations.length > 0 &&
+            !hasCompleteAsBuiltCoverage(
+              completeVerdict.coverage,
+              completeAssignment.obligations.map((obligation) => ({ key: obligation.key, references: obligation.references })),
+            )
+          ) {
+            return {
+              ...this.toStepRunResult(step, result),
+              success: false,
+              output: 'scoped as-built join rejected: complete current coverage is required',
+            };
+          }
+          const references = await resolveAsBuiltReferences(completeVerdict, this.projectDir, featurePlanPath);
           if (!references.ok) {
             return {
               ...this.toStepRunResult(step, result),
@@ -2051,9 +2102,9 @@ export class DefaultStepRunner implements StepRunner {
           const codeStamp = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
           const attemptId = opts?.runId ?? this.runId;
           const coverage =
-            completesGate && projection.projection.assignment.obligations.length > 0
+            completesGate && completeAssignment.obligations.length > 0
               ? await asBuiltReviewCoverage(
-                  projection.projection,
+                  { ...projection.projection, assignment: completeAssignment },
                   this.featureDesc || basename(this.projectDir),
                   codeStamp,
                 )
@@ -2062,6 +2113,7 @@ export class DefaultStepRunner implements StepRunner {
             attemptId,
             codeStamp,
             policy: projection.projection.policy,
+            assignment: completeAssignment,
             ...(coverage ?? {}),
           });
           return this.toStepRunResult(step, result);

@@ -12,6 +12,7 @@ import {
   type AsBuiltVerdict,
 } from './as-built-contract.js';
 import { AS_BUILT_CHECKS, type AsBuiltPolicy } from './as-built-policy.js';
+import type { AsBuiltAssignment } from './as-built-projection.js';
 import {
   captureReviewCoverage,
   parseReviewCoverage,
@@ -38,8 +39,32 @@ export interface PersistedAsBuiltVerdict {
   readonly verdict: AsBuiltVerdict;
   readonly policy: AsBuiltPolicy;
   readonly recordedFindings: readonly RecordedAsBuiltFinding[];
+  /** Engine-selected obligations for this complete verdict; required to retain a bounded subset. */
+  readonly assignment?: AsBuiltAssignment;
   /** Complete replay evidence, present only on a successful current judgment. */
   readonly reviewCoverage?: ReviewCoverage;
+}
+
+function validAssignment(value: unknown): value is AsBuiltAssignment {
+  return (
+    isRecord(value) &&
+    value.version === 1 &&
+    Array.isArray(value.obligations) &&
+    value.obligations.every(
+      (obligation) =>
+        isRecord(obligation) &&
+        typeof obligation.key === 'string' &&
+        typeof obligation.check === 'string' &&
+        typeof obligation.component === 'string' &&
+        Array.isArray(obligation.references) &&
+        obligation.references.every(
+          (reference) =>
+            isRecord(reference) &&
+            (reference.kind === 'source' || reference.kind === 'adr' || reference.kind === 'diagram') &&
+            typeof reference.path === 'string',
+        ),
+    )
+  );
 }
 
 export type ReadAsBuiltVerdictResult =
@@ -239,6 +264,7 @@ export async function persistAsBuiltVerdict(
     readonly codeStamp: string | null;
     readonly policy: AsBuiltPolicy;
     readonly recordedFindings?: readonly RecordedAsBuiltFinding[];
+    readonly assignment?: AsBuiltAssignment;
     readonly reviewCoverageInventory?: ReviewCoverageInventory;
     readonly reviewCoverageAuthority?: Omit<ReviewCoverageAuthority, 'gate' | 'attempt'>;
   },
@@ -268,6 +294,7 @@ export async function persistAsBuiltVerdict(
     verdict: stampedVerdict,
     policy: input.policy,
     recordedFindings: input.recordedFindings ?? [],
+    ...(input.assignment === undefined ? {} : { assignment: input.assignment }),
     ...(reviewCoverage === undefined ? {} : { reviewCoverage }),
   };
   await atomicWrite(join(worktree, AS_BUILT_VERDICT_PATH), `${JSON.stringify(value, null, 2)}\n`);
@@ -299,6 +326,9 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
     !Array.isArray(raw.recordedFindings)
   ) {
     return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has an invalid persisted envelope` };
+  }
+  if (raw.assignment !== undefined && !validAssignment(raw.assignment)) {
+    return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has invalid assignment` };
   }
   // D1.2: a prior contract is stale evidence. Reading it must be side-effect
   // free so only the next reviewer dispatch can author the replacement v2 verdict.
@@ -333,6 +363,7 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
       verdict: checked.verdict,
       policy: raw.policy,
       recordedFindings: raw.recordedFindings,
+      ...(raw.assignment === undefined ? {} : { assignment: raw.assignment }),
       ...(reviewCoverage === undefined ? {} : { reviewCoverage }),
     },
   };
