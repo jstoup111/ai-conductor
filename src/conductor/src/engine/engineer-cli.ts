@@ -1214,7 +1214,7 @@ export function initialSpecPublication(
  * this is where that seam is bound to the same guarded remote/GitHub paths as
  * handoff.  In particular, a clean retry reaches this adapter too.
  */
-function checkpointPublication(
+export function checkpointPublication(
   target: { remote?: string; canonicalPath: string },
   branch: string,
   worktree: string,
@@ -1238,7 +1238,7 @@ function checkpointPublication(
       const stdout = await runTrackerRepositoryRead(
         gh,
         worktree,
-        'pull-request.read',
+        'repository.read',
         repository,
         { kind: 'repository' },
         ['repo', 'view', repository, '--json', 'defaultBranchRef'],

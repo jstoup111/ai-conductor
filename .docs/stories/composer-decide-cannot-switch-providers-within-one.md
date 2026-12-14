@@ -87,6 +87,7 @@ As a teammate, I want an in-progress run to appear as a draft pull request so th
 - Given an intake run with no spec PR, when its first checkpoint is pushed, then one draft spec PR for `spec/<slug>` is opened against the default base, and its body carries a non-closing `Refs <owner/repo#N>` line.
 - Given a non-intake run, when its first checkpoint is pushed, then a draft spec PR is opened with no `Refs` line.
 - Given the repository requires release metadata in PR bodies, when the draft spec PR is opened, then its body already carries the release-metadata section, so the required metadata check does not fail on the draft.
+- Given a run with no spec PR, when its first checkpoint resolves the base for the draft, then the repository's default branch is read through the repository read operation and is not refused, so the draft is opened against that branch.
 
 #### Negative Paths
 - Given a draft spec PR already exists for `spec/<slug>`, when any later checkpoint is pushed, then no second PR is created and the existing PR is reused.
