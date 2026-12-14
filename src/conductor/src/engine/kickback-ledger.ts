@@ -739,6 +739,34 @@ function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGrant {
   );
 }
 
+/**
+ * Apply the one feature-wide verified-repair grant rule to an in-memory
+ * ledger. Callers persist the returned ledger while holding its lease.
+ */
+export function issueVerifiedRepairGrant(
+  ledger: KickbackLedger,
+  grant: VerifiedRepairGrant,
+): { readonly kind: 'granted' | 'already-granted' | 'refused'; readonly ledger: KickbackLedger } {
+  if (!isVerifiedRepairGrant(grant)) throw new Error('verified repair grant must be well-formed');
+  const existing = ledger.verifiedRepairGrant;
+  if (existing !== undefined) {
+    if (
+      existing.featureId === grant.featureId &&
+      existing.settlementId === grant.settlementId &&
+      existing.repairId === grant.repairId
+    )
+      return { kind: 'already-granted', ledger };
+    return { kind: 'refused', ledger };
+  }
+  if (
+    ledger.previousRepair === undefined ||
+    ledger.previousRepair.featureId !== grant.featureId ||
+    ledger.previousRepair.repairId !== grant.repairId
+  )
+    return { kind: 'refused', ledger };
+  return { kind: 'granted', ledger: { ...ledger, verifiedRepairGrant: grant } };
+}
+
 function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const outcome = value as Record<string, unknown>;
@@ -897,16 +925,19 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
   if (ledger.settlementReceipts !== undefined && !isSettlementReceipts(ledger.settlementReceipts)) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
-  if (ledger.previousRepair !== undefined && !isVerifiedRepairEvidence(ledger.previousRepair)) {
+  const previousRepair = ledger.previousRepair;
+  if (previousRepair !== undefined && !isVerifiedRepairEvidence(previousRepair)) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
-  if (ledger.verifiedRepairGrant !== undefined && !isVerifiedRepairGrant(ledger.verifiedRepairGrant)) {
+  const verifiedRepairGrant = ledger.verifiedRepairGrant;
+  if (verifiedRepairGrant !== undefined && !isVerifiedRepairGrant(verifiedRepairGrant)) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
-  if (ledger.verifiedRepairOutcome !== undefined && !isVerifiedRepairOutcome(ledger.verifiedRepairOutcome)) {
+  const verifiedRepairOutcome = ledger.verifiedRepairOutcome;
+  if (verifiedRepairOutcome !== undefined && !isVerifiedRepairOutcome(verifiedRepairOutcome)) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
-  if (!hasValidVerifiedRepairOwnership(ledger)) {
+  if (!hasValidVerifiedRepairOwnership({ previousRepair, verifiedRepairGrant, verifiedRepairOutcome })) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
   const receipts = ledger.convergenceCreditReceipts;
@@ -942,15 +973,11 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
     ...(ledger.pendingRepair !== undefined && isPendingRepair(ledger.pendingRepair)
       ? { pendingRepair: ledger.pendingRepair }
       : {}),
-    ...(ledger.previousRepair !== undefined && isVerifiedRepairEvidence(ledger.previousRepair)
-      ? { previousRepair: ledger.previousRepair }
-      : {}),
-    ...(ledger.verifiedRepairGrant !== undefined && isVerifiedRepairGrant(ledger.verifiedRepairGrant)
-      ? { verifiedRepairGrant: ledger.verifiedRepairGrant }
-      : {}),
-    ...(ledger.verifiedRepairOutcome !== undefined && isVerifiedRepairOutcome(ledger.verifiedRepairOutcome)
-      ? { verifiedRepairOutcome: ledger.verifiedRepairOutcome }
-      : {}),
+    ...(previousRepair === undefined
+      ? {}
+      : { previousRepair }),
+    ...(verifiedRepairGrant === undefined ? {} : { verifiedRepairGrant }),
+    ...(verifiedRepairOutcome === undefined ? {} : { verifiedRepairOutcome }),
     ...(ledger.settlementReceipts === undefined ? {} : { settlementReceipts: ledger.settlementReceipts }),
     ...(receipts === undefined
       ? {}
@@ -1986,25 +2013,9 @@ export async function settleVerifiedRepairGrant(
   return withKickbackLedgerLease(projectRoot, async () => {
     const ledger = await readKickbackLedger(projectRoot);
     requireReadableLedger(ledger);
-    const existing = ledger.verifiedRepairGrant;
-    if (existing !== undefined) {
-      if (
-        existing.featureId === grant.featureId &&
-        existing.settlementId === grant.settlementId &&
-        existing.repairId === grant.repairId
-      )
-        return 'already-granted';
-      return 'refused';
-    }
-    if (
-      ledger.previousRepair === undefined ||
-      ledger.previousRepair.featureId !== grant.featureId ||
-      ledger.previousRepair.repairId !== grant.repairId
-    ) {
-      return 'refused';
-    }
-    await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, verifiedRepairGrant: grant });
-    return 'granted';
+    const issued = issueVerifiedRepairGrant(ledger, grant);
+    if (issued.kind === 'granted') await writeKickbackLedgerUnsafe(projectRoot, issued.ledger);
+    return issued.kind;
   });
 }
 
@@ -2020,7 +2031,10 @@ export async function recordVerifiedRepairOutcome(
     const grant = ledger.verifiedRepairGrant;
     if (grant === undefined || grant.featureId !== outcome.featureId || grant.repairId !== outcome.repairId)
       return 'refused';
-    if (ledger.verifiedRepairOutcome !== undefined) return 'already-recorded';
+    const existing = ledger.verifiedRepairOutcome;
+    if (existing !== undefined) {
+      if (existing.status !== 'unverified' || outcome.status === 'unverified') return 'already-recorded';
+    }
     await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, verifiedRepairOutcome: outcome });
     return 'recorded';
   });

@@ -1,8 +1,10 @@
 import {
   isUnreadableKickbackLedger,
+  issueVerifiedRepairGrant,
   hasValidVerifiedRepairOwnership,
   readKickbackLedger,
   updateKickbackLedger,
+  type KickbackLedger,
   type PreviousRepairEvidence,
   type VerifiedRepairGrant,
 } from './kickback-ledger.js';
@@ -180,21 +182,19 @@ export async function writeVerifiedRepairBaseline(
   evidence: VerifiedRepairEvidence,
   grant?: VerifiedRepairGrant,
 ): Promise<void> {
-  if (grant !== undefined && (grant.featureId !== evidence.featureId || grant.repairId !== evidence.repairId)) {
-    throw new Error('verified repair grant owner must match previous repair evidence');
-  }
-  await updateKickbackLedger(projectRoot, (ledger) => ({
-    ledger: (() => {
-      const next = {
-        ...ledger,
-        previousRepair: evidence,
-        ...(grant === undefined ? {} : { verifiedRepairGrant: ledger.verifiedRepairGrant ?? grant }),
-      };
-      if (!hasValidVerifiedRepairOwnership(next)) {
-        throw new Error('verified repair baseline, grant, and outcome owners are incompatible');
+  await updateKickbackLedger(projectRoot, (ledger) => {
+    let next: KickbackLedger = { ...ledger, previousRepair: evidence };
+    if (grant !== undefined) {
+      if (grant.featureId !== evidence.featureId || grant.repairId !== evidence.repairId) {
+        throw new Error('verified repair grant owner must match previous repair evidence');
       }
-      return next;
-    })(),
-    result: undefined,
-  }));
+      const issued = issueVerifiedRepairGrant(next, grant);
+      if (issued.kind === 'refused') throw new Error('verified repair grant is already spent or does not match its baseline');
+      next = issued.ledger;
+    }
+    if (!hasValidVerifiedRepairOwnership(next)) {
+      throw new Error('verified repair baseline, grant, and outcome owners are incompatible');
+    }
+    return { ledger: next, result: undefined };
+  });
 }
