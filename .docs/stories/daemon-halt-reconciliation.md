@@ -228,6 +228,11 @@ dashboard.
   then it runs `git rebase --abort` in the worktree (logged) returning it to a clean checkout of
   its branch tip **before** removing `.pipeline/HALT`, so re-dispatch runs 9.0's rebase step fresh
   against the advanced base rather than re-entering the paused rebase.
+- Given a halted worktree whose index holds unmerged paths but has **no** in-progress rebase (for
+  example a rebase that succeeded while its autostash pop conflicted), when the sweep runs, then
+  it resets those paths with `git reset --merge` **before** removing `.pipeline/HALT` and logs
+  `re-kick <slug>: cleared orphaned unmerged index (<paths>)`, so re-dispatch does not re-park on
+  "rebase already in progress" (#3783).
 
 #### Negative Paths
 - Given a halted worktree with **no** in-progress rebase, when the sweep runs, then the rebase
@@ -235,6 +240,10 @@ dashboard.
 - Given `git rebase --abort` itself fails in a worktree, when the sweep runs, then the failure is
   logged and that worktree is skipped (marker left intact, not half-cleared) so a corrupt rebase
   state is never re-dispatched; the sweep continues with the remaining worktrees.
+- Given a worktree with an in-progress rebase, when the sweep runs, then the unmerged-index reset
+  is never run for it; only `git rebase --abort` is.
+- Given the unmerged-index reset itself fails, when the sweep runs, then the failure is logged and
+  that worktree is skipped with its marker left intact; the sweep continues.
 - Given a worktree without a live `.pipeline/HALT`, when the sweep runs, then it is not touched
   (no rebase abort, no spurious `.cleared` file, no last-rekick SHA recorded).
 - Given clearing one worktree's marker raises a filesystem error, when the sweep runs, then that
@@ -248,6 +257,8 @@ dashboard.
 - [ ] A worktree with an in-progress rebase gets `git rebase --abort` BEFORE the marker is
       removed; a worktree with no rebase gets a no-op abort.
 - [ ] A failed `git rebase --abort` leaves the marker intact (no half-clear) and is isolated.
+- [ ] Unmerged paths with no in-progress rebase are reset and logged by path BEFORE the marker is
+      removed; a failed reset leaves the marker intact; an in-progress rebase is never reset.
 - [ ] Re-clearing overwrites a prior `.cleared`.
 - [ ] Non-halted worktrees are untouched.
 - [ ] A per-worktree clear failure is isolated; the sweep completes the rest.
