@@ -5733,7 +5733,7 @@ export class Conductor {
             expectedIdentity: {
               featureId: prior.evidence.featureId,
               repairId: prior.evidence.repairId,
-              reviewedRevision: prior.evidence.reviewedRevision,
+              reviewedRevision,
               gate: 'prd_audit',
             },
             comparison: prdAuditVerdict.verifiedRepairComparison,
@@ -5768,7 +5768,7 @@ export class Conductor {
             expectedIdentity: {
               featureId: prior.evidence.featureId,
               repairId: prior.evidence.repairId,
-              reviewedRevision: prior.evidence.reviewedRevision,
+              reviewedRevision,
               gate: 'architecture_review_as_built',
             },
             comparison: verdict.value.verifiedRepairComparison,
