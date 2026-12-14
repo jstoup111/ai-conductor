@@ -27,6 +27,18 @@
           "sha256": "1c179881f71ad069e44d1ddbe196b7a5f9cd7f2f070f904b48a7f1be91686ed2"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:04:30.065Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/child-executor-may-detach-before-its-final-ipc-eve.md",
+          "sha256": "938e4a4a5ae220a23b1cd1b6c03c1b89b8e0e843bf6d0c5ac3766ce18653f676"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/child-executor-may-detach-before-its-final-ipc-eve.md",
         "sha256": "1c179881f71ad069e44d1ddbe196b7a5f9cd7f2f070f904b48a7f1be91686ed2"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/child-executor-may-detach-before-its-final-ipc-eve.md",
+        "sha256": "938e4a4a5ae220a23b1cd1b6c03c1b89b8e0e843bf6d0c5ac3766ce18653f676"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "S technical defect. No PRD or new ADR. Use a single plan without slices."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Accept one technical story for dispatch collection with both exit orders, timeout and late delivery, reusing the existing eligibility and projection contracts."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:04:25.714Z"
+    "at": "2026-12-14T02:04:30.065Z"
   }
 }
