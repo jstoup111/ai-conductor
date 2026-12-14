@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseChildId } from '../../../src/engine/child-context.js';
 import { leafBranchFor } from '../../../src/engine/feature-branch-identity.js';
+import { readVerdict } from '../../../src/engine/gate-verdicts.js';
 import { readKickbackLedger } from '../../../src/engine/kickback-ledger.js';
 import { makeGitRunner, type GitRunner } from '../../../src/engine/rebase.js';
 import { writeFrozenBlocks } from '../../../src/engine/remediation-append.js';
@@ -13,7 +14,7 @@ import { enterHostRegion, hostCarriesTasklessObligation } from '../../../src/eng
 import { completeRerouteSync, rerouteRound } from '../../../src/engine/routing/prerequisite-claim.js';
 import { admitRound } from '../../../src/engine/routing/round-admission.js';
 import { createRouteRecord, readRouteRecord, writeRoutingTransaction } from '../../../src/engine/routing/route-record-store.js';
-import { closureRefFor } from '../../../src/engine/routing/routing-refs.js';
+import { closureRefFor, revalidationQueueRefFor } from '../../../src/engine/routing/routing-refs.js';
 import { parseRoundId, type RouteRecord } from '../../../src/engine/routing/route-types.js';
 import { writeRestackJournalBlob, type RestackJournal } from '../../../src/engine/restack/restack-journal.js';
 import type { RestackOpId } from '../../../src/engine/restack/restack-types.js';
@@ -100,7 +101,48 @@ function entered(subject: Awaited<ReturnType<typeof fixture>>, git: GitRunner = 
   });
 }
 
+async function queueRevalidation(subject: Awaited<ReturnType<typeof fixture>>) {
+  const closure = (await subject.git(['rev-parse', closureRefFor('demo', subject.host)])).stdout.trim();
+  const blob = (await subject.git(['hash-object', '-w', '--stdin'], {
+    input: JSON.stringify({
+      generation: 1,
+      entries: [{
+        child: subject.host,
+        position: subject.host,
+        closureSha: closure,
+        gates: ['build'],
+        replay: { oldParent: closure, newParent: closure },
+        state: 'queued',
+      }],
+      outbox: [],
+    }),
+  })).stdout.trim();
+  await subject.git(['update-ref', revalidationQueueRefFor('demo'), blob]);
+}
+
+async function completeHostTask(subject: Awaited<ReturnType<typeof fixture>>) {
+  await subject.git(['checkout', `feat/c${subject.host}/demo`]);
+  await writeFile(join(subject.repo, 'completed-task.txt'), 'complete\n');
+  await subject.git(['add', 'completed-task.txt']);
+  await subject.git(['commit', '-qm', 'complete authored task', '-m', 'Task: T1']);
+  await subject.git(['update-ref', closureRefFor('demo', subject.host), (await subject.git(['rev-parse', 'HEAD'])).stdout.trim()]);
+  await subject.git(['checkout', leafBranchFor('demo')]);
+}
+
 describe('routed host region entry (real local Git)', () => {
+  // Covers: task:11
+  it('enters a complete revalidate host without deriving or settling BUILD at region entry', async () => {
+    const subject = await fixture('revalidate', { taskless: true });
+    await completeHostTask(subject);
+    await queueRevalidation(subject);
+
+    await expect(entered(subject)).resolves.toMatchObject({ kind: 'entered' });
+    await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(join(subject.repo, '.pipeline', 'children', '1', 'conduct-state.json'), 'utf8').then(JSON.parse))
+      .resolves.toMatchObject({ build: 'pending' });
+    await expect(readVerdict(subject.repo, 'build', child)).resolves.toBeNull();
+  });
+
   // Covers: task:1
   it('enters taskless manual-test and custom-step obligations despite complete authored BUILD work', async () => {
     const manualTest = await fixture('audit', { host: child4, taskless: true, retryHint: 'FAIL: screenshot differs' });
