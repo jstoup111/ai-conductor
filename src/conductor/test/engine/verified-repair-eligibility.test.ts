@@ -13,6 +13,13 @@ describe('verified repair eligibility', () => {
     expect(evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', ['A'], ['B'])], proposedReferences: ['B'], blocker: kind }))
       .toEqual({ kind: 'operator_review', reason: 'new-or-reopened-blocker' });
   });
+  it('returns an operator stop without an extension when A closed and either review has a new blocker', () => {
+    expect(evaluateVerifiedRepairEligibility({
+      gates: [gate('prd_audit', ['A'], ['B']), gate('architecture_review_as_built', ['A'], ['C'])],
+      proposedReferences: ['B', 'C'],
+      blocker: 'new',
+    })).toEqual({ kind: 'operator_review', reason: 'new-or-reopened-blocker' });
+  });
   it('leaves renamed or narrowed work exhausted without verified closure', () => {
     expect(evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', [], ['B'])], proposedReferences: ['B'] }))
       .toEqual({ kind: 'exhausted' });
