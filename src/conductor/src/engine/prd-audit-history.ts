@@ -10,17 +10,26 @@ export const PRD_AUDIT_HISTORY_PATH = '.pipeline/prd-audit-history.json';
 export type PrdAuditLapDisposition =
   | { readonly decision: 'none' }
   | { readonly decision: 'record' | 'accept' | 'refuse'; readonly authority: string; readonly rationale: string };
-export interface PrdAuditLapFinding {
+interface PrdAuditLapFindingBase {
   readonly id: string;
-  readonly kind: 'criterion' | 'no-owner';
   readonly key: string;
-  readonly grade: 'FIXABLE' | 'PLAN_GAP' | 'OVER_SCOPE';
-  readonly intentRelation?: 'within' | 'outside-harmless' | 'outside-visible';
-  readonly ownerTaskId?: string;
   readonly evidence: string;
   readonly rationale: string;
   readonly disposition: PrdAuditLapDisposition;
 }
+export type PrdAuditLapFinding =
+  | (PrdAuditLapFindingBase & { readonly kind: 'criterion'; readonly grade: 'FIXABLE'; readonly ownerTaskId: string })
+  | (PrdAuditLapFindingBase & { readonly kind: 'criterion'; readonly grade: 'PLAN_GAP' })
+  | (PrdAuditLapFindingBase & {
+      readonly kind: 'criterion';
+      readonly grade: 'OVER_SCOPE';
+      readonly intentRelation: 'within' | 'outside-harmless' | 'outside-visible';
+    })
+  | (PrdAuditLapFindingBase & {
+      readonly kind: 'no-owner';
+      readonly grade: 'OVER_SCOPE';
+      readonly intentRelation: 'within' | 'outside-harmless' | 'outside-visible';
+    });
 export interface PrdAuditLapRepair {
   readonly receiptId: string;
   readonly criteria: readonly string[];
@@ -69,32 +78,22 @@ function disposition(value: unknown): value is PrdAuditLapDisposition {
 function finding(value: unknown): value is PrdAuditLapFinding {
   if (
     !record(value) ||
-    !['criterion', 'no-owner'].includes(String(value.kind)) ||
     !text(value.id) ||
     !text(value.key) ||
-    !['FIXABLE', 'PLAN_GAP', 'OVER_SCOPE'].includes(String(value.grade)) ||
     !text(value.evidence) ||
     !text(value.rationale) ||
     !disposition(value.disposition)
   )
     return false;
-  const allowed = [
-    'id',
-    'kind',
-    'key',
-    'grade',
-    'evidence',
-    'rationale',
-    'disposition',
-    'intentRelation',
-    'ownerTaskId',
-  ];
-  return (
-    Object.keys(value).every((k) => allowed.includes(k)) &&
-    (value.intentRelation === undefined ||
-      ['within', 'outside-harmless', 'outside-visible'].includes(String(value.intentRelation))) &&
-    (value.ownerTaskId === undefined || text(value.ownerTaskId))
-  );
+  const base = ['id', 'kind', 'key', 'grade', 'evidence', 'rationale', 'disposition'];
+  const relation = value.intentRelation;
+  const validRelation = relation === 'within' || relation === 'outside-harmless' || relation === 'outside-visible';
+  if (value.kind === 'criterion' && value.grade === 'FIXABLE')
+    return keys(value, [...base, 'ownerTaskId']) && text(value.ownerTaskId);
+  if (value.kind === 'criterion' && value.grade === 'PLAN_GAP') return keys(value, base);
+  if (value.kind === 'criterion' && value.grade === 'OVER_SCOPE')
+    return keys(value, [...base, 'intentRelation']) && validRelation;
+  return value.kind === 'no-owner' && value.grade === 'OVER_SCOPE' && keys(value, [...base, 'intentRelation']) && validRelation;
 }
 function lap(value: unknown): value is PrdAuditLap {
   return (
@@ -168,22 +167,25 @@ function findings(verdict: PersistedPrdAuditVerdict): PrdAuditLapFinding[] {
   const all = [...verdict.judgment.criterionJudgments, ...verdict.judgment.noOwnerObservations];
   return all
     .filter((j): j is typeof j & { grade: 'FIXABLE' | 'PLAN_GAP' | 'OVER_SCOPE' } => j.grade !== 'PASS')
-    .map((judgment, index) => {
+    .map((judgment, index): PrdAuditLapFinding => {
       const key = 'criterionId' in judgment ? judgment.criterionId : judgment.presentationOrdinal;
       const match = verdict.recordedDispositions.find((d) => d.criterionId === key && d.grade === judgment.grade);
-      return {
+      const base: PrdAuditLapFindingBase = {
         id: `prd-audit:${verdict.attemptId}:${index + 1}`,
-        kind: 'criterionId' in judgment ? 'criterion' : 'no-owner',
         key,
-        grade: judgment.grade,
         evidence: judgment.evidence,
         rationale: judgment.rationale,
-        ...('intentRelation' in judgment ? { intentRelation: judgment.intentRelation } : {}),
-        ...('ownerTaskId' in judgment ? { ownerTaskId: judgment.ownerTaskId } : {}),
         disposition: match
           ? { decision: match.decision, authority: match.authority, rationale: match.rationale }
           : { decision: 'none' },
       };
+      if (!('criterionId' in judgment))
+        return { ...base, kind: 'no-owner', grade: 'OVER_SCOPE', intentRelation: judgment.intentRelation };
+      if (judgment.grade === 'FIXABLE')
+        return { ...base, kind: 'criterion', grade: 'FIXABLE', ownerTaskId: judgment.ownerTaskId! };
+      if (judgment.grade === 'OVER_SCOPE')
+        return { ...base, kind: 'criterion', grade: 'OVER_SCOPE', intentRelation: judgment.intentRelation! };
+      return { ...base, kind: 'criterion', grade: 'PLAN_GAP' };
     });
 }
 function counts(

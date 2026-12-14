@@ -346,7 +346,11 @@ import {
   validatePrdAuditJudgment,
 } from './prd-audit-contract.js';
 import { buildPrdAuditProjection } from './prd-audit-projection.js';
-import { persistPrdAuditVerdict, PrdAuditVerdictPersistenceError } from './prd-audit-verdict-store.js';
+import {
+  persistPrdAuditVerdict,
+  PrdAuditVerdictPersistenceError,
+  type PersistedPrdAuditVerdict,
+} from './prd-audit-verdict-store.js';
 
 // Autonomous steps run in Claude's `-p` (print) mode with
 // --dangerously-skip-permissions. Completion is enforced by the conductor's
@@ -1560,32 +1564,18 @@ export class DefaultStepRunner implements StepRunner {
           const codeStamp = reviewedHead;
           if (!validated.ok) {
             if (validated.judgment) {
-              try {
-                await persistPrdAuditVerdict(
-                  this.projectDir,
-                  {
-                    complete: false,
-                    judgment: validated.judgment,
-                    diagnostics: validated.diagnostics,
-                    recordedDispositions: [],
-                  },
-                  { attemptId: opts?.runId ?? this.runId, codeStamp },
-                  { events: this.events },
-                );
-              } catch (error) {
-                const reason = error instanceof Error ? error.message : String(error);
-                const stage =
-                  error instanceof PrdAuditVerdictPersistenceError && error.stage === 'history'
-                    ? `history file ${'.pipeline/prd-audit-history.json'}`
-                    : error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
-                      ? `report output ${'.pipeline/prd-audit.md'}`
-                      : 'authority persistence';
-                return {
-                  ...this.toStepRunResult(step, result),
-                  success: false,
-                  output: `prd-audit ${stage} failed: ${reason}`,
-                };
-              }
+              const persistenceFailure = await this.persistPrdAuditJudgment(
+                step,
+                result,
+                {
+                  complete: false,
+                  judgment: validated.judgment,
+                  diagnostics: validated.diagnostics,
+                  recordedDispositions: [],
+                },
+                { attemptId: opts?.runId ?? this.runId, codeStamp },
+              );
+              if (persistenceFailure) return persistenceFailure;
             }
             return {
               ...this.toStepRunResult(step, result),
@@ -1593,32 +1583,18 @@ export class DefaultStepRunner implements StepRunner {
               output: `structured-result-rejected: ${validated.diagnostics.join('; ')}`,
             };
           }
-          try {
-            await persistPrdAuditVerdict(
-              this.projectDir,
-              {
-                complete: true,
-                judgment: validated.judgment,
-                diagnostics: [],
-                recordedDispositions: [],
-              },
-              { attemptId: opts?.runId ?? this.runId, codeStamp },
-              { events: this.events },
-            );
-          } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error);
-            const stage =
-              error instanceof PrdAuditVerdictPersistenceError && error.stage === 'history'
-                ? `history file ${'.pipeline/prd-audit-history.json'}`
-                : error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
-                  ? `report output ${'.pipeline/prd-audit.md'}`
-                  : 'authority persistence';
-            return {
-              ...this.toStepRunResult(step, result),
-              success: false,
-              output: `prd-audit ${stage} failed: ${reason}`,
-            };
-          }
+          const persistenceFailure = await this.persistPrdAuditJudgment(
+            step,
+            result,
+            {
+              complete: true,
+              judgment: validated.judgment,
+              diagnostics: [],
+              recordedDispositions: [],
+            },
+            { attemptId: opts?.runId ?? this.runId, codeStamp },
+          );
+          if (persistenceFailure) return persistenceFailure;
           return this.toStepRunResult(step, result);
         }
       } catch (error) {
@@ -2439,6 +2415,27 @@ export class DefaultStepRunner implements StepRunner {
       ...(result.actualProvider ? { actualProvider: result.actualProvider } : {}),
       attempts: result.attempts,
     };
+  }
+
+  private async persistPrdAuditJudgment(
+    step: StepName,
+    result: ProviderExecutionResult,
+    evidence: Omit<PersistedPrdAuditVerdict, 'attemptId' | 'codeStamp'>,
+    identity: Pick<PersistedPrdAuditVerdict, 'attemptId' | 'codeStamp'>,
+  ): Promise<StepRunResult | undefined> {
+    try {
+      await persistPrdAuditVerdict(this.projectDir, evidence, identity, { events: this.events });
+      return undefined;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const stage =
+        error instanceof PrdAuditVerdictPersistenceError && error.stage === 'history'
+          ? `history file ${'.pipeline/prd-audit-history.json'}`
+          : error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
+            ? `report output ${'.pipeline/prd-audit.md'}`
+            : 'authority persistence';
+      return { ...this.toStepRunResult(step, result), success: false, output: `prd-audit ${stage} failed: ${reason}` };
+    }
   }
 
   private async runAutonomous(
