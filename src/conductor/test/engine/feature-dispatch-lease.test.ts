@@ -185,6 +185,22 @@ describe('feature dispatch lease', () => {
       await recovered?.release();
     });
 
+    it('does not displace a live reclamation claim', async () => {
+      const repositoryRoot = await createRepository();
+      const path = markerLockPath(repositoryRoot);
+      await mkdir(join(path, '.reclaiming'), { recursive: true });
+      await writeFile(join(path, 'marker-owner.json'), 'not json');
+      const claimant = {
+        host: 'local-host', pid: 456, processStartTime: 'live-start', token: 'reclaiming', purpose: 'marker mutation',
+      };
+      await writeFile(join(path, '.reclaiming', 'marker-owner.json'), JSON.stringify(claimant));
+
+      await expect(
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'start', 456: 'live-start' }, 'other')),
+      ).resolves.toBeUndefined();
+      await expect(readFile(join(path, '.reclaiming', 'marker-owner.json'), 'utf8')).resolves.toBe(JSON.stringify(claimant));
+    });
+
     it('acquires when a live owner releases during the bounded wait', async () => {
       const repositoryRoot = await createRepository();
       const held = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'start' }, 'held'));

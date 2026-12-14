@@ -2820,7 +2820,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
                     stateFilePath: statePath,
                     stateStore,
                     operation: recorded,
-                    downstreamSteps: rebaseRecoveryInvalidationSteps(state.value.manual_test === 'done'),
+                    downstreamSteps: rebaseRecoveryInvalidationSteps(state.value),
                     preVerify: makeRekickBuildPreVerify(worktreePath, slug),
                     ...(child === undefined ? {} : { child }),
                   })

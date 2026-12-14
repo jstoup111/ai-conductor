@@ -145,6 +145,7 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
       // becomes paired with an unrelated class.
       const claimedClass = join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`);
       let linkedClass = false;
+      let conflictingCanonicalClass = false;
       if (
         await readFile(claimedClass, 'utf8').then(
           () => true,
@@ -155,9 +156,11 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
           await link(claimedClass, classPath);
           linkedClass = true;
         } catch {
-          // A class published by a newer writer makes this claim ambiguous.
-          // Leave both claims untouched for a later, unambiguous recovery.
-          return false;
+          // A body cannot inherit an already-canonical class: it may belong
+          // to a different, interrupted writer.  Restore the body without a
+          // classification instead, which retains the blocker without
+          // creating a false body/class pair.
+          conflictingCanonicalClass = true;
         }
       }
       try {
@@ -178,6 +181,7 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
       }
       await unlink(claimedBody).catch(() => undefined);
       if (linkedClass) await unlink(claimedClass).catch(() => undefined);
+      if (conflictingCanonicalClass) await unlink(classPath).catch(() => undefined);
       return true;
     } finally {
       await lock.release();

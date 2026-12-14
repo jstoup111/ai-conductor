@@ -810,7 +810,7 @@ describe('completeInterruptedRebaseOperation', () => {
     const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
     dirs.push(dir);
     const statePath = join(dir, '.pipeline/conduct-state.json');
-    const downstreamSteps = rebaseRecoveryInvalidationSteps(false);
+    const downstreamSteps = rebaseRecoveryInvalidationSteps({ manual_test: 'skipped' } as ConductState);
     await mkdir(join(dir, '.pipeline'), { recursive: true });
     await writeFile(
       statePath,
@@ -887,7 +887,7 @@ describe('completeInterruptedRebaseOperation', () => {
       projectRoot: dir,
       stateStore: createFilesystemConductStateStore(statePath),
       operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
-      downstreamSteps: rebaseRecoveryInvalidationSteps(false),
+      downstreamSteps: rebaseRecoveryInvalidationSteps({ manual_test: 'skipped' } as ConductState),
     });
     expect(result.stateResult).toBe('applied');
     expect(result.operation.transition.invalidated).toEqual(['build_review']);
@@ -895,8 +895,45 @@ describe('completeInterruptedRebaseOperation', () => {
       projectRoot: dir,
       stateStore: createFilesystemConductStateStore(statePath),
       operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
-      downstreamSteps: rebaseRecoveryInvalidationSteps(false),
+      downstreamSteps: rebaseRecoveryInvalidationSteps({ manual_test: 'skipped' } as ConductState),
     });
     expect(again.stateResult).toBe('already-applied');
+  });
+
+  it('uses the shared recovery set without reopening skipped validation gates', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
+    dirs.push(dir);
+    const statePath = join(dir, '.pipeline/conduct-state.json');
+    const state = {
+      manual_test: 'skipped', prd_audit: 'skipped', build_review: 'done', test_suite: 'done',
+      architecture_review_as_built: 'done', finish: 'done', plan: 'done', build: 'done',
+    } as ConductState;
+    const downstreamSteps = rebaseRecoveryInvalidationSteps(state);
+    expect(downstreamSteps).not.toContain('manual_test');
+    expect(downstreamSteps).not.toContain('prd_audit');
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(statePath, JSON.stringify(state));
+    for (const gate of downstreamSteps) await writeVerdict(dir, gate, { satisfied: true, checkedAt: 1, reason: 'pass' });
+    await writeVerdict(dir, 'rebase', {
+      satisfied: true, checkedAt: 1,
+      rebaseOperation: {
+        id: 'skip-preserving-provisional', status: 'applying',
+        transition: { preserved: [], invalidated: [], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: '' },
+      },
+    });
+
+    const result = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps,
+    });
+    expect(result.stateResult).toBe('applied');
+    const settled = JSON.parse(await (await import('node:fs/promises')).readFile(statePath, 'utf8')) as ConductState;
+    expect(settled.prd_audit).toBe('skipped');
+    expect(settled.manual_test).toBe('skipped');
+    expect(settled.build).toBe('done');
+    expect(settled.plan).toBe('done');
   });
 });

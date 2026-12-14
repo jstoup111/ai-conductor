@@ -164,10 +164,19 @@ export async function acquireMarkerMutationLock(
     // incomplete directory, which is deliberately eligible for reclamation
     // on a later bounded pass.
     const claim = join(path, '.reclaiming');
+    const temporaryClaim = `${claim}.new-${token}`;
     try {
       try {
-        await mkdir(claim);
-        await writeFile(join(claim, MARKER_MUTATION_OWNER_FILE), serializedOwner, { encoding: 'utf8', flag: 'wx' });
+        // Publish a complete reclamation claim with one rename.  Creating the
+        // claim directory first would leave a window where another contender
+        // could mistake our active reclaim for an abandoned one.
+        await rm(temporaryClaim, { recursive: true, force: true });
+        await mkdir(temporaryClaim);
+        await writeFile(join(temporaryClaim, MARKER_MUTATION_OWNER_FILE), serializedOwner, {
+          encoding: 'utf8',
+          flag: 'wx',
+        });
+        await rename(temporaryClaim, claim);
       } catch (error) {
         if (!isAlreadyExists(error)) throw error;
         const claimant = parseOwner(await readFile(join(claim, MARKER_MUTATION_OWNER_FILE), 'utf8').catch(() => ''));
@@ -176,8 +185,13 @@ export async function acquireMarkerMutationLock(
         // private claim lets this contender claim the same old directory;
         // it never touches the canonical lock until it owns that claim.
         await rm(claim, { recursive: true, force: true });
-        await mkdir(claim);
-        await writeFile(join(claim, MARKER_MUTATION_OWNER_FILE), serializedOwner, { encoding: 'utf8', flag: 'wx' });
+        await rm(temporaryClaim, { recursive: true, force: true });
+        await mkdir(temporaryClaim);
+        await writeFile(join(temporaryClaim, MARKER_MUTATION_OWNER_FILE), serializedOwner, {
+          encoding: 'utf8',
+          flag: 'wx',
+        });
+        await rename(temporaryClaim, claim);
       }
       // A live or replacement owner may have appeared while we claimed the
       // directory.  Never move it unless the exact owner we inspected is
@@ -191,6 +205,7 @@ export async function acquireMarkerMutationLock(
       await rm(quarantine, { recursive: true, force: true });
       return true;
     } catch {
+      await rm(temporaryClaim, { recursive: true, force: true }).catch(() => {});
       return false;
     }
   };

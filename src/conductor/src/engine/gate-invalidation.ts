@@ -8,7 +8,7 @@
 import { isCodeOrTestPath } from './rebase.js';
 import type { ReplayComparison } from './rebase-replay.js';
 import { isTestPath } from './test-path.js';
-import type { StepName } from '../types/index.js';
+import type { ConductState, StepName } from '../types/index.js';
 
 /**
  * Test-path convention: a path is test-only if it matches
@@ -105,11 +105,15 @@ export const GATE_SURFACE: Record<string, GateSurfaceKind> = {
  * and BUILD steps, and does not manufacture a manual-test obligation when
  * that gate had not run.
  */
-export function rebaseRecoveryInvalidationSteps(ranManualTest: boolean): StepName[] {
+export function rebaseRecoveryInvalidationSteps(state: Pick<ConductState, StepName>): StepName[] {
   return [
-    ...Object.keys(GATE_SURFACE).filter((gate) => ranManualTest || gate !== 'manual_test'),
+    ...Object.keys(GATE_SURFACE).filter(
+      (gate) =>
+        state[gate as StepName] !== 'skipped' &&
+        (gate !== 'manual_test' || state.manual_test === 'done'),
+    ),
     'finish',
-  ] as StepName[];
+  ].filter((step) => state[step as StepName] !== 'skipped') as StepName[];
 }
 
 /**
