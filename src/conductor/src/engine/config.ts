@@ -2916,7 +2916,8 @@ function validateProviderDeadTurnBlock(raw: unknown): ConfigError | null {
       : typeof obj.end_after_minutes === 'number'
         ? obj.end_after_minutes / 2
         : undefined;
-  if (typeof obj.poll_seconds === 'number' && warningMinutes !== undefined && obj.poll_seconds > warningMinutes * 60) {
+  const pollSeconds = typeof obj.poll_seconds === 'number' ? obj.poll_seconds : 60;
+  if (pollSeconds > warningMinutes! * 60) {
     return {
       type: 'validation_error',
       message: 'provider_dead_turn.poll_seconds must not exceed provider_dead_turn.warn_after_minutes',

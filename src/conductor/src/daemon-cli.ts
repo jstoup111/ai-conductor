@@ -1657,7 +1657,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // One daemon process owns both dispatcher root mutations and every
   // in-process self-host executor's fingerprint window.
   const liveBoundaryCoordinator = isSelfHost ? new LiveBoundaryCoordinator() : undefined;
-  const coordinatedRootMutation = <T,>(mutation: () => Promise<T>, deferLog: (reason: string) => void): Promise<T> =>
+  const coordinatedRootMutation = <T>(mutation: () => Promise<T>, deferLog: (reason: string) => void): Promise<T> =>
     liveBoundaryCoordinator ? liveBoundaryCoordinator.runMutation(mutation, deferLog) : mutation();
   if (isSelfHost) {
     log('self-host mode active — harness self-build guardrails enabled for this daemon.');
@@ -3805,9 +3805,15 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
       log(`${dot}   ${formatProviderStartLine(event)}`);
       break;
     case 'provider_dead_turn':
-      log(
-        `${dot} ${event.step} provider ${event.provider} ${event.action}: ${event.idleMinutes} idle minutes with no output and no CPU activity (${event.cpuSeconds} CPU seconds)`,
-      );
+      if (event.action === 'unavailable') {
+        log(
+          `${dot} ${event.step} provider ${event.provider} unavailable: CPU usage could not be measured; the attempt will not be ended on that evidence`,
+        );
+      } else {
+        log(
+          `${dot} ${event.step} provider ${event.provider} ${event.action}: ${event.idleMinutes} idle minutes with no output and no CPU activity (${event.cpuSeconds} CPU seconds)`,
+        );
+      }
       break;
     case 'feature_usage_total':
       // The per-step provider lines above answer "what did this step cost?".

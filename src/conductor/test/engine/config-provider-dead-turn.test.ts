@@ -99,6 +99,16 @@ describe('provider_dead_turn configuration', () => {
     });
   });
 
+  it.each([{ warn_after_minutes: 0.5 }, { end_after_minutes: 1 }])(
+    'rejects a defaulted poll interval longer than the resolved warning threshold',
+    (provider_dead_turn) => {
+      expect(validateConfig({ provider_dead_turn })).toMatchObject({
+        ok: false,
+        error: { type: 'validation_error', message: expect.stringContaining('provider_dead_turn.poll_seconds') },
+      });
+    },
+  );
+
   // Covers: task:2
   it('uses the shared unknown-key message shape', () => {
     const deadTurn = validateConfig({ provider_dead_turn: { warn_after_minutes: 10, extra: true } });

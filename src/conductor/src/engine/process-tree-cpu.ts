@@ -30,7 +30,7 @@ export interface ProcessTreeCpuSamplerDependencies {
 interface ProcessStat {
   processId: number;
   parentProcessId: number;
-  cpuTicks: number;
+  cpuSeconds: number;
 }
 
 const DEFAULT_CLOCK_TICKS_PER_SECOND = 100;
@@ -55,7 +55,7 @@ export function createLinuxProcessTreeCpuSampler(
       }
 
       try {
-        const root = parseLinuxStat(processId, await reader.readStat(processId));
+        const root = parseLinuxStat(processId, await reader.readStat(processId), clockTicksPerSecond);
         if (!root) return UNKNOWN_PROCESS_TREE_CPU;
 
         const processes = new Map<number, ProcessStat>([[processId, root]]);
@@ -65,26 +65,12 @@ export function createLinuxProcessTreeCpuSampler(
           // A process can exit between listing `/proc` and reading its stat.
           // It is no longer live, so it contributes nothing to this sample.
           if (raw === undefined) continue;
-          const candidate = parseLinuxStat(candidateId, raw);
+          const candidate = parseLinuxStat(candidateId, raw, clockTicksPerSecond);
           if (!candidate) return UNKNOWN_PROCESS_TREE_CPU;
           processes.set(candidateId, candidate);
         }
 
-        const descendants = new Set<number>([processId]);
-        const pending = [processId];
-        while (pending.length > 0) {
-          const parentId = pending.pop();
-          for (const candidate of processes.values()) {
-            if (candidate.parentProcessId === parentId && !descendants.has(candidate.processId)) {
-              descendants.add(candidate.processId);
-              pending.push(candidate.processId);
-            }
-          }
-        }
-
-        let totalTicks = 0;
-        for (const descendantId of descendants) totalTicks += processes.get(descendantId)?.cpuTicks ?? 0;
-        return totalTicks / clockTicksPerSecond;
+        return sumProcessTreeCpuSeconds(processId, processes);
       } catch {
         return UNKNOWN_PROCESS_TREE_CPU;
       }
@@ -106,23 +92,7 @@ export function createMacOsProcessTreeCpuSampler(runner: MacOsPsRunner = nativeM
           if (!parsed || processes.has(parsed.processId)) return UNKNOWN_PROCESS_TREE_CPU;
           processes.set(parsed.processId, parsed);
         }
-        if (!processes.has(processId)) return UNKNOWN_PROCESS_TREE_CPU;
-
-        const descendants = new Set<number>([processId]);
-        const pending = [processId];
-        while (pending.length > 0) {
-          const parentId = pending.pop();
-          for (const candidate of processes.values()) {
-            if (candidate.parentProcessId === parentId && !descendants.has(candidate.processId)) {
-              descendants.add(candidate.processId);
-              pending.push(candidate.processId);
-            }
-          }
-        }
-
-        let totalSeconds = 0;
-        for (const descendantId of descendants) totalSeconds += processes.get(descendantId)?.cpuTicks ?? 0;
-        return totalSeconds;
+        return sumProcessTreeCpuSeconds(processId, processes);
       } catch {
         return UNKNOWN_PROCESS_TREE_CPU;
       }
@@ -140,7 +110,11 @@ export function createProcessTreeCpuSampler(
   return unknownProcessTreeCpuSampler;
 }
 
-function parseLinuxStat(expectedProcessId: number, raw: string | undefined): ProcessStat | undefined {
+function parseLinuxStat(
+  expectedProcessId: number,
+  raw: string | undefined,
+  clockTicksPerSecond: number,
+): ProcessStat | undefined {
   if (!raw) return undefined;
   const commandEnd = raw.lastIndexOf(')');
   if (commandEnd < 1) return undefined;
@@ -162,7 +136,7 @@ function parseLinuxStat(expectedProcessId: number, raw: string | undefined): Pro
     return undefined;
   }
 
-  return { processId, parentProcessId, cpuTicks: userTicks + systemTicks };
+  return { processId, parentProcessId, cpuSeconds: (userTicks + systemTicks) / clockTicksPerSecond };
 }
 
 function parseMacOsPsLine(line: string): ProcessStat | undefined {
@@ -180,7 +154,29 @@ function parseMacOsPsLine(line: string): ProcessStat | undefined {
   ) {
     return undefined;
   }
-  return { processId, parentProcessId, cpuTicks: cpuSeconds };
+  return { processId, parentProcessId, cpuSeconds };
+}
+
+/** Validates a process-tree snapshot and totals the root plus live descendants. */
+function sumProcessTreeCpuSeconds(
+  processId: number,
+  processes: ReadonlyMap<number, ProcessStat>,
+): ProcessTreeCpuSample {
+  if (!processes.has(processId)) return UNKNOWN_PROCESS_TREE_CPU;
+  const descendants = new Set<number>([processId]);
+  const pending = [processId];
+  while (pending.length > 0) {
+    const parentId = pending.pop();
+    for (const candidate of processes.values()) {
+      if (candidate.parentProcessId === parentId && !descendants.has(candidate.processId)) {
+        descendants.add(candidate.processId);
+        pending.push(candidate.processId);
+      }
+    }
+  }
+  let totalSeconds = 0;
+  for (const descendantId of descendants) totalSeconds += processes.get(descendantId)?.cpuSeconds ?? 0;
+  return totalSeconds;
 }
 
 function parseMacOsCpuTime(value: string): number | undefined {

@@ -2058,6 +2058,9 @@ export class DefaultStepRunner implements StepRunner {
             onCandidateStart: this.providerCandidateStart,
             warn: this.providerWarn,
             options,
+            // The candidate executor's separate signal authority must be the
+            // composed monitor/caller signal, not the original caller signal.
+            abortSignal: options.abortSignal,
             ...(invocationKind === 'skill' &&
             (Object.prototype.hasOwnProperty.call(STEP_SKILL_INVOCATIONS, step) || customSkill !== undefined)
               ? {
@@ -2242,6 +2245,10 @@ export class DefaultStepRunner implements StepRunner {
     const deadTurn = resolveProviderDeadTurnConfig(this.config ?? {});
     const timeoutController = new AbortController();
     let timeout: { idleMinutes: number; cpuSeconds: number } | undefined;
+    // This is refined at the real candidate boundary below; retaining the
+    // selected provider covers injected executors that do not expose one.
+    let activeProvider: string | undefined = this.configuredProviders[0];
+    let activeAttemptId: string | undefined;
     const callerSignal = baseOptions.abortSignal;
     const composedSignal = callerSignal
       ? AbortSignal.any([callerSignal, timeoutController.signal])
@@ -2255,8 +2262,8 @@ export class DefaultStepRunner implements StepRunner {
             void this.events?.emit({
               type: 'provider_dead_turn',
               step,
-              provider: this.configuredProviders[0] ?? 'unknown',
-              attemptId: dispatchRunId ?? `${this.runId}:${step}`,
+              provider: activeProvider ?? 'unknown',
+              attemptId: activeAttemptId ?? 'unknown',
               ...observation,
             });
           },
@@ -2267,8 +2274,9 @@ export class DefaultStepRunner implements StepRunner {
         })
       : undefined;
     try {
-      const result = await supervisor.supervise((lease) =>
-        run(
+      const result = await supervisor.supervise((lease) => {
+        activeAttemptId = lease.attempt.id;
+        return run(
           {
             ...baseOptions,
             // Auxiliary provider paths (custom review, regrade, and coverage
@@ -2290,6 +2298,7 @@ export class DefaultStepRunner implements StepRunner {
                   },
                 }),
             providerStreamObserverForCandidate: (provider) => {
+              activeProvider = provider;
               const throttle = createProviderStreamThrottle<ProviderStreamObservation>(
                 (observation) => {
                   void this.events
@@ -2317,8 +2326,8 @@ export class DefaultStepRunner implements StepRunner {
             spawnPermit: lease.spawnPermit,
           },
           lease.onRevoked,
-        ),
-      );
+        );
+      });
       if (isProviderLifecycleHalted(result)) {
         return mapProviderLifecycleHalt(result, this.configuredProviders[0] ?? 'unknown');
       }
@@ -5245,7 +5254,7 @@ export class DefaultStepRunner implements StepRunner {
           let scopeEmpty = false;
           // D5.3: no reviewer starts until every lap member's baseline exists.
           await lapGate?.waitForBaseline(entry.id);
-          const dispatchWithinLap = <T,>(run: () => Promise<T>): Promise<T> =>
+          const dispatchWithinLap = <T>(run: () => Promise<T>): Promise<T> =>
             lapGate === undefined ? run() : lapGate.withReviewerSlot(run);
           let retainedPrompt: { readonly path: string; readonly sha256: string } | undefined;
           const dispatched = await dispatchWithinLap(() =>
@@ -6377,7 +6386,7 @@ export class DefaultStepRunner implements StepRunner {
                   let cacheHit = false;
                   // D5.3: a gated peer starts only after every member's baseline.
                   await lapGate?.waitForBaseline(branch.rubric);
-                  const dispatchWithinLap = <T,>(run: () => Promise<T>): Promise<T> =>
+                  const dispatchWithinLap = <T>(run: () => Promise<T>): Promise<T> =>
                     lapGate === undefined ? run() : lapGate.withReviewerSlot(run);
                   const dispatched = await dispatchWithinLap(() =>
                     dispatchRubricContract({

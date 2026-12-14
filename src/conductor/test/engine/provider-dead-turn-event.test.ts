@@ -41,6 +41,14 @@ describe('provider_dead_turn event', () => {
     expect(lines.join('\n')).toContain('warn');
   });
 
+  it('renders unavailable CPU evidence without claiming CPU inactivity', () => {
+    const lines: string[] = [];
+    renderDaemonEvent({ ...warningEvent, action: 'unavailable' } as ConductorEvent, (line) => lines.push(line));
+    expect(lines.join('\n')).toMatch(/CPU usage could not be measured/i);
+    expect(lines.join('\n')).toMatch(/will not be ended/i);
+    expect(lines.join('\n')).not.toMatch(/no CPU activity/i);
+  });
+
   it('persists the dead-turn payload unchanged through the feature event spine', async () => {
     const root = await mkdtemp(join(tmpdir(), 'provider-dead-turn-event-'));
     roots.push(root);

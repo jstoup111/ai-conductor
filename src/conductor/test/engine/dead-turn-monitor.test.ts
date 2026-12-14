@@ -137,14 +137,17 @@ describe('DeadTurnMonitor', () => {
   // Covers: task:10, task:12
   it('does not end a provider whose output begins a new idle episode', async () => {
     vi.useFakeTimers();
-    const { monitor, events, onEndAttempt } = createMonitor([0, 0, 0, 0], enabled({ end_after_minutes: undefined }));
+    const { monitor, events, onEndAttempt } = createMonitor([0, 0, 0, 0, 0], enabled());
     monitor.spawned(42);
-    await vi.advanceTimersByTimeAsync(60_000);
-    monitor.activity();
     await vi.advanceTimersByTimeAsync(2 * 60_000);
+    monitor.activity();
+    await vi.advanceTimersByTimeAsync(60_000);
 
-    expect(events.filter(({ action }) => action === 'warn')).toHaveLength(1);
+    expect(events.filter(({ action }) => action === 'warn')).toHaveLength(2);
     expect(onEndAttempt).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events.map(({ action }) => action)).toEqual(['warn', 'warn', 'end_attempt']);
+    expect(onEndAttempt).toHaveBeenCalledOnce();
   });
 
   // Covers: task:10
@@ -191,5 +194,50 @@ describe('DeadTurnMonitor', () => {
     tick!();
     await Promise.resolve();
     expect(events).toMatchObject([{ action: 'warn', idleMinutes: 1 }]);
+  });
+
+  // Covers: task:7
+  it('does not overlap CPU samples or restart a flat-CPU idle clock from a late result', async () => {
+    let now = 0;
+    let tick: (() => void) | undefined;
+    let resolveFirst!: (sample: number) => void;
+    const firstSample = new Promise<number>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const events: DeadTurnObservation[] = [];
+    const onEndAttempt = vi.fn();
+    const sampler = vi
+      .fn()
+      .mockImplementationOnce(() => firstSample)
+      .mockResolvedValue(0);
+    const monitor = new DeadTurnMonitor({
+      config: enabled(),
+      sampler: { sample: sampler },
+      onEvent: (event) => events.push(event),
+      onEndAttempt,
+      now: () => now,
+      setInterval: ((callback: () => void) => {
+        tick = callback;
+        return {} as ReturnType<typeof setInterval>;
+      }) as typeof setInterval,
+      clearInterval: () => undefined,
+    });
+    monitor.spawned(42);
+    now = 60_000;
+    tick!();
+    now = 120_000;
+    tick!();
+    expect(sampler).toHaveBeenCalledTimes(1);
+    resolveFirst(0);
+    await Promise.resolve();
+    now = 180_000;
+    tick!();
+    await Promise.resolve();
+    now = 240_000;
+    tick!();
+    await Promise.resolve();
+
+    expect(events.map(({ action }) => action)).toEqual(['warn', 'end_attempt']);
+    expect(onEndAttempt).toHaveBeenCalledOnce();
   });
 });

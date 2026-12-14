@@ -31,6 +31,8 @@ export class DeadTurnMonitor {
   private lastOutputAt = 0;
   private lastSample: { cpuSeconds: number; at: number } | undefined;
   private processGeneration = 0;
+  /** The generation currently sampling; prevents an older poll replacing a newer baseline. */
+  private sampleInFlightForGeneration: number | undefined;
   private warned = false;
   private ended = false;
   private unavailable = false;
@@ -45,6 +47,7 @@ export class DeadTurnMonitor {
     if (!this.options.config.enabled) return;
     this.processId = processId;
     this.processGeneration += 1;
+    this.sampleInFlightForGeneration = undefined;
     this.lastSample = undefined;
     this.unavailable = false;
     this.restartIdleClock();
@@ -74,10 +77,17 @@ export class DeadTurnMonitor {
     }
     const processId = this.processId;
     const processGeneration = this.processGeneration;
+    if (this.sampleInFlightForGeneration === processGeneration) return;
+    this.sampleInFlightForGeneration = processGeneration;
     const at = this.now();
     const config = this.options.config;
     if (!config.enabled) return;
-    const sample = await this.options.sampler.sample(processId);
+    let sample: Awaited<ReturnType<ProcessTreeCpuSampler['sample']>>;
+    try {
+      sample = await this.options.sampler.sample(processId);
+    } finally {
+      if (this.sampleInFlightForGeneration === processGeneration) this.sampleInFlightForGeneration = undefined;
+    }
     if (this.timer === undefined || this.ended || processGeneration !== this.processGeneration) return;
     if (sample === 'unknown') {
       this.restartIdleClock();

@@ -1,5 +1,6 @@
 // Covers: task:6
 import { describe, expect, it, vi } from 'vitest';
+import { PassThrough } from 'node:stream';
 
 import { ClaudeProvider } from '../../src/execution/claude-provider.js';
 import { CodexProvider } from '../../src/execution/codex-provider.js';
@@ -79,6 +80,42 @@ describe('provider spawn process-id observations', () => {
     await provider.invoke({ ...baseOptions, onSpawn });
 
     expect(onSpawn).toHaveBeenCalledExactlyOnceWith(303);
+  });
+
+  // Covers: task:6, task:10
+  it('reports Pi stdout activity before its subprocess exits', async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let settle!: (result: { stdout: string; stderr: string; exitCode: number }) => void;
+    const child = Object.assign(
+      new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve) => {
+        settle = resolve;
+      }),
+      { pid: 304, kill: vi.fn(), stdout, stderr },
+    );
+    const onActivity = vi.fn();
+    let spawned!: () => void;
+    const spawnedPromise = new Promise<void>((resolve) => {
+      spawned = resolve;
+    });
+    const provider = new PiProvider(noGuard, 'pi', () => child as never, piEnvironment());
+
+    const invocation = provider.invoke({ ...baseOptions, onActivity, onSpawn: spawned });
+    await spawnedPromise;
+    await Promise.resolve();
+    stdout.write('live output');
+    expect(onActivity).toHaveBeenCalledOnce();
+    stdout.end();
+    stderr.end();
+    settle({
+      stdout: JSON.stringify({
+        type: 'message_end',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Completed.' }] },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+    await expect(invocation).resolves.toMatchObject({ success: true });
   });
 
   // Covers: task:6

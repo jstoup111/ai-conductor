@@ -379,7 +379,7 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
       await fixture.run;
       expect(
         (await deadTurnEvents(fixture.root)).filter(
-          (event) => event.action === 'unavailable' && event.attemptId === 'dead-turn-session:explore',
+          (event) => event.action === 'unavailable' && event.attemptId === 'dead-turn-session:explore:1',
         ),
       ).toHaveLength(1);
     }
