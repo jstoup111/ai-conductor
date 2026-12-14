@@ -83,8 +83,16 @@ export function startDaemonProcessMemorySampler(
   events: ConductorEventEmitter,
   children: () => readonly RunningExecutorChild[],
   options: DaemonProcessMemorySamplerOptions = {},
-): { sample: () => Promise<void>; stop: () => void; latest: (pid: number) => { rss: number; at: Date } | undefined; shutdown: () => Promise<void> } {
-  const childSampler = startExecutorChildMemorySampler(events, children, { ...options, setInterval: () => undefined as unknown as ReturnType<typeof setInterval> });
+): {
+  sample: () => Promise<void>;
+  stop: () => void;
+  latest: (pid: number) => { rss: number; at: Date } | undefined;
+  shutdown: () => Promise<void>;
+} {
+  const childSampler = startExecutorChildMemorySampler(events, children, {
+    ...options,
+    setInterval: () => undefined as unknown as ReturnType<typeof setInterval>,
+  });
   const reader = options.readProcessMemory ?? readProcessMemory;
   const usage = options.memoryUsage ?? process.memoryUsage;
   const pid = options.pid ?? process.pid;
@@ -105,8 +113,14 @@ export function startDaemonProcessMemorySampler(
     if (!shouldRecordProcessSample(last, observed.rss, at.getTime())) return;
     const heap = usage();
     await events.emit({
-      type: 'daemon_memory_sample', source: 'daemon', boundary: 'interval', pid,
-      rss: observed.rss, heapUsed: heap.heapUsed, heapTotal: heap.heapTotal, external: heap.external,
+      type: 'daemon_memory_sample',
+      source: 'daemon',
+      boundary: 'interval',
+      pid,
+      rss: observed.rss,
+      heapUsed: heap.heapUsed,
+      heapTotal: heap.heapTotal,
+      external: heap.external,
       ...(observed.peakRss === undefined ? {} : { peakRss: observed.peakRss }),
       ...(observed.controlGroup === undefined ? {} : { controlGroup: observed.controlGroup }),
     });
@@ -114,7 +128,9 @@ export function startDaemonProcessMemorySampler(
   };
   const schedule = options.setInterval ?? ((callback, milliseconds) => setInterval(callback, milliseconds));
   const cancel = options.clearInterval ?? ((timer) => clearInterval(timer));
-  const timer = schedule(() => { void sample(); }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
+  const timer = schedule(() => {
+    void sample();
+  }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
   const onSample = (event: ConductorEvent) => {
     if (event.type === 'daemon_memory_sample' && event.source === 'executor-child' && event.pid !== undefined) {
       latestChildren.set(event.pid, { rss: event.rss, at: now() });
@@ -124,22 +140,43 @@ export function startDaemonProcessMemorySampler(
   const shutdown = async (): Promise<void> => {
     const observed = await reader(pid);
     const heap = usage();
-    await events.emit({ type: 'daemon_memory_sample', source: 'daemon', boundary: 'shutdown', pid,
-      rss: observed?.rss ?? heap.rss, heapUsed: heap.heapUsed, heapTotal: heap.heapTotal, external: heap.external,
+    await events.emit({
+      type: 'daemon_memory_sample',
+      source: 'daemon',
+      boundary: 'shutdown',
+      pid,
+      rss: observed?.rss ?? heap.rss,
+      heapUsed: heap.heapUsed,
+      heapTotal: heap.heapTotal,
+      external: heap.external,
       ...(observed?.peakRss === undefined ? {} : { peakRss: observed.peakRss }),
       ...(observed?.controlGroup === undefined ? {} : { controlGroup: observed.controlGroup }),
     });
   };
-  return { sample, latest: (childPid) => latestChildren.get(childPid), shutdown, stop: () => { events.off('daemon_memory_sample', onSample); childSampler.stop(); cancel(timer); } };
+  return {
+    sample,
+    latest: (childPid) => latestChildren.get(childPid),
+    shutdown,
+    stop: () => {
+      events.off('daemon_memory_sample', onSample);
+      childSampler.stop();
+      cancel(timer);
+    },
+  };
 }
 
 /** The operator-configured heap-dump threshold and retention; absent keys keep the defaults. */
 export function heapDumpOptionsFromConfig(
-  config: Partial<Pick<HarnessConfig, 'daemon_heap_dump_threshold_mb' | 'daemon_heap_dump_retention'>> | null | undefined,
+  config:
+    Partial<Pick<HarnessConfig, 'daemon_heap_dump_threshold_mb' | 'daemon_heap_dump_retention'>> | null | undefined,
 ): Pick<DaemonMemorySamplerOptions, 'heapDumpThresholdMb' | 'heapDumpRetention'> {
   return {
-    ...(config?.daemon_heap_dump_threshold_mb !== undefined ? { heapDumpThresholdMb: config.daemon_heap_dump_threshold_mb } : {}),
-    ...(config?.daemon_heap_dump_retention !== undefined ? { heapDumpRetention: config.daemon_heap_dump_retention } : {}),
+    ...(config?.daemon_heap_dump_threshold_mb !== undefined
+      ? { heapDumpThresholdMb: config.daemon_heap_dump_threshold_mb }
+      : {}),
+    ...(config?.daemon_heap_dump_retention !== undefined
+      ? { heapDumpRetention: config.daemon_heap_dump_retention }
+      : {}),
   };
 }
 
@@ -182,9 +219,8 @@ export function startDaemonMemorySampler(
 
     const key = `${slug}\u0000${event.step}`;
     const boundary = event.type === 'step_started' ? 'started' : 'completed';
-    const dispatchSeq = event.type === 'step_started'
-      ? ++nextDispatchSeq
-      : activeDispatches.get(key) ?? ++nextDispatchSeq;
+    const dispatchSeq =
+      event.type === 'step_started' ? ++nextDispatchSeq : (activeDispatches.get(key) ?? ++nextDispatchSeq);
     if (event.type === 'step_started') activeDispatches.set(key, dispatchSeq);
     else activeDispatches.delete(key);
 
@@ -222,8 +258,16 @@ export function startDaemonMemorySampler(
         dumped = true;
         await events.emit({ type: 'daemon_heap_dump_written', path, bytes: statSync(path).size, rss: usage.rss, pid });
       } catch (error) {
-        try { unlinkSync(tempPath); } catch { /* absent temp is fine */ }
-        try { appendFileSync(join(heapDumpDir, '..', 'daemon.log'), `[daemon] heap snapshot failed: ${String(error)}\n`); } catch { /* best effort */ }
+        try {
+          unlinkSync(tempPath);
+        } catch {
+          /* absent temp is fine */
+        }
+        try {
+          appendFileSync(join(heapDumpDir, '..', 'daemon.log'), `[daemon] heap snapshot failed: ${String(error)}\n`);
+        } catch {
+          /* best effort */
+        }
         dumped = true;
       }
     }

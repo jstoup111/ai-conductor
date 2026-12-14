@@ -19,34 +19,55 @@ describe('startDaemonMemorySampler', () => {
   it('records an interval sample for the daemon with OS memory and V8 heap fields', async () => {
     const events = new ConductorEventEmitter();
     const samples: Record<string, unknown>[] = [];
-    events.on('daemon_memory_sample', (event) => { samples.push(event as Record<string, unknown>); });
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event as Record<string, unknown>);
+    });
     const sampler = startDaemonProcessMemorySampler(events, () => [], {
       pid: 42,
       memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
       readProcessMemory: async () => ({ rss: 100, controlGroup: '/scope' }),
-      setInterval: () => ({} as ReturnType<typeof setInterval>), clearInterval: () => {},
+      setInterval: () => ({}) as ReturnType<typeof setInterval>,
+      clearInterval: () => {},
     });
     try {
       await sampler.sample();
-      expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'interval', pid: 42, rss: 100, heapUsed: 2, heapTotal: 3, external: 4, controlGroup: '/scope' })]);
-    } finally { sampler.stop(); }
+      expect(samples).toEqual([
+        expect.objectContaining({
+          source: 'daemon',
+          boundary: 'interval',
+          pid: 42,
+          rss: 100,
+          heapUsed: 2,
+          heapTotal: 3,
+          external: 4,
+          controlGroup: '/scope',
+        }),
+      ]);
+    } finally {
+      sampler.stop();
+    }
   });
 
   // Covers: task:7
   it('records one daemon shutdown sample with the supervisor pid', async () => {
     const events = new ConductorEventEmitter();
     const samples: Record<string, unknown>[] = [];
-    events.on('daemon_memory_sample', (event) => { samples.push(event as Record<string, unknown>); });
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event as Record<string, unknown>);
+    });
     const sampler = startDaemonProcessMemorySampler(events, () => [], {
       pid: 42,
       memoryUsage: () => ({ rss: 100, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
       readProcessMemory: async () => ({ rss: 100 }),
-      setInterval: () => ({} as ReturnType<typeof setInterval>), clearInterval: () => {},
+      setInterval: () => ({}) as ReturnType<typeof setInterval>,
+      clearInterval: () => {},
     });
     try {
       await sampler.shutdown();
       expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'shutdown', pid: 42, rss: 100 })]);
-    } finally { sampler.stop(); }
+    } finally {
+      sampler.stop();
+    }
   });
 
   it('forgets a child observation after the child leaves the running set', async () => {
@@ -56,7 +77,8 @@ describe('startDaemonMemorySampler', () => {
       pid: 42,
       memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
       readProcessMemory: async (pid) => ({ rss: pid * 100 }),
-      setInterval: () => ({} as ReturnType<typeof setInterval>), clearInterval: () => {},
+      setInterval: () => ({}) as ReturnType<typeof setInterval>,
+      clearInterval: () => {},
     });
 
     try {
@@ -67,14 +89,18 @@ describe('startDaemonMemorySampler', () => {
       await sampler.sample();
 
       expect(sampler.latest(43)).toBeUndefined();
-    } finally { sampler.stop(); }
+    } finally {
+      sampler.stop();
+    }
   });
 
   // Covers: S1.1, S1.2, S1.3, S1.4, S1.5
   it('records first, materially changed, and five-minute-due child memory samples without stopping for missing children', async () => {
     const events = new ConductorEventEmitter();
     const samples: Array<Record<string, unknown>> = [];
-    events.on('daemon_memory_sample', (event) => { samples.push(event as Record<string, unknown>); });
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event as Record<string, unknown>);
+    });
     let now = new Date('2026-12-14T10:00:00.000Z');
     let children = [
       { pid: 11, slug: 'one' },
@@ -131,12 +157,20 @@ describe('startDaemonMemorySampler', () => {
     const writes: string[] = [];
     const dumps: any[] = [];
     let rss = 50 * 1024 * 1024;
-    events.on('daemon_heap_dump_written', (event) => { dumps.push(event); });
+    events.on('daemon_heap_dump_written', (event) => {
+      dumps.push(event);
+    });
     const sampler = startDaemonMemorySampler(events, {
       memoryUsage: () => ({ rss, heapUsed: 1, heapTotal: 1, external: 1, arrayBuffers: 0 }),
-      pid: 105, heapDumpThresholdMb: 100, heapDumpDir: join(root, '.daemon', 'heap'),
+      pid: 105,
+      heapDumpThresholdMb: 100,
+      heapDumpDir: join(root, '.daemon', 'heap'),
       now: () => new Date('2026-09-23T12:00:00.000Z'),
-      writeHeapSnapshot: (path) => { writes.push(path); writeFileSync(path, 'dump'); return path; },
+      writeHeapSnapshot: (path) => {
+        writes.push(path);
+        writeFileSync(path, 'dump');
+        return path;
+      },
     });
     try {
       await feature.events.emit({ type: 'step_started', step: 'build', index: 0 });
@@ -145,7 +179,11 @@ describe('startDaemonMemorySampler', () => {
       const target = join(root, '.daemon', 'heap', '2026-09-23T12:00:00.000Z-105.heapsnapshot');
       expect(writes).toEqual([`${target}.tmp`]);
       expect(dumps).toEqual([expect.objectContaining({ path: target, bytes: 4, rss, pid: 105 })]);
-    } finally { sampler.stop(); feature.stop(); await rm(root, { recursive: true, force: true }); }
+    } finally {
+      sampler.stop();
+      feature.stop();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('writes only one dump, retains the newest snapshots, and cleans a failed temporary write', async () => {
@@ -156,14 +194,24 @@ describe('startDaemonMemorySampler', () => {
     let calls = 0;
     const sampler = startDaemonMemorySampler(events, {
       memoryUsage: () => ({ rss: 200 * 1024 * 1024, heapUsed: 1, heapTotal: 1, external: 1, arrayBuffers: 0 }),
-      heapDumpThresholdMb: 100, heapDumpDir: heap, heapDumpRetention: 1,
-      writeHeapSnapshot: (path) => { calls++; writeFileSync(path, 'dump'); return path; },
+      heapDumpThresholdMb: 100,
+      heapDumpDir: heap,
+      heapDumpRetention: 1,
+      writeHeapSnapshot: (path) => {
+        calls++;
+        writeFileSync(path, 'dump');
+        return path;
+      },
     });
     try {
       await feature.events.emit({ type: 'step_started', step: 'build', index: 0 });
       await feature.events.emit({ type: 'step_completed', step: 'build', status: 'done' });
       expect(calls).toBe(1);
-    } finally { sampler.stop(); feature.stop(); await rm(root, { recursive: true, force: true }); }
+    } finally {
+      sampler.stop();
+      feature.stop();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('documents the default heap dump threshold and retention', async () => {
@@ -173,8 +221,10 @@ describe('startDaemonMemorySampler', () => {
   });
 
   it('projects configured heap dump threshold and retention into sampler options', () => {
-    expect(heapDumpOptionsFromConfig({ daemon_heap_dump_threshold_mb: 2048, daemon_heap_dump_retention: 5 }))
-      .toEqual({ heapDumpThresholdMb: 2048, heapDumpRetention: 5 });
+    expect(heapDumpOptionsFromConfig({ daemon_heap_dump_threshold_mb: 2048, daemon_heap_dump_retention: 5 })).toEqual({
+      heapDumpThresholdMb: 2048,
+      heapDumpRetention: 5,
+    });
     expect(heapDumpOptionsFromConfig({})).toEqual({});
     expect(heapDumpOptionsFromConfig(undefined)).toEqual({});
   });
@@ -198,19 +248,33 @@ describe('startDaemonMemorySampler', () => {
     const sampler = startDaemonMemorySampler(events, {
       ...heapDumpOptionsFromConfig({ daemon_heap_dump_threshold_mb: 120, daemon_heap_dump_retention: 3 }),
       memoryUsage: () => ({ rss: 130 * 1024 * 1024, heapUsed: 1, heapTotal: 1, external: 1, arrayBuffers: 0 }),
-      pid: 7, heapDumpDir: heap, now: () => new Date('2026-09-23T12:00:00.000Z'),
-      writeHeapSnapshot: (path) => { writes.push(path); writeFileSync(path, 'dump'); return path; },
+      pid: 7,
+      heapDumpDir: heap,
+      now: () => new Date('2026-09-23T12:00:00.000Z'),
+      writeHeapSnapshot: (path) => {
+        writes.push(path);
+        writeFileSync(path, 'dump');
+        return path;
+      },
     });
     try {
       await feature.events.emit({ type: 'step_started', step: 'build', index: 0 });
       await feature.events.emit({ type: 'step_completed', step: 'build', status: 'done' });
       expect(writes).toHaveLength(1);
-      expect(readdirSync(heap).filter((name) => name.endsWith('.heapsnapshot')).sort()).toEqual([
+      expect(
+        readdirSync(heap)
+          .filter((name) => name.endsWith('.heapsnapshot'))
+          .sort(),
+      ).toEqual([
         '2026-01-02T00:00:00.000Z-1.heapsnapshot',
         '2026-01-03T00:00:00.000Z-1.heapsnapshot',
         '2026-09-23T12:00:00.000Z-7.heapsnapshot',
       ]);
-    } finally { sampler.stop(); feature.stop(); await rm(root, { recursive: true, force: true }); }
+    } finally {
+      sampler.stop();
+      feature.stop();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('contains a failed heap snapshot write and leaves later step listeners running', async () => {
@@ -221,18 +285,29 @@ describe('startDaemonMemorySampler', () => {
     let completedListenerCalls = 0;
     const sampler = startDaemonMemorySampler(events, {
       memoryUsage: () => ({ rss: 200 * 1024 * 1024, heapUsed: 1, heapTotal: 1, external: 1, arrayBuffers: 0 }),
-      heapDumpThresholdMb: 100, heapDumpDir: heap,
-      writeHeapSnapshot: () => { throw new Error('writer failed'); },
+      heapDumpThresholdMb: 100,
+      heapDumpDir: heap,
+      writeHeapSnapshot: () => {
+        throw new Error('writer failed');
+      },
     });
-    events.on('step_completed', () => { completedListenerCalls += 1; });
+    events.on('step_completed', () => {
+      completedListenerCalls += 1;
+    });
     try {
       await feature.events.emit({ type: 'step_started', step: 'build', index: 0 });
       await feature.events.emit({ type: 'step_completed', step: 'build', status: 'done' });
 
       expect(readdirSync(heap).filter((name) => name.endsWith('.heapsnapshot') || name.endsWith('.tmp'))).toEqual([]);
-      expect((await readFile(join(root, '.daemon', 'daemon.log'), 'utf8')).match(/\[daemon\] heap snapshot failed/g)).toHaveLength(1);
+      expect(
+        (await readFile(join(root, '.daemon', 'daemon.log'), 'utf8')).match(/\[daemon\] heap snapshot failed/g),
+      ).toHaveLength(1);
       expect(completedListenerCalls).toBe(1);
-    } finally { sampler.stop(); feature.stop(); await rm(root, { recursive: true, force: true }); }
+    } finally {
+      sampler.stop();
+      feature.stop();
+      await rm(root, { recursive: true, force: true });
+    }
   });
   it('records root-bus step boundaries in the daemon ledger, not the feature ledger', async () => {
     const root = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'daemon-memory-'));
@@ -249,18 +324,34 @@ describe('startDaemonMemorySampler', () => {
       await feature.events.emit({ type: 'step_completed', step: 'build', status: 'done' });
 
       const daemonRecords = (await readFile(join(root, '.daemon', 'events.jsonl'), 'utf8'))
-        .trim().split('\n').map((line) => JSON.parse(line));
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
       const samples = daemonRecords.filter((event) => event.type === 'daemon_memory_sample');
       expect(samples).toEqual([
         expect.objectContaining({
-          rss: 101, heapUsed: 102, heapTotal: 103, external: 104,
+          rss: 101,
+          heapUsed: 102,
+          heapTotal: 103,
+          external: 104,
           source: 'daemon',
-          slug: 'f', step: 'build', boundary: 'started', pid: 105, dispatchSeq: 1,
+          slug: 'f',
+          step: 'build',
+          boundary: 'started',
+          pid: 105,
+          dispatchSeq: 1,
         }),
         expect.objectContaining({
-          rss: 101, heapUsed: 102, heapTotal: 103, external: 104,
+          rss: 101,
+          heapUsed: 102,
+          heapTotal: 103,
+          external: 104,
           source: 'daemon',
-          slug: 'f', step: 'build', boundary: 'completed', pid: 105, dispatchSeq: 1,
+          slug: 'f',
+          step: 'build',
+          boundary: 'completed',
+          pid: 105,
+          dispatchSeq: 1,
         }),
       ]);
       expect(samples.map((event) => event.ts)).toEqual([...samples.map((event) => event.ts)].sort());
@@ -280,7 +371,9 @@ describe('startDaemonMemorySampler', () => {
     const events = new ConductorEventEmitter();
     const feature = startFeatureEventPersistence(join(root, 'f'), events, 'f');
     const samples: unknown[] = [];
-    events.on('daemon_memory_sample', (event) => { samples.push(event); });
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event);
+    });
     const sampler = startDaemonMemorySampler(events, {
       memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
       pid: 5,
@@ -309,11 +402,15 @@ describe('startDaemonMemorySampler', () => {
     const feature = startFeatureEventPersistence(join(root, 'f'), events, 'f');
     const samples: unknown[] = [];
     let completedListenerCalls = 0;
-    events.on('daemon_memory_sample', (event) => { samples.push(event); });
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event);
+    });
     const sampler = startDaemonMemorySampler(events, {
       memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
     });
-    events.on('step_completed', () => { completedListenerCalls += 1; });
+    events.on('step_completed', () => {
+      completedListenerCalls += 1;
+    });
     let persistence: { stop: () => void } | undefined;
 
     try {

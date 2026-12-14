@@ -92,7 +92,11 @@ import {
   withFeatureEventPersistence,
   withSessionEventTail,
 } from './engine/event-persister.js';
-import { heapDumpOptionsFromConfig, startDaemonMemorySampler, startDaemonProcessMemorySampler } from './engine/daemon-memory.js';
+import {
+  heapDumpOptionsFromConfig,
+  startDaemonMemorySampler,
+  startDaemonProcessMemorySampler,
+} from './engine/daemon-memory.js';
 import { attributePreviousDaemonDeath } from './engine/daemon-death-attribution.js';
 import {
   formatSessionOccurrence,

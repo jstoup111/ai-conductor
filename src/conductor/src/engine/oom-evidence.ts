@@ -33,14 +33,10 @@ export function deathAttributionFromOomEvidence(evidence: OomEvidence): OomDeath
     return {
       cause: 'oom-kill',
       killer: evidence.killer,
-      ...(evidence.killer === 'kernel' && evidence.memoryKb !== undefined
-        ? { oomRss: evidence.memoryKb * 1024 }
-        : {}),
+      ...(evidence.killer === 'kernel' && evidence.memoryKb !== undefined ? { oomRss: evidence.memoryKb * 1024 } : {}),
     };
   }
-  return evidence.kind === 'none'
-    ? { cause: 'unexplained' }
-    : { cause: 'unconfirmed', reason: evidence.reason };
+  return evidence.kind === 'none' ? { cause: 'unexplained' } : { cause: 'unconfirmed', reason: evidence.reason };
 }
 
 function productionJournalRunner(

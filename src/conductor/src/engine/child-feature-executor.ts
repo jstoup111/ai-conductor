@@ -61,9 +61,11 @@ function errorOutcome(order: WorkOrder, reason: string): FeatureExecutionOutcome
  * Process-isolated executor adapter. The supervisor owns root events, durable
  * executor references and all terminal effects; the child owns its worktree.
  */
-export function createChildProcessFeatureExecutor(
-  deps: ChildFeatureExecutorDeps,
-): FeatureExecutor & { stopAll(): Promise<void>; requestYield(slug: string): boolean; runningChildren(): readonly RunningExecutorChild[] } {
+export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps): FeatureExecutor & {
+  stopAll(): Promise<void>;
+  requestYield(slug: string): boolean;
+  runningChildren(): readonly RunningExecutorChild[];
+} {
   const fork =
     deps.fork ?? ((modulePath, args, options) => nodeFork(modulePath, args, options) as unknown as ForkedExecutor);
   const running = new Set<RunningChild>();
@@ -167,13 +169,30 @@ export function createChildProcessFeatureExecutor(
           const unexpectedKill = signal === 'SIGKILL' && !entry.terminationRequested && outcome === undefined;
           if (heapExhaustion && outcome === undefined) {
             reason = 'executor exited from V8 heap exhaustion';
-            await deps.rootEvents.emit({ type: 'process_death_attributed', process: 'executor-child', pid: child.pid ?? -1,
-              slug: order.slug, signal, code, cause: 'heap-exhaustion' });
+            await deps.rootEvents.emit({
+              type: 'process_death_attributed',
+              process: 'executor-child',
+              pid: child.pid ?? -1,
+              slug: order.slug,
+              signal,
+              code,
+              cause: 'heap-exhaustion',
+            });
           } else if (unexpectedKill) {
-            const evidence = await (deps.readOomEvidence ?? readOomEvidence)({ pid: child.pid ?? -1, windowStart: startedAt }, deps.journalRunner);
+            const evidence = await (deps.readOomEvidence ?? readOomEvidence)(
+              { pid: child.pid ?? -1, windowStart: startedAt },
+              deps.journalRunner,
+            );
             const latest = child.pid === undefined ? undefined : deps.latestMemory?.(child.pid);
-            const common = { type: 'process_death_attributed' as const, process: 'executor-child' as const, pid: child.pid ?? -1, slug: order.slug, signal, code,
-              ...(latest === undefined ? {} : { lastRss: latest.rss, lastRssAt: latest.at.toISOString() }) };
+            const common = {
+              type: 'process_death_attributed' as const,
+              process: 'executor-child' as const,
+              pid: child.pid ?? -1,
+              slug: order.slug,
+              signal,
+              code,
+              ...(latest === undefined ? {} : { lastRss: latest.rss, lastRssAt: latest.at.toISOString() }),
+            };
             const attribution = deathAttributionFromOomEvidence(evidence);
             await deps.rootEvents.emit({ ...common, ...attribution });
             if (attribution.cause === 'oom-kill') {
@@ -348,7 +367,10 @@ export function createChildProcessFeatureExecutor(
       const children = [...running];
       if (children.length === 0) return;
       stopAllPromise = (async () => {
-        for (const entry of children) { entry.terminationRequested = true; entry.child.send({ kind: 'stop', reason: 'supervisor shutdown' }); }
+        for (const entry of children) {
+          entry.terminationRequested = true;
+          entry.child.send({ kind: 'stop', reason: 'supervisor shutdown' });
+        }
         // The supervisor gives every concurrently draining executor a full
         // teardown allowance.  This matches its lock-release budget and
         // avoids killing a healthy later child merely because an earlier one
