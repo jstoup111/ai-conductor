@@ -1,0 +1,87 @@
+// Covers: task:2
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  bumpKickbackGateInLedger,
+  readKickbackLedger,
+  updateKickbackLedger,
+} from '../../src/engine/kickback-ledger.js';
+import { parseChildId } from '../../src/engine/child-context.js';
+import {
+  readVerifiedRepairBaseline,
+  writeVerifiedRepairBaseline,
+  type VerifiedRepairEvidence,
+  type VerifiedRepairGrant,
+} from '../../src/engine/verified-repair.js';
+
+const evidence: VerifiedRepairEvidence = {
+  version: 1,
+  featureId: 'feature-one',
+  repairId: 'repair-17',
+  reviewedRevision: 'a'.repeat(40),
+  gates: {
+    prd_audit: {
+      provenance: 'prd-audit:run-2',
+      findings: [{ reference: 'PRD-4', summary: 'repair preserves feature authority' }],
+    },
+  },
+};
+
+const grant: VerifiedRepairGrant = {
+  version: 1,
+  featureId: 'feature-one',
+  repairId: 'repair-17',
+  settlementId: 'settlement-3',
+};
+
+describe('verified repair ledger evidence', () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'verified-repair-ledger-'));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('round trips complete previous repair evidence and its independent grant through adjustment and child writes', async () => {
+    await writeVerifiedRepairBaseline(root, evidence, grant);
+    await bumpKickbackGateInLedger(root, 'build_review', {
+      treeHash: null,
+      resolvedCount: 0,
+      reason: 'adjusted',
+    });
+    const child = parseChildId(1);
+    if (child === undefined) throw new Error('test child must parse');
+    await updateKickbackLedger(root, (ledger) => ({
+      ledger: { ...ledger, gates: { ...ledger.gates, build_review: { count: 1, cumulative: 1, treeHash: null, lastReason: 'child', priorVerdict: true, resolvedBefore: 0 } } },
+      result: undefined,
+    }), undefined, child);
+
+    await expect(readVerifiedRepairBaseline(root)).resolves.toEqual({ kind: 'ok', evidence, grant });
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({ previousRepair: evidence, verifiedRepairGrant: grant });
+  });
+
+  it('treats legacy ledgers as having no qualifying evidence', async () => {
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeFile(join(root, '.pipeline', 'kickback-ledger.json'), JSON.stringify({ version: 1, gates: {} }));
+
+    await expect(readVerifiedRepairBaseline(root)).resolves.toEqual({ kind: 'absent' });
+  });
+
+  it('fails closed when a grant or outcome has a different feature owner', async () => {
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeFile(join(root, '.pipeline', 'kickback-ledger.json'), JSON.stringify({
+      version: 1,
+      gates: {},
+      previousRepair: evidence,
+      verifiedRepairGrant: { ...grant, featureId: 'other-feature' },
+    }));
+
+    await expect(readVerifiedRepairBaseline(root)).resolves.toMatchObject({ kind: 'unreadable' });
+  });
+});

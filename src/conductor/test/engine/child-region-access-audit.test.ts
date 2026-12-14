@@ -41,6 +41,8 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
   'engine/kickback-budget-cli.ts:readKickbackLedger': 7,
   'engine/kickback-ledger.ts:bumpKickbackGate': 2,
   'engine/kickback-ledger.ts:readKickbackLedger': 20,
+  'engine/verified-repair.ts:readKickbackLedger': 1,
+  'engine/verified-repair.ts:updateKickbackLedger': 1,
   'engine/rebase-transition.ts:ConductStateStore.applyBatch': 1,
   'engine/rebase-transition.ts:readVerdict': 7,
   'engine/rebase-transition.ts:updateKickbackLedger': 1,
@@ -195,7 +197,10 @@ function isWholeFeatureOnly(call: CallSite): boolean {
       (accessor === 'readVerdict' || accessor === 'writeVerdict') &&
       (gate === "'rebase'" || gate === "'coverage_binding'")) ||
     (path === 'engine/routing/routed-exit.ts' && accessor === 'writeVerdict') ||
-    (path === 'engine/kickback-ledger.ts' && accessor === 'bumpKickbackGate')
+    (path === 'engine/kickback-ledger.ts' && accessor === 'bumpKickbackGate') ||
+    (path === 'engine/verified-repair.ts' &&
+      (accessor === 'readKickbackLedger' || accessor === 'updateKickbackLedger') &&
+      args[0]?.replace(/\s+/g, '') === 'projectRoot')
   );
 }
 
