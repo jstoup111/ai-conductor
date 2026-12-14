@@ -10818,9 +10818,7 @@ export class Conductor {
               const consumedRecoveryTrials = new Set<string>();
               const rejectedGroupRecoveryCounts = new Map<string, number>();
               const recoveredGroupSources = new Set<string>();
-              let authRecoveryBound:
-                | { failedIndex: number; haltReason: string }
-                | undefined;
+              let authRecoveryBound: { failedIndex: number; haltReason: string } | undefined;
               for (;;) {
                 const authFailureIdxs = outcomes
                   .map((o, i) => (o.kind === 'no-verdict' && o.reason === 'authFailure' ? i : -1))
@@ -11167,7 +11165,9 @@ export class Conductor {
                 }
                 await this.commitStateChanges(
                   state,
-                  failedIndex === undefined ? `join ${builtinGroup.name} verification group` : `fail ${step.name} validation group`,
+                  failedIndex === undefined
+                    ? `join ${builtinGroup.name} verification group`
+                    : `fail ${step.name} validation group`,
                   changes,
                 );
               };
