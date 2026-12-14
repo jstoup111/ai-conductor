@@ -7,7 +7,9 @@ import { startDaemonEventPersistence, startFeatureEventPersistence } from '../..
 import {
   DEFAULT_HEAP_DUMP_RETENTION,
   DEFAULT_HEAP_DUMP_THRESHOLD_MB,
+  createDaemonSamplingGate,
   heapDumpOptionsFromConfig,
+  recordShutdownAroundRestartTrigger,
   startDaemonProcessMemorySampler,
   startExecutorChildMemorySampler,
   startDaemonMemorySampler,
@@ -65,6 +67,153 @@ describe('startDaemonMemorySampler', () => {
     try {
       await sampler.shutdown();
       expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'shutdown', pid: 42, rss: 100 })]);
+    } finally {
+      sampler.stop();
+    }
+  });
+
+  // Covers: task:7
+  it('records no daemon interval or step-boundary sample for a tick or step during the drain after shutdown', async () => {
+    const root = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'daemon-memory-drain-'));
+    const events = new ConductorEventEmitter();
+    const feature = startFeatureEventPersistence(join(root, 'f'), events, 'f');
+    const samples: Record<string, unknown>[] = [];
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event as Record<string, unknown>);
+    });
+    const memoryUsage = () => ({ rss: 100, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 });
+    const gate = createDaemonSamplingGate();
+    let tick: () => void = () => {};
+    let reads = 0;
+    const boundarySampler = startDaemonMemorySampler(events, { memoryUsage, pid: 42, gate });
+    const sampler = startDaemonProcessMemorySampler(events, () => [], {
+      pid: 42,
+      gate,
+      memoryUsage,
+      readProcessMemory: async () => {
+        reads += 1;
+        return { rss: 100 };
+      },
+      setInterval: (callback) => {
+        tick = callback;
+        return {} as ReturnType<typeof setInterval>;
+      },
+      clearInterval: () => {},
+    });
+    try {
+      await sampler.shutdown();
+      const readsAtShutdown = reads;
+
+      tick();
+      await sampler.sample();
+      await new Promise((resolve) => setImmediate(resolve));
+      await feature.events.emit({ type: 'step_started', step: 'build', index: 0 });
+      await feature.events.emit({ type: 'step_completed', step: 'build', status: 'done' });
+      await sampler.shutdown();
+
+      expect(reads).toBe(readsAtShutdown);
+      expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'shutdown', pid: 42 })]);
+    } finally {
+      sampler.stop();
+      boundarySampler.stop();
+      feature.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:7
+  it('drops a daemon memory read that starts before shutdown and resolves after it', async () => {
+    const events = new ConductorEventEmitter();
+    const samples: Record<string, unknown>[] = [];
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event as Record<string, unknown>);
+    });
+    let resolveInFlight: (memory: { rss: number }) => void = () => {};
+    let reads = 0;
+    const sampler = startDaemonProcessMemorySampler(events, () => [], {
+      pid: 42,
+      memoryUsage: () => ({ rss: 100, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
+      readProcessMemory: () => {
+        reads += 1;
+        if (reads > 1) return Promise.resolve({ rss: 100 });
+        return new Promise((resolve) => {
+          resolveInFlight = resolve;
+        });
+      },
+      setInterval: () => ({}) as ReturnType<typeof setInterval>,
+      clearInterval: () => {},
+    });
+    try {
+      const inFlight = sampler.sample();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(reads).toBe(1);
+
+      await sampler.shutdown();
+      resolveInFlight({ rss: 900 });
+      await inFlight;
+
+      expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'shutdown', pid: 42 })]);
+    } finally {
+      sampler.stop();
+    }
+  });
+
+  // Covers: task:7
+  it('records an interval sample on the next due tick after a failed self-restart trigger', async () => {
+    const events = new ConductorEventEmitter();
+    const samples: Record<string, unknown>[] = [];
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event as Record<string, unknown>);
+    });
+    const sampler = startDaemonProcessMemorySampler(events, () => [], {
+      pid: 42,
+      memoryUsage: () => ({ rss: 100, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
+      readProcessMemory: async () => ({ rss: 100 }),
+      setInterval: () => ({}) as ReturnType<typeof setInterval>,
+      clearInterval: () => {},
+    });
+    const boundariesAtTrigger: unknown[] = [];
+    const trigger = recordShutdownAroundRestartTrigger(sampler, async () => {
+      boundariesAtTrigger.push(...samples.map((sample) => sample.boundary));
+      throw new Error('respawn refused');
+    });
+    try {
+      await sampler.sample();
+      await expect(trigger()).rejects.toThrow('respawn refused');
+      // The due tick: unchanged RSS must still be recorded after the reopen.
+      await sampler.sample();
+
+      expect(boundariesAtTrigger).toEqual(['interval', 'shutdown']);
+      expect(samples).toMatchObject([
+        { source: 'daemon', boundary: 'interval', pid: 42 },
+        { source: 'daemon', boundary: 'shutdown', pid: 42 },
+        { source: 'daemon', boundary: 'interval', pid: 42 },
+      ]);
+    } finally {
+      sampler.stop();
+    }
+  });
+
+  // Covers: task:7
+  it('keeps daemon sampling closed after a self-restart trigger that succeeds', async () => {
+    const events = new ConductorEventEmitter();
+    const samples: Record<string, unknown>[] = [];
+    events.on('daemon_memory_sample', (event) => {
+      samples.push(event as Record<string, unknown>);
+    });
+    const sampler = startDaemonProcessMemorySampler(events, () => [], {
+      pid: 42,
+      memoryUsage: () => ({ rss: 100, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
+      readProcessMemory: async () => ({ rss: 100 }),
+      setInterval: () => ({}) as ReturnType<typeof setInterval>,
+      clearInterval: () => {},
+    });
+    try {
+      await recordShutdownAroundRestartTrigger(sampler, async () => {})();
+      await sampler.sample();
+
+      expect(samples).toMatchObject([{ source: 'daemon', boundary: 'shutdown', pid: 42 }]);
+      expect(samples).toHaveLength(1);
     } finally {
       sampler.stop();
     }

@@ -27,6 +27,53 @@ export interface ExecutorChildMemorySamplerOptions {
 export interface DaemonProcessMemorySamplerOptions extends ExecutorChildMemorySamplerOptions {
   memoryUsage?: () => NodeJS.MemoryUsage;
   pid?: number;
+  /** Shared with the step-boundary sampler so one shutdown closes both writers. */
+  gate?: DaemonSamplingGate;
+}
+
+/**
+ * Whether this daemon run may still write daemon-source samples. Predecessor
+ * attribution reads the newest daemon-source sample, so nothing may follow the
+ * `shutdown` sample unless the daemon demonstrably stayed alive (a failed
+ * self-restart trigger), which is the only caller of `reopen`.
+ */
+export interface DaemonSamplingGate {
+  isOpen(): boolean;
+  close(): void;
+  reopen(): void;
+}
+
+export function createDaemonSamplingGate(): DaemonSamplingGate {
+  let open = true;
+  return {
+    isOpen: () => open,
+    close: () => {
+      open = false;
+    },
+    reopen: () => {
+      open = true;
+    },
+  };
+}
+
+/**
+ * Wraps the self-restart trigger: the shutdown sample is recorded before the
+ * trigger runs, and a trigger that fails leaves the daemon alive, so sampling
+ * reopens and the next due tick records an interval sample.
+ */
+export function recordShutdownAroundRestartTrigger(
+  sampler: { shutdown: () => Promise<void>; reopen: () => void },
+  trigger: () => Promise<void>,
+): () => Promise<void> {
+  return async () => {
+    await sampler.shutdown();
+    try {
+      await trigger();
+    } catch (error) {
+      sampler.reopen();
+      throw error;
+    }
+  };
 }
 
 function shouldRecordProcessSample(last: { rss: number; at: number } | undefined, rss: number, now: number): boolean {
@@ -88,7 +135,9 @@ export function startDaemonProcessMemorySampler(
   stop: () => void;
   latest: (pid: number) => { rss: number; at: Date } | undefined;
   shutdown: () => Promise<void>;
+  reopen: () => void;
 } {
+  const gate = options.gate ?? createDaemonSamplingGate();
   const childSampler = startExecutorChildMemorySampler(events, children, {
     ...options,
     setInterval: () => undefined as unknown as ReturnType<typeof setInterval>,
@@ -107,8 +156,11 @@ export function startDaemonProcessMemorySampler(
     await childSampler.sample();
     // Child events are emitted synchronously by the emitter.  Retain only the
     // most recent observation so exit attribution never has to reread a ledger.
+    if (!gate.isOpen()) return;
     const observed = await reader(pid);
-    if (observed === undefined) return;
+    // A shutdown recorded while this read was in flight closes the gate; the
+    // read's result must not land after the shutdown sample.
+    if (observed === undefined || !gate.isOpen()) return;
     const at = now();
     if (!shouldRecordProcessSample(last, observed.rss, at.getTime())) return;
     const heap = usage();
@@ -138,6 +190,11 @@ export function startDaemonProcessMemorySampler(
   };
   events.on('daemon_memory_sample', onSample);
   const shutdown = async (): Promise<void> => {
+    // Closing is the first synchronous act of recording the shutdown sample:
+    // no tick, step boundary, or in-flight read can emit a daemon sample after
+    // this point, and a repeated stop records nothing.
+    if (!gate.isOpen()) return;
+    gate.close();
     const observed = await reader(pid);
     const heap = usage();
     await events.emit({
@@ -157,6 +214,12 @@ export function startDaemonProcessMemorySampler(
     sample,
     latest: (childPid) => latestChildren.get(childPid),
     shutdown,
+    reopen: () => {
+      gate.reopen();
+      // The daemon outlived its shutdown sample; the next due tick must record
+      // an interval sample even when memory has not materially changed.
+      last = undefined;
+    },
     stop: () => {
       events.off('daemon_memory_sample', onSample);
       childSampler.stop();
@@ -188,6 +251,8 @@ export interface DaemonMemorySamplerOptions {
   writeHeapSnapshot?: (path: string) => string;
   now?: () => Date;
   heapDumpRetention?: number;
+  /** Shared with the process sampler; a closed gate suppresses step-boundary samples. */
+  gate?: DaemonSamplingGate;
 }
 
 /**
@@ -216,6 +281,7 @@ export function startDaemonMemorySampler(
     }
     const slug = forwardedFeatureOf(event);
     if (!slug) return;
+    if (options.gate?.isOpen() === false) return;
 
     const key = `${slug}\u0000${event.step}`;
     const boundary = event.type === 'step_started' ? 'started' : 'completed';

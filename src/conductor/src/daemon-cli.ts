@@ -95,6 +95,8 @@ import {
 import {
   heapDumpOptionsFromConfig,
   startDaemonMemorySampler,
+  createDaemonSamplingGate,
+  recordShutdownAroundRestartTrigger,
   startDaemonProcessMemorySampler,
 } from './engine/daemon-memory.js';
 import { attributePreviousDaemonDeath } from './engine/daemon-death-attribution.js';
@@ -1613,7 +1615,13 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // is live, so a predecessor attribution is durable before any new dispatch.
   await attributePreviousDaemonDeath({ projectRoot, currentPid: process.pid, emit: (event) => events.emit(event) });
   await emitDeprecatedConfigKeyEvents(configResult, events);
-  const daemonMemorySampler = startDaemonMemorySampler(events, heapDumpOptionsFromConfig(config));
+  // One gate for both daemon-source writers: recording the shutdown sample
+  // closes interval and step-boundary sampling together.
+  const daemonSamplingGate = createDaemonSamplingGate();
+  const daemonMemorySampler = startDaemonMemorySampler(events, {
+    ...heapDumpOptionsFromConfig(config),
+    gate: daemonSamplingGate,
+  });
   const daemonOtel = wireDaemonOtel(config ?? {}, {
     mainRoot: projectRoot,
     project: projectRoot,
@@ -1964,13 +1972,19 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       }
     },
   };
-  daemonProcessMemorySampler = startDaemonProcessMemorySampler(events, () => childExecutor.runningChildren());
-  let shutdownRecorded = false;
-  recordDaemonShutdown = async () => {
-    if (shutdownRecorded) return;
-    shutdownRecorded = true;
-    await daemonProcessMemorySampler!.shutdown();
-  };
+  const processMemorySampler = startDaemonProcessMemorySampler(events, () => childExecutor.runningChildren(), {
+    gate: daemonSamplingGate,
+  });
+  daemonProcessMemorySampler = processMemorySampler;
+  // The sampler owns idempotence: the first call closes sampling and records
+  // the one shutdown sample; later calls record nothing.
+  recordDaemonShutdown = () => processMemorySampler.shutdown();
+  // A self-restart is a deliberate stop: mark it before the trigger, and
+  // reopen sampling only when the trigger fails and the daemon stays alive.
+  const triggerSelfRestart =
+    opts.triggerSelfRestart === undefined
+      ? undefined
+      : recordShutdownAroundRestartTrigger(processMemorySampler, opts.triggerSelfRestart);
   stopChildExecutors = () => childExecutor.stopAll();
   abortChildBroker = () => executorBroker.abortAll();
   // Reap a predecessor's durable child references before the scheduler can
@@ -2260,7 +2274,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
         () => relinkSkillsForSelfBuild({ log }),
         (reason) => log(`[daemon] root relink deferred: ${reason}`),
       ),
-    triggerSelfRestart: opts.triggerSelfRestart,
+    triggerSelfRestart,
   });
 
   // Task 11: Create the suppression check wrapper that binds projectRoot
@@ -3006,7 +3020,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
         await recordRestartPendingDrain(projectRoot, slugs);
       },
       // Task T28: trigger self-restart when marker is pending (injected from supervisor/bare-run).
-      triggerSelfRestart: opts.triggerSelfRestart,
+      triggerSelfRestart,
       // Queued supervisor restarts rebuild/relink only for the harness self-host.
       ...(isSelfHost
         ? {
