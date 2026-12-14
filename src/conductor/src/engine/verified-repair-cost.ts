@@ -69,10 +69,7 @@ export async function captureFeatureCostCheckpoint(
   worktreeRoot: string,
   dependencies: VerifiedRepairCostDependencies = {},
 ): Promise<FeatureCostCheckpoint> {
-  const snapshot = await readCheckpoint(
-    worktreeRoot,
-    dependencies.readEventHistory ?? readFeatureEventHistory,
-  );
+  const snapshot = await readCheckpoint(worktreeRoot, dependencies.readEventHistory ?? readFeatureEventHistory);
   return snapshot?.checkpoint ?? { kind: 'unavailable' };
 }
 
@@ -97,9 +94,7 @@ export async function decideVerifiedRepairCost(
 ): Promise<VerifiedRepairCostDecision> {
   if (input.thresholdUsd === undefined) return { kind: 'not-configured' };
 
-  const readEventHistory =
-    dependencies.readEventHistory ??
-    readFeatureEventHistory;
+  const readEventHistory = dependencies.readEventHistory ?? readFeatureEventHistory;
   const before = await readCheckpoint(input.worktreeRoot, readEventHistory);
   if (!before || !matchesPrefix(before.history, before.checkpoint)) return { kind: 'unavailable' };
   if (input.previousCheckpoint !== undefined && !matchesPrefix(before.history, input.previousCheckpoint)) {

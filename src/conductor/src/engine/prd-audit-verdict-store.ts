@@ -197,19 +197,42 @@ function validRecordedDisposition(value: unknown): value is PrdAuditRecordedDisp
 }
 
 function validVerifiedRepairComparison(value: unknown): value is VerifiedRepairComparison {
-  if (!isRecord(value) || !exactKeys(value, ['identity', 'dispositions', 'currentLinks']) ||
-    !isRecord(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']) ||
-    !nonEmptyText(value.identity.featureId) || !nonEmptyText(value.identity.repairId) ||
-    !nonEmptyText(value.identity.reviewedRevision) || value.identity.gate !== 'prd_audit' ||
-    !Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return false;
-  return value.dispositions.every((row) => isRecord(row) &&
-    Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
-    nonEmptyText(row.priorReference) && ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
-    (row.closure === undefined || (isRecord(row.closure) && exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
-      nonEmptyText(row.closure.featureId) && nonEmptyText(row.closure.repairId) && nonEmptyText(row.closure.reviewedRevision) && row.closure.gate === 'prd_audit')),
-  ) && value.currentLinks.every((link) => isRecord(link) &&
-    Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) && nonEmptyText(link.findingId) &&
-    (link.priorReference === undefined || nonEmptyText(link.priorReference)));
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ['identity', 'dispositions', 'currentLinks']) ||
+    !isRecord(value.identity) ||
+    !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']) ||
+    !nonEmptyText(value.identity.featureId) ||
+    !nonEmptyText(value.identity.repairId) ||
+    !nonEmptyText(value.identity.reviewedRevision) ||
+    value.identity.gate !== 'prd_audit' ||
+    !Array.isArray(value.dispositions) ||
+    !Array.isArray(value.currentLinks)
+  )
+    return false;
+  return (
+    value.dispositions.every(
+      (row) =>
+        isRecord(row) &&
+        Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
+        nonEmptyText(row.priorReference) &&
+        ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+        (row.closure === undefined ||
+          (isRecord(row.closure) &&
+            exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+            nonEmptyText(row.closure.featureId) &&
+            nonEmptyText(row.closure.repairId) &&
+            nonEmptyText(row.closure.reviewedRevision) &&
+            row.closure.gate === 'prd_audit')),
+    ) &&
+    value.currentLinks.every(
+      (link) =>
+        isRecord(link) &&
+        Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) &&
+        nonEmptyText(link.findingId) &&
+        (link.priorReference === undefined || nonEmptyText(link.priorReference)),
+    )
+  );
 }
 
 /** Render a human-readable view. No machine reader may treat this text as authority. */

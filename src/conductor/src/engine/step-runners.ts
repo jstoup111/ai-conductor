@@ -1535,15 +1535,18 @@ export class DefaultStepRunner implements StepRunner {
       const baseline = policy.enabled ? await readVerifiedRepairBaseline(this.projectDir) : undefined;
       const baselineEvidence = baseline?.kind === 'ok' ? baseline.evidence : undefined;
       const priorGate = baselineEvidence?.gates.prd_audit;
-      const verifiedRepairComparison = priorGate === undefined || baselineEvidence === undefined ? undefined : {
-        priorReferences: priorGate.findings.map((finding) => finding.reference),
-        identity: {
-          featureId: baselineEvidence.featureId,
-          repairId: baselineEvidence.repairId,
-          reviewedRevision: baselineEvidence.reviewedRevision,
-          gate: 'prd_audit' as const,
-        },
-      };
+      const verifiedRepairComparison =
+        priorGate === undefined || baselineEvidence === undefined
+          ? undefined
+          : {
+              priorReferences: priorGate.findings.map((finding) => finding.reference),
+              identity: {
+                featureId: baselineEvidence.featureId,
+                repairId: baselineEvidence.repairId,
+                reviewedRevision: baselineEvidence.reviewedRevision,
+                gate: 'prd_audit' as const,
+              },
+            };
       const projection = await buildPrdAuditProjection(
         this.projectDir,
         this.featureDesc || undefined,
@@ -1673,7 +1676,9 @@ export class DefaultStepRunner implements StepRunner {
               judgment: validated.judgment,
               diagnostics: [],
               recordedDispositions: [],
-              ...(validated.verifiedRepairComparison === undefined ? {} : { verifiedRepairComparison: validated.verifiedRepairComparison }),
+              ...(validated.verifiedRepairComparison === undefined
+                ? {}
+                : { verifiedRepairComparison: validated.verifiedRepairComparison }),
             },
             { attemptId: opts?.runId ?? this.runId, codeStamp },
           );
@@ -1711,21 +1716,20 @@ export class DefaultStepRunner implements StepRunner {
       const verifiedRepairBaseline = verifiedRepairPolicy.enabled
         ? await readVerifiedRepairBaseline(this.projectDir)
         : undefined;
-      const asBuiltBaseline = verifiedRepairBaseline?.kind === 'ok'
-        ? verifiedRepairBaseline.evidence
-        : undefined;
+      const asBuiltBaseline = verifiedRepairBaseline?.kind === 'ok' ? verifiedRepairBaseline.evidence : undefined;
       const asBuiltPriorGate = asBuiltBaseline?.gates.architecture_review_as_built;
-      const verifiedRepairComparison = asBuiltBaseline === undefined || asBuiltPriorGate === undefined
-        ? undefined
-        : {
-            priorReferences: asBuiltPriorGate.findings.map((finding) => finding.reference),
-            identity: {
-              featureId: asBuiltBaseline.featureId,
-              repairId: asBuiltBaseline.repairId,
-              reviewedRevision: asBuiltBaseline.reviewedRevision,
-              gate: 'architecture_review_as_built' as const,
-            },
-          };
+      const verifiedRepairComparison =
+        asBuiltBaseline === undefined || asBuiltPriorGate === undefined
+          ? undefined
+          : {
+              priorReferences: asBuiltPriorGate.findings.map((finding) => finding.reference),
+              identity: {
+                featureId: asBuiltBaseline.featureId,
+                repairId: asBuiltBaseline.repairId,
+                reviewedRevision: asBuiltBaseline.reviewedRevision,
+                gate: 'architecture_review_as_built' as const,
+              },
+            };
       const dispatchHeadResult = await this.gitRunner(['rev-parse', 'HEAD']);
       const dispatchHead =
         dispatchHeadResult.exitCode === 0 && dispatchHeadResult.stdout.trim().length > 0
@@ -1835,14 +1839,16 @@ export class DefaultStepRunner implements StepRunner {
           const codeStamp = dispatchHead ?? currentHead;
           const attemptId = opts?.runId ?? this.runId;
           const stampedVerdict = stampAsBuiltFindingIds(references.verdict, attemptId);
-          const comparison = verifiedRepairComparison === undefined
-            ? undefined
-            : validateVerifiedRepairComparison({
-                value: (result.finalStructuredResult as Record<string, unknown>).verifiedRepairComparison,
-                priorReferences: verifiedRepairComparison.priorReferences,
-                currentFindingIds: stampedVerdict.verdict === 'BLOCKED' ? stampedVerdict.findings.map((finding) => finding.id) : [],
-                identity: verifiedRepairComparison.identity,
-              });
+          const comparison =
+            verifiedRepairComparison === undefined
+              ? undefined
+              : validateVerifiedRepairComparison({
+                  value: (result.finalStructuredResult as Record<string, unknown>).verifiedRepairComparison,
+                  priorReferences: verifiedRepairComparison.priorReferences,
+                  currentFindingIds:
+                    stampedVerdict.verdict === 'BLOCKED' ? stampedVerdict.findings.map((finding) => finding.id) : [],
+                  identity: verifiedRepairComparison.identity,
+                });
           await persistAsBuiltVerdict(this.projectDir, stampedVerdict, {
             attemptId,
             codeStamp,

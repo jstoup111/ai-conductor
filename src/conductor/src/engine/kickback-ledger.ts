@@ -247,7 +247,9 @@ export type PendingRepairSettlementResult =
   | { kind: 'exhausted'; gate: PendingRepairSettlementBudget['gate']; allowance: 'laps' | 'growth' };
 
 export interface PlanGrowthEventSink {
-  emit(event: Extract<ConductorEvent, { type: 'plan_growth' | 'verified_repair_granted' | 'verified_repair_outcome' }>): void | Promise<void>;
+  emit(
+    event: Extract<ConductorEvent, { type: 'plan_growth' | 'verified_repair_granted' | 'verified_repair_outcome' }>,
+  ): void | Promise<void>;
 }
 
 /** Durable, per-feature kickback state stored outside the feature branch. */
@@ -1948,9 +1950,8 @@ export async function settlePendingRepair(
   budgets: readonly PendingRepairSettlementBudget[],
   options: { events?: PlanGrowthEventSink; verifiedRepairGrant?: VerifiedRepairGrant } = {},
 ): Promise<PendingRepairSettlementResult> {
-  const settled: { result: PendingRepairSettlementResult; growth?: PlanGrowth; grant?: VerifiedRepairGrant } = await withKickbackLedgerLease(
-    projectRoot,
-    async () => {
+  const settled: { result: PendingRepairSettlementResult; growth?: PlanGrowth; grant?: VerifiedRepairGrant } =
+    await withKickbackLedgerLease(projectRoot, async () => {
       let ledger = await readKickbackLedger(projectRoot);
       requireReadableLedger(ledger);
       requireReadableGrowth(ledger);
@@ -2065,8 +2066,7 @@ export async function settlePendingRepair(
         ...(recordedGrowth === undefined ? {} : { growth: recordedGrowth }),
         ...(issuedGrant === undefined ? {} : { grant: issuedGrant }),
       };
-    },
-  );
+    });
   if (settled.growth !== undefined) await options.events?.emit({ type: 'plan_growth', ...settled.growth });
   if (settled.grant !== undefined) {
     await options.events?.emit({
