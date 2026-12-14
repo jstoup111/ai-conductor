@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T21:03:59.338Z
 Slug: prd-audit-forgets-its-prior-laps-findings-and-disp
 Class: needs-human
 Halting step: unknown
