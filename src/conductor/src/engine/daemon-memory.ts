@@ -92,6 +92,10 @@ export function startDaemonProcessMemorySampler(
   let last: { rss: number; at: number } | undefined;
   const latestChildren = new Map<number, { rss: number; at: Date }>();
   const sample = async (): Promise<void> => {
+    const runningPids = new Set(children().map((child) => child.pid));
+    for (const childPid of latestChildren.keys()) {
+      if (!runningPids.has(childPid)) latestChildren.delete(childPid);
+    }
     await childSampler.sample();
     // Child events are emitted synchronously by the emitter.  Retain only the
     // most recent observation so exit attribution never has to reread a ledger.

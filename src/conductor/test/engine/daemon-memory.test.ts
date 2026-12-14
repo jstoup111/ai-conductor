@@ -31,6 +31,28 @@ describe('startDaemonMemorySampler', () => {
       expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'interval', pid: 42, rss: 100, heapUsed: 2, heapTotal: 3, external: 4, controlGroup: '/scope' })]);
     } finally { sampler.stop(); }
   });
+
+  it('forgets a child observation after the child leaves the running set', async () => {
+    const events = new ConductorEventEmitter();
+    let children = [{ pid: 43, slug: 'finished-feature' }];
+    const sampler = startDaemonProcessMemorySampler(events, () => children, {
+      pid: 42,
+      memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
+      readProcessMemory: async (pid) => ({ rss: pid * 100 }),
+      setInterval: () => ({} as ReturnType<typeof setInterval>), clearInterval: () => {},
+    });
+
+    try {
+      await sampler.sample();
+      expect(sampler.latest(43)).toMatchObject({ rss: 4300 });
+
+      children = [];
+      await sampler.sample();
+
+      expect(sampler.latest(43)).toBeUndefined();
+    } finally { sampler.stop(); }
+  });
+
   // Covers: S1.1, S1.2, S1.3, S1.4, S1.5
   it('records first, materially changed, and five-minute-due child memory samples without stopping for missing children', async () => {
     const events = new ConductorEventEmitter();
