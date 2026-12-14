@@ -278,7 +278,7 @@ describe('routed host region entry (real local Git)', () => {
     await expect(readVerdict(subject.repo, 'build', child)).resolves.toBeNull();
   });
 
-  // Covers: rem-as-built-1
+  // Covers: task:rem-as-built-1
   it('captures and delivers an ignored unclassified source addition to BUILD instead of releasing it with the fallback checkout', async () => {
     const subject = await fixture();
     const revision = await tree(subject.git, 'HEAD');
