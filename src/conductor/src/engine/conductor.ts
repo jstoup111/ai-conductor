@@ -10698,6 +10698,15 @@ export class Conductor {
                                   executionContext,
                                 });
                               },
+                              onRateLimitWait: async (observation) => {
+                                await emitTracked({
+                                  type: 'rate_limit',
+                                  waitSeconds: observation.waitSeconds,
+                                  deadline: observation.deadline,
+                                  ...(observation.reason === undefined ? {} : { reason: observation.reason }),
+                                  ...(observation.provider === undefined ? {} : { provider: observation.provider }),
+                                });
+                              },
                               onSettled: async (observation) => {
                                 stepInFlightTicker.current?.stop();
                                 await emitTracked({
@@ -19384,6 +19393,15 @@ export class Conductor {
                   ...(state.complexity_tier !== undefined ? { tier: state.complexity_tier } : {}),
                   ...(failedAttempt?.exitFacts !== undefined ? { providerExit: failedAttempt.exitFacts } : {}),
                   executionContext,
+                });
+              },
+              onRateLimitWait: async (observation) => {
+                await this.emitExecutionEvent({
+                  type: 'rate_limit',
+                  waitSeconds: observation.waitSeconds,
+                  deadline: observation.deadline,
+                  ...(observation.reason === undefined ? {} : { reason: observation.reason }),
+                  ...(observation.provider === undefined ? {} : { provider: observation.provider }),
                 });
               },
               onSettled: async (observation) => {

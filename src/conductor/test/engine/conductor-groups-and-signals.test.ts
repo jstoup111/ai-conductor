@@ -430,6 +430,44 @@ describe('engine/conductor', () => {
       });
     });
 
+    it('records a rate_limit event for a built-in validation member before its second dispatch', async () => {
+      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      const deadline = Date.now() + 60_000;
+      const timeline: string[] = [];
+      const rateLimits: Array<{ waitSeconds: number; deadline?: number }> = [];
+      let manualTestCalls = 0;
+      const runner: StepRunner = {
+        run: vi.fn(async (step) => {
+          if (step === 'manual_test') {
+            manualTestCalls += 1;
+            timeline.push(`dispatch:${manualTestCalls}`);
+            return manualTestCalls === 1
+              ? { success: false, rateLimited: true, deadline }
+              : { success: true };
+          }
+          return { success: true };
+        }),
+      };
+      events.on('rate_limit', (event) => {
+        if (event.type === 'rate_limit') {
+          rateLimits.push({ waitSeconds: event.waitSeconds, deadline: event.deadline });
+          timeline.push('rate_limit');
+        }
+      });
+
+      await new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+      }).run();
+
+      expect(rateLimits).toEqual([{ waitSeconds: 60, deadline }]);
+      expect(timeline).toEqual(['dispatch:1', 'rate_limit', 'dispatch:2']);
+    });
+
     it('width 2 with one skip: parallel_started lists only the dispatchable members, not the skipped phantom', async () => {
       await writeState(statePath, {
         ...VALIDATION_GROUP_PREREQS,
@@ -653,6 +691,49 @@ describe('engine/conductor', () => {
       ).toBe(false);
       expect(onCheckpoint).toHaveBeenCalledWith('manual_test');
     });
+  });
+
+  it('records a rate_limit event for a configured validation group member', async () => {
+    await writeState(statePath, { worktree: 'done' } as ConductState);
+    const deadline = Date.now() + 60_000;
+    const rateLimits: Array<{ waitSeconds: number; deadline?: number }> = [];
+    let memberCalls = 0;
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        if (step === 'configured-rate-limited-member') {
+          memberCalls += 1;
+          return memberCalls === 1
+            ? { success: false, rateLimited: true, deadline }
+            : { success: true };
+        }
+        return { success: true };
+      }),
+    };
+    events.on('rate_limit', (event) => {
+      if (event.type === 'rate_limit') {
+        rateLimits.push({ waitSeconds: event.waitSeconds, deadline: event.deadline });
+      }
+    });
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      config: {
+        steps: {
+          memory: {
+            parallel: [{ name: 'configured-rate-limited-member', skill: 'skills/memory/SKILL.md' }],
+          },
+        },
+      },
+      fromStep: 'memory',
+      mode: 'auto',
+      verifyArtifacts: false,
+    }).run();
+
+    expect(memberCalls).toBe(2);
+    expect(rateLimits).toEqual([{ waitSeconds: 60, deadline }]);
   });
 
   describe('width-1 group degrades to serial semantics (Task 16)', () => {
