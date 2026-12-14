@@ -418,11 +418,7 @@ async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: s
 }
 
 /** Engine-owned replay authority for a complete as-built judgment. */
-async function asBuiltReviewCoverage(
-  projection: AsBuiltProjection,
-  feature: string,
-  codeStamp: string | null,
-) {
+async function asBuiltReviewCoverage(projection: AsBuiltProjection, feature: string, codeStamp: string | null) {
   const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
@@ -1895,7 +1891,11 @@ export class DefaultStepRunner implements StepRunner {
             validated.verdict.verdict === 'APPROVED' ||
             validated.verdict.verdict === 'APPROVED WITH DRIFT NOTES' ||
             (validated.verdict.verdict === 'PLAN_GAP' && validated.verdict.outcomeDelivered);
-          if (assignedCoverage.length > 0 && completesGate && !hasCompleteAsBuiltCoverage(validated.verdict.coverage, assignedCoverage)) {
+          if (
+            assignedCoverage.length > 0 &&
+            completesGate &&
+            !hasCompleteAsBuiltCoverage(validated.verdict.coverage, assignedCoverage)
+          ) {
             return {
               ...this.toStepRunResult(step, result),
               success: false,
@@ -1925,9 +1925,14 @@ export class DefaultStepRunner implements StepRunner {
           }
           const codeStamp = dispatchHead ?? currentHead;
           const attemptId = opts?.runId ?? this.runId;
-          const coverage = completesGate && projection.projection.assignment.obligations.length > 0
-            ? await asBuiltReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir), codeStamp)
-            : undefined;
+          const coverage =
+            completesGate && projection.projection.assignment.obligations.length > 0
+              ? await asBuiltReviewCoverage(
+                  projection.projection,
+                  this.featureDesc || basename(this.projectDir),
+                  codeStamp,
+                )
+              : undefined;
           await persistAsBuiltVerdict(this.projectDir, stampAsBuiltFindingIds(references.verdict, attemptId), {
             attemptId,
             codeStamp,

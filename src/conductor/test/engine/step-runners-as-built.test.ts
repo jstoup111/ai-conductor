@@ -497,7 +497,11 @@ describe('architecture_review_as_built native-schema dispatch', () => {
         output: 'review complete',
         exitCode: 0,
         finalStructuredResult: {
-          version: 'v2', verdict: 'PLAN_GAP', reachability: [], driftNotes: [], outcomeDelivered: true,
+          version: 'v2',
+          verdict: 'PLAN_GAP',
+          reachability: [],
+          driftNotes: [],
+          outcomeDelivered: true,
           affectedOutcome: 'The delivered result needs an explicit plan record.',
         },
       })
@@ -506,7 +510,11 @@ describe('architecture_review_as_built native-schema dispatch', () => {
         output: 'review complete',
         exitCode: 0,
         finalStructuredResult: {
-          version: 'v2', verdict: 'PLAN_GAP', reachability: [], driftNotes: [], outcomeDelivered: true,
+          version: 'v2',
+          verdict: 'PLAN_GAP',
+          reachability: [],
+          driftNotes: [],
+          outcomeDelivered: true,
           affectedOutcome: 'The delivered result needs an explicit plan record.',
           coverage: [{ key: 'planGap:src/example.ts', references: ['src/example.ts'] }],
         },
@@ -517,15 +525,22 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       invoke,
     };
 
-    await expect(runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }))
-      .resolves.toMatchObject({
-        success: false,
-        output: 'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
-      });
-    await expect(runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }))
-      .resolves.toMatchObject({ success: true });
-    expect(JSON.parse(await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8')))
-      .toMatchObject({ verdict: { verdict: 'PLAN_GAP', outcomeDelivered: true }, reviewCoverage: { units: [{ key: 'planGap:src/example.ts' }] } });
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({
+      success: false,
+      output:
+        'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
+    });
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({ success: true });
+    expect(
+      JSON.parse(await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8')),
+    ).toMatchObject({
+      verdict: { verdict: 'PLAN_GAP', outcomeDelivered: true },
+      reviewCoverage: { units: [{ key: 'planGap:src/example.ts' }] },
+    });
   });
 
   it('carries byte-identical engine projections across two unchanged dispatches', async () => {
