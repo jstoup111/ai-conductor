@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T11:28:26.918Z
 Slug: over-scope-halts-with-a-policy-obvious-answer-wait
 Class: needs-human
 Halting step: unknown
