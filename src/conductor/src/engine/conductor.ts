@@ -10818,6 +10818,9 @@ export class Conductor {
               const consumedRecoveryTrials = new Set<string>();
               const rejectedGroupRecoveryCounts = new Map<string, number>();
               const recoveredGroupSources = new Set<string>();
+              let authRecoveryBound:
+                | { failedIndex: number; haltReason: string }
+                | undefined;
               for (;;) {
                 const authFailureIdxs = outcomes
                   .map((o, i) => (o.kind === 'no-verdict' && o.reason === 'authFailure' ? i : -1))
@@ -10880,45 +10883,12 @@ export class Conductor {
                     source: authentication!.source,
                     memberName: failedMember.name,
                   });
-                  await closeSettledMembers(outcomes, haltReason);
-                  // This halt occurs before the ordinary join below. Preserve
-                  // exactly the siblings that the join would accept, so a
-                  // cleared marker re-enters only the stopped member.
-                  const authHaltChanges: Record<string, unknown> = {
-                    [failedMember.name]: 'failed',
-                    last_step: step.name,
-                  };
-                  const authHaltCtx = this.verifyArtifacts ? await this.completionCtx(state) : undefined;
-                  const authHaltManualFailures = this.verifyArtifacts
-                    ? await readManualTestFailRows(this.projectRoot)
-                    : [];
-                  for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
-                    if (idx === retryIdxs[0]) continue;
-                    const member = membership.dispatchable[idx]!;
-                    const outcome = outcomes[idx]!;
-                    if (outcome.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
-                    if (this.verifyArtifacts) {
-                      if (branchHandshakeFailures.has(member.name)) continue;
-                      const verdict = await computeAndWriteVerdict(
-                        this.projectRoot,
-                        member.name as StepName,
-                        authHaltCtx!,
-                        { retainReplayPreservation: false },
-                      );
-                      if (!verdict.satisfied) continue;
-                      if (member.name === 'manual_test' && authHaltManualFailures.length > 0) continue;
-                    }
-                    authHaltChanges[member.name] = 'done';
-                    authHaltChanges[`${builtinGroup.name}__${member.name}`] = 'done';
-                  }
-                  await this.commitStateChanges(state, `fail ${step.name} validation group`, authHaltChanges);
-                  await this.writeHaltMarker(haltReason + '\n', 'needs-human');
-                  await this.persistPendingStateChanges(state, 'persist conductor transition');
-                  const prUrl = await this.surfaceRemediationPr(haltReason);
-                  await this.emitLoopHalt(haltReason, prUrl);
-                  process.off('SIGINT', sigintHandler);
-                  if (!this.daemon) process.off('SIGTERM', sigterm);
-                  return;
+                  // The join owns evidence evaluation and member settlement.
+                  // Defer this halt until it can apply that same path; in
+                  // particular a dispatch-successful manual_test with FAIL rows
+                  // is not a completed sibling.
+                  authRecoveryBound = { failedIndex: retryIdxs[0]!, haltReason };
+                  break;
                 }
 
                 // A failed readiness probe authorizes one real invocation, not
@@ -10960,13 +10930,17 @@ export class Conductor {
                 }
 
                 if (park.disposition === 'recovered' && recoverySource !== undefined) {
-                  const recoveredWithNonAuthResult = retryOutcomes.some(
-                    (outcome) => outcome.kind !== 'no-verdict' || outcome.reason !== 'authFailure',
+                  const hasAuthenticationRejection = retryOutcomes.some(
+                    (outcome) => outcome.kind === 'no-verdict' && outcome.reason === 'authFailure',
                   );
-                  if (recoveredWithNonAuthResult) {
-                    rejectedGroupRecoveryCounts.delete(recoverySource);
-                  } else {
+                  // A source recovers only when every member redispatched for
+                  // that source produced a non-authentication result. A mixed
+                  // round must retain the rejection count for its still-rejected
+                  // sibling.
+                  if (hasAuthenticationRejection) {
                     recoveredGroupSources.add(recoverySource);
+                  } else {
+                    rejectedGroupRecoveryCounts.delete(recoverySource);
                   }
                 }
 
@@ -11176,37 +11150,63 @@ export class Conductor {
                 return true;
               };
 
+              // One state-commit path for a green join and every early group
+              // halt. It keeps member and synthetic-group state paired and
+              // decides retained siblings using the fully evaluated join rule.
+              const commitGroupSettlement = async (failedIndex?: number): Promise<void> => {
+                const changes: Record<string, unknown> = {};
+                for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
+                  if (idx === failedIndex || !memberSatisfiedAtJoin(idx)) continue;
+                  const member = membership.dispatchable[idx]!;
+                  changes[member.name] = 'done';
+                  changes[`${builtinGroup.name}__${member.name}`] = 'done';
+                }
+                if (failedIndex !== undefined) {
+                  changes[membership.dispatchable[failedIndex]!.name] = 'failed';
+                  changes.last_step = step.name;
+                }
+                await this.commitStateChanges(
+                  state,
+                  failedIndex === undefined ? `join ${builtinGroup.name} verification group` : `fail ${step.name} validation group`,
+                  changes,
+                );
+              };
+
+              if (authRecoveryBound !== undefined) {
+                const { failedIndex, haltReason } = authRecoveryBound;
+                for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
+                  const member = membership.dispatchable[idx]!;
+                  if (idx !== failedIndex && memberSatisfiedAtJoin(idx)) await closeSuccessfulMember(member);
+                  else await closeMemberFailure(member, haltReason);
+                }
+                await commitGroupSettlement(failedIndex);
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                const prUrl = await this.surfaceRemediationPr(haltReason);
+                await this.emitLoopHalt(haltReason, prUrl);
+                process.off('SIGINT', sigintHandler);
+                if (!this.daemon) process.off('SIGTERM', sigterm);
+                return;
+              }
+
               const allGreen = outcomes.every((_, idx) => memberSatisfiedAtJoin(idx));
 
               const mechanicalFaultIdx = outcomes.findIndex((outcome) => outcome.kind === 'mechanical-fault');
               if (mechanicalFaultIdx !== -1) {
                 const mechanicalFault = outcomes[mechanicalFaultIdx] as MechanicalFaultOutcome;
-                const mechanicalFaultMember = membership.dispatchable[mechanicalFaultIdx]!;
-                await closeSettledMembers(outcomes);
                 // S6.11: a mechanical fault is a no-verdict branch — apply the
                 // same step-failure handling: the member is recorded failed and
                 // satisfied siblings are retained, with no synthetic gap.
                 try {
-                  await this.commitStateChanges(state, `fail ${step.name} validation group`, {
-                    ...Object.fromEntries(
-                      membership.dispatchable.flatMap((member, idx) =>
-                        idx !== mechanicalFaultIdx && memberSatisfiedAtJoin(idx)
-                          ? [
-                              [member.name, 'done'],
-                              [`${builtinGroup.name}__${member.name}`, 'done'],
-                            ]
-                          : [],
-                      ),
-                    ),
-                    [mechanicalFaultMember.name]: 'failed',
-                    last_step: step.name,
-                  });
+                  await commitGroupSettlement(mechanicalFaultIdx);
                 } catch (err) {
                   (this.log ?? console.warn)(
                     `[conductor] validation-group mechanical-fault halt could not persist member state: ` +
                       `${err instanceof Error ? err.message : String(err)}`,
                   );
                 }
+                await closeMemberFailure(membership.dispatchable[mechanicalFaultIdx]!, mechanicalFault.reason);
+                await closeClassifiedPassingMembers();
                 await this.haltForValidatorFault(state, mechanicalFault.reason);
                 process.off('SIGINT', sigintHandler);
                 process.off('SIGTERM', sigterm);
@@ -11233,29 +11233,14 @@ export class Conductor {
                 const haltReason =
                   `Validation group "${step.name}" halted: branch "${noVerdictMember.name}" produced ` +
                   `no-verdict after ${attemptsSpent} attempts (${noVerdictOutcome.reason}).`;
-                await closeSettledMembers(outcomes);
                 await this.writeHaltMarker(haltReason + '\n', 'needs-human');
                 // Story 3, negative path: a no-verdict outcome is the validator's
                 // own runner dying (thrown branch, terminal error, or exhausted
                 // retry budget) — a work failure, not a judgement awaiting a
                 // human. It keeps `failed` so the refusal lane can never mask a
                 // broken validator.
-                const retainedSiblings = Object.fromEntries(
-                  membership.dispatchable.flatMap((member, idx) =>
-                    idx !== noVerdictIdx && memberSatisfiedAtJoin(idx)
-                      ? [
-                          [member.name, 'done'],
-                          [`${builtinGroup.name}__${member.name}`, 'done'],
-                        ]
-                      : [],
-                  ),
-                );
                 try {
-                  await this.commitStateChanges(state, `fail ${step.name} validation group`, {
-                    ...retainedSiblings,
-                    [noVerdictMember.name]: 'failed',
-                    last_step: step.name,
-                  });
+                  await commitGroupSettlement(noVerdictIdx);
                 } catch (err) {
                   (this.log ?? console.warn)(
                     `[conductor] validation-group halt could not persist satisfied siblings: ` +
@@ -11439,14 +11424,7 @@ export class Conductor {
                 }
                 // JOIN — single writer: one consistent state snapshot,
                 // regardless of the order branches actually completed in.
-                const joinChanges: Record<string, unknown> = {};
-                for (const member of membership.dispatchable) {
-                  const memberName = member.name as StepName;
-                  const syntheticKey = `${builtinGroup.name}__${member.name}`;
-                  joinChanges[syntheticKey] = 'done';
-                  joinChanges[memberName] = 'done';
-                }
-                await this.commitStateChanges(state, `join ${builtinGroup.name} verification group`, joinChanges);
+                await commitGroupSettlement();
                 // The group join owns state/gate authority, but each admitted
                 // member owns its lifecycle terminal. Its settlement boundary
                 // was emitted by group-core before the join's evidence work, so

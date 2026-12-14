@@ -1216,7 +1216,7 @@ describe('conductor auth-park: daemon-token mode', () => {
     expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
   });
 
-  it('halts a grouped cached-login recovery after three rejected redispatches', async () => {
+  it('retains a same-source rejection count through a mixed recovery round', async () => {
     await writeState(statePath, {
       ...READY_STATE,
       build: 'done',
@@ -1248,7 +1248,12 @@ describe('conductor auth-park: daemon-token mode', () => {
       stepRunner: {
         run: vi.fn(async (step: StepName) => {
           calls.push(step);
-          return step === 'manual_test' ? codexCachedLoginFailure() : { success: true };
+          if (step === 'manual_test') {
+            return calls.filter((candidate) => candidate === step).length === 1
+              ? codexCachedLoginFailure()
+              : { success: true };
+          }
+          return step === 'prd_audit' ? codexCachedLoginFailure() : { success: true };
         }),
       },
       events,
@@ -1263,44 +1268,9 @@ describe('conductor auth-park: daemon-token mode', () => {
 
     await conductor.run();
 
-    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(4);
-    expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
-    expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
-    expect(halts).toEqual([expect.stringContaining('grouped member "manual_test" was rejected three times')]);
-    expect(halts[0]).toContain('Codex cached-login authentication');
-    expect(halts[0]).toContain('Sign in again to Codex');
-    expect(halts[0]).toContain('re-queue this feature');
-    const saved = JSON.parse(await (await import('node:fs/promises')).readFile(statePath, 'utf8')) as ConductState;
-    expect(saved.manual_test).toBe('failed');
-    expect(saved.prd_audit).toBe('done');
-    expect(saved.architecture_review_as_built).toBe('done');
-    expect(saved['validation__prd_audit' as keyof ConductState]).toBe('done');
-    expect(saved['validation__architecture_review_as_built' as keyof ConductState]).toBe('done');
-
-    await unlink(join(dir, '.pipeline/HALT'));
-    const resumedCalls: StepName[] = [];
-    const resumed = new Conductor({
-      stateFilePath: statePath,
-      stepRunner: {
-        run: vi.fn(async (step: StepName) => {
-          resumedCalls.push(step);
-          return { success: true };
-        }),
-      },
-      events,
-      projectRoot: dir,
-      fromStep: 'manual_test',
-      mode: 'auto',
-      maxRetries: 3,
-      sleepFn: vi.fn(async () => {}),
-      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
-      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
-    });
-    await resumed.run();
-
-    expect(resumedCalls.filter((step) => step === 'manual_test')).toHaveLength(1);
-    expect(resumedCalls).not.toContain('prd_audit');
-    expect(resumedCalls).not.toContain('architecture_review_as_built');
+    expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(4);
+    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(2);
+    expect(halts).toEqual([expect.stringContaining('grouped member "prd_audit" was rejected three times')]);
   });
 
   it('applies the grouped recovery bound again after a cleared halt when the credential remains rejected', async () => {
