@@ -1,4 +1,5 @@
 // Covers: task:3
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { checkpointComposerRun } from '../../../src/engine/engineer/checkpoint.js';
 
@@ -50,6 +51,20 @@ function fixture(options: { dirty?: string[]; owner?: string; provider?: string;
       provider: options.provider,
     },
   };
+}
+
+const STORIES_SHA256 = createHash('sha256').update('# Stories\n\nStatus: Accepted\n').digest('hex');
+
+function committedRunRecord(steps: Record<string, unknown>): string {
+  return JSON.stringify({
+    schemaVersion: 1,
+    slug: 'demo',
+    track: 'technical',
+    steps,
+    needsReconfirm: [],
+    ownerHistory: [],
+    notes: {},
+  });
 }
 
 describe('checkpointComposerRun', () => {
@@ -161,5 +176,46 @@ describe('checkpointComposerRun', () => {
     expect(saved.steps.plan.artifacts.map((artifact: { path: string }) => artifact.path)).toEqual(
       expect.arrayContaining(['.docs/plans/saved.md', '.docs/plans/dirty.md']),
     );
+  });
+
+  it('accepts a step artifact that an earlier checkpoint already committed (#3799)', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    f.files.set('.docs/composer-runs/demo.json', committedRunRecord({}));
+    const deps = {
+      ...f.deps,
+      changeSet: async () => ['.docs/track/demo.md', '.docs/stories/demo.md', '.docs/stories/gone.md'],
+    };
+
+    await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'accepted' }, deps);
+
+    const saved = JSON.parse(f.files.get('.docs/composer-runs/demo.json')!);
+    expect(saved.steps.stories).toMatchObject({
+      state: 'accepted',
+      artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+    });
+    expect(f.calls).toContainEqual(['commit', '-m', 'composer checkpoint: demo stories']);
+  });
+
+  it('keeps an identical clean retry of an already-recorded committed artifact a no-op (#3799)', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    const recorded = committedRunRecord({
+      stories: {
+        state: 'accepted',
+        actor: 'machine-owner',
+        provider: 'codex',
+        at: '2026-11-08T11:00:00.000Z',
+        artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+      },
+    });
+    f.files.set('.docs/composer-runs/demo.json', recorded);
+    const deps = { ...f.deps, changeSet: async () => ['.docs/stories/demo.md'] };
+
+    const result = await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'accepted' }, deps);
+
+    expect(result.committed).toBe(false);
+    expect(f.files.get('.docs/composer-runs/demo.json')).toBe(recorded);
+    expect(f.calls.some(([command]) => command === 'add' || command === 'commit')).toBe(false);
   });
 });
