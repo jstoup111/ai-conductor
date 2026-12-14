@@ -21,7 +21,7 @@ vi.mock('../../src/engine/owner-gate/machine-identity.js', async (importOriginal
 }));
 
 import { Conductor, routeTypedPrdAuditOverScope, type PrdAuditOverScopeRoute, type StepRunner } from '../../src/engine/conductor.js';
-import { AcceptedWideningDecisionStore, renderOverScopeDecisionBlock, type AcceptedWideningDecision, type IntentRelation } from '../../src/engine/accepted-widenings.js';
+import { AcceptedWideningDecisionStore, renderOverScopeDecisionBlock, type AcceptedWideningHumanDecision, type IntentRelation } from '../../src/engine/accepted-widenings.js';
 import { capturePrdWideningDecisions } from '../../src/engine/prd-widening-capture.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { writeState } from '../../src/engine/state.js';
@@ -66,8 +66,8 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
 
   const refuseDecision = (
     criterion: string,
-    overrides: Partial<AcceptedWideningDecision> = {},
-  ): AcceptedWideningDecision => ({
+    overrides: Partial<AcceptedWideningHumanDecision> = {},
+  ): AcceptedWideningHumanDecision => ({
     id: 'dec-1',
     criterion,
     authority: 'refuse',

@@ -6,10 +6,17 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
-import { ACCEPTED_WIDENINGS_PATH, AcceptedWideningDecisionStore, type AcceptedWideningDecisionInput } from '../../src/engine/accepted-widenings.js';
+import { ACCEPTED_WIDENINGS_PATH, AcceptedWideningDecisionStore, policyFindingIdentity, type AcceptedWideningDecision, type AcceptedWideningDecisionInput, type AcceptedWideningPolicyDecisionInput } from '../../src/engine/accepted-widenings.js';
 import { preparePrdWideningEntry } from '../../src/engine/prd-widening-entry.js';
 
 describe('preparePrdWideningEntry', () => {
+  const isPolicyDecisionInput = (input: AcceptedWideningDecisionInput): input is AcceptedWideningPolicyDecisionInput =>
+    'actor' in input && input.actor === 'policy';
+  const recordedDecision = (input: AcceptedWideningDecisionInput, id: string, revision: number): AcceptedWideningDecision =>
+    isPolicyDecisionInput(input)
+      ? { ...input, id, revision, findingId: policyFindingIdentity(input.criterion, input.finding) }
+      : { ...input, id, revision };
+
   it('returns capture defects rather than hiding them before routing', async () => {
     const result = await preparePrdWideningEntry({
       projectRoot: '/not-read', feature: { version: 1, repository: 'acme/repo', feature: 'feature' }, priorHalt: '```json over-scope-decisions\nnot-json\n```',
@@ -40,7 +47,7 @@ describe('preparePrdWideningEntry', () => {
       }, { attemptId: 'attempt', codeStamp: 'head' });
       const append = vi.fn(async (input: AcceptedWideningDecisionInput) => ({
         ok: true as const,
-        decision: { id: input.criterion, revision: 1, ...input },
+        decision: recordedDecision(input, input.criterion, 1),
       }));
       const result = await preparePrdWideningEntry({
         projectRoot, feature: { version: 1, repository: 'acme/repo', feature: 'feature' },
