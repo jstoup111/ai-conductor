@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "kickback-budget-inspect-gate-fails-as-unknown-comm",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3315",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "d95de6d3aa277f13e873d2db30053ee26d1159ae97e06b344c696e62314f0bcf"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:50:52.535Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+          "sha256": "d51467ddf419c9177bfedfcb6bf98370d362eed54549cce3b1d864a4b3866bff"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+        "sha256": "d95de6d3aa277f13e873d2db30053ee26d1159ae97e06b344c696e62314f0bcf"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+        "sha256": "d51467ddf419c9177bfedfcb6bf98370d362eed54549cce3b1d864a4b3866bff"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Product track. Preserve all-gate inspection and identify malformed input across the command family under D3."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Small. One command and one integration boundary."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
-        "sha256": "d95de6d3aa277f13e873d2db30053ee26d1159ae97e06b344c696e62314f0bcf"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:50:39.155Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3315"
+    "at": "2026-12-14T01:50:52.535Z"
+  }
 }
