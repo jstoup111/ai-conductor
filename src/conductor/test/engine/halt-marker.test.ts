@@ -68,8 +68,13 @@ describe('writeHaltMarker', () => {
     const lease = await acquireFeatureDispatchLease(root, root.split('/').at(-1)!, 'interactive conductor run');
     expect(lease.kind).toBe('acquired');
     if (lease.kind !== 'acquired') return;
-    await expect(writeHaltMarker(root, 'interactive halt', 'needs-human')).resolves.toEqual({ status: 'written' });
-    await lease.lease.release();
+    try {
+      await expect(writeHaltMarker(root, 'interactive halt', 'needs-human')).resolves.toEqual({ status: 'written' });
+      await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toContain('interactive halt');
+      await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toContain('needs-human');
+    } finally {
+      await lease.lease.release();
+    }
   });
 
   it('commits a record and emits its push-refusal outcome for a needs-human halt', async () => {
