@@ -538,6 +538,42 @@ Status: APPROVED
     });
   });
 
+  // Covers: S5.1, S5.2
+  it('assigns enabled checks to source-qualified components and widens a changed governing artifact', async () => {
+    const root = await fixture();
+    const initial = await buildAsBuiltProjection(root);
+    if (!initial.ok) throw new Error('expected an initial projection');
+
+    expect(initial.projection.assignment.obligations).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        key: 'reachability:tracked.ts',
+        check: 'reachability',
+        component: 'tracked.ts',
+        references: expect.arrayContaining([{ kind: 'source', path: 'tracked.ts' }]),
+      }),
+    ]));
+
+    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR\n\nStatus: APPROVED\n\n## Decision\n\n1. Changed governing decision.\n`);
+    await commit(root, 'change governing decision');
+    const widened = await buildAsBuiltProjection(root);
+    if (!widened.ok) throw new Error('expected widened projection');
+
+    expect(widened.projection.assignment.obligations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ check: 'reachability', component: 'tracked.ts' }),
+      expect.objectContaining({ check: 'adrCompliance', component: 'tracked.ts' }),
+      expect.objectContaining({ check: 'diagramDrift', component: 'tracked.ts' }),
+    ]));
+  });
+
+  // Covers: S5.3
+  it('refuses an over-limit assignment instead of omitting architecture obligations', async () => {
+    const root = await fixture();
+    await expect(buildAsBuiltProjection(root, { assignmentBytes: 1 })).resolves.toEqual({
+      ok: false,
+      fault: { dimension: 'assignment', actual: expect.any(Number), limit: 1 },
+    });
+  });
+
   it('fails closed when the sealed stories or a governing ADR cannot be read as authoritative input', async () => {
     const root = await fixture();
     await rm(join(root, '.docs', 'stories', 'feature.md'));

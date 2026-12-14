@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative } from 'node:path';
 
 import { findArtifactFiles, adrApprovalStatus, extractAuthoritativeStoryCriteria, parseAdrDecisions } from './artifacts.js';
-import { resolveAsBuiltPolicy, type AsBuiltPolicy } from './as-built-policy.js';
+import { resolveAsBuiltPolicy, type AsBuiltCheck, type AsBuiltPolicy } from './as-built-policy.js';
 import type { ComplexityTier } from '../types/index.js';
 import { splitRow, isSeparatorRow } from './coherence-parse.js';
 import { readPendingAsBuiltRemediationFindings } from './kickback-ledger.js';
@@ -13,7 +13,7 @@ import { worktreeManifestSource } from './feature-manifest-source.js';
 import { makeGitRunner, originDefaultBranch, resolveBase, type GitRunner } from './rebase.js';
 
 /** Incremented only when the deterministic projection contract changes. */
-export const AS_BUILT_PROJECTION_VERSION = 1;
+export const AS_BUILT_PROJECTION_VERSION = 2;
 
 /** Explicit UTF-8 byte limits for the engine-rendered as-built input projection. */
 export const AS_BUILT_PROJECTION_LIMITS = {
@@ -22,6 +22,7 @@ export const AS_BUILT_PROJECTION_LIMITS = {
   planTasksBytes: 256 * 1024,
   storyCriteriaBytes: 256 * 1024,
   governingAdrDecisionsBytes: 256 * 1024,
+  assignmentBytes: 256 * 1024,
 } as const;
 
 export interface AsBuiltProjectionLimits {
@@ -30,6 +31,27 @@ export interface AsBuiltProjectionLimits {
   readonly planTasksBytes: number;
   readonly storyCriteriaBytes: number;
   readonly governingAdrDecisionsBytes: number;
+  readonly assignmentBytes: number;
+}
+
+/** A source-qualified input supporting one engine-selected architecture obligation. */
+export interface AsBuiltObligationReference {
+  readonly kind: 'source' | 'adr' | 'diagram';
+  readonly path: string;
+}
+
+/** A requested check against one production component.  Display labels never identify components. */
+export interface AsBuiltObligation {
+  readonly key: string;
+  readonly check: AsBuiltCheck;
+  readonly component: string;
+  readonly references: readonly AsBuiltObligationReference[];
+}
+
+/** Versioned engine assignment, separate from the reviewer’s substantive result. */
+export interface AsBuiltAssignment {
+  readonly version: 1;
+  readonly obligations: readonly AsBuiltObligation[];
 }
 
 export interface AsBuiltProjection {
@@ -53,6 +75,7 @@ export interface AsBuiltProjection {
     readonly governingClause: string;
     readonly summary: string;
   }[];
+  readonly assignment: AsBuiltAssignment;
 }
 
 export type AsBuiltProjectionResult =
@@ -142,6 +165,40 @@ function projectionSectionBytes(lines: readonly string[]): number {
 
 function projectionLimitFault(dimension: string, actual: number, limit: number): AsBuiltProjectionResult {
   return { ok: false, fault: { dimension, actual, limit } };
+}
+
+function isProductionComponent(path: string): boolean {
+  return !path.startsWith('.docs/') && !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(path) && /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(path);
+}
+
+function buildAssignment(
+  changedFiles: readonly AsBuiltProjection['diff']['changedFiles'][number][],
+  policy: AsBuiltPolicy,
+  governingAdrs: readonly AsBuiltProjection['governingAdrs'][number][],
+  diagrams: readonly string[],
+): AsBuiltAssignment {
+  const components = changedFiles.map((file) => file.path).filter(isProductionComponent);
+  const fallback = components.length === 0 ? ['<global>'] : [...new Set(components)].sort();
+  const changedPaths = new Set(changedFiles.map((file) => file.path));
+  const changedAdrs = governingAdrs.filter((adr) => changedPaths.has(`.docs/decisions/${adr.stem}.md`));
+  const changedDiagrams = diagrams.filter((diagram) => changedPaths.has(diagram));
+  const obligations: AsBuiltObligation[] = [];
+  for (const [check, checkPolicy] of Object.entries(policy) as [AsBuiltCheck, AsBuiltPolicy[AsBuiltCheck]][]) {
+    if (!checkPolicy.enabled) continue;
+    for (const component of fallback) {
+      const references: AsBuiltObligationReference[] = component === '<global>'
+        ? []
+        : [{ kind: 'source', path: component }];
+      if (check === 'adrCompliance') {
+        references.push(...changedAdrs.map((adr) => ({ kind: 'adr' as const, path: `.docs/decisions/${adr.stem}.md` })));
+      }
+      if (check === 'diagramDrift') {
+        references.push(...changedDiagrams.map((path) => ({ kind: 'diagram' as const, path })));
+      }
+      obligations.push({ key: `${check}:${component}`, check, component, references });
+    }
+  }
+  return { version: 1, obligations };
 }
 
 function decodeGitQuotedPath(encoded: string): string {
@@ -394,6 +451,9 @@ export async function buildAsBuiltProjection(
   const changedFiles = parseNumstat(numstat.stdout);
   const diff = projectDiff(hunks.stdout, limits);
   if (!diff.ok) return { ok: false, fault: { dimension: 'diff', detail: diff.detail } };
+  const assignment = buildAssignment(changedFiles, policy, governingAdrs, diagrams);
+  const assignmentBytes = utf8Bytes(JSON.stringify(assignment));
+  if (assignmentBytes > limits.assignmentBytes) return projectionLimitFault('assignment', assignmentBytes, limits.assignmentBytes);
 
   return {
     ok: true,
@@ -408,6 +468,7 @@ export async function buildAsBuiltProjection(
       priorFindings: pending.findings.map(({ finding, class: findingClass, governingClause, summary }) => ({
         finding, class: findingClass, governingClause, summary,
       })),
+      assignment,
     },
   };
 }
@@ -436,6 +497,9 @@ export function renderAsBuiltProjection(projection: AsBuiltProjection): string {
       : projection.governingAdrs.flatMap((adr) => [`- ${adr.stem}`, ...adr.decisions.map((decision) => `  - D${decision.id}: ${decision.text}`)])),
     '', 'PRIOR FINDINGS:',
     ...projection.priorFindings.map((finding) => `- ${finding.finding} | ${finding.class} | ${finding.governingClause} | ${finding.summary}`),
+    '', 'ASSIGNED ARCHITECTURE OBLIGATIONS:',
+    ...projection.assignment.obligations.map((obligation) =>
+      `- ${obligation.key} | ${obligation.references.map((reference) => `${reference.kind}:${reference.path}`).join(', ') || 'global'}`),
   ];
   return `${lines.join('\n')}\n`;
 }

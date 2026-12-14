@@ -25,6 +25,18 @@ export interface AsBuiltDriftNote {
   readonly unexercised?: { readonly primitive: string; readonly signature: string };
 }
 
+/** Positive reviewer evidence for an engine-assigned architecture obligation. */
+export interface AsBuiltPositiveCoverage {
+  readonly key: string;
+  readonly references: readonly string[];
+}
+
+/** The small assignment view needed to bind a provider result to engine-owned evidence. */
+export interface AsBuiltCoverageAssignment {
+  readonly key: string;
+  readonly references: readonly { readonly path: string }[];
+}
+
 export type AsBuiltGoverningReference =
   | { readonly kind: 'adr-decision'; readonly stem: string; readonly decision: number }
   | { readonly kind: 'plan-task'; readonly taskId: string };
@@ -41,6 +53,8 @@ interface AsBuiltVerdictBase {
   readonly version: typeof AS_BUILT_VERDICT_CONTRACT_VERSION;
   readonly reachability: readonly AsBuiltReachability[];
   readonly driftNotes: readonly AsBuiltDriftNote[];
+  /** Optional for legacy full-review records; scoped dispatches require it against their assignment. */
+  readonly coverage?: readonly AsBuiltPositiveCoverage[];
 }
 
 export type AsBuiltProviderVerdict =
@@ -113,6 +127,16 @@ export const AS_BUILT_VERDICT_SCHEMA = deepFreeze({
             type: 'object', additionalProperties: false, required: ['primitive', 'signature'],
             properties: { primitive: { type: 'string' }, signature: { type: 'string' } },
           },
+        },
+      },
+    },
+    coverage: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['key', 'references'],
+        properties: {
+          key: { type: 'string' },
+          references: { type: 'array', items: { type: 'string' } },
         },
       },
     },
@@ -219,6 +243,44 @@ function parseDriftNotes(value: unknown): Parsed<readonly AsBuiltDriftNote[]> {
     notes.push({ note: item.note, unexercised: { primitive: item.unexercised.primitive, signature: item.unexercised.signature } });
   }
   return { ok: true, value: notes };
+}
+
+function parseCoverage(value: unknown): Parsed<readonly AsBuiltPositiveCoverage[] | undefined> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (!Array.isArray(value)) return rejected('coverage', 'an array of positive assigned-obligation coverage is required');
+  const coverage: AsBuiltPositiveCoverage[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (!record(entry) || !exactKeys(entry, ['key', 'references'])) {
+      return rejected(`coverage[${index}]`, 'exactly key and references are required');
+    }
+    if (!nonEmptyText(entry.key)) return rejected(`coverage[${index}].key`, 'a non-empty assigned obligation key is required');
+    if (!Array.isArray(entry.references) || !entry.references.every(nonEmptyText)) {
+      return rejected(`coverage[${index}].references`, 'a non-empty array of current source references is required');
+    }
+    coverage.push({ key: entry.key, references: entry.references });
+  }
+  if (new Set(coverage.map((entry) => entry.key)).size !== coverage.length) {
+    return rejected('coverage', 'each assigned obligation may have exactly one positive coverage entry');
+  }
+  return { ok: true, value: coverage };
+}
+
+/**
+ * A clean verdict proves nothing for a scoped review unless every requested
+ * obligation has one positive, current evidence record.  The caller owns the
+ * projection and decides how an incomplete result is routed.
+ */
+export function hasCompleteAsBuiltCoverage(
+  coverage: readonly AsBuiltPositiveCoverage[] | undefined,
+  assignment: readonly AsBuiltCoverageAssignment[],
+): boolean {
+  if (coverage === undefined || coverage.length !== assignment.length) return false;
+  const byKey = new Map(coverage.map((entry) => [entry.key, entry]));
+  if (byKey.size !== coverage.length) return false;
+  return assignment.every((obligation) => {
+    const entry = byKey.get(obligation.key);
+    return entry !== undefined && obligation.references.every((reference) => entry.references.includes(reference.path));
+  });
 }
 
 function parseReference(value: unknown, field: string): Parsed<AsBuiltGoverningReference> {
@@ -332,34 +394,40 @@ export function validateAsBuiltVerdict(input: unknown): ValidateAsBuiltVerdictRe
   }
   const driftNotes = parseDriftNotes(value.driftNotes);
   if (!driftNotes.ok) return driftNotes;
+  const coverage = parseCoverage(value.coverage);
+  if (!coverage.ok) return coverage;
+  const base = { reachability: reachability.value, driftNotes: driftNotes.value, ...(coverage.value === undefined ? {} : { coverage: coverage.value }) };
 
   if (value.verdict === 'APPROVED' || value.verdict === 'APPROVED WITH DRIFT NOTES') {
     if (value.findings !== undefined) return rejected('findings', `findings are not permitted for an ${value.verdict} verdict`);
-    const unexpected = unexpectedKey(value, ['version', 'verdict', 'reachability', 'driftNotes']);
+    const allowed = ['version', 'verdict', 'reachability', 'driftNotes', ...(coverage.value === undefined ? [] : ['coverage'])];
+    const unexpected = unexpectedKey(value, allowed);
     if (unexpected !== undefined) return rejected(unexpected, `only version, verdict, reachability, and driftNotes are permitted for an ${value.verdict} verdict`);
-    if (!exactKeys(value, ['version', 'verdict', 'reachability', 'driftNotes'])) {
+    if (!exactKeys(value, allowed)) {
       return rejected('verdict', 'APPROVED verdicts permit no fields beyond version, verdict, reachability, and driftNotes');
     }
-    return { ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: value.verdict, reachability: reachability.value, driftNotes: driftNotes.value } };
+    return { ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: value.verdict, ...base } };
   }
   if (value.verdict === 'PLAN_GAP') {
     if (typeof value.outcomeDelivered !== 'boolean') return rejected('outcomeDelivered', 'a boolean is required');
     if (!nonEmptyText(value.affectedOutcome)) return rejected('affectedOutcome', 'non-empty outcome prose is required');
-    const unexpected = unexpectedKey(value, ['version', 'verdict', 'reachability', 'driftNotes', 'outcomeDelivered', 'affectedOutcome']);
+    const allowed = ['version', 'verdict', 'reachability', 'driftNotes', 'outcomeDelivered', 'affectedOutcome', ...(coverage.value === undefined ? [] : ['coverage'])];
+    const unexpected = unexpectedKey(value, allowed);
     if (unexpected !== undefined) return rejected(unexpected, 'only version, verdict, reachability, driftNotes, outcomeDelivered, and affectedOutcome are permitted for a PLAN_GAP verdict');
-    if (!exactKeys(value, ['version', 'verdict', 'reachability', 'driftNotes', 'outcomeDelivered', 'affectedOutcome'])) {
+    if (!exactKeys(value, allowed)) {
       return rejected('verdict', 'PLAN_GAP requires only version, verdict, reachability, driftNotes, outcomeDelivered, and affectedOutcome');
     }
-    return { ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'PLAN_GAP', reachability: reachability.value, driftNotes: driftNotes.value, outcomeDelivered: value.outcomeDelivered, affectedOutcome: value.affectedOutcome } };
+    return { ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'PLAN_GAP', ...base, outcomeDelivered: value.outcomeDelivered, affectedOutcome: value.affectedOutcome } };
   }
-  if (!exactKeys(value, ['version', 'verdict', 'reachability', 'driftNotes', 'findings', 'violations', 'resolution'])) {
+  const blockedAllowed = ['version', 'verdict', 'reachability', 'driftNotes', 'findings', 'violations', 'resolution', ...(coverage.value === undefined ? [] : ['coverage'])];
+  if (!exactKeys(value, blockedAllowed)) {
     return rejected('verdict', 'BLOCKED requires only version, verdict, reachability, driftNotes, findings, violations, and resolution');
   }
   const findings = parseFindings(value.findings);
   if (!findings.ok) return findings;
   if (!nonEmptyText(value.violations)) return rejected('violations', 'non-empty violation prose is required');
   if (!nonEmptyText(value.resolution)) return rejected('resolution', 'non-empty resolution prose is required');
-  return { ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'BLOCKED', reachability: reachability.value, driftNotes: driftNotes.value, findings: findings.value, violations: value.violations, resolution: value.resolution } };
+  return { ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'BLOCKED', ...base, findings: findings.value, violations: value.violations, resolution: value.resolution } };
 }
 
 /** Resolve every typed governing reference against the worktree's approved ADRs and active plan. */

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 import {
   AS_BUILT_VERDICT_CONTRACT_VERSION,
   AS_BUILT_VERDICT_SCHEMA,
+  hasCompleteAsBuiltCoverage,
   renderAsBuiltVerdictShape,
   resolveAsBuiltReferences,
   validateAsBuiltVerdict,
@@ -660,5 +661,40 @@ describe('as-built verdict contract', () => {
       field: 'findings[0].reference.taskId',
       requirement: 'plan task 7 is not declared by the active plan',
     });
+  });
+
+  // Covers: S5.1, S5.3
+  it('requires explicit positive coverage for every requested architecture obligation', () => {
+    expect(validateAsBuiltVerdict({
+      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+      verdict: 'APPROVED',
+      reachability: [],
+      driftNotes: [],
+      coverage: [{ key: 'reachability:src/component.ts', references: ['src/component.ts'] }],
+    })).toMatchObject({ ok: true });
+
+    expect(validateAsBuiltVerdict({
+      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+      verdict: 'APPROVED',
+      reachability: [],
+      driftNotes: [],
+      coverage: [{ key: '', references: [] }],
+    })).toEqual({
+      ok: false,
+      field: 'coverage[0].key',
+      requirement: 'a non-empty assigned obligation key is required',
+    });
+
+    const assignment = [{ key: 'reachability:src/component.ts', references: [{ path: 'src/component.ts' }] }];
+    expect(hasCompleteAsBuiltCoverage(undefined, assignment)).toBe(false);
+    expect(hasCompleteAsBuiltCoverage([], assignment)).toBe(false);
+    expect(hasCompleteAsBuiltCoverage(
+      [{ key: 'reachability:src/component.ts', references: ['stale.ts'] }],
+      assignment,
+    )).toBe(false);
+    expect(hasCompleteAsBuiltCoverage(
+      [{ key: 'reachability:src/component.ts', references: ['src/component.ts'] }],
+      assignment,
+    )).toBe(true);
   });
 });
