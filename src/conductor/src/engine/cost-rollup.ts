@@ -191,16 +191,23 @@ export function toFeatureCostSnapshot(
   };
 }
 
+/**
+ * The sole filesystem boundary for a feature event-log snapshot.  Consumers
+ * that need to correlate a derived value with a durable prefix receive this
+ * port instead of reaching into `.pipeline` themselves.
+ */
+export async function readFeatureEventHistory(worktreeDir: string): Promise<string> {
+  return readFile(join(worktreeDir, '.pipeline', 'events.jsonl'), 'utf-8');
+}
+
 export async function computeCostRollup(worktreeDir: string): Promise<CostRollup> {
   const rollup = zeroRollup();
   const providers: Record<string, ProviderCostRollup> = Object.create(null);
   const dimensions = new Map<string, NonNullable<CostRollup['byDimension']>[number]>();
   const tokenDimensions = new Map<string, NonNullable<CostRollup['tokensByDimension']>[number]>();
-  const eventsPath = join(worktreeDir, '.pipeline', 'events.jsonl');
-
   let raw: string;
   try {
-    raw = await readFile(eventsPath, 'utf-8');
+    raw = await readFeatureEventHistory(worktreeDir);
   } catch {
     rollup.unmetered.count += 1;
     rollup.readErrors = (rollup.readErrors ?? 0) + 1;

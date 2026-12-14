@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 
-import { computeCostRollup, type CostRollup } from './cost-rollup.js';
+import { computeCostRollup, readFeatureEventHistory, type CostRollup } from './cost-rollup.js';
 
 /** Immutable identity for the exact event-log prefix used during settlement. */
 export type FeatureCostCheckpoint =
@@ -73,7 +71,7 @@ export async function captureFeatureCostCheckpoint(
 ): Promise<FeatureCostCheckpoint> {
   const snapshot = await readCheckpoint(
     worktreeRoot,
-    dependencies.readEventHistory ?? (async (root) => readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8')),
+    dependencies.readEventHistory ?? readFeatureEventHistory,
   );
   return snapshot?.checkpoint ?? { kind: 'unavailable' };
 }
@@ -101,7 +99,7 @@ export async function decideVerifiedRepairCost(
 
   const readEventHistory =
     dependencies.readEventHistory ??
-    (async (root: string) => readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'));
+    readFeatureEventHistory;
   const before = await readCheckpoint(input.worktreeRoot, readEventHistory);
   if (!before || !matchesPrefix(before.history, before.checkpoint)) return { kind: 'unavailable' };
   if (input.previousCheckpoint !== undefined && !matchesPrefix(before.history, input.previousCheckpoint)) {
