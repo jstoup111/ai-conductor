@@ -45,6 +45,9 @@ A FIXABLE judgment names exactly one supplied owner. An OVER_SCOPE judgment supp
 intent relation. Use a no-owner observation only for an actual unowned OVER_SCOPE finding. Never
 self-accept or refuse a finding.
 
+Judge every supplied criterion on the current evidence. Use prior laps as context for that current judgment,
+never as its result. Never treat a prior grade, disposition, or repair as approval, and never repeat a prior grade without judging the current evidence.
+
 ## Standalone review
 
 When a human invokes this skill outside the managed engine step, inspect the available stories, plan,
