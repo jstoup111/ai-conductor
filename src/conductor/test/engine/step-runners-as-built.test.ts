@@ -46,6 +46,7 @@ const projection: AsBuiltProjection = {
   diagrams: [],
   governingAdrs: [],
   priorFindings: [],
+  assignment: { version: 1, obligations: [] },
 };
 
 afterEach(async () => {
@@ -414,6 +415,59 @@ describe('architecture_review_as_built native-schema dispatch', () => {
         },
       },
       invokeCalls: 0,
+    });
+  });
+
+  // Covers: S5.1, S5.3
+  it('refuses a scoped clean result that omits an assigned architecture obligation', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'as-built-scoped-coverage-'));
+    dirs.push(projectDir);
+    buildProjection.mockResolvedValue({
+      ok: true,
+      projection: {
+        ...projection,
+        assignment: {
+          version: 1,
+          obligations: [
+            {
+              key: 'reachability:src/first.ts',
+              check: 'reachability',
+              component: 'src/first.ts',
+              references: [{ kind: 'source', path: 'src/first.ts' }],
+            },
+            {
+              key: 'reachability:src/second.ts',
+              check: 'reachability',
+              component: 'src/second.ts',
+              references: [{ kind: 'source', path: 'src/second.ts' }],
+            },
+          ],
+        },
+      },
+    });
+    const invoke = vi.fn(async (): Promise<InvokeResult> => ({
+      success: true,
+      output: 'review complete',
+      exitCode: 0,
+      finalStructuredResult: {
+        ...approvedVerdict(),
+        coverage: [{ key: 'reachability:src/first.ts', references: ['src/first.ts'] }],
+      },
+    }));
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
+
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({
+      success: false,
+      output: 'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
+    });
+    await expect(access(join(projectDir, '.pipeline', 'architecture-review-as-built.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
     });
   });
 
