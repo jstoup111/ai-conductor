@@ -48,6 +48,19 @@ class Clock {
     this.nowMs = end;
     await flush();
   }
+  /** Deliver one deliberately late poll rather than replaying missed intervals. */
+  async lateTick(milliseconds: number): Promise<void> {
+    this.nowMs += milliseconds;
+    for (const timer of this.timers.values()) {
+      timer.next = this.nowMs + timer.every;
+      timer.callback();
+    }
+    await flush();
+  }
+  async tickNow(): Promise<void> {
+    for (const timer of this.timers.values()) timer.callback();
+    await flush();
+  }
 }
 
 async function flush(): Promise<void> { for (let i = 0; i < 12; i += 1) await Promise.resolve(); }
@@ -68,10 +81,13 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
   async function harness(input: {
     sampler?: ProcessTreeCpuSampler;
     config?: Record<string, unknown>;
+    noDeadTurnBlock?: boolean;
     spawnId?: number;
     step?: StepName;
     callerSignal?: AbortSignal;
     executor?: (input: ExecuteProviderCandidatesInput) => Promise<any>;
+    fallbackProvider?: LLMProvider;
+    configuredProviders?: string[];
   } = {}) {
     const root = await mkdtemp(join(tmpdir(), 'provider-dead-turn-'));
     roots.push(root);
@@ -90,13 +106,19 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
           started.resolve(request);
           return input.executor!(request);
         });
-    const runtimes = new ProviderRuntimeSet([{ key: 'codex', provider, lifecycleCapability: { synchronousSpawnPermit: true }, policy: CODEX_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) }]);
+    const runtimes = new ProviderRuntimeSet([
+      { key: 'codex', provider, lifecycleCapability: { synchronousSpawnPermit: true }, policy: CODEX_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) },
+      ...(input.fallbackProvider ? [{ key: 'fallback', provider: input.fallbackProvider, lifecycleCapability: { synchronousSpawnPermit: true }, policy: CODEX_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) }] : []),
+    ]);
     const events = new ConductorEventEmitter();
     const run = withFeatureEventPersistence({ worktreePath: root, globalEvents: events, run: (featureEvents) => {
       const runner = new DefaultStepRunner(provider, 'dead-turn-session', root, {
         mode: 'auto', events: featureEvents,
-        config: { llm_provider: ['codex'], provider_dead_turn: { warn_after_minutes: 1, end_after_minutes: 2, poll_seconds: 30, ...(input.config ?? {}) } } as any,
-        providerExecution: { configuredProviders: ['codex'], runtimes, sessions: new ProviderSessionStore(), executor },
+        config: {
+          llm_provider: input.configuredProviders ?? ['codex'],
+          ...(input.noDeadTurnBlock ? {} : { provider_dead_turn: { warn_after_minutes: 1, end_after_minutes: 2, poll_seconds: 30, ...(input.config ?? {}) } }),
+        } as any,
+        providerExecution: { configuredProviders: input.configuredProviders ?? ['codex'], runtimes, sessions: new ProviderSessionStore(), executor },
         providerDeadTurnSampler: input.sampler ?? { sample: vi.fn(async () => 0) },
         providerDeadTurnMonitor: { now: clock.now, setInterval: clock.setInterval as any, clearInterval: clock.clearInterval as any },
       });
@@ -115,6 +137,10 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     expect(fixture.request.options.abortSignal?.aborted).toBe(true);
     expect(result.output?.split('\n')[0]).toMatch(/^provider-timeout: 2 idle minutes, 0 CPU seconds/);
     expect(result.providerTimeout).toEqual({ idleMinutes: 2, cpuSeconds: 0 });
+    // A dead turn is an ended invocation, not a preparation failure: it must
+    // not create recovery authority or write a lifecycle halt marker.
+    await expect(readFile(join(fixture.root, '.pipeline', 'provider-lifecycle-explore.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(result.haltMarkerWrite).toBeUndefined();
     expect(ledger.map(({ action, idleMinutes }) => ({ action, idleMinutes }))).toEqual([{ action: 'warn', idleMinutes: 1 }, { action: 'end_attempt', idleMinutes: 2 }]);
   });
 
@@ -143,17 +169,23 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
   });
 
   it('does not invoke a fallback candidate when dead-turn supervision ends the dispatch', async () => {
+    const fallbackProvider = fakeProvider();
     let complete!: (value: any) => void;
     const executor = vi.fn(async (request) => {
       request.options.onSpawn?.(123);
-      return new Promise((resolve) => { complete = resolve; });
+      const first = await new Promise<any>((resolve) => { complete = resolve; });
+      // This is the candidate-loop boundary: a normal failed first candidate
+      // would call the configured fallback provider, whereas a dead turn must not.
+      if (!request.options.abortSignal?.aborted) return fallbackProvider.invoke({ sessionId: 'fallback' } as any);
+      return first;
     });
-    const fixture = await harness({ executor });
+    const fixture = await harness({ executor, fallbackProvider, configuredProviders: ['codex', 'fallback'] });
     await fixture.clock.advance(3 * 60_000 + 1);
     complete({ success: false, output: 'cancelled', exitCode: 1, preferredProvider: 'codex', attempts: [] });
     await fixture.run;
     // Candidate execution is bounded to the already-started candidate; a timeout does not enter the fallback loop.
     expect(executor).toHaveBeenCalledTimes(1);
+    expect(fallbackProvider.invoke).not.toHaveBeenCalled();
   });
 
   it('ends build with a monitor-owned signal while leaving the caller signal live', async () => {
@@ -164,7 +196,8 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     expect(fixture.request.options.abortSignal?.aborted).toBe(true);
     expect(caller.signal.aborted).toBe(false);
     fixture.completion.resolve({ success: false, output: 'cancelled', exitCode: 1, preferredProvider: 'codex', attempts: [] });
-    await fixture.run;
+    const result = await fixture.run;
+    expect(result.output?.split('\n')[0]).toMatch(/^provider-timeout:/);
   });
 
   it('does not end a provider whose CPU grows enough to restart every idle episode', async () => {
@@ -177,55 +210,85 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     expect(await deadTurnEvents(fixture.root)).toEqual([]);
   });
 
-  it('resets idle time on provider output and emits no dead-turn event', async () => {
+  it('resets idle time on provider output after warning and emits no end event', async () => {
     const fixture = await harness();
-    for (let interval = 0; interval < 4; interval += 1) {
-      await fixture.clock.advance(45_000);
-      fixture.request.options.onActivity?.();
-    }
+    await fixture.clock.advance(90_000);
+    expect((await deadTurnEvents(fixture.root)).filter((event) => event.action === 'warn')).toHaveLength(1);
+    fixture.request.options.onActivity?.();
+    await fixture.clock.advance(90_000);
     expect(fixture.request.options.abortSignal?.aborted).toBe(false);
     fixture.completion.resolve({ success: true, output: 'output kept flowing', exitCode: 0, preferredProvider: 'codex', attempts: [] });
     await fixture.run;
-    expect(await deadTurnEvents(fixture.root)).toEqual([]);
+    expect((await deadTurnEvents(fixture.root)).filter((event) => event.action === 'end_attempt')).toEqual([]);
   });
 
   it('reports unavailable, without aborting, when spawn has no process id or CPU sampling is unknown', async () => {
-    for (const sampler of [{ sample: vi.fn(async () => 'unknown' as const) }, { sample: vi.fn(async () => 'unknown' as const) }]) {
-      const fixture = await harness({ sampler, spawnId: undefined });
+    for (const { sampler, spawnId } of [
+      { sampler: { sample: vi.fn(async () => 0) }, spawnId: undefined },
+      { sampler: { sample: vi.fn(async () => 'unknown' as const) }, spawnId: 123 }, // failed process-tree read
+      { sampler: { sample: vi.fn(async () => 'unknown' as const) }, spawnId: 123 }, // unsupported platform
+    ]) {
+      const fixture = await harness({ sampler, spawnId });
       await fixture.clock.advance(3 * 60_000);
       expect(fixture.request.options.abortSignal?.aborted).toBe(false);
       fixture.completion.resolve({ success: true, output: 'done', exitCode: 0, preferredProvider: 'codex', attempts: [] });
       await fixture.run;
-      expect((await deadTurnEvents(fixture.root)).filter((event) => event.action === 'unavailable')).toHaveLength(1);
+      expect((await deadTurnEvents(fixture.root)).filter((event) => event.action === 'unavailable' && event.attemptId === 'dead-turn-session:explore')).toHaveLength(1);
     }
   });
 
   it('restarts after a lower CPU sample and ignores a late polling gap', async () => {
-    const samples = [10, 9, 9, 9, 9];
+    const samples = [10, 10, 9, 9, 9, 9, 9, 9, 9];
     const fixture = await harness({ sampler: { sample: vi.fn(async () => samples.shift() ?? 9) } });
     await fixture.clock.advance(90_000);
     expect(fixture.request.options.abortSignal?.aborted).toBe(false);
-    await fixture.clock.advance(2 * 60_000);
+    // The lower sample at 90 seconds starts a fresh two-minute idle episode.
+    await fixture.clock.advance(90_000);
+    expect(fixture.request.options.abortSignal?.aborted).toBe(false);
+    await fixture.clock.advance(30_000);
     expect(fixture.request.options.abortSignal?.aborted).toBe(true);
     fixture.completion.resolve({ success: false, output: 'cancelled', exitCode: 1, preferredProvider: 'codex', attempts: [] });
     await fixture.run;
+
+    const gap = await harness({ sampler: { sample: vi.fn(async () => 0) } });
+    await gap.clock.advance(30_000);
+    await gap.clock.lateTick(2 * 60_000);
+    expect(await deadTurnEvents(gap.root)).toEqual([]);
+    expect(gap.request.options.abortSignal?.aborted).toBe(false);
+    await gap.clock.advance(60_000);
+    expect((await deadTurnEvents(gap.root)).filter((event) => event.action === 'warn')).toHaveLength(1);
+    gap.completion.resolve({ success: true, output: 'done', exitCode: 0, preferredProvider: 'codex', attempts: [] });
+    await gap.run;
   });
 
-  it('warns once without an end threshold and warns again after output starts a new episode', async () => {
-    const fixture = await harness({ config: { warn_after_minutes: 1, end_after_minutes: undefined } });
-    await fixture.clock.advance(11 * 60_000);
+  it('derives warnings from an end-only threshold and warns once per idle episode', async () => {
+    const endOnly = await harness({ config: { warn_after_minutes: undefined, end_after_minutes: 40 } });
+    // Establish the CPU baseline at dispatch time; the subsequent twenty
+    // minutes are a single silent, idle episode.
+    await endOnly.clock.tickNow();
+    await endOnly.clock.advance(20 * 60_000);
+    expect((await deadTurnEvents(endOnly.root)).some((event) => event.action === 'warn')).toBe(true);
+    endOnly.completion.resolve({ success: true, output: 'done', exitCode: 0, preferredProvider: 'codex', attempts: [] });
+    await endOnly.run;
+
+    const fixture = await harness({ config: { warn_after_minutes: 1, end_after_minutes: 4 } });
+    await fixture.clock.advance(90_000);
+    await fixture.clock.advance(2 * 60_000);
+    expect((await deadTurnEvents(fixture.root)).filter((event) => event.action === 'warn')).toHaveLength(1);
     fixture.request.options.onActivity?.();
     await fixture.clock.advance(60_000);
     expect(fixture.request.options.abortSignal?.aborted).toBe(false);
     fixture.completion.resolve({ success: true, output: 'done', exitCode: 0, preferredProvider: 'codex', attempts: [] });
     await fixture.run;
-    expect((await deadTurnEvents(fixture.root)).filter((event) => event.action === 'warn')).toHaveLength(2);
+    expect((await deadTurnEvents(fixture.root)).filter((event) => event.action === 'warn')).toEqual([
+      expect.objectContaining({ idleMinutes: 1 }), expect.objectContaining({ idleMinutes: 1 }),
+    ]);
   });
 
-  it('is inert when both thresholds are absent, including a max_cpu_percent-only block', async () => {
-    for (const config of [{ warn_after_minutes: undefined, end_after_minutes: undefined }, { warn_after_minutes: undefined, end_after_minutes: undefined, max_cpu_percent: 2, poll_seconds: 30 }]) {
+  it('is inert when the provider_dead_turn block is absent or has no thresholds', async () => {
+    for (const { config, noDeadTurnBlock } of [{ config: undefined, noDeadTurnBlock: true }, { config: { warn_after_minutes: undefined, end_after_minutes: undefined, max_cpu_percent: 2, poll_seconds: 30 }, noDeadTurnBlock: false }]) {
       const sampler = { sample: vi.fn(async () => 0) };
-      const fixture = await harness({ config, sampler });
+      const fixture = await harness({ config, noDeadTurnBlock, sampler });
       await fixture.clock.advance(10 * 60 * 60_000);
       expect(sampler.sample).not.toHaveBeenCalled();
       expect(fixture.request.options.abortSignal).toBeUndefined();
