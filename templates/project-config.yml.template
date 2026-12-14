@@ -170,6 +170,11 @@
 # Default: poll_seconds 30, quiet_minutes 15, heartbeat_minutes 5, enabled true.
 # Changing it: changes how quickly a quiet build is noticed and how chatty progress events are; enabled false turns the watcher off.
 # Reference: https://jstoup111.github.io/ai-conductor/reference/configuration — the ai-conductor agent can set the value on request.
+# Controls: provider_dead_turn — supervision for a provider invocation that has neither emitted output nor used CPU.
+# Allowed: an object with optional warn_after_minutes and end_after_minutes (positive finite numbers, with warning before end), max_cpu_percent (greater than 0 through 100), and poll_seconds (positive finite, no longer than the warning threshold).
+# Default: unset; provider invocations run without dead-turn supervision. When configured, max_cpu_percent defaults to 1 and poll_seconds to 60; an end threshold without a warning threshold warns halfway to the end.
+# Changing it: warns or cancels only an invocation that is both silent and CPU-idle; set an end threshold to stop a stuck attempt and let its ordinary retry policy handle the failure.
+# Reference: https://jstoup111.github.io/ai-conductor/reference/configuration — the ai-conductor agent can set the value on request.
 # Controls: provider_stream — the minimum spacing between live provider-stream progress events.
 # Allowed: an object with min_interval_ms, a finite number of milliseconds; zero or a negative value selects the default.
 # Default: min_interval_ms 5000.
