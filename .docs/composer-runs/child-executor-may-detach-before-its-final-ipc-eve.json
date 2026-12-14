@@ -2,408 +2,25 @@
   "schemaVersion": 1,
   "slug": "child-executor-may-detach-before-its-final-ipc-eve",
   "track": "technical",
-  "sourceRef": "jstoup111/ai-conductor#3650",
   "steps": {
     "explore": {
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-14T01:41:55.733Z",
+      "at": "2026-12-14T02:04:21.431Z",
       "artifacts": [
         {
           "path": ".docs/track/child-executor-may-detach-before-its-final-ipc-eve.md",
           "sha256": "75eb1257f4b1054178ea3eeea787ec6ebeeab1fdb22c5bbb3075a3d69410c89b"
-        },
-        {
-          "path": ".docs/track/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-          "sha256": "6e5b15e4d92fa02ff494b362695e783e2203eaa4fe790fbd5ed129f9336cd0aa"
-        },
-        {
-          "path": ".docs/track/bound-repeated-rate-limit-waits-and-record-them-on.md",
-          "sha256": "b01ef0b32d57806e9999031122d256dc40b9a4e0cf8f1fc3c436987c8fe2b671"
-        },
-        {
-          "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md",
-          "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
-        },
-        {
-          "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
-          "sha256": "870fb9c9cd3e9ac355491ab60ace1a859cd764ec9f71053ced1cfe21dc0cbc2b"
-        },
-        {
-          "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-          "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
-        },
-        {
-          "path": ".docs/track/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-          "sha256": "2227ad8b0e32d85425b631ae5e5ba4ac48c5affd42399ea4aefc5714c6474f52"
-        },
-        {
-          "path": ".docs/track/record-executor-child-memory-growth-and-oom-kills-.md",
-          "sha256": "a80963bb7e0a1fa6fc0d6a6299d7f87cef72e4230143e5dbbaa483698b36d8eb"
-        },
-        {
-          "path": ".docs/track/validation-group-auth-recovery-redispatches-foreve.md",
-          "sha256": "fb9c58a9d2d4e1dce32aadb049f6b69ffce276e38ffe5ad25a4247d2544cd5e4"
-        }
-      ]
-    },
-    "complexity": {
-      "state": "accepted",
-      "actor": "jstoup111",
-      "provider": "unrecorded",
-      "at": "2026-12-14T01:42:12.237Z",
-      "artifacts": [
-        {
-          "path": ".docs/complexity/child-executor-may-detach-before-its-final-ipc-eve.md",
-          "sha256": "1c179881f71ad069e44d1ddbe196b7a5f9cd7f2f070f904b48a7f1be91686ed2"
-        },
-        {
-          "path": ".docs/complexity/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-          "sha256": "d3f9c420e117199bb9c489d8005943da5912ee095378081b0c881745a817ef25"
-        },
-        {
-          "path": ".docs/complexity/bound-repeated-rate-limit-waits-and-record-them-on.md",
-          "sha256": "93af793addaaf20303091d5e5f231487d55d6449abe6576574cba8d411d1364f"
-        },
-        {
-          "path": ".docs/complexity/bound-stale-citation-re-dispatch-across-remediatio.md",
-          "sha256": "8ad2972c180e76bc37d96c4cacbeb68dbb28d2890db868f8aa8e5c3836c24310"
-        },
-        {
-          "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md",
-          "sha256": "e1c0157ff0ca8e23393f0534a341af9c6a6f68fe36b20fb6297a02aaf25efd5b"
-        },
-        {
-          "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-          "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
-        },
-        {
-          "path": ".docs/complexity/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-          "sha256": "1adade19d9d32e9a7d751dbc4397aeb00ed3df9c3876e62aec6444133f0ba92f"
-        },
-        {
-          "path": ".docs/complexity/record-executor-child-memory-growth-and-oom-kills-.md",
-          "sha256": "43a650b1091df9e28c86a583764dd8351209ac53c4a32e2f5be3eadc3e2793e9"
-        },
-        {
-          "path": ".docs/complexity/validation-group-auth-recovery-redispatches-foreve.md",
-          "sha256": "89c08abeb83916309bfbdc4c99134bf26494ff782b2e491826d4a85d522ec3af"
-        }
-      ]
-    },
-    "stories": {
-      "state": "accepted",
-      "actor": "jstoup111",
-      "provider": "unrecorded",
-      "at": "2026-12-14T01:42:39.313Z",
-      "artifacts": [
-        {
-          "path": ".docs/stories/child-executor-may-detach-before-its-final-ipc-eve.md",
-          "sha256": "938e4a4a5ae220a23b1cd1b6c03c1b89b8e0e843bf6d0c5ac3766ce18653f676"
-        },
-        {
-          "path": ".docs/stories/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-          "sha256": "a1eb92b5fb6d887e2b7da8a732ba84e3a43983af8cd642897fdfae743f18bae8"
-        },
-        {
-          "path": ".docs/stories/bound-repeated-rate-limit-waits-and-record-them-on.md",
-          "sha256": "5c9cc48b613d1467d3e730729461376e8881616433bf84acbeb4e90956ffcb24"
-        },
-        {
-          "path": ".docs/stories/bound-stale-citation-re-dispatch-across-remediatio.md",
-          "sha256": "46e8425a1a95afe3e3c943a4daf84bb0b7c5467b7736ac6897d18451b5404664"
-        },
-        {
-          "path": ".docs/stories/build-review-re-judges-what-the-plan-architecture-.md",
-          "sha256": "62b1e925421119645afe3147037c154728e0f9a3623b83574efb2c51a7a9b1e7"
-        },
-        {
-          "path": ".docs/stories/child-build-halts-needs-human-on-another-child-s-a.md",
-          "sha256": "80a33b25cb9e8b4ce1e0f3224370ca06e5ff7446ae60199d5257a44758aadd06"
-        },
-        {
-          "path": ".docs/stories/daemon-build-review-can-wedge-before-provider-laun.md",
-          "sha256": "dd0f573c6a50e05da2a7d4357a48601d3bb8d83ff7d3fd61455c916070bfccd9"
-        },
-        {
-          "path": ".docs/stories/daemon-records-that-a-build-is-not-advancing-head-.md",
-          "sha256": "1708c9f893424c98fc9fe3e985115db42bd63fc9dacfe832b07f0d32bc3c01cb"
-        },
-        {
-          "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md",
-          "sha256": "5e9b71ccacf52a165b1247cb12485d5bb24e87e4072b95339a4ceb3c311aa842"
-        },
-        {
-          "path": ".docs/stories/over-scope-halt-accepts-one-criterion-per-clear-so.md",
-          "sha256": "d68aa77424185b018771c3ab55e5d986fba3ad42fee43c9c6163dcd02bd734fe"
-        },
-        {
-          "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-          "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
-        },
-        {
-          "path": ".docs/stories/over-scope-refusal-should-route-to-build-rework-in.md",
-          "sha256": "d0f9478898daa32e8cf68ac2d1ecf6c3b16804eeaeda04ca6134780db53be74f"
-        },
-        {
-          "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-          "sha256": "3c46070dbc696d559c09d926d10038583cf9211198d86c61d44b1a4fc4c8618d"
-        },
-        {
-          "path": ".docs/stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md",
-          "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
-        },
-        {
-          "path": ".docs/stories/prd-audit-receives-bounded-inputs-and-returns-vali.md",
-          "sha256": "1d964ebde563a3ce4913ac49ba9524797fd59d0abb35d2768512d7446097eabe"
-        },
-        {
-          "path": ".docs/stories/record-executor-child-memory-growth-and-oom-kills-.md",
-          "sha256": "56a2d0a660a7c7fb5f2aef19a7350134b385c9ba6d38c251bd1daa10529b8e2d"
-        },
-        {
-          "path": ".docs/stories/validation-group-auth-recovery-redispatches-foreve.md",
-          "sha256": "41f9b64f77d5f82d90a46ee462ec348caa4581d16216a3b3d3d9e7929bf8c2af"
-        }
-      ]
-    },
-    "plan": {
-      "state": "accepted",
-      "actor": "jstoup111",
-      "provider": "unrecorded",
-      "at": "2026-12-14T01:45:42.483Z",
-      "artifacts": [
-        {
-          "path": ".docs/plans/child-executor-may-detach-before-its-final-ipc-eve.md",
-          "sha256": "67c184d853d1d3d5bb171e0773cd4631bee205a56843504c9b85229621c527e2"
-        },
-        {
-          "path": ".docs/plans/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-          "sha256": "fe170d679548bb7434f6deddef878be77b8eddc1d5e6d025665abb1fa57f9de4"
-        },
-        {
-          "path": ".docs/plans/bound-repeated-rate-limit-waits-and-record-them-on.md",
-          "sha256": "05b07a80f2f43e3d774e956bce35c02c49246d34f0c96dff3b00b46567f97d88"
-        },
-        {
-          "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md",
-          "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
-        },
-        {
-          "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
-          "sha256": "1b3be4c24c359e93b087cdb0f37b28b4406329de8d4fd0dfb17c42215f59eef1"
-        },
-        {
-          "path": ".docs/plans/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-          "sha256": "c847e14af940f8c1559bcb4cc14383f7a60ab8ebb62af0dc93ee8207d87553c1"
-        },
-        {
-          "path": ".docs/plans/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-          "sha256": "3286b17afda642d2b6771e6ab57de9d740f0a70c8d01485914810cb2b00d3a06"
-        },
-        {
-          "path": ".docs/plans/record-executor-child-memory-growth-and-oom-kills-.md",
-          "sha256": "1bee5c0141568024e4368dbc40884a8ca0a1623ecb155ee915c6e8262b62ab79"
-        },
-        {
-          "path": ".docs/plans/validation-group-auth-recovery-redispatches-foreve.md",
-          "sha256": "72d2dd268b024cdf3a714a8aad727a2bb202aa3a981e2429a19eb219dfe7e71c"
         }
       ]
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/child-executor-may-detach-before-its-final-ipc-eve.md",
-        "sha256": "75eb1257f4b1054178ea3eeea787ec6ebeeab1fdb22c5bbb3075a3d69410c89b"
-      },
-      {
-        "path": ".docs/track/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-        "sha256": "6e5b15e4d92fa02ff494b362695e783e2203eaa4fe790fbd5ed129f9336cd0aa"
-      },
-      {
-        "path": ".docs/track/bound-repeated-rate-limit-waits-and-record-them-on.md",
-        "sha256": "b01ef0b32d57806e9999031122d256dc40b9a4e0cf8f1fc3c436987c8fe2b671"
-      },
-      {
-        "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md",
-        "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
-      },
-      {
-        "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
-        "sha256": "870fb9c9cd3e9ac355491ab60ace1a859cd764ec9f71053ced1cfe21dc0cbc2b"
-      },
-      {
-        "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-        "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
-      },
-      {
-        "path": ".docs/track/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-        "sha256": "2227ad8b0e32d85425b631ae5e5ba4ac48c5affd42399ea4aefc5714c6474f52"
-      },
-      {
-        "path": ".docs/track/record-executor-child-memory-growth-and-oom-kills-.md",
-        "sha256": "a80963bb7e0a1fa6fc0d6a6299d7f87cef72e4230143e5dbbaa483698b36d8eb"
-      },
-      {
-        "path": ".docs/track/validation-group-auth-recovery-redispatches-foreve.md",
-        "sha256": "fb9c58a9d2d4e1dce32aadb049f6b69ffce276e38ffe5ad25a4247d2544cd5e4"
-      }
-    ],
-    "complexity": [
-      {
-        "path": ".docs/complexity/child-executor-may-detach-before-its-final-ipc-eve.md",
-        "sha256": "1c179881f71ad069e44d1ddbe196b7a5f9cd7f2f070f904b48a7f1be91686ed2"
-      },
-      {
-        "path": ".docs/complexity/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-        "sha256": "d3f9c420e117199bb9c489d8005943da5912ee095378081b0c881745a817ef25"
-      },
-      {
-        "path": ".docs/complexity/bound-repeated-rate-limit-waits-and-record-them-on.md",
-        "sha256": "93af793addaaf20303091d5e5f231487d55d6449abe6576574cba8d411d1364f"
-      },
-      {
-        "path": ".docs/complexity/bound-stale-citation-re-dispatch-across-remediatio.md",
-        "sha256": "8ad2972c180e76bc37d96c4cacbeb68dbb28d2890db868f8aa8e5c3836c24310"
-      },
-      {
-        "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md",
-        "sha256": "e1c0157ff0ca8e23393f0534a341af9c6a6f68fe36b20fb6297a02aaf25efd5b"
-      },
-      {
-        "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-        "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
-      },
-      {
-        "path": ".docs/complexity/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-        "sha256": "1adade19d9d32e9a7d751dbc4397aeb00ed3df9c3876e62aec6444133f0ba92f"
-      },
-      {
-        "path": ".docs/complexity/record-executor-child-memory-growth-and-oom-kills-.md",
-        "sha256": "43a650b1091df9e28c86a583764dd8351209ac53c4a32e2f5be3eadc3e2793e9"
-      },
-      {
-        "path": ".docs/complexity/validation-group-auth-recovery-redispatches-foreve.md",
-        "sha256": "89c08abeb83916309bfbdc4c99134bf26494ff782b2e491826d4a85d522ec3af"
-      }
-    ],
-    "stories": [
-      {
-        "path": ".docs/stories/child-executor-may-detach-before-its-final-ipc-eve.md",
-        "sha256": "938e4a4a5ae220a23b1cd1b6c03c1b89b8e0e843bf6d0c5ac3766ce18653f676"
-      },
-      {
-        "path": ".docs/stories/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-        "sha256": "a1eb92b5fb6d887e2b7da8a732ba84e3a43983af8cd642897fdfae743f18bae8"
-      },
-      {
-        "path": ".docs/stories/bound-repeated-rate-limit-waits-and-record-them-on.md",
-        "sha256": "5c9cc48b613d1467d3e730729461376e8881616433bf84acbeb4e90956ffcb24"
-      },
-      {
-        "path": ".docs/stories/bound-stale-citation-re-dispatch-across-remediatio.md",
-        "sha256": "46e8425a1a95afe3e3c943a4daf84bb0b7c5467b7736ac6897d18451b5404664"
-      },
-      {
-        "path": ".docs/stories/build-review-re-judges-what-the-plan-architecture-.md",
-        "sha256": "62b1e925421119645afe3147037c154728e0f9a3623b83574efb2c51a7a9b1e7"
-      },
-      {
-        "path": ".docs/stories/child-build-halts-needs-human-on-another-child-s-a.md",
-        "sha256": "80a33b25cb9e8b4ce1e0f3224370ca06e5ff7446ae60199d5257a44758aadd06"
-      },
-      {
-        "path": ".docs/stories/daemon-build-review-can-wedge-before-provider-laun.md",
-        "sha256": "dd0f573c6a50e05da2a7d4357a48601d3bb8d83ff7d3fd61455c916070bfccd9"
-      },
-      {
-        "path": ".docs/stories/daemon-records-that-a-build-is-not-advancing-head-.md",
-        "sha256": "1708c9f893424c98fc9fe3e985115db42bd63fc9dacfe832b07f0d32bc3c01cb"
-      },
-      {
-        "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md",
-        "sha256": "5e9b71ccacf52a165b1247cb12485d5bb24e87e4072b95339a4ceb3c311aa842"
-      },
-      {
-        "path": ".docs/stories/over-scope-halt-accepts-one-criterion-per-clear-so.md",
-        "sha256": "d68aa77424185b018771c3ab55e5d986fba3ad42fee43c9c6163dcd02bd734fe"
-      },
-      {
-        "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-        "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
-      },
-      {
-        "path": ".docs/stories/over-scope-refusal-should-route-to-build-rework-in.md",
-        "sha256": "d0f9478898daa32e8cf68ac2d1ecf6c3b16804eeaeda04ca6134780db53be74f"
-      },
-      {
-        "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-        "sha256": "3c46070dbc696d559c09d926d10038583cf9211198d86c61d44b1a4fc4c8618d"
-      },
-      {
-        "path": ".docs/stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md",
-        "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
-      },
-      {
-        "path": ".docs/stories/prd-audit-receives-bounded-inputs-and-returns-vali.md",
-        "sha256": "1d964ebde563a3ce4913ac49ba9524797fd59d0abb35d2768512d7446097eabe"
-      },
-      {
-        "path": ".docs/stories/record-executor-child-memory-growth-and-oom-kills-.md",
-        "sha256": "56a2d0a660a7c7fb5f2aef19a7350134b385c9ba6d38c251bd1daa10529b8e2d"
-      },
-      {
-        "path": ".docs/stories/validation-group-auth-recovery-redispatches-foreve.md",
-        "sha256": "41f9b64f77d5f82d90a46ee462ec348caa4581d16216a3b3d3d9e7929bf8c2af"
-      }
-    ],
-    "plan": [
-      {
-        "path": ".docs/plans/child-executor-may-detach-before-its-final-ipc-eve.md",
-        "sha256": "67c184d853d1d3d5bb171e0773cd4631bee205a56843504c9b85229621c527e2"
-      },
-      {
-        "path": ".docs/plans/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
-        "sha256": "fe170d679548bb7434f6deddef878be77b8eddc1d5e6d025665abb1fa57f9de4"
-      },
-      {
-        "path": ".docs/plans/bound-repeated-rate-limit-waits-and-record-them-on.md",
-        "sha256": "05b07a80f2f43e3d774e956bce35c02c49246d34f0c96dff3b00b46567f97d88"
-      },
-      {
-        "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md",
-        "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
-      },
-      {
-        "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
-        "sha256": "1b3be4c24c359e93b087cdb0f37b28b4406329de8d4fd0dfb17c42215f59eef1"
-      },
-      {
-        "path": ".docs/plans/over-scope-halts-with-a-policy-obvious-answer-wait.md",
-        "sha256": "c847e14af940f8c1559bcb4cc14383f7a60ab8ebb62af0dc93ee8207d87553c1"
-      },
-      {
-        "path": ".docs/plans/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
-        "sha256": "3286b17afda642d2b6771e6ab57de9d740f0a70c8d01485914810cb2b00d3a06"
-      },
-      {
-        "path": ".docs/plans/record-executor-child-memory-growth-and-oom-kills-.md",
-        "sha256": "1bee5c0141568024e4368dbc40884a8ca0a1623ecb155ee915c6e8262b62ab79"
-      },
-      {
-        "path": ".docs/plans/validation-group-auth-recovery-redispatches-foreve.md",
-        "sha256": "72d2dd268b024cdf3a714a8aad727a2bb202aa3a981e2429a19eb219dfe7e71c"
-      }
-    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
-      "at": "2026-12-14T01:41:55.733Z"
+      "at": "2026-12-14T02:04:21.431Z"
     }
   ],
   "notes": {
@@ -412,29 +29,20 @@
         "Bound the wait for IPC disconnect at exit. A new child acknowledgement would fail on abrupt exit and require a protocol change. No new telemetry channel."
       ],
       "openQuestions": []
-    },
-    "complexity": {
-      "decisions": [
-        "S technical defect. No PRD or new ADR. Use a single plan without slices."
-      ],
-      "openQuestions": []
-    },
-    "stories": {
-      "decisions": [
-        "Accept one technical story for dispatch collection with both exit orders, timeout and late delivery, reusing the existing eligibility and projection contracts."
-      ],
-      "openQuestions": []
-    },
-    "plan": {
-      "decisions": [
-        "Bound the IPC drain by the existing teardown allowance and preserve queued telemetry including negotiated meter messages until close. All four criteria passed independent coverage. Independent contradiction review passed after clarifying meter delivery."
-      ],
-      "openQuestions": []
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/child-executor-may-detach-before-its-final-ipc-eve.md",
+        "sha256": "75eb1257f4b1054178ea3eeea787ec6ebeeab1fdb22c5bbb3075a3d69410c89b"
+      }
+    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:45:42.483Z"
-  }
+    "at": "2026-12-14T02:04:21.431Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3650"
 }
