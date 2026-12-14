@@ -1382,6 +1382,34 @@ describe('group-core: runGroupBranch rate-limit pass-through into shared episode
     expect(classifyOutcome(outcome)).toBe('verdict:pass');
   });
 
+  it('resets the undated rate-limit bound after a thrown runner failure', async () => {
+    const outcomes: Array<StepRunResult | Error> = [
+      { success: false, rateLimited: true },
+      { success: false, rateLimited: true },
+      new Error('runner crashed'),
+      { success: false, rateLimited: true },
+      { success: false, rateLimited: true },
+      { success: true },
+    ];
+    const runner: StepRunner = {
+      run: vi.fn(async () => {
+        const outcome = outcomes.shift() ?? { success: true };
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+      }),
+    };
+
+    await expect(
+      runGroupBranch(
+        { name: 'manual_test', skill: 'manual-test', outcome: makeSkippedOutcome() },
+        fakeState,
+        { stepRunner: runner, rateLimitEpisode: fakeEpisode() },
+        2,
+      ),
+    ).resolves.toMatchObject({ kind: 'verdict', verdict: 'pass' });
+    expect(runner.run).toHaveBeenCalledTimes(6);
+  });
+
   it('settles no-verdict after thirty dated rate-limit waits without a thirty-first wait', async () => {
     const deadline = Date.now() + 60_000;
     const runner = spyRunner(Array.from({ length: 31 }, () => ({ success: false, rateLimited: true, deadline })));

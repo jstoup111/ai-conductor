@@ -145,6 +145,7 @@ import type {
   SchedulingUnitRef,
 } from '../types/index.js';
 import type { RateLimitEpisode } from './rate-limit-episode.js';
+import { observeRateLimitWait, rateLimitEvent } from './rate-limit-observation.js';
 import type { ProviderExecutionContext, ProviderCandidate } from './provider-execution.js';
 import { formatProviderCapabilityGapMessages } from './provider-execution.js';
 import { ProviderSetupUnavailableError } from '../execution/provider-setup-failure.js';
@@ -755,9 +756,6 @@ export type { AsBuiltGoverningClauseResolution } from './as-built-routing.js';
 export const MAX_RECOVERY_RETRIES = 2;
 
 // ── Gate-driven loop (Phase 3) ──────────────────────────────────────────────
-/** Bound message-derived reset deadlines so a malformed provider response cannot wedge a run. */
-const MAX_RATE_LIMIT_DEADLINE_MS = 6 * 60 * 60 * 1000;
-
 /**
  * How many times one run may re-dispatch `finish` for a PUBLICATION defect —
  * a completion-gate refusal where every evidence check passed and only the
@@ -10700,13 +10698,7 @@ export class Conductor {
                                 });
                               },
                               onRateLimitWait: async (observation) => {
-                                await emitTracked({
-                                  type: 'rate_limit',
-                                  waitSeconds: observation.waitSeconds,
-                                  deadline: observation.deadline,
-                                  ...(observation.reason === undefined ? {} : { reason: observation.reason }),
-                                  ...(observation.provider === undefined ? {} : { provider: observation.provider }),
-                                });
+                                await emitTracked(rateLimitEvent(observation));
                               },
                               onSettled: async (observation) => {
                                 stepInFlightTicker.current?.stop();
@@ -13791,45 +13783,22 @@ export class Conductor {
                 process.off('SIGTERM', sigterm);
                 return;
               }
-              // Capture the clock once so a fallback duration is not shortened by
-              // the elapsed milliseconds between constructing and consuming its
-              // synthetic deadline.
+              // Limit-message text can identify an account. The shared observation
+              // deliberately preserves only closed reason/provider fields.
               const rateLimitNow = Date.now();
-              // Task 18: Prefer deadline-first (parsed from message) over escalation (waitSeconds)
-              const requestedDeadline = result.deadline ?? rateLimitNow + (result.waitSeconds ?? 300) * 1000;
-              const deadline = Math.min(requestedDeadline, rateLimitNow + MAX_RATE_LIMIT_DEADLINE_MS);
-              let waitMs = deadline - rateLimitNow;
-              // Ensure waitMs is positive (defensive guard against clock skew or past deadlines)
-              if (waitMs <= 0) {
-                waitMs = 1;
-              }
-              const waitSeconds = Math.ceil(waitMs / 1000);
-
-              // Limit-message text can identify an account. The persisted reason is deliberately
-              // closed rather than copying that provider output into the event spine.
-              const reason = result.usageExhausted ? ('usage-exhausted' as const) : undefined;
-              const provider =
-                typeof result.actualProvider === 'string' && result.actualProvider.trim() !== ''
-                  ? result.actualProvider
-                  : undefined;
+              const observation = observeRateLimitWait(result, rateLimitNow);
               // Quota exhaustion is the only rate-limit class that establishes
               // process-wide provider unavailability. Auth recovery remains
               // eligible for its existing refresh-and-retry path.
-              if (result.usageExhausted === true && provider !== undefined) {
-                this.providerExecution?.providerAvailability?.suppress(provider, deadline);
-                await this.providerExecution?.onProviderSuppressed?.(provider, deadline);
+              if (observation.reason === 'usage-exhausted' && observation.provider !== undefined) {
+                this.providerExecution?.providerAvailability?.suppress(observation.provider, observation.deadline);
+                await this.providerExecution?.onProviderSuppressed?.(observation.provider, observation.deadline);
               }
-              await emitTracked({
-                type: 'rate_limit',
-                waitSeconds,
-                ...(reason === undefined ? {} : { reason }),
-                ...(provider === undefined ? {} : { provider }),
-                deadline,
-              });
+              await emitTracked(rateLimitEvent(observation));
 
               // Enter episode with deadline for coordinated backoff
               if (this.rateLimitEpisode) {
-                this.rateLimitEpisode.enter(deadline);
+                this.rateLimitEpisode.enter(observation.deadline);
               }
 
               // Create AbortSignal for SIGTERM handling (Task 11)
@@ -13843,7 +13812,7 @@ export class Conductor {
                 if (this.rateLimitEpisode && this.rateLimitEpisode.clear) {
                   await this.rateLimitEpisode.clear(controller.signal);
                 } else {
-                  await this.sleep(waitMs);
+                  await this.sleep(Math.max(1, observation.deadline - rateLimitNow));
                 }
               } finally {
                 // Clear reference after wait completes
@@ -19373,6 +19342,7 @@ export class Conductor {
             providerAvailability: this.providerExecution?.providerAvailability,
             onProviderSuppressed: this.providerExecution?.onProviderSuppressed,
             executionContext,
+            rateLimitEpisode: this.rateLimitEpisode,
             // A configured group's members must drain once admitted. Its retry
             // gate still observes the composed park+yield predicate: a yield
             // declines only a redispatch, then surfaces at the owning join.
@@ -19417,13 +19387,7 @@ export class Conductor {
                 });
               },
               onRateLimitWait: async (observation) => {
-                await this.emitExecutionEvent({
-                  type: 'rate_limit',
-                  waitSeconds: observation.waitSeconds,
-                  deadline: observation.deadline,
-                  ...(observation.reason === undefined ? {} : { reason: observation.reason }),
-                  ...(observation.provider === undefined ? {} : { provider: observation.provider }),
-                });
+                await this.emitExecutionEvent(rateLimitEvent(observation));
               },
               onSettled: async (observation) => {
                 await this.emitExecutionEvent({

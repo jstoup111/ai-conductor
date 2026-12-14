@@ -25,8 +25,9 @@ import type { HarnessConfig } from '../types/config.js';
 import type { ProviderSessionScope } from './provider-session.js';
 import type { AuthenticationReadiness } from '../execution/llm-provider.js';
 import type { ObservedInterval } from '../execution/observed-interval.js';
-import { MAX_PROVIDER_SUPPRESSION_MS, type ProviderAvailability } from './provider-availability.js';
+import type { ProviderAvailability } from './provider-availability.js';
 import { createRateLimitWaitBound } from './rate-limit-wait-bound.js';
+import { observeRateLimitWait } from './rate-limit-observation.js';
 
 /** The three possible verdicts a validator branch can produce. */
 export type Verdict = 'pass' | 'fail' | 'blocked';
@@ -773,6 +774,7 @@ async function runGroupBranchInner(
       // branches (acceptance flow B: a crashing validator must not stop
       // its siblings from dispatching).
       lastOutput = err instanceof Error ? err.message : String(err);
+      rateLimitWaitBound.recordNonRateLimited();
       await deps.lifecycleObserver.onAttempt({
         member: member.name,
         skill: member.skill,
@@ -860,30 +862,20 @@ async function runGroupBranchInner(
           accumulatedObservedIntervals(),
         );
       }
-      const rateLimitNow = Date.now();
-      const requestedDeadline = result.deadline ?? rateLimitNow + (result.waitSeconds ?? 300) * 1000;
-      const deadline = Math.min(requestedDeadline, rateLimitNow + MAX_PROVIDER_SUPPRESSION_MS);
-      const waitSeconds = Math.max(1, Math.ceil((deadline - rateLimitNow) / 1000));
-      const provider =
-        typeof result.actualProvider === 'string' && result.actualProvider.trim() !== ''
-          ? result.actualProvider
-          : undefined;
+      const observation = observeRateLimitWait(result);
       await deps.lifecycleObserver.onRateLimitWait?.({
         member: member.name,
         skill: member.skill,
         ...(deps.executionContext === undefined ? {} : { executionContext: deps.executionContext }),
-        waitSeconds,
-        deadline,
-        ...(result.usageExhausted === true ? { reason: 'usage-exhausted' as const } : {}),
-        ...(provider === undefined ? {} : { provider }),
+        ...observation,
       });
-      if (result.usageExhausted === true && provider !== undefined) {
-        deps.providerAvailability?.suppress(provider, deadline);
-        await deps.onProviderSuppressed?.(provider, deadline);
+      if (observation.reason === 'usage-exhausted' && observation.provider !== undefined) {
+        deps.providerAvailability?.suppress(observation.provider, observation.deadline);
+        await deps.onProviderSuppressed?.(observation.provider, observation.deadline);
       }
 
       if (deps.rateLimitEpisode) {
-        deps.rateLimitEpisode.enter(deadline);
+        deps.rateLimitEpisode.enter(observation.deadline);
         await deps.rateLimitEpisode.clear(deps.signal);
       }
 

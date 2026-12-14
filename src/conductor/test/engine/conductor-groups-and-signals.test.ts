@@ -732,6 +732,53 @@ describe('engine/conductor', () => {
     expect(rateLimits).toEqual([{ waitSeconds: 60, deadline }]);
   });
 
+  it('waits for a configured validation-group member before redispatching it', async () => {
+    await writeState(statePath, { worktree: 'done' } as ConductState);
+    let memberCalls = 0;
+    let releaseWait: (() => void) | undefined;
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        if (step !== 'configured-rate-limited-member') return { success: true };
+        memberCalls += 1;
+        return memberCalls === 1 ? { success: false, rateLimited: true } : { success: true };
+      }),
+    };
+    const rateLimitEpisode = {
+      enter: vi.fn(),
+      active: () => false,
+      clear: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseWait = resolve;
+          }),
+      ),
+      nextWaitSeconds: () => 0,
+    };
+    const run = new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      rateLimitEpisode,
+      config: {
+        steps: {
+          memory: {
+            parallel: [{ name: 'configured-rate-limited-member', skill: 'skills/memory/SKILL.md' }],
+          },
+        },
+      },
+      fromStep: 'memory',
+      mode: 'auto',
+      verifyArtifacts: false,
+    }).run();
+
+    await vi.waitFor(() => expect(rateLimitEpisode.clear).toHaveBeenCalledOnce());
+    expect(memberCalls).toBe(1);
+    releaseWait?.();
+    await run;
+    expect(memberCalls).toBe(2);
+  });
+
   describe('width-1 group degrades to serial semantics (Task 16)', () => {
     const VALIDATION_GROUP_PREREQS = {
       worktree: 'done',
@@ -6709,16 +6756,6 @@ describe('engine/conductor', () => {
     });
 
     it('resets the rate-limit bound after an ordinary failure', async () => {
-      let calls = 0;
-      const runner: StepRunner = {
-        run: vi.fn(async () => {
-          calls += 1;
-          if (calls === 3 || calls === 6) return { success: true };
-          if (calls === 3) return { success: false, output: 'ordinary failure' };
-          return { success: false, rateLimited: true };
-        }),
-      };
-
       // Two waits, one ordinary failure, then two fresh waits and a success.
       const outcomes = [
         { success: false, rateLimited: true },
@@ -6728,7 +6765,7 @@ describe('engine/conductor', () => {
         { success: false, rateLimited: true },
         { success: true },
       ] as StepRunResult[];
-      runner.run = vi.fn(async () => outcomes.shift() ?? { success: true });
+      const runner: StepRunner = { run: vi.fn(async () => outcomes.shift() ?? { success: true }) };
 
       await new Conductor({
         stateFilePath: statePath,
