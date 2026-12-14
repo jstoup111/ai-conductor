@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { applyRebaseVerdicts, type RebaseOutcome } from '../../src/engine/rebase.js';
-import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
+import { readAllVerdicts, readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
+import { earliestUnsatisfiedGateIndex } from '../../src/engine/selector.js';
+import type { ConductState, StepDefinition, StepName } from '../../src/types/index.js';
+
+function selectorSteps(names: readonly StepName[]): StepDefinition[] {
+  return names.map((name) => ({ name, skippableForTiers: [], prerequisites: [] })) as StepDefinition[];
+}
 
 const invalidationOverride = vi.hoisted(() => ({
   result: undefined as { preserved: string[]; invalidated: string[] } | undefined,
@@ -95,6 +101,16 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
     expect(result.kickedBack).toContain('test_suite');
     expect((await readVerdict(projectRoot, 'build'))?.satisfied).toBe(true);
     expect((await readVerdict(projectRoot, 'test_suite'))?.satisfied).toBe(false);
+    // A stale required rerun cannot fall through to finish/delivery merely
+    // because build was preserved on the recovered revision.
+    expect(
+      earliestUnsatisfiedGateIndex({
+        steps: selectorSteps(['build', 'test_suite', 'finish']),
+        state: { build: 'done', test_suite: 'done', finish: 'done' } as ConductState,
+        verdicts: await readAllVerdicts(projectRoot),
+        regionStart: 'build',
+      }),
+    ).toBe(1);
   });
 
   it('writes a non-publishable rebase operation before downstream gate effects', async () => {

@@ -7,7 +7,8 @@
 // change to how the marker is written or where it lives had to be mirrored across
 // all of them. Both the constant and the best-effort writer now live here.
 
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { link, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { execa } from 'execa';
 import {
@@ -42,6 +43,61 @@ export async function readRebaseRecoveryHaltGeneration(worktreePath: string): Pr
     return new RegExp(`^${REBASE_RECOVERY_GENERATION_PREFIX}([^\\s]+)$`, 'm').exec(body)?.[1] ?? '';
   } catch {
     return '';
+  }
+}
+
+/**
+ * Clear only the recovery HALT generation this admission verified.  Marker
+ * writers are allowed to publish after their short mutation-lock wait, so a
+ * check followed by an unconditional rename would be able to erase their
+ * replacement.  Claiming the exact HALT first leaves any later writer with a
+ * fresh canonical name which this operation never removes.
+ */
+export async function clearRebaseRecoveryHaltIfGeneration(
+  worktreePath: string,
+  generation: string,
+): Promise<boolean> {
+  const haltPath = join(worktreePath, HALT_MARKER);
+  const classPath = join(worktreePath, HALT_CLASS_MARKER);
+  const claim = `${haltPath}.verified-rebase-clear-${randomUUID()}`;
+  const classClaim = `${classPath}.verified-rebase-clear-${randomUUID()}`;
+  const restore = async (from: string, to: string): Promise<void> => {
+    await link(from, to).catch(() => undefined);
+    await unlink(from).catch(() => undefined);
+  };
+
+  try {
+    if ((await readRebaseRecoveryHaltGeneration(worktreePath)).trim() !== generation) return false;
+    if ((await readFile(classPath, 'utf8')).trim() !== 'rebase-recovery') return false;
+    await rename(haltPath, claim);
+
+    // The claimed bytes, not a pre-rename observation, are the generation we
+    // are entitled to clear.
+    const claimedBody = await readFile(claim, 'utf8');
+    if (new RegExp(`^${REBASE_RECOVERY_GENERATION_PREFIX}([^\\s]+)$`, 'm').exec(claimedBody)?.[1] !== generation) {
+      await restore(claim, haltPath);
+      return false;
+    }
+    // A replacement published after the claim already owns the canonical
+    // marker. Leave it (and its class) untouched.
+    if (await readFile(haltPath, 'utf8').then(() => true, () => false)) {
+      await unlink(claim).catch(() => undefined);
+      return false;
+    }
+    await rename(classPath, classClaim);
+    if (await readFile(haltPath, 'utf8').then(() => true, () => false)) {
+      await restore(classClaim, classPath);
+      await unlink(claim).catch(() => undefined);
+      return false;
+    }
+    await rename(claim, join(worktreePath, '.pipeline', 'HALT.cleared'));
+    await unlink(classClaim).catch(() => undefined);
+    return true;
+  } catch {
+    // A concurrent writer or an ordinary filesystem failure retains the HALT.
+    await restore(classClaim, classPath);
+    await restore(claim, haltPath);
+    return false;
   }
 }
 
@@ -158,40 +214,49 @@ export async function writeHaltMarker(
 
   const mainRoot = await resolveMainRepoRoot(projectRoot);
   return withFeatureDispatchSerialization(mainRoot, basename(projectRoot), async () => {
+    // Restack recovery can involve Git. It is unrelated to the brief marker
+    // publish/clear boundary and must not make marker writers wait on a push.
+    await recoverRestackBeforeHalt(projectRoot, events);
     const markerLock = await acquireMarkerMutationLock(mainRoot, basename(projectRoot));
+    let result: HaltMarkerWriteResult;
     try {
-    const haltClassPath = join(projectRoot, HALT_CLASS_MARKER);
-    const haltClassTempPath = `${haltClassPath}.tmp`;
+      const haltClassPath = join(projectRoot, HALT_CLASS_MARKER);
+      const haltClassTempPath = `${haltClassPath}.tmp`;
 
-    try {
-      await recoverRestackBeforeHalt(projectRoot, events);
-      await unlink(haltClassPath).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-      });
-      await writeFile(markerPath, body, 'utf-8');
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      await events?.emit({ type: 'halt_marker_write_failed', path: markerPath, reason }).catch(() => {});
-      return { status: 'failed', path: markerPath, reason };
-    }
+      try {
+        await unlink(haltClassPath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        await writeFile(markerPath, body, 'utf-8');
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        await events?.emit({ type: 'halt_marker_write_failed', path: markerPath, reason }).catch(() => {});
+        result = { status: 'failed', path: markerPath, reason };
+        return result;
+      }
 
-    try {
-      await writeFile(haltClassTempPath, haltClass, 'utf-8');
-      await rename(haltClassTempPath, haltClassPath);
-      await writeHaltRecord(projectRoot, body, haltClass, events, {
-        ...recordRemote,
-        events: recordRemote?.events ?? events,
-      });
-      return { status: 'written' };
-    } catch (error) {
-      await unlink(haltClassTempPath).catch(() => {});
-      const reason = error instanceof Error ? error.message : String(error);
-      await events?.emit({ type: 'halt_marker_write_failed', path: haltClassPath, reason }).catch(() => {});
-      return { status: 'partial', writtenPath: markerPath, path: haltClassPath, reason };
-    }
+      try {
+        await writeFile(haltClassTempPath, haltClass, 'utf-8');
+        await rename(haltClassTempPath, haltClassPath);
+        result = { status: 'written' };
+      } catch (error) {
+        await unlink(haltClassTempPath).catch(() => {});
+        const reason = error instanceof Error ? error.message : String(error);
+        await events?.emit({ type: 'halt_marker_write_failed', path: haltClassPath, reason }).catch(() => {});
+        result = { status: 'partial', writtenPath: markerPath, path: haltClassPath, reason };
+      }
     } finally {
       await markerLock?.release();
     }
+    if (result.status !== 'written') return result;
+    // A halt record may push a stack. Publish the marker first, then perform
+    // that independent best-effort accounting without holding the mutation
+    // lock needed by a recovery clear.
+    await writeHaltRecord(projectRoot, body, haltClass, events, {
+      ...recordRemote,
+      events: recordRemote?.events ?? events,
+    });
+    return result;
   });
 }
 

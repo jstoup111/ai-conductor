@@ -29,6 +29,7 @@ import {
   REKICK_SENTINEL,
 } from '../../src/engine/daemon-rekick.js';
 import {
+  clearRebaseRecoveryHaltIfGeneration,
   isOperatorActionHalt,
   readRebaseRecoveryHaltGeneration,
   writeHaltMarker,
@@ -2150,6 +2151,40 @@ describe('admitVerifiedRebaseRecoveries', () => {
           await expect(readRebaseRecoveryHaltGeneration(worktree)).resolves.toBe('g2');
           await expect(readFile(join(worktree, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('rebase-recovery');
         } else {
+          await expect(isOperatorParked(worktree, slug)).resolves.toBe(true);
+        }
+      } finally {
+        __resetResolveCacheForTests();
+        await rm(worktree, { recursive: true, force: true });
+      }
+    },
+  );
+
+  // Covers: task:rem-as-built-11
+  it.each(['replacement halt', 'operator park'] as const)(
+    'preserves a %s that arrives immediately before the verified final clear',
+    async (race) => {
+      const worktree = await mkdtemp(join(tmpdir(), 'verified-rebase-final-clear-'));
+      const slug = basename(worktree);
+      try {
+        await initTestRepo(worktree);
+        await writeHaltMarker(
+          worktree,
+          `rebase recovery\nRebase recovery generation: ${attempt.generation}\n`,
+          'rebase-recovery',
+        );
+        if (race === 'replacement halt') {
+          await writeHaltMarker(
+            worktree,
+            'replacement recovery\nRebase recovery generation: g2\n',
+            'rebase-recovery',
+          );
+          await expect(clearRebaseRecoveryHaltIfGeneration(worktree, attempt.generation)).resolves.toBe(false);
+          await expect(readRebaseRecoveryHaltGeneration(worktree)).resolves.toBe('g2');
+          await expect(readFile(join(worktree, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('rebase-recovery');
+        } else {
+          await writeOperatorPark(worktree, slug);
+          await expect(clearRebaseRecoveryHaltIfGeneration(worktree, attempt.generation)).resolves.toBe(true);
           await expect(isOperatorParked(worktree, slug)).resolves.toBe(true);
         }
       } finally {

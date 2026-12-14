@@ -258,6 +258,7 @@ import {
   isOperatorActionHalt,
   readHaltClass,
   readRebaseRecoveryHaltGeneration,
+  clearRebaseRecoveryHaltIfGeneration,
 } from './engine/halt-marker.js';
 import { migrateLegacyHaltClasses } from './engine/halt-class-migration.js';
 import {
@@ -2877,19 +2878,22 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
               log(`verified-rebase ${slug}: retained — recovery ownership changed before clear`);
               return;
             }
-            // Persist the occurrence before removing the only recovery signal.
+            // Persist the occurrence before removing the recovery signal. The
+            // conditional clear below claims only this exact generation, so a
+            // writer that timed out waiting for this lock can still publish a
+            // replacement HALT that survives with its class.
             // The feature persister deduplicates the stable id if a process
-            // dies after delivery but before the marker rename.
+            // dies after delivery but before the conditional clear.
             await publishVerifiedRebaseHaltCleared({
               worktreePath,
               featureSlug: slug,
               globalEvents: events,
               completedHead: proof.completedHead,
             });
-            // This is intentionally not `clearMarker`: recovered work is already
-            // rebased, so writing REKICK would replay it a second time.
-            await rename(join(worktreePath, HALT_MARKER), join(worktreePath, '.pipeline', 'HALT.cleared'));
-            await rm(join(worktreePath, '.pipeline', 'HALT.class'), { force: true });
+            if (!(await clearRebaseRecoveryHaltIfGeneration(worktreePath, proof.attemptGeneration))) {
+              log(`verified-rebase ${slug}: retained — recovery marker changed before clear`);
+              return;
+            }
             } finally {
               await markerLock.release();
             }

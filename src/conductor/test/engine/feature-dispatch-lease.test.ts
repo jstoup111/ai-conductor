@@ -6,6 +6,7 @@ import {
   acquireFeatureDispatchLease,
   type FeatureDispatchLeaseOwner,
 } from '../../src/engine/feature-dispatch-lease.js';
+import { writeHaltMarker } from '../../src/engine/halt-marker.js';
 
 // Covers: task:1
 
@@ -104,7 +105,7 @@ describe('feature dispatch lease', () => {
   });
 
   // Covers: task:rem-prd-audit-refusal-f9b2c713-a80e-45df-9685-626a7a7df4ac-2
-  it('refuses a second acquisition while this process owns the dispatch lease', async () => {
+  it('refuses a second dispatch acquisition while still publishing a halt marker for the live owner', async () => {
     const repositoryRoot = await createRepository();
     const dispatch = await acquire(repositoryRoot, 'daemon dispatch');
     expectAcquired(dispatch);
@@ -114,6 +115,11 @@ describe('feature dispatch lease', () => {
       owner: { purpose: 'daemon dispatch' },
     });
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).resolves.toContain('daemon dispatch');
+    await expect(writeHaltMarker(repositoryRoot, 'operator intervention\n', 'needs-human')).resolves.toEqual({
+      status: 'written',
+    });
+    await expect(readFile(join(repositoryRoot, '.pipeline', 'HALT'), 'utf8')).resolves.toBe('operator intervention\n');
+    await expect(readFile(join(repositoryRoot, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
 
     await expect(dispatch.lease.release()).resolves.toEqual({ ok: true });
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
