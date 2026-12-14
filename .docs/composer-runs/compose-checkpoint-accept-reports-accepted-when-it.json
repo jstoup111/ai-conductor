@@ -51,6 +51,18 @@
           "sha256": "d4756a13e7bd57ade306b9b8296f35ca0d8aa1f7be86130ad9fd78482cd3baae"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "codex",
+      "at": "2026-12-14T01:55:28.706Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/compose-checkpoint-accept-reports-accepted-when-it.md",
+          "sha256": "f33ee36559d1d789367b4cf2c088f8d416cbd9856af7a088955d5a1fb1b30cce"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +88,12 @@
       {
         "path": ".docs/stories/compose-checkpoint-accept-reports-accepted-when-it.md",
         "sha256": "d4756a13e7bd57ade306b9b8296f35ca0d8aa1f7be86130ad9fd78482cd3baae"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/compose-checkpoint-accept-reports-accepted-when-it.md",
+        "sha256": "f33ee36559d1d789367b4cf2c088f8d416cbd9856af7a088955d5a1fb1b30cce"
       }
     ]
   },
@@ -110,11 +128,17 @@
         "Separate absent artifacts from unavailable branch evidence. Retain successful idempotent acceptance."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Two implementation tasks cover absent artifacts and failed lookup. Independent review confirmed all six criteria and found no contradictions."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "codex",
-    "at": "2026-12-14T01:53:20.289Z"
+    "at": "2026-12-14T01:55:28.706Z"
   }
 }
