@@ -11,6 +11,7 @@ import { ModelAvailability } from '../../src/engine/model-availability.js';
 import { CODEX_MODEL_POLICY } from '../../src/engine/provider-model-policy.js';
 import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
 import { ProviderSessionStore } from '../../src/engine/provider-session.js';
+import type { ProviderLifecycleEpisodeStore } from '../../src/engine/provider-lifecycle-store.js';
 import { DefaultStepRunner } from '../../src/engine/step-runners.js';
 import type { ExecuteProviderCandidatesInput } from '../../src/engine/provider-execution.js';
 import type { StepName } from '../../src/types/index.js';
@@ -121,6 +122,7 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
       executor?: (input: ExecuteProviderCandidatesInput) => Promise<any>;
       fallbackProvider?: LLMProvider;
       configuredProviders?: string[];
+      episodeStore?: ProviderLifecycleEpisodeStore;
     } = {},
   ) {
     const root = await mkdtemp(join(tmpdir(), 'provider-dead-turn-'));
@@ -191,6 +193,7 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
             executor,
           },
           providerDeadTurnSampler: input.sampler ?? { sample: vi.fn(async () => 0) },
+          providerLifecycleEpisodeStore: input.episodeStore,
           providerDeadTurnMonitor: {
             now: clock.now,
             setInterval: clock.setInterval as any,
@@ -209,7 +212,12 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
   }
 
   it('ends one silent idle attempt as provider-timeout and records warn then end_attempt', async () => {
-    const fixture = await harness();
+    const episodeStore: ProviderLifecycleEpisodeStore = {
+      readProviderLifecycleEpisode: vi.fn(async () => ({ recoveryAuthority: 'fresh' as const })),
+      writeProviderLifecycleEpisode: vi.fn(async () => {}),
+      clearProviderLifecycleEpisode: vi.fn(async () => {}),
+    };
+    const fixture = await harness({ episodeStore });
     await fixture.clock.advance(3 * 60_000 + 1);
     fixture.completion.resolve({
       success: false,
@@ -225,6 +233,8 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     expect(result.providerTimeout).toEqual({ idleMinutes: 2, cpuSeconds: 0 });
     // A dead turn is an ended invocation, not a preparation failure: it must
     // not create recovery authority or write a lifecycle halt marker.
+    expect(episodeStore.writeProviderLifecycleEpisode).not.toHaveBeenCalled();
+    expect((result as { haltMarkerWrite?: unknown }).haltMarkerWrite).toBeUndefined();
     await expect(
       readFile(join(fixture.root, '.pipeline', 'provider-lifecycle-explore.json'), 'utf8'),
     ).rejects.toMatchObject({ code: 'ENOENT' });
@@ -396,7 +406,9 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
 
     const gap = await harness({ sampler: { sample: vi.fn(async () => 0) } });
     await gap.clock.advance(30_000);
-    await gap.clock.lateTick(2 * 60_000);
+    // This arrives five poll intervals after the preceding tick, and three
+    // minutes after spawn: it would end a normally scheduled idle episode.
+    await gap.clock.lateTick(150_000);
     expect(await deadTurnEvents(gap.root)).toEqual([]);
     expect(gap.request.options.abortSignal?.aborted).toBe(false);
     await gap.clock.advance(60_000);
