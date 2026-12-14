@@ -3921,6 +3921,7 @@ export class DefaultStepRunner implements StepRunner {
       rubric: string,
       artifacts: readonly BuildReviewBranchArtifact[],
       current: readonly import('./build-review-projections.js').ChangedFileReference[],
+      dependencyFingerprints: readonly import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[] | undefined,
     ): readonly BuildReviewReplayCarriedHunk[] => {
       if (
         replayOperation?.status !== 'applied' ||
@@ -3942,6 +3943,16 @@ export class DefaultStepRunner implements StepRunner {
         undefined,
       );
       if (previous === undefined) return [];
+      const priorDependencies = new Map<string, string>(
+        (previous.reviewScope.dependencyFingerprints ?? []).map((entry) =>
+          [`${entry.path}\u0000${entry.contentHash}`, entry.fingerprint] as const,
+        ),
+      );
+      const currentDependencies = new Map<string, string>(
+        (dependencyFingerprints ?? []).map((entry) =>
+          [`${entry.path}\u0000${entry.contentHash}`, entry.fingerprint] as const,
+        ),
+      );
       const currentByIdentity = new Map<string, import('./build-review-artifacts.js').ReviewedHunk[]>();
       for (const file of current) {
         for (const hunk of file.hunks) {
@@ -3955,6 +3966,9 @@ export class DefaultStepRunner implements StepRunner {
         const matches = currentByIdentity.get(`${prior.path}\u0000${prior.contentHash}`) ?? [];
         if (matches.length !== 1) return [];
         const currentHunk = matches[0]!;
+        const identity = `${prior.path}\u0000${prior.contentHash}`;
+        if (priorDependencies.get(identity) === undefined || priorDependencies.get(identity) !== currentDependencies.get(identity))
+          return [];
         return [{
           rubric,
           predecessorLapId: previous.lapId,
@@ -3965,6 +3979,20 @@ export class DefaultStepRunner implements StepRunner {
             .digest('hex')}`,
         }];
       });
+    };
+    const withDependencyFingerprints = (
+      scope: import('./build-review-artifacts.js').BuildReviewReviewScope,
+      snapshot: import('./build-review-inputs.js').BuildReviewSourceSnapshot,
+    ): import('./build-review-artifacts.js').BuildReviewReviewScope => {
+      const known = new Map<string, import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint>((snapshot.hunkDependencyFingerprints ?? []).map((entry) =>
+        [`${entry.path}\u0000${entry.contentHash}`, entry] as const,
+      ));
+      const dependencyFingerprints = scope.reviewedHunks.map((hunk) => known.get(`${hunk.path}\u0000${hunk.contentHash}`));
+      if (dependencyFingerprints.some((entry) => entry === undefined)) return scope;
+      return {
+        ...scope,
+        dependencyFingerprints: dependencyFingerprints as import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[],
+      };
     };
     // Candidate ids are the frozen evidence records that back the current
     // source snapshot's uncertain candidates.  Other evidence records (for
@@ -4110,7 +4138,7 @@ export class DefaultStepRunner implements StepRunner {
             }),
       });
       const artifacts = await priorArtifactsFor(entry.id);
-      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, scopeChangedFiles);
+      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, scopeChangedFiles, scopeSnapshot.hunkDependencyFingerprints);
       const sources = artifacts.flatMap((artifact) => judgedSourcesFor(entry.id, artifact));
       const unknownSources =
         entry.id !== 'testQuality'
@@ -4194,7 +4222,7 @@ export class DefaultStepRunner implements StepRunner {
         }),
       });
       if (decision !== undefined) {
-        reviewScopes[entry.id] = decision;
+        reviewScopes[entry.id] = withDependencyFingerprints(decision, scopeSnapshot);
         reviewScopeChangedFiles[entry.id] = scopeChangedFiles;
         await this.events?.emit({
           type: 'build_review_review_scope',
@@ -4239,7 +4267,7 @@ export class DefaultStepRunner implements StepRunner {
       policyIdentity: string,
     ): Promise<import('./build-review-artifacts.js').BuildReviewReviewScope | undefined> => {
       const artifacts = await priorArtifactsFor(entry.id);
-      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, changedFiles);
+      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, changedFiles, inputs.sourceSnapshot.hunkDependencyFingerprints);
       const sources = artifacts.flatMap((artifact) => customJudgedSourcesFor(entry.id, artifact));
       const settled = settledBuildReviewHunks({
         changedFiles,
@@ -4290,7 +4318,7 @@ export class DefaultStepRunner implements StepRunner {
           settledHunkCount: settled.length,
         });
       }
-      return decision;
+      return decision === undefined ? undefined : withDependencyFingerprints(decision, inputs.sourceSnapshot);
     };
     const builtinEntries = config.catalog.filter((entry) => entry.kind === 'builtin');
     // Consume startup observations first. When a provider was not among the

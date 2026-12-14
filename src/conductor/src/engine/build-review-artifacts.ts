@@ -61,6 +61,12 @@ export interface BuildReviewReviewScope {
   readonly predecessorLapId?: BuildReviewLapId;
   /** Units carried by replay authority, distinct from hunks judged in this lap. */
   readonly carriedHunks?: readonly ReviewedHunk[];
+  /** Frozen dependency content identity for each judged hunk. */
+  readonly dependencyFingerprints?: readonly {
+    readonly path: string;
+    readonly contentHash: string;
+    readonly fingerprint: string;
+  }[];
   readonly reviewedHunks: readonly ReviewedHunk[];
   readonly deltaHunks: readonly ReviewedHunk[];
   readonly outOfDeltaSourceIds: readonly string[];
@@ -274,6 +280,23 @@ function parseReviewedHunks(value: unknown): readonly ReviewedHunk[] | undefined
     : undefined;
 }
 
+function parseDependencyFingerprints(value: unknown): BuildReviewReviewScope['dependencyFingerprints'] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const fingerprints = value.map((entry) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined;
+    const candidate = entry as Record<string, unknown>;
+    return exactKeys(candidate, ['path', 'contentHash', 'fingerprint']) &&
+      isNonEmptyString(candidate.path) && isNonEmptyString(candidate.contentHash) && isNonEmptyString(candidate.fingerprint)
+      ? { path: candidate.path, contentHash: candidate.contentHash, fingerprint: candidate.fingerprint }
+      : undefined;
+  });
+  if (fingerprints.some((entry) => entry === undefined)) return undefined;
+  const parsed = fingerprints as NonNullable<BuildReviewReviewScope['dependencyFingerprints']>;
+  return new Set(parsed.map((entry) => `${entry.path}\u0000${entry.contentHash}`)).size === parsed.length
+    ? parsed
+    : undefined;
+}
+
 function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const candidate = value as Record<string, unknown>;
@@ -288,6 +311,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
           'headSha',
           'policyIdentity',
           ...(candidate.carriedHunks === undefined ? [] : ['carriedHunks']),
+          ...(candidate.dependencyFingerprints === undefined ? [] : ['dependencyFingerprints']),
           'reviewedHunks',
           'deltaHunks',
           'outOfDeltaSourceIds',
@@ -302,6 +326,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
           'policyIdentity',
           'predecessorLapId',
           ...(candidate.carriedHunks === undefined ? [] : ['carriedHunks']),
+          ...(candidate.dependencyFingerprints === undefined ? [] : ['dependencyFingerprints']),
           'reviewedHunks',
           'deltaHunks',
           'outOfDeltaSourceIds',
@@ -330,6 +355,9 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
     : undefined;
   const reviewedHunks = parseReviewedHunks(candidate.reviewedHunks);
   const carriedHunks = candidate.carriedHunks === undefined ? [] : parseReviewedHunks(candidate.carriedHunks);
+  const dependencyFingerprints = candidate.dependencyFingerprints === undefined
+    ? []
+    : parseDependencyFingerprints(candidate.dependencyFingerprints);
   const deltaHunks = parseReviewedHunks(candidate.deltaHunks);
   if (
     !unreadableLapIds ||
@@ -337,6 +365,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
     new Set(unreadableLapIds).size !== unreadableLapIds.length ||
     !reviewedHunks ||
     !carriedHunks ||
+    !dependencyFingerprints ||
     !deltaHunks ||
     !stringArray(candidate.outOfDeltaSourceIds)
   )
@@ -353,6 +382,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
       ? {}
       : { predecessorLapId: candidate.predecessorLapId as BuildReviewLapId }),
     ...(candidate.carriedHunks === undefined ? {} : { carriedHunks }),
+    ...(candidate.dependencyFingerprints === undefined ? {} : { dependencyFingerprints }),
     reviewedHunks,
     deltaHunks,
     outOfDeltaSourceIds: candidate.outOfDeltaSourceIds,
