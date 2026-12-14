@@ -973,9 +973,7 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
     ...(ledger.pendingRepair !== undefined && isPendingRepair(ledger.pendingRepair)
       ? { pendingRepair: ledger.pendingRepair }
       : {}),
-    ...(previousRepair === undefined
-      ? {}
-      : { previousRepair }),
+    ...(previousRepair === undefined ? {} : { previousRepair }),
     ...(verifiedRepairGrant === undefined ? {} : { verifiedRepairGrant }),
     ...(verifiedRepairOutcome === undefined ? {} : { verifiedRepairOutcome }),
     ...(ledger.settlementReceipts === undefined ? {} : { settlementReceipts: ledger.settlementReceipts }),
