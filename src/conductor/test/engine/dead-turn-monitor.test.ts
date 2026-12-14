@@ -111,6 +111,20 @@ describe('DeadTurnMonitor', () => {
     expect(events.map(({ action }) => action)).toEqual(['unavailable']);
   });
 
+  // Covers: task:9
+  it('starts a fresh CPU baseline when a fallback provider replaces the spawned process', async () => {
+    vi.useFakeTimers();
+    const { monitor, events, sampler } = createMonitor([10, 20, 20]);
+    monitor.spawned(42);
+    await vi.advanceTimersByTimeAsync(60_000);
+    monitor.spawned(84);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(sampler.sample).toHaveBeenNthCalledWith(1, 42);
+    expect(sampler.sample).toHaveBeenNthCalledWith(2, 84);
+    expect(events).toEqual([]);
+  });
+
   // Covers: task:10, task:12
   it('does not end a provider whose output begins a new idle episode', async () => {
     vi.useFakeTimers();

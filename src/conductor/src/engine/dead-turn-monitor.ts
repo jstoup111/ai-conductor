@@ -30,6 +30,7 @@ export class DeadTurnMonitor {
   private idleSince = 0;
   private lastOutputAt = 0;
   private lastSample: { cpuSeconds: number; at: number } | undefined;
+  private processGeneration = 0;
   private warned = false;
   private ended = false;
   private unavailable = false;
@@ -41,10 +42,15 @@ export class DeadTurnMonitor {
   }
 
   spawned(processId: number | undefined): void {
-    if (!this.options.config.enabled || this.timer !== undefined) return;
+    if (!this.options.config.enabled) return;
     this.processId = processId;
+    this.processGeneration += 1;
+    this.lastSample = undefined;
+    this.unavailable = false;
     this.restartIdleClock();
-    this.timer = this.startInterval(() => { void this.poll(); }, this.options.config.poll_seconds * 1_000);
+    if (this.timer === undefined) {
+      this.timer = this.startInterval(() => { void this.poll(); }, this.options.config.poll_seconds * 1_000);
+    }
   }
 
   activity(): void {
@@ -63,11 +69,13 @@ export class DeadTurnMonitor {
       this.reportUnavailable();
       return;
     }
+    const processId = this.processId;
+    const processGeneration = this.processGeneration;
     const at = this.now();
     const config = this.options.config;
     if (!config.enabled) return;
-    const sample = await this.options.sampler.sample(this.processId);
-    if (this.timer === undefined || this.ended) return;
+    const sample = await this.options.sampler.sample(processId);
+    if (this.timer === undefined || this.ended || processGeneration !== this.processGeneration) return;
     if (sample === 'unknown') {
       this.restartIdleClock();
       this.reportUnavailable();
