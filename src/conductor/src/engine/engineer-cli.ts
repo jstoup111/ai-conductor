@@ -2495,21 +2495,17 @@ export async function dispatchEngineer(dispatch: EngineerDispatch, opts: Dispatc
           return 1;
         }
 
-        // FR-13: when --source-ref is given without an explicit --body, resolve the
-        // Desired-outcome body from the claim record persisted at claim time. An
-        // explicit --body always wins. A missing/unreadable record degrades to no
-        // staging (matches worktree-authoring.ts's chat-origin negative path) — never throws.
+        // FR-13: when --source-ref is given without an explicit --body, the live issue
+        // wins: read it through the canonical tracker seam so the injected runner stays
+        // the sole external boundary. The claim record persisted at claim time is only
+        // the offline fallback, and using it is reported. An explicit --body always wins.
         let resolvedBody = body;
         let inbound: Envelope['inbound'];
         if (sourceRef) {
           const engDir = engineerDir ?? resolveEngineerDir({});
           const record = await loadClaimRecord(engDir, sourceRef);
-          if (resolvedBody == null) resolvedBody = record?.body ?? undefined;
           inbound = record?.inbound;
 
-          // An unclaimed GitHub issue has no local record yet. Resolve its body through
-          // the canonical tracker seam so the injected runner remains the sole external
-          // boundary for this deterministic command.
           if (resolvedBody == null) {
             try {
               const fetched = await fetchSanitizedIssueBody(gh, sourceRef, target.canonicalPath);
@@ -2519,7 +2515,13 @@ export async function dispatchEngineer(dispatch: EngineerDispatch, opts: Dispatc
               }
             } catch {
               // Tracker reachability must not prevent offline worktree creation.
-              // Leave the body unresolved so staging remains a no-op.
+            }
+            if (resolvedBody == null && record?.body != null) {
+              resolvedBody = record.body;
+              printErr(
+                `engineer worktree: staged outcomes for ${sourceRef} from the stored claim record, ` +
+                  `not the live issue, which could not be read.`,
+              );
             }
           }
 

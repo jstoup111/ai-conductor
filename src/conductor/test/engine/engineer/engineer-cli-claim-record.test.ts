@@ -10,10 +10,7 @@ import { join } from 'node:path';
 import { execFile as execFileCb } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import {
-  dispatchEngineer,
-  type DispatchEngineerOpts,
-} from '../../../src/engine/engineer-cli.js';
+import { dispatchEngineer, type DispatchEngineerOpts } from '../../../src/engine/engineer-cli.js';
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import { INTAKE_OUTCOMES_RELATIVE_PATH } from '../../../src/engine/engineer/outcome-staging.js';
@@ -145,17 +142,19 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
     ]);
     const { worktreePath } = JSON.parse(out[0]);
     expect(await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8')).toMatch(
-      new RegExp([
-        `^Source-Ref: ${SOURCE_REF}`,
-        '',
-        `<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>`,
-        '## Desired outcome',
-        '',
-        '- Dashboard widgets render without layout shift.',
-        '- Widget data remains visible while refreshing.',
-        '<<< END INBOUND >>>',
-        '',
-      ].join('\\n')),
+      new RegExp(
+        [
+          `^Source-Ref: ${SOURCE_REF}`,
+          '',
+          `<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>`,
+          '## Desired outcome',
+          '',
+          '- Dashboard widgets render without layout shift.',
+          '- Widget data remains visible while refreshing.',
+          '<<< END INBOUND >>>',
+          '',
+        ].join('\\n'),
+      ),
     );
   });
 
@@ -190,10 +189,7 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
   it('does not report an unstaged outcome layer without a source ref', async () => {
     const { err, opts } = captureOpts();
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'chat-origin' },
-      opts,
-    )).toBe(0);
+    expect(await dispatchEngineer({ kind: 'worktree', project: 'alpha', idea: 'chat-origin' }, opts)).toBe(0);
 
     expect(err).toEqual([]);
   });
@@ -208,16 +204,18 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'tracker-no-outcomes', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'tracker-no-outcomes', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     expect(await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8')).toMatch(
       new RegExp(
         `^Source-Ref: ${SOURCE_REF}\\n\\n<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>\\n` +
-        '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
+          '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
       ),
     );
     expect(err).toEqual([]);
@@ -233,16 +231,18 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'empty fetched issue', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'empty fetched issue', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     expect(await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8')).toMatch(
       new RegExp(
         `^Source-Ref: ${SOURCE_REF}\\n\\n<<< INBOUND sourceRef=${SOURCE_REF} digest=[a-f0-9]{64} >>>\\n` +
-        '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
+          '## Desired outcome\\n\\n<<< END INBOUND >>>\\n$',
       ),
     );
     expect(err).toEqual([]);
@@ -317,7 +317,7 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
     expect(code).toBe(1);
   });
 
-  it('claim persists a claim record, and a later worktree call with --source-ref (no --body) resolves the body', async () => {
+  it('claim persists a claim record, and a later worktree call with --source-ref (no --body) stages the live issue over it', async () => {
     const ledger = createLedger(join(engineerDir, 'ledger.json'));
     const queue = createFileQueue(join(engineerDir, 'inbox'));
     await ledger.record({ source: SOURCE, sourceRef: SOURCE_REF });
@@ -339,12 +339,16 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
     expect(record).toEqual({ sourceRef: SOURCE_REF, body: INTAKE_BODY });
 
-    // A later worktree call with --source-ref but no --body resolves the body.
-    const issueViewCalls: string[][] = [];
-    const { out: wtOut, opts: wtOpts } = captureOpts({
+    // A later worktree call re-reads the live issue: an issue edited after the claim
+    // stages its current outcomes, never the stored record's.
+    const {
+      out: wtOut,
+      err: wtErr,
+      opts: wtOpts,
+    } = captureOpts({
       gh: async (args) => {
         if (args[0] === 'issue' && args[1] === 'view' && args.includes('body')) {
-          issueViewCalls.push(args);
+          return { stdout: JSON.stringify({ body: ISSUE_BODY }) };
         }
         return fakeGh(args);
       },
@@ -357,13 +361,42 @@ describe('FR-13: claim → worktree Desired-outcome body threading', () => {
     const wtResult = JSON.parse(wtOut[0]);
     expect(wtResult.kind).toBe('worktree');
 
-    // The staged intake outcomes file in the new worktree carries the resolved body.
     const stagedPath = join(wtResult.worktreePath, '.pipeline', 'intake-outcomes.md');
-    const staged = await readFile(stagedPath, 'utf8').catch(() => null);
-    expect(staged).not.toBeNull();
-    expect(staged).toContain('Widgets load in under 200ms.');
+    const staged = await readFile(stagedPath, 'utf8');
     expect(staged).toContain(`Source-Ref: ${SOURCE_REF}`);
-    expect(issueViewCalls).toEqual([]);
+    expect(staged).toContain('- Dashboard widgets render without layout shift.');
+    expect(staged).not.toContain('Widgets load in under 200ms.');
+    expect(wtErr.filter((line) => line.includes('stored claim record'))).toEqual([]);
+  });
+
+  it('falls back to the stored claim record when the tracker is unreachable and reports it once', async () => {
+    const ledger = createLedger(join(engineerDir, 'ledger.json'));
+    const queue = createFileQueue(join(engineerDir, 'inbox'));
+    await ledger.record({ source: SOURCE, sourceRef: SOURCE_REF });
+    await ledger.transition(SOURCE, SOURCE_REF, 'pending');
+    await queue.enqueue(makeEnvelope());
+    expect(await dispatchEngineer({ kind: 'claim' }, captureOpts().opts)).toBe(0);
+
+    const { out, err, opts } = captureOpts({
+      gh: async (args) => {
+        if (args[0] === 'issue' && args[1] === 'view' && args.includes('body')) {
+          throw new Error('tracker unavailable');
+        }
+        return fakeGh(args);
+      },
+    });
+    const code = await dispatchEngineer(
+      { kind: 'worktree', project: 'alpha', idea: 'offline fallback', sourceRef: SOURCE_REF },
+      opts,
+    );
+    expect(code).toBe(0);
+    const { worktreePath } = JSON.parse(out[0]);
+    const staged = await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8');
+    expect(staged).toContain('- Widgets load in under 200ms.');
+    const reports = err.filter((line) => line.includes('stored claim record'));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toContain(SOURCE_REF);
+    expect(reports[0]).toContain('not the live issue');
   });
 
   it('an explicit --body always wins over the persisted claim record', async () => {
@@ -440,6 +473,15 @@ describe('inbound sanitization rides the event spine', () => {
     digest: 'a'.repeat(64),
   };
 
+  // The stored record's inbound metadata is what rides the spine only when the live
+  // issue cannot be read; a reachable tracker supplies its own.
+  const offlineGh = (async (args: string[]) => {
+    if (args[0] === 'issue' && args[1] === 'view' && args.includes('body')) {
+      throw new Error('tracker unavailable');
+    }
+    return fakeGh(args);
+  }) as DispatchEngineerOpts['gh'];
+
   async function claimWithInbound(): Promise<void> {
     const ledger = createLedger(join(engineerDir, 'ledger.json'));
     const queue = createFileQueue(join(engineerDir, 'inbox'));
@@ -453,7 +495,7 @@ describe('inbound sanitization rides the event spine', () => {
   it('persists the event to the canonical .pipeline/events.jsonl through the production emitter', async () => {
     await claimWithInbound();
 
-    const { out, opts } = captureOpts();
+    const { out, opts } = captureOpts({ gh: offlineGh });
     const code = await dispatchEngineer(
       { kind: 'worktree', project: 'alpha', idea: 'spine wiring', sourceRef: SOURCE_REF },
       opts,
@@ -486,9 +528,7 @@ describe('inbound sanitization rides the event spine', () => {
     expect(code).toBe(0);
     const { worktreePath } = JSON.parse(out[0]);
 
-    await expect(
-      readFile(join(worktreePath, '.pipeline', 'intake-events.jsonl'), 'utf8'),
-    ).rejects.toThrow();
+    await expect(readFile(join(worktreePath, '.pipeline', 'intake-events.jsonl'), 'utf8')).rejects.toThrow();
   });
 
   it('an empty neutralization list still records the occurrence', async () => {
@@ -496,12 +536,10 @@ describe('inbound sanitization rides the event spine', () => {
     const queue = createFileQueue(join(engineerDir, 'inbox'));
     await ledger.record({ source: SOURCE, sourceRef: SOURCE_REF });
     await ledger.transition(SOURCE, SOURCE_REF, 'pending');
-    await queue.enqueue(
-      makeEnvelope({ inbound: { neutralizations: [], digest: 'b'.repeat(64) } }),
-    );
+    await queue.enqueue(makeEnvelope({ inbound: { neutralizations: [], digest: 'b'.repeat(64) } }));
     expect(await dispatchEngineer({ kind: 'claim' }, captureOpts().opts)).toBe(0);
 
-    const { out, opts } = captureOpts();
+    const { out, opts } = captureOpts({ gh: offlineGh });
     const code = await dispatchEngineer(
       { kind: 'worktree', project: 'alpha', idea: 'empty list', sourceRef: SOURCE_REF },
       opts,
@@ -534,10 +572,12 @@ describe('inbound sanitization rides the event spine', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'unclaimed injected issue', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'unclaimed injected issue', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     const staged = await readFile(join(worktreePath, '.pipeline', 'intake-outcomes.md'), 'utf8');
@@ -553,11 +593,13 @@ describe('inbound sanitization rides the event spine', () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line))
       .filter((record) => record.type === 'intake_inbound_sanitized');
-    expect(records).toEqual([expect.objectContaining({
-      sourceRef: SOURCE_REF,
-      neutralizations: [{ category: 'agent-directive', count: 1 }],
-      digest,
-    })]);
+    expect(records).toEqual([
+      expect.objectContaining({
+        sourceRef: SOURCE_REF,
+        neutralizations: [{ category: 'agent-directive', count: 1 }],
+        digest,
+      }),
+    ]);
   });
 
   it('does not persist an inbound event when the unclaimed issue lookup fails', async () => {
@@ -570,10 +612,12 @@ describe('inbound sanitization rides the event spine', () => {
       },
     });
 
-    expect(await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'failed unclaimed lookup', sourceRef: SOURCE_REF },
-      opts,
-    )).toBe(0);
+    expect(
+      await dispatchEngineer(
+        { kind: 'worktree', project: 'alpha', idea: 'failed unclaimed lookup', sourceRef: SOURCE_REF },
+        opts,
+      ),
+    ).toBe(0);
 
     const { worktreePath } = JSON.parse(out[0]);
     const events = await readFile(join(worktreePath, '.pipeline', 'events.jsonl'), 'utf8').catch(() => '');
@@ -582,16 +626,11 @@ describe('inbound sanitization rides the event spine', () => {
 
   it('a chat-origin worktree (no claim record) emits nothing', async () => {
     const { out, opts } = captureOpts();
-    const code = await dispatchEngineer(
-      { kind: 'worktree', project: 'alpha', idea: 'chat origin' },
-      opts,
-    );
+    const code = await dispatchEngineer({ kind: 'worktree', project: 'alpha', idea: 'chat origin' }, opts);
     expect(code).toBe(0);
     const { worktreePath } = JSON.parse(out[0]);
 
-    const raw = await readFile(join(worktreePath, '.pipeline', 'events.jsonl'), 'utf8').catch(
-      () => '',
-    );
+    const raw = await readFile(join(worktreePath, '.pipeline', 'events.jsonl'), 'utf8').catch(() => '');
     expect(raw).not.toContain('intake_inbound_sanitized');
   });
 });
