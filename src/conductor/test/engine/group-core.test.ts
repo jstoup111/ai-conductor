@@ -1,4 +1,4 @@
-// Covers: task:1, task:8, task:11, task:21
+// Covers: task:1, task:5, task:8, task:11, task:21
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   makeVerdictOutcome,
@@ -1327,6 +1327,65 @@ describe("group-core: runGroupBranch rate-limit pass-through into shared episode
 
     expect(runner.calls).toHaveLength(2);
     expect(classifyOutcome(outcome)).toBe("verdict:pass");
+  });
+
+  it("settles no-verdict after three undated rate-limit waits without a fourth wait", async () => {
+    const runner = spyRunner([
+      { success: false, rateLimited: true },
+      { success: false, rateLimited: true },
+      { success: false, rateLimited: true },
+      { success: false, rateLimited: true },
+    ]);
+    const episode = fakeEpisode();
+    const outcome = await runGroupBranch(
+      { name: "manual_test", skill: "manual-test", outcome: makeSkippedOutcome() },
+      fakeState,
+      { stepRunner: runner, rateLimitEpisode: episode },
+      1,
+    );
+
+    expect(runner.calls).toHaveLength(4);
+    expect(outcome).toEqual(expect.objectContaining({
+      kind: "no-verdict",
+      reason: "rate-limit waits exhausted: classified as rate-limited after 3 consecutive waits without a reset time",
+    }));
+    expect(episode.clearCalls).toBe(3);
+  });
+
+  it("allows three undated rate-limit waits before a passing branch result", async () => {
+    const runner = spyRunner([
+      { success: false, rateLimited: true },
+      { success: false, rateLimited: true },
+      { success: false, rateLimited: true },
+      { success: true },
+    ]);
+
+    const outcome = await runGroupBranch(
+      { name: "manual_test", skill: "manual-test", outcome: makeSkippedOutcome() },
+      fakeState,
+      { stepRunner: runner, rateLimitEpisode: fakeEpisode() },
+      1,
+    );
+
+    expect(runner.calls).toHaveLength(4);
+    expect(classifyOutcome(outcome)).toBe("verdict:pass");
+  });
+
+  it("settles no-verdict after thirty dated rate-limit waits without a thirty-first wait", async () => {
+    const deadline = Date.now() + 60_000;
+    const runner = spyRunner(Array.from({ length: 31 }, () => ({ success: false, rateLimited: true, deadline })));
+    const outcome = await runGroupBranch(
+      { name: "manual_test", skill: "manual-test", outcome: makeSkippedOutcome() },
+      fakeState,
+      { stepRunner: runner, rateLimitEpisode: fakeEpisode() },
+      1,
+    );
+
+    expect(runner.calls).toHaveLength(31);
+    expect(outcome).toEqual(expect.objectContaining({
+      kind: "no-verdict",
+      reason: "rate-limit waits exhausted: classified as rate-limited after 30 consecutive waits with a reset time",
+    }));
   });
 });
 

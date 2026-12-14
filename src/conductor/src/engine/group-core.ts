@@ -29,6 +29,7 @@ import {
   MAX_PROVIDER_SUPPRESSION_MS,
   type ProviderAvailability,
 } from "./provider-availability.js";
+import { createRateLimitWaitBound } from "./rate-limit-wait-bound.js";
 
 /** The three possible verdicts a validator branch can produce. */
 export type Verdict = "pass" | "fail" | "blocked";
@@ -709,6 +710,7 @@ async function runGroupBranchInner(
 
   let lastOutput = "";
   const observedIntervals: ObservedInterval[] = [];
+  const rateLimitWaitBound = createRateLimitWaitBound();
   // Initial fan-out is admitted by the group entry gate.  From the first
   // provider call onward, every loop iteration is a possible redispatch,
   // including free retries that reset `attempt` back to one.
@@ -819,6 +821,9 @@ async function runGroupBranchInner(
     if (result.observedIntervals) {
       observedIntervals.push(...result.observedIntervals);
     }
+    if (!result.rateLimited) {
+      rateLimitWaitBound.recordNonRateLimited();
+    }
 
     // Projection and capability faults are deterministic engine preconditions,
     // not provider failures. Surface them to the group join without consuming
@@ -868,6 +873,15 @@ async function runGroupBranchInner(
     // default backoff window), await clear(), then retry WITHOUT burning
     // the branch's retry budget — mirrors conductor.ts:1717-1755.
     if (result.rateLimited) {
+      const waitKind = result.deadline === undefined ? "undated" : "dated";
+      const waitDecision = rateLimitWaitBound.recordRateLimited(waitKind);
+      if (!waitDecision.allowed) {
+        return makeNoVerdictOutcome(
+          `rate-limit waits exhausted: classified as rate-limited after ${waitDecision.count} consecutive waits ${waitDecision.kind === "dated" ? "with" : "without"} a reset time`,
+          result.authentication,
+          accumulatedObservedIntervals(),
+        );
+      }
       const rateLimitNow = Date.now();
       const requestedDeadline = result.deadline ?? rateLimitNow + (result.waitSeconds ?? 300) * 1000;
       const deadline = Math.min(requestedDeadline, rateLimitNow + MAX_PROVIDER_SUPPRESSION_MS);
