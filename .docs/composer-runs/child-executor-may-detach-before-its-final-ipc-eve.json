@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "child-executor-may-detach-before-its-final-ipc-eve",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3650",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -46,21 +47,50 @@
           "sha256": "fb9c58a9d2d4e1dce32aadb049f6b69ffce276e38ffe5ad25a4247d2544cd5e4"
         }
       ]
-    }
-  },
-  "needsReconfirm": [],
-  "ownerHistory": [
-    {
+    },
+    "complexity": {
+      "state": "accepted",
       "actor": "jstoup111",
-      "at": "2026-12-14T01:41:55.733Z"
-    }
-  ],
-  "notes": {
-    "explore": {
-      "decisions": [
-        "Bound the wait for IPC disconnect at exit. A new child acknowledgement would fail on abrupt exit and require a protocol change. No new telemetry channel."
-      ],
-      "openQuestions": []
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:42:12.237Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/child-executor-may-detach-before-its-final-ipc-eve.md",
+          "sha256": "1c179881f71ad069e44d1ddbe196b7a5f9cd7f2f070f904b48a7f1be91686ed2"
+        },
+        {
+          "path": ".docs/complexity/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+          "sha256": "d3f9c420e117199bb9c489d8005943da5912ee095378081b0c881745a817ef25"
+        },
+        {
+          "path": ".docs/complexity/bound-repeated-rate-limit-waits-and-record-them-on.md",
+          "sha256": "93af793addaaf20303091d5e5f231487d55d6449abe6576574cba8d411d1364f"
+        },
+        {
+          "path": ".docs/complexity/bound-stale-citation-re-dispatch-across-remediatio.md",
+          "sha256": "8ad2972c180e76bc37d96c4cacbeb68dbb28d2890db868f8aa8e5c3836c24310"
+        },
+        {
+          "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "e1c0157ff0ca8e23393f0534a341af9c6a6f68fe36b20fb6297a02aaf25efd5b"
+        },
+        {
+          "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
+        },
+        {
+          "path": ".docs/complexity/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+          "sha256": "1adade19d9d32e9a7d751dbc4397aeb00ed3df9c3876e62aec6444133f0ba92f"
+        },
+        {
+          "path": ".docs/complexity/record-executor-child-memory-growth-and-oom-kills-.md",
+          "sha256": "43a650b1091df9e28c86a583764dd8351209ac53c4a32e2f5be3eadc3e2793e9"
+        },
+        {
+          "path": ".docs/complexity/validation-group-auth-recovery-redispatches-foreve.md",
+          "sha256": "89c08abeb83916309bfbdc4c99134bf26494ff782b2e491826d4a85d522ec3af"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -101,12 +131,70 @@
         "path": ".docs/track/validation-group-auth-recovery-redispatches-foreve.md",
         "sha256": "fb9c58a9d2d4e1dce32aadb049f6b69ffce276e38ffe5ad25a4247d2544cd5e4"
       }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/child-executor-may-detach-before-its-final-ipc-eve.md",
+        "sha256": "1c179881f71ad069e44d1ddbe196b7a5f9cd7f2f070f904b48a7f1be91686ed2"
+      },
+      {
+        "path": ".docs/complexity/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+        "sha256": "d3f9c420e117199bb9c489d8005943da5912ee095378081b0c881745a817ef25"
+      },
+      {
+        "path": ".docs/complexity/bound-repeated-rate-limit-waits-and-record-them-on.md",
+        "sha256": "93af793addaaf20303091d5e5f231487d55d6449abe6576574cba8d411d1364f"
+      },
+      {
+        "path": ".docs/complexity/bound-stale-citation-re-dispatch-across-remediatio.md",
+        "sha256": "8ad2972c180e76bc37d96c4cacbeb68dbb28d2890db868f8aa8e5c3836c24310"
+      },
+      {
+        "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "e1c0157ff0ca8e23393f0534a341af9c6a6f68fe36b20fb6297a02aaf25efd5b"
+      },
+      {
+        "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "22bea42302cc6858872c724cf8703a781fdc98850287da55b4e4c5aa885e86f7"
+      },
+      {
+        "path": ".docs/complexity/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+        "sha256": "1adade19d9d32e9a7d751dbc4397aeb00ed3df9c3876e62aec6444133f0ba92f"
+      },
+      {
+        "path": ".docs/complexity/record-executor-child-memory-growth-and-oom-kills-.md",
+        "sha256": "43a650b1091df9e28c86a583764dd8351209ac53c4a32e2f5be3eadc3e2793e9"
+      },
+      {
+        "path": ".docs/complexity/validation-group-auth-recovery-redispatches-foreve.md",
+        "sha256": "89c08abeb83916309bfbdc4c99134bf26494ff782b2e491826d4a85d522ec3af"
+      }
     ]
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-14T01:41:55.733Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Bound the wait for IPC disconnect at exit. A new child acknowledgement would fail on abrupt exit and require a protocol change. No new telemetry channel."
+      ],
+      "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "S technical defect. No PRD or new ADR. Use a single plan without slices."
+      ],
+      "openQuestions": []
+    }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:41:55.733Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3650"
+    "at": "2026-12-14T01:42:12.237Z"
+  }
 }
