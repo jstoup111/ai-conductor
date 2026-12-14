@@ -188,8 +188,6 @@ export interface VerifiedRebaseRecoveryAdmissionDeps {
   readHaltClass: (slug: string) => Promise<string>;
   readHaltGeneration: (slug: string) => Promise<string>;
   acquireFeatureDispatchLease: (slug: string) => Promise<FeatureDispatchLeaseAcquireResult>;
-  /** Shares the in-process half of the feature lease with marker writers. */
-  serializeFeatureMutation?: <T>(slug: string, run: () => Promise<T>) => Promise<T>;
   /** Test and integration seam for a race between verification and admission. */
   beforeAdmission?: (slug: string) => Promise<void>;
   /** Scheduler's final eligibility check; false leaves the verified halt intact. */
@@ -256,9 +254,12 @@ export async function admitVerifiedRebaseRecoveries(deps: VerifiedRebaseRecovery
             deps.log?.(`verified-rebase ${slug}: feature dispatch lease release failed (${released.message})`);
         }
       };
-      const admittedNow = await (deps.serializeFeatureMutation
-        ? deps.serializeFeatureMutation(slug, admitUnderLease)
-        : admitUnderLease());
+      // The dispatch lease covers execution ownership.  Do not share the
+      // marker writers' process-local queue here: gate verification and the
+      // transition may take arbitrarily long, while park/HALT publication must
+      // remain available.  The admit closure takes the short cross-process
+      // marker lock only for its final recheck, event publication, and clear.
+      const admittedNow = await admitUnderLease();
       if (admittedNow) admitted.push(slug);
     } catch (error) {
       deps.log?.(`verified-rebase ${slug}: retained (${errMsg(error)})`);

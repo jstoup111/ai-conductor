@@ -168,7 +168,7 @@ import {
 } from './engine/daemon-command.js';
 import { hasDurableChildState, resolveActiveChild } from './engine/child-cursor.js';
 import { resolveExecutionChild } from './engine/routing/execution-child.js';
-import { acquireFeatureDispatchLease, acquireMarkerMutationLock, withFeatureDispatchSerialization } from './engine/feature-dispatch-lease.js';
+import { acquireFeatureDispatchLease, acquireMarkerMutationLock } from './engine/feature-dispatch-lease.js';
 import { createChildProcessFeatureExecutor, type ChildFeatureExecutorDeps } from './engine/child-feature-executor.js';
 import { createExecutorBroker } from './engine/executor-broker.js';
 import { sweepExecutorRecordsOnBoot } from './engine/executor-records.js';
@@ -2763,7 +2763,6 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           readHaltGeneration: (slug) => readRebaseRecoveryHaltGeneration(join(worktreeBase, slug)),
           acquireFeatureDispatchLease: (slug) =>
             acquireFeatureDispatchLease(projectRoot, slug, 'verified rebase recovery'),
-          serializeFeatureMutation: (slug, run) => withFeatureDispatchSerialization(projectRoot, slug, run),
           recheckScheduler: async (slug) => !(await isOperatorParked(projectRoot, slug)),
           admit: async (slug, proof) => {
             const worktreePath = join(worktreeBase, slug);

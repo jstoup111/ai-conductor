@@ -52,7 +52,6 @@ import {
   reconcileStrandedParkMarkers,
   writeOperatorPark,
 } from '../../src/engine/park-marker.js';
-import { withFeatureDispatchSerialization } from '../../src/engine/feature-dispatch-lease.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { createProtectedArtifactSeal } from '../../src/engine/protected-artifact-seal.js';
 import { FullSuiteVerifier } from '../../src/engine/full-suite-verifier.js';
@@ -2124,7 +2123,6 @@ describe('admitVerifiedRebaseRecoveries', () => {
             kind: 'acquired' as const,
             lease: { release: async () => ({ ok: true as const }) },
           }),
-          serializeFeatureMutation: (feature, run) => withFeatureDispatchSerialization(worktree, feature, run),
           beforeAdmission: async () => {
             // This is the barrier: the writer runs strictly after verification
             // but before the lease-held identity recheck.

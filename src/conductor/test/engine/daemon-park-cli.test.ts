@@ -549,6 +549,28 @@ describe('engine/daemon-park-cli', () => {
       );
     });
 
+    it('parks a stacked feature while its live dispatch owner holds the lease, then preserves that marker on re-park', async () => {
+      const slug = 'stacked-live-owner';
+      await initGitRepoWithWorktree(root, slug);
+      const acquired = await acquireFeatureDispatchLease(root, slug, 'live stacked dispatch');
+      expect(acquired.kind).toBe('acquired');
+      if (acquired.kind !== 'acquired') return;
+      try {
+        const first = await dispatchDaemonPark({ kind: 'park', slug }, { cwd: root, out: () => {} });
+        const markerPath = join(root, '.daemon', 'parked', slug);
+        const original = await readFile(markerPath, 'utf8');
+
+        const second = await dispatchDaemonPark({ kind: 'park', slug }, { cwd: root, out: () => {} });
+
+        expect(first).toBe(0);
+        expect(second).toBe(0);
+        expect(await isOperatorParked(root, slug)).toBe(true);
+        expect(await readFile(markerPath, 'utf8')).toBe(original);
+      } finally {
+        await acquired.lease.release();
+      }
+    });
+
     it('park is idempotent — re-parking an already-parked slug does not throw', async () => {
       await makeWorktree(root, 'feat-widgets');
       const out: string[] = [];
