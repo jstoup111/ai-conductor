@@ -178,7 +178,8 @@ async function candidateStillCurrent(
   for (const identity of candidate.relevantInputIdentities) {
     const parsed = parseRelevantInputIdentity(identity);
     if (!parsed) return false;
-    if ((await currentRelevantInputIdentity(projectRoot, parsed.path)) !== `${parsed.path}@${parsed.digest}`) return false;
+    if ((await currentRelevantInputIdentity(projectRoot, parsed.path)) !== `${parsed.path}@${parsed.digest}`)
+      return false;
   }
   return true;
 }

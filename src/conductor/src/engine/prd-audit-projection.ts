@@ -492,9 +492,9 @@ export function selectPrdAuditAssignment(
       ? `criterion\u0000${reference.id}\u0000${reference.digest}`
       : reference.kind === 'requirement'
         ? `requirement\u0000${reference.path}\u0000${reference.requirementId}\u0000${reference.digest ?? ''}`
-      : reference.kind === 'task-evidence'
-        ? `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`
-        : `implementation\u0000${reference.path}\u0000${reference.digest}`;
+        : reference.kind === 'task-evidence'
+          ? `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`
+          : `implementation\u0000${reference.path}\u0000${reference.digest}`;
   const changed = new Set(changedDependencies.map(identity));
   const units = candidate.units as readonly PrdAuditAssignmentUnit[];
   const ids = new Set<string>();
@@ -920,8 +920,9 @@ export async function buildPrdAuditProjectionCore(
   if (history.kind === 'fault') return { ok: false, fault: { dimension: 'history', detail: history.detail } };
 
   const implementationByTask = new Map<string, readonly { readonly path: string; readonly digest: string }[]>();
-  const changedImplementation = changes.changedFiles.filter((file) =>
-    /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(file.path) && !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(file.path),
+  const changedImplementation = changes.changedFiles.filter(
+    (file) =>
+      /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(file.path) && !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(file.path),
   );
   for (const task of tasks) {
     const body = taskBodies.get(task.id) ?? '';
@@ -946,12 +947,20 @@ export async function buildPrdAuditProjectionCore(
   for (const file of changedImplementation) {
     if (assignedImplementation.has(file.path)) continue;
     try {
-      unassignableImplementation.push({ path: file.path, digest: digest(await readFile(join(projectRoot, file.path), 'utf8')) });
+      unassignableImplementation.push({
+        path: file.path,
+        digest: digest(await readFile(join(projectRoot, file.path), 'utf8')),
+      });
     } catch {
       return { ok: false, fault: { dimension: 'implementation-dependency', detail: `${file.path} is unreadable` } };
     }
   }
-  const assignment = buildPrdAuditAssignment(criteria, tasks, 'sources' in prd ? prd.sources : [], implementationByTask);
+  const assignment = buildPrdAuditAssignment(
+    criteria,
+    tasks,
+    'sources' in prd ? prd.sources : [],
+    implementationByTask,
+  );
   const projection: PrdAuditProjection = {
     version: PRD_AUDIT_PROJECTION_VERSION,
     plan: { intent },
