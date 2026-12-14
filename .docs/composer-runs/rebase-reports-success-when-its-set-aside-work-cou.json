@@ -51,6 +51,18 @@
           "sha256": "ea599ff4c1e1d050a31cffd4c6a711e272006481fcaf7a67d06198e68b85a97b"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:13:28.934Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/rebase-reports-success-when-its-set-aside-work-cou.md",
+          "sha256": "684072a0179bbabceddd957e602376e682b9daef1a9011d77828e491032acbb4"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +88,12 @@
       {
         "path": ".docs/stories/rebase-reports-success-when-its-set-aside-work-cou.md",
         "sha256": "ea599ff4c1e1d050a31cffd4c6a711e272006481fcaf7a67d06198e68b85a97b"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/rebase-reports-success-when-its-set-aside-work-cou.md",
+        "sha256": "684072a0179bbabceddd957e602376e682b9daef1a9011d77828e491032acbb4"
       }
     ]
   },
@@ -110,11 +128,17 @@
         "Two technical stories cover successful restoration, conflicting restoration, retry and continuation, unreadable state and PR resolution."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Plan tasks 1–4 implement the D8 exception, preserving clean replay. All eight criterion checks passed independent coverage review and contradiction review passed."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:12:28.230Z"
+    "at": "2026-12-14T02:13:28.934Z"
   }
 }
