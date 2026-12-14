@@ -2438,6 +2438,7 @@ export class DefaultStepRunner implements StepRunner {
     return {
       success: result.success,
       ...(result.output ? { output: result.output } : {}),
+      ...(result.providerTimeout ? { providerTimeout: result.providerTimeout } : {}),
       ...(result.exitFacts !== undefined ? { exitFacts: result.exitFacts } : {}),
       provider: result.actualProvider ?? result.preferredProvider,
       ...(result.finalStructuredResult === undefined ? {} : { finalStructuredResult: result.finalStructuredResult }),

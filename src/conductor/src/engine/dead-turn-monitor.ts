@@ -65,7 +65,8 @@ export class DeadTurnMonitor {
   }
 
   private async poll(): Promise<void> {
-    if (this.timer === undefined || this.ended || this.processId === undefined) {
+    if (this.timer === undefined || this.ended) return;
+    if (this.processId === undefined) {
       this.reportUnavailable();
       return;
     }

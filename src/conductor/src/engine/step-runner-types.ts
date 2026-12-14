@@ -41,6 +41,8 @@ export type RemediationClosureJudgementDispatchResult =
 
 export interface StepRunResult {
   success: boolean;
+  /** Typed evidence retained when lifecycle supervision ended a provider turn. */
+  providerTimeout?: { idleMinutes: number; cpuSeconds: number };
   /** Introduced Covers tokens that match no accepted reference grammar. */
   buildReviewMalformedCovers?: readonly MalformedCoversMarker[];
   /** Pending-repair settlement halted BUILD at its final admission boundary. */
