@@ -33,9 +33,11 @@ describe('direct policy artifact approval', () => {
   it('captures only content explicitly approved after the terminal displayed it', async () => {
     const { prompt, receipts } = host(['', 's'], 'approved source text');
 
-    await expect(prompt.reviewArtifacts('plan', ['/tmp/a.md', '/tmp/b.md'], async (file, content) => {
-      receipts.push({ file, content });
-    })).resolves.toBe('approved');
+    await expect(
+      prompt.reviewArtifacts('plan', ['/tmp/a.md', '/tmp/b.md'], async (file, content) => {
+        receipts.push({ file, content });
+      }),
+    ).resolves.toBe('approved');
 
     expect(receipts).toEqual([{ file: '/tmp/a.md', content: 'approved source text' }]);
   });
@@ -47,13 +49,17 @@ describe('direct policy artifact approval', () => {
       input,
       output: new PassThrough(),
       log: () => {},
-      readFileFn: async () => { throw new Error('unreadable'); },
+      readFileFn: async () => {
+        throw new Error('unreadable');
+      },
     });
     queueMicrotask(() => input.write('r\n'));
 
-    await expect(prompt.reviewArtifacts('plan', ['/tmp/a.md'], async (file) => {
-      receipts.push(file);
-    })).resolves.toBe('rejected');
+    await expect(
+      prompt.reviewArtifacts('plan', ['/tmp/a.md'], async (file) => {
+        receipts.push(file);
+      }),
+    ).resolves.toBe('rejected');
 
     expect(receipts).toEqual([]);
   });
@@ -74,10 +80,16 @@ describe('direct policy artifact approval', () => {
       });
 
       expect(receipt).toMatchObject({
-        repository: root.split('/').pop(), feature: 'feature', step: 'plan',
-        path: '.docs/plans/approved.md', operator: 'operator', targetRevision: 'abc123',
+        repository: root.split('/').pop(),
+        feature: 'feature',
+        step: 'plan',
+        path: '.docs/plans/approved.md',
+        operator: 'operator',
+        targetRevision: 'abc123',
       });
-      expect(directPolicyApprovalStorePath(featureRoot)).toBe(join(root, '.daemon', 'policy-approvals', 'feature.json'));
+      expect(directPolicyApprovalStorePath(featureRoot)).toBe(
+        join(root, '.daemon', 'policy-approvals', 'feature.json'),
+      );
       await expect(readDirectPolicyArtifactApprovals(featureRoot)).resolves.toEqual([receipt]);
     } finally {
       await rm(root, { recursive: true, force: true });

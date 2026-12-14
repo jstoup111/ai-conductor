@@ -59,11 +59,7 @@ export type RenderPayload =
 
 export interface UIPromptHost {
   checkpoint(step: StepName): Promise<CheckpointResponse>;
-  recovery(
-    step: StepName,
-    isGating: boolean,
-    context?: RecoveryContext,
-  ): Promise<RecoveryOption>;
+  recovery(step: StepName, isGating: boolean, context?: RecoveryContext): Promise<RecoveryOption>;
   reviewArtifacts(
     step: StepName,
     files: string[],

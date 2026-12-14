@@ -43,10 +43,14 @@ async function createProjectRoot(): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, {
-    recursive: true,
-    force: true,
-  })));
+  await Promise.all(
+    temporaryDirectories.splice(0).map((directory) =>
+      rm(directory, {
+        recursive: true,
+        force: true,
+      }),
+    ),
+  );
 });
 
 describe('accepted widening decision store', () => {
@@ -64,7 +68,11 @@ describe('accepted widening decision store', () => {
     await writeFile(path, JSON.stringify({ version: 3, feature: FEATURE, decisions: [] }), 'utf8');
     await expect(store.read()).resolves.toEqual({ kind: 'unsupported', version: 3 });
 
-    await writeFile(path, JSON.stringify({ version: 2, feature: { ...FEATURE, feature: 'other-feature' }, decisions: [] }), 'utf8');
+    await writeFile(
+      path,
+      JSON.stringify({ version: 2, feature: { ...FEATURE, feature: 'other-feature' }, decisions: [] }),
+      'utf8',
+    );
     await expect(store.read()).resolves.toEqual({ kind: 'foreign-feature' });
 
     await writeFile(path, JSON.stringify({ version: 2, feature: FEATURE, decisions: [] }), 'utf8');
@@ -90,16 +98,18 @@ describe('accepted widening decision store', () => {
       state: {
         version: 2,
         feature: FEATURE,
-        decisions: [{
-          id: 'decision-1',
-          criterion: 'NC.1',
-          authority: 'accept',
-          rationale: DECISION_INPUT.rationale,
-          operator: DECISION_INPUT.operator,
-          originalSource: DECISION_INPUT.originalSource,
-          originalCaseId: 'prd-case-1',
-          revision: 1,
-        }],
+        decisions: [
+          {
+            id: 'decision-1',
+            criterion: 'NC.1',
+            authority: 'accept',
+            rationale: DECISION_INPUT.rationale,
+            operator: DECISION_INPUT.operator,
+            originalSource: DECISION_INPUT.originalSource,
+            originalCaseId: 'prd-case-1',
+            revision: 1,
+          },
+        ],
       },
     });
   });
@@ -112,12 +122,14 @@ describe('accepted widening decision store', () => {
     });
 
     await store.append(DECISION_INPUT);
-    await expect(store.append({
-      criterion: 'S3.1',
-      authority: 'refuse',
-      rationale: 'This criterion still requires PRD approval.',
-      operator: 'operator@example.test',
-    })).resolves.toEqual({
+    await expect(
+      store.append({
+        criterion: 'S3.1',
+        authority: 'refuse',
+        rationale: 'This criterion still requires PRD approval.',
+        operator: 'operator@example.test',
+      }),
+    ).resolves.toEqual({
       ok: true,
       decision: {
         id: 'decision-2',
@@ -130,10 +142,15 @@ describe('accepted widening decision store', () => {
     });
 
     const state = await store.read();
-    expect(state).toMatchObject({ kind: 'valid', state: { decisions: [
-      { id: 'decision-1', revision: 1, originalCaseId: 'prd-case-1' },
-      { id: 'decision-2', revision: 2, criterion: 'S3.1' },
-    ] } });
+    expect(state).toMatchObject({
+      kind: 'valid',
+      state: {
+        decisions: [
+          { id: 'decision-1', revision: 1, originalCaseId: 'prd-case-1' },
+          { id: 'decision-2', revision: 2, criterion: 'S3.1' },
+        ],
+      },
+    });
   });
 
   it('persists distinct automated acceptance and refusal rows with verified evidence after restart', async () => {
@@ -173,25 +190,33 @@ describe('accepted widening decision store', () => {
     await expect(writer.append(acceptance)).resolves.toMatchObject({
       ok: true,
       decision: {
-        id: 'policy-accept', actor: 'policy', operator: POLICY_DECISION_ACTOR,
-        origin: 'explicit-policy', findingId: policyFindingIdentity(acceptance.criterion, acceptance.finding),
+        id: 'policy-accept',
+        actor: 'policy',
+        operator: POLICY_DECISION_ACTOR,
+        origin: 'explicit-policy',
+        findingId: policyFindingIdentity(acceptance.criterion, acceptance.finding),
         evidence: acceptance.evidence,
       },
     });
     await expect(writer.append(refusal)).resolves.toMatchObject({
       ok: true,
       decision: {
-        id: 'policy-refuse', authority: 'refuse', actor: 'policy', evidence: refusal.evidence,
+        id: 'policy-refuse',
+        authority: 'refuse',
+        actor: 'policy',
+        evidence: refusal.evidence,
       },
     });
 
     const restarted = new AcceptedWideningDecisionStore(projectRoot, FEATURE);
     await expect(restarted.read()).resolves.toMatchObject({
       kind: 'valid',
-      state: { decisions: [
-        { id: 'policy-accept', actor: 'policy', authority: 'accept', evidence: acceptance.evidence },
-        { id: 'policy-refuse', actor: 'policy', authority: 'refuse', evidence: refusal.evidence },
-      ] },
+      state: {
+        decisions: [
+          { id: 'policy-accept', actor: 'policy', authority: 'accept', evidence: acceptance.evidence },
+          { id: 'policy-refuse', actor: 'policy', authority: 'refuse', evidence: refusal.evidence },
+        ],
+      },
     });
   });
 
@@ -205,22 +230,34 @@ describe('accepted widening decision store', () => {
       ok: true,
       decision: { id: 'decision-1', operator: DECISION_INPUT.operator },
     });
-    await expect(store.append({
-      ...DECISION_INPUT,
-      operator: POLICY_DECISION_ACTOR,
-    })).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
-    await expect(store.append({
-      criterion: 'S1.1', authority: 'accept', rationale: 'Approved.', actor: 'policy',
-      operator: POLICY_DECISION_ACTOR, origin: 'explicit-policy', finding: 'A local notice.',
-      evidence: { sourceId: 'plan', revision: 'abc', passage: '', scope: 'terminal' },
-    })).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
+    await expect(
+      store.append({
+        ...DECISION_INPUT,
+        operator: POLICY_DECISION_ACTOR,
+      }),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
+    await expect(
+      store.append({
+        criterion: 'S1.1',
+        authority: 'accept',
+        rationale: 'Approved.',
+        actor: 'policy',
+        operator: POLICY_DECISION_ACTOR,
+        origin: 'explicit-policy',
+        finding: 'A local notice.',
+        evidence: { sourceId: 'plan', revision: 'abc', passage: '', scope: 'terminal' },
+      }),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
 
     const path = join(projectRoot, ACCEPTED_WIDENINGS_PATH);
     const saved = JSON.parse(await readFile(path, 'utf8')) as { decisions: Array<Record<string, unknown>> };
     saved.decisions[0] = {
       ...saved.decisions[0],
-      actor: 'policy', operator: POLICY_DECISION_ACTOR, origin: 'explicit-policy',
-      finding: 'A local notice.', findingId: 'forged',
+      actor: 'policy',
+      operator: POLICY_DECISION_ACTOR,
+      origin: 'explicit-policy',
+      finding: 'A local notice.',
+      findingId: 'forged',
       evidence: { sourceId: 'plan', revision: 'abc', passage: 'Allowed.', scope: 'terminal' },
     };
     await writeFile(path, JSON.stringify(saved), 'utf8');
@@ -242,29 +279,35 @@ describe('accepted widening decision store', () => {
       ok: true,
       decision: { id: 'decision-1', revision: 1 },
     });
-    await expect(store.append({
-      ...DECISION_INPUT,
-      authority: 'refuse',
-      offerEntryId: 'offer-nc-1-foreign-reversal',
-      originalCaseId: 'prd-case-2',
-      supersedes: { id: 'decision-1', revision: 1 },
-    })).resolves.toMatchObject({ ok: false });
-    await expect(store.append({
-      ...DECISION_INPUT,
-      authority: 'refuse',
-      offerEntryId: 'offer-nc-1-stale-reversal',
-      supersedes: { id: 'decision-1', revision: 2 },
-    })).resolves.toMatchObject({ ok: false });
+    await expect(
+      store.append({
+        ...DECISION_INPUT,
+        authority: 'refuse',
+        offerEntryId: 'offer-nc-1-foreign-reversal',
+        originalCaseId: 'prd-case-2',
+        supersedes: { id: 'decision-1', revision: 1 },
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      store.append({
+        ...DECISION_INPUT,
+        authority: 'refuse',
+        offerEntryId: 'offer-nc-1-stale-reversal',
+        supersedes: { id: 'decision-1', revision: 2 },
+      }),
+    ).resolves.toMatchObject({ ok: false });
 
     await expect(store.read()).resolves.toMatchObject({
       kind: 'valid',
       state: {
-        decisions: [{
-          id: 'decision-1',
-          authority: 'accept',
-          originalCaseId: 'prd-case-1',
-          revision: 1,
-        }],
+        decisions: [
+          {
+            id: 'decision-1',
+            authority: 'accept',
+            originalCaseId: 'prd-case-1',
+            revision: 1,
+          },
+        ],
       },
     });
     const state = await store.read();
@@ -328,13 +371,15 @@ describe('accepted widening decision store', () => {
     });
 
     await store.append({ ...DECISION_INPUT, offerEntryId: 'offer-nc-1' });
-    await expect(store.append({
-      ...DECISION_INPUT,
-      authority: 'refuse',
-      rationale: 'The operator explicitly reversed the earlier acceptance.',
-      offerEntryId: 'offer-nc-1',
-      supersedes: { id: 'decision-1', revision: 1 },
-    })).resolves.toMatchObject({
+    await expect(
+      store.append({
+        ...DECISION_INPUT,
+        authority: 'refuse',
+        rationale: 'The operator explicitly reversed the earlier acceptance.',
+        offerEntryId: 'offer-nc-1',
+        supersedes: { id: 'decision-1', revision: 1 },
+      }),
+    ).resolves.toMatchObject({
       ok: true,
       decision: { id: 'decision-2', offerEntryId: 'offer-nc-1', supersedes: { id: 'decision-1', revision: 1 } },
     });
@@ -353,11 +398,13 @@ describe('accepted widening decision store', () => {
     };
 
     const first = await store.append(refusedOffer);
-    await expect(store.append({
-      ...refusedOffer,
-      rationale: 'The operator re-affirmed the existing refusal.',
-      supersedes: { id: 'decision-1', revision: 1 },
-    })).resolves.toEqual(first);
+    await expect(
+      store.append({
+        ...refusedOffer,
+        rationale: 'The operator re-affirmed the existing refusal.',
+        supersedes: { id: 'decision-1', revision: 1 },
+      }),
+    ).resolves.toEqual(first);
 
     const state = await store.read();
     expect(state).toMatchObject({
@@ -387,13 +434,15 @@ describe('accepted widening decision store', () => {
     const before = await store.read();
     const serializedBefore = await readFile(path, 'utf8');
 
-    await expect(store.append({
-      ...acceptedOffer,
-      authority: 'accept',
-      rationale: 'The operator re-affirmed the superseded acceptance.',
-      offerEntryId: 'offer-nc-1-reaffirmation',
-      supersedes: { id: 'decision-1', revision: 1 },
-    })).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
+    await expect(
+      store.append({
+        ...acceptedOffer,
+        authority: 'accept',
+        rationale: 'The operator re-affirmed the superseded acceptance.',
+        offerEntryId: 'offer-nc-1-reaffirmation',
+        supersedes: { id: 'decision-1', revision: 1 },
+      }),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
     await expect(store.read()).resolves.toEqual(before);
     await expect(readFile(path, 'utf8')).resolves.toBe(serializedBefore);
   });
@@ -402,7 +451,10 @@ describe('accepted widening decision store', () => {
     ['missing operator identity', { ...DECISION_INPUT, operator: '  ' }],
     ['missing rationale', { ...DECISION_INPUT, rationale: '' }],
     ['a malformed authority word', { ...DECISION_INPUT, authority: 'approve' }],
-    ['an incomplete original source reference', { ...DECISION_INPUT, originalSource: { id: 'prd-source-1', snapshot: '' } }],
+    [
+      'an incomplete original source reference',
+      { ...DECISION_INPUT, originalSource: { id: 'prd-source-1', snapshot: '' } },
+    ],
   ])('refuses %s before writing authority', async (_description, input) => {
     const projectRoot = await createProjectRoot();
     const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE);
@@ -419,10 +471,18 @@ describe('accepted widening decision store', () => {
     await writeFile(path, original, 'utf8');
     const filesystem: AcceptedWideningDecisionStoreFilesystem = {
       readFile: (file) => readFile(file, 'utf8'),
-      mkdir: async (directory) => { await mkdir(directory, { recursive: true }); },
-      writeFile: async (file, contents) => { await writeFile(file, contents, 'utf8'); },
-      rename: async () => { throw new Error('rename failed'); },
-      rm: async (file) => { await rm(file, { force: true }); },
+      mkdir: async (directory) => {
+        await mkdir(directory, { recursive: true });
+      },
+      writeFile: async (file, contents) => {
+        await writeFile(file, contents, 'utf8');
+      },
+      rename: async () => {
+        throw new Error('rename failed');
+      },
+      rm: async (file) => {
+        await rm(file, { force: true });
+      },
     };
     const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE, {
       filesystem,
@@ -439,7 +499,9 @@ describe('accepted widening decision store', () => {
       acquire: async () => ({ ok: false, kind: 'timeout', message: 'decision state is busy' }),
     };
 
-    await expect(new AcceptedWideningDecisionStore(projectRoot, FEATURE, { lock }).read())
-      .resolves.toEqual({ kind: 'lease-failed', reason: 'lock-timeout' });
+    await expect(new AcceptedWideningDecisionStore(projectRoot, FEATURE, { lock }).read()).resolves.toEqual({
+      kind: 'lease-failed',
+      reason: 'lock-timeout',
+    });
   });
 });

@@ -17638,7 +17638,9 @@ export class Conductor {
                 if (shouldPrompt) {
                   reviewResult = await this.onReviewArtifacts(step.name, unapproved, async (file, content) => {
                     const identity = await resolveDaemonOwner(
-                      await readMachineOwnerConfig(), this.gh, this.projectRoot,
+                      await readMachineOwnerConfig(),
+                      this.gh,
+                      this.projectRoot,
                     );
                     const targetRevision = await currentCommitSha(this.projectRoot);
                     if (!identity.resolved || !targetRevision) {
@@ -17652,7 +17654,8 @@ export class Conductor {
                       operator: identity.id,
                       targetRevision,
                     });
-                    if (!receipt) throw new Error('Direct artifact approval is unavailable outside a feature worktree.');
+                    if (!receipt)
+                      throw new Error('Direct artifact approval is unavailable outside a feature worktree.');
                   });
                 }
 

@@ -36,11 +36,14 @@ function parseDocument(value: Record<string, unknown>): DirectPolicyApprovalDocu
   const approvals: DirectPolicyArtifactApproval[] = [];
   for (const approval of value.approvals) {
     if (
-      typeof approval !== 'object' || approval === null ||
+      typeof approval !== 'object' ||
+      approval === null ||
       (approval as { version?: unknown }).version !== 1 ||
-      !['repository', 'feature', 'step', 'path', 'sha256', 'targetRevision', 'operator', 'approvedAt']
-        .every((key) => typeof (approval as Record<string, unknown>)[key] === 'string')
-    ) return null;
+      !['repository', 'feature', 'step', 'path', 'sha256', 'targetRevision', 'operator', 'approvedAt'].every(
+        (key) => typeof (approval as Record<string, unknown>)[key] === 'string',
+      )
+    )
+      return null;
     approvals.push(approval as DirectPolicyArtifactApproval);
   }
   return { version: 1, approvals };
@@ -71,7 +74,8 @@ export async function recordDirectPolicyArtifactApproval(input: {
   };
   const store = createEngineStateStore(storePath);
   const updated = await store.update((current) => {
-    const document = Object.keys(current).length === 0 ? { version: 1 as const, approvals: [] } : parseDocument(current);
+    const document =
+      Object.keys(current).length === 0 ? { version: 1 as const, approvals: [] } : parseDocument(current);
     if (!document) throw new Error('Direct policy approval store is malformed');
     return { ...document, approvals: [...document.approvals, receipt] };
   });
