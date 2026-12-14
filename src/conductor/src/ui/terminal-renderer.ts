@@ -10,7 +10,7 @@ import { buildArtifactResolutionContext, getArtifactStatus, STEP_ARTIFACT_GLOBS 
 import { createLiveRegion, type LiveRegion } from './live-region.js';
 import { formatProgressDelta, formatRetryCounter, displayBuildPosition } from '../engine/format-retry-line.js';
 import { formatFeatureUsageTotal } from '../execution/provider-diagnostics.js';
-import { formatSessionOccurrence, renderedEventTypes } from '../engine/event-sinks.js';
+import { describeShipValidatorHandoff, formatSessionOccurrence, renderedEventTypes } from '../engine/event-sinks.js';
 import { resolveExecutionIdentity } from '../engine/execution-identity.js';
 import {
   formatGithubCredentialFallback,
@@ -267,6 +267,10 @@ export class TerminalRenderer implements UIRenderer {
         );
         break;
 
+      case 'ship_validator_handoff':
+        this.region.log(chalk.yellow(`  ${describeShipValidatorHandoff(event)}`));
+        break;
+
       case 'session_policy':
         this.region.log(chalk.yellow(`  ⟳  ${event.step}: ${event.provider} session policy — ${event.reason}`));
         break;
@@ -468,6 +472,7 @@ const DEDICATED_EVENT_TYPES = new Set<ConductorEvent['type']>([
   'test_suite_verification',
   'provider_fallback',
   'ship_validator_fallback',
+  'ship_validator_handoff',
   'session_policy',
   'provider_attempt_started',
   'rate_limit',

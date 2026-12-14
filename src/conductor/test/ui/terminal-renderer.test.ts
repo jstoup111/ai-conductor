@@ -25,6 +25,7 @@ const DEDICATED_RENDERER_EVENT_TYPES = new Set<ConductorEvent['type']>([
   'credentials_park_progress',
   'provider_fallback',
   'ship_validator_fallback',
+  'ship_validator_handoff',
   'session_policy',
   'when_skip',
   'provider_attempt_started',

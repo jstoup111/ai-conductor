@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { ConductorEventEmitter } from '../conductor-event-emitter.js';
 import { resolveFeaturePlanPath } from '../artifacts.js';
 import { checkStepCompletion, type CompletionContext } from '../artifacts.js';
@@ -39,6 +39,7 @@ import {
   type RoundId,
 } from './route-types.js';
 import type { ConductState } from '../../types/state.js';
+import type { StepName } from '../../types/steps.js';
 
 export type EnterHostRegionResult =
   | { readonly kind: 'entered'; readonly pinnedBase: CommitSha }
@@ -77,122 +78,547 @@ export type VerifyGreenAcceptanceResult =
 
 const VERIFY_GREEN_RECORD = 'acceptance-verify-green.json';
 
+/** Directory, below a `.pipeline` evidence root, that holds captured validator edits. */
+export const FALLBACK_VALIDATOR_HANDOFF_DIRECTORY = 'fallback-validator-handoffs';
+/** Route-record finding identity that binds one captured handoff to its routed BUILD owner. */
+export const FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX = 'ship-validator-handoff:';
+const FALLBACK_VALIDATOR_HANDOFF_VERSION = 2;
+const HANDOFF_TRANSITION_ORDER = ['committed', 'staged', 'unstaged'] as const;
+/** The only steps that run in a fallback checkout and can therefore leave a handoff. */
+const HANDOFF_VALIDATOR_STEPS: readonly StepName[] = ['manual_test', 'prd_audit', 'architecture_review_as_built'];
+type HandoffTransitionKind = (typeof HANDOFF_TRANSITION_ORDER)[number];
+
+/**
+ * The durable content of one fallback validator's product edits.  It holds
+ * content only: who must apply it is the route record's decision, and what
+ * happened to it is reported on the event spine.
+ */
+export interface FallbackValidatorHandoff {
+  readonly version: typeof FALLBACK_VALIDATOR_HANDOFF_VERSION;
+  readonly id: string;
+  readonly step: StepName;
+  /** The dispatch revision every transition replays from. */
+  readonly revision: string;
+  /** Base64 `git diff --binary` bytes, replayed in order from `revision`. */
+  readonly transitions: readonly { readonly kind: HandoffTransitionKind; readonly patch: string }[];
+  /** Untracked entries, which no Git transition carries. */
+  readonly additions: readonly (
+    | { readonly path: string; readonly type: 'file'; readonly mode: number; readonly bytes: string }
+    | { readonly path: string; readonly type: 'symlink'; readonly target: string }
+  )[];
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isBase64(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value);
+}
+
+function isHandoffPath(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    !value.startsWith('/') &&
+    !value.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
+  );
+}
+
+/** A handoff id is also a file name and a route finding suffix. */
+export function isFallbackValidatorHandoffId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value);
+}
+
+/**
+ * The one reader of an on-disk handoff.  Every consumer goes through it, so a
+ * null, incomplete or mismatched record is malformed everywhere and can never
+ * be delivered or acknowledged.
+ */
+export function parseFallbackValidatorHandoff(
+  raw: string,
+  expectedId: string,
+):
+  | { readonly kind: 'valid'; readonly handoff: FallbackValidatorHandoff }
+  | { readonly kind: 'malformed'; readonly detail: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { kind: 'malformed', detail: 'is not JSON' };
+  }
+  if (!isRecordValue(value)) return { kind: 'malformed', detail: 'is not an object' };
+  if (value.version !== FALLBACK_VALIDATOR_HANDOFF_VERSION)
+    return { kind: 'malformed', detail: 'has an unsupported version' };
+  if (!isFallbackValidatorHandoffId(value.id) || value.id !== expectedId) {
+    return { kind: 'malformed', detail: 'does not carry its own repair identity' };
+  }
+  if (!HANDOFF_VALIDATOR_STEPS.includes(value.step as StepName)) {
+    return { kind: 'malformed', detail: 'names no SHIP validator' };
+  }
+  if (typeof value.revision !== 'string' || !parseCommitSha(value.revision)) {
+    return { kind: 'malformed', detail: 'has no dispatch revision' };
+  }
+  if (!Array.isArray(value.transitions)) return { kind: 'malformed', detail: 'has no patches' };
+  let previous = -1;
+  for (const transition of value.transitions as unknown[]) {
+    if (!isRecordValue(transition)) return { kind: 'malformed', detail: 'has an invalid patch' };
+    const order = HANDOFF_TRANSITION_ORDER.indexOf(transition.kind as HandoffTransitionKind);
+    if (order <= previous || !isBase64(transition.patch) || transition.patch.length === 0) {
+      return { kind: 'malformed', detail: 'has an invalid patch' };
+    }
+    previous = order;
+  }
+  if (!Array.isArray(value.additions)) return { kind: 'malformed', detail: 'has no additions' };
+  for (const addition of value.additions as unknown[]) {
+    if (!isRecordValue(addition) || !isHandoffPath(addition.path)) {
+      return { kind: 'malformed', detail: 'has an invalid addition' };
+    }
+    const valid =
+      addition.type === 'file'
+        ? Number.isInteger(addition.mode) && isBase64(addition.bytes)
+        : addition.type === 'symlink' && typeof addition.target === 'string' && addition.target.length > 0;
+    if (!valid) return { kind: 'malformed', detail: 'has an invalid addition' };
+  }
+  if (value.transitions.length === 0 && value.additions.length === 0) {
+    return { kind: 'malformed', detail: 'carries no edits' };
+  }
+  return { kind: 'valid', handoff: value as unknown as FallbackValidatorHandoff };
+}
+
+async function gitOrThrow(git: GitRunner, args: string[], purpose: string, env?: NodeJS.ProcessEnv): Promise<string> {
+  const result = await git(args, env === undefined ? undefined : { env });
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `cannot ${purpose}: git ${args[0]} exited ${result.exitCode}${result.stderr ? ` — ${result.stderr.trim()}` : ''}`,
+    );
+  }
+  return result.stdout;
+}
+
+async function writeDurably(path: string, raw: string): Promise<void> {
+  const temporary = `${path}.tmp`;
+  await writeFile(temporary, raw);
+  await rename(temporary, path);
+  if ((await readFile(path, 'utf8')) !== raw) throw new Error(`${path} was not durably written`);
+}
+
 /**
  * A fallback validator is allowed to change its detached checkout.  Before
- * that checkout can be removed, retain the exact Git delta in the feature
- * worktree's durable evidence area.  The later repair route owns applying the
- * delta; this boundary deliberately never touches the repair owner's index or
- * working tree.
+ * that checkout can be removed, retain its exact delta from the dispatch
+ * revision in the feature worktree's durable evidence area.
+ *
+ * The delta is three ordered Git transitions (dispatch revision → HEAD →
+ * index → working tree) plus the untracked entries.  Git writes each patch to
+ * a file itself, so its bytes are exact.  The capture counts only once the
+ * patches are proven to replay from the dispatch revision to the checkout's
+ * own trees.  Any failed query throws: the caller then keeps the checkout,
+ * which is still the only copy.
  */
 export async function captureFallbackValidatorHandoff(input: {
   readonly fallbackRoot: string;
   readonly evidenceRoot: string;
   readonly id: string;
   readonly revision: string;
-  readonly step: string;
+  readonly step: StepName;
   readonly git: GitRunner;
+  /** Engine-provisioned project inputs in the checkout; never validator edits. */
+  readonly provisionedPaths?: readonly string[];
+  readonly emitter?: ConductorEventEmitter;
 }): Promise<{ readonly kind: 'empty' } | { readonly kind: 'captured'; readonly path: string }> {
-  const [committed, staged, unstaged, untracked] = await Promise.all([
-    input.git(['diff', '--binary', '--full-index', `${input.revision}..HEAD`]),
-    input.git(['diff', '--cached', '--binary', '--full-index']),
-    input.git(['diff', '--binary', '--full-index']),
-    input.git(['ls-files', '--others', '--exclude-standard', '-z']),
-  ]);
-  const paths = untracked.stdout.split('\0').filter((path) => path && !path.startsWith('.pipeline/'));
-  const additions = await Promise.all(
-    paths.map(async (path) => {
-      const details = await stat(join(input.fallbackRoot, path));
-      return {
-        path,
-        mode: details.mode & 0o777,
-        bytes: (await readFile(join(input.fallbackRoot, path))).toString('base64'),
-      };
-    }),
-  );
-  const patch = `${committed.stdout}${staged.stdout}${unstaged.stdout}`;
-  if (!patch && additions.length === 0) return { kind: 'empty' };
+  if (!isFallbackValidatorHandoffId(input.id)) throw new Error(`invalid fallback handoff id ${input.id}`);
+  const destination = join(input.evidenceRoot, FALLBACK_VALIDATOR_HANDOFF_DIRECTORY);
+  const scratch = join(destination, `.capture-${input.id}`);
+  await rm(scratch, { recursive: true, force: true });
+  await mkdir(scratch, { recursive: true });
+  try {
+    const git = input.git;
+    const diff = ['diff', '--binary', '--full-index', '--no-ext-diff', '--no-textconv', '--no-renames'];
+    const patchFile = (kind: HandoffTransitionKind): string => join(scratch, `${kind}.patch`);
+    await gitOrThrow(
+      git,
+      [...diff, `--output=${patchFile('committed')}`, input.revision, 'HEAD'],
+      'capture committed validator edits',
+    );
+    await gitOrThrow(
+      git,
+      [...diff, `--output=${patchFile('staged')}`, '--cached', 'HEAD'],
+      'capture staged validator edits',
+    );
+    await gitOrThrow(git, [...diff, `--output=${patchFile('unstaged')}`], 'capture unstaged validator edits');
+    const untracked = await gitOrThrow(
+      git,
+      ['ls-files', '--others', '--exclude-standard', '-z'],
+      'list untracked validator additions',
+    );
 
-  const destination = join(input.evidenceRoot, 'fallback-validator-handoffs');
-  await mkdir(destination, { recursive: true });
-  const path = join(destination, `${input.id}.json`);
-  const temporary = `${path}.tmp`;
-  await writeFile(
-    temporary,
-    JSON.stringify({
-      version: 1,
+    // The trees the checkout itself holds at each stage.  An index copy keeps
+    // the working-tree probe from touching the validator's real index.
+    const headTree = (await gitOrThrow(git, ['rev-parse', 'HEAD^{tree}'], 'resolve the fallback HEAD tree')).trim();
+    const indexPath = resolve(
+      input.fallbackRoot,
+      (await gitOrThrow(git, ['rev-parse', '--git-path', 'index'], 'locate the fallback index')).trim(),
+    );
+    const worktreeIndex = join(scratch, 'worktree-index');
+    await copyFile(indexPath, worktreeIndex);
+    const indexTree = (
+      await gitOrThrow(git, ['write-tree'], 'resolve the fallback index tree', { GIT_INDEX_FILE: worktreeIndex })
+    ).trim();
+    await gitOrThrow(git, ['add', '-u'], 'resolve the fallback working tree', { GIT_INDEX_FILE: worktreeIndex });
+    const worktreeTree = (
+      await gitOrThrow(git, ['write-tree'], 'resolve the fallback working tree', { GIT_INDEX_FILE: worktreeIndex })
+    ).trim();
+
+    // Replay from the dispatch revision in a scratch index.  A patch that Git
+    // cannot apply, or that lands on a different tree, is not a recoverable copy.
+    const replayIndex = join(scratch, 'replay-index');
+    const replayEnv = { GIT_INDEX_FILE: replayIndex };
+    await gitOrThrow(git, ['read-tree', input.revision], 'replay from the dispatch revision', replayEnv);
+    const transitions: { kind: HandoffTransitionKind; patch: string }[] = [];
+    for (const [kind, expected] of [
+      ['committed', headTree],
+      ['staged', indexTree],
+      ['unstaged', worktreeTree],
+    ] as const) {
+      const bytes = await readFile(patchFile(kind));
+      if (bytes.length > 0) {
+        await gitOrThrow(git, ['apply', '--cached', patchFile(kind)], `replay ${kind} validator edits`, replayEnv);
+        transitions.push({ kind, patch: bytes.toString('base64') });
+      }
+      const replayed = (await gitOrThrow(git, ['write-tree'], `verify ${kind} validator edits`, replayEnv)).trim();
+      if (replayed !== expected) {
+        throw new Error(`captured ${kind} validator edits replay to ${replayed}, not the checkout's ${expected}`);
+      }
+    }
+
+    const additions: FallbackValidatorHandoff['additions'][number][] = [];
+    for (const path of untracked.split('\0')) {
+      // Declared validator evidence is not product code.
+      if (!path || path === '.pipeline' || path.startsWith('.pipeline/')) continue;
+      if (input.provisionedPaths?.includes(path)) continue;
+      const absolute = join(input.fallbackRoot, path);
+      // lstat, never stat: a link is captured as a link, dangling or not.
+      const details = await lstat(absolute);
+      if (details.isSymbolicLink()) {
+        additions.push({ path, type: 'symlink', target: await readlink(absolute) });
+      } else if (details.isFile()) {
+        additions.push({
+          path,
+          type: 'file',
+          mode: details.mode & 0o777,
+          bytes: (await readFile(absolute)).toString('base64'),
+        });
+      } else {
+        throw new Error(`untracked validator addition ${path} is neither a file nor a symlink`);
+      }
+    }
+    if (transitions.length === 0 && additions.length === 0) return { kind: 'empty' };
+
+    const handoff: FallbackValidatorHandoff = {
+      version: FALLBACK_VALIDATOR_HANDOFF_VERSION,
       id: input.id,
-      revision: input.revision,
       step: input.step,
-      patch,
+      revision: input.revision,
+      transitions,
       additions,
-      state: 'captured',
-    }) + '\n',
-  );
-  await rename(temporary, path);
-  return { kind: 'captured', path };
+    };
+    const raw = JSON.stringify(handoff) + '\n';
+    if (parseFallbackValidatorHandoff(raw, input.id).kind !== 'valid') {
+      throw new Error(`captured fallback handoff ${input.id} does not satisfy its own contract`);
+    }
+    const path = join(destination, `${input.id}.json`);
+    await writeDurably(path, raw);
+    await input.emitter?.emit({
+      type: 'ship_validator_handoff',
+      phase: 'captured',
+      step: input.step,
+      handoffId: input.id,
+      revision: input.revision,
+      transitions: transitions.map((transition) => transition.kind),
+      additions: additions.length,
+    });
+    return { kind: 'captured', path };
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }
 
 /**
- * Copies captured fallback input to the routed BUILD owner's private pipeline
- * area.  The source receipt is acknowledged only after an exact, durable copy
- * exists, which makes retry safe without altering that owner's product files,
- * index, or branch.
+ * Allocates the dispatch-owned checkout an unprotected SHIP validator runs in:
+ * a detached worktree at the dispatch revision, so a validator commit moves
+ * no shared branch, with only the validator's evidence destination linked
+ * back to the feature worktree.
+ *
+ * `settle` captures the checkout's edits and throws when it cannot prove a
+ * durable copy.  `release` removes and deregisters this checkout and nothing
+ * else; the caller invokes it only after `settle` resolved.
  */
-export async function deliverFallbackValidatorHandoffs(input: {
+export async function prepareShipValidatorFallbackCheckout(input: {
   readonly worktree: string;
-  readonly host: ChildId;
-}): Promise<
-  | { readonly kind: 'delivered'; readonly ids: readonly string[] }
+  readonly step: StepName;
+  readonly providerKey: string;
+  readonly runId: string;
+  readonly attempt: number;
+  /** Distinguishes concurrent checkouts of one dispatch; a UUID in production. */
+  readonly nonce: string;
+  readonly emitter?: ConductorEventEmitter;
+  readonly git?: GitRunner;
+  readonly gitFor?: (cwd: string) => GitRunner;
+}): Promise<{ readonly cwd: string; settle(): Promise<void>; release(): Promise<void> }> {
+  const git = input.git ?? makeGitRunner(input.worktree);
+  const segment = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, '_');
+  const fallbackRoot = join(
+    input.worktree,
+    '.daemon',
+    'fallback-validators',
+    segment(input.runId),
+    String(input.attempt),
+    input.step,
+    `${segment(input.providerKey)}-${segment(input.nonce)}`,
+  );
+  const revision = (
+    await gitOrThrow(git, ['rev-parse', '--verify', 'HEAD^{commit}'], 'resolve the dispatch revision')
+  ).trim();
+  if (!parseCommitSha(revision))
+    throw new Error('cannot provision a SHIP validator fallback without a dispatch revision');
+  await mkdir(dirname(fallbackRoot), { recursive: true });
+  await gitOrThrow(git, ['worktree', 'add', '--detach', fallbackRoot, revision], 'create the fallback checkout');
+  const release = async (): Promise<void> => {
+    await gitOrThrow(git, ['worktree', 'remove', '--force', fallbackRoot], 'remove the fallback checkout');
+  };
+  const evidenceRoot = join(input.worktree, '.pipeline');
+  const fallbackGit = (input.gitFor ?? makeGitRunner)(fallbackRoot);
+  const provisionedPaths: string[] = [];
+  try {
+    // Validators own evidence below .pipeline; link only that destination
+    // back to the feature worktree.  Where the project tracks files there,
+    // the checkout's own index stops comparing them with the working tree, so
+    // the link is never mistaken for a product edit.
+    const trackedEvidence = (
+      await gitOrThrow(fallbackGit, ['ls-files', '-z', '--', '.pipeline'], 'list tracked validator evidence')
+    )
+      .split('\0')
+      .filter((path) => path.length > 0);
+    if (trackedEvidence.length > 0) {
+      await gitOrThrow(
+        fallbackGit,
+        ['update-index', '--skip-worktree', '--', ...trackedEvidence],
+        'detach tracked validator evidence',
+      );
+      await rm(join(fallbackRoot, '.pipeline'), { recursive: true, force: true });
+    }
+    await mkdir(evidenceRoot, { recursive: true });
+    await symlink(evidenceRoot, join(fallbackRoot, '.pipeline'), 'dir');
+    // Installed dependency trees are ignored, so the checkout has none.  Link
+    // the feature worktree's so the validator can run the project's own tools.
+    const ignored = await gitOrThrow(
+      git,
+      ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
+      'list ignored project inputs',
+    );
+    for (const entry of ignored.split('\0')) {
+      const path = entry.endsWith('/') ? entry.slice(0, -1) : entry;
+      if (basename(path) !== 'node_modules') continue;
+      await mkdir(dirname(join(fallbackRoot, path)), { recursive: true });
+      await symlink(join(input.worktree, path), join(fallbackRoot, path), 'dir');
+      provisionedPaths.push(path);
+    }
+  } catch (error) {
+    // Nothing has run in it yet, so there is nothing to preserve.
+    await release().catch(() => undefined);
+    throw error;
+  }
+  const id = segment(`${input.runId}-${input.attempt}-${input.step}-${input.nonce}`);
+  return {
+    cwd: fallbackRoot,
+    settle: async () => {
+      await captureFallbackValidatorHandoff({
+        fallbackRoot,
+        evidenceRoot,
+        id,
+        revision,
+        step: input.step,
+        git: fallbackGit,
+        provisionedPaths,
+        ...(input.emitter === undefined ? {} : { emitter: input.emitter }),
+      });
+    },
+    release,
+  };
+}
+
+async function readHandoffDirectory(directory: string): Promise<
+  | {
+      readonly kind: 'listed';
+      readonly entries: readonly {
+        readonly id: string;
+        readonly step: StepName;
+        readonly path: string;
+        readonly raw: string;
+      }[];
+    }
   | { readonly kind: 'refused'; readonly detail: string }
 > {
-  const source = join(input.worktree, '.pipeline', 'fallback-validator-handoffs');
-  let entries: string[];
+  let names: string[];
   try {
-    entries = (await readdir(source)).filter((entry) => entry.endsWith('.json')).sort();
+    names = (await readdir(directory)).filter((entry) => entry.endsWith('.json')).sort();
   } catch (error: unknown) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'delivered', ids: [] };
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'listed', entries: [] };
     return {
       kind: 'refused',
       detail: `cannot read fallback handoffs: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-  const destination = join(input.worktree, '.pipeline', 'children', String(input.host), 'fallback-validator-handoffs');
-  await mkdir(destination, { recursive: true });
-  const ids: string[] = [];
-  for (const entry of entries) {
-    const sourcePath = join(source, entry);
+  const entries: { id: string; step: StepName; path: string; raw: string }[] = [];
+  for (const name of names) {
+    const id = name.slice(0, -'.json'.length);
+    const path = join(directory, name);
     let raw: string;
-    let receipt: Record<string, unknown>;
     try {
-      raw = await readFile(sourcePath, 'utf8');
-      receipt = JSON.parse(raw) as Record<string, unknown>;
+      raw = await readFile(path, 'utf8');
     } catch {
-      return { kind: 'refused', detail: `fallback handoff ${entry} is malformed` };
+      return { kind: 'refused', detail: `fallback handoff ${name} is unreadable` };
     }
-    if (receipt.state === 'delivered') continue;
-    if (receipt.state !== 'captured' || receipt.version !== 1 || typeof receipt.id !== 'string') {
-      return { kind: 'refused', detail: `fallback handoff ${entry} has an invalid capture state` };
+    const parsed = parseFallbackValidatorHandoff(raw, id);
+    if (parsed.kind === 'malformed') {
+      return { kind: 'refused', detail: `fallback handoff ${name} is malformed: it ${parsed.detail}` };
     }
-    const target = join(destination, entry);
-    try {
-      const existing = await readFile(target, 'utf8');
-      if (existing !== raw)
-        return { kind: 'refused', detail: `fallback handoff ${receipt.id} conflicts with routed owner ${input.host}` };
-    } catch (error: unknown) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        return { kind: 'refused', detail: `cannot read delivered fallback handoff ${receipt.id}` };
-      }
-      const temporary = `${target}.tmp`;
-      await writeFile(temporary, raw);
-      await rename(temporary, target);
-      if ((await readFile(target, 'utf8')) !== raw) {
-        return { kind: 'refused', detail: `fallback handoff ${receipt.id} was not durably copied` };
-      }
-    }
-    await writeFile(sourcePath, JSON.stringify({ ...receipt, state: 'delivered', owner: input.host }) + '\n');
-    ids.push(receipt.id);
+    entries.push({ id, step: parsed.handoff.step, path, raw });
   }
-  return { kind: 'delivered', ids };
+  return { kind: 'listed', entries };
+}
+
+function pendingHandoffDirectory(worktree: string): string {
+  return join(worktree, '.pipeline', FALLBACK_VALIDATOR_HANDOFF_DIRECTORY);
+}
+
+/** Where a BUILD owner reads the handoffs it must apply: its child and round, or the flat feature. */
+export function fallbackValidatorHandoffInbox(
+  worktree: string,
+  owner: { readonly host: ChildId; readonly roundId: RoundId } | undefined,
+): string {
+  return owner === undefined
+    ? join(pendingHandoffDirectory(worktree), 'build-inbox')
+    : join(
+        worktree,
+        '.pipeline',
+        'children',
+        String(owner.host),
+        FALLBACK_VALIDATOR_HANDOFF_DIRECTORY,
+        String(owner.roundId),
+      );
+}
+
+/** Captured validator edits that no BUILD owner has received yet. */
+export async function pendingFallbackValidatorHandoffs(
+  worktree: string,
+): Promise<
+  | { readonly kind: 'listed'; readonly handoffs: readonly { readonly id: string; readonly step: StepName }[] }
+  | { readonly kind: 'refused'; readonly detail: string }
+> {
+  const listed = await readHandoffDirectory(pendingHandoffDirectory(worktree));
+  return listed.kind === 'refused'
+    ? listed
+    : { kind: 'listed', handoffs: listed.entries.map((entry) => ({ id: entry.id, step: entry.step })) };
+}
+
+/** The handoffs a BUILD owner currently holds, as paths it can be told to apply. */
+export async function heldFallbackValidatorHandoffs(
+  worktree: string,
+  owner: { readonly host: ChildId; readonly roundId: RoundId } | undefined,
+): Promise<
+  { readonly kind: 'listed'; readonly paths: readonly string[] } | { readonly kind: 'refused'; readonly detail: string }
+> {
+  const listed = await readHandoffDirectory(fallbackValidatorHandoffInbox(worktree, owner));
+  return listed.kind === 'refused' ? listed : { kind: 'listed', paths: listed.entries.map((entry) => entry.path) };
+}
+
+/** The handoff ids a route record binds to one of its hosts. */
+export function routedFallbackValidatorHandoffIds(record: RouteRecord, host: ChildId): string[] {
+  return record.items
+    .filter((item) => item.host === host && item.findingId.startsWith(FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX))
+    .map((item) => item.findingId.slice(FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX.length))
+    .sort();
+}
+
+/**
+ * Moves captured validator edits to the BUILD owner that must apply them.
+ *
+ * Ownership is not recorded here.  A routed owner is the host its route
+ * record binds the handoff to, in that record's round; the flat feature is
+ * its own owner.  The pending copy is released only after the owner holds a
+ * verified identical copy, so an interrupted delivery repeats harmlessly and
+ * a completed one is never repeated.  Delivery is reported on the event spine.
+ */
+export async function deliverFallbackValidatorHandoffs(input: {
+  readonly worktree: string;
+  /** The exact handoffs this owner is entitled to; anything else stays pending. */
+  readonly ids: readonly string[];
+  readonly owner: { readonly host: ChildId; readonly roundId: RoundId } | undefined;
+  readonly emitter?: ConductorEventEmitter;
+}): Promise<
+  | { readonly kind: 'delivered'; readonly ids: readonly string[] }
+  | { readonly kind: 'refused'; readonly detail: string }
+> {
+  if (input.ids.length === 0) return { kind: 'delivered', ids: [] };
+  const pending = await readHandoffDirectory(pendingHandoffDirectory(input.worktree));
+  if (pending.kind === 'refused') return pending;
+  const inbox = fallbackValidatorHandoffInbox(input.worktree, input.owner);
+  const held = await readHandoffDirectory(inbox);
+  if (held.kind === 'refused') return held;
+  const ownerLabel = input.owner === undefined ? 'the feature BUILD' : `routed owner ${input.owner.host}`;
+  const delivered: string[] = [];
+  for (const id of [...new Set(input.ids)].sort()) {
+    const source = pending.entries.find((entry) => entry.id === id);
+    const existing = held.entries.find((entry) => entry.id === id);
+    if (source === undefined) {
+      // Already delivered by an earlier, completed entry; never deliver twice.
+      if (existing !== undefined) continue;
+      return { kind: 'refused', detail: `fallback handoff ${id} bound to ${ownerLabel} has no durable copy` };
+    }
+    if (existing !== undefined && existing.raw !== source.raw) {
+      return { kind: 'refused', detail: `fallback handoff ${id} conflicts with the copy held by ${ownerLabel}` };
+    }
+    try {
+      if (existing === undefined) {
+        await mkdir(inbox, { recursive: true });
+        await writeDurably(join(inbox, `${id}.json`), source.raw);
+      }
+      await rm(source.path);
+    } catch (error) {
+      return {
+        kind: 'refused',
+        detail: `fallback handoff ${id} was not durably delivered: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    await input.emitter?.emit({
+      type: 'ship_validator_handoff',
+      phase: 'delivered',
+      handoffId: id,
+      ...(input.owner === undefined ? {} : { host: input.owner.host, roundId: input.owner.roundId }),
+    });
+    delivered.push(id);
+  }
+  return { kind: 'delivered', ids: delivered };
+}
+
+/**
+ * The flat feature BUILD has finished with the handoffs it held.  Retire them
+ * so a later BUILD is never told to apply the same edits again.
+ */
+export async function retireFlatFallbackValidatorHandoffs(worktree: string): Promise<void> {
+  const inbox = fallbackValidatorHandoffInbox(worktree, undefined);
+  let names: string[];
+  try {
+    names = (await readdir(inbox)).filter((entry) => entry.endsWith('.json'));
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  if (names.length === 0) return;
+  const applied = join(pendingHandoffDirectory(worktree), 'applied');
+  await mkdir(applied, { recursive: true });
+  for (const name of names) await rename(join(inbox, name), join(applied, name));
 }
 
 async function redMarkerDigestRefusal(
@@ -731,7 +1157,14 @@ export async function enterHostRegion(input: EnterHostRegionInput): Promise<Ente
   if (switched.kind === 'refused') return switched;
   const planPath = input.planPath ?? (await resolveFeaturePlanPath(input.worktree, input.slug));
   if (!planPath) return { kind: 'refused', detail: `cannot resolve routed host plan for ${input.slug}` };
-  const delivered = await deliverFallbackValidatorHandoffs({ worktree: input.worktree, host: input.host });
+  // Only the host this round's record binds a handoff to receives it.  A
+  // sibling host, or any host of another round, leaves it untouched.
+  const delivered = await deliverFallbackValidatorHandoffs({
+    worktree: input.worktree,
+    ids: routedFallbackValidatorHandoffIds(stored.record, input.host),
+    owner: { host: input.host, roundId: input.roundId },
+    emitter: input.emitter,
+  });
   if (delivered.kind === 'refused') return { kind: 'refused', detail: delivered.detail };
   if (stored.record.hosts[input.host] === 'repairing') {
     const reconciled = await reconcileHostObligations(input, stored.record, planPath);

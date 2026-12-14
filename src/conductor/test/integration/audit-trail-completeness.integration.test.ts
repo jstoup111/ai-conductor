@@ -180,6 +180,7 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   provider_fallback: 'not-audited-by-design',
   session_policy: 'not-audited-by-design',
   ship_validator_fallback: 'not-audited-by-design',
+  ship_validator_handoff: 'not-audited-by-design',
   // Composer CLI transitions persist in the event spine but are outside the
   // audit-trail friction vocabulary (EVENT_SINKS declares audit: false).
   composer_run_started: 'not-audited-by-design',
@@ -1035,6 +1036,13 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     step: 'manual_test',
     provider: toProviderId('claude'),
     reason: 'self-host containment unavailable',
+  },
+  ship_validator_handoff: {
+    type: 'ship_validator_handoff',
+    phase: 'delivered',
+    handoffId: 'run-1-manual_test-1',
+    host: 2,
+    roundId: 'r1',
   },
   composer_run_started: {
     type: 'composer_run_started',

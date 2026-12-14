@@ -104,6 +104,7 @@ import {
 } from './engine/daemon-memory.js';
 import { attributePreviousDaemonDeath } from './engine/daemon-death-attribution.js';
 import {
+  describeShipValidatorHandoff,
   formatSessionOccurrence,
   renderedEventTypes,
   renderedSessionOccurrenceTypes,
@@ -3425,6 +3426,7 @@ export function subscribeScopedProviderRendering(events: ConductorEventEmitter, 
     'provider_attempt',
     'provider_fallback',
     'ship_validator_fallback',
+    'ship_validator_handoff',
     'session_policy',
     'provider_attempt_started',
     'provider_dead_turn',
@@ -3879,6 +3881,9 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
       break;
     case 'ship_validator_fallback':
       log(chalk.bold.yellow(`⚠ SHIP VALIDATOR FALLBACK: ${event.step} — ${event.provider}: ${event.reason}`));
+      break;
+    case 'ship_validator_handoff':
+      log(chalk.yellow(`${dot}   ${describeShipValidatorHandoff(event)}`));
       break;
     case 'session_policy':
       log(chalk.yellow(`${dot}   ${event.step}: ${event.provider} session policy — ${event.reason}`));
