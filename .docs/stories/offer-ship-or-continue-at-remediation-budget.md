@@ -11,7 +11,8 @@ The intake asked for a choice at a spent remediation budget on a green feature: 
 with the residuals listed, or grant more laps and continue. The operator narrowed it to the
 **continue** half only (2026-09-24). The workflow stays the finisher: there is no draft-ship path,
 no residuals list, no finding-named skipped tests, no release hold, no resume entry point, and no
-unattended automatic grant.
+unattended recovery from an existing halt. Before a halt, a project may preauthorize one
+extra repair for verified progress. It changes neither the lap cap nor the growth cap.
 
 `kickback-budget raise` (#2190) already continues a feature halted at a lap cap. It cannot continue
 one halted on plan growth. The shared growth exit records no cap evidence, and raise only ever grows

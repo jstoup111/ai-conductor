@@ -139,7 +139,7 @@ As an operator, I want the new carrier to preserve the decisions the audit alrea
 
 #### Negative Paths
 - Given a proposed repair not owned by an active task, when repair admission checks it, then no new repair authority is inferred from a report, a requirement association or a no-owner scope observation.
-- Given exhausted lap or growth allowance, when the next admitted BUILD repair would dispatch, then the existing cap halt and pending-repair state are preserved rather than resetting the allowance during conversion.
+- Given an exhausted lap allowance without an eligible extension or an exhausted growth allowance, when the next admitted BUILD repair would dispatch, then the existing cap halt and pending-repair state are preserved rather than resetting the allowance during conversion.
 - Given a happy/negative criterion classification that cannot be resolved or configuration requiring all plan gaps to halt, when a PLAN_GAP is evaluated, then it cannot silently take the record-and-ship branch.
 - Given mixed blocking grades or incomplete evidence, when a recordable gap or widening is also present, then that recordable item cannot override the other blockers and pass the gate.
 

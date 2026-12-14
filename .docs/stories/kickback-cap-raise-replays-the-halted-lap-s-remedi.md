@@ -4,7 +4,7 @@
 
 ## Story 1: A raised lap-cap halt resumes straight into build on the planned repair
 
-**Requirement:** Technical intent TI-1: an exhausted prd_audit remediation lap halts with the lap's repair already planned and pending, and a consumed raise builds that exact repair without re-auditing.
+**Requirement:** Technical intent TI-1: an exhausted prd_audit remediation lap without an eligible extension halts with the lap's repair already planned and pending, and a consumed raise builds that exact repair without re-auditing.
 
 As an operator, I want a kickback-budget raise to spend its first lap building the fix remediate already planned so that I stop paying for a full re-audit of unchanged code.
 
@@ -12,19 +12,19 @@ As an operator, I want a kickback-budget raise to spend its first lap building t
 
 #### Happy Path
 
-- Given a feature whose prd_audit lap allowance is exhausted and whose audit reports FIXABLE findings, when the remediation round runs, then remediate is dispatched, its admitted tasks are appended to the plan and committed, and the feature halts with class kickback-cap before build is dispatched.
+- Given a feature whose prd_audit lap allowance is exhausted, whose repair has no eligible extension and whose audit reports FIXABLE findings, when the remediation round runs, then remediate is dispatched, its admitted tasks are appended to the plan and committed, and the feature halts with class kickback-cap before build is dispatched.
 - Given that halt, when the plan task status is read, then every appended remediation task is present as pending with the same id and title remediate wrote, and the build step is recorded as not done.
 - Given that halt and a consumed kickback-budget raise for prd_audit, when the feature next dispatches, then the first step dispatched is build, the pending remediation tasks are the tasks it builds, and prd_audit, manual_test and architecture_review_as_built are not dispatched before that build completes.
 
 #### Negative Paths
 
-- Given an exhausted prd_audit lap allowance, when the remediation round is evaluated, then no halt fires before remediate is dispatched, and the halt fires only at the build transition after the append is committed.
+- Given an exhausted prd_audit lap allowance without an eligible extension, when the remediation round is evaluated, then no halt fires before remediate is dispatched, and the halt fires only at the build transition after the append is committed.
 - Given the halted feature with no raise recorded, when the daemon evaluates it for dispatch, then it stays halted with class kickback-cap and neither build nor any audit gate is dispatched.
 - Given the halted feature and a raise bound to an older halt generation, when the daemon evaluates the authorization, then the authorization is not consumed and the feature stays halted without dispatching build.
 
 ### Done When
 
-- [ ] A conductor test drives an exhausted prd_audit lap with FIXABLE findings and asserts the dispatch order remediate, then halt, with no build dispatch and a kickback-cap HALT.class.
+- [ ] A conductor test drives an exhausted prd_audit lap with FIXABLE findings and no eligible extension and asserts the dispatch order remediate, then halt, with no build dispatch and a kickback-cap HALT.class.
 - [ ] The same test asserts that task-status lists every appended remediation task as pending and that the conduct state records build as not done.
 - [ ] A resume test after a consumed raise asserts that build is the next dispatched step and that no validation-group member dispatches before build completes.
 - [ ] The halt text names every finding and the prd_audit recovery hint, as today's lap-cap halt does.
@@ -40,19 +40,19 @@ As an operator, I want every remediation cap halt to behave the same way so that
 #### Happy Path
 
 - Given a prd_audit round whose admitted tasks exceed the remaining plan-growth allowance, when the round runs, then the tasks are appended and pending and the feature halts kickback-cap at the build transition naming the growth allowance and every finding.
-- Given an as-built REMEDIABLE round whose lap allowance is exhausted, when the round runs, then its tasks are appended and pending and the feature halts kickback-cap at the build transition naming the as-built lap allowance.
+- Given an as-built REMEDIABLE round whose lap allowance is exhausted with no eligible extension, when the round runs, then its tasks are appended and pending and the feature halts kickback-cap at the build transition naming the as-built lap allowance.
 - Given a mixed prd_audit and as-built round where both allowances are available, when build dispatches, then both gates are charged their lap and growth together and build runs.
 
 #### Negative Paths
 
-- Given a mixed prd_audit and as-built round where only the as-built lap is exhausted, when build would dispatch, then the feature halts kickback-cap and neither gate's lap nor growth is charged.
+- Given a mixed prd_audit and as-built round where only the as-built lap is exhausted and no extension is eligible, when build would dispatch, then the feature halts kickback-cap and neither gate's lap nor growth is charged.
 - Given a growth-cap halt and a consumed growth raise too small for the pending tasks, when build would dispatch, then the feature halts kickback-cap again with a new halt generation and nothing is charged.
 - Given a growth-cap halt and a consumed raise for the wrong gate, when build would dispatch, then the feature halts kickback-cap again on the still-exhausted allowance and build is not dispatched.
 
 ### Done When
 
 - [ ] Tests cover growth-cap and as-built lap-cap rounds, asserting appended pending tasks, a kickback-cap halt at the build transition, and halt text naming the allowance and findings.
-- [ ] A mixed-round test with one exhausted gate asserts that the ledger laps and growth values for both gates are unchanged after the halt.
+- [ ] A mixed-round test with one exhausted gate and no eligible extension asserts that the ledger laps and growth values for both gates are unchanged after the halt.
 - [ ] A mixed-round test with both gates available asserts that both gates' laps and growth advance by exactly one round's charges when build dispatches.
 
 ## Story 3: Allowance is charged when build dispatches, not when tasks are appended
@@ -68,7 +68,7 @@ As an operator, I want kickback accounting to reflect repairs actually built so 
 - Given a remediation round within its allowances, when its tasks are appended, then the gate's laps and the growth added count are unchanged until build dispatches, and at that dispatch they advance by one lap and by the appended task count.
 - Given an existing-task disposition round, when build dispatches, then the gate's laps advance by one and the growth added count does not change.
 - Given a halted repair with appended uncharged tasks, when the plan-growth allowance is read, then the authored count excludes those tasks and the remaining allowance is computed as if they were not yet added.
-- Given an existing-task round whose gate lap allowance is exhausted, when the round runs, then its bound tasks are re-staged pending and the feature halts kickback-cap at the build transition with no lap charged.
+- Given an existing-task round whose gate lap allowance is exhausted with no eligible extension, when the round runs, then its bound tasks are re-staged pending and the feature halts kickback-cap at the build transition with no lap charged.
 
 #### Negative Paths
 
@@ -86,7 +86,7 @@ As an operator, I want kickback accounting to reflect repairs actually built so 
 - [ ] A retry and restart test asserts that no double charge occurs for one repair.
 - [ ] Growth-derivation tests with and without a stored growth record assert that pending tasks are excluded from authored.
 - [ ] An existing-task round test asserts one lap and zero growth charged at dispatch, and no lap charged at restage.
-- [ ] An existing-task round at an exhausted lap cap is shown re-staging its bound tasks pending and halting at the build transition with no lap charged.
+- [ ] An existing-task round at an exhausted lap cap without an eligible extension is shown re-staging its bound tasks pending and halting at the build transition with no lap charged.
 - [ ] Growth-derivation tests assert that exclusion keys on the recorded pending charge, never on the rem- task-id prefix, and that an unreadable ledger appends nothing.
 
 ## Story 4: A resume that rebases builds first, then re-runs re-opened gates

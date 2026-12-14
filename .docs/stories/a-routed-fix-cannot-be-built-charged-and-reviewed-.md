@@ -162,10 +162,10 @@ grants extra laps or growth, and a crash never double-charges or refunds.
 #### Negative Paths
 - Given a crash after the settlement compare-and-swap and before the ledger write, when the feature resumes and dispatches, then the ledger is reconciled by settlement id and the lap is charged exactly once.
 - Given a crash before the settlement compare-and-swap, when host 1 dispatches again, then the round is charged exactly once.
-- Given the `prd_audit` lap cap already used, when round `r1` reaches host 1's dispatch, then settlement is refused, the receipt stays unsettled, the allocation stays pending, no provider is dispatched, and the feature halts with HALT.class `kickback-cap`.
+- Given the `prd_audit` lap cap already used and no eligible extension, when round `r1` reaches host 1's dispatch, then settlement is refused, the receipt stays unsettled, the allocation stays pending, no provider is dispatched, and the feature halts with HALT.class `kickback-cap`.
 - Given that cap halt, when the flat feature ledger is read, then it holds typed `laps` cap evidence for `prd_audit` with a halt generation, and child 1's ledger holds none.
 - Given that cap halt, when the operator runs `kickback-budget raise --gate prd_audit` and the feature resumes, then the same receipt settles on the same frozen tasks, and no new route record or rem id is written.
-- Given a joined round, when the as-built lap cap or the effective growth cap is exhausted while the `prd_audit` lap is available, then neither gate is charged and no provider is dispatched.
+- Given a joined round, when the `prd_audit` lap is available but the as-built cap is exhausted without an eligible extension or the effective growth cap is exceeded, then neither gate is charged and no provider is dispatched.
 - Given a malformed route record or receipt, when settlement reads it, then the budget is treated as exhausted and the feature halts.
 - Given the current host is child 1, when child 2's BUILD dispatch tries to settle, then settlement is refused and nothing is written.
 - Given two settlement attempts for the same round racing to the compare-and-swap, when both complete, then exactly one charge and one settlement id are recorded, and the loser records an acknowledgement.
