@@ -654,7 +654,7 @@ export class ClaudeProvider implements LLMProvider {
     // activity. These best-effort callbacks have no timeout, kill, retry, or
     // lifecycle authority and never affect provider dispatch.
     try {
-      onSpawn?.();
+      onSpawn?.(subprocess.pid);
       const streamAssembler = new ProviderStreamAssembler();
       const childTracker = new ProviderStreamChildTracker();
       let uncachedInputTokens = 0;

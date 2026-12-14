@@ -502,12 +502,12 @@ export class CodexProvider implements LLMProvider {
    * lifecycle authority and never affect provider dispatch.
    */
   private wireActivityWatchdog(
-    subprocess: { kill: () => void; stdout?: NodeJS.ReadableStream | null; stderr?: NodeJS.ReadableStream | null },
+    subprocess: { kill: () => void; pid?: number; stdout?: NodeJS.ReadableStream | null; stderr?: NodeJS.ReadableStream | null },
     options: Pick<InvokeOptions, 'onActivity' | 'onProviderStream' | 'onSpawn'>,
     onTokenUsage?: (usage: TokenUsage) => void,
   ): void {
     try {
-      options.onSpawn?.();
+      options.onSpawn?.(subprocess.pid);
       const streamAssembler = new ProviderStreamAssembler();
       let uncachedInputTokens = 0;
       let cachedInputTokens: number | undefined;

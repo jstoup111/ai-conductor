@@ -33,12 +33,13 @@ export type PiSubprocessFactory = (
   args: readonly string[],
   options: ExecaOptions,
 ) => Promise<{
+  pid?: number;
   code?: unknown;
   stdout?: unknown;
   stderr?: unknown;
   exitCode?: number | null;
   signal?: unknown;
-}>;
+}> & { pid?: number; kill?: () => void };
 
 /** Filesystem and process environment Pi uses to locate installed skills. */
 export interface PiEnvironment {
@@ -754,6 +755,11 @@ export class PiProvider implements LLMProvider {
         cwd: options.cwd,
         env: childEnvironment,
       });
+      try {
+        options.onSpawn?.(subprocess.pid);
+      } catch {
+        // Spawn observation is best effort and must not affect provider execution.
+      }
       let aborted = false;
       const abort = () => {
         aborted = true;

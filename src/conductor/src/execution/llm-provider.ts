@@ -346,11 +346,12 @@ export interface InvokeOptions {
   providerStreamObserverForCandidate?: (provider: string) => ProviderStreamCandidateObserver;
   /**
    * Optional, best-effort notification fired synchronously once the provider
-   * subprocess has spawned. It is observation only: it grants no timeout,
-   * kill, retry, or lifecycle authority. The callback must not affect provider
-   * dispatch; lifecycle authority remains with `spawnPermit` before spawn.
+   * subprocess has spawned. The optional process id identifies that child for
+   * observation only: it grants no timeout, kill, retry, or lifecycle
+   * authority. The callback must not affect provider dispatch; lifecycle
+   * authority remains with `spawnPermit` before spawn.
    */
-  onSpawn?: () => void;
+  onSpawn?: (processId?: number) => void;
   /**
    * Lifecycle-owned authority that adapters must validate synchronously
    * immediately before creating a provider process.
