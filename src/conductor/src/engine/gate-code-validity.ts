@@ -155,9 +155,13 @@ export async function currentGateReviewCoverageBinding(
       engineContentStamp: currentEngine,
       bundle: 'prd-audit-typed',
       policyDigest: `sha256:${createHash('sha256')
-        .update(JSON.stringify({ projection: PRD_AUDIT_PROJECTION_VERSION, contract: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION }))
+        .update(
+          JSON.stringify({ projection: PRD_AUDIT_PROJECTION_VERSION, contract: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION }),
+        )
         .digest('hex')}`,
-      sourceDigest: `sha256:${createHash('sha256').update(JSON.stringify({ ...built.projection, changes: stableChanges })).digest('hex')}`,
+      sourceDigest: `sha256:${createHash('sha256')
+        .update(JSON.stringify({ ...built.projection, changes: stableChanges }))
+        .digest('hex')}`,
       projectionVersion: `v${PRD_AUDIT_PROJECTION_VERSION}`,
       contractVersion: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
       units: built.projection.assignment.units.map((unit) => ({

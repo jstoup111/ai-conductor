@@ -19,7 +19,10 @@ export async function captureReplayPreservationGap(
   if ((await git(['merge-base', '--is-ancestor', from, to])).exitCode !== 0) return null;
   const listed = await git(['rev-list', '--reverse', `${from}..${to}`]);
   if (listed.exitCode !== 0) return null;
-  const commits = listed.stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+  const commits = listed.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
   for (const commit of commits) {
     const paths = await git(['diff-tree', '--no-commit-id', '--name-only', '-r', commit]);
     if (

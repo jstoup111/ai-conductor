@@ -462,7 +462,9 @@ function changedPrdAuditDependencies(
   if (old === undefined || old.version !== current.version || old.units.length !== current.units.length)
     return undefined;
   const priorUnassignable = new Map((old.unassignableImplementation ?? []).map((entry) => [entry.path, entry.digest]));
-  const currentUnassignable = new Map((current.unassignableImplementation ?? []).map((entry) => [entry.path, entry.digest]));
+  const currentUnassignable = new Map(
+    (current.unassignableImplementation ?? []).map((entry) => [entry.path, entry.digest]),
+  );
   if (
     priorUnassignable.size !== currentUnassignable.size ||
     [...currentUnassignable].some(([path, digest]) => priorUnassignable.get(path) !== digest)

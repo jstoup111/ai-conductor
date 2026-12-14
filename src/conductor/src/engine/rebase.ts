@@ -3216,8 +3216,8 @@ export async function applyRebaseVerdicts(
     const matched =
       outcome.featureSurface === undefined
         ? []
-        : projectGateSurfaces(delta, outcome.featureSurface, outcome.documentInputs)[GATE_SURFACE[target] ?? 'build']
-            ?.matchedPaths ?? [];
+        : (projectGateSurfaces(delta, outcome.featureSurface, outcome.documentInputs)[GATE_SURFACE[target] ?? 'build']
+            ?.matchedPaths ?? []);
     const canSubset = target === 'build_review' || target === 'prd_audit' || target === 'architecture_review_as_built';
     gateOutcomes[target] = {
       scope: canSubset && matched.length > 0 && !unprovedPreservations.includes(target) ? 'subset' : 'full',
