@@ -229,7 +229,7 @@ describe('PRD-audit feature projection', () => {
     });
   });
 
-  // Covers: build-review remediation afbb4798
+  // Covers: task:10
   it('widens when a well-formed changed dependency is absent from the current inventory', () => {
     const assignment = buildPrdAuditAssignment(
       [{ id: 'Salpha.1', storyId: 'alpha', kind: 'happy', text: 'sealed', requirementAssociations: [] }],
