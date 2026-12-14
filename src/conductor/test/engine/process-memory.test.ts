@@ -1,6 +1,10 @@
 // Covers: task:2
 import { describe, expect, it } from 'vitest';
-import { parseLinuxControlGroup, parseLinuxProcessMemory, readLinuxProcessMemory } from '../../src/engine/process-memory.js';
+import {
+  parseLinuxControlGroup,
+  parseLinuxProcessMemory,
+  readLinuxProcessMemory,
+} from '../../src/engine/process-memory.js';
 
 describe('parseLinuxProcessMemory', () => {
   it('reads resident and peak resident memory from a process status record', () => {

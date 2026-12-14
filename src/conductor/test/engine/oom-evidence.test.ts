@@ -36,11 +36,9 @@ describe('readOomEvidence', () => {
       killer: 'kernel',
       memoryKb: 151936,
     });
-    expect(runner).toHaveBeenCalledWith(
-      'journalctl',
-      expect.arrayContaining(['--output=short-iso-precise']),
-      { timeoutMs: 5_000 },
-    );
+    expect(runner).toHaveBeenCalledWith('journalctl', expect.arrayContaining(['--output=short-iso-precise']), {
+      timeoutMs: 5_000,
+    });
   });
 
   it('keeps a kill later in the same second while rejecting one before the precise bound', async () => {
@@ -52,7 +50,9 @@ describe('readOomEvidence', () => {
       ].join('\n'),
     });
     await expect(readOomEvidence({ pid: 4242, windowStart: preciseStart }, runner)).resolves.toEqual({
-      kind: 'evidence', killer: 'kernel', memoryKb: 2,
+      kind: 'evidence',
+      killer: 'kernel',
+      memoryKb: 2,
     });
   });
 

@@ -136,18 +136,17 @@ describe('previous daemon death attribution', () => {
   });
 
   it('ignores malformed tail samples rather than letting one block daemon startup', async () => {
-    const emitted = await attribute([
-      sample(),
-      sample({ ts: 'not-a-date', rss: 'not-a-number' }),
-    ], { evidence: async () => ({ kind: 'none' }) });
+    const emitted = await attribute([sample(), sample({ ts: 'not-a-date', rss: 'not-a-number' })], {
+      evidence: async () => ({ kind: 'none' }),
+    });
     expect(emitted).toEqual([expect.objectContaining({ cause: 'unexplained', pid: 71, lastRssAt: at })]);
   });
 
   it('does not let an attribution or exit witness from an older reused pid suppress the sampled run', async () => {
-    const emitted = await attribute([
-      { type: 'process_death_attributed', process: 'daemon', pid: 71, cause: 'unexplained' },
-      sample(),
-    ], { evidence: async () => ({ kind: 'none' }), exit: { code: 134, signal: null } });
+    const emitted = await attribute(
+      [{ type: 'process_death_attributed', process: 'daemon', pid: 71, cause: 'unexplained' }, sample()],
+      { evidence: async () => ({ kind: 'none' }), exit: { code: 134, signal: null } },
+    );
     expect(emitted).toEqual([expect.objectContaining({ cause: 'heap-exhaustion', pid: 71 })]);
   });
 

@@ -52,8 +52,7 @@ function records(tail: string): Array<Sample | Death> {
   for (const line of tail.split('\n')) {
     try {
       const parsed = JSON.parse(line) as Record<string, unknown>;
-      if (validSample(parsed) || validDeath(parsed))
-        result.push(parsed as Sample | Death);
+      if (validSample(parsed) || validDeath(parsed)) result.push(parsed as Sample | Death);
     } catch {
       /* corrupt records are observationally irrelevant */
     }
@@ -96,12 +95,17 @@ export async function attributePreviousDaemonDeath(options: PreviousDaemonAttrib
     return;
   const at = new Date(previous.ts!);
   if (
-    all.slice(all.lastIndexOf(previous) + 1).some(
-      (entry) => entry.type === 'process_death_attributed' && entry.process === 'daemon' && entry.pid === previous.pid,
-    )
-  ) return;
+    all
+      .slice(all.lastIndexOf(previous) + 1)
+      .some(
+        (entry) =>
+          entry.type === 'process_death_attributed' && entry.process === 'daemon' && entry.pid === previous.pid,
+      )
+  )
+    return;
   const exit = await (options.readExit ?? readLastExit)(options.projectRoot, previous.pid);
-  const witness = 'event' in exit && exit.event !== null && Date.parse(exit.event.at) >= at.getTime() ? exit.event : null;
+  const witness =
+    'event' in exit && exit.event !== null && Date.parse(exit.event.at) >= at.getTime() ? exit.event : null;
   const common = {
     type: 'process_death_attributed' as const,
     process: 'daemon' as const,
