@@ -1,0 +1,121 @@
+import type { ResolvedProviderDeadTurnConfig } from './config.js';
+import type { ProcessTreeCpuSampler } from './process-tree-cpu.js';
+
+export type DeadTurnAction = 'warn' | 'end_attempt' | 'unavailable';
+
+export interface DeadTurnObservation {
+  action: DeadTurnAction;
+  idleMinutes: number;
+  cpuSeconds: number;
+  lastOutputAt: string;
+}
+
+export interface DeadTurnMonitorOptions {
+  config: ResolvedProviderDeadTurnConfig;
+  sampler: ProcessTreeCpuSampler;
+  onEvent: (observation: DeadTurnObservation) => void;
+  onEndAttempt: (observation: DeadTurnObservation) => void;
+  now?: () => number;
+  setInterval?: typeof setInterval;
+  clearInterval?: typeof clearInterval;
+}
+
+/** Per-invocation monitor for a provider that is simultaneously silent and CPU-idle. */
+export class DeadTurnMonitor {
+  private readonly now: () => number;
+  private readonly startInterval: typeof setInterval;
+  private readonly stopInterval: typeof clearInterval;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private processId: number | undefined;
+  private idleSince = 0;
+  private lastOutputAt = 0;
+  private lastSample: { cpuSeconds: number; at: number } | undefined;
+  private warned = false;
+  private ended = false;
+  private unavailable = false;
+
+  constructor(private readonly options: DeadTurnMonitorOptions) {
+    this.now = options.now ?? Date.now;
+    this.startInterval = options.setInterval ?? setInterval;
+    this.stopInterval = options.clearInterval ?? clearInterval;
+  }
+
+  spawned(processId: number | undefined): void {
+    if (!this.options.config.enabled || this.timer !== undefined) return;
+    this.processId = processId;
+    this.restartIdleClock();
+    this.timer = this.startInterval(() => { void this.poll(); }, this.options.config.poll_seconds * 1_000);
+  }
+
+  activity(): void {
+    if (this.timer === undefined) return;
+    this.lastOutputAt = this.now();
+    this.restartIdleClock();
+  }
+
+  stop(): void {
+    if (this.timer !== undefined) this.stopInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  private async poll(): Promise<void> {
+    if (this.timer === undefined || this.ended || this.processId === undefined) {
+      this.reportUnavailable();
+      return;
+    }
+    const at = this.now();
+    const config = this.options.config;
+    if (!config.enabled) return;
+    const sample = await this.options.sampler.sample(this.processId);
+    if (this.timer === undefined || this.ended) return;
+    if (sample === 'unknown') {
+      this.restartIdleClock();
+      this.reportUnavailable();
+      return;
+    }
+
+    const previous = this.lastSample;
+    this.lastSample = { cpuSeconds: sample, at };
+    if (previous !== undefined) {
+      const elapsedSeconds = (at - previous.at) / 1_000;
+      const growth = sample - previous.cpuSeconds;
+      if (growth < 0 || growth >= elapsedSeconds * config.max_cpu_percent / 100) {
+        this.restartIdleClock();
+        return;
+      }
+    }
+    this.evaluate(at, sample);
+  }
+
+  private evaluate(at: number, cpuSeconds: number): void {
+    const config = this.options.config;
+    if (!config.enabled) return;
+    const idleMinutes = (at - this.idleSince) / 60_000;
+    const observation = (): DeadTurnObservation => ({
+      action: 'warn', idleMinutes, cpuSeconds, lastOutputAt: new Date(this.lastOutputAt).toISOString(),
+    });
+    if (!this.warned && idleMinutes >= config.warn_after_minutes) {
+      this.warned = true;
+      this.options.onEvent(observation());
+    }
+    if (this.warned && config.end_after_minutes !== undefined && idleMinutes >= config.end_after_minutes) {
+      this.ended = true;
+      const ended = { ...observation(), action: 'end_attempt' as const };
+      this.options.onEvent(ended);
+      this.options.onEndAttempt(ended);
+    }
+  }
+
+  private restartIdleClock(): void {
+    this.idleSince = this.now();
+    this.warned = false;
+  }
+
+  private reportUnavailable(): void {
+    if (this.unavailable || this.timer === undefined) return;
+    this.unavailable = true;
+    this.options.onEvent({
+      action: 'unavailable', idleMinutes: 0, cpuSeconds: 0, lastOutputAt: new Date(this.lastOutputAt).toISOString(),
+    });
+  }
+}
