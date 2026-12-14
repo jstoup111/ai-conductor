@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "slug": "bound-repeated-rate-limit-waits-and-record-them-on",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/bound-repeated-rate-limit-waits-and-record-them-on.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-07-05-daemon-rate-limit-episode-coordinator.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/bound-repeated-rate-limit-waits-and-record-them-on.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/bound-repeated-rate-limit-waits-and-record-them-on.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/bound-repeated-rate-limit-waits-and-record-them-on.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/bound-repeated-rate-limit-waits-and-record-them-on.md"
+    }
+  ]
+}
