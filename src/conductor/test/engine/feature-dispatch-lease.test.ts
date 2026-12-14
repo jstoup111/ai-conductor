@@ -82,12 +82,10 @@ describe('feature dispatch lease', () => {
   describe('marker mutation lock', () => {
     it('reclaims a dead owner and records a full process identity', async () => {
       const repositoryRoot = await createRepository();
-      const abandoned = await acquireMarkerMutationLock(
-        repositoryRoot,
-        'demo',
-        0,
-        { ...markerOptions({ 456: 'dead-start' }, 'dead-token'), pid: 456 },
-      );
+      const abandoned = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, {
+        ...markerOptions({ 456: 'dead-start' }, 'dead-token'),
+        pid: 456,
+      });
       expect(abandoned).toBeDefined();
 
       const recovered = await acquireMarkerMutationLock(
@@ -97,16 +95,27 @@ describe('feature dispatch lease', () => {
         markerOptions({ 123: 'current-start', 456: undefined }, 'replacement-token'),
       );
       expect(recovered).toBeDefined();
-      await expect(readFile(join(markerLockPath(repositoryRoot), 'marker-owner.json'), 'utf8')).resolves.toSatisfy((text) => {
-        expect(JSON.parse(text)).toMatchObject({ pid: 123, processStartTime: 'current-start', token: 'replacement-token' });
-        return true;
-      });
+      await expect(readFile(join(markerLockPath(repositoryRoot), 'marker-owner.json'), 'utf8')).resolves.toSatisfy(
+        (text) => {
+          expect(JSON.parse(text)).toMatchObject({
+            pid: 123,
+            processStartTime: 'current-start',
+            token: 'replacement-token',
+          });
+          return true;
+        },
+      );
       await recovered?.release();
     });
 
     it('reclaims a reused pid but retains a live owner through bounded retries', async () => {
       const repositoryRoot = await createRepository();
-      const held = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'old-start' }, 'old-token'));
+      const held = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        markerOptions({ 123: 'old-start' }, 'old-token'),
+      );
       expect(held).toBeDefined();
       const reclaimed = await acquireMarkerMutationLock(
         repositoryRoot,
@@ -117,11 +126,21 @@ describe('feature dispatch lease', () => {
       expect(reclaimed).toBeDefined();
       await reclaimed?.release();
 
-      const live = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'live-start' }, 'live-token'));
+      const live = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        markerOptions({ 123: 'live-start' }, 'live-token'),
+      );
       expect(live).toBeDefined();
       const sleeps: number[] = [];
       await expect(
-        acquireMarkerMutationLock(repositoryRoot, 'demo', 10, markerOptions({ 123: 'live-start' }, 'other-token', sleeps)),
+        acquireMarkerMutationLock(
+          repositoryRoot,
+          'demo',
+          10,
+          markerOptions({ 123: 'live-start' }, 'other-token', sleeps),
+        ),
       ).resolves.toBeUndefined();
       expect(sleeps).toEqual([5, 5]);
       await live?.release();
@@ -146,11 +165,22 @@ describe('feature dispatch lease', () => {
       await mkdir(join(path, '.reclaiming'), { recursive: true });
       await writeFile(
         join(path, '.reclaiming', 'marker-owner.json'),
-        JSON.stringify({ host: 'local-host', pid: 456, processStartTime: 'dead-start', token: 'dead', purpose: 'marker mutation' }),
+        JSON.stringify({
+          host: 'local-host',
+          pid: 456,
+          processStartTime: 'dead-start',
+          token: 'dead',
+          purpose: 'marker mutation',
+        }),
       );
       await writeFile(join(path, 'marker-owner.json'), 'not json');
 
-      const recovered = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'start', 456: undefined }, 'replacement'));
+      const recovered = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        markerOptions({ 123: 'start', 456: undefined }, 'replacement'),
+      );
       expect(recovered).toBeDefined();
       await recovered?.release();
     });

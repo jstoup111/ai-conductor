@@ -125,7 +125,13 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
       const pipeline = join(worktreePath, '.pipeline');
       const haltPath = join(worktreePath, HALT_MARKER);
       const classPath = join(worktreePath, HALT_CLASS_MARKER);
-      if (await readFile(haltPath, 'utf8').then(() => true, () => false)) return false;
+      if (
+        await readFile(haltPath, 'utf8').then(
+          () => true,
+          () => false,
+        )
+      )
+        return false;
       const entries = await readdir(pipeline).catch(() => [] as string[]);
       const prefix = `HALT${VERIFIED_REBASE_CLEAR_CLAIM}`;
       const bodyClaim = entries.find((entry) => entry.startsWith(prefix));
@@ -139,7 +145,12 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
       // becomes paired with an unrelated class.
       const claimedClass = join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`);
       let linkedClass = false;
-      if (await readFile(claimedClass, 'utf8').then(() => true, () => false)) {
+      if (
+        await readFile(claimedClass, 'utf8').then(
+          () => true,
+          () => false,
+        )
+      ) {
         try {
           await link(claimedClass, classPath);
           linkedClass = true;
@@ -156,7 +167,10 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
         // body name, remove our linked copy (not the writer's sidecar) and
         // retain the claim for a later reconciliation.
         if (linkedClass) {
-          const [canonical, claimed] = await Promise.all([stat(classPath).catch(() => undefined), stat(claimedClass).catch(() => undefined)]);
+          const [canonical, claimed] = await Promise.all([
+            stat(classPath).catch(() => undefined),
+            stat(claimedClass).catch(() => undefined),
+          ]);
           if (canonical && claimed && canonical.ino === claimed.ino && canonical.dev === claimed.dev)
             await unlink(classPath).catch(() => undefined);
         }

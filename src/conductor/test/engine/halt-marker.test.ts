@@ -316,7 +316,9 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
     await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe('replacement halt\n');
     await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('needs-human');
-    await expect(readFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'utf8')).resolves.toBe('mechanical');
+    await expect(readFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'utf8')).resolves.toBe(
+      'mechanical',
+    );
   });
 
   it('never overwrites a newer canonical halt and leaves a classless claim unclassified', async () => {

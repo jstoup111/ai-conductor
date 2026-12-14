@@ -137,7 +137,8 @@ export async function acquireMarkerMutationLock(
   };
   const serializedOwner = JSON.stringify(owner);
   const ownerPath = join(path, MARKER_MUTATION_OWNER_FILE);
-  const sleep = options.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  const sleep =
+    options.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   const attempts = Math.max(1, Math.ceil(waitMs / MARKER_MUTATION_RETRY_MS) + 1);
   const isLiveOwner = async (candidate: FeatureDispatchLeaseOwner): Promise<boolean> => {
     if (candidate.host !== hostname()) return true;
@@ -211,7 +212,8 @@ export async function acquireMarkerMutationLock(
       return {
         async release() {
           try {
-            if ((await readFile(ownerPath, 'utf8')) === serializedOwner) await rm(path, { recursive: true, force: true });
+            if ((await readFile(ownerPath, 'utf8')) === serializedOwner)
+              await rm(path, { recursive: true, force: true });
           } catch {
             // A missing or replaced lock is no longer ours to release.
           }

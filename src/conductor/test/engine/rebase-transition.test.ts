@@ -814,7 +814,11 @@ describe('completeInterruptedRebaseOperation', () => {
     await mkdir(join(dir, '.pipeline'), { recursive: true });
     await writeFile(
       statePath,
-      JSON.stringify({ ...Object.fromEntries(downstreamSteps.map((gate) => [gate, 'done'])), plan: 'done', build: 'done' }),
+      JSON.stringify({
+        ...Object.fromEntries(downstreamSteps.map((gate) => [gate, 'done'])),
+        plan: 'done',
+        build: 'done',
+      }),
     );
     for (const gate of downstreamSteps) {
       await writeVerdict(dir, gate, { satisfied: true, checkedAt: 1, reason: 'pre-rebase pass' });
@@ -845,7 +849,10 @@ describe('completeInterruptedRebaseOperation', () => {
     });
     expect(validRebaseOperationRecord(first.operation)).toBe(true);
     for (const gate of downstreamSteps) expect(await readVerdict(dir, gate)).toMatchObject({ satisfied: false });
-    expect(JSON.parse(await (await import('node:fs/promises')).readFile(statePath, 'utf8'))).toMatchObject({ plan: 'done', build: 'done' });
+    expect(JSON.parse(await (await import('node:fs/promises')).readFile(statePath, 'utf8'))).toMatchObject({
+      plan: 'done',
+      build: 'done',
+    });
     await expect(classifyRebaseOperation(dir)).resolves.toEqual({ kind: 'clear' });
 
     const second = await completeInterruptedRebaseOperation({
