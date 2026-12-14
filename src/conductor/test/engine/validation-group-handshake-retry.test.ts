@@ -950,10 +950,20 @@ describe('validation-group dispatch handshake retries', () => {
       config: { gate_code_validity: { enabled: false }, defaults: { max_retries: 1 } },
     }).run();
 
+    // These passes are retained: the fresh PRD blocker must not re-dispatch
+    // either successful sibling before following its remediation route.
     expect(calls.filter((step) => step === 'manual_test')).toHaveLength(1);
     expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
     expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
     expect(calls.filter((step) => step === 'remediate')).toHaveLength(1);
+    // The current PRD blocker is restaged through that existing remediation
+    // route, which makes FINISH unavailable until the repaired round passes.
+    const result = await readState(statePath);
+    expect(result.ok && result.value).toMatchObject({
+      prd_audit: 'stale',
+      finish: 'stale',
+    });
+    expect(calls).not.toContain('finish');
   });
 
   it('settles harness-only validation evidence without scheduling BUILD and retains the prior build proof', async () => {
