@@ -382,7 +382,11 @@ describe('PRD audit typed provider dispatch', () => {
   it('regrades every requirement-dependent criterion then persists unowned intent findings from a full audit', async () => {
     const root = await fixture();
     const git = (...args: string[]) => execFileAsync('git', ['-C', root, ...args]);
-    const first = runner(root, { success: true, output: 'done', finalStructuredResult: passingJudgment } as InvokeResult);
+    const first = runner(root, {
+      success: true,
+      output: 'done',
+      finalStructuredResult: passingJudgment,
+    } as InvokeResult);
     await expect(first.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
 
     const original = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
@@ -416,7 +420,10 @@ describe('PRD audit typed provider dispatch', () => {
     await expect(requirementChange.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({
       success: true,
     });
-    expect(dispatchedProjection(requirementChange.invoke).criteria.map((criterion) => criterion.id)).toEqual(['S1.1', 'S1.2']);
+    expect(dispatchedProjection(requirementChange.invoke).criteria.map((criterion) => criterion.id)).toEqual([
+      'S1.1',
+      'S1.2',
+    ]);
 
     // Removing the task evidence from the current inventory makes the prior
     // dependency unassignable.  The runner must not retain any partial

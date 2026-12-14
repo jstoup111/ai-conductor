@@ -2723,7 +2723,11 @@ async function applicableOriginalPass(
   if (requiresCoverage) {
     const coverage = await currentGateReviewCoverage(projectRoot, gate);
     const currentCoverage = await currentGateReviewCoverageBinding(projectRoot, gate);
-    if (coverage === null || currentCoverage === null || compareReviewCoverage(coverage, currentCoverage).kind !== 'available')
+    if (
+      coverage === null ||
+      currentCoverage === null ||
+      compareReviewCoverage(coverage, currentCoverage).kind !== 'available'
+    )
       return undefined;
   }
   const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
@@ -3089,7 +3093,9 @@ export async function applyRebaseVerdicts(
   const relevantInputIdentities = await Promise.all(
     fullReviewInputs.map(async (path) => {
       try {
-        return `${path}@${createHash('sha256').update(await readFile(join(projectRoot, path), 'utf8')).digest('hex')}`;
+        return `${path}@${createHash('sha256')
+          .update(await readFile(join(projectRoot, path), 'utf8'))
+          .digest('hex')}`;
       } catch {
         // An unreadable declared input is deliberately unprovable.  Preserve
         // the path shape so downstream authority validation rejects it rather

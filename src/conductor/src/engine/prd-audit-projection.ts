@@ -463,7 +463,8 @@ function validAssignmentReference(reference: unknown): reference is PrdAuditDepe
       candidate.path.length > 0 &&
       typeof candidate.requirementId === 'string' &&
       candidate.requirementId.length > 0 &&
-      (candidate.digest === undefined || (typeof candidate.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(candidate.digest)))
+      (candidate.digest === undefined ||
+        (typeof candidate.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(candidate.digest)))
     );
   return (
     candidate.kind === 'task-evidence' &&
