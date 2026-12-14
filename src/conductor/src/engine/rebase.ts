@@ -4,7 +4,13 @@ import { writeFile, readFile, access, lstat, mkdir, rename, unlink } from 'node:
 import { join, isAbsolute, relative, basename, resolve, dirname } from 'node:path';
 import type { CiRepairDiagnosticReason, StepName } from '../types/index.js';
 import { isRegionStep, type ChildId } from './child-context.js';
-import { isSkipVerdict, readVerdict, writeVerdict, type GateVerdict, type RebaseOperationRecord } from './gate-verdicts.js';
+import {
+  isSkipVerdict,
+  readVerdict,
+  writeVerdict,
+  type GateVerdict,
+  type RebaseOperationRecord,
+} from './gate-verdicts.js';
 import { REBASE_RECOVERY_GENERATION_PREFIX, writeHaltMarker } from './halt-marker.js';
 import type { HaltMarkerWriteResult } from './halt-marker.js';
 import type { ConductorEventEmitter } from './conductor-event-emitter.js';
@@ -3063,7 +3069,12 @@ export async function applyRebaseVerdicts(
           // therefore needs a fresh judgement rather than an unreadable stamp.
           if (links !== undefined && links.length >= 8) continue;
           if (links === undefined) {
-            const ancestry = await git(['merge-base', '--is-ancestor', identity.codeStamp, outcome.replay?.preRebaseHead ?? '']);
+            const ancestry = await git([
+              'merge-base',
+              '--is-ancestor',
+              identity.codeStamp,
+              outcome.replay?.preRebaseHead ?? '',
+            ]);
             if (ancestry.exitCode !== 0) continue;
           }
           preservedCandidates.push({

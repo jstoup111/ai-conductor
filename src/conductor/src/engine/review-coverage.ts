@@ -417,7 +417,10 @@ export function parseReviewCoverage(value: unknown): ReviewCoverageParseResult {
     keys.add(unit.key);
     const references = unit.references.map(parseReference);
     if (references.some((reference) => reference === undefined)) return { kind: 'full-verification-due' };
-    if (new Set((references as ReviewCoverageReference[]).map((reference) => `${reference.kind}:${reference.value}`)).size !== references.length)
+    if (
+      new Set((references as ReviewCoverageReference[]).map((reference) => `${reference.kind}:${reference.value}`))
+        .size !== references.length
+    )
       return { kind: 'full-verification-due' };
     const dependencies = unit.dependencies === undefined ? [] : unit.dependencies;
     if (new Set(dependencies).size !== dependencies.length || dependencies.includes(unit.key)) {

@@ -108,9 +108,17 @@ function validAssociation(value: unknown): boolean {
 function validSupportingReference(value: unknown): value is PrdAuditSupportingReference {
   if (!isRecord(value) || typeof value.kind !== 'string') return false;
   if (value.kind === 'criterion')
-    return exactKeys(value, ['kind', 'id', 'digest']) && nonEmptyText(value.id) && /^sha256:[a-f0-9]{64}$/.test(String(value.digest));
+    return (
+      exactKeys(value, ['kind', 'id', 'digest']) &&
+      nonEmptyText(value.id) &&
+      /^sha256:[a-f0-9]{64}$/.test(String(value.digest))
+    );
   if (value.kind === 'requirement')
-    return exactKeys(value, ['kind', 'path', 'requirementId']) && nonEmptyText(value.path) && nonEmptyText(value.requirementId);
+    return (
+      exactKeys(value, ['kind', 'path', 'requirementId']) &&
+      nonEmptyText(value.path) &&
+      nonEmptyText(value.requirementId)
+    );
   return (
     value.kind === 'task-evidence' &&
     exactKeys(value, ['kind', 'taskId', 'digest']) &&
