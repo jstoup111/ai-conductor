@@ -122,6 +122,7 @@ describe('applyRestackTransition', () => {
     expect(await readVerdict(root, 'rebase')).toBeNull();
   });
 
+  // Covers: task:15
   it('takes active-child build-review provenance from that child store, never flat evidence', async () => {
     const root = await mkdtemp(join(tmpdir(), 'restack-transition-'));
     directories.push(root);
@@ -131,6 +132,28 @@ describe('applyRestackTransition', () => {
     await writeFile(join(root, '.pipeline', 'children', '2', 'build-review.json'), JSON.stringify({
       codeStamp: sha('a'),
       lapId: 'child-review',
+      // The active child must carry its own complete replay authority.  The
+      // foreign parent-side source change below is outside the child's
+      // feature surface, so this is the positive preservation case; a flat
+      // artifact must not be able to substitute for it.
+      reviewCoverage: {
+        version: 1,
+        scope: { feature: 'stack-demo', child: '2' },
+        gate: 'build_review',
+        attempt: 'child-review',
+        base: sha('b'),
+        head: sha('c'),
+        policyDigest: `sha256:${'a'.repeat(64)}`,
+        sourceDigest: `sha256:${'b'.repeat(64)}`,
+        engineContentStamp: 'c'.repeat(12),
+        bundle: 'build-review-v1',
+        projectionVersion: 'projection-v1',
+        contractVersion: 'contract-v1',
+        units: [{
+          key: 'child:hunk',
+          references: [{ kind: 'git-object', value: sha('c') }],
+        }],
+      },
     }));
     // A flat artifact must never be accepted as the active child review's
     // provenance. Its deliberately incomplete shape would fail identity
@@ -169,6 +192,7 @@ describe('applyRestackTransition', () => {
     expect(await readVerdict(root, 'build_review')).toBeNull();
   });
 
+  // Covers: task:15
   it("reopens an active child's scoped reviews when its resolved tip adapts a new-parent test", async () => {
     const root = await mkdtemp(join(tmpdir(), 'restack-transition-'));
     directories.push(root);
@@ -226,6 +250,72 @@ describe('applyRestackTransition', () => {
     expect(transition.wouldInvalidate.get(child)).toEqual(['build_review', 'test_suite']);
     const state = await readState(join(root, '.pipeline', 'children', '2', 'conduct-state.json'));
     expect(state).toMatchObject({ ok: true, value: { test_suite: 'pending', build_review: 'pending' } });
+  });
+
+  // Covers: task:15
+  it('does not let a sibling with identical reviewed text supply active-child replay authority', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'restack-transition-'));
+    directories.push(root);
+    const parent = parseChildId(1)!;
+    const active = parseChildId(2)!;
+    await mkdir(join(root, '.pipeline', 'children', '1'), { recursive: true });
+    await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
+    await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
+    await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, active);
+    // Parent and child both happened to review the same hunk.  The parent's
+    // artifact is deliberately valid, but has the wrong child scope and must
+    // never be read through the active child's projection.
+    await writeFile(join(root, '.pipeline', 'children', '1', 'build-review.json'), JSON.stringify({
+      codeStamp: sha('a'),
+      lapId: 'parent-review',
+      reviewCoverage: {
+        version: 1,
+        scope: { feature: 'stack-demo', child: '1' },
+        gate: 'build_review',
+        attempt: 'parent-review',
+        base: sha('b'),
+        head: sha('c'),
+        policyDigest: `sha256:${'a'.repeat(64)}`,
+        sourceDigest: `sha256:${'b'.repeat(64)}`,
+        engineContentStamp: 'c'.repeat(12),
+        bundle: 'build-review-v1',
+        projectionVersion: 'projection-v1',
+        contractVersion: 'contract-v1',
+        units: [{ key: 'shared:hunk', references: [{ kind: 'git-object', value: sha('c') }] }],
+      },
+    }));
+
+    const git = async (args: string[]) => {
+      if (args[0] === 'diff') {
+        const range = args.slice(-2).join(' ');
+        if (range === `${sha('b')} ${sha('c')}`) return { exitCode: 0, stdout: 'src/shared.ts\n', stderr: '' };
+        return { exitCode: 0, stdout: 'src/parent-dependency.ts\n', stderr: '' };
+      }
+      if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
+      if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
+      return { exitCode: 0, stdout: '', stderr: '' };
+    };
+
+    await applyRestackTransition({
+      worktree: root,
+      cause: 'feature-repair',
+      oldDefault: sha('b'),
+      newDefault: sha('b'),
+      activeChild: active,
+      ranges: [
+        { child: parent, oldParent: sha('b'), oldTip: sha('c'), kind: 'closed' },
+        { child: active, oldParent: sha('b'), oldTip: sha('c'), kind: 'leaf-active' },
+      ],
+      moves: [
+        { ref: parseRefName('refs/heads/stack/1')!, child: parent, oldSha: sha('c'), newSha: sha('d') },
+        { ref: parseRefName('refs/heads/stack/2')!, child: active, oldSha: sha('c'), newSha: sha('e') },
+      ],
+      git,
+    });
+
+    expect(await readVerdict(root, 'build_review', active)).toMatchObject({ satisfied: false });
+    const state = await readState(join(root, '.pipeline', 'children', '2', 'conduct-state.json'));
+    expect(state).toMatchObject({ ok: true, value: { build_review: 'pending' } });
   });
 
   it('reopens the leaf child state when the whole-stack tuple invalidates its region gate', async () => {
