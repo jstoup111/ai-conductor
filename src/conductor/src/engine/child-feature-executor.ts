@@ -13,6 +13,7 @@ import { EXECUTOR_PROTOCOL_VERSION, parseExecutorMessage, type ExecutorMessage }
 import type { ExecutorIpcPort } from './executor-proxies.js';
 import type { ExecutorBrokerAttachment } from './executor-broker.js';
 import { removeExecutorRecord, writeExecutorRecord } from './executor-records.js';
+import type { RunningExecutorChild } from './daemon-memory.js';
 
 export interface ForkedExecutor extends ExecutorIpcPort {
   pid?: number;
@@ -57,7 +58,7 @@ function errorOutcome(order: WorkOrder, reason: string): FeatureExecutionOutcome
  */
 export function createChildProcessFeatureExecutor(
   deps: ChildFeatureExecutorDeps,
-): FeatureExecutor & { stopAll(): Promise<void>; requestYield(slug: string): boolean } {
+): FeatureExecutor & { stopAll(): Promise<void>; requestYield(slug: string): boolean; runningChildren(): readonly RunningExecutorChild[] } {
   const fork =
     deps.fork ?? ((modulePath, args, options) => nodeFork(modulePath, args, options) as unknown as ForkedExecutor);
   const running = new Set<RunningChild>();
@@ -309,6 +310,11 @@ export function createChildProcessFeatureExecutor(
     requestYield(slug) {
       const entry = [...running].find((candidate) => candidate.order.slug === slug);
       return entry?.child.send({ kind: 'yield' }) ?? false;
+    },
+    runningChildren() {
+      return [...running].flatMap(({ child, order }) =>
+        child.pid === undefined ? [] : [{ pid: child.pid, slug: order.slug }],
+      );
     },
     async stopAll() {
       if (stopAllPromise) return stopAllPromise;

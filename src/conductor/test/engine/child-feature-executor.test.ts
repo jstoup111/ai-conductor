@@ -67,6 +67,9 @@ describe('child feature executor dispatch lifecycle', () => {
     messages[0]!({ kind: 'hello', protocolVersion: 1, engineVersionId: VERSION });
     await vi.waitFor(() => expect(sent).toHaveLength(1));
 
+    // Covers: S1.1
+    expect(executor.runningChildren()).toEqual([{ pid: 40, slug: 'a' }]);
+
     expect(executor.requestYield('a')).toBe(true);
     expect(executor.requestYield('b')).toBe(false);
     expect(sent).toEqual([expect.objectContaining({ kind: 'work-order' }), { kind: 'yield' }]);
@@ -75,6 +78,7 @@ describe('child feature executor dispatch lifecycle', () => {
     messages[0]!({ kind: 'outcome', outcome });
     exit?.(0, null);
     await expect(execution).resolves.toEqual(outcome);
+    expect(executor.runningChildren()).toEqual([]);
     expect(executor.requestYield('a')).toBe(false);
     // The only post-outcome message is the visualizer-closed stop; a finished
     // child never receives a yield.

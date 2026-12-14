@@ -5,9 +5,73 @@ import { join } from 'node:path';
 import type { ConductorEvent } from '../types/index.js';
 import type { HarnessConfig } from '../types/config.js';
 import { ConductorEventEmitter, type EventHandler } from './conductor-event-emitter.js';
+import { readProcessMemory, type ProcessMemoryReader } from './process-memory.js';
 
 export const DEFAULT_HEAP_DUMP_THRESHOLD_MB = 3072;
 export const DEFAULT_HEAP_DUMP_RETENTION = 3;
+export const EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS = 15_000;
+export const EXECUTOR_MEMORY_SAMPLE_MAX_AGE_MS = 5 * 60_000;
+
+export interface RunningExecutorChild {
+  readonly pid: number;
+  readonly slug: string;
+}
+
+export interface ExecutorChildMemorySamplerOptions {
+  now?: () => Date;
+  readProcessMemory?: ProcessMemoryReader;
+  setInterval?: (callback: () => void, milliseconds: number) => ReturnType<typeof setInterval>;
+  clearInterval?: (timer: ReturnType<typeof setInterval>) => void;
+}
+
+function shouldRecordProcessSample(last: { rss: number; at: number } | undefined, rss: number, now: number): boolean {
+  if (last === undefined) return true;
+  if (Math.abs(rss - last.rss) / last.rss >= 0.1) return true;
+  return now - last.at >= EXECUTOR_MEMORY_SAMPLE_MAX_AGE_MS;
+}
+
+/**
+ * Samples live executor children on the root bus. Failed OS reads are local to
+ * the pid and intentionally leave both the timer and its owning dispatch alone.
+ */
+export function startExecutorChildMemorySampler(
+  events: ConductorEventEmitter,
+  children: () => readonly RunningExecutorChild[],
+  options: ExecutorChildMemorySamplerOptions = {},
+): { sample: () => Promise<void>; stop: () => void } {
+  const now = options.now ?? (() => new Date());
+  const reader = options.readProcessMemory ?? readProcessMemory;
+  const schedule = options.setInterval ?? ((callback, milliseconds) => setInterval(callback, milliseconds));
+  const cancel = options.clearInterval ?? ((timer) => clearInterval(timer));
+  const lastRecorded = new Map<number, { rss: number; at: number }>();
+
+  const sample = async (): Promise<void> => {
+    const running = children();
+    const pids = new Set(running.map((child) => child.pid));
+    for (const pid of lastRecorded.keys()) if (!pids.has(pid)) lastRecorded.delete(pid);
+    const sampledAt = now();
+    for (const child of running) {
+      const memory = await reader(child.pid);
+      if (memory === undefined) continue;
+      if (!shouldRecordProcessSample(lastRecorded.get(child.pid), memory.rss, sampledAt.getTime())) continue;
+      await events.emit({
+        type: 'daemon_memory_sample',
+        source: 'executor-child',
+        boundary: 'interval',
+        pid: child.pid,
+        slug: child.slug,
+        rss: memory.rss,
+        ...(memory.peakRss === undefined ? {} : { peakRss: memory.peakRss }),
+        ...(memory.controlGroup === undefined ? {} : { controlGroup: memory.controlGroup }),
+      });
+      lastRecorded.set(child.pid, { rss: memory.rss, at: sampledAt.getTime() });
+    }
+  };
+  const timer = schedule(() => {
+    void sample();
+  }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
+  return { sample, stop: () => cancel(timer) };
+}
 
 /** The operator-configured heap-dump threshold and retention; absent keys keep the defaults. */
 export function heapDumpOptionsFromConfig(

@@ -8,11 +8,66 @@ import {
   DEFAULT_HEAP_DUMP_RETENTION,
   DEFAULT_HEAP_DUMP_THRESHOLD_MB,
   heapDumpOptionsFromConfig,
+  startExecutorChildMemorySampler,
   startDaemonMemorySampler,
 } from '../../src/engine/daemon-memory.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 
 describe('startDaemonMemorySampler', () => {
+  // Covers: S1.1, S1.2, S1.3, S1.4, S1.5
+  it('records first, materially changed, and five-minute-due child memory samples without stopping for missing children', async () => {
+    const events = new ConductorEventEmitter();
+    const samples: Array<Record<string, unknown>> = [];
+    events.on('daemon_memory_sample', (event) => samples.push(event as Record<string, unknown>));
+    let now = new Date('2026-12-14T10:00:00.000Z');
+    let children = [
+      { pid: 11, slug: 'one' },
+      { pid: 12, slug: 'two' },
+    ];
+    const readings = new Map<number, number>([
+      [11, 100],
+      [12, 200],
+    ]);
+    let intervalMs: number | undefined;
+    const sampler = startExecutorChildMemorySampler(events, () => children, {
+      now: () => now,
+      readProcessMemory: async (pid) => {
+        const rss = readings.get(pid);
+        return rss === undefined ? undefined : { rss };
+      },
+      setInterval: (_callback, milliseconds) => {
+        intervalMs = milliseconds;
+        return {} as ReturnType<typeof setInterval>;
+      },
+      clearInterval: () => {},
+    });
+
+    try {
+      expect(intervalMs).toBe(15_000);
+      await sampler.sample();
+      readings.set(11, 110);
+      readings.set(12, 180);
+      await sampler.sample();
+      expect(samples).toEqual([
+        expect.objectContaining({ source: 'executor-child', boundary: 'interval', pid: 11, slug: 'one', rss: 100 }),
+        expect.objectContaining({ source: 'executor-child', boundary: 'interval', pid: 12, slug: 'two', rss: 200 }),
+        expect.objectContaining({ pid: 11, rss: 110 }),
+        expect.objectContaining({ pid: 12, rss: 180 }),
+      ]);
+      expect(samples[0]).not.toHaveProperty('heapUsed');
+      expect(samples[0]).not.toHaveProperty('heapTotal');
+      expect(samples[0]).not.toHaveProperty('external');
+
+      now = new Date('2026-12-14T10:05:00.000Z');
+      readings.delete(11);
+      await sampler.sample();
+      expect(samples).toHaveLength(5);
+      expect(samples[4]).toMatchObject({ pid: 12, rss: 180 });
+    } finally {
+      sampler.stop();
+    }
+  });
+
   it('writes a heap snapshot and event when RSS crosses the configured threshold', async () => {
     const root = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'daemon-heap-'));
     const events = new ConductorEventEmitter();
