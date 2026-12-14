@@ -552,6 +552,100 @@ describe('gateVerdictStillValid', () => {
     );
   });
 
+  // Covers: S1.1, S1.2, S1.3
+  it('carries one original judgement through two bound moves and rejects a missing intermediate binding', async () => {
+    const s = await makeRepo();
+    scratches.push(s.repo);
+    const original = await commit(s, { 'src/shared.ts': 'original\n' }, 'original judged work');
+    const firstCompleted = await commit(s, { 'src/shared.ts': 'first replay\n' }, 'first replay');
+    const secondCompleted = await commit(s, { 'src/shared.ts': 'second replay\n' }, 'second replay');
+    const firstReplay = {
+      preRebaseHead: original,
+      mergeBase: original,
+      target: original,
+      completedHead: firstCompleted,
+      expectedTree: (await s.git(['rev-parse', `${firstCompleted}^{tree}`])).stdout.trim(),
+    };
+    const secondReplay = {
+      preRebaseHead: firstCompleted,
+      mergeBase: firstCompleted,
+      target: firstCompleted,
+      completedHead: secondCompleted,
+      expectedTree: (await s.git(['rev-parse', `${secondCompleted}^{tree}`])).stdout.trim(),
+    };
+    const identity = await writeBuildReviewIdentity(s, original);
+    const firstLink = { operationId: 'first-move', replay: firstReplay };
+    const secondLink = { operationId: 'second-move', replay: secondReplay };
+
+    await writeVerdict(s.repo, 'build_review', {
+      satisfied: true,
+      checkedAt: 1,
+      preservation: {
+        gate: 'build_review',
+        original: identity,
+        replay: firstReplay,
+        relevantInputIdentities: ['.docs/plans/feature.md@sha256:plan'],
+        operationId: 'first-move',
+        links: [firstLink],
+      },
+    });
+    await writeVerdict(s.repo, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'first-move',
+        status: 'applied',
+        transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+        replay: firstReplay,
+      },
+    });
+    await expect(
+      gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, firstCompleted),
+    ).resolves.toBe('preserve');
+
+    await writeVerdict(s.repo, 'build_review', {
+      satisfied: true,
+      checkedAt: 2,
+      preservation: {
+        gate: 'build_review',
+        original: identity,
+        replay: secondReplay,
+        relevantInputIdentities: ['.docs/plans/feature.md@sha256:plan'],
+        operationId: 'second-move',
+        links: [firstLink, secondLink],
+      },
+    });
+    await writeVerdict(s.repo, 'rebase', {
+      satisfied: true,
+      checkedAt: 2,
+      rebaseOperation: {
+        id: 'second-move',
+        status: 'applied',
+        transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+        replay: secondReplay,
+      },
+    });
+    await expect(
+      gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, secondCompleted),
+    ).resolves.toBe('preserve');
+
+    await writeVerdict(s.repo, 'build_review', {
+      satisfied: true,
+      checkedAt: 3,
+      preservation: {
+        gate: 'build_review',
+        original: identity,
+        replay: secondReplay,
+        relevantInputIdentities: ['.docs/plans/feature.md@sha256:plan'],
+        operationId: 'second-move',
+        links: [secondLink],
+      },
+    });
+    await expect(
+      gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, secondCompleted),
+    ).resolves.toBe('rerun');
+  });
+
   it('allows an applied operation to record completed BUILD without inventing a build verdict', async () => {
     const s = await makeRepo();
     scratches.push(s.repo);

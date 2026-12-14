@@ -21,6 +21,8 @@ import {
   type GateVerdict,
   type RebaseOperationRecord,
   type ReplayEvidence,
+  type ReplayPreservationLink,
+  validReplayPreservationLinks,
 } from './gate-verdicts.js';
 import {
   ARCHITECTURE_REVIEW_AS_BUILT_CODE_STAMP,
@@ -246,15 +248,23 @@ export async function currentPreservedJudgeIdentity(
   }
 }
 
-async function replayBoundAuthorityStillValid(
+/**
+ * Validate the currently stamped replay and every retained predecessor before
+ * a later replay replaces the rebase operation fence.  `head` is deliberately
+ * the applying replay's preimage when called from the writer: ancestry alone
+ * would otherwise allow an unrelated intermediate move to be silently
+ * skipped.
+ */
+export async function replayBoundAuthorityLinks(
   ctx: GateCodeValidityContext,
   gate: string,
   codeStamp: string,
-): Promise<boolean> {
+  head = 'HEAD',
+): Promise<readonly ReplayPreservationLink[] | null> {
   try {
     const preserved = await persistedVerdict(ctx.projectRoot, gate as StepName);
-    if (!preserved?.satisfied || preserved.kickback || !preserved.preservation) return false;
-    if (await hasOutstandingVerificationRepair(ctx.projectRoot)) return false;
+    if (!preserved?.satisfied || preserved.kickback || !preserved.preservation) return null;
+    if (await hasOutstandingVerificationRepair(ctx.projectRoot)) return null;
 
     const authority = preserved.preservation;
     if (
@@ -267,7 +277,7 @@ async function replayBoundAuthorityStillValid(
       !Array.isArray(authority.relevantInputIdentities) ||
       authority.relevantInputIdentities.length === 0
     )
-      return false;
+      return null;
 
     const currentIdentity = await currentPreservedJudgeIdentity(ctx.projectRoot, gate as StepName);
     if (
@@ -277,7 +287,7 @@ async function replayBoundAuthorityStillValid(
       authority.original.runId !== currentIdentity.runId ||
       authority.original.codeStamp !== currentIdentity.codeStamp
     ) {
-      return false;
+      return null;
     }
 
     const replay = authority.replay;
@@ -289,7 +299,7 @@ async function replayBoundAuthorityStillValid(
       !nonEmptyString(replay.expectedTree) ||
       replay.kind === 'unproved'
     )
-      return false;
+      return null;
 
     const rebase = await persistedVerdict(ctx.projectRoot, 'rebase');
     const operation = rebase?.rebaseOperation;
@@ -300,18 +310,37 @@ async function replayBoundAuthorityStillValid(
       !operation.transition.preserved.includes(gate as StepName) ||
       !sameReplay(operation.replay, replay)
     )
-      return false;
+      return null;
 
-    for (const object of [replay.preRebaseHead, replay.mergeBase, replay.target, replay.completedHead]) {
-      if ((await ctx.git(['cat-file', '-e', `${object}^{commit}`])).exitCode !== 0) return false;
+    const currentHead = await ctx.git(['rev-parse', head]);
+    if (currentHead.exitCode !== 0 || currentHead.stdout.trim() !== replay.completedHead) return null;
+    const inferredCurrent: ReplayPreservationLink = { operationId: authority.operationId, replay };
+    const links = authority.links === undefined ? [inferredCurrent] : authority.links;
+    if (!validReplayPreservationLinks(links)) return null;
+    // The first replay begins from the exact commit the original judge
+    // attested. This makes a missing intermediate hop detectable after the
+    // rebase gate has been replaced by a later operation.
+    if (links[0]?.replay.preRebaseHead !== authority.original.codeStamp) return null;
+    const finalLink = links.at(-1);
+    if (!finalLink || finalLink.operationId !== authority.operationId || !sameReplay(finalLink.replay, replay))
+      return null;
+
+    for (const link of links) {
+      for (const object of [
+        link.replay.preRebaseHead,
+        link.replay.mergeBase,
+        link.replay.target,
+        link.replay.completedHead,
+      ]) {
+        if ((await ctx.git(['cat-file', '-e', `${object}^{commit}`])).exitCode !== 0) return null;
+      }
+      if ((await ctx.git(['cat-file', '-e', `${link.replay.expectedTree}^{tree}`])).exitCode !== 0) return null;
+      const actualTree = await ctx.git(['rev-parse', `${link.replay.completedHead}^{tree}`]);
+      if (actualTree.exitCode !== 0 || actualTree.stdout.trim() !== link.replay.expectedTree) return null;
     }
-    if ((await ctx.git(['cat-file', '-e', `${replay.expectedTree}^{tree}`])).exitCode !== 0) return false;
-    const actualTree = await ctx.git(['rev-parse', `${replay.completedHead}^{tree}`]);
-    if (actualTree.exitCode !== 0 || actualTree.stdout.trim() !== replay.expectedTree) return false;
-    if ((await ctx.git(['merge-base', '--is-ancestor', replay.completedHead, 'HEAD'])).exitCode !== 0) return false;
 
     const inputs = authority.relevantInputIdentities.map(relevantInputPath);
-    if (inputs.some((path) => path === null)) return false;
+    if (inputs.some((path) => path === null)) return null;
     // Binding the capture-time list alone cannot notice a newly introduced
     // governing decision. Re-resolve the declared authority before the
     // replay fast-path, using the same resolver as the writer.
@@ -322,19 +351,28 @@ async function replayBoundAuthorityStillValid(
       storedDecisions.length !== currentDecisions.length ||
       currentDecisions.some((path) => !storedDecisions.includes(path))
     )
-      return false;
-    const changed = await ctx.git(['diff', '--name-only', replay.completedHead, 'HEAD']);
-    if (changed.exitCode !== 0) return false;
+      return null;
+    const changed = await ctx.git(['diff', '--name-only', replay.completedHead, head]);
+    if (changed.exitCode !== 0) return null;
     const changedPaths = new Set(
       changed.stdout
         .split('\n')
         .map((path) => path.trim())
         .filter(Boolean),
     );
-    return !inputs.some((path) => changedPaths.has(path!));
+    return inputs.some((path) => changedPaths.has(path!)) ? null : links;
   } catch {
-    return false;
+    return null;
   }
+}
+
+async function replayBoundAuthorityStillValid(
+  ctx: GateCodeValidityContext,
+  gate: string,
+  codeStamp: string,
+  head = 'HEAD',
+): Promise<boolean> {
+  return (await replayBoundAuthorityLinks(ctx, gate, codeStamp, head)) !== null;
 }
 
 /**
@@ -549,7 +587,7 @@ export async function gateVerdictStillValid(
   // contribution was reproduced byte-for-byte. It precedes the old path
   // comparison, which cannot distinguish an upstream edit in the same file
   // from a changed replay contribution.
-  if (await replayBoundAuthorityStillValid(ctx, gate, codeStamp)) return 'preserve';
+  if (await replayBoundAuthorityStillValid(ctx, gate, codeStamp, head)) return 'preserve';
 
   const ancestry = await ctx.git(['merge-base', '--is-ancestor', codeStamp, head]);
   let diffRange = `${codeStamp}..${head}`;

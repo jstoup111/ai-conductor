@@ -34,7 +34,10 @@ function matchesCandidateVerdict(
     stamp.operationId !== operation.id ||
     JSON.stringify(stamp.original) !== JSON.stringify(candidate.original) ||
     JSON.stringify(stamp.replay) !== JSON.stringify(operation.replay) ||
-    JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities)
+    JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities) ||
+    (stamp.links !== undefined &&
+      JSON.stringify(stamp.links) !==
+        JSON.stringify([...(candidate.links ?? []), { operationId: operation.id, replay: operation.replay }]))
   )
     return false;
   const { preservation: _preservation, ...unpreserved } = verdict;
@@ -426,6 +429,7 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
           replay: options.replay,
           relevantInputIdentities: original.relevantInputIdentities,
           operationId: operation.id,
+          links: [...(original.links ?? []), { operationId: operation.id, replay: options.replay }],
         },
       },
       childForGate(gate, options.child),

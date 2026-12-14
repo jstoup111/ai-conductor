@@ -45,8 +45,9 @@ import {
   currentPreservedJudgeIdentity,
   gateVerdictStillValid,
   isApplicableOriginalPass,
+  replayBoundAuthorityLinks,
 } from './gate-code-validity.js';
-import type { RebasePreservedCandidate } from './gate-verdicts.js';
+import type { RebasePreservedCandidate, ReplayPreservationLink } from './gate-verdicts.js';
 import type { RestackCause } from './restack/restack-types.js';
 import {
   REBASE_REGRADE_GATES,
@@ -2693,17 +2694,18 @@ async function applicableOriginalPass(
   preRebaseHead: string,
   git: GitRunner | undefined,
   child?: ChildId,
-): Promise<GateVerdict | undefined> {
+): Promise<{ verdict: GateVerdict; priorLinks?: readonly ReplayPreservationLink[] } | undefined> {
   const verdict = await readVerdict(projectRoot, gate, isRegionStep(gate) ? child : undefined);
   if (!isApplicableOriginalPass(verdict)) return undefined;
   const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
-  if (
-    !git ||
-    !identity ||
-    (await gateVerdictStillValid({ projectRoot, git }, gate, identity.codeStamp, preRebaseHead)) !== 'preserve'
-  )
-    return undefined;
-  return verdict!;
+  if (!git || !identity) return undefined;
+  if (verdict!.preservation) {
+    const priorLinks = await replayBoundAuthorityLinks({ projectRoot, git }, gate, identity.codeStamp, preRebaseHead);
+    return priorLinks === null ? undefined : { verdict: verdict!, priorLinks };
+  }
+  return (await gateVerdictStillValid({ projectRoot, git }, gate, identity.codeStamp, preRebaseHead)) === 'preserve'
+    ? { verdict: verdict! }
+    : undefined;
 }
 
 /**
@@ -3025,24 +3027,31 @@ export async function applyRebaseVerdicts(
   );
   if (activePartition !== undefined) {
     for (const gate of activePartition.preserved) {
-      const original = await applicableOriginalPass(projectRoot, gate, outcome.replay?.preRebaseHead ?? '', git, child);
+      const applicable = await applicableOriginalPass(
+        projectRoot,
+        gate,
+        outcome.replay?.preRebaseHead ?? '',
+        git,
+        child,
+      );
       const classified = replayCandidates.find((candidate) => candidate.gate === gate);
-      if (original) {
+      if (applicable) {
         applicableOriginalPasses.add(gate);
       }
-      if (original && classified) {
+      if (applicable && classified) {
         const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
         if (identity) {
           preservedCandidates.push({
             gate,
             original: identity,
-            originalVerdictDigest: `sha256:${createHash('sha256').update(JSON.stringify(original)).digest('hex')}`,
+            originalVerdictDigest: `sha256:${createHash('sha256').update(JSON.stringify(applicable.verdict)).digest('hex')}`,
             // `activeInputs` is only the changed slice.  Bound every resolved
             // review document instead, so a later story/plan/coherence/ADR
             // edit cannot silently retain this replay authority.
             relevantInputIdentities: fullReviewInputs.map(
               (path) => `${path}@${replayComparison?.identity.completedHead ?? ''}`,
             ),
+            ...(applicable.priorLinks === undefined ? {} : { links: applicable.priorLinks }),
           });
         }
       }
