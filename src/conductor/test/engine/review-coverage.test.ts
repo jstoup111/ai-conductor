@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import {
+  type BuildReviewArtifactFilesystem,
+  writeBuildReviewBranchArtifact,
+} from '../../src/engine/build-review-artifacts.js';
+import { parseBuildReviewLapId } from '../../src/engine/build-review-domain.js';
 import { validRebaseOperationRecord, type RebaseOperationRecord } from '../../src/engine/gate-verdicts.js';
-import { captureReviewCoverage, compareReviewCoverageUnits } from '../../src/engine/review-coverage.js';
+import {
+  captureReviewCoverage,
+  compareReviewCoverage,
+  compareReviewCoverageUnits,
+} from '../../src/engine/review-coverage.js';
 
 function operationWith(): RebaseOperationRecord;
 function operationWith(coverage: unknown): unknown;
@@ -34,6 +43,16 @@ function completeCoverage(overrides: Record<string, unknown> = {}) {
     units: [{ key: 'hunk-a', references: [{ kind: 'git-object', value: 'e'.repeat(40) }] }],
     ...overrides,
   };
+}
+
+function reusableCoverage(overrides: Record<string, unknown> = {}) {
+  return completeCoverage({
+    engineContentStamp: 'a'.repeat(12),
+    bundle: 'rubric-v1',
+    projectionVersion: 'projection-v1',
+    contractVersion: 'contract-v1',
+    ...overrides,
+  });
 }
 
 describe('review coverage on rebase operations', () => {
@@ -72,20 +91,104 @@ describe('review coverage on rebase operations', () => {
   });
 
   // Covers: S7.3
-  it('requires full verification when persisted coverage is unreadable or incomplete', () => {
+  it('requires full verification when persisted coverage is unreadable, truncated, or incomplete', async () => {
     // A legacy operation remains structurally readable but has no optional
     // replay coverage to authorize preservation.
     expect(validRebaseOperationRecord(operationWith())).toBe(true);
 
-    for (const coverage of [
+    const current = reusableCoverage();
+    const rejectedProofs = [
       '{',
-      { version: 1, scope: { feature: 'feature-a' }, gate: 'build_review' },
-      completeCoverage({
+      JSON.stringify(current).slice(0, -1),
+      reusableCoverage({ units: [] }),
+      reusableCoverage({
         units: [{ key: 'hunk-a', references: [{ kind: 'artifact', value: '../foreign.json' }] }],
       }),
-    ]) {
+      reusableCoverage({
+        units: [{ key: 'hunk-a', references: [{ kind: 'git-object', value: 'unresolved-object' }] }],
+      }),
+    ];
+
+    for (const coverage of rejectedProofs) {
       expect(validRebaseOperationRecord(operationWith(coverage) as never)).toBe(false);
+      expect(compareReviewCoverage(coverage, current)).toEqual({ kind: 'full-verification-due' });
+      expect(compareReviewCoverageUnits(coverage, current)).toEqual({ kind: 'full-verification-due' });
     }
+
+    // The engine calls this capture path only after a judgment reports PASS.
+    // That report cannot manufacture reuse authority when its supplied proof
+    // is truncated: no coverage is captured and the next replay is full.
+    const reportedPassWithoutCompleteProof = captureReviewCoverage(
+      {
+        scope: { feature: 'feature-a' },
+        base: 'a'.repeat(40),
+        head: 'b'.repeat(40),
+        units: [],
+      },
+      {
+        gate: 'build_review',
+        attempt: 'attempt-a',
+        engineContentStamp: 'a'.repeat(12),
+        bundle: 'rubric-v1',
+        policyDigest: `sha256:${'c'.repeat(64)}`,
+        sourceDigest: `sha256:${'d'.repeat(64)}`,
+        projectionVersion: 'projection-v1',
+        contractVersion: 'contract-v1',
+      },
+    );
+    expect(reportedPassWithoutCompleteProof).toBeUndefined();
+    expect(compareReviewCoverage(reportedPassWithoutCompleteProof, current)).toEqual({
+      kind: 'full-verification-due',
+    });
+    expect(compareReviewCoverageUnits(reportedPassWithoutCompleteProof, current)).toEqual({
+      kind: 'full-verification-due',
+    });
+
+    // A reported PASS with no engine-captured inventory remains a pass for
+    // ordinary reads, but cannot manufacture replay-reuse authority.
+    const files: Record<string, string> = {};
+    const filesystem: BuildReviewArtifactFilesystem = {
+      readFile: async (path) => {
+        if (!(path in files)) throw new Error('missing');
+        return files[path]!;
+      },
+      mkdir: async () => {},
+      writeFile: async (path, contents) => {
+        files[path] = contents;
+      },
+      rename: async (from, to) => {
+        files[to] = files[from]!;
+        delete files[from];
+      },
+    };
+    const lapId = parseBuildReviewLapId('lap-current')!;
+    const reportedPass = await writeBuildReviewBranchArtifact(
+      '/feature',
+      {
+        rubric: 'testQuality',
+        lapId,
+        snapshotDigest: 'sha256:snapshot',
+        result: {
+          kind: 'judged',
+          rubric: 'testQuality',
+          lapId,
+          snapshotDigest: 'sha256:snapshot',
+          contractVersion: 'v1' as never,
+          findings: [],
+          verdict: 'PASS',
+        },
+        provenance: { kind: 'fresh' },
+      },
+      filesystem,
+    );
+    expect(reportedPass.result).toMatchObject({ kind: 'judged', verdict: 'PASS' });
+    expect(reportedPass.reviewCoverage).toBeUndefined();
+    expect(compareReviewCoverage(reportedPass.reviewCoverage, current)).toEqual({
+      kind: 'full-verification-due',
+    });
+    expect(compareReviewCoverageUnits(reportedPass.reviewCoverage, current)).toEqual({
+      kind: 'full-verification-due',
+    });
   });
 
   // Covers: task:1
