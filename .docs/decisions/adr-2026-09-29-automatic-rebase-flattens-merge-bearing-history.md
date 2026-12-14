@@ -159,6 +159,15 @@ docs). It also stops at every conflicting merge, which would need a second conti
    evidence translation today and gains none. The flatten pairs are consumed only on the
    `performRebase` path.
 
+> **Amended 2026-12-13 by #3824:** D8 has one exception for failed or unverifiable
+> autostash restoration after Git finishes replay. Both feature replay and automatic PR
+> repair must stop before further resolution, verification or publication, even when Git
+> exits zero on the initial replay, a retry or a continuation. Feature replay uses the
+> completed-rebase halt and PR repair uses its existing escalation. Name the affected
+> paths and the saved stash by verified object ID when available. If verification fails,
+> name the failed check without guessing a stash location. Clean restoration and ordinary
+> conflicts during a paused rebase retain their existing behavior.
+
 > **Amended 2026-09-30 by prd_audit AB-6 (operator decision, James Stoup):** D5's field list
 > presumes a merge has already been identified. Some pre-mutation refusals happen before any merge,
 > parent pair, or flattened commit exists. D5 now applies only to a refusal that names a real
