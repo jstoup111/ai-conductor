@@ -1,4 +1,4 @@
-// Covers: task:1, task:3, task:4, task:5, task:11
+// Covers: task:1, task:3, task:4, task:5, task:10, task:11
 // Covers: task:2
 import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';

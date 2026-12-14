@@ -1,3 +1,4 @@
+// Covers: task:2, task:3, task:7, task:14
 import { describe, expect, it } from 'vitest';
 import {
   type BuildReviewArtifactFilesystem,

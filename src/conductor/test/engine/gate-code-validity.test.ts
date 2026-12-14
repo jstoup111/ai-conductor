@@ -1,5 +1,5 @@
 /**
- * Covers: task:1, task:2, task:7
+ * Covers: task:1, task:2, task:4, task:7
  *
  * Task 2 (gate-step-completion-validates-against-code-state-, #817): unit
  * tests for `gateVerdictStillValid`, the shared re-dispatch decision helper.
