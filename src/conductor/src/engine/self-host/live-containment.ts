@@ -1,5 +1,5 @@
 import { type Dirent, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { LIVE_CHECKOUT_VOLATILE } from './live-boundary.js';
 
 /** Result of determining whether a self-host build has filesystem containment. */
@@ -97,7 +97,14 @@ export function deriveShipValidatorBindSet(
     // pointer. The worktree read-only bind below still protects that case.
   }
   const gitDirMatch = /^gitdir:\s*(.+)$/m.exec(gitPointerText);
-  const gitDir = gitDirMatch ? realpathSync(join(worktreeRoot, gitDirMatch[1]!)) : undefined;
+  // Git writes absolute paths in linked-worktree `.git` pointer files.  Do
+  // not join an absolute pointer below the worktree: that silently probes a
+  // non-existent path and leaves the real per-worktree Git directory outside
+  // the validator's read-only boundary.
+  const gitDirPointer = gitDirMatch?.[1];
+  const gitDir = gitDirPointer
+    ? realpathSync(isAbsolute(gitDirPointer) ? gitDirPointer : join(worktreeRoot, gitDirPointer))
+    : undefined;
   const commonDir = gitDir && existsSync(join(gitDir, 'commondir'))
     ? realpathSync(join(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim()))
     : undefined;

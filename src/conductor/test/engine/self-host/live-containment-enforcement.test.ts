@@ -1,9 +1,9 @@
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
 import { describe, expect, it } from 'vitest';
-import { deriveBindSet } from '../../../src/engine/self-host/live-containment.js';
+import { deriveBindSet, deriveShipValidatorBindSet } from '../../../src/engine/self-host/live-containment.js';
 
 async function canCreateBubblewrapSandbox(): Promise<boolean> {
   try {
@@ -17,6 +17,53 @@ async function canCreateBubblewrapSandbox(): Promise<boolean> {
 const bubblewrapAvailable = await canCreateBubblewrapSandbox();
 
 describe('live containment enforcement', () => {
+  // Covers: task:1, S1.1, S1.2
+  it.skipIf(!bubblewrapAvailable)(
+    'runs a validator and its child with product and linked-worktree Git writes refused',
+    async () => {
+      const repository = await mkdtemp(join(tmpdir(), 'ship-validator-containment-repository-'));
+      const worktreeRoot = join(repository, 'validator-worktree');
+      try {
+        await execa('git', ['init', '-q', '-b', 'main'], { cwd: repository });
+        await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: repository });
+        await execa('git', ['config', 'user.name', 'Test User'], { cwd: repository });
+        await mkdir(join(repository, 'src'), { recursive: true });
+        await writeFile(join(repository, 'src', 'product.txt'), 'original\n');
+        await execa('git', ['add', 'src/product.txt'], { cwd: repository });
+        await execa('git', ['commit', '-qm', 'fixture: baseline'], { cwd: repository });
+        await execa('git', ['worktree', 'add', '-q', '-b', 'validator', worktreeRoot], { cwd: repository });
+        await mkdir(join(worktreeRoot, '.pipeline'), { recursive: true });
+        const head = (await execa('git', ['rev-parse', 'HEAD'], { cwd: worktreeRoot })).stdout.trim();
+
+        const script = [
+          'root="$1"',
+          'if test "$(cat "$root/src/product.txt")" != original; then exit 10; fi',
+          '( for n in 1 2 3 4 5; do test "$(cat "$root/src/product.txt")" = original && test "$(git -C "$root" rev-parse HEAD)" = "$2" || exit 11; done ) & sibling=$!',
+          'refuse() { if "$@" >/dev/null 2>&1; then exit 12; fi; }',
+          'refuse sh -c "printf changed > \"$root/src/product.txt\""',
+          'refuse git -C "$root" update-ref refs/conductor-validator-probe HEAD',
+          'refuse sh -c "printf changed > \"$root/src/product.txt\"; git -C \"$root\" update-ref refs/conductor-validator-child-probe HEAD"',
+          'printf validated > "$root/.pipeline/validator-evidence"',
+          'wait "$sibling"',
+          'printf protected',
+        ].join('; ');
+        const result = await execa(
+          'bwrap',
+          [...deriveShipValidatorBindSet(worktreeRoot), '--', '/bin/sh', '-c', script, 'validator', worktreeRoot, head],
+          { reject: false },
+        );
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('protected');
+        await expect(readFile(join(worktreeRoot, 'src', 'product.txt'), 'utf8')).resolves.toBe('original\n');
+        await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: worktreeRoot })).resolves.toMatchObject({ stdout: head });
+        await expect(readFile(join(worktreeRoot, '.pipeline', 'validator-evidence'), 'utf8')).resolves.toBe('validated');
+      } finally {
+        await rm(repository, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.skipIf(!bubblewrapAvailable)(
     'denies a write at the live checkout root with the derived bind set',
     async () => {
