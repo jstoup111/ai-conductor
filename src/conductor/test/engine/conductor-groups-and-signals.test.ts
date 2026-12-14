@@ -1704,6 +1704,83 @@ describe('engine/conductor', () => {
       expect(resumed).toContain('prd_audit');
       expect(resumed).not.toContain('architecture_review_as_built');
     });
+
+    it('retains satisfied siblings when the bounded auth-recovery halt is cleared, then joins after dispatching only the stopped member', async () => {
+      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      const readiness = vi.fn().mockResolvedValue({
+        provider: 'codex',
+        source: 'cached-login',
+        state: 'ready',
+      });
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      const rejectedAuth = {
+        success: false,
+        authFailure: true,
+        actualProvider: 'codex' as const,
+        authentication: { provider: 'codex' as const, source: 'cached-login', state: 'unusable' as const },
+      };
+      const first = new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName) => (step === 'manual_test' ? rejectedAuth : { success: true })),
+        },
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        maxRetries: 3,
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
+
+      await first.run();
+
+      const halted = await readState(statePath);
+      if (!halted.ok) throw halted.error;
+      expect(halted.value).toMatchObject({
+        manual_test: 'failed',
+        prd_audit: 'done',
+        architecture_review_as_built: 'done',
+        validation__prd_audit: 'done',
+        validation__architecture_review_as_built: 'done',
+      });
+
+      await unlink(join(dir, '.pipeline/HALT'));
+      const resumed: StepName[] = [];
+      const second = new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName) => {
+            resumed.push(step);
+            return { success: true };
+          }),
+        },
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        maxRetries: 3,
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
+
+      await second.run();
+
+      expect(resumed).toEqual(['manual_test']);
+      const completed = await readState(statePath);
+      if (!completed.ok) throw completed.error;
+      expect(completed.value.validation__manual_test).toBe('done');
+    });
   });
 
   describe('MT-only failure — deterministic kickback parity (Task 20)', () => {

@@ -543,6 +543,11 @@ describe('conductor auth-park: daemon-token mode', () => {
     // Recovery is a re-dispatch of the same selected rung, not a retry that
     // consumes budget or silently changes the provider/model selection.
     expect(buildDispatches).toEqual(Array.from({ length: 4 }, () => buildDispatches[0]));
+    expect(buildDispatches.map(({ attempt }) => attempt)).toEqual([1, 1, 1, 1]);
+    expect(buildDispatches.map(({ model }) => model)).toEqual(['sonnet', 'sonnet', 'sonnet', 'sonnet']);
+    expect(buildDispatches.map(({ provider }) => provider)).toEqual(
+      Array.from({ length: 4 }, () => buildDispatches[0]?.provider),
+    );
     expect(halts).toEqual([
       expect.stringContaining('Codex cached-login authentication recovery was rejected three times'),
     ]);
