@@ -33,11 +33,13 @@ describe('verified repair cost evidence', () => {
   it('accepts a fully metered total strictly below the configured threshold', async () => {
     const deps = dependencies('{"type":"provider_attempt"}\n', rollup({ costUsd: 9.99 }));
 
-    await expect(decideVerifiedRepairCost({ worktreeRoot: '/feature', thresholdUsd: 10 }, deps)).resolves.toMatchObject({
-      kind: 'eligible',
-      costUsd: 9.99,
-      checkpoint: { byteLength: expect.any(Number), sha256: expect.any(String) },
-    });
+    await expect(decideVerifiedRepairCost({ worktreeRoot: '/feature', thresholdUsd: 10 }, deps)).resolves.toMatchObject(
+      {
+        kind: 'eligible',
+        costUsd: 9.99,
+        checkpoint: { byteLength: expect.any(Number), sha256: expect.any(String) },
+      },
+    );
   });
 
   it('accepts an appended event prefix but rejects a replaced, shortened, or previously unavailable prefix', async () => {
@@ -49,17 +51,38 @@ describe('verified repair cost evidence', () => {
     const baseline = await captureFeatureCostCheckpoint('/feature', deps);
 
     history += 'later metered event\n';
-    await expect(decideVerifiedRepairCost({
-      worktreeRoot: '/feature', thresholdUsd: 10, previousCheckpoint: baseline,
-    }, deps)).resolves.toMatchObject({ kind: 'eligible' });
+    await expect(
+      decideVerifiedRepairCost(
+        {
+          worktreeRoot: '/feature',
+          thresholdUsd: 10,
+          previousCheckpoint: baseline,
+        },
+        deps,
+      ),
+    ).resolves.toMatchObject({ kind: 'eligible' });
 
     history = 'replacement event\n';
-    await expect(decideVerifiedRepairCost({
-      worktreeRoot: '/feature', thresholdUsd: 10, previousCheckpoint: baseline,
-    }, deps)).resolves.toEqual({ kind: 'unavailable' });
-    await expect(decideVerifiedRepairCost({
-      worktreeRoot: '/feature', thresholdUsd: 10, previousCheckpoint: { kind: 'unavailable' },
-    }, deps)).resolves.toEqual({ kind: 'unavailable' });
+    await expect(
+      decideVerifiedRepairCost(
+        {
+          worktreeRoot: '/feature',
+          thresholdUsd: 10,
+          previousCheckpoint: baseline,
+        },
+        deps,
+      ),
+    ).resolves.toEqual({ kind: 'unavailable' });
+    await expect(
+      decideVerifiedRepairCost(
+        {
+          worktreeRoot: '/feature',
+          thresholdUsd: 10,
+          previousCheckpoint: { kind: 'unavailable' },
+        },
+        deps,
+      ),
+    ).resolves.toEqual({ kind: 'unavailable' });
   });
 
   it.each([
@@ -68,10 +91,12 @@ describe('verified repair cost evidence', () => {
     [10, 'threshold-reached'],
     [10.01, 'threshold-reached'],
   ] as const)('decides $%s against a $10 threshold without rounding', async (costUsd, kind) => {
-    await expect(decideVerifiedRepairCost(
-      { worktreeRoot: '/feature', thresholdUsd: 10 },
-      dependencies('metered\n', rollup({ costUsd })),
-    )).resolves.toMatchObject({ kind, costUsd });
+    await expect(
+      decideVerifiedRepairCost(
+        { worktreeRoot: '/feature', thresholdUsd: 10 },
+        dependencies('metered\n', rollup({ costUsd })),
+      ),
+    ).resolves.toMatchObject({ kind, costUsd });
   });
 
   it.each([
@@ -81,23 +106,25 @@ describe('verified repair cost evidence', () => {
     rollup({ costUnmetered: { count: 1 } }),
     rollup({ readErrors: 1 }),
   ])('refuses absent, invalid, or incomplete cost evidence', async (cost) => {
-    await expect(decideVerifiedRepairCost(
-      { worktreeRoot: '/feature', thresholdUsd: 10 },
-      dependencies('history\n', cost),
-    )).resolves.toEqual({ kind: 'unavailable' });
+    await expect(
+      decideVerifiedRepairCost({ worktreeRoot: '/feature', thresholdUsd: 10 }, dependencies('history\n', cost)),
+    ).resolves.toEqual({ kind: 'unavailable' });
   });
 
   it('does not read history without a threshold and rejects all measured cost at zero', async () => {
     const deps = dependencies('history\n', rollup({ costUsd: 0 }));
 
-    await expect(decideVerifiedRepairCost({ worktreeRoot: '/feature', thresholdUsd: undefined }, deps)).resolves.toEqual({
+    await expect(
+      decideVerifiedRepairCost({ worktreeRoot: '/feature', thresholdUsd: undefined }, deps),
+    ).resolves.toEqual({
       kind: 'not-configured',
     });
     expect(deps.readEventHistory).not.toHaveBeenCalled();
     expect(deps.computeCostRollup).not.toHaveBeenCalled();
 
     await expect(decideVerifiedRepairCost({ worktreeRoot: '/feature', thresholdUsd: 0 }, deps)).resolves.toMatchObject({
-      kind: 'threshold-reached', costUsd: 0,
+      kind: 'threshold-reached',
+      costUsd: 0,
     });
   });
 });

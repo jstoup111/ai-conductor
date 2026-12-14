@@ -59,13 +59,34 @@ describe('verified repair ledger evidence', () => {
     });
     const child = parseChildId(1);
     if (child === undefined) throw new Error('test child must parse');
-    await updateKickbackLedger(root, (ledger) => ({
-      ledger: { ...ledger, gates: { ...ledger.gates, build_review: { count: 1, cumulative: 1, treeHash: null, lastReason: 'child', priorVerdict: true, resolvedBefore: 0 } } },
-      result: undefined,
-    }), undefined, child);
+    await updateKickbackLedger(
+      root,
+      (ledger) => ({
+        ledger: {
+          ...ledger,
+          gates: {
+            ...ledger.gates,
+            build_review: {
+              count: 1,
+              cumulative: 1,
+              treeHash: null,
+              lastReason: 'child',
+              priorVerdict: true,
+              resolvedBefore: 0,
+            },
+          },
+        },
+        result: undefined,
+      }),
+      undefined,
+      child,
+    );
 
     await expect(readVerifiedRepairBaseline(root)).resolves.toEqual({ kind: 'ok', evidence, grant });
-    await expect(readKickbackLedger(root)).resolves.toMatchObject({ previousRepair: evidence, verifiedRepairGrant: grant });
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({
+      previousRepair: evidence,
+      verifiedRepairGrant: grant,
+    });
   });
 
   it('treats legacy ledgers as having no qualifying evidence', async () => {
@@ -77,12 +98,15 @@ describe('verified repair ledger evidence', () => {
 
   it('fails closed when a grant or outcome has a different feature owner', async () => {
     await mkdir(join(root, '.pipeline'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'kickback-ledger.json'), JSON.stringify({
-      version: 1,
-      gates: {},
-      previousRepair: evidence,
-      verifiedRepairGrant: { ...grant, featureId: 'other-feature' },
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        gates: {},
+        previousRepair: evidence,
+        verifiedRepairGrant: { ...grant, featureId: 'other-feature' },
+      }),
+    );
 
     await expect(readVerifiedRepairBaseline(root)).resolves.toMatchObject({ kind: 'unreadable' });
   });
@@ -95,18 +119,28 @@ describe('verified repair ledger evidence', () => {
       closedReferences: ['PRD-1'],
       outstandingReferences: ['PRD-4'],
     };
-    await expect(Promise.all([
-      settleVerifiedRepairGrant(root, detailedGrant),
-      settleVerifiedRepairGrant(root, detailedGrant),
-    ])).resolves.toEqual(expect.arrayContaining(['granted', 'already-granted']));
+    await expect(
+      Promise.all([settleVerifiedRepairGrant(root, detailedGrant), settleVerifiedRepairGrant(root, detailedGrant)]),
+    ).resolves.toEqual(expect.arrayContaining(['granted', 'already-granted']));
     await expect(settleVerifiedRepairGrant(root, { ...detailedGrant, settlementId: 'other' })).resolves.toBe('refused');
-    await expect(recordVerifiedRepairOutcome(root, {
-      version: 1, featureId: 'feature-one', repairId: 'repair-17', status: 'partial',
-      closedReferences: ['PRD-1'], outstandingReferences: ['PRD-4'],
-    })).resolves.toBe('recorded');
-    await expect(recordVerifiedRepairOutcome(root, {
-      version: 1, featureId: 'feature-one', repairId: 'repair-17', status: 'passed',
-    })).resolves.toBe('already-recorded');
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        version: 1,
+        featureId: 'feature-one',
+        repairId: 'repair-17',
+        status: 'partial',
+        closedReferences: ['PRD-1'],
+        outstandingReferences: ['PRD-4'],
+      }),
+    ).resolves.toBe('recorded');
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        version: 1,
+        featureId: 'feature-one',
+        repairId: 'repair-17',
+        status: 'passed',
+      }),
+    ).resolves.toBe('already-recorded');
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairGrant: detailedGrant,
       verifiedRepairOutcome: { status: 'partial', outstandingReferences: ['PRD-4'] },

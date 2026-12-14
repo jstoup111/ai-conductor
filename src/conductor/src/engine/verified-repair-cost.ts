@@ -18,8 +18,16 @@ export interface VerifiedRepairCostDependencies {
 
 export type VerifiedRepairCostDecision =
   | { readonly kind: 'not-configured' }
-  | { readonly kind: 'eligible'; readonly costUsd: number; readonly checkpoint: FeatureCostCheckpoint & { readonly kind: 'available' } }
-  | { readonly kind: 'threshold-reached'; readonly costUsd: number; readonly checkpoint: FeatureCostCheckpoint & { readonly kind: 'available' } }
+  | {
+      readonly kind: 'eligible';
+      readonly costUsd: number;
+      readonly checkpoint: FeatureCostCheckpoint & { readonly kind: 'available' };
+    }
+  | {
+      readonly kind: 'threshold-reached';
+      readonly costUsd: number;
+      readonly checkpoint: FeatureCostCheckpoint & { readonly kind: 'available' };
+    }
   | { readonly kind: 'unavailable' };
 
 export interface DecideVerifiedRepairCostInput {
@@ -71,11 +79,13 @@ export async function captureFeatureCostCheckpoint(
 }
 
 function isCompleteRecordedCost(rollup: CostRollup): boolean {
-  return rollup.dispatches > 0
-    && rollup.readErrors === 0
-    && rollup.unmetered.count === 0
-    && (rollup.costUnmetered?.count ?? 0) === 0
-    && Number.isFinite(rollup.costUsd);
+  return (
+    rollup.dispatches > 0 &&
+    rollup.readErrors === 0 &&
+    rollup.unmetered.count === 0 &&
+    (rollup.costUnmetered?.count ?? 0) === 0 &&
+    Number.isFinite(rollup.costUsd)
+  );
 }
 
 /**
@@ -89,8 +99,9 @@ export async function decideVerifiedRepairCost(
 ): Promise<VerifiedRepairCostDecision> {
   if (input.thresholdUsd === undefined) return { kind: 'not-configured' };
 
-  const readEventHistory = dependencies.readEventHistory
-    ?? (async (root: string) => readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'));
+  const readEventHistory =
+    dependencies.readEventHistory ??
+    (async (root: string) => readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'));
   const before = await readCheckpoint(input.worktreeRoot, readEventHistory);
   if (!before || !matchesPrefix(before.history, before.checkpoint)) return { kind: 'unavailable' };
   if (input.previousCheckpoint !== undefined && !matchesPrefix(before.history, input.previousCheckpoint)) {
@@ -104,7 +115,11 @@ export async function decideVerifiedRepairCost(
     return { kind: 'unavailable' };
   }
   const after = await readCheckpoint(input.worktreeRoot, readEventHistory);
-  if (!after || after.checkpoint.sha256 !== before.checkpoint.sha256 || after.checkpoint.byteLength !== before.checkpoint.byteLength) {
+  if (
+    !after ||
+    after.checkpoint.sha256 !== before.checkpoint.sha256 ||
+    after.checkpoint.byteLength !== before.checkpoint.byteLength
+  ) {
     return { kind: 'unavailable' };
   }
   if (!isCompleteRecordedCost(rollup)) return { kind: 'unavailable' };

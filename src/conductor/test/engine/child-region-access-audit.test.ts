@@ -300,7 +300,9 @@ describe('child-region flat-access audit', () => {
   it('classifies the verified repair baseline reader as a stable whole-feature access', async () => {
     const entries = audit(await sourceFiles(ENGINE_ROOT));
     expect(
-      entries.filter((entry) => entry.site.endsWith(':readKickbackLedger') && entry.site.startsWith('engine/verified-repair.ts:')),
+      entries.filter(
+        (entry) => entry.site.endsWith(':readKickbackLedger') && entry.site.startsWith('engine/verified-repair.ts:'),
+      ),
     ).toEqual([
       expect.objectContaining({
         classification: 'whole-feature-only',
