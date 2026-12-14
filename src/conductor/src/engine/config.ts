@@ -2910,17 +2910,17 @@ function validateProviderDeadTurnBlock(raw: unknown): ConfigError | null {
     };
   }
 
-  const warningMinutes =
-    typeof obj.warn_after_minutes === 'number'
-      ? obj.warn_after_minutes
-      : typeof obj.end_after_minutes === 'number'
-        ? obj.end_after_minutes / 2
-        : undefined;
-  const pollSeconds = typeof obj.poll_seconds === 'number' ? obj.poll_seconds : 60;
-  if (pollSeconds > warningMinutes! * 60) {
+  const resolved = resolveProviderDeadTurnValues(obj);
+  if (resolved.enabled && resolved.poll_seconds > resolved.warn_after_minutes * 60) {
     return {
       type: 'validation_error',
       message: 'provider_dead_turn.poll_seconds must not exceed provider_dead_turn.warn_after_minutes',
+    };
+  }
+  if (resolved.enabled && resolved.poll_seconds * 1_000 > 2_147_483_647) {
+    return {
+      type: 'validation_error',
+      message: 'provider_dead_turn.poll_seconds exceeds the maximum representable timer interval',
     };
   }
 
@@ -3918,17 +3918,21 @@ export function resolveBuildProgressConfig(config: Pick<HarnessConfig, 'build_pr
 export function resolveProviderDeadTurnConfig(
   config: Pick<HarnessConfig, 'provider_dead_turn'>,
 ): ResolvedProviderDeadTurnConfig {
-  const deadTurn = config.provider_dead_turn;
-  if (!deadTurn || (deadTurn.warn_after_minutes === undefined && deadTurn.end_after_minutes === undefined)) {
-    return { enabled: false };
-  }
+  return resolveProviderDeadTurnValues(config.provider_dead_turn ?? {});
+}
 
-  const endAfterMinutes = deadTurn.end_after_minutes;
+function resolveProviderDeadTurnValues(raw: {
+  warn_after_minutes?: number;
+  end_after_minutes?: number;
+  max_cpu_percent?: number;
+  poll_seconds?: number;
+}): ResolvedProviderDeadTurnConfig {
+  if (raw.warn_after_minutes === undefined && raw.end_after_minutes === undefined) return { enabled: false };
   return {
     enabled: true,
-    warn_after_minutes: deadTurn.warn_after_minutes ?? (endAfterMinutes as number) / 2,
-    end_after_minutes: endAfterMinutes,
-    max_cpu_percent: deadTurn.max_cpu_percent ?? 1,
-    poll_seconds: deadTurn.poll_seconds ?? 60,
+    warn_after_minutes: raw.warn_after_minutes ?? raw.end_after_minutes! / 2,
+    end_after_minutes: raw.end_after_minutes,
+    max_cpu_percent: raw.max_cpu_percent ?? 1,
+    poll_seconds: raw.poll_seconds ?? 60,
   };
 }

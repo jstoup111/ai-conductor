@@ -3811,7 +3811,7 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
         );
       } else {
         log(
-          `${dot} ${event.step} provider ${event.provider} ${event.action}: ${event.idleMinutes} idle minutes with no output and no CPU activity (${event.cpuSeconds} CPU seconds)`,
+          `${dot} ${event.step} provider ${event.provider} ${event.action}: ${event.idleMinutes} idle minutes with no output and no CPU activity (${event.cpuSeconds} cumulative process-tree CPU seconds)`,
         );
       }
       break;

@@ -39,6 +39,7 @@ describe('provider_dead_turn event', () => {
     expect(lines.join('\n')).toMatch(/no output/i);
     expect(lines.join('\n')).toMatch(/no CPU activity/i);
     expect(lines.join('\n')).toContain('warn');
+    expect(lines.join('\n')).toContain('cumulative process-tree CPU seconds');
   });
 
   it('renders unavailable CPU evidence without claiming CPU inactivity', () => {

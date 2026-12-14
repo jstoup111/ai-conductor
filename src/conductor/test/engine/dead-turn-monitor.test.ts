@@ -240,4 +240,42 @@ describe('DeadTurnMonitor', () => {
     expect(events.map(({ action }) => action)).toEqual(['warn', 'end_attempt']);
     expect(onEndAttempt).toHaveBeenCalledOnce();
   });
+
+  // Covers: task:7, task:8
+  it('discards a closing candidate\'s late CPU sample and starts a fresh fallback clock', async () => {
+    let now = 0;
+    let tick: (() => void) | undefined;
+    let resolveFirst!: (sample: number) => void;
+    const firstSample = new Promise<number>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const events: DeadTurnObservation[] = [];
+    const onEndAttempt = vi.fn();
+    const monitor = new DeadTurnMonitor({
+      config: enabled(),
+      sampler: { sample: vi.fn().mockImplementationOnce(() => firstSample).mockResolvedValue(0) },
+      onEvent: (event) => events.push(event),
+      onEndAttempt,
+      now: () => now,
+      setInterval: ((callback: () => void) => {
+        tick = callback;
+        return {} as ReturnType<typeof setInterval>;
+      }) as typeof setInterval,
+      clearInterval: () => undefined,
+    });
+    monitor.spawned(42, { provider: 'first', attemptId: 'attempt-1' });
+    now = 60_000;
+    tick!();
+    monitor.candidateClosed();
+    resolveFirst(0);
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    expect(onEndAttempt).not.toHaveBeenCalled();
+
+    monitor.spawned(84, { provider: 'fallback', attemptId: 'attempt-1' });
+    now = 120_000;
+    tick!();
+    await Promise.resolve();
+    expect(events).toEqual([]); // fallback's first sample is its new baseline
+  });
 });

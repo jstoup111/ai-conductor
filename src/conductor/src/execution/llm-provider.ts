@@ -344,6 +344,8 @@ export interface InvokeOptions {
    * provider, preventing fallback candidates from inheriting stream state.
    */
   providerStreamObserverForCandidate?: (provider: string) => ProviderStreamCandidateObserver;
+  /** Internal candidate lifecycle boundary, always called after one candidate settles. */
+  onProviderCandidateClose?: () => void;
   /**
    * Optional, best-effort notification fired synchronously once the provider
    * subprocess has spawned. The optional process id identifies that child for

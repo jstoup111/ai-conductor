@@ -2018,6 +2018,7 @@ export class DefaultStepRunner implements StepRunner {
       ...(this.providerExecutionContext?.managedSessionContext
         ? { managedSessionContext: this.providerExecutionContext.managedSessionContext }
         : {}),
+      ...(opts?.abortSignal === undefined ? {} : { abortSignal: opts.abortSignal }),
       ...(step === 'build' && opts?.routedPrerequisiteClaim ? { nativeSchema: PREREQUISITE_CLAIM_SCHEMA } : {}),
     });
     const safety = this.candidateSafetyFor(step);
@@ -2242,6 +2243,7 @@ export class DefaultStepRunner implements StepRunner {
     const deadTurn = resolveProviderDeadTurnConfig(this.config ?? {});
     const timeoutController = new AbortController();
     let timeout: { idleMinutes: number; cpuSeconds: number } | undefined;
+    let watchdogAborted = false;
     // This is refined at the real candidate boundary below; retaining the
     // selected provider covers injected executors that do not expose one.
     let activeProvider: string | undefined = this.configuredProviders[0];
@@ -2255,21 +2257,28 @@ export class DefaultStepRunner implements StepRunner {
           config: deadTurn,
           sampler: this.providerDeadTurnSampler,
           ...this.providerDeadTurnMonitorOptions,
-          onEvent: (observation) => {
+          onEvent: (observation, watched) => {
             void this.events?.emit({
               type: 'provider_dead_turn',
               step,
-              provider: activeProvider ?? 'unknown',
-              attemptId: activeAttemptId ?? 'unknown',
+              provider: watched?.provider ?? activeProvider ?? 'unknown',
+              attemptId: watched?.attemptId ?? activeAttemptId ?? 'unknown',
               ...observation,
             });
           },
           onEndAttempt: (observation) => {
+            if (callerSignal?.aborted) return;
             timeout = { idleMinutes: observation.idleMinutes, cpuSeconds: observation.cpuSeconds };
+            watchdogAborted = true;
             timeoutController.abort();
           },
         })
       : undefined;
+    const stopOnCallerAbort = () => {
+      if (!watchdogAborted) monitor?.stop();
+    };
+    callerSignal?.addEventListener('abort', stopOnCallerAbort, { once: true });
+    if (callerSignal?.aborted) stopOnCallerAbort();
     try {
       const result = await supervisor.supervise((lease) => {
         activeAttemptId = lease.attempt.id;
@@ -2288,7 +2297,11 @@ export class DefaultStepRunner implements StepRunner {
               ? {}
               : {
                   abortSignal: composedSignal,
-                  onSpawn: (processId?: number) => monitor.spawned(processId),
+                  onSpawn: (processId?: number) =>
+                    monitor.spawned(processId, {
+                      provider: activeProvider ?? 'unknown',
+                      attemptId: activeAttemptId ?? 'unknown',
+                    }),
                   onActivity: () => {
                     pulse();
                     monitor.activity();
@@ -2320,6 +2333,7 @@ export class DefaultStepRunner implements StepRunner {
                 },
               };
             },
+            onProviderCandidateClose: () => monitor?.candidateClosed(),
             spawnPermit: lease.spawnPermit,
           },
           lease.onRevoked,
@@ -2328,7 +2342,7 @@ export class DefaultStepRunner implements StepRunner {
       if (isProviderLifecycleHalted(result)) {
         return mapProviderLifecycleHalt(result, this.configuredProviders[0] ?? 'unknown');
       }
-      if (timeout !== undefined) {
+      if (timeout !== undefined && watchdogAborted) {
         return {
           ...result,
           success: false,
@@ -2338,6 +2352,7 @@ export class DefaultStepRunner implements StepRunner {
       }
       return result;
     } finally {
+      callerSignal?.removeEventListener('abort', stopOnCallerAbort);
       monitor?.stop();
     }
   }

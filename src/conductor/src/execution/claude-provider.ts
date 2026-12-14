@@ -41,6 +41,7 @@ import {
 import { validateSpawnPermit } from './spawn-permit.js';
 import { claudeLaunchObservedCommandReach, claudeReadOnlyReviewPolicyArgs } from './claude-read-only-review-policy.js';
 import { CLAUDE_DISPLAY_NAME } from './provider-catalog-identities.js';
+import { observeSubprocess } from './subprocess-observation.js';
 
 function claudeDisplayName(): string {
   return CLAUDE_DISPLAY_NAME;
@@ -653,8 +654,8 @@ export class ClaudeProvider implements LLMProvider {
     // before awaiting, so observers receive the spawn event and streamed
     // activity. These best-effort callbacks have no timeout, kill, retry, or
     // lifecycle authority and never affect provider dispatch.
+    observeSubprocess(subprocess, { onSpawn, onActivity });
     try {
-      onSpawn?.(subprocess.pid);
       const streamAssembler = new ProviderStreamAssembler();
       const childTracker = new ProviderStreamChildTracker();
       let uncachedInputTokens = 0;
@@ -662,7 +663,6 @@ export class ClaudeProvider implements LLMProvider {
       let outputTokens = 0;
       subprocess.stdout?.on('data', (chunk: Buffer | string) => {
         try {
-          onActivity?.();
           for (const record of streamAssembler.push(String(chunk))) {
             childTracker.observe(record);
             const tokenTotals = accumulateProviderStreamTokens([record]);
@@ -681,13 +681,6 @@ export class ClaudeProvider implements LLMProvider {
               // Stream consumers are observational; dispatch keeps its authority.
             }
           }
-        } catch {
-          // Stream callbacks are observational; dispatch keeps its authority.
-        }
-      });
-      subprocess.stderr?.on('data', () => {
-        try {
-          onActivity?.();
         } catch {
           // Stream callbacks are observational; dispatch keeps its authority.
         }

@@ -27,6 +27,7 @@ import { writeScratchSchema } from './scratch-schema.js';
 import { composeManagedSessionEnvironment } from './managed-session-context.js';
 import { composePreparedManagedSessionEnvironment } from './managed-session-preparation.js';
 import { PI_DISPLAY_NAME } from './provider-catalog-identities.js';
+import { observeSubprocess } from './subprocess-observation.js';
 
 export type PiSubprocessFactory = (
   file: string,
@@ -755,31 +756,10 @@ export class PiProvider implements LLMProvider {
         cwd: options.cwd,
         env: childEnvironment,
       });
-      try {
-        options.onSpawn?.(subprocess.pid);
-      } catch {
-        // Spawn observation is best effort and must not affect provider execution.
-      }
+      observeSubprocess(subprocess, options);
       // Pi buffers its terminal JSONL result, but its live streams still prove
       // the turn is active. Keep this observational callback isolated just as
       // the other provider adapters do.
-      try {
-        const streamingSubprocess = subprocess as typeof subprocess & {
-          stdout?: NodeJS.ReadableStream | null;
-          stderr?: NodeJS.ReadableStream | null;
-        };
-        const reportActivity = () => {
-          try {
-            options.onActivity?.();
-          } catch {
-            // Observation is best effort and must not affect provider execution.
-          }
-        };
-        streamingSubprocess.stdout?.on('data', reportActivity);
-        streamingSubprocess.stderr?.on('data', reportActivity);
-      } catch {
-        // Stream observation is best effort and must not affect provider execution.
-      }
       let aborted = false;
       const abort = () => {
         aborted = true;

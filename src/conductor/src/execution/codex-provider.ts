@@ -39,6 +39,7 @@ import { validateSpawnPermit } from './spawn-permit.js';
 import { writeScratchSchema } from './scratch-schema.js';
 import { fromCodexStrictResult, toCodexStrictSchema } from './codex-strict-schema.js';
 import { ProviderStreamAssembler } from './provider-stream.js';
+import { observeSubprocess } from './subprocess-observation.js';
 import { buildCodexReadOnlyProducerRootPolicyArgs } from './build-review-read-only-capability.js';
 import { CODEX_DISPLAY_NAME } from './provider-catalog-identities.js';
 import type { ProviderModelCatalogParseResult } from './provider-catalog.js';
@@ -526,18 +527,13 @@ export class CodexProvider implements LLMProvider {
     options: Pick<InvokeOptions, 'onActivity' | 'onProviderStream' | 'onSpawn'>,
     onTokenUsage?: (usage: TokenUsage) => void,
   ): void {
+    observeSubprocess(subprocess, options);
     try {
-      options.onSpawn?.(subprocess.pid);
       const streamAssembler = new ProviderStreamAssembler();
       let uncachedInputTokens = 0;
       let cachedInputTokens: number | undefined;
       let outputTokens = 0;
       subprocess.stdout?.on('data', (chunk: Buffer | string) => {
-        try {
-          options.onActivity?.();
-        } catch {
-          // Observation is best effort and must not affect provider execution.
-        }
         for (const record of streamAssembler.push(String(chunk))) {
           const usage = parseCodexJsonl(JSON.stringify(record)).tokenUsage;
           if (!usage) continue;
@@ -559,13 +555,6 @@ export class CodexProvider implements LLMProvider {
           } catch {
             // Observation is best effort and must not affect provider execution.
           }
-        }
-      });
-      subprocess.stderr?.on('data', () => {
-        try {
-          options.onActivity?.();
-        } catch {
-          // Observation is best effort and must not affect provider execution.
         }
       });
     } catch {

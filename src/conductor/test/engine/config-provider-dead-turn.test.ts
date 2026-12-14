@@ -88,6 +88,18 @@ describe('provider_dead_turn configuration', () => {
     });
   });
 
+  it('rejects a poll interval beyond Node timer range and accepts its boundary', () => {
+    expect(
+      validateConfig({ provider_dead_turn: { warn_after_minutes: 40_000, poll_seconds: 2_147_484 } }),
+    ).toMatchObject({
+      ok: false,
+      error: { type: 'validation_error', message: expect.stringContaining('provider_dead_turn.poll_seconds') },
+    });
+    expect(validateConfig({ provider_dead_turn: { warn_after_minutes: 40_000, poll_seconds: 2_147_483 } })).toMatchObject({
+      ok: true,
+    });
+  });
+
   // Covers: task:2
   it.each([
     { warn_after_minutes: 10, poll_seconds: 601 },

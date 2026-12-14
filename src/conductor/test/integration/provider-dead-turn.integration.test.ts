@@ -272,6 +272,8 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
   it('preserves caller cancellation and never changes it into a timeout', async () => {
     const caller = new AbortController();
     const fixture = await harness({ callerSignal: caller.signal });
+    caller.abort();
+    await fixture.clock.advance(3 * 60_000 + 1);
     fixture.completion.resolve({
       success: false,
       output: 'cancelled by caller',

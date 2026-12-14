@@ -13,11 +13,16 @@ export interface DeadTurnObservation {
 export interface DeadTurnMonitorOptions {
   config: ResolvedProviderDeadTurnConfig;
   sampler: ProcessTreeCpuSampler;
-  onEvent: (observation: DeadTurnObservation) => void;
+  onEvent: (observation: DeadTurnObservation, watched: DeadTurnWatchedCandidate | undefined) => void;
   onEndAttempt: (observation: DeadTurnObservation) => void;
   now?: () => number;
   setInterval?: typeof setInterval;
   clearInterval?: typeof clearInterval;
+}
+
+export interface DeadTurnWatchedCandidate {
+  provider: string;
+  attemptId: string;
 }
 
 /** Per-invocation monitor for a provider that is simultaneously silent and CPU-idle. */
@@ -31,6 +36,7 @@ export class DeadTurnMonitor {
   private lastOutputAt = 0;
   private lastSample: { cpuSeconds: number; at: number } | undefined;
   private processGeneration = 0;
+  private watched: DeadTurnWatchedCandidate | undefined;
   /** The generation currently sampling; prevents an older poll replacing a newer baseline. */
   private sampleInFlightForGeneration: number | undefined;
   private warned = false;
@@ -43,9 +49,10 @@ export class DeadTurnMonitor {
     this.stopInterval = options.clearInterval ?? clearInterval;
   }
 
-  spawned(processId: number | undefined): void {
+  spawned(processId: number | undefined, watched: DeadTurnWatchedCandidate = { provider: 'unknown', attemptId: 'unknown' }): void {
     if (!this.options.config.enabled) return;
     this.processId = processId;
+    this.watched = watched;
     this.processGeneration += 1;
     this.sampleInFlightForGeneration = undefined;
     this.lastSample = undefined;
@@ -67,6 +74,19 @@ export class DeadTurnMonitor {
   stop(): void {
     if (this.timer !== undefined) this.stopInterval(this.timer);
     this.timer = undefined;
+  }
+
+  /** End one candidate's watch before a fallback is allowed to begin. */
+  candidateClosed(): void {
+    this.stop();
+    this.processId = undefined;
+    this.watched = undefined;
+    this.lastSample = undefined;
+    this.processGeneration += 1;
+    this.sampleInFlightForGeneration = undefined;
+    this.warned = false;
+    this.ended = false;
+    this.unavailable = false;
   }
 
   private async poll(): Promise<void> {
@@ -134,12 +154,12 @@ export class DeadTurnMonitor {
     });
     if (!this.warned && idleMinutes >= config.warn_after_minutes) {
       this.warned = true;
-      this.options.onEvent(observation());
+      this.options.onEvent(observation(), this.watched);
     }
     if (this.warned && config.end_after_minutes !== undefined && idleMinutes >= config.end_after_minutes) {
       this.ended = true;
       const ended = { ...observation(), action: 'end_attempt' as const };
-      this.options.onEvent(ended);
+      this.options.onEvent(ended, this.watched);
       this.options.onEndAttempt(ended);
     }
   }
@@ -157,6 +177,6 @@ export class DeadTurnMonitor {
       idleMinutes: 0,
       cpuSeconds: 0,
       lastOutputAt: new Date(this.lastOutputAt).toISOString(),
-    });
+    }, this.watched);
   }
 }
