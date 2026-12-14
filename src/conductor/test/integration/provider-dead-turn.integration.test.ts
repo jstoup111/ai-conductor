@@ -1,3 +1,4 @@
+// Covers: task:8, task:9, task:10, task:11, task:12, task:13
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
