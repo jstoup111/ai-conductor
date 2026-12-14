@@ -74,10 +74,6 @@ class Clock {
     }
     await flush();
   }
-  async tickNow(): Promise<void> {
-    for (const timer of this.timers.values()) timer.callback();
-    await flush();
-  }
 }
 
 async function flush(): Promise<void> {
@@ -115,6 +111,7 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     input: {
       sampler?: ProcessTreeCpuSampler;
       config?: Record<string, unknown>;
+      defaultPolling?: boolean;
       noDeadTurnBlock?: boolean;
       spawnId?: number;
       step?: StepName;
@@ -189,7 +186,7 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
                   provider_dead_turn: {
                     warn_after_minutes: 1,
                     end_after_minutes: 2,
-                    poll_seconds: 30,
+                    ...(input.defaultPolling ? {} : { poll_seconds: 30 }),
                     ...(input.config ?? {}),
                   },
                 }),
@@ -475,7 +472,10 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
   });
 
   it('derives warnings from an end-only threshold and warns once per idle episode', async () => {
-    const endOnly = await harness({ config: { warn_after_minutes: undefined, end_after_minutes: 40 } });
+    const endOnly = await harness({
+      defaultPolling: true,
+      config: { warn_after_minutes: undefined, end_after_minutes: 40 },
+    });
     await endOnly.clock.advance(20 * 60_000);
     expect((await deadTurnEvents(endOnly.root)).map(({ action, idleMinutes }) => ({ action, idleMinutes }))).toEqual([
       { action: 'warn', idleMinutes: 20 },
