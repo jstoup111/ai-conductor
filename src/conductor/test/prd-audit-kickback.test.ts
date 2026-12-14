@@ -26,6 +26,7 @@ import {
   Conductor,
   readRemediationGateAppendBudget,
   remediationLapCapForGate,
+  routedPrdAuditRepairTaskIds,
   validationJoinRemediationRoundCap,
   type StepRunner,
 } from '../src/engine/conductor.js';
@@ -3137,6 +3138,37 @@ describe('prd_audit kickback', () => {
     expect(fixture.outcome).toMatchObject({ kind: 'none' });
     await expect(readFile(fixture.planPath, 'utf8')).resolves.toBe(fixture.plan);
     await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({ gates: {} });
+  });
+
+  it('records the bound task ids of an existing-task-only routed round as its repair tasks', () => {
+    // The router allocates no rem-* block for an existing-task repair: the
+    // host keeps an empty allocation and the binding lives in the route item.
+    const round = {
+      items: [
+        { host: 1, existingTask: true, taskIds: ['3', '6'] },
+        { host: 2, existingTask: true, taskIds: ['6', '9'] },
+      ],
+      allocation: { 1: { remTaskIds: [] }, 2: { remTaskIds: [] } },
+    };
+
+    expect(routedPrdAuditRepairTaskIds(round)).toEqual(['3', '6', '9']);
+  });
+
+  it('records both the allocated and the reopened task ids of a mixed routed round, each once', () => {
+    const round = {
+      items: [{ host: 1 }, { host: 2, existingTask: true, taskIds: ['6'] }, { host: 2 }],
+      allocation: {
+        1: { remTaskIds: ['rem-prd-audit-s1-1'] },
+        2: { remTaskIds: ['rem-prd-audit-s2-1', 'rem-prd-audit-s2-2'] },
+      },
+    };
+
+    expect(routedPrdAuditRepairTaskIds(round)).toEqual([
+      'rem-prd-audit-s1-1',
+      'rem-prd-audit-s2-1',
+      'rem-prd-audit-s2-2',
+      '6',
+    ]);
   });
 
   it('uses gate-specific configured lap caps without changing the generic cap', () => {

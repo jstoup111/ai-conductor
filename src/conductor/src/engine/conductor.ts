@@ -776,6 +776,31 @@ const DONE_MARKER = '.pipeline/DONE';
 const LOOP_HALT_MARKER = HALT_MARKER;
 
 /**
+ * The task ids an admitted PRD-audit repair carries into lap history: the
+ * newly appended tasks first, then the existing tasks the round reopened,
+ * each once. Every admission path records through this one rule, so the next
+ * audit sees the status of reopened tasks as well as appended ones.
+ */
+export function prdAuditRepairTaskIds(appendedTaskIds: readonly string[], boundTaskIds: readonly string[]): string[] {
+  return [...new Set([...appendedTaskIds, ...boundTaskIds])];
+}
+
+/**
+ * The repair task ids of a routed round. A round's allocation owns only its
+ * new remediation tasks; existing-task bindings stay in the route items and
+ * are allocated no block.
+ */
+export function routedPrdAuditRepairTaskIds(round: {
+  readonly items: readonly { readonly taskIds?: readonly string[] }[];
+  readonly allocation: Readonly<Record<number, { readonly remTaskIds: readonly string[] }>>;
+}): string[] {
+  return prdAuditRepairTaskIds(
+    Object.values(round.allocation).flatMap((allocation) => allocation.remTaskIds),
+    round.items.flatMap((item) => item.taskIds ?? []),
+  );
+}
+
+/**
  * Render the operator-facing recovery for a terminal mechanical review fault.
  * The aggregate is the current-lap authority for the rubric and closed cause;
  * the ledger only supplies the shared allowance consumption.
@@ -6444,7 +6469,7 @@ export class Conductor {
                   // dispatch settles the route receipt.
                   receiptId: roundId,
                   criteria,
-                  taskIds: Object.values(routed.allocation).flatMap((allocation) => allocation.remTaskIds),
+                  taskIds: routedPrdAuditRepairTaskIds(routed),
                 });
               }
               return {
@@ -6681,7 +6706,7 @@ export class Conductor {
           admittedPrdAuditRepair = {
             ...admittedPrdAuditRepair,
             criteria: [...new Set([...admittedPrdAuditRepair.criteria, ...existingPrdAuditCriteria])],
-            taskIds: [...new Set([...admittedPrdAuditRepair.taskIds, ...boundTaskIds])],
+            taskIds: prdAuditRepairTaskIds(admittedPrdAuditRepair.taskIds, boundTaskIds),
           };
         }
         try {
