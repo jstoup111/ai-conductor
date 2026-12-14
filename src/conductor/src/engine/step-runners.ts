@@ -333,6 +333,7 @@ import { runCopyEquivalence } from './copy-equivalence.js';
 import { renderAsBuiltPolicyPrompt, resolveAsBuiltPolicy, type AsBuiltPolicyConfig } from './as-built-policy.js';
 import {
   AS_BUILT_VERDICT_SCHEMA,
+  hasCompleteAsBuiltCoverage,
   renderAsBuiltVerdictShape,
   resolveAsBuiltReferences,
   stampAsBuiltFindingIds,
@@ -1770,6 +1771,25 @@ export class DefaultStepRunner implements StepRunner {
               ...this.toStepRunResult(step, result),
               success: false,
               output: `structured-result-rejected: ${validated.field}: ${validated.requirement}`,
+            };
+          }
+          const assignedCoverage = projection.projection.assignment.obligations.map((obligation) => ({
+            key: obligation.key,
+            references: obligation.references,
+          }));
+          // A scoped clean result is authority only when the provider has
+          // positively accounted for every engine-selected obligation.  The
+          // projection remains the source of the keys and locations; provider
+          // prose cannot add or retain an obligation by itself.
+          if (
+            assignedCoverage.length > 0 &&
+            (validated.verdict.verdict === 'APPROVED' || validated.verdict.verdict === 'APPROVED WITH DRIFT NOTES') &&
+            !hasCompleteAsBuiltCoverage(validated.verdict.coverage, assignedCoverage)
+          ) {
+            return {
+              ...this.toStepRunResult(step, result),
+              success: false,
+              output: 'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
             };
           }
           const references = await resolveAsBuiltReferences(validated.verdict, this.projectDir, featurePlanPath);
