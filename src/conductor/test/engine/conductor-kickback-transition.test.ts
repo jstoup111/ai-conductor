@@ -406,6 +406,7 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     });
   });
 
+  // Covers: task:7
   it('refuses an exact no-op kickback cycle before settling its pending repair', async () => {
     const pendingRepair: PendingRepair = {
       receiptId: 'no-op-repair',

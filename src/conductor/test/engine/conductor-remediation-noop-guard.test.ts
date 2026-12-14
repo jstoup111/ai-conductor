@@ -107,6 +107,7 @@ afterEach(async () => {
 });
 
 describe('planRemediation D1: route-into-no-op guard (plan Task 2)', () => {
+  // Covers: task:7
   it('discards an appended repair authorization when the no-op guard halts, leaving a later build settlement uncharged', async () => {
     const taskId = 'rem-1';
     // Criterion-bound PRD appends namespace the planner's raw task id.
