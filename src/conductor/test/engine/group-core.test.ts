@@ -21,7 +21,7 @@ import {
   type GroupMemberStepEvent,
   type GroupResult,
 } from '../../src/engine/group-core.js';
-import type { StepRunResult, StepRunOptions } from '../../src/engine/conductor.js';
+import type { StepRunResult, StepRunOptions, StepRunner } from '../../src/engine/conductor.js';
 import type { StepName, ConductState } from '../../src/types/index.js';
 import type { BuildReviewRubricResult } from '../../src/engine/build-review-domain.js';
 import type { ResolvedBuildReviewRubricPolicy } from '../../src/engine/resolved-config.js';

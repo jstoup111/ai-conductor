@@ -26,7 +26,9 @@ export function observeRateLimitWait(
   const requestedDeadline = result.deadline ?? now + (result.waitSeconds ?? 300) * 1000;
   const deadline = Math.min(requestedDeadline, now + MAX_PROVIDER_SUPPRESSION_MS);
   const provider =
-    typeof result.actualProvider === 'string' && result.actualProvider.trim() !== '' ? result.actualProvider : undefined;
+    typeof result.actualProvider === 'string' && result.actualProvider.trim() !== ''
+      ? result.actualProvider
+      : undefined;
 
   return {
     deadline,
