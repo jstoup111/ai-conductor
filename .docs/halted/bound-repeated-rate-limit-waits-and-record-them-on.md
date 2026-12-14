@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T11:58:30.185Z
 Slug: bound-repeated-rate-limit-waits-and-record-them-on
 Class: needs-human
 Halting step: unknown
