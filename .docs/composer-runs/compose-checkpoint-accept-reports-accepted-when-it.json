@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "compose-checkpoint-accept-reports-accepted-when-it",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3826",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "beae87eea2b8868c782b8ba474bd067263d9890198b5a4705fe163ee7ea3db4a"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "codex",
+      "at": "2026-12-14T01:52:47.260Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/compose-checkpoint-accept-reports-accepted-when-it.md",
+          "sha256": "50b4708ba641235c6e69df1c441ff8ebac3cb909becca57f648b6cd4d05f23c5"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/compose-checkpoint-accept-reports-accepted-when-it.md",
+        "sha256": "beae87eea2b8868c782b8ba474bd067263d9890198b5a4705fe163ee7ea3db4a"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/compose-checkpoint-accept-reports-accepted-when-it.md",
+        "sha256": "50b4708ba641235c6e69df1c441ff8ebac3cb909becca57f648b6cd4d05f23c5"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Use the existing fail-closed checkpoint diagnostic on missing acceptance evidence. A warning alongside an accepted result would still mislead callers. Preserve valid retries."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Small product change within existing checkpoint and failure contracts."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/compose-checkpoint-accept-reports-accepted-when-it.md",
-        "sha256": "beae87eea2b8868c782b8ba474bd067263d9890198b5a4705fe163ee7ea3db4a"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "codex",
-    "at": "2026-12-14T01:52:16.435Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3826"
+    "at": "2026-12-14T01:52:47.260Z"
+  }
 }
