@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T11:46:01.304Z
 Slug: a-rebase-onto-unrelated-main-changes-re-opens-ever
 Class: needs-human
 Halting step: unknown
