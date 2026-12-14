@@ -5254,7 +5254,7 @@ export class DefaultStepRunner implements StepRunner {
           let scopeEmpty = false;
           // D5.3: no reviewer starts until every lap member's baseline exists.
           await lapGate?.waitForBaseline(entry.id);
-          const dispatchWithinLap = <T>(run: () => Promise<T>): Promise<T> =>
+          const dispatchWithinLap = <T,>(run: () => Promise<T>): Promise<T> =>
             lapGate === undefined ? run() : lapGate.withReviewerSlot(run);
           let retainedPrompt: { readonly path: string; readonly sha256: string } | undefined;
           const dispatched = await dispatchWithinLap(() =>
@@ -6386,7 +6386,7 @@ export class DefaultStepRunner implements StepRunner {
                   let cacheHit = false;
                   // D5.3: a gated peer starts only after every member's baseline.
                   await lapGate?.waitForBaseline(branch.rubric);
-                  const dispatchWithinLap = <T>(run: () => Promise<T>): Promise<T> =>
+                  const dispatchWithinLap = <T,>(run: () => Promise<T>): Promise<T> =>
                     lapGate === undefined ? run() : lapGate.withReviewerSlot(run);
                   const dispatched = await dispatchWithinLap(() =>
                     dispatchRubricContract({
