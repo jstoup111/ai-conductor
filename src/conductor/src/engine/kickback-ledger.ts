@@ -847,7 +847,7 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
   if (
     owner !== undefined &&
     [ledger.previousRepair, ledger.verifiedRepairGrant, ledger.verifiedRepairOutcome]
-      .filter((entry): entry is { featureId: string; repairId: string } => entry !== undefined)
+      .filter((entry) => entry !== undefined)
       .some((entry) => entry.featureId !== owner.featureId || entry.repairId !== owner.repairId)
   ) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
