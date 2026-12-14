@@ -2225,6 +2225,89 @@ describe('admitVerifiedRebaseRecoveries', () => {
   });
 
   // Covers: task:4
+  it('publishes one halt_cleared event only after the current park, owner, and revision agree', async () => {
+    let parked = false;
+    let liveAttempt = attempt;
+    let liveHead = 'd'.repeat(40);
+    let haltClass = 'rebase-recovery';
+    let duringAdmission = () => {};
+    const worktree = await mkdtemp(join(tmpdir(), 'verified-rebase-admission-event-'));
+    const globalEvents = new ConductorEventEmitter();
+    const admitted: string[] = [];
+    const run = () =>
+      admitVerifiedRebaseRecoveries({
+        listHaltedWorktrees: async () => ['feature'],
+        worktreePath: () => '/feature',
+        readAttempt: async () => liveAttempt,
+        verify: async () => ({
+          kind: 'verified' as const,
+          proof: { attemptGeneration: attempt.generation, completedHead: 'd'.repeat(40) },
+        }),
+        readHead: async () => liveHead,
+        readExecutionChild: async () => 7,
+        isOperatorParked: async () => parked,
+        readHaltClass: async () => haltClass,
+        readHaltGeneration: async () => attempt.generation,
+        acquireFeatureDispatchLease: async () => ({
+          kind: 'acquired' as const,
+          lease: { release: async () => ({ ok: true as const }) },
+        }),
+        beforeAdmission: async () => duringAdmission(),
+        recheckScheduler: async () => !parked,
+        admit: async (slug) => {
+          admitted.push(slug);
+          const { publishVerifiedRebaseHaltCleared } = await import('../../src/daemon-cli.js');
+          await publishVerifiedRebaseHaltCleared({
+            worktreePath: worktree,
+            globalEvents,
+            featureSlug: slug,
+            completedHead: 'd'.repeat(40),
+          });
+          haltClass = '';
+        },
+      });
+
+    try {
+      duringAdmission = () => {
+        parked = true;
+      };
+      await run();
+      parked = false;
+
+      duringAdmission = () => {
+        liveAttempt = { ...attempt, generation: 'replacement-owner' };
+      };
+      await run();
+      liveAttempt = attempt;
+
+      duringAdmission = () => {
+        liveHead = 'e'.repeat(40);
+      };
+      await run();
+      liveHead = 'd'.repeat(40);
+
+      duringAdmission = () => {};
+      await run();
+      await run();
+
+      expect(admitted).toEqual(['feature']);
+      const events = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as ConductorEvent);
+      expect(events).toEqual([
+        expect.objectContaining({
+          type: 'halt_cleared',
+          cause: 'verified-rebase',
+          eventId: `verified-rebase-halt-cleared:feature:${'d'.repeat(40)}`,
+        }),
+      ]);
+    } finally {
+      await rm(worktree, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:4
   it('publishes one feature-attributed halt clear when an interrupted recovery resumes', async () => {
     let haltClass = 'rebase-recovery';
     let interruptedBeforePublication = true;
