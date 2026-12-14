@@ -137,6 +137,36 @@ export interface PendingRepair {
   prdAuditCriteria?: string[];
 }
 
+export type VerifiedRepairGate = 'prd_audit' | 'architecture_review_as_built';
+
+/** A previous repair's complete review baseline, owned by one feature. */
+export interface PreviousRepairEvidence {
+  version: 1;
+  featureId: string;
+  repairId: string;
+  reviewedRevision: string;
+  gates: Partial<Record<VerifiedRepairGate, {
+    provenance: string;
+    findings: Array<{ reference: string; summary: string }>;
+  }>>;
+}
+
+/** Immutable feature-wide authorization for the one verified repair extension. */
+export interface VerifiedRepairGrant {
+  version: 1;
+  featureId: string;
+  repairId: string;
+  settlementId: string;
+}
+
+/** Later verification remains attached to the grant and cannot change its owner. */
+export interface VerifiedRepairOutcome {
+  version: 1;
+  featureId: string;
+  repairId: string;
+  status: 'unverified' | 'passed' | 'partial' | 'no_progress';
+}
+
 /** The plan-growth impact that a durable, not-yet-dispatched repair would incur. */
 export interface PendingGrowthProjection {
   total: number;
@@ -214,6 +244,9 @@ export interface KickbackLedger {
   effectiveGrowthCap?: number;
   pendingAsBuiltRemediationFindings?: PendingAsBuiltRemediationFinding[];
   pendingRepair?: PendingRepair;
+  previousRepair?: PreviousRepairEvidence;
+  verifiedRepairGrant?: VerifiedRepairGrant;
+  verifiedRepairOutcome?: VerifiedRepairOutcome;
   settlementReceipts?: Record<string, { gates: string[] }>;
   /** Applied-rebase operation ids whose build-review convergence laps were refunded. */
   convergenceCreditReceipts?: Record<string, { gate: 'build_review' }>;
@@ -237,6 +270,9 @@ interface PersistedKickbackLedger {
   effectiveGrowthCap?: number;
   pendingAsBuiltRemediationFindings?: PendingAsBuiltRemediationFinding[];
   pendingRepair?: PendingRepair;
+  previousRepair?: PreviousRepairEvidence;
+  verifiedRepairGrant?: VerifiedRepairGrant;
+  verifiedRepairOutcome?: VerifiedRepairOutcome;
   settlementReceipts?: Record<string, { gates: string[] }>;
   convergenceCreditReceipts?: Record<string, { gate: 'build_review' }>;
   routedRepairCredit?: { roundId: string; consumed?: true };
@@ -640,6 +676,42 @@ function isSettlementReceipts(value: unknown): value is Record<string, { gates: 
   );
 }
 
+function isVerifiedRepairEvidence(value: unknown): value is PreviousRepairEvidence {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const evidence = value as Record<string, unknown>;
+  if (
+    evidence.version !== 1 ||
+    !isNonEmptyString(evidence.featureId) ||
+    !isNonEmptyString(evidence.repairId) ||
+    !isNonEmptyString(evidence.reviewedRevision) ||
+    typeof evidence.gates !== 'object' || evidence.gates === null || Array.isArray(evidence.gates)
+  ) return false;
+  return Object.entries(evidence.gates).every(([gate, entry]) =>
+    (gate === 'prd_audit' || gate === 'architecture_review_as_built') &&
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry) &&
+    isNonEmptyString((entry as { provenance?: unknown }).provenance) &&
+    Array.isArray((entry as { findings?: unknown }).findings) &&
+    (entry as { findings: unknown[] }).findings.every((finding) =>
+      typeof finding === 'object' && finding !== null && !Array.isArray(finding) &&
+      isNonEmptyString((finding as { reference?: unknown }).reference) &&
+      isNonEmptyString((finding as { summary?: unknown }).summary),
+    ),
+  );
+}
+
+function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGrant {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const grant = value as Record<string, unknown>;
+  return grant.version === 1 && isNonEmptyString(grant.featureId) && isNonEmptyString(grant.repairId) && isNonEmptyString(grant.settlementId);
+}
+
+function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const outcome = value as Record<string, unknown>;
+  return outcome.version === 1 && isNonEmptyString(outcome.featureId) && isNonEmptyString(outcome.repairId) &&
+    ['unverified', 'passed', 'partial', 'no_progress'].includes(outcome.status as string);
+}
+
 /** Atomically record one admitted round's gate charges; replay is a no-op. */
 export async function settleRemediationRound(
   projectRoot: string,
@@ -765,6 +837,24 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
   if (ledger.settlementReceipts !== undefined && !isSettlementReceipts(ledger.settlementReceipts)) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
+  if (ledger.previousRepair !== undefined && !isVerifiedRepairEvidence(ledger.previousRepair)) {
+    return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
+  }
+  if (ledger.verifiedRepairGrant !== undefined && !isVerifiedRepairGrant(ledger.verifiedRepairGrant)) {
+    return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
+  }
+  if (ledger.verifiedRepairOutcome !== undefined && !isVerifiedRepairOutcome(ledger.verifiedRepairOutcome)) {
+    return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
+  }
+  const owner = ledger.previousRepair ?? ledger.verifiedRepairGrant ?? ledger.verifiedRepairOutcome;
+  if (
+    owner !== undefined &&
+    [ledger.previousRepair, ledger.verifiedRepairGrant, ledger.verifiedRepairOutcome]
+      .filter((entry): entry is { featureId: string; repairId: string } => entry !== undefined)
+      .some((entry) => entry.featureId !== owner.featureId || entry.repairId !== owner.repairId)
+  ) {
+    return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
+  }
   const receipts = ledger.convergenceCreditReceipts;
   if (
     receipts !== undefined &&
@@ -797,6 +887,15 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
       : {}),
     ...(ledger.pendingRepair !== undefined && isPendingRepair(ledger.pendingRepair)
       ? { pendingRepair: ledger.pendingRepair }
+      : {}),
+    ...(ledger.previousRepair !== undefined && isVerifiedRepairEvidence(ledger.previousRepair)
+      ? { previousRepair: ledger.previousRepair }
+      : {}),
+    ...(ledger.verifiedRepairGrant !== undefined && isVerifiedRepairGrant(ledger.verifiedRepairGrant)
+      ? { verifiedRepairGrant: ledger.verifiedRepairGrant }
+      : {}),
+    ...(ledger.verifiedRepairOutcome !== undefined && isVerifiedRepairOutcome(ledger.verifiedRepairOutcome)
+      ? { verifiedRepairOutcome: ledger.verifiedRepairOutcome }
       : {}),
     ...(ledger.settlementReceipts === undefined ? {} : { settlementReceipts: ledger.settlementReceipts }),
     ...(receipts === undefined
