@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "prd-audit-refusal-rework-halts-remediation-planner",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3722",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "289cfeae0ae7f9d5f1fbd9080e079e89ca29429cd27cc0271f87224b550135dc"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:03:58.625Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/prd-audit-refusal-rework-halts-remediation-planner.md",
+          "sha256": "348f127c76ae274200c997548e010fad39b35fefe389d5036e059881ac809f8f"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/prd-audit-refusal-rework-halts-remediation-planner.md",
+        "sha256": "289cfeae0ae7f9d5f1fbd9080e079e89ca29429cd27cc0271f87224b550135dc"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/prd-audit-refusal-rework-halts-remediation-planner.md",
+        "sha256": "348f127c76ae274200c997548e010fad39b35fefe389d5036e059881ac809f8f"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Technical S candidate covering both issue outcomes. Use the single static schema to enforce existing rules on each disposition."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "S, one internal schema correction."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/prd-audit-refusal-rework-halts-remediation-planner.md",
-        "sha256": "289cfeae0ae7f9d5f1fbd9080e079e89ca29429cd27cc0271f87224b550135dc"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:03:54.731Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3722"
+    "at": "2026-12-14T02:03:58.625Z"
+  }
 }
