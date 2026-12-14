@@ -39,6 +39,18 @@
           "sha256": "14850e01bc27fedc1b81d7c8dc318823eb9b359b96fdd882f3d4649ce8f62232"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:52:38.425Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/compose-checkpoint-does-not-say-what-was-published.md",
+          "sha256": "eef9420857d8365957bd795f09449170e0dae1ef1e25eeed52ce86d6db6d7497"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/compose-checkpoint-does-not-say-what-was-published.md",
         "sha256": "14850e01bc27fedc1b81d7c8dc318823eb9b359b96fdd882f3d4649ce8f62232"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/compose-checkpoint-does-not-say-what-was-published.md",
+        "sha256": "eef9420857d8365957bd795f09449170e0dae1ef1e25eeed52ce86d6db6d7497"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Operators can tell whether the branch and PR were saved. A clean retry continues any outstanding publication."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Separate branch progress from PR failures, preserve proven PR success, and distinguish no new edits from pending retries."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:52:08.182Z"
+    "at": "2026-12-14T01:52:38.426Z"
   }
 }
