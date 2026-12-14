@@ -8470,7 +8470,10 @@ export class Conductor {
             runtimeScratchPath: string,
           ): Promise<SelfHostInvocation> => {
             if (!isShipValidator) return prepareInvocation(invocation);
-            const validatorBindSet = deriveShipValidatorBindSet(liveCheckout, this.projectRoot, [providerHomePath, runtimeScratchPath]);
+            const validatorBindSet = deriveShipValidatorBindSet(liveCheckout, this.projectRoot, [
+              providerHomePath,
+              runtimeScratchPath,
+            ]);
             const containment = sh.liveContainment
               ? await probeShipValidatorContainment(
                   validatorBindSet,
@@ -8529,20 +8532,24 @@ export class Conductor {
               events: this.events,
             });
             ownershipTransferred = true;
-            return prepareValidatorInvocation({
-              executable,
-              env: home.childEnv(),
-              args: home.childArgs(),
-              originalCatalogHome: providerHome,
-              scratchRoot: this.projectRoot,
-              teardown: async () => {
-                try {
-                  await home.teardown();
-                } finally {
-                  await boundaryLease?.release();
-                }
+            return prepareValidatorInvocation(
+              {
+                executable,
+                env: home.childEnv(),
+                args: home.childArgs(),
+                originalCatalogHome: providerHome,
+                scratchRoot: this.projectRoot,
+                teardown: async () => {
+                  try {
+                    await home.teardown();
+                  } finally {
+                    await boundaryLease?.release();
+                  }
+                },
               },
-            }, home.homeDir, dirname(home.homeDir));
+              home.homeDir,
+              dirname(home.homeDir),
+            );
           }
           const sandbox = await this.guardrails.provisionSandbox({
             worktreeRoot: this.projectRoot,
@@ -8559,20 +8566,24 @@ export class Conductor {
             injectedToken: daemonToken,
           });
           ownershipTransferred = true;
-          return prepareValidatorInvocation({
-            executable: provider.defaultExecutable,
-            env: { ...sandbox.childEnv(), ...(daemonToken ? { CLAUDE_CODE_OAUTH_TOKEN: daemonToken } : {}) },
-            args: [],
-            originalCatalogHome: providerHome,
-            scratchRoot: this.projectRoot,
-            teardown: async () => {
-              try {
-                await sandbox.teardown();
-              } finally {
-                await boundaryLease?.release();
-              }
+          return prepareValidatorInvocation(
+            {
+              executable: provider.defaultExecutable,
+              env: { ...sandbox.childEnv(), ...(daemonToken ? { CLAUDE_CODE_OAUTH_TOKEN: daemonToken } : {}) },
+              args: [],
+              originalCatalogHome: providerHome,
+              scratchRoot: this.projectRoot,
+              teardown: async () => {
+                try {
+                  await sandbox.teardown();
+                } finally {
+                  await boundaryLease?.release();
+                }
+              },
             },
-          }, sandbox.configDir, dirname(sandbox.configDir));
+            sandbox.configDir,
+            dirname(sandbox.configDir),
+          );
         } finally {
           if (!ownershipTransferred) await boundaryLease?.release();
         }

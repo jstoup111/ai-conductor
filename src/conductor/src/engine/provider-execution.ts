@@ -114,7 +114,12 @@ export interface ProviderExecutionResult extends InvokeResult, ProviderAttributi
   /** PATH, custom-client, and MCP gaps remain explicitly unknown. */
   managedGhObservationCoverage?: ManagedGhObservationCoverage;
   /** Terminal fallback settlement failure; the provider verdict was deliberately discarded. */
-  shipValidatorCaptureFailure?: { readonly reason: string; readonly cwd: string; readonly handoffId?: string; readonly revision?: string };
+  shipValidatorCaptureFailure?: {
+    readonly reason: string;
+    readonly cwd: string;
+    readonly handoffId?: string;
+    readonly revision?: string;
+  };
 }
 
 type ProviderInvocationResult = InvokeResult & Partial<Pick<ProviderExecutionResult, 'shipValidatorCaptureFailure'>>;
@@ -197,7 +202,14 @@ export type ShipValidatorLaunch =
   | { readonly kind: 'fallback'; readonly reason: string; readonly checkout: ShipValidatorFallbackCheckout };
 
 export type ShipValidatorFallbackSettlement =
-  { readonly kind: 'captured' } | { readonly kind: 'capture-failed'; readonly reason: string; readonly cwd: string; readonly handoffId?: string; readonly revision?: string };
+  | { readonly kind: 'captured' }
+  | {
+      readonly kind: 'capture-failed';
+      readonly reason: string;
+      readonly cwd: string;
+      readonly handoffId?: string;
+      readonly revision?: string;
+    };
 
 /** Capture before cleanup can discard the checkout; only a verified capture may release it. */
 async function settleShipValidatorFallback(

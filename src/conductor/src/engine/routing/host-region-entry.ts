@@ -1,5 +1,17 @@
 import { createHash } from 'node:crypto';
-import { copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { ConductorEventEmitter } from '../conductor-event-emitter.js';
 import { resolveFeaturePlanPath } from '../artifacts.js';
@@ -380,7 +392,13 @@ export async function prepareShipValidatorFallbackCheckout(input: {
   readonly emitter?: ConductorEventEmitter;
   readonly git?: GitRunner;
   readonly gitFor?: (cwd: string) => GitRunner;
-}): Promise<{ readonly cwd: string; readonly handoffId: string; readonly revision: string; settle(): Promise<void>; release(): Promise<void> }> {
+}): Promise<{
+  readonly cwd: string;
+  readonly handoffId: string;
+  readonly revision: string;
+  settle(): Promise<void>;
+  release(): Promise<void>;
+}> {
   const git = input.git ?? makeGitRunner(input.worktree);
   const segment = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, '_');
   const fallbackRoot = join(
@@ -476,7 +494,9 @@ export async function prepareShipValidatorFallbackCheckout(input: {
 }
 
 /** Recover retained fallback checkouts before a validator is retried or SHIP advances. */
-export async function recoverRetainedFallbackValidatorHandoffs(worktree: string): Promise<
+export async function recoverRetainedFallbackValidatorHandoffs(
+  worktree: string,
+): Promise<
   | { readonly kind: 'recovered'; readonly ids: readonly string[] }
   | { readonly kind: 'blocked'; readonly checkout: string; readonly detail: string }
 > {
@@ -491,13 +511,29 @@ export async function recoverRetainedFallbackValidatorHandoffs(worktree: string)
   const recovered: string[] = [];
   for (const name of names) {
     let record: { id?: unknown; revision?: unknown; step?: unknown; checkout?: unknown; provisionedPaths?: unknown };
-    try { record = JSON.parse(await readFile(join(directory, name), 'utf8')); } catch (error) {
-      return { kind: 'blocked', checkout: join(directory, name), detail: `recovery record is unreadable: ${String(error)}` };
+    try {
+      record = JSON.parse(await readFile(join(directory, name), 'utf8'));
+    } catch (error) {
+      return {
+        kind: 'blocked',
+        checkout: join(directory, name),
+        detail: `recovery record is unreadable: ${String(error)}`,
+      };
     }
-    if (!isFallbackValidatorHandoffId(record.id) || typeof record.revision !== 'string' || !parseCommitSha(record.revision) ||
-      !SHIP_VALIDATOR_STEPS.has(record.step as StepName) || typeof record.checkout !== 'string' ||
-      !Array.isArray(record.provisionedPaths) || !record.provisionedPaths.every((path) => typeof path === 'string')) {
-      return { kind: 'blocked', checkout: String(record.checkout ?? join(directory, name)), detail: 'recovery record is malformed' };
+    if (
+      !isFallbackValidatorHandoffId(record.id) ||
+      typeof record.revision !== 'string' ||
+      !parseCommitSha(record.revision) ||
+      !SHIP_VALIDATOR_STEPS.has(record.step as StepName) ||
+      typeof record.checkout !== 'string' ||
+      !Array.isArray(record.provisionedPaths) ||
+      !record.provisionedPaths.every((path) => typeof path === 'string')
+    ) {
+      return {
+        kind: 'blocked',
+        checkout: String(record.checkout ?? join(directory, name)),
+        detail: 'recovery record is malformed',
+      };
     }
     try {
       const result = await captureFallbackValidatorHandoff({
@@ -515,7 +551,11 @@ export async function recoverRetainedFallbackValidatorHandoffs(worktree: string)
       recovered.push(record.id);
       void result;
     } catch (error) {
-      return { kind: 'blocked', checkout: record.checkout, detail: error instanceof Error ? error.message : String(error) };
+      return {
+        kind: 'blocked',
+        checkout: record.checkout,
+        detail: error instanceof Error ? error.message : String(error),
+      };
     }
   }
   return { kind: 'recovered', ids: recovered };

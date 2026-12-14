@@ -2793,7 +2793,15 @@ export async function stampGateRunIdentity(
       // attempt's revision when a new run id settles, and never infer this
       // revision at settlement after a concurrent validator may have changed
       // HEAD.
-      JSON.stringify({ ...(runId === existing.runId ? existing : {}), runId, ...(dispatchRevision ? { codeStamp: dispatchRevision } : {}) } satisfies GateCodeStampMarker, null, 2) + '\n',
+      JSON.stringify(
+        {
+          ...(runId === existing.runId ? existing : {}),
+          runId,
+          ...(dispatchRevision ? { codeStamp: dispatchRevision } : {}),
+        } satisfies GateCodeStampMarker,
+        null,
+        2,
+      ) + '\n',
       'utf-8',
     );
   } catch {
