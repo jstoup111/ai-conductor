@@ -197,7 +197,10 @@ export function decideBuildReviewReviewScope(
               : undefined;
 
   if (reason === undefined) {
-    const settled = new Set([...(input.settledHunks ?? []).map(hunkKey), ...authorizedCarries.map(hunkKey)]);
+    // `settledBuildReviewHunks` has already applied live-finding ownership to
+    // replay carries. Do not re-add carries here: doing so would let a carry
+    // override the open finding that deliberately kept the hunk unsettled.
+    const settled = new Set((input.settledHunks ?? []).map(hunkKey));
     const deltaHunks = reviewedHunks.filter((hunk) => !settled.has(hunkKey(hunk)));
     return {
       mode: 'delta',

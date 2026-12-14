@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConductState, StateMutation, StepName } from '../types/index.js';
 import { isRegionStep, type ChildId } from './child-context.js';
@@ -10,6 +9,8 @@ import { readState } from './state.js';
 import { creditKickbackGateLaps, updateKickbackLedger } from './kickback-ledger.js';
 import { makeGitRunner, reverifyOrInvalidateRebaseGate, type RebasePreVerifier } from './rebase.js';
 import type { RestackCause } from './restack/restack-types.js';
+import { currentRelevantInputIdentity, parseRelevantInputIdentity } from './relevant-input-identity.js';
+import { captureReplayPreservationGap } from './replay-preservation-gap.js';
 
 function verdictDigest(verdict: unknown): string {
   // Preservation is this transition's transport envelope, not a new judge
@@ -175,19 +176,9 @@ async function candidateStillCurrent(
     if (head.exitCode !== 0 || head.stdout.trim() !== operation.replay.completedHead) return false;
   }
   for (const identity of candidate.relevantInputIdentities) {
-    const separator = identity.lastIndexOf('@');
-    const path = separator > 0 ? identity.slice(0, separator) : '';
-    const digest = separator > 0 ? identity.slice(separator + 1) : '';
-    if (!path || path.startsWith('/') || path.split('/').includes('..')) return false;
-    if (!/^sha256:[a-f0-9]{64}$/.test(digest)) continue;
-    try {
-      const current = `sha256:${createHash('sha256')
-        .update(await readFile(join(projectRoot, path), 'utf8'))
-        .digest('hex')}`;
-      if (current !== digest) return false;
-    } catch {
-      return false;
-    }
+    const parsed = parseRelevantInputIdentity(identity);
+    if (!parsed) return false;
+    if ((await currentRelevantInputIdentity(projectRoot, parsed.path)) !== `${parsed.path}@${parsed.digest}`) return false;
   }
   return true;
 }
@@ -468,6 +459,15 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
     // A newer ordinary verdict wins.  Do not overwrite it and do not add this
     // operation's preservation metadata to it.
     if (!verdict?.satisfied || verdict.kickback || verdictDigest(verdict) !== original.originalVerdictDigest) continue;
+    const priorLinks = original.links ?? [];
+    const priorEndpoint = priorLinks.at(-1)?.replay.completedHead ?? original.original.codeStamp;
+    const gap = await captureReplayPreservationGap(
+      makeGitRunner(options.projectRoot),
+      priorEndpoint,
+      options.replay.preRebaseHead,
+      original.relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
+    );
+    if (!gap) continue;
     await writeVerdict(
       options.projectRoot,
       gate,
@@ -479,7 +479,7 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
           replay: options.replay,
           relevantInputIdentities: original.relevantInputIdentities,
           operationId: operation.id,
-          links: [...(original.links ?? []), { operationId: operation.id, replay: options.replay }],
+          links: [...priorLinks, { operationId: operation.id, replay: options.replay, gap }],
         },
       },
       childForGate(gate, options.child),

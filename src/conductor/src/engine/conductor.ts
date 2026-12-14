@@ -1985,6 +1985,25 @@ export class Conductor {
         codeStamp: stored.value.codeStamp,
         policy: stored.value.policy,
         recordedFindings,
+        ...(stored.value.assignment === undefined ? {} : { assignment: stored.value.assignment }),
+        ...(stored.value.reviewCoverage === undefined
+          ? {}
+          : {
+              reviewCoverageInventory: {
+                scope: stored.value.reviewCoverage.scope,
+                base: stored.value.reviewCoverage.base,
+                head: stored.value.reviewCoverage.head,
+                units: stored.value.reviewCoverage.units,
+              },
+              reviewCoverageAuthority: {
+                engineContentStamp: stored.value.reviewCoverage.engineContentStamp!,
+                bundle: stored.value.reviewCoverage.bundle!,
+                policyDigest: stored.value.reviewCoverage.policyDigest,
+                sourceDigest: stored.value.reviewCoverage.sourceDigest,
+                projectionVersion: stored.value.reviewCoverage.projectionVersion!,
+                contractVersion: stored.value.reviewCoverage.contractVersion!,
+              },
+            }),
       });
     } catch (error) {
       return `as-built typed verdict could not record remediation findings: ${error instanceof Error ? error.message : String(error)}`;

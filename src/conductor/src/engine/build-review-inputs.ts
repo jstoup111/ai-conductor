@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { basename, dirname, matchesGlob, relative } from 'node:path';
+import { basename, dirname, matchesGlob, relative, posix } from 'node:path';
 import { resolveFreshBase, type GitRunner } from './rebase.js';
 import { resolveChildBase } from './child-cursor.js';
 import type { ChildId } from './child-context.js';
@@ -1117,16 +1117,40 @@ export async function assembleBuildReviewInputs(
   for (const file of changedHunks) {
     const sourceFile = await source.readOptional(file.path);
     if (sourceFile.kind !== 'present') continue;
-    const references = [...sourceFile.value.matchAll(/(?:from\s*|import\s*\()\s*['\"](\.[^'\"]+)['\"]/g)]
+    // Do not manufacture an empty, complete dependency set for syntax we do
+    // not understand. A missing fingerprint is the explicit no-carry signal.
+    if (!/\.[cm]?[jt]sx?$/.test(file.path)) continue;
+    const text = sourceFile.value;
+    const references = [
+      ...text.matchAll(/\b(?:import|export)\s+(?:[^'\"]*?\s+from\s+)?['\"](\.[^'\"]+)['\"]/g),
+      ...text.matchAll(/\bimport\s*\(\s*['\"](\.[^'\"]+)['\"]\s*\)/g),
+      ...text.matchAll(/\brequire\s*\(\s*['\"](\.[^'\"]+)['\"]\s*\)/g),
+    ]
       .map((match) => match[1]!)
       .sort();
+    if (/\b(?:import|require)\s*\(\s*(?!['\"])/.test(text)) continue;
     const dependencies: string[] = [];
     let complete = true;
     for (const reference of references) {
-      const base = dirname(file.path) === '.' ? reference.slice(2) : `${dirname(file.path)}/${reference.slice(2)}`;
+      const base = posix.normalize(posix.join(dirname(file.path), reference));
+      if (base === '..' || base.startsWith('../') || base.startsWith('/')) {
+        complete = false;
+        break;
+      }
       let resolved: string | undefined;
       let bytes: string | undefined;
-      for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}/index.ts`]) {
+      const sourceBase = /\.(?:jsx?|mjs|cjs)$/.test(base) ? base.replace(/\.(?:jsx?|mjs|cjs)$/, '') : base;
+      for (const candidate of [
+        base,
+        sourceBase,
+        `${sourceBase}.ts`,
+        `${sourceBase}.tsx`,
+        `${sourceBase}.mts`,
+        `${sourceBase}.cts`,
+        `${sourceBase}.js`,
+        `${sourceBase}.jsx`,
+        `${sourceBase}/index.ts`,
+      ]) {
         try {
           const read = await source.readOptional(candidate);
           if (read.kind === 'present') {

@@ -384,7 +384,6 @@ function sha256(value: string): string {
  * feature commit as though it were engine content.
  */
 async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: string) {
-  const sourcePaths = projection.changes.changedFiles.map(({ path }) => path);
   const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
@@ -397,10 +396,17 @@ async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: s
       base: projection.changes.base,
       head: projection.changes.head,
       units: projection.criteria.map((criterion) => {
-        const paths = [...new Set([...sourcePaths, ...criterion.requirementAssociations.map(({ path }) => path)])];
+        const unit = projection.assignment.units.find((candidate) => candidate.criterionId === criterion.id);
+        const paths = [
+          ...new Set(
+            (unit?.dependencies ?? []).flatMap((dependency) =>
+              dependency.kind === 'implementation' || dependency.kind === 'requirement' ? [dependency.path] : [],
+            ),
+          ),
+        ];
         return {
           key: `criterion:${criterion.id}`,
-          dependencies: [],
+          dependencies: (unit?.dependencies ?? []).map(prdDependencyIdentity),
           references: paths.map((path) => ({ kind: 'artifact' as const, value: path })),
         };
       }),
@@ -423,7 +429,9 @@ function prdDependencyIdentity(reference: PrdAuditDependencyReference): string {
     ? `criterion\u0000${reference.id}\u0000${reference.digest}`
     : reference.kind === 'requirement'
       ? `requirement\u0000${reference.path}\u0000${reference.requirementId}\u0000${reference.digest ?? ''}`
-      : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
+      : reference.kind === 'task-evidence'
+        ? `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`
+        : `implementation\u0000${reference.path}\u0000${reference.digest}`;
 }
 
 function prdDependencySubject(reference: PrdAuditDependencyReference): string {
@@ -431,7 +439,9 @@ function prdDependencySubject(reference: PrdAuditDependencyReference): string {
     ? `criterion\u0000${reference.id}`
     : reference.kind === 'requirement'
       ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
-      : `task-evidence\u0000${reference.taskId}`;
+      : reference.kind === 'task-evidence'
+        ? `task-evidence\u0000${reference.taskId}`
+        : `implementation\u0000${reference.path}`;
 }
 
 /**
@@ -446,6 +456,13 @@ function changedPrdAuditDependencies(
 ): readonly PrdAuditDependencyReference[] | undefined {
   const old = prior?.assignment;
   if (old === undefined || old.version !== current.version || old.units.length !== current.units.length)
+    return undefined;
+  const priorUnassignable = new Map((old.unassignableImplementation ?? []).map((entry) => [entry.path, entry.digest]));
+  const currentUnassignable = new Map((current.unassignableImplementation ?? []).map((entry) => [entry.path, entry.digest]));
+  if (
+    priorUnassignable.size !== currentUnassignable.size ||
+    [...currentUnassignable].some(([path, digest]) => priorUnassignable.get(path) !== digest)
+  )
     return undefined;
   const oldByCriterion = new Map(old.units.map((unit) => [unit.criterionId, unit]));
   const changed: PrdAuditDependencyReference[] = [];
@@ -3996,6 +4013,7 @@ export class DefaultStepRunner implements StepRunner {
       const candidates = artifacts.filter(
         (artifact) =>
           artifact.result.kind === 'judged' &&
+          artifact.result.verdict === 'PASS' &&
           artifact.reviewScope !== undefined &&
           !('kind' in artifact.reviewScope) &&
           artifact.reviewScope.headSha === replayOperation.replay.preRebaseHead,
@@ -4059,14 +4077,14 @@ export class DefaultStepRunner implements StepRunner {
           (entry) => [`${entry.path}\u0000${entry.contentHash}`, entry] as const,
         ),
       );
-      const dependencyFingerprints = scope.reviewedHunks.map((hunk) =>
-        known.get(`${hunk.path}\u0000${hunk.contentHash}`),
-      );
-      if (dependencyFingerprints.some((entry) => entry === undefined)) return scope;
       return {
         ...scope,
-        dependencyFingerprints:
-          dependencyFingerprints as import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[],
+        // Keep independently known hunks. The absent entries are deliberately
+        // absent, which makes only those hunks ineligible for replay carry.
+        dependencyFingerprints: scope.reviewedHunks.flatMap((hunk) => {
+          const entry = known.get(`${hunk.path}\u0000${hunk.contentHash}`);
+          return entry === undefined ? [] : [entry];
+        }),
       };
     };
     // Candidate ids are the frozen evidence records that back the current
