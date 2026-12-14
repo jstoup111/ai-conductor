@@ -41,6 +41,9 @@ export interface VerifiedRepairEligibilityGate {
   readonly outstanding: readonly string[];
   readonly laps: number;
   readonly cap: number;
+  /** Every charged gate must produce an eligible fresh comparison. */
+  readonly comparison?: 'eligible' | 'missing' | 'ineligible';
+  readonly blocker?: 'new' | 'reopened' | 'uncertain';
 }
 
 /** Decide a complete joined repair before spending any one gate's exception. */
@@ -58,6 +61,12 @@ export function evaluateVerifiedRepairEligibility(input: {
   if (input.refusal) return { kind: 'operator_review', reason: 'refusal' };
   if (input.noOp) return { kind: 'operator_review', reason: 'no-op' };
   if (input.blocker !== undefined) return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };
+  if (
+    input.gates.some(
+      (gate) => gate.comparison === 'missing' || gate.comparison === 'ineligible' || gate.blocker !== undefined,
+    )
+  )
+    return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };
   if (
     input.proposedReferences.length === 0 ||
     new Set(input.proposedReferences).size !== input.proposedReferences.length

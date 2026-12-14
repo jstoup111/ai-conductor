@@ -40,6 +40,16 @@ for the terminal judgment. Do not write `.pipeline/prd-audit.json`, `.pipeline/p
 accepted-widening state, operator decisions, or any other verdict artifact. The engine validates,
 persists, renders, and routes the returned judgment.
 
+### Verified-repair comparison
+
+When the engine includes a `VERIFIED-REPAIR COMPARISON CONTEXT`, return its optional
+`verifiedRepairComparison` object in the supplied native shape. It has the supplied identity,
+one disposition for every prior reference, and a link for every current finding. A `closed`
+disposition repeats the identity and includes non-blank, substantive evidence from this review of
+the fix. A current finding link uses the engine-supplied current finding id; never invent an id or
+claim a closure from matching wording alone. `still_open`, `reopened`, and `uncertain` are honest
+review results, not failures to comply with the schema.
+
 For every supplied criterion, return grounded evidence and rationale with exactly one allowed grade.
 A FIXABLE judgment names exactly one supplied owner. An OVER_SCOPE judgment supplies its closed
 intent relation. Use a no-owner observation only for an actual unowned OVER_SCOPE finding. Never

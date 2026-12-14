@@ -180,7 +180,57 @@ export const PRD_AUDIT_JUDGMENT_SCHEMA = deepFreeze({
         properties: noOwnerProperties,
       },
     },
-    verifiedRepairComparison: { type: 'object' },
+    verifiedRepairComparison: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['identity', 'dispositions', 'currentLinks'],
+      properties: {
+        identity: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['featureId', 'repairId', 'reviewedRevision', 'gate'],
+          properties: {
+            featureId: { type: 'string' },
+            repairId: { type: 'string' },
+            reviewedRevision: { type: 'string' },
+            gate: { const: 'prd_audit' },
+          },
+        },
+        dispositions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['priorReference', 'kind'],
+            properties: {
+              priorReference: { type: 'string' },
+              kind: { type: 'string', enum: ['closed', 'still_open', 'reopened', 'uncertain'] },
+              closure: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['featureId', 'repairId', 'reviewedRevision', 'gate'],
+                properties: {
+                  featureId: { type: 'string' },
+                  repairId: { type: 'string' },
+                  reviewedRevision: { type: 'string' },
+                  gate: { const: 'prd_audit' },
+                },
+              },
+              evidence: { type: 'string' },
+            },
+          },
+        },
+        currentLinks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['findingId'],
+            properties: { findingId: { type: 'string' }, priorReference: { type: 'string' } },
+          },
+        },
+      },
+    },
   },
 } as const);
 
@@ -380,7 +430,10 @@ function verifiedRepairComparison(value: unknown): VerifiedRepairComparison | un
   if (!Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return undefined;
   if (
     !value.dispositions.every((row) => {
-      if (!record(row) || !Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)))
+      if (
+        !record(row) ||
+        !Object.keys(row).every((key) => ['priorReference', 'kind', 'closure', 'evidence'].includes(key))
+      )
         return false;
       if (
         !nonEmptyText(row.priorReference) ||
@@ -388,6 +441,7 @@ function verifiedRepairComparison(value: unknown): VerifiedRepairComparison | un
       )
         return false;
       if (row.closure === undefined) return true;
+      if (row.evidence !== undefined && !nonEmptyText(row.evidence)) return false;
       return (
         record(row.closure) &&
         exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&

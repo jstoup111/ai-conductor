@@ -5913,6 +5913,7 @@ export class Conductor {
         reviewedRevision: string;
         closedReferences: string[];
         outstandingReferences: string[];
+        closureEvidence?: Record<string, string>;
       };
     }> => {
       const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
@@ -5951,6 +5952,9 @@ export class Conductor {
         gate: 'prd_audit' | 'architecture_review_as_built';
         closed: readonly string[];
         outstanding: readonly string[];
+        comparison: 'eligible' | 'missing' | 'ineligible';
+        blocker?: 'new' | 'reopened' | 'uncertain';
+        closureEvidence?: Readonly<Record<string, string>>;
       }> = [];
       if (charges.prd_audit !== undefined && prdAuditVerdict?.verifiedRepairComparison !== undefined) {
         const current = prdAuditVerdict.judgment.criterionJudgments
@@ -5969,14 +5973,20 @@ export class Conductor {
             },
             comparison: prdAuditVerdict.verifiedRepairComparison,
           });
-          if (result.kind === 'eligible')
-            comparisons.push({
-              gate: 'prd_audit',
-              closed: result.closedReferences,
-              outstanding: result.outstandingReferences,
-            });
-        }
-      }
+          comparisons.push(
+            result.kind === 'eligible'
+              ? {
+                  gate: 'prd_audit',
+                  closed: result.closedReferences,
+                  outstanding: result.outstandingReferences,
+                  comparison: 'eligible',
+                  closureEvidence: result.closureEvidence,
+                }
+              : { gate: 'prd_audit', closed: [], outstanding: [], comparison: 'ineligible', blocker: 'uncertain' },
+          );
+        } else comparisons.push({ gate: 'prd_audit', closed: [], outstanding: [], comparison: 'missing' });
+      } else if (charges.prd_audit !== undefined)
+        comparisons.push({ gate: 'prd_audit', closed: [], outstanding: [], comparison: 'missing' });
       if (charges.architecture_review_as_built !== undefined) {
         const verdict = await readAsBuiltVerdict(this.projectRoot);
         const previous = prior.evidence.gates.architecture_review_as_built;
@@ -5998,13 +6008,30 @@ export class Conductor {
             },
             comparison: verdict.value.verifiedRepairComparison,
           });
-          if (result.kind === 'eligible')
-            comparisons.push({
-              gate: 'architecture_review_as_built',
-              closed: result.closedReferences,
-              outstanding: result.outstandingReferences,
-            });
-        }
+          comparisons.push(
+            result.kind === 'eligible'
+              ? {
+                  gate: 'architecture_review_as_built',
+                  closed: result.closedReferences,
+                  outstanding: result.outstandingReferences,
+                  comparison: 'eligible',
+                  closureEvidence: result.closureEvidence,
+                }
+              : {
+                  gate: 'architecture_review_as_built',
+                  closed: [],
+                  outstanding: [],
+                  comparison: 'ineligible',
+                  blocker: 'uncertain',
+                },
+          );
+        } else
+          comparisons.push({
+            gate: 'architecture_review_as_built',
+            closed: [],
+            outstanding: [],
+            comparison: 'missing',
+          });
       }
       const proposed = [...new Set(comparisons.flatMap((comparison) => comparison.outstanding))];
       const eligibility = evaluateVerifiedRepairEligibility({
@@ -6014,6 +6041,8 @@ export class Conductor {
             gate,
             closed: comparison?.closed ?? [],
             outstanding: comparison?.outstanding ?? [],
+            comparison: comparison?.comparison ?? 'missing',
+            ...(comparison?.blocker === undefined ? {} : { blocker: comparison.blocker }),
             laps: ledger.gates[gate]?.laps ?? 0,
             cap:
               ledger.gates[gate]?.effectiveLapCap ??
@@ -6031,6 +6060,7 @@ export class Conductor {
               reviewedRevision: prior.evidence.reviewedRevision,
               closedReferences: comparisons.flatMap((comparison) => comparison.closed),
               outstandingReferences: [...eligibility.references],
+              closureEvidence: Object.assign({}, ...comparisons.map((comparison) => comparison.closureEvidence ?? {})),
             },
           }
         : { baseline };
@@ -13351,6 +13381,7 @@ export class Conductor {
                   gates: readonly ('prd_audit' | 'architecture_review_as_built')[];
                   closedReferences: string[];
                   outstandingReferences: string[];
+                  closureEvidence?: Record<string, string>;
                 }
               | undefined;
             const pendingVerifiedRepair = settlementLedger.pendingRepair?.verifiedRepair;
@@ -13380,6 +13411,7 @@ export class Conductor {
                     >,
                     closedReferences: pendingVerifiedRepair.closedReferences,
                     outstandingReferences: pendingVerifiedRepair.outstandingReferences,
+                    closureEvidence: pendingVerifiedRepair.closureEvidence,
                   };
                 }
               }

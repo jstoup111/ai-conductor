@@ -11,6 +11,17 @@ const gate = (
 ) => ({ gate: name, closed, outstanding, laps, cap });
 
 describe('verified repair eligibility', () => {
+  it('stops before spending when a non-exhausted participating gate has no eligible comparison', () => {
+    expect(
+      evaluateVerifiedRepairEligibility({
+        proposedReferences: ['B'],
+        gates: [
+          { gate: 'prd_audit', laps: 3, cap: 3, closed: ['A'], outstanding: ['B'], comparison: 'eligible' },
+          { gate: 'architecture_review_as_built', laps: 1, cap: 3, closed: [], outstanding: [], comparison: 'missing' },
+        ],
+      }),
+    ).toEqual({ kind: 'operator_review', reason: 'new-or-reopened-blocker' });
+  });
   it('authorizes B and C together after A closes', () => {
     expect(
       evaluateVerifiedRepairEligibility({

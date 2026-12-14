@@ -16,7 +16,12 @@ function comparison(overrides: Partial<VerifiedRepairComparison> = {}): Verified
   return {
     identity,
     dispositions: [
-      { priorReference: 'A', kind: 'closed', closure: identity },
+      {
+        priorReference: 'A',
+        kind: 'closed',
+        closure: identity,
+        evidence: 'The current implementation covers the repaired condition.',
+      },
       { priorReference: 'B', kind: 'still_open' },
     ],
     currentLinks: [{ findingId: 'B-renamed', priorReference: 'B' }],
@@ -33,7 +38,12 @@ describe('verified repair comparison', () => {
         expectedIdentity: identity,
         comparison: comparison(),
       }),
-    ).toEqual({ kind: 'eligible', closedReferences: ['A'], outstandingReferences: ['B'] });
+    ).toEqual({
+      kind: 'eligible',
+      closedReferences: ['A'],
+      outstandingReferences: ['B'],
+      closureEvidence: { A: 'The current implementation covers the repaired condition.' },
+    });
   });
 
   it('denies a disappeared completed task without closure evidence', () => {
@@ -53,6 +63,22 @@ describe('verified repair comparison', () => {
     ).toEqual({ kind: 'operator_review', reason: 'missing-closure-evidence' });
   });
 
+  it('refuses an identity-only closure without substantive evidence', () => {
+    expect(
+      evaluateVerifiedRepairComparison({
+        priorReferences: prior,
+        currentFindingIds: current,
+        expectedIdentity: identity,
+        comparison: comparison({
+          dispositions: [
+            { priorReference: 'A', kind: 'closed', closure: identity },
+            { priorReference: 'B', kind: 'still_open' },
+          ],
+        }),
+      }),
+    ).toEqual({ kind: 'operator_review', reason: 'missing-closure-evidence' });
+  });
+
   it.each([
     ['an earlier revision', { ...identity, reviewedRevision: 'c'.repeat(40) }],
     ['another repair', { ...identity, repairId: 'repair-other' }],
@@ -65,7 +91,7 @@ describe('verified repair comparison', () => {
         expectedIdentity: identity,
         comparison: comparison({
           dispositions: [
-            { priorReference: 'A', kind: 'closed', closure },
+            { priorReference: 'A', kind: 'closed', closure, evidence: 'Current review evidence.' },
             { priorReference: 'B', kind: 'still_open' },
           ],
         }),
@@ -74,11 +100,11 @@ describe('verified repair comparison', () => {
   });
 
   it.each([
-    ['omitted', [{ priorReference: 'A', kind: 'closed', closure: identity }]],
+    ['omitted', [{ priorReference: 'A', kind: 'closed', closure: identity, evidence: 'Current review evidence.' }]],
     [
       'contradictory',
       [
-        { priorReference: 'A', kind: 'closed', closure: identity },
+        { priorReference: 'A', kind: 'closed', closure: identity, evidence: 'Current review evidence.' },
         { priorReference: 'A', kind: 'still_open' },
         { priorReference: 'B', kind: 'still_open' },
       ],
@@ -86,8 +112,8 @@ describe('verified repair comparison', () => {
     [
       'duplicate',
       [
-        { priorReference: 'A', kind: 'closed', closure: identity },
-        { priorReference: 'A', kind: 'closed', closure: identity },
+        { priorReference: 'A', kind: 'closed', closure: identity, evidence: 'Current review evidence.' },
+        { priorReference: 'A', kind: 'closed', closure: identity, evidence: 'Current review evidence.' },
         { priorReference: 'B', kind: 'still_open' },
       ],
     ],

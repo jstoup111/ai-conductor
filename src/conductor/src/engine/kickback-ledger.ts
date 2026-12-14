@@ -142,6 +142,7 @@ export interface PendingRepair {
     reviewedRevision: string;
     closedReferences: string[];
     outstandingReferences: string[];
+    closureEvidence?: Record<string, string>;
   };
   /**
    * The complete review snapshot that admitted ordinary work.  It is retained
@@ -181,6 +182,8 @@ export interface VerifiedRepairGrant {
   /** Evidence retained for inspection; it is never inferred from task text. */
   closedReferences?: string[];
   outstandingReferences?: string[];
+  /** Evidence is retained per closed baseline finding for inspection. */
+  closureEvidence?: Record<string, string>;
 }
 
 /** Later verification remains attached to the grant and cannot change its owner. */
@@ -682,7 +685,14 @@ function isPendingRepair(value: unknown): value is PendingRepair {
       !['featureId', 'repairId', 'reviewedRevision'].every((key) => isNonEmptyString(evidence[key])) ||
       !['closedReferences', 'outstandingReferences'].every(
         (key) => Array.isArray(evidence[key]) && (evidence[key] as unknown[]).every(isNonEmptyString),
-      )
+      ) ||
+      (evidence.closureEvidence !== undefined &&
+        (typeof evidence.closureEvidence !== 'object' ||
+          evidence.closureEvidence === null ||
+          Array.isArray(evidence.closureEvidence) ||
+          !Object.entries(evidence.closureEvidence).every(
+            ([reference, text]) => isNonEmptyString(reference) && isNonEmptyString(text),
+          )))
     )
       return false;
   }
@@ -765,7 +775,14 @@ function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGrant {
     (grant.closedReferences === undefined ||
       (Array.isArray(grant.closedReferences) && grant.closedReferences.every(isNonEmptyString))) &&
     (grant.outstandingReferences === undefined ||
-      (Array.isArray(grant.outstandingReferences) && grant.outstandingReferences.every(isNonEmptyString)))
+      (Array.isArray(grant.outstandingReferences) && grant.outstandingReferences.every(isNonEmptyString))) &&
+    (grant.closureEvidence === undefined ||
+      (typeof grant.closureEvidence === 'object' &&
+        grant.closureEvidence !== null &&
+        !Array.isArray(grant.closureEvidence) &&
+        Object.entries(grant.closureEvidence).every(
+          ([reference, evidence]) => isNonEmptyString(reference) && isNonEmptyString(evidence),
+        )))
   );
 }
 
@@ -2088,6 +2105,7 @@ export async function settlePendingRepair(
       gates: settled.grant.gates ?? [],
       closedReferences: settled.grant.closedReferences ?? [],
       outstandingReferences: settled.grant.outstandingReferences ?? [],
+      closureEvidence: settled.grant.closureEvidence ?? {},
     });
   }
   return settled.result;
