@@ -132,6 +132,7 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'codex_doctor_timeout_seconds',
     'mergeable_autoresolve',
     'stacked_prs',
+    'verified_repair_extension',
     'build_review',
     'prd_audit',
     'plan_review',
@@ -190,6 +191,7 @@ export const CONFIG_CONSUMER_KEY_SETS = {
   harness_self_host_build_auth: ['mode', 'token_path'],
   mergeable_autoresolve: ['enabled', 'cooldownMinutes', 'suiteCommand'],
   stacked_prs: ['enabled', 'max_slices', 'route_whole_feature_fixes', 'max_restack_cascades'],
+  verified_repair_extension: ['enabled', 'threshold_usd'],
   'steps.parallel': ['name', 'skill', 'model', 'effort', 'advisory'],
   'steps.by_tier': ['model', 'effort', 'max_retries'],
   'build_review.adjudication': ['enabled'],
@@ -1382,6 +1384,11 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
   // stacked_prs — opt-in stacked pull requests.
   if (obj.stacked_prs !== undefined) {
     const err = validateStackedPrsBlock(obj.stacked_prs);
+    if (err) return { ok: false, error: err };
+  }
+
+  if (obj.verified_repair_extension !== undefined) {
+    const err = validateVerifiedRepairExtensionBlock(obj.verified_repair_extension);
     if (err) return { ok: false, error: err };
   }
 
@@ -3181,6 +3188,32 @@ function validateStackedPrsBlock(raw: unknown): ConfigError | null {
   }
   const restackCascadeError = validateRemediationLapCap(obj.max_restack_cascades, 'stacked_prs.max_restack_cascades');
   if (restackCascadeError) return restackCascadeError;
+  return null;
+}
+
+function validateVerifiedRepairExtensionBlock(raw: unknown): ConfigError | null {
+  if (!isPlainObject(raw)) {
+    return { type: 'validation_error', message: 'verified_repair_extension must be an object' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const allowed = new Set<string>(CONFIG_CONSUMER_KEY_SETS.verified_repair_extension);
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      return { type: 'validation_error', message: `Unknown key in verified_repair_extension: "${key}"` };
+    }
+  }
+  if (obj.enabled !== undefined && typeof obj.enabled !== 'boolean') {
+    return { type: 'validation_error', message: 'verified_repair_extension.enabled must be a boolean' };
+  }
+  if (
+    obj.threshold_usd !== undefined &&
+    (typeof obj.threshold_usd !== 'number' || !Number.isFinite(obj.threshold_usd) || obj.threshold_usd < 0)
+  ) {
+    return {
+      type: 'validation_error',
+      message: 'verified_repair_extension.threshold_usd must be a finite nonnegative number',
+    };
+  }
   return null;
 }
 

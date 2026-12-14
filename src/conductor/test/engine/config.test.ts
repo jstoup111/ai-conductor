@@ -38,6 +38,7 @@ import { PR_BODY_FLOOR_MARKER } from '../../src/engine/halt-pr-rehabilitation.js
 import { HALT_PR_BANNER_SENTINEL, NEEDS_REMEDIATION_BODY_MARKER } from '../../src/engine/pr-labels.js';
 import { collectProviderModelSelections } from '../../src/engine/provider-model-config.js';
 import { buildStepRegistry } from '../../src/engine/steps.js';
+import { resolveVerifiedRepairPolicyForWorktree } from '../../src/engine/verified-repair-policy.js';
 
 describe('config', () => {
   let tmpDir: string;
@@ -3387,6 +3388,73 @@ steps:
       });
       if (!result.ok) return;
       expect(result.config.stacked_prs).not.toHaveProperty('max_restack_cascades');
+    });
+  });
+
+  // Covers: task:1
+  describe('verified_repair_extension', () => {
+    it('accepts explicit permission with an optional finite nonnegative threshold', () => {
+      expect(validateConfig({ verified_repair_extension: { enabled: true } })).toMatchObject({
+        ok: true,
+        config: { verified_repair_extension: { enabled: true } },
+      });
+      expect(validateConfig({ verified_repair_extension: { enabled: true, threshold_usd: 0 } })).toMatchObject({
+        ok: true,
+        config: { verified_repair_extension: { enabled: true, threshold_usd: 0 } },
+      });
+    });
+
+    it.each([
+      [{ enabled: 'yes' }, 'verified_repair_extension.enabled must be a boolean'],
+      [{ enabled: true, unexpected: true }, 'Unknown key in verified_repair_extension: "unexpected"'],
+      [{ enabled: true, threshold_usd: -1 }, 'verified_repair_extension.threshold_usd must be a finite nonnegative number'],
+      [{ enabled: true, threshold_usd: '10' }, 'verified_repair_extension.threshold_usd must be a finite nonnegative number'],
+      [{ enabled: true, threshold_usd: Number.NaN }, 'verified_repair_extension.threshold_usd must be a finite nonnegative number'],
+    ])('rejects invalid configuration %#', (verified_repair_extension, message) => {
+      expect(validateConfig({ verified_repair_extension })).toEqual({
+        ok: false,
+        error: { type: 'validation_error', message },
+      });
+    });
+
+    it('reads verified repair permission only from the resolved main checkout', async () => {
+      const userDir = join(tmpDir, 'user');
+      await mkdir(userDir, { recursive: true });
+      await writeFile(join(userDir, 'config.yml'), 'verified_repair_extension:\n  enabled: true\n  threshold_usd: 3\n');
+      process.env.AI_CONDUCTOR_USER_CONFIG_DIR = userDir;
+      await writeFile(join(tmpDir, '.ai-conductor', 'config.yml'), '{}\n');
+
+      await expect(
+        resolveVerifiedRepairPolicyForWorktree(join(tmpDir, 'linked-worktree'), {
+          resolveMainRepoRootStrict: async () => tmpDir,
+        }),
+      ).resolves.toEqual({ enabled: false });
+
+      await writeFile(
+        join(tmpDir, '.ai-conductor', 'config.yml'),
+        'verified_repair_extension:\n  enabled: false\n  threshold_usd: 2\n',
+      );
+      await expect(
+        resolveVerifiedRepairPolicyForWorktree(join(tmpDir, 'linked-worktree'), {
+          resolveMainRepoRootStrict: async () => tmpDir,
+        }),
+      ).resolves.toEqual({ enabled: false });
+
+      await writeFile(
+        join(tmpDir, '.ai-conductor', 'config.yml'),
+        'verified_repair_extension:\n  enabled: true\n  threshold_usd: 0\n',
+      );
+      await expect(
+        resolveVerifiedRepairPolicyForWorktree(join(tmpDir, 'linked-worktree'), {
+          resolveMainRepoRootStrict: async () => tmpDir,
+        }),
+      ).resolves.toEqual({ enabled: true, thresholdUsd: 0 });
+
+      await expect(
+        resolveVerifiedRepairPolicyForWorktree(join(tmpDir, 'not-a-repository'), {
+          resolveMainRepoRootStrict: async () => null,
+        }),
+      ).resolves.toEqual({ enabled: false });
     });
   });
 
