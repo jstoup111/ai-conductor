@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection.js';
+import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection-runtime.js';
 import { createFinishPresentationRepair } from '../../src/engine/finish-presentation-repair.js';
 import { resolveFeatureRemoteMutation } from '../../src/engine/remote-git-operations.js';
 import { resolveRunSourceRef } from '../../src/engine/run-provenance.js';

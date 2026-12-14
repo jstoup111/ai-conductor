@@ -12,11 +12,8 @@ import {
 } from './remediation-case-store.js';
 import { parseCoherenceArtifact, type CoherenceRow } from './coherence-parse.js';
 import { parseCoherenceWaiverDeclaration } from './engineer/coherence-waiver.js';
-import { parsePlanTaskBodies, parsePlanTaskDoneWhen, parsePlanTaskStoryIds } from './plan-task-parse.js';
-import { collectUnverifiedDoneWhenChecks } from './done-when-test-reference.js';
 import { resolveFeatureStoriesRef } from './plan-stories-reference.js';
 import { resolveFeatureArtifact, worktreeManifestSource } from './feature-manifest-source.js';
-import { makeGitRunner, originDefaultBranch, resolveBase, type GitRunner } from './rebase.js';
 import { readSealedStoryCriteria, splitStoryBlocks } from './story-criteria.js';
 import type { PrdAuditRequirementAssociation } from './prd-audit-contract.js';
 import { PRD_AUDIT_HISTORY_PATH, prdAuditHistoryDigest, readPrdAuditHistory } from './prd-audit-history.js';
@@ -89,6 +86,50 @@ export interface PrdAuditProjectionLimits {
   readonly historyBytes: number;
   readonly totalBytes: number;
 }
+
+/**
+ * The projection core stays below lifecycle completion and rebase orchestration.
+ * Its runtime adapter owns these engine-facing inputs, preventing a projection
+ * from becoming a dependency of the verdict readers that consume it.
+ */
+export interface PrdAuditProjectionDependencies {
+  readonly resolveFeaturePlanPath: (projectRoot: string, featureDesc: string | undefined) => Promise<string | undefined>;
+  readonly buildArtifactResolutionContext: (
+    projectRoot: string,
+    options: { readonly planPath: string; readonly featureDesc: string | undefined },
+  ) => Promise<PrdAuditArtifactResolutionContext>;
+  readonly resolveFeaturePrdPaths: (
+    projectRoot: string,
+    context: PrdAuditArtifactResolutionContext,
+  ) => Promise<string[]>;
+  readonly parsePlanTaskBodies: (plan: string) => Map<string, string>;
+  readonly parsePlanTaskDoneWhen: (plan: string) => PrdAuditParsedDoneWhen;
+  readonly parsePlanTaskStoryIds: (task: string) => string[];
+  readonly collectUnverifiedDoneWhenChecks: (status: unknown) => PrdAuditProjection['unverifiedDoneWhen'];
+  readonly makeGitRunner: (projectRoot: string) => PrdAuditProjectionGitRunner;
+  readonly originDefaultBranch: (git: PrdAuditProjectionGitRunner) => Promise<string | null>;
+  readonly resolveBase: (git: PrdAuditProjectionGitRunner, localBase: string) => Promise<{ readonly ref: string }>;
+}
+
+export interface PrdAuditArtifactResolutionContext {
+  readonly planPath?: string;
+  readonly activePlanPath?: string;
+  readonly featureDesc?: string;
+  readonly featureIdentities: readonly string[];
+  readonly changedPaths: ReadonlySet<string>;
+}
+
+export interface PrdAuditParsedDoneWhen extends Map<string, string[]> {
+  readonly malformedTaskIds: ReadonlySet<string>;
+}
+
+export interface PrdAuditProjectionGitResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export type PrdAuditProjectionGitRunner = (args: string[]) => Promise<PrdAuditProjectionGitResult>;
 
 export interface PrdAuditProjection {
   readonly version: typeof PRD_AUDIT_PROJECTION_VERSION;
@@ -574,7 +615,10 @@ function boundedDiffExcerpts(
   return { excerpts, omittedFiles };
 }
 
-async function discoverLocalBase(git: GitRunner): Promise<string> {
+async function discoverLocalBase(
+  git: PrdAuditProjectionGitRunner,
+  originDefaultBranch: PrdAuditProjectionDependencies['originDefaultBranch'],
+): Promise<string> {
   const fromOrigin = await originDefaultBranch(git);
   if (fromOrigin) return fromOrigin;
   const current = (await git(['symbolic-ref', '--short', 'HEAD'])).stdout.trim();
@@ -590,9 +634,13 @@ async function discoverLocalBase(git: GitRunner): Promise<string> {
 
 async function scopedChanges(
   projectRoot: string,
+  dependencies: Pick<
+    PrdAuditProjectionDependencies,
+    'makeGitRunner' | 'originDefaultBranch' | 'resolveBase'
+  >,
 ): Promise<Extract<PrdAuditProjectionResult, { ok: true }>['projection']['changes'] | undefined> {
-  const git = makeGitRunner(projectRoot);
-  const base = await resolveBase(git, await discoverLocalBase(git));
+  const git = dependencies.makeGitRunner(projectRoot);
+  const base = await dependencies.resolveBase(git, await discoverLocalBase(git, dependencies.originDefaultBranch));
   const [baseSha, headSha] = await Promise.all([git(['rev-parse', base.ref]), git(['rev-parse', 'HEAD'])]);
   if (baseSha.exitCode !== 0 || headSha.exitCode !== 0) return undefined;
   const mergeBase = await git(['merge-base', baseSha.stdout.trim(), headSha.stdout.trim()]);
@@ -690,19 +738,14 @@ async function wideningHistory(projectRoot: string, activeFeature: string): Prom
 }
 
 /** Build the engine-owned source projection used by the managed PRD audit. */
-export async function buildPrdAuditProjection(
+export async function buildPrdAuditProjectionCore(
   projectRoot: string,
-  featureDesc?: string,
-  limitOverrides: Partial<PrdAuditProjectionLimits> = {},
+  featureDesc: string | undefined,
+  limitOverrides: Partial<PrdAuditProjectionLimits>,
+  dependencies: PrdAuditProjectionDependencies,
   dispatchingAttemptId?: string,
 ): Promise<PrdAuditProjectionResult> {
-  // `artifacts` reads typed audit verdicts for gate completion, which in turn
-  // import this projection. Resolve this shared selection seam only when an
-  // audit is actually built so the projection stays below that completion
-  // layer (and its static dependency graph remains acyclic).
-  const { buildArtifactResolutionContext, resolveFeaturePlanPath, resolveFeaturePrdPaths } =
-    await import('./artifacts.js');
-  const planPath = await resolveFeaturePlanPath(projectRoot, featureDesc);
+  const planPath = await dependencies.resolveFeaturePlanPath(projectRoot, featureDesc);
   if (!planPath) return { ok: false, fault: { dimension: 'plan', detail: 'active plan is unavailable' } };
 
   let plan: string;
@@ -736,11 +779,11 @@ export async function buildPrdAuditProjection(
       fault: { source: storiesRepoPath, dimension: 'malformed-criteria', detail: parsedCriteria.malformed.join('; ') },
     };
   }
-  const taskBodies = parsePlanTaskBodies(plan);
-  const doneWhen = parsePlanTaskDoneWhen(plan);
+  const taskBodies = dependencies.parsePlanTaskBodies(plan);
+  const doneWhen = dependencies.parsePlanTaskDoneWhen(plan);
   const tasks = [...taskBodies].map(([id, body]) => ({
     id,
-    storyIds: parsePlanTaskStoryIds(body),
+    storyIds: dependencies.parsePlanTaskStoryIds(body),
     doneWhen: doneWhen.get(id) ?? [],
   }));
   if (doneWhen.malformedTaskIds.size > 0) {
@@ -790,8 +833,8 @@ export async function buildPrdAuditProjection(
     }
   }
 
-  const context = await buildArtifactResolutionContext(projectRoot, { planPath, featureDesc });
-  const prdPaths = await resolveFeaturePrdPaths(projectRoot, context);
+  const context = await dependencies.buildArtifactResolutionContext(projectRoot, { planPath, featureDesc });
+  const prdPaths = await dependencies.resolveFeaturePrdPaths(projectRoot, context);
   if (prdPaths.length === 0 && Array.isArray(coherence) && coherence.some((row) => row.rowClass === 'fr')) {
     return { ok: false, fault: { dimension: 'prd', detail: 'active PRD required by coherence is unavailable' } };
   }
@@ -868,7 +911,7 @@ export async function buildPrdAuditProjection(
     // means no explicit unverified close, rather than an audit input fault.
   }
   const [changes, history, lapHistory] = await Promise.all([
-    scopedChanges(projectRoot),
+    scopedChanges(projectRoot, dependencies),
     wideningHistory(projectRoot, basename(planPath, '.md')),
     readPrdAuditHistory(projectRoot),
   ]);
@@ -917,7 +960,7 @@ export async function buildPrdAuditProjection(
     criteria,
     assignment: buildPrdAuditAssignment(criteria, tasks),
     tasks,
-    unverifiedDoneWhen: collectUnverifiedDoneWhenChecks(taskStatus),
+    unverifiedDoneWhen: dependencies.collectUnverifiedDoneWhenChecks(taskStatus),
     prd,
     coherence,
     changes,
