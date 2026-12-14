@@ -333,13 +333,19 @@ import { runCopyEquivalence } from './copy-equivalence.js';
 import { renderAsBuiltPolicyPrompt, resolveAsBuiltPolicy, type AsBuiltPolicyConfig } from './as-built-policy.js';
 import {
   AS_BUILT_VERDICT_SCHEMA,
+  AS_BUILT_VERDICT_CONTRACT_VERSION,
   hasCompleteAsBuiltCoverage,
   renderAsBuiltVerdictShape,
   resolveAsBuiltReferences,
   stampAsBuiltFindingIds,
   validateAsBuiltVerdict,
 } from './as-built-contract.js';
-import { buildAsBuiltProjection, renderAsBuiltProjection } from './as-built-projection.js';
+import {
+  AS_BUILT_PROJECTION_VERSION,
+  buildAsBuiltProjection,
+  renderAsBuiltProjection,
+  type AsBuiltProjection,
+} from './as-built-projection.js';
 import { persistAsBuiltVerdict } from './as-built-verdict-store.js';
 import {
   PRD_AUDIT_JUDGMENT_SCHEMA,
@@ -399,6 +405,46 @@ async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: s
       sourceDigest: sha256(JSON.stringify({ ...projection, changes: stableChanges })),
       projectionVersion: `v${PRD_AUDIT_PROJECTION_VERSION}`,
       contractVersion: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
+    },
+  };
+}
+
+/** Engine-owned replay authority for a complete as-built judgment. */
+async function asBuiltReviewCoverage(
+  projection: AsBuiltProjection,
+  feature: string,
+  codeStamp: string | null,
+) {
+  const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
+  const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
+    ? publishedEngineStamp
+    : createHash('sha256')
+        .update(await readFile(fileURLToPath(import.meta.url), 'utf8'), 'utf8')
+        .digest('hex')
+        .slice(0, 12);
+  const stableProjection = { ...projection, diff: { ...projection.diff, hunks: undefined } };
+  const head = codeStamp ?? 'unavailable-head';
+  return {
+    reviewCoverageInventory: {
+      scope: { feature },
+      base: head,
+      head,
+      units: projection.assignment.obligations.map((obligation) => ({
+        key: obligation.key,
+        dependencies: [],
+        references:
+          obligation.references.length > 0
+            ? obligation.references.map((reference) => ({ kind: 'artifact' as const, value: reference.path }))
+            : [{ kind: 'artifact' as const, value: '<global>' }],
+      })),
+    },
+    reviewCoverageAuthority: {
+      engineContentStamp: engineStamp,
+      bundle: 'architecture-review-as-built',
+      policyDigest: sha256(JSON.stringify(projection.policy)),
+      sourceDigest: sha256(JSON.stringify(stableProjection)),
+      projectionVersion: `v${AS_BUILT_PROJECTION_VERSION}`,
+      contractVersion: AS_BUILT_VERDICT_CONTRACT_VERSION,
     },
   };
 }
@@ -1786,11 +1832,11 @@ export class DefaultStepRunner implements StepRunner {
           // positively accounted for every engine-selected obligation.  The
           // projection remains the source of the keys and locations; provider
           // prose cannot add or retain an obligation by itself.
-          if (
-            assignedCoverage.length > 0 &&
-            (validated.verdict.verdict === 'APPROVED' || validated.verdict.verdict === 'APPROVED WITH DRIFT NOTES') &&
-            !hasCompleteAsBuiltCoverage(validated.verdict.coverage, assignedCoverage)
-          ) {
+          const completesGate =
+            validated.verdict.verdict === 'APPROVED' ||
+            validated.verdict.verdict === 'APPROVED WITH DRIFT NOTES' ||
+            (validated.verdict.verdict === 'PLAN_GAP' && validated.verdict.outcomeDelivered);
+          if (assignedCoverage.length > 0 && completesGate && !hasCompleteAsBuiltCoverage(validated.verdict.coverage, assignedCoverage)) {
             return {
               ...this.toStepRunResult(step, result),
               success: false,
@@ -1809,10 +1855,14 @@ export class DefaultStepRunner implements StepRunner {
           const head = await this.gitRunner(['rev-parse', 'HEAD']);
           const codeStamp = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
           const attemptId = opts?.runId ?? this.runId;
+          const coverage = completesGate && projection.projection.assignment.obligations.length > 0
+            ? await asBuiltReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir), codeStamp)
+            : undefined;
           await persistAsBuiltVerdict(this.projectDir, stampAsBuiltFindingIds(references.verdict, attemptId), {
             attemptId,
             codeStamp,
             policy: projection.projection.policy,
+            ...(coverage ?? {}),
           });
           return this.toStepRunResult(step, result);
         }

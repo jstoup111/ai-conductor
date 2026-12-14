@@ -2762,6 +2762,12 @@ export async function applyRebaseVerdicts(
       return assertNeverRebaseOutcome(outcome);
   }
 
+  // The preceding applied operation is the authority for a chained replay.
+  // Capture it before publishing this move's provisional `applying` fence:
+  // reading it afterwards observes the new descriptor and makes a valid
+  // second rebase look like it has no predecessor.
+  const previousRebaseOperation = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
+
   // A completed file-changing rebase is a cross-file operation.  Publish its
   // `applying` fence before pre-verification or any downstream gate record is
   // touched, so an interruption cannot expose a mixture of old PASS evidence
@@ -2872,10 +2878,6 @@ export async function applyRebaseVerdicts(
           outcome.documentInputs,
         )
       : undefined;
-  // Capture the last applied fence before publishing this move's applying
-  // marker. Consecutive unrelated rebases otherwise erase the predecessor
-  // that proves the carried verdict's lineage.
-  const previousRebaseOperation = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
   // ADR-2026-07-20 amendment: a replay that CHANGED the feature's own
   // contribution leaves the document-bound judged gates' inputs intact, so
   // the path classifier preserves them — but whether the resolved diff now

@@ -213,6 +213,15 @@ export async function completeInterruptedRebaseOperation(
       usableCandidates.push(candidate);
       continue;
     }
+    // An ordinary failure or kickback written after the interrupted replay is
+    // newer authority than its stale preservation candidate.  It already
+    // keeps the gate outstanding; replacing it with a generic rebase
+    // invalidation would erase the actionable failure and make recovery
+    // non-idempotent.
+    if (verdict && (!verdict.satisfied || verdict.kickback)) {
+      invalidated.push(candidate.gate);
+      continue;
+    }
     const result = await reverifyOrInvalidateRebaseGate(
       options.projectRoot,
       candidate.gate,
