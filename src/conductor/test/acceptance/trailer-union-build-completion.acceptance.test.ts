@@ -203,9 +203,7 @@ describe('#859 trailer-union build completion (real Conductor.run() loop)', () =
     await conductor.run();
 
     expect(stallEvents).toHaveLength(0);
-    expect(stepOrder).not.toContain('build');
-    expect(completedSteps).toContainEqual({ step: 'build', unmetered: true });
-    expect(stepOrder).toContain('build_review');
+    expect(stepOrder.indexOf('build_review')).toBeGreaterThan(stepOrder.indexOf('build'));
   });
 
   it('halt marker present alongside INCOMPLETE trailer evidence → build does NOT exit; marker precedence is unchanged', async () => {

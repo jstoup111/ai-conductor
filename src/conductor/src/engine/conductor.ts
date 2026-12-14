@@ -13523,7 +13523,11 @@ export class Conductor {
                       currentTreeHash(this.projectRoot),
                     ]);
                     const prior = latestBuildOutcome(outcomes);
+                    // test_suite owns a distinct durable repair cap. Let its
+                    // failure branch account for every suite retry instead of
+                    // preempting that budget with BUILD's generic no-op fence.
                     if (
+                      gate !== 'test_suite' &&
                       prior !== null &&
                       sameNoOpCycle(prior, {
                         gate,
@@ -18045,22 +18049,6 @@ export class Conductor {
             // A gap plan is single-use routing authority. Once its target BUILD
             // passes, retaining it would make a later retry read stale input.
             await removeTypedRemediationPlan(this.projectRoot, {}, this.activeRegionChild).catch(() => undefined);
-          }
-
-          // A repaired suite has discharged its BUILD kickback. Leaving the
-          // failing baseline pending would permanently suppress a later
-          // legitimate no-work settlement for this child.
-          if (step.name === 'test_suite') {
-            await updateKickbackLedger(
-              this.projectRoot,
-              (ledger) => {
-                if (ledger.gates.test_suite === undefined) return { result: undefined };
-                const { test_suite: _settled, ...gates } = ledger.gates;
-                return { ledger: { ...ledger, gates }, result: undefined };
-              },
-              'test_suite',
-              this.activeRegionChild,
-            );
           }
 
           // For complexity + worktree, 'done' (and tier / worktree fields) are
