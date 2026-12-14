@@ -374,7 +374,9 @@ describe('validation-group dispatch handshake retries', () => {
     }).run();
 
     expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(2);
-    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(1);
+    // manual_test owns the all-runtime surface, so a sibling's product
+    // commit invalidates it just as it invalidates the audited verdict.
+    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(2);
     expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
     // The rerun wrote a second, current typed audit verdict; valid siblings
     // were not relaunched while the group restaged around the changed input.

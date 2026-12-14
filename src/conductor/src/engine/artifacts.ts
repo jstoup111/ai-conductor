@@ -2774,7 +2774,12 @@ async function readGateCodeStampMarker(path: string): Promise<GateCodeStampMarke
 }
 
 /** Records the engine-owned identity of a verdict dispatch at settle. */
-export async function stampGateRunIdentity(dir: string, step: StepName, runId: string | undefined): Promise<void> {
+export async function stampGateRunIdentity(
+  dir: string,
+  step: StepName,
+  runId: string | undefined,
+  dispatchRevision?: string,
+): Promise<void> {
   const sidecarPath = VERDICT_RUN_ID_SIDECARS[step];
   if (!sidecarPath || !runId) return;
 
@@ -2784,7 +2789,11 @@ export async function stampGateRunIdentity(dir: string, step: StepName, runId: s
     await mkdir(dirname(path), { recursive: true });
     await writeFile(
       path,
-      JSON.stringify({ ...existing, runId } satisfies GateCodeStampMarker, null, 2) + '\n',
+      // A sidecar belongs to one dispatch.  Do not retain a preceding
+      // attempt's revision when a new run id settles, and never infer this
+      // revision at settlement after a concurrent validator may have changed
+      // HEAD.
+      JSON.stringify({ ...(runId === existing.runId ? existing : {}), runId, ...(dispatchRevision ? { codeStamp: dispatchRevision } : {}) } satisfies GateCodeStampMarker, null, 2) + '\n',
       'utf-8',
     );
   } catch {

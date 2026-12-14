@@ -114,7 +114,7 @@ export interface ProviderExecutionResult extends InvokeResult, ProviderAttributi
   /** PATH, custom-client, and MCP gaps remain explicitly unknown. */
   managedGhObservationCoverage?: ManagedGhObservationCoverage;
   /** Terminal fallback settlement failure; the provider verdict was deliberately discarded. */
-  shipValidatorCaptureFailure?: { readonly reason: string; readonly cwd: string };
+  shipValidatorCaptureFailure?: { readonly reason: string; readonly cwd: string; readonly handoffId?: string; readonly revision?: string };
 }
 
 type ProviderInvocationResult = InvokeResult & Partial<Pick<ProviderExecutionResult, 'shipValidatorCaptureFailure'>>;
@@ -168,6 +168,9 @@ export interface ProviderCandidate {
 export interface ShipValidatorFallbackCheckout {
   /** Detached checkout of the dispatch revision the validator runs in. */
   readonly cwd: string;
+  /** Durable recovery identity, written before the provider starts. */
+  readonly handoffId?: string;
+  readonly revision?: string;
   /**
    * Captures every product edit left in the checkout.  Resolves only once a
    * verified durable copy exists or the checkout is confirmed unchanged.
@@ -194,7 +197,7 @@ export type ShipValidatorLaunch =
   | { readonly kind: 'fallback'; readonly reason: string; readonly checkout: ShipValidatorFallbackCheckout };
 
 export type ShipValidatorFallbackSettlement =
-  { readonly kind: 'captured' } | { readonly kind: 'capture-failed'; readonly reason: string; readonly cwd: string };
+  { readonly kind: 'captured' } | { readonly kind: 'capture-failed'; readonly reason: string; readonly cwd: string; readonly handoffId?: string; readonly revision?: string };
 
 /** Capture before cleanup can discard the checkout; only a verified capture may release it. */
 async function settleShipValidatorFallback(
@@ -210,6 +213,8 @@ async function settleShipValidatorFallback(
       kind: 'capture-failed',
       reason: error instanceof Error ? error.message : String(error),
       cwd: launch.checkout.cwd,
+      ...(launch.checkout.handoffId === undefined ? {} : { handoffId: launch.checkout.handoffId }),
+      ...(launch.checkout.revision === undefined ? {} : { revision: launch.checkout.revision }),
     };
   }
 }
@@ -1274,6 +1279,8 @@ export async function executeProviderCandidates({
         shipValidatorCaptureFailure: {
           reason: shipFallbackSettlement.reason,
           cwd: shipFallbackSettlement.cwd,
+          ...(shipFallbackSettlement.handoffId === undefined ? {} : { handoffId: shipFallbackSettlement.handoffId }),
+          ...(shipFallbackSettlement.revision === undefined ? {} : { revision: shipFallbackSettlement.revision }),
         },
       };
     };

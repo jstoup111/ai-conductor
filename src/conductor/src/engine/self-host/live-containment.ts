@@ -87,6 +87,7 @@ export function deriveBindSet(liveCheckout: string, worktreeRoot: string): reado
  * intentionally after the read-only worktree and Git binds.
  */
 export function deriveShipValidatorBindSet(
+  liveCheckout: string,
   worktreeRoot: string,
   writablePaths: readonly string[] = [],
 ): readonly string[] {
@@ -121,6 +122,13 @@ export function deriveShipValidatorBindSet(
     '--unshare-pid',
     '--proc',
     '/proc',
+    // Validators can see the live checkout (for installed harness inputs), but
+    // it is never their product checkout and must remain read-only.  This bind
+    // precedes the feature worktree/Git binds so no volatile live-root path
+    // re-opens either surface.
+    '--ro-bind',
+    liveCheckout,
+    liveCheckout,
     '--ro-bind',
     worktreeRoot,
     worktreeRoot,
@@ -170,6 +178,9 @@ const SHIP_VALIDATOR_CONTAINMENT_PROBE = [
   'if (printf validator-probe > "$1/.validator-product-write") 2>/dev/null; then rm -f "$1/.validator-product-write"; printf "product-write-allowed\\n"; else printf "product-write-refused\\n"; fi',
   'if git -C "$1" update-ref refs/conductor-validator-probe HEAD >/dev/null 2>&1; then git -C "$1" update-ref -d refs/conductor-validator-probe >/dev/null 2>&1; printf "git-write-allowed\\n"; else printf "git-write-refused\\n"; fi',
   'if (printf validator-probe > "$2/.validator-evidence-write") 2>/dev/null; then rm -f "$2/.validator-evidence-write"; printf "evidence-writable\\n"; else printf "evidence-not-writable\\n"; fi',
+  'if (printf validator-probe > "$3/.validator-home-write") 2>/dev/null; then rm -f "$3/.validator-home-write"; printf "home-writable\\n"; else printf "home-not-writable\\n"; fi',
+  'if (printf validator-probe > "$4/.validator-scratch-write") 2>/dev/null; then rm -f "$4/.validator-scratch-write"; printf "scratch-writable\\n"; else printf "scratch-not-writable\\n"; fi',
+  'if (printf validator-probe > "$5/.validator-live-write") 2>/dev/null; then rm -f "$5/.validator-live-write"; printf "live-write-allowed\\n"; else printf "live-write-refused\\n"; fi',
   'if bwrap --dev-bind / / -- true >/dev/null 2>&1; then printf "nested-sandbox-available\\n"; else printf "nested-sandbox-denied\\n"; fi',
 ].join('; ');
 
@@ -277,9 +288,19 @@ export async function probeContainment(
 /** Proves the validator-only boundary rather than trusting a generic wrap. */
 export async function probeShipValidatorContainment(
   bindSet: readonly string[],
-  worktreeRoot: string,
-  runner: ContainmentProbeRunner,
+  liveCheckout: string,
+  worktreeRootOrRunner: string | ContainmentProbeRunner,
+  providerHome?: string,
+  runtimeScratch?: string,
+  suppliedRunner?: ContainmentProbeRunner,
 ): Promise<ContainmentVerdict> {
+  // Retain the three-argument test seam while production always supplies the
+  // full launch shape. The legacy seam cannot claim the new writable-home
+  // guarantee; it is useful only for its historical parser tests.
+  const legacy = typeof worktreeRootOrRunner === 'function';
+  const worktreeRoot = legacy ? liveCheckout : worktreeRootOrRunner;
+  const runner = legacy ? worktreeRootOrRunner : suppliedRunner;
+  if (!runner) return { contained: false, reason: 'containment unavailable: validator probe runner is missing' };
   let probe: Awaited<ReturnType<ContainmentProbeRunner>>;
   try {
     probe = await runner('bwrap', [
@@ -291,6 +312,7 @@ export async function probeShipValidatorContainment(
       'ship-validator-containment-probe',
       worktreeRoot,
       join(worktreeRoot, '.pipeline'),
+      ...(legacy ? [] : [providerHome!, runtimeScratch!, liveCheckout]),
     ]);
   } catch (error) {
     return unavailableProbeFailure(error);
@@ -304,6 +326,7 @@ export async function probeShipValidatorContainment(
     'git-write-refused',
     'evidence-writable',
     'nested-sandbox-available',
+    ...(legacy ? [] : ['home-writable', 'scratch-writable', 'live-write-refused']),
   ]);
   if (
     observations.length !== expected.size ||
@@ -318,6 +341,6 @@ export async function probeShipValidatorContainment(
   return {
     contained: true,
     evidence:
-      'probe confirmed product-write-refused, git-write-refused, evidence-writable, and nested-sandbox-available',
+      'probe confirmed product-write-refused, git-write-refused, evidence/home/scratch writable, live-write-refused, and nested-sandbox-available',
   };
 }

@@ -304,6 +304,7 @@ import {
   FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX,
   heldFallbackValidatorHandoffs,
   pendingFallbackValidatorHandoffs,
+  recoverRetainedFallbackValidatorHandoffs,
   retireFlatFallbackValidatorHandoffs,
   verifyGreenAcceptance,
 } from './routing/host-region-entry.js';
@@ -2713,7 +2714,11 @@ export class Conductor {
    * observable at the engine seam. Provider output is never an identity
    * source: the only value accepted here is the id minted for this dispatch.
    */
-  private async stampVerdictRunIdentity(step: StepName, runId: string | undefined): Promise<void> {
+  private async stampVerdictRunIdentity(
+    step: StepName,
+    runId: string | undefined,
+    dispatchRevision?: string,
+  ): Promise<void> {
     if (!resolveGateCodeValidityConfig(this.config).enabled) return;
 
     const sidecarPath: Partial<Record<StepName, string>> = {
@@ -2724,7 +2729,7 @@ export class Conductor {
     const path = sidecarPath[step];
     if (!path || !runId) return;
 
-    await stampGateRunIdentity(this.projectRoot, step, runId);
+    await stampGateRunIdentity(this.projectRoot, step, runId, dispatchRevision);
 
     try {
       const marker: unknown = JSON.parse(await readFile(join(this.projectRoot, path), 'utf8'));
@@ -8451,32 +8456,41 @@ export class Conductor {
           // mutation either finishes first or waits for this exact snapshot to
           // verify. Outside daemon concurrency this seam is intentionally inert.
           const isShipValidator = SHIP_VALIDATOR_STEPS.has(candidate.step);
-          const validatorBindSet = isShipValidator
-            ? deriveShipValidatorBindSet(this.projectRoot, [providerHome])
-            : undefined;
-          const validatorContainment = isShipValidator
-            ? sh.liveContainment
-              ? await probeShipValidatorContainment(validatorBindSet!, this.projectRoot, async (executable, args) => {
-                  const result = await execa(executable, args, { reject: false });
-                  return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
-                })
-              : { contained: false as const, reason: 'containment disabled by configuration' }
-            : undefined;
           const prepareInvocation = (invocation: SelfHostInvocation): SelfHostInvocation => {
-            const selectedBindSet = isShipValidator ? validatorBindSet : bindSet;
-            const selectedContainment = isShipValidator ? validatorContainment : acquiredBoundaryLease.containment;
-            if (!selectedContainment?.contained || !selectedBindSet) return invocation;
-            return { ...invocation, ...wrapForContainment(invocation, selectedBindSet) };
+            if (isShipValidator || !acquiredBoundaryLease.containment.contained) return invocation;
+            return { ...invocation, ...wrapForContainment(invocation, bindSet) };
           };
-          const shipValidatorProtection: Pick<SelfHostInvocation, 'shipValidatorProtection'> = (() => {
-            if (!isShipValidator) return {};
-            const containment = validatorContainment!;
-            return {
-              shipValidatorProtection: containment.contained
-                ? { kind: 'protected', evidence: containment.evidence }
-                : { kind: 'unprotected', reason: containment.reason },
-            };
-          })();
+          // This must run after provisioning: the only writable provider path
+          // is the child home/scratch actually passed to the child, never the
+          // operator's original catalog home.  The resulting verdict and bind
+          // set describe the same launch wrapper.
+          const prepareValidatorInvocation = async (
+            invocation: SelfHostInvocation,
+            providerHomePath: string,
+            runtimeScratchPath: string,
+          ): Promise<SelfHostInvocation> => {
+            if (!isShipValidator) return prepareInvocation(invocation);
+            const validatorBindSet = deriveShipValidatorBindSet(liveCheckout, this.projectRoot, [providerHomePath, runtimeScratchPath]);
+            const containment = sh.liveContainment
+              ? await probeShipValidatorContainment(
+                  validatorBindSet,
+                  liveCheckout,
+                  this.projectRoot,
+                  providerHomePath,
+                  runtimeScratchPath,
+                  async (executable, args) => {
+                    const result = await execa(executable, args, { reject: false });
+                    return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
+                  },
+                )
+              : { contained: false as const, reason: 'containment disabled by configuration' };
+            const protection = containment.contained
+              ? { shipValidatorProtection: { kind: 'protected' as const, evidence: containment.evidence } }
+              : { shipValidatorProtection: { kind: 'unprotected' as const, reason: containment.reason } };
+            return containment.contained
+              ? { ...invocation, ...protection, ...wrapForContainment(invocation, validatorBindSet) }
+              : { ...invocation, ...protection };
+          };
           // Until a context is returned its setup owns this window.  If any
           // allocation or verification precondition fails, there is no executor
           // teardown to close it on the candidate's behalf.
@@ -8515,13 +8529,12 @@ export class Conductor {
               events: this.events,
             });
             ownershipTransferred = true;
-            return prepareInvocation({
+            return prepareValidatorInvocation({
               executable,
               env: home.childEnv(),
               args: home.childArgs(),
               originalCatalogHome: providerHome,
               scratchRoot: this.projectRoot,
-              ...shipValidatorProtection,
               teardown: async () => {
                 try {
                   await home.teardown();
@@ -8529,7 +8542,7 @@ export class Conductor {
                   await boundaryLease?.release();
                 }
               },
-            });
+            }, home.homeDir, dirname(home.homeDir));
           }
           const sandbox = await this.guardrails.provisionSandbox({
             worktreeRoot: this.projectRoot,
@@ -8546,13 +8559,12 @@ export class Conductor {
             injectedToken: daemonToken,
           });
           ownershipTransferred = true;
-          return prepareInvocation({
+          return prepareValidatorInvocation({
             executable: provider.defaultExecutable,
             env: { ...sandbox.childEnv(), ...(daemonToken ? { CLAUDE_CODE_OAUTH_TOKEN: daemonToken } : {}) },
             args: [],
             originalCatalogHome: providerHome,
             scratchRoot: this.projectRoot,
-            ...shipValidatorProtection,
             teardown: async () => {
               try {
                 await sandbox.teardown();
@@ -8560,7 +8572,7 @@ export class Conductor {
                 await boundaryLease?.release();
               }
             },
-          });
+          }, sandbox.configDir, dirname(sandbox.configDir));
         } finally {
           if (!ownershipTransferred) await boundaryLease?.release();
         }
@@ -9960,6 +9972,17 @@ export class Conductor {
         process.off('SIGTERM', sigterm);
         return { action: 'return' };
       };
+      // A failed capture retains the checkout and this durable recovery record.
+      // Always retry that original identity before any ordinary validator retry,
+      // group join, or SHIP progression; a clean later attempt cannot erase
+      // product edits that BUILD has not yet seen.
+      const recovered = await recoverRetainedFallbackValidatorHandoffs(this.projectRoot);
+      if (recovered.kind === 'blocked') {
+        return halt(
+          `SHIP validator fallback edits could not be recovered from retained checkout ${recovered.checkout}: ` +
+            `${recovered.detail}`,
+        );
+      }
       // Reaching a post-BUILD step means the flat BUILD region completed with
       // whatever handoffs it held; a later BUILD must not be handed them again.
       await retireFlatFallbackValidatorHandoffs(this.projectRoot);
@@ -11084,6 +11107,9 @@ export class Conductor {
               // below cannot escape its fan-out closure, but D4 requires the
               // post-join reader to receive that exact attempt identity.
               let settledGroupRunIds = new Map<string, string>();
+              // Revision is captured when each branch is admitted, never when
+              // it settles. A sibling may commit while this validator runs.
+              const branchDispatchRevisions = new Map<string, string>();
               const dispatchGroupRound = async (members: typeof membership.dispatchable) => {
                 const validatorResidueBaseline = await captureValidationResidueBaseline();
                 // The validation join normally dispatches each member directly
@@ -11243,6 +11269,7 @@ export class Conductor {
                                     await this.stampVerdictRunIdentity(
                                       member.name as StepName,
                                       branchRunIds.get(member.name),
+                                      branchDispatchRevisions.get(member.name),
                                     );
                                     const handshake = await this.verdictDispatchHandshake(
                                       member.name as StepName,
@@ -11295,6 +11322,13 @@ export class Conductor {
                             onMemberEvent: async (event) => {
                               if (event.phase === 'dispatch') {
                                 branchDispatchStartedAt.set(event.member, Date.now());
+                                const head = await execa('git', ['rev-parse', 'HEAD'], {
+                                  cwd: this.projectRoot,
+                                  reject: false,
+                                });
+                                if (head.exitCode === 0 && head.stdout.trim()) {
+                                  branchDispatchRevisions.set(event.member, head.stdout.trim());
+                                }
                               }
                               if (event.phase === 'result' && event.outcome !== 'verdict:pass') {
                                 // Successful attempts already stamp and handshake in
@@ -11303,6 +11337,7 @@ export class Conductor {
                                 await this.stampVerdictRunIdentity(
                                   event.member as StepName,
                                   branchRunIds.get(event.member),
+                                  branchDispatchRevisions.get(event.member),
                                 );
                                 const handshake = await this.verdictDispatchHandshake(
                                   event.member as StepName,

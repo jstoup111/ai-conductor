@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { ConductorEventEmitter } from '../conductor-event-emitter.js';
 import { resolveFeaturePlanPath } from '../artifacts.js';
@@ -81,6 +81,7 @@ const VERIFY_GREEN_RECORD = 'acceptance-verify-green.json';
 
 /** Directory, below a `.pipeline` evidence root, that holds captured validator edits. */
 export const FALLBACK_VALIDATOR_HANDOFF_DIRECTORY = 'fallback-validator-handoffs';
+const FALLBACK_VALIDATOR_RECOVERY_DIRECTORY = 'fallback-validator-recovery';
 /** Route-record finding identity that binds one captured handoff to its routed BUILD owner. */
 export const FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX = 'ship-validator-handoff:';
 const FALLBACK_VALIDATOR_HANDOFF_VERSION = 2;
@@ -379,7 +380,7 @@ export async function prepareShipValidatorFallbackCheckout(input: {
   readonly emitter?: ConductorEventEmitter;
   readonly git?: GitRunner;
   readonly gitFor?: (cwd: string) => GitRunner;
-}): Promise<{ readonly cwd: string; settle(): Promise<void>; release(): Promise<void> }> {
+}): Promise<{ readonly cwd: string; readonly handoffId: string; readonly revision: string; settle(): Promise<void>; release(): Promise<void> }> {
   const git = input.git ?? makeGitRunner(input.worktree);
   const segment = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, '_');
   const fallbackRoot = join(
@@ -444,8 +445,19 @@ export async function prepareShipValidatorFallbackCheckout(input: {
     throw error;
   }
   const id = segment(`${input.runId}-${input.attempt}-${input.step}-${input.nonce}`);
+  // Persist before returning the launch descriptor: if the process dies or
+  // capture fails, this is enough to recapture the exact retained checkout
+  // under its original handoff identity after restart.
+  const recoveryPath = join(evidenceRoot, FALLBACK_VALIDATOR_RECOVERY_DIRECTORY, `${id}.json`);
+  await mkdir(dirname(recoveryPath), { recursive: true });
+  await writeDurably(
+    recoveryPath,
+    JSON.stringify({ id, revision, step: input.step, checkout: fallbackRoot, provisionedPaths }) + '\n',
+  );
   return {
     cwd: fallbackRoot,
+    handoffId: id,
+    revision,
     settle: async () => {
       await captureFallbackValidatorHandoff({
         fallbackRoot,
@@ -457,9 +469,56 @@ export async function prepareShipValidatorFallbackCheckout(input: {
         provisionedPaths,
         ...(input.emitter === undefined ? {} : { emitter: input.emitter }),
       });
+      await unlink(recoveryPath).catch(() => undefined);
     },
     release,
   };
+}
+
+/** Recover retained fallback checkouts before a validator is retried or SHIP advances. */
+export async function recoverRetainedFallbackValidatorHandoffs(worktree: string): Promise<
+  | { readonly kind: 'recovered'; readonly ids: readonly string[] }
+  | { readonly kind: 'blocked'; readonly checkout: string; readonly detail: string }
+> {
+  const directory = join(worktree, '.pipeline', FALLBACK_VALIDATOR_RECOVERY_DIRECTORY);
+  let names: string[];
+  try {
+    names = (await readdir(directory)).filter((name) => name.endsWith('.json')).sort();
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'recovered', ids: [] };
+    return { kind: 'blocked', checkout: directory, detail: String(error) };
+  }
+  const recovered: string[] = [];
+  for (const name of names) {
+    let record: { id?: unknown; revision?: unknown; step?: unknown; checkout?: unknown; provisionedPaths?: unknown };
+    try { record = JSON.parse(await readFile(join(directory, name), 'utf8')); } catch (error) {
+      return { kind: 'blocked', checkout: join(directory, name), detail: `recovery record is unreadable: ${String(error)}` };
+    }
+    if (!isFallbackValidatorHandoffId(record.id) || typeof record.revision !== 'string' || !parseCommitSha(record.revision) ||
+      !SHIP_VALIDATOR_STEPS.has(record.step as StepName) || typeof record.checkout !== 'string' ||
+      !Array.isArray(record.provisionedPaths) || !record.provisionedPaths.every((path) => typeof path === 'string')) {
+      return { kind: 'blocked', checkout: String(record.checkout ?? join(directory, name)), detail: 'recovery record is malformed' };
+    }
+    try {
+      const result = await captureFallbackValidatorHandoff({
+        fallbackRoot: record.checkout,
+        evidenceRoot: join(worktree, '.pipeline'),
+        id: record.id,
+        revision: record.revision,
+        step: record.step as StepName,
+        git: makeGitRunner(record.checkout),
+        provisionedPaths: record.provisionedPaths as string[],
+      });
+      // Empty and captured checkouts are safe to release; retain failures.
+      await makeGitRunner(worktree)(['worktree', 'remove', '--force', record.checkout]);
+      await unlink(join(directory, name));
+      recovered.push(record.id);
+      void result;
+    } catch (error) {
+      return { kind: 'blocked', checkout: record.checkout, detail: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return { kind: 'recovered', ids: recovered };
 }
 
 async function readHandoffDirectory(directory: string): Promise<

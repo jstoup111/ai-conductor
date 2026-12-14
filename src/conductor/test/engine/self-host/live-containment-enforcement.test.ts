@@ -49,7 +49,7 @@ describe('live containment enforcement', () => {
         ].join('; ');
         const result = await execa(
           'bwrap',
-          [...deriveShipValidatorBindSet(worktreeRoot), '--', '/bin/sh', '-c', script, 'validator', worktreeRoot, head],
+          [...deriveShipValidatorBindSet(repository, worktreeRoot), '--', '/bin/sh', '-c', script, 'validator', worktreeRoot, head],
           { reject: false },
         );
 
