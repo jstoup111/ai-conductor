@@ -1030,9 +1030,7 @@ describe('Task 22: Process-level SIGTERM handler in daemon-cli', () => {
     const events: string[] = [];
     const started: string[] = [];
     await prepareChildDispatchProject(['first', 'second', 'later']);
-    const childWorktrees = new Map(
-      ['first', 'second', 'later'].map((slug) => [slug, join(root, '.worktrees', slug)]),
-    );
+    const childWorktrees = new Map(['first', 'second', 'later'].map((slug) => [slug, join(root, '.worktrees', slug)]));
     const store = await useTempEngineStore();
     await mkdir(join(root, '.ai-conductor'), { recursive: true });
     await writeFile(
