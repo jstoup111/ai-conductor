@@ -39,6 +39,18 @@
           "sha256": "9a0a064f4427380acc2f316f089398f1c58e2cd0782d8914c7cf680fb744dfaf"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:52:00.696Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+          "sha256": "2b4dc4c7b21c6c5563462070480a3842a98cc32707b9d8c11838351c5e564fca"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/2026-12-13-kickback-budget-inspect-gate-fails-as-unknown-comm.md",
         "sha256": "9a0a064f4427380acc2f316f089398f1c58e2cd0782d8914c7cf680fb744dfaf"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+        "sha256": "2b4dc4c7b21c6c5563462070480a3842a98cc32707b9d8c11838351c5e564fca"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Require specific argument errors and help, retain existing valid budget behavior and authority."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "One operator story covers help, valid recovery, rejected gate selection and each malformed argument class."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:51:33.768Z"
+    "at": "2026-12-14T01:52:00.696Z"
   }
 }
