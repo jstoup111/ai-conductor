@@ -9,11 +9,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   buildPrdAuditAssignment,
-  buildPrdAuditProjection,
   PRD_AUDIT_PROJECTION_VERSION,
   selectPrdAuditAssignment,
   type PrdAuditProjectionLimits,
 } from '../../src/engine/prd-audit-projection.js';
+import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection-runtime.js';
 
 const execFileAsync = promisify(execFile);
 const directories: string[] = [];

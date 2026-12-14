@@ -357,13 +357,13 @@ import {
   validatePrdAuditJudgment,
 } from './prd-audit-contract.js';
 import {
-  buildPrdAuditProjection,
   PRD_AUDIT_PROJECTION_VERSION,
   selectPrdAuditAssignment,
   type PrdAuditAssignment,
   type PrdAuditDependencyReference,
   type PrdAuditProjection,
 } from './prd-audit-projection.js';
+import { buildPrdAuditProjection } from './prd-audit-projection-runtime.js';
 import {
   persistPrdAuditVerdict,
   PrdAuditVerdictPersistenceError,

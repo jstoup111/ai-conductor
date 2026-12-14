@@ -48,8 +48,7 @@ vi.mock('../../src/engine/as-built-projection.js', async (importOriginal) => ({
   buildAsBuiltProjection,
 }));
 
-vi.mock('../../src/engine/prd-audit-projection.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/engine/prd-audit-projection.js')>()),
+vi.mock('../../src/engine/prd-audit-projection-runtime.js', () => ({
   buildPrdAuditProjection,
 }));
 
