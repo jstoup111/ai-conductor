@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "slug": "record-executor-child-memory-growth-and-oom-kills-",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "coherence-waiver",
+      "path": ".docs/coherence-waivers/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-15-per-dispatch-engine-pinned-executor.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-13-process-memory-samples-and-death-attribution.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/record-executor-child-memory-growth-and-oom-kills-.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/record-executor-child-memory-growth-and-oom-kills-.md"
+    }
+  ]
+}
