@@ -251,9 +251,9 @@ describe('build-stall stale-citation recorder', () => {
 
   // Covers: task:2
   it('retries a distinct citation after progress resets both stale-citation counts', () => {
-    expect(
-      buildStallStaleCitationOutcome(resolvedCitation, { kind: 'recorded', attempt: 1, total: 1 }),
-    ).toMatchObject({ kind: 'retry' });
+    expect(buildStallStaleCitationOutcome(resolvedCitation, { kind: 'recorded', attempt: 1, total: 1 })).toMatchObject({
+      kind: 'retry',
+    });
   });
 
   // Covers: task:18
