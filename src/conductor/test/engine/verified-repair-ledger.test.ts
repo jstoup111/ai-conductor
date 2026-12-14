@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import {
   bumpKickbackGateInLedger,
   recordVerifiedRepairOutcome,
+  recordPendingRepair,
   readKickbackLedger,
+  settlePendingRepair,
   settleVerifiedRepairGrant,
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
@@ -192,6 +194,69 @@ describe('verified repair ledger evidence', () => {
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairGrant: detailedGrant,
       verifiedRepairOutcome: { status: 'partial', outstandingReferences: ['PRD-4'] },
+    });
+  });
+
+  it('settles the one-past-cap repair and its grant in one ledger transaction', async () => {
+    await writeVerifiedRepairBaseline(root, evidence);
+    await updateKickbackLedger(root, (ledger) => ({
+      ledger: {
+        ...ledger,
+        gates: {
+          ...ledger.gates,
+          prd_audit: {
+            count: 0,
+            cumulative: 0,
+            laps: 3,
+            treeHash: null,
+            lastReason: '',
+            priorVerdict: true,
+            resolvedBefore: 0,
+          },
+        },
+        growth: { authored: 2, added: 0, byGate: {} },
+      },
+      result: undefined,
+    }));
+    await recordPendingRepair(root, {
+      receiptId: 'pending-verified-repair',
+      charges: { prd_audit: { laps: 1, growth: 0 } },
+      taskIds: ['9'],
+      verifiedRepair: {
+        featureId: evidence.featureId,
+        repairId: evidence.repairId,
+        reviewedRevision: evidence.reviewedRevision,
+        closedReferences: ['PRD-1'],
+        outstandingReferences: ['PRD-4'],
+      },
+    });
+
+    await expect(
+      settlePendingRepair(
+        root,
+        [
+          {
+            gate: 'prd_audit',
+            lapCap: 3,
+            growthCap: 2,
+            growth: { authored: 2, added: 0, byGate: {}, remaining: 2 },
+            authoredSource: 'ledger',
+          },
+        ],
+        {
+          verifiedRepairGrant: {
+            ...grant,
+            settlementId: 'pending-verified-repair',
+            gates: ['prd_audit'],
+            closedReferences: ['PRD-1'],
+            outstandingReferences: ['PRD-4'],
+          },
+        },
+      ),
+    ).resolves.toEqual({ kind: 'settled' });
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({
+      gates: { prd_audit: { laps: 4 } },
+      verifiedRepairGrant: { settlementId: 'pending-verified-repair' },
     });
   });
 
