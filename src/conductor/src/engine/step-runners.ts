@@ -106,7 +106,7 @@ import {
   readBuildReviewRubricSkill,
 } from './build-review-registry.js';
 import { currentCommitSha } from './project-prelude.js';
-import { resolveGateCodeValidityConfig } from './config.js';
+import { resolveGateCodeValidityConfig, resolveProviderDeadTurnConfig } from './config.js';
 import {
   assembleBuildReviewInputs,
   TestSuiteProofError,
@@ -326,6 +326,8 @@ import {
   type ProviderLifecycleTimer,
 } from './provider-lifecycle.js';
 import { createProviderLifecycleEpisodeStore, type ProviderLifecycleEpisodeStore } from './provider-lifecycle-store.js';
+import { DeadTurnMonitor } from './dead-turn-monitor.js';
+import { createProcessTreeCpuSampler } from './process-tree-cpu.js';
 import { DEFAULT_PROVIDER_STREAM_MIN_INTERVAL_MS as CONFIGURED_PROVIDER_STREAM_MIN_INTERVAL_MS } from './config.js';
 import { parseFinishPrProseJudgment } from './finish-pr-prose-judgment.js';
 import { resolvePlanPatternSource } from './plan-pattern-source.js';
@@ -2226,6 +2228,26 @@ export class DefaultStepRunner implements StepRunner {
         createReplacementAttempt: () => nextAttempt(),
       },
     });
+    const deadTurn = resolveProviderDeadTurnConfig(this.config ?? {});
+    const timeoutController = new AbortController();
+    let timeout: { idleMinutes: number; cpuSeconds: number } | undefined;
+    const callerSignal = baseOptions.abortSignal;
+    const composedSignal = callerSignal
+      ? AbortSignal.any([callerSignal, timeoutController.signal])
+      : timeoutController.signal;
+    const monitor = deadTurn.enabled
+      ? new DeadTurnMonitor({
+          config: deadTurn,
+          sampler: createProcessTreeCpuSampler(),
+          onEvent: (observation) => {
+            void this.events?.emit({ type: 'provider_dead_turn', step, provider: this.configuredProviders[0] ?? 'unknown', attemptId: dispatchRunId ?? `${this.runId}:${step}`, ...observation });
+          },
+          onEndAttempt: (observation) => {
+            timeout = { idleMinutes: observation.idleMinutes, cpuSeconds: observation.cpuSeconds };
+            timeoutController.abort();
+          },
+        })
+      : undefined;
     try {
       const result = await supervisor.supervise((lease) =>
         run(
@@ -2239,6 +2261,11 @@ export class DefaultStepRunner implements StepRunner {
               ? { managedSessionContext: this.providerExecutionContext.managedSessionContext }
               : {}),
             onActivity: pulse,
+            ...(monitor === undefined ? {} : {
+              abortSignal: composedSignal,
+              onSpawn: (processId?: number) => monitor.spawned(processId),
+              onActivity: () => { pulse(); monitor.activity(); },
+            }),
             providerStreamObserverForCandidate: (provider) => {
               const throttle = createProviderStreamThrottle<ProviderStreamObservation>(
                 (observation) => {
@@ -2272,8 +2299,17 @@ export class DefaultStepRunner implements StepRunner {
       if (isProviderLifecycleHalted(result)) {
         return mapProviderLifecycleHalt(result, this.configuredProviders[0] ?? 'unknown');
       }
+      if (timeout !== undefined) {
+        return {
+          ...result,
+          success: false,
+          output: `provider-timeout: ${timeout.idleMinutes} idle minutes, ${timeout.cpuSeconds} CPU seconds\n${result.output}`,
+          providerTimeout: timeout,
+        };
+      }
       return result;
     } finally {
+      monitor?.stop();
     }
   }
 
