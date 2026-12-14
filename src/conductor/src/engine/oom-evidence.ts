@@ -1,0 +1,105 @@
+import { execFile } from 'node:child_process';
+
+export const OOM_EVIDENCE_TIMEOUT_MS = 5_000;
+
+export interface OomEvidenceInput {
+  readonly pid: number;
+  readonly windowStart: Date;
+  readonly controlGroupPath?: string;
+}
+
+export interface JournalRunner {
+  (program: string, args: readonly string[], options: { readonly timeoutMs: number }): Promise<{ readonly stdout: string }>;
+}
+
+export type OomEvidence =
+  | { readonly kind: 'evidence'; readonly killer: 'kernel'; readonly memoryKb?: number }
+  | { readonly kind: 'evidence'; readonly killer: 'systemd-oomd' }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unreadable'; readonly reason: string };
+
+function productionJournalRunner(
+  program: string,
+  args: readonly string[],
+  options: { readonly timeoutMs: number },
+): Promise<{ readonly stdout: string }> {
+  return new Promise((resolve, reject) => {
+    if (process.env.AI_CONDUCTOR_NO_REAL_EXEC === '1') {
+      reject(Object.assign(new Error('journal reader disabled in tests'), { code: 'ENOENT' }));
+      return;
+    }
+    execFile(program, [...args], { timeout: options.timeoutMs }, (error, stdout) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve({ stdout: String(stdout) });
+    });
+  });
+}
+
+function escaped(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function datedAfterWindow(line: string, windowStart: Date): boolean {
+  const timestamp = line.match(/^(\S+)/)?.[1];
+  if (timestamp === undefined) return false;
+  const parsed = Date.parse(timestamp);
+  return Number.isFinite(parsed) && parsed >= windowStart.getTime();
+}
+
+function kernelEvidence(line: string, pid: number): OomEvidence | undefined {
+  const killed = new RegExp(`\\bKilled process ${pid} \\(`).test(line);
+  if (!killed) return undefined;
+  const memoryKb = line.match(/\banon-rss:(\d+)kB\b/)?.[1];
+  return {
+    kind: 'evidence',
+    killer: 'kernel',
+    ...(memoryKb === undefined ? {} : { memoryKb: Number(memoryKb) }),
+  };
+}
+
+function systemdOomdEvidence(line: string, controlGroupPath: string | undefined): OomEvidence | undefined {
+  if (controlGroupPath === undefined) return undefined;
+  const expression = new RegExp(`\\bKilled ${escaped(controlGroupPath)} due to memory pressure\\b`);
+  return expression.test(line) ? { kind: 'evidence', killer: 'systemd-oomd' } : undefined;
+}
+
+function unreadableReason(error: unknown): string {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (code === 'ENOENT') return 'journal reader is missing';
+  if (code === 'ETIMEDOUT' || (typeof error === 'object' && error !== null && (error as { killed?: unknown }).killed === true)) {
+    return 'journal reader exceeded five seconds';
+  }
+  if (typeof code === 'number') return `journal reader exited with exit code ${code}`;
+  return 'journal reader could not be read';
+}
+
+/**
+ * Reads journal evidence through an injectable process boundary.  The adapter
+ * never throws: callers distinguish an empty readable result from an
+ * unavailable journal and can still settle the observed process exit.
+ */
+export async function readOomEvidence(
+  input: OomEvidenceInput,
+  runner: JournalRunner = productionJournalRunner,
+): Promise<OomEvidence> {
+  try {
+    const { stdout } = await runner(
+      'journalctl',
+      ['--no-pager', '--output=short-iso', '--since', input.windowStart.toISOString()],
+      { timeoutMs: OOM_EVIDENCE_TIMEOUT_MS },
+    );
+    for (const line of stdout.split('\n')) {
+      if (!datedAfterWindow(line, input.windowStart)) continue;
+      const kernel = kernelEvidence(line, input.pid);
+      if (kernel !== undefined) return kernel;
+      const systemdOomd = systemdOomdEvidence(line, input.controlGroupPath);
+      if (systemdOomd !== undefined) return systemdOomd;
+    }
+    return { kind: 'none' };
+  } catch (error) {
+    return { kind: 'unreadable', reason: unreadableReason(error) };
+  }
+}

@@ -1,0 +1,59 @@
+// Covers: task:4
+import { describe, expect, it, vi } from 'vitest';
+import { readOomEvidence } from '../../src/engine/oom-evidence.js';
+
+const windowStart = new Date('2026-12-14T10:00:00.000Z');
+
+describe('readOomEvidence', () => {
+  it('returns kernel evidence only for the exact pid in records inside the query window', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      stdout: [
+        '2026-12-14T10:01:00+00:00 host kernel: Killed process 4242 (node-MainThread) total-vm:1kB, anon-rss:151936kB, file-rss:0kB',
+        '2026-12-14T10:01:01+00:00 host kernel: Killed process 424 (node) anon-rss:99kB',
+        '2026-12-14T10:01:02+00:00 host kernel: Killed process 42420 (node) anon-rss:99kB',
+      ].join('\n'),
+    });
+
+    await expect(readOomEvidence({ pid: 4242, windowStart }, runner)).resolves.toEqual({
+      kind: 'evidence', killer: 'kernel', memoryKb: 151936,
+    });
+    expect(runner).toHaveBeenCalledWith('journalctl', expect.any(Array), { timeoutMs: 5_000 });
+  });
+
+  it('discards matching kernel records before the query window', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      stdout: '2026-12-14T09:59:59+00:00 host kernel: Killed process 4242 (node-MainThread) anon-rss:151936kB',
+    });
+
+    await expect(readOomEvidence({ pid: 4242, windowStart }, runner)).resolves.toEqual({ kind: 'none' });
+  });
+
+  it('matches systemd-oomd records only for the exact requested control group', async () => {
+    const runner = vi.fn().mockResolvedValue({
+      stdout: [
+        '2026-12-14T10:01:00+00:00 host systemd-oomd[1]: Killed /user.slice/user-1000.slice/app.scope due to memory pressure.',
+        '2026-12-14T10:01:01+00:00 host systemd-oomd[1]: Killed /user.slice/user-1000.slice/app.scope-extra due to memory pressure.',
+      ].join('\n'),
+    });
+
+    await expect(readOomEvidence({
+      pid: 4242,
+      controlGroupPath: '/user.slice/user-1000.slice/app.scope',
+      windowStart,
+    }, runner)).resolves.toEqual({ kind: 'evidence', killer: 'systemd-oomd' });
+  });
+
+  it.each([
+    ['missing reader', Object.assign(new Error('not found'), { code: 'ENOENT' }), /missing/i],
+    ['non-zero exit', Object.assign(new Error('bad exit'), { code: 2 }), /exit code 2/i],
+    ['five-second timeout', Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }), /five seconds/i],
+  ])('returns unreadable evidence when the journal reader has a %s', async (_case, failure, reason) => {
+    const runner = vi.fn().mockRejectedValue(failure);
+
+    const result = await readOomEvidence({ pid: 4242, windowStart }, runner);
+
+    expect(result).toMatchObject({ kind: 'unreadable' });
+    if (result.kind !== 'unreadable') throw new Error('expected unreadable journal result');
+    expect(result.reason).toMatch(reason);
+  });
+});
