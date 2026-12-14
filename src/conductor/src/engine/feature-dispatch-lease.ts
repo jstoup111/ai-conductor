@@ -156,8 +156,36 @@ export async function acquireMarkerMutationLock(
     // Revalidate the exact owner immediately before moving the directory. A
     // replacement lock is never moved by a contender that observed stale data.
     if (serialized && (await readFile(ownerPath, 'utf8').catch(() => '')) !== serialized) return false;
-    const quarantine = `${path}.reclaim-${token}`;
+    // Claim ownership of reclamation inside the stale directory before moving
+    // it.  The mkdir is the compare-and-swap: once it succeeds, no other
+    // contender that observed this owner may move a subsequently published
+    // replacement lock.  A process that dies after this point leaves an
+    // incomplete directory, which is deliberately eligible for reclamation
+    // on a later bounded pass.
+    const claim = join(path, '.reclaiming');
     try {
+      try {
+        await mkdir(claim);
+        await writeFile(join(claim, MARKER_MUTATION_OWNER_FILE), serializedOwner, { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        if (!isAlreadyExists(error)) throw error;
+        const claimant = parseOwner(await readFile(join(claim, MARKER_MUTATION_OWNER_FILE), 'utf8').catch(() => ''));
+        if (claimant && (await isLiveOwner(claimant))) return false;
+        // An interrupted reclamation is itself stale.  Removing only its
+        // private claim lets this contender claim the same old directory;
+        // it never touches the canonical lock until it owns that claim.
+        await rm(claim, { recursive: true, force: true });
+        await mkdir(claim);
+        await writeFile(join(claim, MARKER_MUTATION_OWNER_FILE), serializedOwner, { encoding: 'utf8', flag: 'wx' });
+      }
+      // A live or replacement owner may have appeared while we claimed the
+      // directory.  Never move it unless the exact owner we inspected is
+      // still present (an absent/unreadable owner is the stale value '').
+      if ((await readFile(ownerPath, 'utf8').catch(() => '')) !== serialized) {
+        await rm(claim, { recursive: true, force: true }).catch(() => {});
+        return false;
+      }
+      const quarantine = `${path}.reclaim-${token}`;
       await rename(path, quarantine);
       await rm(quarantine, { recursive: true, force: true });
       return true;
@@ -165,7 +193,11 @@ export async function acquireMarkerMutationLock(
       return false;
     }
   };
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
+  let reclaimed = false;
+  // One final acquisition slot is reserved for the lock we just reclaimed.
+  // It adds no delay, so the wait remains the fixed `attempts - 1` retry
+  // delays derived above and reclamation never starts a second wait budget.
+  for (let attempt = 0; attempt < attempts + 1; attempt += 1) {
     try {
       await mkdir(dirname(path), { recursive: true });
       // Build a complete owner directory off-name, then publish it with one
@@ -187,11 +219,14 @@ export async function acquireMarkerMutationLock(
       };
     } catch (error) {
       if (!isAlreadyExists(error)) return undefined;
+      // The final slot is still an acquisition attempt after a successful
+      // reclaim.  Keeping it in this loop makes the whole operation bounded
+      // by its fixed retry count rather than recursing into a fresh budget.
+      if (reclaimed) return undefined;
       if (attempt + 1 === attempts) {
         if (await reclaim()) {
-          // Claiming stale state is itself recoverable: a crash after the
-          // rename leaves no canonical owner, so the next contender retries.
-          return acquireMarkerMutationLock(repositoryRoot, slug, 0, options);
+          reclaimed = true;
+          continue;
         }
         return undefined;
       }

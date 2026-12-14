@@ -333,6 +333,19 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
     await expect(readHaltClass(root)).resolves.toBe('unclassified');
   });
+
+  it('does not pair a claimed body with an already-published unrelated class', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    await writeFile(join(pipeline, 'HALT.verified-rebase-clear-id'), 'claimed halt\n');
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.class'), 'needs-human\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(false);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('needs-human\n');
+  });
 });
 
 describe('readHaltClass', () => {

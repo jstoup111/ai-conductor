@@ -132,14 +132,38 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
       if (!bodyClaim) return false;
       const suffix = bodyClaim.slice(prefix.length);
       const claimedBody = join(pipeline, bodyClaim);
-      // Never overwrite a marker published after the initial existence check.
-      if (await readFile(haltPath, 'utf8').then(() => true, () => false)) return false;
-      await rename(claimedBody, haltPath).catch(() => undefined);
-      if (!(await readFile(haltPath, 'utf8').then(() => true, () => false))) return false;
+      // Publish with links, rather than rename-after-an-existence-check.  A
+      // link either claims the absent canonical name or fails with EEXIST;
+      // it can never replace a newly published marker in the small window.
+      // Establish the class first, then the body, so a restored body never
+      // becomes paired with an unrelated class.
       const claimedClass = join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`);
-      if (!(await readFile(classPath, 'utf8').then(() => true, () => false))) {
-        await rename(claimedClass, classPath).catch(() => undefined);
+      let linkedClass = false;
+      if (await readFile(claimedClass, 'utf8').then(() => true, () => false)) {
+        try {
+          await link(claimedClass, classPath);
+          linkedClass = true;
+        } catch {
+          // A class published by a newer writer makes this claim ambiguous.
+          // Leave both claims untouched for a later, unambiguous recovery.
+          return false;
+        }
       }
+      try {
+        await link(claimedBody, haltPath);
+      } catch {
+        // We created the sidecar only for this body.  If a writer won the
+        // body name, remove our linked copy (not the writer's sidecar) and
+        // retain the claim for a later reconciliation.
+        if (linkedClass) {
+          const [canonical, claimed] = await Promise.all([stat(classPath).catch(() => undefined), stat(claimedClass).catch(() => undefined)]);
+          if (canonical && claimed && canonical.ino === claimed.ino && canonical.dev === claimed.dev)
+            await unlink(classPath).catch(() => undefined);
+        }
+        return false;
+      }
+      await unlink(claimedBody).catch(() => undefined);
+      if (linkedClass) await unlink(claimedClass).catch(() => undefined);
       return true;
     } finally {
       await lock.release();

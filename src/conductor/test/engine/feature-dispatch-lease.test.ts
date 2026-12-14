@@ -139,6 +139,39 @@ describe('feature dispatch lease', () => {
       await first?.release();
       await second?.release();
     });
+
+    it('recovers an interrupted reclamation claim before acquiring the lock', async () => {
+      const repositoryRoot = await createRepository();
+      const path = markerLockPath(repositoryRoot);
+      await mkdir(join(path, '.reclaiming'), { recursive: true });
+      await writeFile(
+        join(path, '.reclaiming', 'marker-owner.json'),
+        JSON.stringify({ host: 'local-host', pid: 456, processStartTime: 'dead-start', token: 'dead', purpose: 'marker mutation' }),
+      );
+      await writeFile(join(path, 'marker-owner.json'), 'not json');
+
+      const recovered = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'start', 456: undefined }, 'replacement'));
+      expect(recovered).toBeDefined();
+      await recovered?.release();
+    });
+
+    it('acquires when a live owner releases during the bounded wait', async () => {
+      const repositoryRoot = await createRepository();
+      const held = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'start' }, 'held'));
+      expect(held).toBeDefined();
+      let released = false;
+      const acquired = await acquireMarkerMutationLock(repositoryRoot, 'demo', 10, {
+        ...markerOptions({ 123: 'start' }, 'waiting'),
+        sleep: async () => {
+          if (!released) {
+            released = true;
+            await held?.release();
+          }
+        },
+      });
+      expect(acquired).toBeDefined();
+      await acquired?.release();
+    });
   });
 
   it('writes the dispatch owner record for a free feature lease and removes it on release', async () => {
