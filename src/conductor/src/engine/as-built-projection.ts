@@ -164,18 +164,26 @@ function decisionText(content: string, id: string): string {
 }
 
 function parseNumstat(text: string): AsBuiltProjection['diff']['changedFiles'] {
-  return text
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      const [added, deleted, path] = line.split('\t');
-      return {
-        path,
-        additions: Number.parseInt(added, 10) || 0,
-        deletions: Number.parseInt(deleted, 10) || 0,
-      };
-    })
-    .sort((left, right) => left.path.localeCompare(right.path));
+  const fields = text.split('\0');
+  const files: AsBuiltProjection['diff']['changedFiles'][number][] = [];
+  for (let index = 0; index < fields.length; ) {
+    const record = fields[index++];
+    if (!record) continue;
+    const [added, deleted, firstPath] = record.split('\t');
+    if (added === undefined || deleted === undefined || firstPath === undefined) continue;
+    // `--numstat -z` writes an empty path followed by old and new paths for a
+    // rename. The new path is the current source reference; the old one only
+    // establishes that a change occurred.
+    const path = firstPath === '' ? fields[index + 1] : firstPath;
+    if (firstPath === '') index += 2;
+    if (!path) continue;
+    files.push({
+      path,
+      additions: Number.parseInt(added, 10) || 0,
+      deletions: Number.parseInt(deleted, 10) || 0,
+    });
+  }
+  return files.sort((left, right) => left.path.localeCompare(right.path));
 }
 
 function utf8Bytes(text: string): number {
@@ -364,7 +372,7 @@ export async function buildAsBuiltProjection(
   }
   const range = `${mergeBase.stdout.trim()}..${headShaResult.stdout.trim()}`;
   const [numstat, hunks, changedAdrPaths] = await Promise.all([
-    git(['diff', '--numstat', range]),
+    git(['diff', '--numstat', '-z', range]),
     git(['diff', range]),
     git(['diff', '--name-only', range, '--', '.docs/decisions']),
   ]);

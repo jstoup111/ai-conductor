@@ -126,7 +126,8 @@ function hasSameReferences(
   if (left.length !== right.length) return false;
   const identities = new Set(left.map((reference) => `${reference.kind}:${reference.value}`));
   return (
-    identities.size === right.length &&
+    identities.size === left.length &&
+    new Set(right.map((reference) => `${reference.kind}:${reference.value}`)).size === right.length &&
     right.every((reference) => identities.has(`${reference.kind}:${reference.value}`))
   );
 }
@@ -278,8 +279,13 @@ export function joinReviewCoverage(input: JoinReviewCoverageInput): ReviewCovera
   const removedFromCurrent = priorKeys.filter((key) => !currentKeys.includes(key));
   const priorByKey = new Map(prior.coverage.units.map((unit) => [unit.key, unit]));
   const assignedAndRetained = [...assignment.assigned, ...assignment.retained];
+  const frontier = compareReviewCoverageUnits(prior.coverage, current.coverage);
   if (
     !hasCompatibleBindings(prior.coverage, current.coverage) ||
+    frontier.kind !== 'scoped' ||
+    !hasExactlyKeys(assignment.assigned, frontier.reverify) ||
+    !hasExactlyKeys(assignment.retained, frontier.retained) ||
+    !hasExactlyKeys(assignment.removedForAssessment, frontier.removedForAssessment) ||
     !hasExactlyKeys(assignedAndRetained, currentKeys) ||
     !hasExactlyKeys(assignment.removedForAssessment, removedFromCurrent) ||
     !assignment.retained.every((key) => {
@@ -411,6 +417,8 @@ export function parseReviewCoverage(value: unknown): ReviewCoverageParseResult {
     keys.add(unit.key);
     const references = unit.references.map(parseReference);
     if (references.some((reference) => reference === undefined)) return { kind: 'full-verification-due' };
+    if (new Set((references as ReviewCoverageReference[]).map((reference) => `${reference.kind}:${reference.value}`)).size !== references.length)
+      return { kind: 'full-verification-due' };
     const dependencies = unit.dependencies === undefined ? [] : unit.dependencies;
     if (new Set(dependencies).size !== dependencies.length || dependencies.includes(unit.key)) {
       return { kind: 'full-verification-due' };

@@ -460,6 +460,10 @@ export function selectPrdAuditAssignment(
     }
     ids.add(unit.criterionId);
   }
+  const availableDependencies = new Set(units.flatMap((unit) => unit.dependencies.map(identity)));
+  if ([...changed].some((dependency) => !availableDependencies.has(dependency))) {
+    return { kind: 'full', reason: 'unmappable-dependency' };
+  }
   const assigned = units
     .filter((unit) => unit.dependencies.some((reference) => changed.has(identity(reference))))
     .map((unit) => unit.criterionId);

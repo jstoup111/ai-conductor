@@ -229,6 +229,19 @@ describe('PRD-audit feature projection', () => {
     });
   });
 
+  // Covers: build-review remediation afbb4798
+  it('widens when a well-formed changed dependency is absent from the current inventory', () => {
+    const assignment = buildPrdAuditAssignment(
+      [{ id: 'Salpha.1', storyId: 'alpha', kind: 'happy', text: 'sealed', requirementAssociations: [] }],
+      [{ id: 'task-alpha', storyIds: ['alpha'], doneWhen: ['evidence'] }],
+    );
+    expect(
+      selectPrdAuditAssignment(assignment, [
+        { kind: 'task-evidence', taskId: 'task-removed', digest: `sha256:${'a'.repeat(64)}` },
+      ]),
+    ).toEqual({ kind: 'full', reason: 'unmappable-dependency' });
+  });
+
   it('projects only the active feature waiver requirement with its rationale', async () => {
     const root = await fixture();
     const prdPath = '.docs/specs/audit-fixture.md';

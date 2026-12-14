@@ -1704,6 +1704,11 @@ export class DefaultStepRunner implements StepRunner {
               output: `structured-result-rejected: ${validated.diagnostics.join('; ')}`,
             };
           }
+          const reusableCoverage =
+            validated.judgment.criterionJudgments.every((judgment) => judgment.grade === 'PASS') &&
+            validated.judgment.noOwnerObservations.length === 0
+              ? await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))
+              : {};
           const persistenceFailure = await this.persistPrdAuditJudgment(
             step,
             result,
@@ -1712,7 +1717,7 @@ export class DefaultStepRunner implements StepRunner {
               judgment: validated.judgment,
               diagnostics: [],
               recordedDispositions: [],
-              ...(await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))),
+              ...reusableCoverage,
             },
             { attemptId: opts?.runId ?? this.runId, codeStamp },
           );

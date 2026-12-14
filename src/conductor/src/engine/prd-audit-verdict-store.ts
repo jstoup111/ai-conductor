@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import {
   PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
   isPrdAuditNoOwnerOrdinal,
+  type PrdAuditSupportingReference,
   type PrdAuditJudgment,
 } from './prd-audit-contract.js';
 import { recordPrdAuditLap, type PrdAuditHistoryEvents } from './prd-audit-history.js';
@@ -104,6 +105,30 @@ function validAssociation(value: unknown): boolean {
   );
 }
 
+function validSupportingReference(value: unknown): value is PrdAuditSupportingReference {
+  if (!isRecord(value) || typeof value.kind !== 'string') return false;
+  if (value.kind === 'criterion')
+    return exactKeys(value, ['kind', 'id', 'digest']) && nonEmptyText(value.id) && /^sha256:[a-f0-9]{64}$/.test(String(value.digest));
+  if (value.kind === 'requirement')
+    return exactKeys(value, ['kind', 'path', 'requirementId']) && nonEmptyText(value.path) && nonEmptyText(value.requirementId);
+  return (
+    value.kind === 'task-evidence' &&
+    exactKeys(value, ['kind', 'taskId', 'digest']) &&
+    nonEmptyText(value.taskId) &&
+    /^sha256:[a-f0-9]{64}$/.test(String(value.digest))
+  );
+}
+
+function validOptionalSupportingReferences(value: Record<string, unknown>): boolean {
+  return (
+    !('supportingReferences' in value) ||
+    (Array.isArray(value.supportingReferences) &&
+      value.supportingReferences.length > 0 &&
+      value.supportingReferences.length <= 100 &&
+      value.supportingReferences.every(validSupportingReference))
+  );
+}
+
 function validCriterionJudgment(value: unknown): boolean {
   if (
     !isRecord(value) ||
@@ -119,7 +144,8 @@ function validCriterionJudgment(value: unknown): boolean {
     !Array.isArray(value.requirementAssociations) ||
     !value.requirementAssociations.every(validAssociation) ||
     !Array.isArray(value.evidenceTaskIds) ||
-    !value.evidenceTaskIds.every(nonEmptyText)
+    !value.evidenceTaskIds.every(nonEmptyText) ||
+    !validOptionalSupportingReferences(value)
   )
     return false;
 
@@ -134,6 +160,7 @@ function validCriterionJudgment(value: unknown): boolean {
         'requirementAssociations',
         'evidenceTaskIds',
         'ownerTaskId',
+        ...('supportingReferences' in value ? ['supportingReferences'] : []),
       ]) && nonEmptyText(value.ownerTaskId)
     );
   }
@@ -148,6 +175,7 @@ function validCriterionJudgment(value: unknown): boolean {
         'requirementAssociations',
         'evidenceTaskIds',
         'intentRelation',
+        ...('supportingReferences' in value ? ['supportingReferences'] : []),
       ]) &&
       (value.intentRelation === 'within' ||
         value.intentRelation === 'outside-harmless' ||
@@ -164,6 +192,7 @@ function validCriterionJudgment(value: unknown): boolean {
       'rationale',
       'requirementAssociations',
       'evidenceTaskIds',
+      ...('supportingReferences' in value ? ['supportingReferences'] : []),
     ])
   );
 }
@@ -291,7 +320,7 @@ export async function persistPrdAuditVerdict(
         });
   if (
     evidence.reviewCoverageInventory !== undefined &&
-    (!evidence.complete || !successfulJudgment(evidence.judgment) || coverage === undefined)
+    (!evidence.complete || !successfulJudgment(evidence.judgment))
   ) {
     throw new PrdAuditVerdictPersistenceError(
       'authority',
