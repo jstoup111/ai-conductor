@@ -408,7 +408,7 @@ describe('SpoolStore', () => {
     });
   });
 
-  it('keeps a second contender\'s recovered cap owner when a stale recovery cleanup resumes', async () => {
+  it("keeps a second contender's recovered cap owner when a stale recovery cleanup resumes", async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
     const attemptPath = join(directory, '.cap.lock.acquire.41005.reused-recovery-token');
