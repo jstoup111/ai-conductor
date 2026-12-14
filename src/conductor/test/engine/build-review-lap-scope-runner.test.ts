@@ -1044,6 +1044,63 @@ describe('build_review runner scope decisions', () => {
     }
   });
 
+  // Covers: task:9
+  it('assigns the same replay carry scope to built-in and installed rubrics', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-provider-parity-'));
+    const hunk = deriveChangedFileReferences(scopeDiff)[0]!.hunks[0]!;
+    const fingerprint = `sha256:${'9'.repeat(64)}`;
+    const writeReplay = async (head: string) => {
+      await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
+      await writeFile(join(dir, '.pipeline', 'gates', 'rebase.json'), JSON.stringify({
+        satisfied: true, checkedAt: 1,
+        rebaseOperation: {
+          id: `parity-${head}`, status: 'applied',
+          transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+          replay: { preRebaseHead: head },
+        },
+      }), 'utf8');
+    };
+    try {
+      const builtin = scopeRunner(dir);
+      await expect(runScopeLap(builtin, scopeInput('builtin-before', 'base-before', fingerprint))).resolves.toMatchObject({ success: true });
+      await writeReplay('builtin-before');
+      await expect(runScopeLap(builtin, scopeInput('builtin-after', 'base-after', fingerprint))).resolves.toMatchObject({ success: true });
+      const builtinScope = JSON.parse(await readFile(artifactPath(dir, 'builtin-after'), 'utf8')).reviewScope;
+
+      const policyRoot = join(dir, 'parity-policy');
+      const source = {
+        identity: { snapshotDigest: `sha256:${'1'.repeat(64)}`, contentDigest: `sha256:${'2'.repeat(64)}`, mergeBase: 'base', headSha: 'head' },
+        baselinePath: join(dir, 'parity-baseline'), headPath: join(dir, 'parity-head'),
+      };
+      await Promise.all([mkdir(policyRoot, { recursive: true }), mkdir(source.baselinePath, { recursive: true }), mkdir(source.headPath, { recursive: true })]);
+      const runtimeProvider: LLMProvider = {
+        lifecycleCapability: { synchronousSpawnPermit: true }, nativeSchemaCapability: { nativeOutputSchema: true },
+        invoke: async () => ({ success: true, exitCode: 0, output: '', finalStructuredResult: { kind: 'custom-findings', version: 'v2', findings: [] } }),
+      };
+      const custom = new DefaultStepRunner(runtimeProvider, 'provider-parity', dir, {
+        config: { build_review: { enabled: true } } as HarnessConfig,
+        providerRuntimes: new ProviderRuntimeSet([{ key: 'claude', provider: runtimeProvider, lifecycleCapability: runtimeProvider.lifecycleCapability, nativeSchemaCapability: runtimeProvider.nativeSchemaCapability, policy: CLAUDE_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder) }]),
+        sessionStore: new ProviderSessionStore(),
+        probeReadOnlyReviewCapability: async ({ provider, platform }) => ({ provider, platform, status: 'available' as const }),
+        buildReviewPolicyCatalog: async ({ skill }) => [{ semanticName: skill, source: 'project', installationOrigin: policyRoot, canonicalSkillPath: join(policyRoot, 'SKILL.md'), packageRoot: policyRoot, declaredDependencies: [], availability: 'available' as const }],
+        buildReviewPolicyCapture: async (policy) => ({ policy, materialPath: policyRoot, definitionPath: join(policyRoot, 'SKILL.md'), manifest: [{ relativePath: 'SKILL.md', bytes: Buffer.from('# policy') }], metadata: { version: 1 as const, semanticName: policy.semanticName, source: policy.source, declaredDependencies: [] }, digest: `sha256:${'3'.repeat(64)}` }),
+        buildReviewEffectiveResolver: async () => ({ ok: true as const, feature: { version: 'v1' as const, repository: dir, feature: 'provider-parity' }, effective: { rawVerdict: 'PASS' as const, verdict: 'PASS' as const, acceptedFindingIds: [], unresolvedFindingIds: [], suppressedFindingIds: [], skippedRubrics: [], infrastructureFailureRubrics: [], uncoveredInfrastructureFailureRubrics: [], uncoveredScopeIncompleteRubrics: [] } }),
+      });
+      vi.spyOn(custom as any, 'resolveBuildReviewEngineIdentity').mockResolvedValue(engineIdentity as never);
+      const customConfig = resolveBuildReviewConfig({ build_review: { enabled: true, rubrics: { testQuality: { enabled: false }, security: { enabled: false }, implementationQuality: { enabled: false } }, custom_rubrics: { portable: { enabled: true, skill: 'portable', question: 'Review.', source: 'project', llm_provider: 'claude', model: 'sonnet' } } } } as HarnessConfig, CLAUDE_MODEL_POLICY);
+      const customRun = async (headSha: string, mergeBase: string) => {
+        await expect((custom as any).runRubricBuildReviewInner({ sourceSnapshot: { digest: `sha256:${headSha}`, contentDigest: `sha256:${'4'.repeat(64)}`, mergeBase, headSha, diff: scopeDiff, sourceChanges: [], hunkDependencyFingerprints: [{ path: 'src/scope.ts', contentHash: hunk.contentHash, fingerprint }] }, sourceMaterialization: { source, contextFor: (memberId: string) => ({ memberId, source }), settle: async () => {} } }, customConfig, 'M', 'plan.md')).resolves.toMatchObject({ success: true });
+      };
+      await customRun('custom-before', 'base-before');
+      await writeReplay('custom-before');
+      await customRun('custom-after', 'base-after');
+      const customScope = JSON.parse(await readFile(join(dir, '.pipeline', 'build-review', 'lap-custom-after', 'portable.json'), 'utf8')).reviewScope;
+      expect({ mode: customScope.mode, carriedHunks: customScope.carriedHunks, deltaHunks: customScope.deltaHunks }).toEqual({ mode: builtinScope.mode, carriedHunks: builtinScope.carriedHunks, deltaHunks: builtinScope.deltaHunks });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('records an unreadable prior scope once without altering the corrupt artifact', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-unreadable-'));
     try {
