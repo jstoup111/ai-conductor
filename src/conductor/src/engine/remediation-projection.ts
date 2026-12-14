@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
   REMEDIATION_EXISTING_TASK_DISPOSITION,
@@ -34,7 +34,7 @@ import type { RemediationCaseAsBuiltRecord } from './remediation-case-store.js';
 import { slugify } from './worktree.js';
 
 /** Incremented only when the deterministic remediation input contract changes. */
-export const REMEDIATION_PROJECTION_VERSION = 2;
+export const REMEDIATION_PROJECTION_VERSION = 3;
 
 export type RemediationProjectionSource =
   'validation-group' | 'prd-audit' | 'as-built' | 'build-stall' | 'finish-verification';
@@ -92,20 +92,16 @@ export interface RemediationProjectionPriorLap {
   readonly laps: number;
 }
 
-export interface RemediationProjectionPriorAsBuiltCase {
-  readonly id: string;
-  readonly status: RemediationCaseAsBuiltRecord['status'];
-  readonly recurrenceCount: number;
+export type RemediationProjectionPriorAsBuiltCase = Omit<RemediationCaseAsBuiltRecord, 'sources'> & {
   /**
    * `summary` is omitted when the source finding is still pending: the same text is
    * already in `pendingAsBuiltFindings` under that `findingId`.
    */
-  readonly sources: readonly (Pick<
-    RemediationCaseAsBuiltRecord['sources'][number],
-    'findingId' | 'reference' | 'relation'
-  > & { readonly summary?: string })[];
+  readonly sources: readonly (Omit<RemediationCaseAsBuiltRecord['sources'][number], 'summary'> & {
+    readonly summary?: string;
+  })[];
   readonly repairTasks: readonly { readonly id: string; readonly resolution: string }[];
-}
+};
 
 export interface RemediationProjection {
   readonly version: typeof REMEDIATION_PROJECTION_VERSION;
@@ -126,6 +122,47 @@ export interface RemediationProjection {
   readonly vocabulary: RemediationProjectionVocabulary;
 }
 
+export interface RemediationHistoryFile {
+  readonly path: string;
+  readonly digest: string;
+}
+
+export interface RemediationHistoryDimension {
+  readonly ids: readonly string[];
+  readonly count: number;
+}
+
+export interface RemediationHistoryPriorAsBuiltCasesDimension {
+  readonly ids: readonly (string | { readonly id: string; readonly sourceFindingIds: readonly string[] })[];
+  readonly count: number;
+}
+
+export interface RemediationProjectionHistory {
+  readonly active: RemediationHistoryFile;
+  readonly resolved: RemediationHistoryFile;
+  readonly pendingAsBuiltFindings: RemediationHistoryDimension;
+  readonly priorAsBuiltCases: RemediationHistoryPriorAsBuiltCasesDimension;
+  readonly priorLaps: RemediationHistoryDimension;
+  readonly refusals: RemediationHistoryDimension;
+}
+
+/** The compact prompt form never embeds the durable history collections. */
+export function renderRemediationPromptProjection(
+  projection: RemediationProjection,
+  history: RemediationProjectionHistory,
+): Omit<RemediationProjection, 'pendingAsBuiltFindings' | 'priorAsBuiltCases' | 'priorLaps' | 'refusals'> & {
+  readonly history: RemediationProjectionHistory;
+} {
+  const {
+    pendingAsBuiltFindings: _pending,
+    priorAsBuiltCases: _cases,
+    priorLaps: _laps,
+    refusals: _refusals,
+    ...prompt
+  } = projection;
+  return { ...prompt, history };
+}
+
 type RemediationEvidenceLimits = Pick<AsBuiltProjectionLimits, 'perFileHunksBytes' | 'totalDiffBytes'>;
 
 export interface RemediationProjectionRequest {
@@ -141,6 +178,8 @@ export interface RemediationProjectionRequest {
   readonly featureDesc?: string;
   /** Freshness context for the authoritative PRD-audit verdict reader. */
   readonly attemptRunId?: string;
+  /** A fresh, round-scoped key for durable history snapshots. */
+  readonly historySnapshotId?: string;
   readonly config?: CompletionContext['config'];
   readonly git?: CompletionContext['git'];
   readonly refusals?: readonly RefusalReworkEvidence[];
@@ -149,11 +188,12 @@ export interface RemediationProjectionRequest {
 }
 
 export type RemediationProjectionResult =
-  | { readonly ok: true; readonly projection: RemediationProjection }
+  | { readonly ok: true; readonly projection: RemediationProjection; readonly history: RemediationProjectionHistory }
   | {
       readonly ok: false;
       readonly kind: 'preparation-fault';
       readonly fault: {
+        readonly cause: 'prior-repair-task-missing' | 'case-store-unreadable' | 'history-write-failed' | 'input';
         readonly source: string;
         readonly detail: string;
         readonly dimension?: string;
@@ -166,16 +206,10 @@ export type RemediationProjectionResult =
 export const REMEDIATION_PROJECTION_CORPUS_MAXIMA_BYTES = {
   requiredReferencesBytes: 3_911,
   tasksBytes: 82_308,
-  pendingAsBuiltFindingsBytes: 9_989,
-  priorLapsBytes: 111,
-  priorAsBuiltCasesBytes: 8_929,
-  refusalsBytes: 0,
 } as const;
 
 /** D7.2/D7.3 floor for the plan-task and criterion-bearing dimensions. */
 export const REMEDIATION_PROJECTION_NAMED_BOUND_FLOOR_BYTES = 256 * 1024;
-/** Non-empty allowance when a durable optional-history corpus is absent. */
-export const REMEDIATION_PROJECTION_OPTIONAL_CONTEXT_FLOOR_BYTES = 4 * 1024;
 /** Covers the version, source, vocabulary, and JSON wrapper outside named dimensions. */
 export const REMEDIATION_PROJECTION_ENVELOPE_OVERHEAD_BYTES = 64 * 1024;
 
@@ -197,47 +231,11 @@ const REMEDIATION_PROJECTION_COMPONENT_LIMITS = {
   tasksBytes: roundUpPowerOfTwo(
     Math.max(REMEDIATION_PROJECTION_NAMED_BOUND_FLOOR_BYTES, REMEDIATION_PROJECTION_CORPUS_MAXIMA_BYTES.tasksBytes),
   ),
-  // `.pipeline/kickback-ledger.json`: 9,989 B for 15 pending findings; D7.2 floor → 262,144 B.
-  // Each finding carries its governing clause, so the set is criterion-bearing and the
-  // optional-history floor would fault any as-built lap with roughly eight or more findings.
-  pendingAsBuiltFindingsBytes: roundUpPowerOfTwo(
-    Math.max(
-      REMEDIATION_PROJECTION_NAMED_BOUND_FLOOR_BYTES,
-      REMEDIATION_PROJECTION_CORPUS_MAXIMA_BYTES.pendingAsBuiltFindingsBytes,
-    ),
-  ),
-  // `.pipeline/kickback-ledger.json`: 111 B prior-lap set; optional-history floor → 4,096 B.
-  priorLapsBytes: roundUpPowerOfTwo(
-    Math.max(
-      REMEDIATION_PROJECTION_OPTIONAL_CONTEXT_FLOOR_BYTES,
-      REMEDIATION_PROJECTION_CORPUS_MAXIMA_BYTES.priorLapsBytes,
-    ),
-  ),
-  // No `.docs/shipped` refusal record at BUILD (0 B); optional-history floor → 4,096 B.
-  refusalsBytes: roundUpPowerOfTwo(
-    Math.max(
-      REMEDIATION_PROJECTION_OPTIONAL_CONTEXT_FLOOR_BYTES,
-      REMEDIATION_PROJECTION_CORPUS_MAXIMA_BYTES.refusalsBytes,
-    ),
-  ),
-  // `.pipeline/remediation-cases.json` asBuiltCases: 8,929 B projected for 11 open
-  // cases (#3677). Each case carries its source summaries, so the optional-history
-  // floor faulted any as-built lap with roughly five or more open cases; D7.2 floor → 262,144 B.
-  priorAsBuiltCasesBytes: roundUpPowerOfTwo(
-    Math.max(
-      REMEDIATION_PROJECTION_NAMED_BOUND_FLOOR_BYTES,
-      REMEDIATION_PROJECTION_CORPUS_MAXIMA_BYTES.priorAsBuiltCasesBytes,
-    ),
-  ),
 } as const;
 
 const REMEDIATION_PROJECTION_TOTAL_LIMIT_BYTES = roundUpPowerOfTwo(
   REMEDIATION_PROJECTION_COMPONENT_LIMITS.requiredReferencesBytes +
     REMEDIATION_PROJECTION_COMPONENT_LIMITS.tasksBytes +
-    REMEDIATION_PROJECTION_COMPONENT_LIMITS.pendingAsBuiltFindingsBytes +
-    REMEDIATION_PROJECTION_COMPONENT_LIMITS.priorLapsBytes +
-    REMEDIATION_PROJECTION_COMPONENT_LIMITS.refusalsBytes +
-    REMEDIATION_PROJECTION_COMPONENT_LIMITS.priorAsBuiltCasesBytes +
     REMEDIATION_PROJECTION_ENVELOPE_OVERHEAD_BYTES,
 );
 
@@ -255,10 +253,6 @@ export const REMEDIATION_PROJECTION_LIMITS = {
 export interface RemediationProjectionLimits extends RemediationEvidenceLimits {
   readonly requiredReferencesBytes: number;
   readonly tasksBytes: number;
-  readonly pendingAsBuiltFindingsBytes: number;
-  readonly priorLapsBytes: number;
-  readonly priorAsBuiltCasesBytes: number;
-  readonly refusalsBytes: number;
   readonly totalBytes: number;
 }
 
@@ -266,6 +260,11 @@ export interface RemediationProjectionLimits extends RemediationEvidenceLimits {
 export interface RemediationProjectionDependencies {
   readonly readKickbackLedgerResult?: typeof readKickbackLedgerResult;
   readonly readPendingAsBuiltRemediationFindings?: typeof readPendingAsBuiltRemediationFindings;
+  readonly filesystem?: {
+    readonly mkdir: typeof mkdir;
+    readonly writeFile: typeof writeFile;
+    readonly rename: typeof rename;
+  };
 }
 
 const REMEDIATION_DISPOSITIONS: readonly RemediationDisposition[] = [
@@ -296,8 +295,9 @@ function preparationFault(
     Extract<RemediationProjectionResult, { readonly ok: false }>['fault'],
     'dimension' | 'actual' | 'limit'
   > = {},
+  cause: Extract<RemediationProjectionResult, { readonly ok: false }>['fault']['cause'] = 'input',
 ): RemediationProjectionResult {
-  return { ok: false, kind: 'preparation-fault', fault: { source, detail, ...fields } };
+  return { ok: false, kind: 'preparation-fault', fault: { source, detail, cause, ...fields } };
 }
 
 function utf8Bytes(text: string): number {
@@ -308,13 +308,92 @@ function serializedBytes(value: unknown): number {
   return utf8Bytes(JSON.stringify(value));
 }
 
-function structuredProjection(projection: RemediationProjection): Omit<RemediationProjection, 'evidence'> {
-  const { evidence: _evidence, ...structured } = projection;
-  return structured;
+type RemediationHistoryContents = Pick<RemediationProjection, 'pendingAsBuiltFindings' | 'priorLaps' | 'refusals'> & {
+  readonly priorAsBuiltCases?: readonly RemediationProjectionPriorAsBuiltCase[];
+};
+
+function historyDigest(contents: RemediationHistoryContents): string {
+  return `sha256:${createHash('sha256').update(JSON.stringify(contents)).digest('hex')}`;
+}
+
+async function writeHistoryFile(
+  filesystem: NonNullable<RemediationProjectionDependencies['filesystem']>,
+  path: string,
+  contents: RemediationHistoryContents,
+): Promise<void> {
+  const temporaryPath = `${path}.${randomUUID()}.tmp`;
+  try {
+    await filesystem.writeFile(temporaryPath, JSON.stringify(contents), 'utf8');
+    await filesystem.rename(temporaryPath, path);
+  } catch (error) {
+    throw new Error(`${path}: ${errorDetail(error)}`);
+  }
+}
+
+async function writeRemediationHistory(
+  worktree: string,
+  attemptId: string,
+  projection: RemediationProjection,
+  filesystem: NonNullable<RemediationProjectionDependencies['filesystem']>,
+): Promise<RemediationProjectionHistory> {
+  const relativeDirectory = '.pipeline/remediation-history';
+  const directory = join(worktree, relativeDirectory);
+  const activePath = join(directory, `${attemptId}.active.json`);
+  const resolvedPath = join(directory, `${attemptId}.resolved.json`);
+  const priorCases = projection.priorAsBuiltCases;
+  const pendingFindingIds = new Set(projection.pendingAsBuiltFindings.map((finding) => finding.finding));
+  const activeCases = priorCases?.filter(
+    (entry) => entry.status !== 'resolved' || entry.sources.some((source) => pendingFindingIds.has(source.findingId)),
+  );
+  const resolvedCases = priorCases?.filter(
+    (entry) => entry.status === 'resolved' && !entry.sources.some((source) => pendingFindingIds.has(source.findingId)),
+  );
+  const active: RemediationHistoryContents = {
+    pendingAsBuiltFindings: projection.pendingAsBuiltFindings,
+    ...(priorCases === undefined ? {} : { priorAsBuiltCases: activeCases }),
+    priorLaps: projection.priorLaps,
+    refusals: projection.refusals,
+  };
+  const resolved: RemediationHistoryContents = {
+    pendingAsBuiltFindings: [],
+    ...(priorCases === undefined ? {} : { priorAsBuiltCases: resolvedCases }),
+    priorLaps: [],
+    refusals: [],
+  };
+  await filesystem.mkdir(directory, { recursive: true });
+  await writeHistoryFile(filesystem, activePath, active);
+  await writeHistoryFile(filesystem, resolvedPath, resolved);
+  return {
+    active: { path: `${relativeDirectory}/${attemptId}.active.json`, digest: historyDigest(active) },
+    resolved: { path: `${relativeDirectory}/${attemptId}.resolved.json`, digest: historyDigest(resolved) },
+    pendingAsBuiltFindings: {
+      ids: projection.pendingAsBuiltFindings.map((finding) => finding.finding),
+      count: projection.pendingAsBuiltFindings.length,
+    },
+    priorAsBuiltCases: {
+      ids: [
+        ...(activeCases?.map((entry) => entry.id) ?? []),
+        ...(resolvedCases?.map((entry) => ({
+          id: entry.id,
+          sourceFindingIds: entry.sources.map((source) => source.findingId),
+        })) ?? []),
+      ],
+      count: priorCases?.length ?? 0,
+    },
+    priorLaps: {
+      ids: projection.priorLaps.map((lap) => lap.gate),
+      count: projection.priorLaps.length,
+    },
+    refusals: {
+      ids: projection.refusals.map((refusal) => refusal.decisionId),
+      count: projection.refusals.length,
+    },
+  };
 }
 
 function projectionLimitFault(
   projection: RemediationProjection,
+  history: RemediationProjectionHistory,
   source: RemediationProjectionSource,
   limits: RemediationProjectionLimits,
 ): RemediationProjectionResult | undefined {
@@ -325,25 +404,15 @@ function projectionLimitFault(
       limit: limits.requiredReferencesBytes,
     },
     { dimension: 'tasks', actual: serializedBytes(projection.tasks), limit: limits.tasksBytes },
-    {
-      dimension: 'pending-as-built-findings',
-      actual: serializedBytes(projection.pendingAsBuiltFindings),
-      limit: limits.pendingAsBuiltFindingsBytes,
-    },
-    { dimension: 'prior-laps', actual: serializedBytes(projection.priorLaps), limit: limits.priorLapsBytes },
-    ...(projection.priorAsBuiltCases === undefined
-      ? []
-      : [
-          {
-            dimension: 'prior-as-built-cases',
-            actual: serializedBytes(projection.priorAsBuiltCases),
-            limit: limits.priorAsBuiltCasesBytes,
-          },
-        ]),
-    { dimension: 'refusals', actual: serializedBytes(projection.refusals), limit: limits.refusalsBytes },
     // Evidence is bounded and omitted by its independent as-built caps. The
     // total named bound governs structured remediation input only (D7.3).
-    { dimension: 'total', actual: serializedBytes(structuredProjection(projection)), limit: limits.totalBytes },
+    {
+      dimension: 'total',
+      actual: serializedBytes(
+        (({ evidence: _evidence, ...prompt }) => prompt)(renderRemediationPromptProjection(projection, history)),
+      ),
+      limit: limits.totalBytes,
+    },
   ];
   const overflow = dimensions.find(({ actual, limit }) => actual > limit);
   return overflow === undefined
@@ -502,15 +571,8 @@ async function projectPriorAsBuiltCases(worktree: string): Promise<
   const cases = asBuiltCasesForState(read.state).map((record) => {
     record.repairTaskIds.forEach((id) => repairTaskIds.add(id));
     return {
-      id: record.id,
-      status: record.status,
-      recurrenceCount: record.recurrenceCount,
-      sources: record.sources.map(({ findingId, summary, reference, relation }) => ({
-        findingId,
-        summary,
-        reference,
-        relation,
-      })),
+      ...record,
+      sources: record.sources.map((source) => ({ ...source })),
       repairTasks: record.repairTaskIds.map((id) => ({ id, resolution: resolutions.get(id) ?? 'unknown' })),
     };
   });
@@ -604,7 +666,8 @@ export async function buildRemediationProjection(
   const readPending = dependencies.readPendingAsBuiltRemediationFindings ?? readPendingAsBuiltRemediationFindings;
   const readLedger = dependencies.readKickbackLedgerResult ?? readKickbackLedgerResult;
   const priorCases = includesAsBuilt(request) ? await projectPriorAsBuiltCases(worktree) : undefined;
-  if (priorCases !== undefined && !priorCases.ok) return preparationFault('remediation case store', priorCases.detail);
+  if (priorCases !== undefined && !priorCases.ok)
+    return preparationFault('remediation case store', priorCases.detail, {}, 'case-store-unreadable');
   if (priorCases !== undefined) priorCases.repairTaskIds.forEach((id) => ownerTaskIds.add(id));
   const [pending, ledger, taskContext, evidence] = await Promise.all([
     safelyReadPendingFindings(() => readPending(worktree)),
@@ -626,7 +689,8 @@ export async function buildRemediationProjection(
     return preparationFault(
       'active plan',
       taskContext.detail,
-      isMissingPriorAsBuiltRepair ? { dimension: 'prior-as-built-cases' } : {},
+      {},
+      isMissingPriorAsBuiltRepair ? 'prior-repair-task-missing' : 'input',
     );
   }
   if (!evidence.ok) {
@@ -665,10 +729,24 @@ export async function buildRemediationProjection(
       haltCategories: REMEDIATION_HALT_CATEGORIES,
     },
   };
-  const fault = projectionLimitFault(projection, request.source, limits);
+  const filesystem = dependencies.filesystem ?? { mkdir, writeFile, rename };
+  let history: RemediationProjectionHistory;
+  try {
+    history = await writeRemediationHistory(
+      worktree,
+      request.historySnapshotId ?? request.attemptRunId ?? randomUUID(),
+      projection,
+      filesystem,
+    );
+  } catch (error) {
+    return preparationFault(
+      'history snapshot',
+      `history snapshot write failed: ${errorDetail(error)}`,
+      {},
+      'history-write-failed',
+    );
+  }
+  const fault = projectionLimitFault(projection, history, request.source, limits);
   if (fault !== undefined) return fault;
-  return {
-    ok: true,
-    projection,
-  };
+  return { ok: true, projection, history };
 }
