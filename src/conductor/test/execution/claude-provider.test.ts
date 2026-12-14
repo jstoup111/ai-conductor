@@ -2,7 +2,7 @@ import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
 
 // Covers: task:2
 // Covers: task:5
-// Covers: task:7
+// Covers: task:7, task:8
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { access, readFile, readdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -1513,6 +1513,56 @@ describe('ClaudeProvider', () => {
         stderr,
         exitCode: 1,
         failed: true,
+      } as any);
+
+      const invocation = await provider.invoke(baseOptions);
+
+      expect(invocation.rateLimited).toBe(rateLimited);
+    });
+
+    it.each([
+      {
+        name: 'keeps the loose stdout match when the session reported zero turns',
+        result: 'rate limit exceeded',
+        numTurns: 0,
+        stderr: '',
+        exitCode: 1,
+        rateLimited: true,
+      },
+      {
+        name: 'keeps the loose stderr match when the session reported no turn count',
+        result: 'ordinary failure',
+        numTurns: undefined,
+        stderr: 'request failed with status 429',
+        exitCode: 1,
+        rateLimited: true,
+      },
+      {
+        name: 'does not apply the plain-error match on a zero exit after work',
+        result: 'API Error: 429',
+        numTurns: 5,
+        stderr: '',
+        exitCode: 0,
+        rateLimited: undefined,
+      },
+      {
+        name: 'keeps the session-limit notice on a zero exit',
+        result: "You've hit your session limit · resets 3:20pm (America/New_York)",
+        numTurns: 5,
+        stderr: '',
+        exitCode: 0,
+        rateLimited: true,
+      },
+    ])('Task 8: $name', async ({ result, numTurns, stderr, exitCode, rateLimited }) => {
+      mockExeca.mockResolvedValue({
+        stdout: JSON.stringify({
+          type: 'result',
+          result,
+          ...(numTurns === undefined ? {} : { num_turns: numTurns }),
+        }),
+        stderr,
+        exitCode,
+        failed: exitCode !== 0,
       } as any);
 
       const invocation = await provider.invoke(baseOptions);
