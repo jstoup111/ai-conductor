@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "compose-checkpoint-accept-reports-accepted-when-it",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "codex",
+      "at": "2026-12-14T01:52:16.435Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/compose-checkpoint-accept-reports-accepted-when-it.md",
+          "sha256": "beae87eea2b8868c782b8ba474bd067263d9890198b5a4705fe163ee7ea3db4a"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-14T01:52:16.435Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Use the existing fail-closed checkpoint diagnostic on missing acceptance evidence. A warning alongside an accepted result would still mislead callers. Preserve valid retries."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/compose-checkpoint-accept-reports-accepted-when-it.md",
+        "sha256": "beae87eea2b8868c782b8ba474bd067263d9890198b5a4705fe163ee7ea3db4a"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "codex",
+    "at": "2026-12-14T01:52:16.435Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3826"
+}
