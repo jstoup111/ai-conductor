@@ -1,4 +1,4 @@
-// Covers: task:1, task:4, task:5
+// Covers: task:1, task:4, task:5, task:11
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   ACCEPTED_WIDENINGS_PATH,
   AcceptedWideningDecisionStore,
+  POLICY_DECISION_ACTOR,
+  policyFindingIdentity,
 } from '../../src/engine/accepted-widenings.js';
 import type {
   AcceptedWideningDecisionStoreFilesystem,
@@ -132,6 +134,97 @@ describe('accepted widening decision store', () => {
       { id: 'decision-1', revision: 1, originalCaseId: 'prd-case-1' },
       { id: 'decision-2', revision: 2, criterion: 'S3.1' },
     ] } });
+  });
+
+  it('persists distinct automated acceptance and refusal rows with verified evidence after restart', async () => {
+    const projectRoot = await createProjectRoot();
+    const identifiers = ['policy-accept', 'policy-refuse'];
+    const writer = new AcceptedWideningDecisionStore(projectRoot, FEATURE, {
+      newDecisionId: () => identifiers.shift()!,
+    });
+    const acceptance = {
+      criterion: 'S1.1',
+      authority: 'accept' as const,
+      rationale: 'The approved local notice grants this complete behavior.',
+      actor: 'policy' as const,
+      operator: POLICY_DECISION_ACTOR,
+      origin: 'explicit-policy' as const,
+      finding: 'Display the approved local notice in the terminal.',
+      evidence: {
+        sourceId: 'approved-plan',
+        revision: '9f2d7a',
+        passage: 'The local notice may be displayed.',
+        scope: 'terminal local notice only',
+      },
+    };
+    const refusal = {
+      ...acceptance,
+      criterion: 'S1.2',
+      authority: 'refuse' as const,
+      rationale: 'The approved maximum is ten tasks and this finding requests twenty.',
+      finding: 'Raise the task allowance from ten to twenty.',
+      evidence: {
+        ...acceptance.evidence,
+        passage: 'The task allowance must not exceed 10.',
+        scope: 'task allowance',
+      },
+    };
+
+    await expect(writer.append(acceptance)).resolves.toMatchObject({
+      ok: true,
+      decision: {
+        id: 'policy-accept', actor: 'policy', operator: POLICY_DECISION_ACTOR,
+        origin: 'explicit-policy', findingId: policyFindingIdentity(acceptance.criterion, acceptance.finding),
+        evidence: acceptance.evidence,
+      },
+    });
+    await expect(writer.append(refusal)).resolves.toMatchObject({
+      ok: true,
+      decision: {
+        id: 'policy-refuse', authority: 'refuse', actor: 'policy', evidence: refusal.evidence,
+      },
+    });
+
+    const restarted = new AcceptedWideningDecisionStore(projectRoot, FEATURE);
+    await expect(restarted.read()).resolves.toMatchObject({
+      kind: 'valid',
+      state: { decisions: [
+        { id: 'policy-accept', actor: 'policy', authority: 'accept', evidence: acceptance.evidence },
+        { id: 'policy-refuse', actor: 'policy', authority: 'refuse', evidence: refusal.evidence },
+      ] },
+    });
+  });
+
+  it('preserves legacy human rows and rejects a forged or incomplete policy identity', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE, {
+      newDecisionId: () => 'decision-1',
+    });
+
+    await expect(store.append(DECISION_INPUT)).resolves.toMatchObject({
+      ok: true,
+      decision: { id: 'decision-1', operator: DECISION_INPUT.operator },
+    });
+    await expect(store.append({
+      ...DECISION_INPUT,
+      operator: POLICY_DECISION_ACTOR,
+    })).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
+    await expect(store.append({
+      criterion: 'S1.1', authority: 'accept', rationale: 'Approved.', actor: 'policy',
+      operator: POLICY_DECISION_ACTOR, origin: 'explicit-policy', finding: 'A local notice.',
+      evidence: { sourceId: 'plan', revision: 'abc', passage: '', scope: 'terminal' },
+    })).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
+
+    const path = join(projectRoot, ACCEPTED_WIDENINGS_PATH);
+    const saved = JSON.parse(await readFile(path, 'utf8')) as { decisions: Array<Record<string, unknown>> };
+    saved.decisions[0] = {
+      ...saved.decisions[0],
+      actor: 'policy', operator: POLICY_DECISION_ACTOR, origin: 'explicit-policy',
+      finding: 'A local notice.', findingId: 'forged',
+      evidence: { sourceId: 'plan', revision: 'abc', passage: 'Allowed.', scope: 'terminal' },
+    };
+    await writeFile(path, JSON.stringify(saved), 'utf8');
+    await expect(store.read()).resolves.toEqual({ kind: 'malformed' });
   });
 
   it('rejects reversals that target a foreign case or stale decision revision', async () => {
