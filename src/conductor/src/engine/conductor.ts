@@ -604,6 +604,7 @@ import { runTrackerAmbientRead, runTrackerUrlRead } from './tracker-client.js';
 
 import {
   buildOutcomeRung,
+  formatRejectedAuthRecoveryHalt,
   formatProbeFailureClassification,
   graderDispatchBackoffMs,
   toSpotAuditVerifierResult,
@@ -10815,6 +10816,8 @@ export class Conductor {
               // verdict are never re-run, so this never burns retry/escalation
               // budget and never spins the retry ladder.
               const consumedRecoveryTrials = new Set<string>();
+              const rejectedGroupRecoveryCounts = new Map<string, number>();
+              const recoveredGroupSources = new Set<string>();
               for (;;) {
                 const authFailureIdxs = outcomes
                   .map((o, i) => (o.kind === 'no-verdict' && o.reason === 'authFailure' ? i : -1))
@@ -10840,6 +10843,15 @@ export class Conductor {
                 const recoverySource = authentication
                   ? `${authentication.provider}:${authentication.source}`
                   : undefined;
+                if (recoverySource !== undefined && recoveredGroupSources.has(recoverySource)) {
+                  // Count only an auth rejection from a member that was
+                  // redispatched after this source's readiness recovered.
+                  rejectedGroupRecoveryCounts.set(
+                    recoverySource,
+                    (rejectedGroupRecoveryCounts.get(recoverySource) ?? 0) + retryIdxs.length,
+                  );
+                  recoveredGroupSources.delete(recoverySource);
+                }
                 if (recoverySource && consumedRecoveryTrials.has(recoverySource)) break;
                 const park = await this.parkOnAuthFailure(
                   authentication ? { actualProvider: authentication.provider, authentication } : undefined,
@@ -10854,6 +10866,58 @@ export class Conductor {
                   if (!this.daemon) {
                     process.off('SIGTERM', sigterm);
                   }
+                  return;
+                }
+
+                if (
+                  park.disposition === 'recovered' &&
+                  recoverySource !== undefined &&
+                  (rejectedGroupRecoveryCounts.get(recoverySource) ?? 0) >= 3
+                ) {
+                  const failedMember = membership.dispatchable[retryIdxs[0]!]!;
+                  const haltReason = formatRejectedAuthRecoveryHalt({
+                    providerName: providerDisplayName(authentication!.provider),
+                    source: authentication!.source,
+                    memberName: failedMember.name,
+                  });
+                  await closeSettledMembers(outcomes, haltReason);
+                  // This halt occurs before the ordinary join below. Preserve
+                  // exactly the siblings that the join would accept, so a
+                  // cleared marker re-enters only the stopped member.
+                  const authHaltChanges: Record<string, unknown> = {
+                    [failedMember.name]: 'failed',
+                    last_step: step.name,
+                  };
+                  const authHaltCtx = this.verifyArtifacts ? await this.completionCtx(state) : undefined;
+                  const authHaltManualFailures = this.verifyArtifacts
+                    ? await readManualTestFailRows(this.projectRoot)
+                    : [];
+                  for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
+                    if (idx === retryIdxs[0]) continue;
+                    const member = membership.dispatchable[idx]!;
+                    const outcome = outcomes[idx]!;
+                    if (outcome.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
+                    if (this.verifyArtifacts) {
+                      if (branchHandshakeFailures.has(member.name)) continue;
+                      const verdict = await computeAndWriteVerdict(
+                        this.projectRoot,
+                        member.name as StepName,
+                        authHaltCtx!,
+                        { retainReplayPreservation: false },
+                      );
+                      if (!verdict.satisfied) continue;
+                      if (member.name === 'manual_test' && authHaltManualFailures.length > 0) continue;
+                    }
+                    authHaltChanges[member.name] = 'done';
+                    authHaltChanges[`${builtinGroup.name}__${member.name}`] = 'done';
+                  }
+                  await this.commitStateChanges(state, `fail ${step.name} validation group`, authHaltChanges);
+                  await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                  await this.persistPendingStateChanges(state, 'persist conductor transition');
+                  const prUrl = await this.surfaceRemediationPr(haltReason);
+                  await this.emitLoopHalt(haltReason, prUrl);
+                  process.off('SIGINT', sigintHandler);
+                  if (!this.daemon) process.off('SIGTERM', sigterm);
                   return;
                 }
 
@@ -10893,6 +10957,17 @@ export class Conductor {
 
                 for (const [index, outcome] of retryOutcomes.entries()) {
                   outcomes[retryIdxs[index]!] = outcome;
+                }
+
+                if (park.disposition === 'recovered' && recoverySource !== undefined) {
+                  const recoveredWithNonAuthResult = retryOutcomes.some(
+                    (outcome) => outcome.kind !== 'no-verdict' || outcome.reason !== 'authFailure',
+                  );
+                  if (recoveredWithNonAuthResult) {
+                    rejectedGroupRecoveryCounts.delete(recoverySource);
+                  } else {
+                    recoveredGroupSources.add(recoverySource);
+                  }
                 }
 
                 if (park.disposition === 'trial-required') {
@@ -12840,6 +12915,12 @@ export class Conductor {
         // recovery trial. The token is consumed before that dispatch starts.
         let authorizedRecoveryTrial = false;
         let authorizedRecoveryProbeFailure: CodexProbeFailure | undefined;
+        // A readiness check can accept a cached credential whose next real
+        // invocation rejects it. Count only those post-recovery contradictions;
+        // an initial auth failure is what begins recovery and never consumes this
+        // bound. The counter is intentionally per serial step dispatch.
+        const rejectedRecoveryCounts = new Map<string, number>();
+        let recoveredRedispatchSource: string | undefined;
 
         // Task 9 (acceptance-specs-halts-when-the-red-evidence-marke): before
         // spending ANY of this step's retry budget, check whether this is an
@@ -13754,6 +13835,10 @@ export class Conductor {
             // burning budget (TR-3: happy path is park→refresh→resume). The auth
             // branch gates the retry budget: attempt stays the same across
             // park-resume, so credentials expiry doesn't leak into the retry circuit.
+            if (!result.authFailure && recoveredRedispatchSource !== undefined) {
+              rejectedRecoveryCounts.delete(recoveredRedispatchSource);
+              recoveredRedispatchSource = undefined;
+            }
             if (result.authFailure) {
               const stampNoVerdict = async () => {
                 if (step.name !== 'build') return;
@@ -13798,6 +13883,13 @@ export class Conductor {
                 process.off('SIGTERM', sigterm);
                 return;
               }
+              const authentication = result.authentication;
+              const failedSource =
+                authentication === undefined ? undefined : `${authentication.provider}:${authentication.source}`;
+              if (failedSource !== undefined && recoveredRedispatchSource === failedSource) {
+                rejectedRecoveryCounts.set(failedSource, (rejectedRecoveryCounts.get(failedSource) ?? 0) + 1);
+              }
+              recoveredRedispatchSource = undefined;
               const park = await this.parkOnAuthFailure(result);
               if (park.disposition === 'halt') {
                 // Task 14: Auth-park timeout → credentials-specific HALT.
@@ -13815,11 +13907,32 @@ export class Conductor {
                 return;
               }
 
+              if (
+                park.disposition === 'recovered' &&
+                failedSource !== undefined &&
+                (rejectedRecoveryCounts.get(failedSource) ?? 0) >= 3
+              ) {
+                const haltReason = formatRejectedAuthRecoveryHalt({
+                  providerName: providerDisplayName(authentication!.provider),
+                  source: authentication!.source,
+                });
+                await stampNoVerdict();
+                await this.closeOpenExecutions();
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                const prUrl = await this.surfaceRemediationPr(haltReason);
+                await this.emitLoopHalt(haltReason, prUrl);
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
+
               // Park resolved (refreshed or probe-unavailable trial); loop back
               // without decrementing attempt (budget intact). The trial token
               // applies to exactly the next dispatch and is consumed at entry.
               authorizedRecoveryTrial = park.disposition === 'trial-required';
               authorizedRecoveryProbeFailure = park.disposition === 'trial-required' ? park.probeFailure : undefined;
+              recoveredRedispatchSource = park.disposition === 'recovered' ? failedSource : undefined;
               attempt--;
               continue;
             }

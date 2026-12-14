@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, writeFile, mkdir, utimes } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, utimes, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ConductState, StepName } from '../../src/types/index.js';
@@ -440,6 +440,65 @@ describe('conductor auth-park: daemon-token mode', () => {
     });
   });
 
+  it('halts a serial cached-login recovery after three rejected redispatches', async () => {
+    const readiness = vi.fn().mockResolvedValue({
+      provider: 'codex', source: 'cached-login', state: 'ready',
+    });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness },
+      policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    const runner: StepRunner = { run: vi.fn(async () => ({
+      ...codexCachedLoginFailure(),
+      output: 'provider output that must not appear in the halt',
+    })) };
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
+      fromStep: 'build', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+
+    await conductor.run();
+
+    expect((runner.run as ReturnType<typeof vi.fn>).mock.calls.filter(([step]) => step === 'build')).toHaveLength(4);
+    expect(halts).toEqual([expect.stringContaining('Codex cached-login authentication recovery was rejected three times')]);
+    expect(halts[0]).toContain('Sign in again to Codex');
+    expect(halts[0]).not.toContain('provider output that must not appear in the halt');
+  });
+
+  it('resumes a cleared serial recovery halt at the stopped step', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness }, policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    const first = new Conductor({
+      stateFilePath: statePath, stepRunner: { run: vi.fn(async () => codexCachedLoginFailure()) }, events, projectRoot: dir,
+      fromStep: 'build', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] }, fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await first.run();
+    await unlink(join(dir, '.pipeline/HALT'));
+    const resumed: StepName[] = [];
+    const second = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async (step: StepName) => { resumed.push(step); return { success: true }; }) },
+      events, projectRoot: dir, fromStep: 'build', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] }, fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await second.run();
+    expect(resumed[0]).toBe('build');
+  });
+
   it.each(['invalid-json', 'unsupported-schema'] as const)(
     'halts a serial recovery trial with the originating %s classification',
     async (parserRejection) => {
@@ -853,6 +912,48 @@ describe('conductor auth-park: daemon-token mode', () => {
       alternateProviderProbes: 0,
       halts: [expect.stringMatching(/Codex cached-login authentication did not become ready[\s\S]*re-queue/i)],
     });
+  });
+
+  it('halts a grouped cached-login recovery after three rejected redispatches', async () => {
+    await writeState(statePath, {
+      ...READY_STATE, build: 'done', build_review: 'done', rebase: 'done', finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({
+      provider: 'codex', source: 'cached-login', state: 'ready',
+    });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness },
+      policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    const calls: StepName[] = [];
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async (step: StepName) => {
+        calls.push(step);
+        return step === 'manual_test' ? codexCachedLoginFailure() : { success: true };
+      }) },
+      events, projectRoot: dir, fromStep: 'manual_test', mode: 'auto', maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+
+    await conductor.run();
+
+    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(4);
+    expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
+    expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
+    expect(halts).toEqual([expect.stringContaining('grouped member "manual_test" was rejected three times')]);
+    const saved = JSON.parse(await (await import('node:fs/promises')).readFile(statePath, 'utf8')) as ConductState;
+    expect(saved.manual_test).toBe('failed');
+    expect(saved.prd_audit).toBe('done');
+    expect(saved.architecture_review_as_built).toBe('done');
+    expect(saved['validation__prd_audit' as keyof ConductState]).toBe('done');
   });
 
   it('returns a successful grouped recovery trial while leaving completed siblings undispatched', async () => {

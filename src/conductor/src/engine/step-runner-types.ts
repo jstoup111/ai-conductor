@@ -219,6 +219,19 @@ export function formatProbeFailureClassification(probeFailure: CodexProbeFailure
   return `${probeFailure.kind}${parserRejection === undefined ? '' : `, parser-rejection: ${parserRejection}`}`;
 }
 
+/** Render the bounded, provider-safe halt for a repeatedly rejected recovery. */
+export function formatRejectedAuthRecoveryHalt(input: {
+  providerName: string;
+  source: string;
+  memberName?: string;
+}): string {
+  const member = input.memberName === undefined ? '' : ` for grouped member "${input.memberName}"`;
+  return (
+    `${input.providerName} ${input.source} authentication recovery${member} was rejected three times.\n` +
+    `Sign in again to ${input.providerName}, then re-queue this feature.`
+  );
+}
+
 /** Preserve recovery metadata when adapting a verifier dispatch for spot audit. */
 export function toSpotAuditVerifierResult(
   result: SpotAuditDispatchResult,
