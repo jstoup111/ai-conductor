@@ -27,6 +27,18 @@
           "sha256": "d51467ddf419c9177bfedfcb6bf98370d362eed54549cce3b1d864a4b3866bff"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:51:33.768Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-13-kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+          "sha256": "9a0a064f4427380acc2f316f089398f1c58e2cd0782d8914c7cf680fb744dfaf"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
         "sha256": "d51467ddf419c9177bfedfcb6bf98370d362eed54549cce3b1d864a4b3866bff"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-13-kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+        "sha256": "9a0a064f4427380acc2f316f089398f1c58e2cd0782d8914c7cf680fb744dfaf"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Small. One command and one integration boundary."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Require specific argument errors and help, retain existing valid budget behavior and authority."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:50:52.535Z"
+    "at": "2026-12-14T01:51:33.768Z"
   }
 }
