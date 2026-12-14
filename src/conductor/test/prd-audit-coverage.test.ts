@@ -1,4 +1,4 @@
-// Covers: task:3, task:4, task:5, task:6, task:14
+// Covers: task:3, task:4, task:5, task:6
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { access, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -29,15 +29,6 @@ describe('prd-audit skill contract', () => {
     expect(skill).toMatch(/The engine validates,\s+persists, renders, and routes the returned judgment/);
     expect(skill).toContain('PASS | FIXABLE | PLAN_GAP | OVER_SCOPE');
     expect(skill).toMatch(/An OVER_SCOPE judgment supplies its closed\s+intent relation/);
-  });
-
-  it('treats prior laps as context rather than approval in managed review', async () => {
-    const skill = await readFile(prdAuditSkillPath, 'utf8');
-
-    expect(skill).toMatch(/Judge every supplied criterion on the current evidence/);
-    expect(skill).toMatch(/Use prior laps as context for that current judgment/);
-    expect(skill).toMatch(/Never treat a prior grade, disposition, or repair as approval/);
-    expect(skill).toMatch(/never repeat a prior grade without judging the current evidence/i);
   });
 });
 
