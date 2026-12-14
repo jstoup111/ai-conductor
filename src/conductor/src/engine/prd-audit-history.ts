@@ -159,13 +159,19 @@ export async function readPrdAuditHistory(worktree: string): Promise<ReadPrdAudi
   return { kind: 'present', value: { version: 1, laps: raw.laps }, bytes };
 }
 async function atomicWrite(path: string, value: PrdAuditHistory): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  let temp: string | undefined;
   try {
+    await mkdir(dirname(path), { recursive: true });
+    temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
     await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
     await rename(temp, path);
+  } catch (error) {
+    throw new Error(
+      `could not write ${PRD_AUDIT_HISTORY_PATH}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   } finally {
-    await rm(temp, { force: true }).catch(() => undefined);
+    if (temp !== undefined) await rm(temp, { force: true }).catch(() => undefined);
   }
 }
 function findings(verdict: PersistedPrdAuditVerdict): PrdAuditLapFinding[] {
@@ -257,8 +263,22 @@ export async function recordPrdAuditRepair(
   if (prior.kind === 'unreadable') throw new Error(prior.detail);
   if (prior.kind === 'absent') return { changed: false };
   const lap = prior.value.laps.find((l) => l.attemptId === attemptId);
-  if (!lap || lap.repairs.some((r) => r.receiptId === repair.receiptId)) return { changed: false };
-  const updatedLap = { ...lap, repairs: [...lap.repairs, repair] };
+  if (!lap) return { changed: false };
+  const priorRepair = lap.repairs.find((r) => r.receiptId === repair.receiptId);
+  const mergedRepair: PrdAuditLapRepair = priorRepair
+    ? {
+        receiptId: priorRepair.receiptId,
+        criteria: [...new Set([...priorRepair.criteria, ...repair.criteria])],
+        taskIds: [...new Set([...priorRepair.taskIds, ...repair.taskIds])],
+      }
+    : repair;
+  if (priorRepair && JSON.stringify(priorRepair) === JSON.stringify(mergedRepair)) return { changed: false };
+  const updatedLap = {
+    ...lap,
+    repairs: priorRepair
+      ? lap.repairs.map((existing) => (existing === priorRepair ? mergedRepair : existing))
+      : [...lap.repairs, mergedRepair],
+  };
   const updated = { version: 1 as const, laps: prior.value.laps.map((l) => (l === lap ? updatedLap : l)) };
   await atomicWrite(join(worktree, PRD_AUDIT_HISTORY_PATH), updated);
   await emit(events, updatedLap, 'repair');
