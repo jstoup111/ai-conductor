@@ -9,7 +9,7 @@ import { earliestUnsatisfiedGateIndex } from '../../src/engine/selector.js';
 import type { ConductState, StepDefinition, StepName } from '../../src/types/index.js';
 
 function selectorSteps(names: readonly StepName[]): StepDefinition[] {
-  return names.map((name) => ({ name, skippableForTiers: [], prerequisites: [] })) as StepDefinition[];
+  return names.map((name) => ({ name, skippableForTiers: [], prerequisites: [] })) as unknown as StepDefinition[];
 }
 
 const invalidationOverride = vi.hoisted(() => ({
