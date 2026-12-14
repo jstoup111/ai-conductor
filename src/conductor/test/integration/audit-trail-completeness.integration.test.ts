@@ -1,4 +1,4 @@
-// Covers: task:1, task:2, task:4, task:5, task:6, task:9, task:11, task:15
+// Covers: task:1, task:2, task:3, task:4, task:5, task:6, task:9, task:11, task:15
 // ─────────────────────────────────────────────────────────────────────────────
 // RED acceptance specs for "Every executed step leaves positive evidence —
 // including non-verdict steps" (Story 3,
@@ -161,6 +161,7 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   provider_discovery: 'not-audited-by-design',
   provider_attempt: 'not-audited-by-design',
   provider_attempt_started: 'not-audited-by-design',
+  provider_dead_turn: 'not-audited-by-design',
   // Daemon-only suppression durability is not an operator-friction record.
   provider_suppressed: 'not-audited-by-design',
   provider_stream_progress: 'not-audited-by-design',
@@ -916,6 +917,16 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     type: 'provider_attempt_started',
     step: 'build',
     provider: { kind: 'known', id: 'claude' },
+  },
+  provider_dead_turn: {
+    type: 'provider_dead_turn',
+    step: 'build',
+    provider: 'claude',
+    attemptId: 'session:build:1',
+    action: 'warn',
+    idleMinutes: 15,
+    cpuSeconds: 0,
+    lastOutputAt: '2026-12-13T12:00:00.000Z',
   },
   provider_suppressed: {
     type: 'provider_suppressed',
