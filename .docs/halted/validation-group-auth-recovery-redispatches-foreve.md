@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T11:32:39.511Z
 Slug: validation-group-auth-recovery-redispatches-foreve
 Class: needs-human
 Halting step: unknown
