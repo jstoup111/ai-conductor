@@ -296,6 +296,30 @@ function audit(files: ReadonlyMap<string, string>): readonly AllowlistEntry[] {
 }
 
 describe('child-region flat-access audit', () => {
+  // Covers: task:2
+  it('classifies the verified repair baseline reader as a stable whole-feature access', async () => {
+    const entries = audit(await sourceFiles(ENGINE_ROOT));
+    expect(
+      entries.filter((entry) => entry.site.endsWith(':readKickbackLedger') && entry.site.startsWith('engine/verified-repair.ts:')),
+    ).toEqual([
+      expect.objectContaining({
+        classification: 'whole-feature-only',
+        reason: 'This access is deliberately whole-feature scoped.',
+      }),
+    ]);
+  });
+
+  // Covers: task:2
+  it('rejects an additional unclassified ledger reader', () => {
+    const fixture = new Map([
+      [
+        'engine/future.ts',
+        "import { readKickbackLedger } from './kickback-ledger.js';\nexport async function future(root: string) { return readKickbackLedger(root); }",
+      ],
+    ]);
+    expect(() => audit(fixture)).toThrow('engine/future.ts:2:readKickbackLedger');
+  });
+
   it('requires every current flat-region reader and writer to be classified', async () => {
     const entries = audit(await sourceFiles(ENGINE_ROOT));
     expect(entries).toHaveLength(Object.values(EXPECTED_ACCESS_COUNTS).reduce((total, count) => total + count, 0));
