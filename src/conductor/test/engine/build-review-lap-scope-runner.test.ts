@@ -979,6 +979,38 @@ describe('build_review runner scope decisions', () => {
     }
   });
 
+  // Covers: task:9
+  it('widens to the complete rubric when replay evidence does not authorize a carried dependency', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-replay-unproved-'));
+    try {
+      const runner = scopeRunner(dir);
+      await expect(runScopeLap(runner, scopeInput('unproved-before', 'base-before')))
+        .resolves.toMatchObject({ success: true });
+      await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
+      await writeFile(join(dir, '.pipeline', 'gates', 'rebase.json'), JSON.stringify({
+        satisfied: true,
+        checkedAt: 1,
+        rebaseOperation: {
+          id: 'unproved-carry',
+          status: 'applied',
+          transition: { preserved: [], invalidated: ['build_review'], reverified: [] },
+          replay: { preRebaseHead: 'unproved-before' },
+        },
+      }), 'utf8');
+
+      await expect(runScopeLap(runner, scopeInput('unproved-after', 'base-after')))
+        .resolves.toMatchObject({ success: true });
+
+      expect(JSON.parse(await readFile(artifactPath(dir, 'unproved-after'), 'utf8')).reviewScope).toMatchObject({
+        mode: 'full',
+        reason: 'merge-base-changed',
+        deltaHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('records an unreadable prior scope once without altering the corrupt artifact', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-unreadable-'));
     try {
