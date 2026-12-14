@@ -283,7 +283,7 @@ describe('PRD audit typed provider dispatch', () => {
     await expect(subject.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
 
     expect(dispatchedProjection(invoke)).toMatchObject({
-      version: 6,
+      version: 7,
       prd: {
         sources: [expect.objectContaining({ path: '.docs/specs/feature.md' })],
         waivedRequirements: [
@@ -383,7 +383,7 @@ describe('PRD audit typed provider dispatch', () => {
     expect(invoke.mock.calls[0]![0].interactive).toBe(false);
     expect(invoke.mock.calls[0]![0].nativeSchema).toBe(PRD_AUDIT_JUDGMENT_SCHEMA);
     expect(dispatchedProjection(invoke)).toMatchObject({
-      version: 6,
+      version: 7,
       plan: { intent: 'Bound the PRD audit.' },
       criteria: [
         {
