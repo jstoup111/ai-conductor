@@ -39,6 +39,18 @@
           "sha256": "9a6531e67a5a4c7d410523d10d9babcf8cf6bc3f8e09cc719db0a3c1a983efd3"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:12:28.229Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/rebase-reports-success-when-its-set-aside-work-cou.md",
+          "sha256": "ea599ff4c1e1d050a31cffd4c6a711e272006481fcaf7a67d06198e68b85a97b"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/decisions/adr-2026-09-29-automatic-rebase-flattens-merge-bearing-history.md",
         "sha256": "9a6531e67a5a4c7d410523d10d9babcf8cf6bc3f8e09cc719db0a3c1a983efd3"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/rebase-reports-success-when-its-set-aside-work-cou.md",
+        "sha256": "ea599ff4c1e1d050a31cffd4c6a711e272006481fcaf7a67d06198e68b85a97b"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Operator approved #3824 option A. D8 allows stopping feature replay and automatic PR repair for failed or unverifiable restoration. Clean restoration is unchanged."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Two technical stories cover successful restoration, conflicting restoration, retry and continuation, unreadable state and PR resolution."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:12:24.487Z"
+    "at": "2026-12-14T02:12:28.230Z"
   }
 }
