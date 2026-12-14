@@ -10,13 +10,23 @@ import {
 describe('PRD audit judgment contract', () => {
   it('names non-object judgment carriers while retaining independently valid siblings', () => {
     const valid = {
-      criterion: { storyId: 'alpha', ordinal: 1 }, grade: 'PASS',
-      evidence: 'The active criterion is satisfied.', rationale: 'The evidence is complete.',
-      requirementAssociations: [], evidenceTaskIds: [],
+      criterion: { storyId: 'alpha', ordinal: 1 },
+      grade: 'PASS',
+      evidence: 'The active criterion is satisfied.',
+      rationale: 'The evidence is complete.',
+      requirementAssociations: [],
+      evidenceTaskIds: [],
     };
-    expect(validatePrdAuditJudgment({
-      version: 'v1', criterionJudgments: [valid, null], noOwnerObservations: ['not an object'],
-    }, { criteria: [{ id: 'Salpha.1' }], taskIds: new Set(), requirements: [] })).toEqual({
+    expect(
+      validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [valid, null],
+          noOwnerObservations: ['not an object'],
+        },
+        { criteria: [{ id: 'Salpha.1' }], taskIds: new Set(), requirements: [] },
+      ),
+    ).toEqual({
       ok: false,
       judgment: {
         version: 'v1',
@@ -32,32 +42,38 @@ describe('PRD audit judgment contract', () => {
   it('resolves nested case-normalized criteria and annotated remediation citations', () => {
     const input = {
       version: 'v1',
-      criterionJudgments: [{
-        criterion: { storyId: 'FEATURE.A.2', ordinal: 3 },
-        grade: 'FIXABLE',
-        evidence: 'The bounded repair is owned by the remediation task.',
-        rationale: 'The existing task resolves every cited repair reference.',
-        requirementAssociations: [],
-        evidenceTaskIds: ['rem-validate-1 (evidence)', 'task-a, task-b (verified)'],
-        ownerTaskId: 'rem-validate-1 (repair)',
-      }],
+      criterionJudgments: [
+        {
+          criterion: { storyId: 'FEATURE.A.2', ordinal: 3 },
+          grade: 'FIXABLE',
+          evidence: 'The bounded repair is owned by the remediation task.',
+          rationale: 'The existing task resolves every cited repair reference.',
+          requirementAssociations: [],
+          evidenceTaskIds: ['rem-validate-1 (evidence)', 'task-a, task-b (verified)'],
+          ownerTaskId: 'rem-validate-1 (repair)',
+        },
+      ],
       noOwnerObservations: [],
     };
 
-    expect(validatePrdAuditJudgment(input, {
-      criteria: [{ id: 'Sfeature.a.2.3' }],
-      taskIds: new Set(['rem-validate-1 (follow-up)', 'task-a', 'task-b']),
-      requirements: [],
-    })).toEqual({
+    expect(
+      validatePrdAuditJudgment(input, {
+        criteria: [{ id: 'Sfeature.a.2.3' }],
+        taskIds: new Set(['rem-validate-1 (follow-up)', 'task-a', 'task-b']),
+        requirements: [],
+      }),
+    ).toEqual({
       ok: true,
       judgment: {
         ...input,
-        criterionJudgments: [{
-          ...input.criterionJudgments[0],
-          criterionId: 'Sfeature.a.2.3',
-          evidenceTaskIds: ['rem-validate-1', 'task-a', 'task-b'],
-          ownerTaskId: 'rem-validate-1',
-        }],
+        criterionJudgments: [
+          {
+            ...input.criterionJudgments[0],
+            criterionId: 'Sfeature.a.2.3',
+            evidenceTaskIds: ['rem-validate-1', 'task-a', 'task-b'],
+            ownerTaskId: 'rem-validate-1',
+          },
+        ],
       },
     });
   });
@@ -81,15 +97,20 @@ describe('PRD audit judgment contract', () => {
     const missingOwner = { ...judgment({ storyId: 'gamma', ordinal: 1 }), ownerTaskId: ' ' };
     const multipleOwners = { ...judgment({ storyId: 'delta', ordinal: 1 }), ownerTaskId: 'task-a, task-b' };
 
-    expect(validatePrdAuditJudgment({
-      version: 'v1',
-      criterionJudgments: [inventedCriterion, unresolvedTask, unresolvedRequirement, missingOwner, multipleOwners],
-      noOwnerObservations: [],
-    }, {
-      criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }, { id: 'Sgamma.1' }, { id: 'Sdelta.1' }],
-      taskIds: new Set(['task-a', 'task-b']),
-      requirements: [{ path: '.docs/specs/a.md', id: 'FR-7' }],
-    })).toEqual({
+    expect(
+      validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [inventedCriterion, unresolvedTask, unresolvedRequirement, missingOwner, multipleOwners],
+          noOwnerObservations: [],
+        },
+        {
+          criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }, { id: 'Sgamma.1' }, { id: 'Sdelta.1' }],
+          taskIds: new Set(['task-a', 'task-b']),
+          requirements: [{ path: '.docs/specs/a.md', id: 'FR-7' }],
+        },
+      ),
+    ).toEqual({
       ok: false,
       diagnostics: [
         'criterionJudgments[0].criterion does not resolve active criterion Sinvented.1',
@@ -118,20 +139,22 @@ describe('PRD audit judgment contract', () => {
     const secondValid = { ...valid, criterion: { storyId: 'beta', ordinal: 1 } };
     const invalid = { ...valid, criterion: { storyId: 'gamma', ordinal: 1 }, evidence: ' ' };
 
-    expect(validatePrdAuditJudgment({
-      version: 'v1',
-      criterionJudgments: [valid, invalid, secondValid],
-      noOwnerObservations: [],
-    }, {
-      criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }, { id: 'Sgamma.1' }],
-      taskIds: new Set(),
-      requirements: [],
-    })).toEqual({
+    expect(
+      validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [valid, invalid, secondValid],
+          noOwnerObservations: [],
+        },
+        {
+          criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }, { id: 'Sgamma.1' }],
+          taskIds: new Set(),
+          requirements: [],
+        },
+      ),
+    ).toEqual({
       ok: false,
-      diagnostics: [
-        'criterionJudgments[1].evidence must be non-empty',
-        'criterion Sgamma.1 is missing a judgment',
-      ],
+      diagnostics: ['criterionJudgments[1].evidence must be non-empty', 'criterion Sgamma.1 is missing a judgment'],
       judgment: {
         version: 'v1',
         criterionJudgments: [
@@ -155,15 +178,20 @@ describe('PRD audit judgment contract', () => {
     const secondCarrier = { ...duplicate, criterion: { storyId: 'alpha', ordinal: 1 } };
     const unrelated = { ...duplicate, criterion: { storyId: 'beta', ordinal: 1 } };
 
-    expect(validatePrdAuditJudgment({
-      version: 'v1',
-      criterionJudgments: [duplicate, secondCarrier, unrelated],
-      noOwnerObservations: [],
-    }, {
-      criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }],
-      taskIds: new Set(),
-      requirements: [],
-    })).toEqual({
+    expect(
+      validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [duplicate, secondCarrier, unrelated],
+          noOwnerObservations: [],
+        },
+        {
+          criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }],
+          taskIds: new Set(),
+          requirements: [],
+        },
+      ),
+    ).toEqual({
       ok: false,
       diagnostics: [
         'criterionJudgments[0].criterion duplicates normalized criterion Salpha.1',
@@ -233,16 +261,13 @@ describe('PRD audit judgment contract', () => {
       ],
     };
 
-    expect(validatePrdAuditJudgment(input, {
-      criteria: [
-        { id: 'Salpha.1.1' },
-        { id: 'Sbeta.2.1' },
-        { id: 'Sgamma.3.1' },
-        { id: 'Sdelta.4.1' },
-      ],
-      taskIds: new Set(['task-a']),
-      requirements: [{ path: '.docs/specs/a.md', id: 'FR-7' }],
-    })).toEqual({
+    expect(
+      validatePrdAuditJudgment(input, {
+        criteria: [{ id: 'Salpha.1.1' }, { id: 'Sbeta.2.1' }, { id: 'Sgamma.3.1' }, { id: 'Sdelta.4.1' }],
+        taskIds: new Set(['task-a']),
+        requirements: [{ path: '.docs/specs/a.md', id: 'FR-7' }],
+      }),
+    ).toEqual({
       ok: true,
       judgment: {
         ...input,
@@ -270,41 +295,50 @@ describe('PRD audit judgment contract', () => {
       evidenceTaskIds: [],
     };
 
-    expect(validatePrdAuditJudgment({
-      version: 'v1',
-      criterionJudgments: [
-        alphaPlanGap,
-        { ...alphaPlanGap, criterion: { storyId: 'beta', ordinal: 1 }, grade: 'ACCEPTED' },
-        { ...alphaPlanGap, criterion: { storyId: 'gamma', ordinal: 1 }, grade: 'OVER_SCOPE' },
+    expect(
+      validatePrdAuditJudgment(
         {
-          ...alphaPlanGap,
-          criterion: { storyId: 'delta', ordinal: 1 },
-          grade: 'OVER_SCOPE',
-          intentRelation: 'scope-accepted',
+          version: 'v1',
+          criterionJudgments: [
+            alphaPlanGap,
+            { ...alphaPlanGap, criterion: { storyId: 'beta', ordinal: 1 }, grade: 'ACCEPTED' },
+            { ...alphaPlanGap, criterion: { storyId: 'gamma', ordinal: 1 }, grade: 'OVER_SCOPE' },
+            {
+              ...alphaPlanGap,
+              criterion: { storyId: 'delta', ordinal: 1 },
+              grade: 'OVER_SCOPE',
+              intentRelation: 'scope-accepted',
+            },
+          ],
+          noOwnerObservations: [
+            {
+              grade: 'OVER_SCOPE',
+              evidence: 'The scope observation has been recorded separately.',
+              rationale: 'It cannot accept invalid criterion evidence.',
+              intentRelation: 'within',
+            },
+          ],
         },
-      ],
-      noOwnerObservations: [{
-        grade: 'OVER_SCOPE',
-        evidence: 'The scope observation has been recorded separately.',
-        rationale: 'It cannot accept invalid criterion evidence.',
-        intentRelation: 'within',
-      }],
-    }, {
-      criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }, { id: 'Sgamma.1' }, { id: 'Sdelta.1' }],
-      taskIds: new Set(),
-      requirements: [],
-    })).toEqual({
+        {
+          criteria: [{ id: 'Salpha.1' }, { id: 'Sbeta.1' }, { id: 'Sgamma.1' }, { id: 'Sdelta.1' }],
+          taskIds: new Set(),
+          requirements: [],
+        },
+      ),
+    ).toEqual({
       ok: false,
       judgment: {
         version: 'v1',
         criterionJudgments: [{ ...alphaPlanGap, criterionId: 'Salpha.1' }],
-        noOwnerObservations: [{
-          grade: 'OVER_SCOPE',
-          evidence: 'The scope observation has been recorded separately.',
-          rationale: 'It cannot accept invalid criterion evidence.',
-          intentRelation: 'within',
-          presentationOrdinal: 'NC-1',
-        }],
+        noOwnerObservations: [
+          {
+            grade: 'OVER_SCOPE',
+            evidence: 'The scope observation has been recorded separately.',
+            rationale: 'It cannot accept invalid criterion evidence.',
+            intentRelation: 'within',
+            presentationOrdinal: 'NC-1',
+          },
+        ],
       },
       diagnostics: [
         'criterionJudgments[1].grade must be one of PASS, FIXABLE, PLAN_GAP, OVER_SCOPE',
@@ -344,12 +378,22 @@ describe('PRD audit judgment contract', () => {
     };
 
     expect({
-      missing: validatePrdAuditJudgment({
-        version: 'v1', criterionJudgments: [alphaPass, { ...betaPlanGap, requirementAssociations: [] }], noOwnerObservations: [],
-      }, context),
-      accounted: validatePrdAuditJudgment({
-        version: 'v1', criterionJudgments: [alphaPass, betaPlanGap], noOwnerObservations: [],
-      }, context),
+      missing: validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [alphaPass, { ...betaPlanGap, requirementAssociations: [] }],
+          noOwnerObservations: [],
+        },
+        context,
+      ),
+      accounted: validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [alphaPass, betaPlanGap],
+          noOwnerObservations: [],
+        },
+        context,
+      ),
     }).toEqual({
       missing: {
         ok: false,
@@ -396,7 +440,10 @@ describe('PRD audit judgment contract', () => {
     };
 
     const context = {
-      criteria: [{ id: 'Salpha.1', requirementAssociations: [{ path: '.docs/specs/a.md', requirementId: 'FR-1' }] }, { id: 'Sbeta.1', requirementAssociations: [] }],
+      criteria: [
+        { id: 'Salpha.1', requirementAssociations: [{ path: '.docs/specs/a.md', requirementId: 'FR-1' }] },
+        { id: 'Sbeta.1', requirementAssociations: [] },
+      ],
       taskIds: new Set<string>(),
       requirements: [
         { path: '.docs/specs/a.md', id: 'FR-1' },
@@ -405,12 +452,22 @@ describe('PRD audit judgment contract', () => {
     };
 
     expect({
-      uncovered: validatePrdAuditJudgment({
-        version: 'v1', criterionJudgments: [alphaPass, { ...betaPlanGap, grade: 'PASS', requirementAssociations: [] }], noOwnerObservations: [],
-      }, context),
-      accounted: validatePrdAuditJudgment({
-        version: 'v1', criterionJudgments: [alphaPass, betaPlanGap], noOwnerObservations: [],
-      }, context),
+      uncovered: validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [alphaPass, { ...betaPlanGap, grade: 'PASS', requirementAssociations: [] }],
+          noOwnerObservations: [],
+        },
+        context,
+      ),
+      accounted: validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [alphaPass, betaPlanGap],
+          noOwnerObservations: [],
+        },
+        context,
+      ),
     }).toMatchObject({
       uncovered: {
         ok: false,
@@ -437,33 +494,47 @@ describe('PRD audit judgment contract', () => {
       requirements: [{ path, requirements: [{ id: 'FR-1' }, { id: 'FR-17' }, { id: 'FR-18' }] }],
     };
 
-    expect(validatePrdAuditJudgment(input, {
-      ...context,
-      waivedRequirements: [{ path, requirementId: 'FR-17' }],
-    })).toMatchObject({
+    expect(
+      validatePrdAuditJudgment(input, {
+        ...context,
+        waivedRequirements: [{ path, requirementId: 'FR-17' }],
+      }),
+    ).toMatchObject({
       ok: false,
       diagnostics: [`requirement ${path}:FR-18 lacks a criterion association or valid PLAN_GAP evidence`],
     });
-    expect(validatePrdAuditJudgment(input, {
-      ...context,
-      waivedRequirements: [{ path, requirementId: 'FR-17' }, { path, requirementId: 'FR-18' }],
-    })).toMatchObject({ ok: true });
+    expect(
+      validatePrdAuditJudgment(input, {
+        ...context,
+        waivedRequirements: [
+          { path, requirementId: 'FR-17' },
+          { path, requirementId: 'FR-18' },
+        ],
+      }),
+    ).toMatchObject({ ok: true });
 
     const duplicatePass = { ...pass, criterion: { storyId: 'beta', ordinal: 1 } };
-    expect(validatePrdAuditJudgment({
-      version: 'v1', criterionJudgments: [pass, duplicatePass], noOwnerObservations: [],
-    }, {
-      criteria: [
-        { id: 'Salpha.1', requirementAssociations: [] },
-        { id: 'Sbeta.1', requirementAssociations: [] },
-      ],
-      taskIds: new Set<string>(),
-      requirements: [
-        { path: '.docs/specs/a.md', requirements: [{ id: 'FR-17' }] },
-        { path: '.docs/specs/b.md', requirements: [{ id: 'FR-17' }] },
-      ],
-      waivedRequirements: [],
-    })).toMatchObject({
+    expect(
+      validatePrdAuditJudgment(
+        {
+          version: 'v1',
+          criterionJudgments: [pass, duplicatePass],
+          noOwnerObservations: [],
+        },
+        {
+          criteria: [
+            { id: 'Salpha.1', requirementAssociations: [] },
+            { id: 'Sbeta.1', requirementAssociations: [] },
+          ],
+          taskIds: new Set<string>(),
+          requirements: [
+            { path: '.docs/specs/a.md', requirements: [{ id: 'FR-17' }] },
+            { path: '.docs/specs/b.md', requirements: [{ id: 'FR-17' }] },
+          ],
+          waivedRequirements: [],
+        },
+      ),
+    ).toMatchObject({
       ok: false,
       diagnostics: [
         'requirement .docs/specs/a.md:FR-17 lacks a criterion association or valid PLAN_GAP evidence',
@@ -496,32 +567,37 @@ describe('PRD audit judgment contract', () => {
   });
 
   it('rejects reviewer-supplied no-owner presentation ordinals', () => {
-    expect(validatePrdAuditJudgment({
-      version: 'v1',
-      criterionJudgments: [
+    expect(
+      validatePrdAuditJudgment(
         {
-          criterion: { storyId: 'alpha.1', ordinal: 1 },
-          grade: 'PASS',
-          evidence: 'The delivered behavior meets the criterion.',
-          rationale: 'The observed result matches the obligation.',
-          requirementAssociations: [],
-          evidenceTaskIds: [],
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: 'alpha.1', ordinal: 1 },
+              grade: 'PASS',
+              evidence: 'The delivered behavior meets the criterion.',
+              rationale: 'The observed result matches the obligation.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+            },
+          ],
+          noOwnerObservations: [
+            {
+              grade: 'OVER_SCOPE',
+              evidence: 'An outlying change remains within the declared intent.',
+              rationale: 'It needs no repair owner.',
+              intentRelation: 'within',
+              presentationOrdinal: 'NC-99',
+            },
+          ],
         },
-      ],
-      noOwnerObservations: [
         {
-          grade: 'OVER_SCOPE',
-          evidence: 'An outlying change remains within the declared intent.',
-          rationale: 'It needs no repair owner.',
-          intentRelation: 'within',
-          presentationOrdinal: 'NC-99',
+          criteria: [{ id: 'Salpha.1.1' }],
+          taskIds: new Set(),
+          requirements: [],
         },
-      ],
-    }, {
-      criteria: [{ id: 'Salpha.1.1' }],
-      taskIds: new Set(),
-      requirements: [],
-    })).toMatchObject({
+      ),
+    ).toMatchObject({
       ok: false,
       diagnostics: [expect.stringMatching(/presentationOrdinal/)],
     });
@@ -532,37 +608,52 @@ describe('PRD audit judgment contract', () => {
     const digest = `sha256:${'a'.repeat(64)}`;
     const input = {
       version: 'v1',
-      criterionJudgments: [{
-        criterion: { storyId: 'alpha', ordinal: 1 },
-        grade: 'PASS',
-        evidence: 'The engine-assigned criterion evidence was inspected.',
-        rationale: 'The supporting dependency is current and bounded.',
-        requirementAssociations: [],
-        evidenceTaskIds: [],
-      }],
+      criterionJudgments: [
+        {
+          criterion: { storyId: 'alpha', ordinal: 1 },
+          grade: 'PASS',
+          evidence: 'The engine-assigned criterion evidence was inspected.',
+          rationale: 'The supporting dependency is current and bounded.',
+          requirementAssociations: [],
+          evidenceTaskIds: [],
+        },
+      ],
       noOwnerObservations: [],
     };
     const context = {
-      criteria: [{ id: 'Salpha.1' }], taskIds: new Set<string>(), requirements: [],
+      criteria: [{ id: 'Salpha.1' }],
+      taskIds: new Set<string>(),
+      requirements: [],
       requireSupportingReferences: true,
       supportingReferences: [{ kind: 'criterion' as const, id: 'Salpha.1', digest }],
     };
     expect(validatePrdAuditJudgment(input, context)).toMatchObject({ ok: false });
     expect(validatePrdAuditJudgment(input, context)).toMatchObject({
-      diagnostics: expect.arrayContaining([expect.stringContaining('supportingReferences must be a non-empty bounded array')]),
+      diagnostics: expect.arrayContaining([
+        expect.stringContaining('supportingReferences must be a non-empty bounded array'),
+      ]),
     });
-    expect(validatePrdAuditJudgment({
-      ...input,
-      criterionJudgments: [{
-        ...input.criterionJudgments[0],
-        supportingReferences: [{ kind: 'criterion', id: 'Salpha.1', digest }],
-      }],
-    }, context)).toMatchObject({
+    expect(
+      validatePrdAuditJudgment(
+        {
+          ...input,
+          criterionJudgments: [
+            {
+              ...input.criterionJudgments[0],
+              supportingReferences: [{ kind: 'criterion', id: 'Salpha.1', digest }],
+            },
+          ],
+        },
+        context,
+      ),
+    ).toMatchObject({
       ok: true,
       judgment: {
-        criterionJudgments: [expect.objectContaining({
-          supportingReferences: [{ kind: 'criterion', id: 'Salpha.1', digest }],
-        })],
+        criterionJudgments: [
+          expect.objectContaining({
+            supportingReferences: [{ kind: 'criterion', id: 'Salpha.1', digest }],
+          }),
+        ],
       },
     });
   });
@@ -585,25 +676,30 @@ describe('PRD audit judgment contract', () => {
   it('never recovers a judgment from plausible chat or intermediate tool fields', () => {
     const plausibleJudgment = {
       version: 'v1',
-      criterionJudgments: [{
-        criterion: { storyId: 'alpha', ordinal: 1 },
-        grade: 'PASS',
-        evidence: 'Plausible prose says that the criterion was met.',
-        rationale: 'The chat transcript looks complete but is not terminal output.',
-        requirementAssociations: [],
-        evidenceTaskIds: [],
-      }],
+      criterionJudgments: [
+        {
+          criterion: { storyId: 'alpha', ordinal: 1 },
+          grade: 'PASS',
+          evidence: 'Plausible prose says that the criterion was met.',
+          rationale: 'The chat transcript looks complete but is not terminal output.',
+          requirementAssociations: [],
+          evidenceTaskIds: [],
+        },
+      ],
       noOwnerObservations: [],
     };
 
-    const result = validatePrdAuditJudgment({
-      chatResponse: JSON.stringify(plausibleJudgment),
-      intermediateToolResult: plausibleJudgment,
-    }, {
-      criteria: [{ id: 'Salpha.1' }],
-      taskIds: new Set(),
-      requirements: [],
-    });
+    const result = validatePrdAuditJudgment(
+      {
+        chatResponse: JSON.stringify(plausibleJudgment),
+        intermediateToolResult: plausibleJudgment,
+      },
+      {
+        criteria: [{ id: 'Salpha.1' }],
+        taskIds: new Set(),
+        requirements: [],
+      },
+    );
 
     expect(result.ok).toBe(false);
     expect(result).not.toHaveProperty('judgment');
@@ -616,12 +712,15 @@ describe('PRD audit judgment contract', () => {
     ['code stamp', 'codeStamp'],
     ['recorded disposition', 'recordedDisposition'],
   ])('names reviewer-supplied %s as an engine/operator authority violation', (_label, field) => {
-    const result = validatePrdAuditJudgment({
-      version: 'v1',
-      criterionJudgments: [],
-      noOwnerObservations: [],
-      [field]: 'reviewer-claim',
-    }, { criteria: [], taskIds: new Set(), requirements: [] });
+    const result = validatePrdAuditJudgment(
+      {
+        version: 'v1',
+        criterionJudgments: [],
+        noOwnerObservations: [],
+        [field]: 'reviewer-claim',
+      },
+      { criteria: [], taskIds: new Set(), requirements: [] },
+    );
 
     expect(result).toMatchObject({ ok: false });
     expect(result).not.toHaveProperty('judgment');

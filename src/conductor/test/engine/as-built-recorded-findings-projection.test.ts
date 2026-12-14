@@ -37,36 +37,53 @@ describe('as-built recorded-findings projection', () => {
     const conductor = new Conductor({
       stateFilePath: join(dir, '.pipeline', 'conduct-state.json'),
       stepRunner: { run: vi.fn().mockResolvedValue({ success: true }) },
-      events: new ConductorEventEmitter(), projectRoot: dir,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
     });
 
-    await expect((conductor as unknown as {
-      projectPendingAsBuiltRemediationFindings: () => Promise<string | undefined>;
-    }).projectPendingAsBuiltRemediationFindings()).resolves.toBeUndefined();
+    await expect(
+      (
+        conductor as unknown as {
+          projectPendingAsBuiltRemediationFindings: () => Promise<string | undefined>;
+        }
+      ).projectPendingAsBuiltRemediationFindings(),
+    ).resolves.toBeUndefined();
   });
 
   // Covers: task:14
   it('writes remediation outcomes into the typed verdict, re-renders the report, and clears the ledger', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'as-built-projection-'));
     dirs.push(dir);
-    await persistAsBuiltVerdict(dir, {
-      version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [],
-    }, { attemptId: 'attempt-2', codeStamp: 'abc123', policy });
+    await persistAsBuiltVerdict(
+      dir,
+      {
+        version: 'v2',
+        verdict: 'APPROVED',
+        reachability: [],
+        driftNotes: [],
+      },
+      { attemptId: 'attempt-2', codeStamp: 'abc123', policy },
+    );
     expect(await readFile(join(dir, AS_BUILT_REPORT_PATH), 'utf8')).not.toContain('Recorded remediation findings');
     await mkdir(join(dir, '.pipeline'), { recursive: true });
-    await writeFile(join(dir, '.pipeline', 'kickback-ledger.json'), JSON.stringify({
-      version: 1,
-      gates: {},
-      pendingAsBuiltRemediationFindings: [{
-        gate: 'architecture_review_as_built',
-        finding: 'as-built:attempt-2:1',
-        class: 'REMEDIABLE',
-        governingClause: 'Task 4',
-        reference: { kind: 'plan-task', taskId: '4' },
-        summary: 'wire the renderer',
-        outcome: 'remediated',
-      }],
-    }));
+    await writeFile(
+      join(dir, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        gates: {},
+        pendingAsBuiltRemediationFindings: [
+          {
+            gate: 'architecture_review_as_built',
+            finding: 'as-built:attempt-2:1',
+            class: 'REMEDIABLE',
+            governingClause: 'Task 4',
+            reference: { kind: 'plan-task', taskId: '4' },
+            summary: 'wire the renderer',
+            outcome: 'remediated',
+          },
+        ],
+      }),
+    );
     const conductor = new Conductor({
       stateFilePath: join(dir, '.pipeline', 'conduct-state.json'),
       stepRunner: { run: vi.fn().mockResolvedValue({ success: true }) },
@@ -77,9 +94,13 @@ describe('as-built recorded-findings projection', () => {
       expect.objectContaining({ finding: 'as-built:attempt-2:1' }),
     ]);
 
-    await expect((conductor as unknown as {
-      projectPendingAsBuiltRemediationFindings: () => Promise<string | undefined>;
-    }).projectPendingAsBuiltRemediationFindings()).resolves.toBeUndefined();
+    await expect(
+      (
+        conductor as unknown as {
+          projectPendingAsBuiltRemediationFindings: () => Promise<string | undefined>;
+        }
+      ).projectPendingAsBuiltRemediationFindings(),
+    ).resolves.toBeUndefined();
 
     const stored = await readAsBuiltVerdict(dir);
     expect(stored).toMatchObject({
@@ -88,10 +109,15 @@ describe('as-built recorded-findings projection', () => {
         attemptId: 'attempt-2',
         codeStamp: 'abc123',
         verdict: { verdict: 'APPROVED' },
-        recordedFindings: [{
-          id: 'as-built:attempt-2:1', class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '4' },
-          summary: 'wire the renderer', outcome: 'remediated',
-        }],
+        recordedFindings: [
+          {
+            id: 'as-built:attempt-2:1',
+            class: 'REMEDIABLE',
+            reference: { kind: 'plan-task', taskId: '4' },
+            summary: 'wire the renderer',
+            outcome: 'remediated',
+          },
+        ],
       },
     });
     expect(await readFile(join(dir, AS_BUILT_REPORT_PATH), 'utf8')).toContain(
@@ -101,14 +127,26 @@ describe('as-built recorded-findings projection', () => {
 
     if (stored.kind !== 'present') throw new Error('expected persisted v2 verdict');
     const projection: AsBuiltProjection = {
-      version: 1,
+      version: 2,
       diff: { changedFiles: [], hunks: [], omittedFiles: [] },
-      tasks: [], storyCriteria: [], policy, diagrams: [], governingAdrs: [],
-      priorFindings: [{
-        finding: 'as-built:attempt-2:1', class: 'REMEDIABLE', governingClause: 'Task 4', summary: 'wire the renderer',
-      }],
+      tasks: [],
+      storyCriteria: [],
+      policy,
+      diagrams: [],
+      governingAdrs: [],
+      priorFindings: [
+        {
+          finding: 'as-built:attempt-2:1',
+          class: 'REMEDIABLE',
+          governingClause: 'Task 4',
+          summary: 'wire the renderer',
+        },
+      ],
+      assignment: { version: 1, obligations: [] },
     };
-    expect(renderAsBuiltProjection(projection)).toContain('as-built:attempt-2:1 | REMEDIABLE | Task 4 | wire the renderer');
+    expect(renderAsBuiltProjection(projection)).toContain(
+      'as-built:attempt-2:1 | REMEDIABLE | Task 4 | wire the renderer',
+    );
     const shippedRecord = appendRecordedShipmentFindings(
       '---\nslug: as-built-stamps\n---\n',
       recordedShipmentFindings({ asBuilt: stored.value }),
@@ -123,23 +161,35 @@ describe('as-built recorded-findings projection', () => {
     await mkdir(join(dir, '.pipeline'), { recursive: true });
     const firstLap = {
       gate: 'architecture_review_as_built' as const,
-      finding: 'as-built:attempt-one:1', class: 'REMEDIABLE' as const,
-      governingClause: 'Task 4', reference: { kind: 'plan-task' as const, taskId: '4' },
-      summary: 'first repair', outcome: 'remediated' as const,
+      finding: 'as-built:attempt-one:1',
+      class: 'REMEDIABLE' as const,
+      governingClause: 'Task 4',
+      reference: { kind: 'plan-task' as const, taskId: '4' },
+      summary: 'first repair',
+      outcome: 'remediated' as const,
     };
     const secondLap = {
       gate: 'architecture_review_as_built' as const,
-      finding: 'as-built:attempt-two:1', class: 'REMEDIABLE' as const,
-      governingClause: 'Task 5', reference: { kind: 'plan-task' as const, taskId: '5' },
-      summary: 'second repair', outcome: 'remediated' as const,
+      finding: 'as-built:attempt-two:1',
+      class: 'REMEDIABLE' as const,
+      governingClause: 'Task 5',
+      reference: { kind: 'plan-task' as const, taskId: '5' },
+      summary: 'second repair',
+      outcome: 'remediated' as const,
     };
-    await writeFile(join(dir, '.pipeline', 'kickback-ledger.json'), JSON.stringify({
-      version: 1, gates: {}, pendingAsBuiltRemediationFindings: [firstLap],
-    }));
+    await writeFile(
+      join(dir, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        gates: {},
+        pendingAsBuiltRemediationFindings: [firstLap],
+      }),
+    );
     const conductor = new Conductor({
       stateFilePath: join(dir, '.pipeline', 'conduct-state.json'),
       stepRunner: { run: vi.fn().mockResolvedValue({ success: true }) },
-      events: new ConductorEventEmitter(), projectRoot: dir,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
     });
     const pending = conductor as unknown as {
       reloadPendingAsBuiltRemediationFindings: () => Promise<string | undefined>;

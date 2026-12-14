@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative } from 'node:path';
 
-import { findArtifactFiles, adrApprovalStatus, extractAuthoritativeStoryCriteria, parseAdrDecisions } from './artifacts.js';
+import {
+  findArtifactFiles,
+  adrApprovalStatus,
+  extractAuthoritativeStoryCriteria,
+  parseAdrDecisions,
+} from './artifacts.js';
 import { resolveAsBuiltPolicy, type AsBuiltCheck, type AsBuiltPolicy } from './as-built-policy.js';
 import type { ComplexityTier } from '../types/index.js';
 import { splitRow, isSeparatorRow } from './coherence-parse.js';
@@ -80,7 +85,15 @@ export interface AsBuiltProjection {
 
 export type AsBuiltProjectionResult =
   | { readonly ok: true; readonly projection: AsBuiltProjection }
-  | { readonly ok: false; readonly fault: { readonly dimension: string; readonly detail?: string; readonly actual?: number; readonly limit?: number } };
+  | {
+      readonly ok: false;
+      readonly fault: {
+        readonly dimension: string;
+        readonly detail?: string;
+        readonly actual?: number;
+        readonly limit?: number;
+      };
+    };
 
 function repoPath(worktree: string, path: string): string {
   return relative(worktree, path).replaceAll('\\', '/');
@@ -131,8 +144,10 @@ function decisionText(content: string, id: string): string {
   if (start === -1) return `Decision ${id}`;
 
   const decisionLines = collect(start);
-  decisionLines[0] = decisionLines[0]!
-    .replace(/^\s*(?:(?:#{1,6}\s+)?\*{0,2}\d+\.\s+|#{0,6}\s*\*{0,2}D\d+\s*[—:-]?\s*)/, '');
+  decisionLines[0] = decisionLines[0]!.replace(
+    /^\s*(?:(?:#{1,6}\s+)?\*{0,2}\d+\.\s+|#{0,6}\s*\*{0,2}D\d+\s*[—:-]?\s*)/,
+    '',
+  );
 
   // Additive decision amendments conventionally follow the numbered decisions,
   // so retain each amendment's full multi-line body under its owning decision
@@ -141,18 +156,26 @@ function decisionText(content: string, id: string): string {
   lines.forEach((line, index) => {
     if (index !== start && amendment.test(line)) decisionLines.push('', ...collect(index));
   });
-  return decisionLines.join('\n').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  return decisionLines
+    .join('\n')
+    .replace(/\*\*/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function parseNumstat(text: string): AsBuiltProjection['diff']['changedFiles'] {
-  return text.split('\n').filter(Boolean).map((line) => {
-    const [added, deleted, path] = line.split('\t');
-    return {
-      path,
-      additions: Number.parseInt(added, 10) || 0,
-      deletions: Number.parseInt(deleted, 10) || 0,
-    };
-  }).sort((left, right) => left.path.localeCompare(right.path));
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [added, deleted, path] = line.split('\t');
+      return {
+        path,
+        additions: Number.parseInt(added, 10) || 0,
+        deletions: Number.parseInt(deleted, 10) || 0,
+      };
+    })
+    .sort((left, right) => left.path.localeCompare(right.path));
 }
 
 function utf8Bytes(text: string): number {
@@ -168,7 +191,11 @@ function projectionLimitFault(dimension: string, actual: number, limit: number):
 }
 
 function isProductionComponent(path: string): boolean {
-  return !path.startsWith('.docs/') && !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(path) && /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(path);
+  return (
+    !path.startsWith('.docs/') &&
+    !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(path) &&
+    /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(path)
+  );
 }
 
 function buildAssignment(
@@ -186,11 +213,12 @@ function buildAssignment(
   for (const [check, checkPolicy] of Object.entries(policy) as [AsBuiltCheck, AsBuiltPolicy[AsBuiltCheck]][]) {
     if (!checkPolicy.enabled) continue;
     for (const component of fallback) {
-      const references: AsBuiltObligationReference[] = component === '<global>'
-        ? []
-        : [{ kind: 'source', path: component }];
+      const references: AsBuiltObligationReference[] =
+        component === '<global>' ? [] : [{ kind: 'source', path: component }];
       if (check === 'adrCompliance') {
-        references.push(...changedAdrs.map((adr) => ({ kind: 'adr' as const, path: `.docs/decisions/${adr.stem}.md` })));
+        references.push(
+          ...changedAdrs.map((adr) => ({ kind: 'adr' as const, path: `.docs/decisions/${adr.stem}.md` })),
+        );
       }
       if (check === 'diagramDrift') {
         references.push(...changedDiagrams.map((path) => ({ kind: 'diagram' as const, path })));
@@ -216,7 +244,7 @@ function decodeGitQuotedPath(encoded: string): string {
       continue;
     }
     const escapedBytes: Record<string, number> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11 };
-    bytes.push(escaped === undefined ? 92 : escapedBytes[escaped] ?? escaped.charCodeAt(0));
+    bytes.push(escaped === undefined ? 92 : (escapedBytes[escaped] ?? escaped.charCodeAt(0)));
     index += 1;
   }
   return Buffer.from(bytes).toString('utf-8');
@@ -230,7 +258,9 @@ function diffPathFromHeader(content: string): string | undefined {
   return header.match(/^a\/.* b\/(.+)$/)?.[1];
 }
 
-function splitDiffByFile(text: string):
+function splitDiffByFile(
+  text: string,
+):
   | { readonly ok: true; readonly files: readonly { readonly path: string; readonly content: string }[] }
   | { readonly ok: false; readonly detail: string } {
   const chunks = text.split(/(?=^diff --git )/m).filter(Boolean);
@@ -275,7 +305,9 @@ async function discoverLocalBase(git: GitRunner): Promise<string> {
   if (fromOrigin) return fromOrigin;
   const current = (await git(['symbolic-ref', '--short', 'HEAD'])).stdout.trim();
   const branches = (await git(['branch', '--format=%(refname:short)'])).stdout
-    .split('\n').map((line) => line.trim()).filter(Boolean);
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
   for (const candidate of ['main', 'master', 'trunk']) {
     if (branches.includes(candidate) && candidate !== current) return candidate;
   }
@@ -286,7 +318,10 @@ async function discoverLocalBase(git: GitRunner): Promise<string> {
 export async function buildAsBuiltProjection(
   worktree: string,
   limitOverrides?: Partial<AsBuiltProjectionLimits>,
-  policyInput?: { readonly tier?: ComplexityTier; readonly config?: Parameters<typeof resolveAsBuiltPolicy>[0]['config'] },
+  policyInput?: {
+    readonly tier?: ComplexityTier;
+    readonly config?: Parameters<typeof resolveAsBuiltPolicy>[0]['config'];
+  },
   featurePlanPath?: string,
 ): Promise<AsBuiltProjectionResult> {
   const limits: AsBuiltProjectionLimits = { ...AS_BUILT_PROJECTION_LIMITS, ...limitOverrides };
@@ -297,9 +332,10 @@ export async function buildAsBuiltProjection(
 
   // A repository holds every shipped feature's plan; the caller names this
   // feature's. Without one, only an unambiguous single plan is projectable.
-  const planPaths = featurePlanPath !== undefined
-    ? [isAbsolute(featurePlanPath) ? featurePlanPath : join(worktree, featurePlanPath)]
-    : (await findArtifactFiles(worktree, 'plan')).sort();
+  const planPaths =
+    featurePlanPath !== undefined
+      ? [isAbsolute(featurePlanPath) ? featurePlanPath : join(worktree, featurePlanPath)]
+      : (await findArtifactFiles(worktree, 'plan')).sort();
   if (planPaths.length !== 1) {
     return { ok: false, fault: { dimension: 'plan', detail: `expected one plan artifact; found ${planPaths.length}` } };
   }
@@ -336,9 +372,16 @@ export async function buildAsBuiltProjection(
     return { ok: false, fault: { dimension: 'diff', detail: 'could not read projection diff' } };
   }
 
-  const storiesRepoPath = await resolveFeatureStoriesRef(worktreeManifestSource(worktree), repoPath(worktree, planPath), plan);
+  const storiesRepoPath = await resolveFeatureStoriesRef(
+    worktreeManifestSource(worktree),
+    repoPath(worktree, planPath),
+    plan,
+  );
   if (!storiesRepoPath) {
-    return { ok: false, fault: { dimension: 'story-criteria', detail: 'active plan does not resolve a sealed stories artifact' } };
+    return {
+      ok: false,
+      fault: { dimension: 'story-criteria', detail: 'active plan does not resolve a sealed stories artifact' },
+    };
   }
   let storyCriteria: string[];
   try {
@@ -427,19 +470,23 @@ export async function buildAsBuiltProjection(
   }
   const tasks = taskIds.map((id) => ({ id, doneWhen: doneWhen.get(id)! }));
   const planTasksBytes = projectionSectionBytes(tasks.flatMap((task) => [`Task ${task.id}`, ...task.doneWhen]));
-  if (planTasksBytes > limits.planTasksBytes) return projectionLimitFault('plan-tasks', planTasksBytes, limits.planTasksBytes);
+  if (planTasksBytes > limits.planTasksBytes)
+    return projectionLimitFault('plan-tasks', planTasksBytes, limits.planTasksBytes);
 
   const storyCriteriaBytes = projectionSectionBytes(storyCriteria);
   if (storyCriteriaBytes > limits.storyCriteriaBytes) {
     return projectionLimitFault('story-criteria', storyCriteriaBytes, limits.storyCriteriaBytes);
   }
 
-  const governingAdrDecisionsBytes = projectionSectionBytes(governingAdrs.flatMap((adr) => [
-    adr.stem,
-    ...adr.decisions.map((decision) => `D${decision.id}: ${decision.text}`),
-  ]));
+  const governingAdrDecisionsBytes = projectionSectionBytes(
+    governingAdrs.flatMap((adr) => [adr.stem, ...adr.decisions.map((decision) => `D${decision.id}: ${decision.text}`)]),
+  );
   if (governingAdrDecisionsBytes > limits.governingAdrDecisionsBytes) {
-    return projectionLimitFault('governing-adr-decisions', governingAdrDecisionsBytes, limits.governingAdrDecisionsBytes);
+    return projectionLimitFault(
+      'governing-adr-decisions',
+      governingAdrDecisionsBytes,
+      limits.governingAdrDecisionsBytes,
+    );
   }
 
   const policy = await resolveAsBuiltPolicy({
@@ -447,13 +494,16 @@ export async function buildAsBuiltProjection(
     tier: policyInput?.tier,
     config: policyInput?.config,
   });
-  const diagrams = (await findArtifactFiles(worktree, 'architecture_diagram')).map((path) => repoPath(worktree, path)).sort();
+  const diagrams = (await findArtifactFiles(worktree, 'architecture_diagram'))
+    .map((path) => repoPath(worktree, path))
+    .sort();
   const changedFiles = parseNumstat(numstat.stdout);
   const diff = projectDiff(hunks.stdout, limits);
   if (!diff.ok) return { ok: false, fault: { dimension: 'diff', detail: diff.detail } };
   const assignment = buildAssignment(changedFiles, policy, governingAdrs, diagrams);
   const assignmentBytes = utf8Bytes(JSON.stringify(assignment));
-  if (assignmentBytes > limits.assignmentBytes) return projectionLimitFault('assignment', assignmentBytes, limits.assignmentBytes);
+  if (assignmentBytes > limits.assignmentBytes)
+    return projectionLimitFault('assignment', assignmentBytes, limits.assignmentBytes);
 
   return {
     ok: true,
@@ -466,7 +516,10 @@ export async function buildAsBuiltProjection(
       diagrams,
       governingAdrs,
       priorFindings: pending.findings.map(({ finding, class: findingClass, governingClause, summary }) => ({
-        finding, class: findingClass, governingClause, summary,
+        finding,
+        class: findingClass,
+        governingClause,
+        summary,
       })),
       assignment,
     },
@@ -480,26 +533,50 @@ export function renderAsBuiltProjection(projection: AsBuiltProjection): string {
     '',
     'CHANGED FILES:',
     ...projection.diff.changedFiles.map((file) => `- ${file.path}: +${file.additions} -${file.deletions}`),
-    '', 'DIFF HUNKS:', ...projection.diff.hunks,
-    '', 'OMITTED FILES:',
+    '',
+    'DIFF HUNKS:',
+    ...projection.diff.hunks,
+    '',
+    'OMITTED FILES:',
     ...(projection.diff.omittedFiles.length === 0
       ? ['None.']
-      : [...projection.diff.omittedFiles.map((file) => `- ${file.path} | ${file.digest}`), 'Omitted files may be read on demand.']),
-    '', 'PLAN TASKS:',
+      : [
+          ...projection.diff.omittedFiles.map((file) => `- ${file.path} | ${file.digest}`),
+          'Omitted files may be read on demand.',
+        ]),
+    '',
+    'PLAN TASKS:',
     ...projection.tasks.flatMap((task) => [`- Task ${task.id}`, ...task.doneWhen.map((item) => `  - ${item}`)]),
-    '', 'SEALED STORY CRITERIA:', ...projection.storyCriteria.map((criterion) => `- ${criterion}`),
-    '', 'AS-BUILT CHECK POLICY:',
-    ...Object.entries(projection.policy).map(([check, policy]) => `- ${check}: ${policy.enabled ? 'on' : 'off'} — ${policy.reason}`),
-    '', 'APPROVED DIAGRAM PATHS:', ...projection.diagrams.map((path) => `- ${path}`),
-    '', 'GOVERNING ADRS:',
+    '',
+    'SEALED STORY CRITERIA:',
+    ...projection.storyCriteria.map((criterion) => `- ${criterion}`),
+    '',
+    'AS-BUILT CHECK POLICY:',
+    ...Object.entries(projection.policy).map(
+      ([check, policy]) => `- ${check}: ${policy.enabled ? 'on' : 'off'} — ${policy.reason}`,
+    ),
+    '',
+    'APPROVED DIAGRAM PATHS:',
+    ...projection.diagrams.map((path) => `- ${path}`),
+    '',
+    'GOVERNING ADRS:',
     ...(projection.governingAdrs.length === 0
       ? ['No ADR is pre-selected; APPROVED ADRs may be read on demand.']
-      : projection.governingAdrs.flatMap((adr) => [`- ${adr.stem}`, ...adr.decisions.map((decision) => `  - D${decision.id}: ${decision.text}`)])),
-    '', 'PRIOR FINDINGS:',
-    ...projection.priorFindings.map((finding) => `- ${finding.finding} | ${finding.class} | ${finding.governingClause} | ${finding.summary}`),
-    '', 'ASSIGNED ARCHITECTURE OBLIGATIONS:',
-    ...projection.assignment.obligations.map((obligation) =>
-      `- ${obligation.key} | ${obligation.references.map((reference) => `${reference.kind}:${reference.path}`).join(', ') || 'global'}`),
+      : projection.governingAdrs.flatMap((adr) => [
+          `- ${adr.stem}`,
+          ...adr.decisions.map((decision) => `  - D${decision.id}: ${decision.text}`),
+        ])),
+    '',
+    'PRIOR FINDINGS:',
+    ...projection.priorFindings.map(
+      (finding) => `- ${finding.finding} | ${finding.class} | ${finding.governingClause} | ${finding.summary}`,
+    ),
+    '',
+    'ASSIGNED ARCHITECTURE OBLIGATIONS:',
+    ...projection.assignment.obligations.map(
+      (obligation) =>
+        `- ${obligation.key} | ${obligation.references.map((reference) => `${reference.kind}:${reference.path}`).join(', ') || 'global'}`,
+    ),
   ];
   return `${lines.join('\n')}\n`;
 }

@@ -442,7 +442,8 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
     ).resolves.toMatchObject({
       success: false,
-      output: 'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
+      output:
+        'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
     });
     await expect(access(join(projectDir, '.pipeline', 'architecture-review-as-built.json'))).rejects.toMatchObject({
       code: 'ENOENT',
