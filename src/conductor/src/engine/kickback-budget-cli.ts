@@ -353,6 +353,9 @@ export async function dispatchKickbackBudgetCommand(
           undefined,
           pendingLaps(view.gate),
           allowances[view.gate],
+          flatLedger.verifiedRepairGrant === undefined
+            ? undefined
+            : { grant: flatLedger.verifiedRepairGrant, ...(flatLedger.verifiedRepairOutcome === undefined ? {} : { outcome: flatLedger.verifiedRepairOutcome }) },
         ),
       ),
       ...unavailable.map((gate) => `${gate}: budget unavailable (durable entry failed validation)`),

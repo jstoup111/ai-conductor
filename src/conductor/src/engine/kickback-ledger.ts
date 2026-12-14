@@ -247,7 +247,7 @@ export type PendingRepairSettlementResult =
   | { kind: 'exhausted'; gate: PendingRepairSettlementBudget['gate']; allowance: 'laps' | 'growth' };
 
 export interface PlanGrowthEventSink {
-  emit(event: Extract<ConductorEvent, { type: 'plan_growth' }>): void | Promise<void>;
+  emit(event: Extract<ConductorEvent, { type: 'plan_growth' | 'verified_repair_granted' | 'verified_repair_outcome' }>): void | Promise<void>;
 }
 
 /** Durable, per-feature kickback state stored outside the feature branch. */
@@ -1929,7 +1929,7 @@ export async function settlePendingRepair(
   budgets: readonly PendingRepairSettlementBudget[],
   options: { events?: PlanGrowthEventSink; verifiedRepairGrant?: VerifiedRepairGrant } = {},
 ): Promise<PendingRepairSettlementResult> {
-  const settled: { result: PendingRepairSettlementResult; growth?: PlanGrowth } = await withKickbackLedgerLease(
+  const settled: { result: PendingRepairSettlementResult; growth?: PlanGrowth; grant?: VerifiedRepairGrant } = await withKickbackLedgerLease(
     projectRoot,
     async () => {
       let ledger = await readKickbackLedger(projectRoot);
@@ -1952,6 +1952,7 @@ export async function settlePendingRepair(
         byGate: { ...initialGrowth.byGate },
       };
       const nextGates = { ...ledger.gates };
+      let issuedGrant: VerifiedRepairGrant | undefined;
 
       // Decide whether this settlement needs the one feature-wide exception
       // before changing any local accounting.  The grant itself is written in
@@ -1982,6 +1983,9 @@ export async function settlePendingRepair(
         // Carry the immutable grant into the final write below. A replay with
         // the same settlement id is safe; any other grant remains refused.
         ledger = issued.ledger;
+        // Announce only a newly durable allowance. An idempotent replay
+        // observes the already-written grant but never creates a second event.
+        if (issued.kind === 'granted') issuedGrant = grant;
       }
 
       for (const [gate, charge] of charges) {
@@ -2021,15 +2025,41 @@ export async function settlePendingRepair(
         ...withoutPendingRepair,
         gates: nextGates,
         ...(growthChanged ? { growth: nextGrowth } : {}),
+        // A committed extension is deliberately not a successful repair.
+        // Keep its durable result explicitly unverified until normal fresh
+        // verification supplies a matching outcome.
+        ...(issuedGrant === undefined
+          ? {}
+          : {
+              verifiedRepairOutcome: {
+                version: 1,
+                featureId: issuedGrant.featureId,
+                repairId: issuedGrant.repairId,
+                status: 'unverified' as const,
+                outstandingReferences: issuedGrant.outstandingReferences,
+              },
+            }),
       };
       await writeKickbackLedgerUnsafe(projectRoot, nextLedger);
       return {
         result: { kind: 'settled' } as const,
         ...(recordedGrowth === undefined ? {} : { growth: recordedGrowth }),
+        ...(issuedGrant === undefined ? {} : { grant: issuedGrant }),
       };
     },
   );
   if (settled.growth !== undefined) await options.events?.emit({ type: 'plan_growth', ...settled.growth });
+  if (settled.grant !== undefined) {
+    await options.events?.emit({
+      type: 'verified_repair_granted',
+      featureId: settled.grant.featureId,
+      repairId: settled.grant.repairId,
+      settlementId: settled.grant.settlementId,
+      gates: settled.grant.gates ?? [],
+      closedReferences: settled.grant.closedReferences ?? [],
+      outstandingReferences: settled.grant.outstandingReferences ?? [],
+    });
+  }
   return settled.result;
 }
 
@@ -2058,9 +2088,10 @@ export async function settleVerifiedRepairGrant(
 export async function recordVerifiedRepairOutcome(
   projectRoot: string,
   outcome: VerifiedRepairOutcome,
+  events?: PlanGrowthEventSink,
 ): Promise<'recorded' | 'already-recorded' | 'refused'> {
   if (!isVerifiedRepairOutcome(outcome)) throw new Error('verified repair outcome must be well-formed');
-  return withKickbackLedgerLease(projectRoot, async () => {
+  const result = await withKickbackLedgerLease(projectRoot, async () => {
     const ledger = await readKickbackLedger(projectRoot);
     requireReadableLedger(ledger);
     const grant = ledger.verifiedRepairGrant;
@@ -2073,6 +2104,18 @@ export async function recordVerifiedRepairOutcome(
     await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, verifiedRepairOutcome: outcome });
     return 'recorded';
   });
+  if (result === 'recorded') {
+    await events?.emit({
+      type: 'verified_repair_outcome',
+      featureId: outcome.featureId,
+      repairId: outcome.repairId,
+      status: outcome.status,
+      closedReferences: outcome.closedReferences ?? [],
+      outstandingReferences: outcome.outstandingReferences ?? [],
+      blockers: outcome.blockers ?? [],
+    });
+  }
+  return result;
 }
 
 /**

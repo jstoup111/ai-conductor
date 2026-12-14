@@ -1,4 +1,11 @@
-import { projectPendingGrowth, type KickbackGateEntry, type PendingRepair, type PlanGrowth } from './kickback-ledger.js';
+import {
+  projectPendingGrowth,
+  type KickbackGateEntry,
+  type PendingRepair,
+  type PlanGrowth,
+  type VerifiedRepairGrant,
+  type VerifiedRepairOutcome,
+} from './kickback-ledger.js';
 import type { ChildId } from './child-context.js';
 import type { RemediationLapAllowance, RemediationLapTier } from './remediation-caps.js';
 
@@ -37,6 +44,10 @@ export interface KickbackBudgetView {
   /** Present only for remediation gates when their resolved allowance is available. */
   tier?: RemediationLapTier | null;
   allowanceSource?: 'default' | 'configured' | 'raised';
+  verifiedRepair?: {
+    grant: VerifiedRepairGrant;
+    outcome?: VerifiedRepairOutcome;
+  };
 }
 
 export function renderKickbackRecoveryHint({
@@ -149,6 +160,7 @@ export function renderKickbackBudgetView(
   child?: ChildId,
   pendingLaps = 0,
   allowance?: RemediationLapAllowance,
+  verifiedRepair?: KickbackBudgetView['verifiedRepair'],
 ): string {
   const view = kickbackBudgetView(entry, gate, fallbackLimit, planGrowth, liveHaltGeneration, pendingLaps, allowance);
   const history = view.adjustments === 'unavailable' ? 'unavailable' : (view.adjustments ?? []);
@@ -190,5 +202,10 @@ export function renderKickbackBudgetView(
       ]),
     ]),
     ...(view.mechanicalFaults === undefined ? [] : [`Mechanical faults: ${view.mechanicalFaults}`]),
+    ...(verifiedRepair === undefined ? [] : [
+      `Verified repair grant: ${verifiedRepair.grant.repairId} (settlement ${verifiedRepair.grant.settlementId}; gates ${(verifiedRepair.grant.gates ?? []).join(', ') || 'none'})`,
+      `Verified repair closures: ${(verifiedRepair.grant.closedReferences ?? []).join(', ') || 'none'}; outstanding: ${(verifiedRepair.grant.outstandingReferences ?? []).join(', ') || 'none'}`,
+      `Verified repair outcome: ${verifiedRepair.outcome?.status ?? 'unverified'}; closed: ${(verifiedRepair.outcome?.closedReferences ?? []).join(', ') || 'none'}; outstanding: ${(verifiedRepair.outcome?.outstandingReferences ?? []).join(', ') || 'none'}${(verifiedRepair.outcome?.blockers ?? []).length ? `; blockers: ${verifiedRepair.outcome!.blockers!.join(', ')}` : ''}`,
+    ]),
   ].join('\n');
 }

@@ -758,6 +758,26 @@ type ConductorEventBody =
       byGate: Record<string, number>;
       remaining: number;
     }
+  /** A durable one-time extension was committed; the ledger remains authoritative. */
+  | {
+      type: 'verified_repair_granted';
+      featureId: string;
+      repairId: string;
+      settlementId: string;
+      gates: readonly ('prd_audit' | 'architecture_review_as_built')[];
+      closedReferences: readonly string[];
+      outstandingReferences: readonly string[];
+    }
+  /** Fresh ordinary verification settled a previously granted repair. */
+  | {
+      type: 'verified_repair_outcome';
+      featureId: string;
+      repairId: string;
+      status: 'unverified' | 'passed' | 'partial' | 'no_progress';
+      closedReferences: readonly string[];
+      outstandingReferences: readonly string[];
+      blockers: readonly string[];
+    }
   | {
       /**
        * Post-rebase regrade judgement for a replay that changed the feature's

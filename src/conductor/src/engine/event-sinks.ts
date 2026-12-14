@@ -55,6 +55,10 @@ export const EVENT_SINKS = {
   project_setup: { render: true, persist: true, audit: false, otel: false },
   memory_setup: { render: true, persist: true, audit: false, otel: true, otelTrace: false },
   plan_growth: { render: true, persist: true, audit: false, otel: false },
+  // These announcements are occurrences on the existing event spine. The
+  // kickback ledger remains the durable authority for recovery and admission.
+  verified_repair_granted: { render: false, persist: true, audit: false, otel: false },
+  verified_repair_outcome: { render: false, persist: true, audit: false, otel: false },
   rebase_regrade_judged: { render: false, persist: true, audit: false, otel: false },
   // Plan-review lifecycle observations stay durable on the shared spine; a
   // later task owns any renderer, audit, or OTel projection.

@@ -274,6 +274,8 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   kickback_budget_adjustment_authorized: 'friction-mapped',
   operator_rewind: 'friction-mapped',
   plan_growth: 'not-audited-by-design',
+  verified_repair_granted: 'not-audited-by-design',
+  verified_repair_outcome: 'not-audited-by-design',
   ci_failed: 'not-audited-by-design',
   shipped_pr_readiness: 'not-audited-by-design',
   ci_repair_diagnostic: 'not-audited-by-design',
@@ -1386,6 +1388,14 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
   },
   operator_rewind: { type: 'operator_rewind', operator: 'operator', target: 'build', demoted: ['build', 'test_suite'] },
   plan_growth: { type: 'plan_growth', authored: 19, added: 3, byGate: { prd_audit: 3 }, remaining: 1 },
+  verified_repair_granted: {
+    type: 'verified_repair_granted', featureId: 'feature', repairId: 'repair', settlementId: 'settlement',
+    gates: ['prd_audit'], closedReferences: ['A'], outstandingReferences: ['B'],
+  },
+  verified_repair_outcome: {
+    type: 'verified_repair_outcome', featureId: 'feature', repairId: 'repair', status: 'partial',
+    closedReferences: ['A'], outstandingReferences: ['B'], blockers: [],
+  },
   ci_failed: {
     type: 'ci_failed',
     prUrl: 'https://github.com/acme/repo/pull/1',
