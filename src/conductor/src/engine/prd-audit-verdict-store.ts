@@ -16,6 +16,7 @@ import {
   type ReviewCoverageAuthority,
   type ReviewCoverageInventory,
 } from './review-coverage.js';
+import { PRD_AUDIT_ASSIGNMENT_VERSION, type PrdAuditAssignment } from './prd-audit-projection.js';
 
 /** Engine-owned authority; the adjacent Markdown report is only a derived view. */
 export const PRD_AUDIT_VERDICT_PATH = '.pipeline/prd-audit.json';
@@ -47,6 +48,8 @@ export interface PersistedPrdAuditVerdict {
   readonly diagnostics: readonly string[];
   /** Engine-derived routing/display projections, never reviewer or operator authority. */
   readonly recordedDispositions: readonly PrdAuditRecordedDisposition[];
+  /** Complete engine-built dependency inventory used to retain prior grades. */
+  readonly assignment?: PrdAuditAssignment;
   /** Optional complete replay authority for a successful audit judgment. */
   readonly reviewCoverage?: ReviewCoverage;
 }
@@ -252,6 +255,21 @@ function successfulJudgment(value: PrdAuditJudgment): boolean {
   );
 }
 
+function validAssignment(value: unknown): value is PrdAuditAssignment {
+  if (!isRecord(value) || value.version !== PRD_AUDIT_ASSIGNMENT_VERSION || !Array.isArray(value.units)) return false;
+  const keys = new Set<string>();
+  return value.units.every((unit) => {
+    if (!isRecord(unit) || typeof unit.criterionId !== 'string' || keys.has(unit.criterionId)) return false;
+    keys.add(unit.criterionId);
+    return (
+      /^sha256:[a-f0-9]{64}$/.test(String(unit.sealedTextDigest)) &&
+      Array.isArray(unit.requirementAssociations) && unit.requirementAssociations.every(validAssociation) &&
+      Array.isArray(unit.taskEvidence) &&
+      Array.isArray(unit.dependencies) && unit.dependencies.every(validSupportingReference)
+    );
+  });
+}
+
 /** Render a human-readable view. No machine reader may treat this text as authority. */
 export function renderPrdAuditReport(value: PersistedPrdAuditVerdict): string {
   const lines = [
@@ -403,6 +421,7 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
     'judgment',
     'diagnostics',
     'recordedDispositions',
+    ...(raw && isRecord(raw) && raw.assignment !== undefined ? ['assignment'] : []),
     ...(raw && isRecord(raw) && raw.reviewCoverage !== undefined ? ['reviewCoverage'] : []),
   ];
   if (
@@ -415,7 +434,8 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
     !Array.isArray(raw.diagnostics) ||
     !raw.diagnostics.every(nonEmptyText) ||
     !Array.isArray(raw.recordedDispositions) ||
-    !raw.recordedDispositions.every(validRecordedDisposition)
+    !raw.recordedDispositions.every(validRecordedDisposition) ||
+    (raw.assignment !== undefined && !validAssignment(raw.assignment))
   ) {
     return { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid persisted envelope` };
   }
@@ -443,6 +463,7 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       judgment: raw.judgment,
       diagnostics: raw.diagnostics,
       recordedDispositions: raw.recordedDispositions,
+      ...(raw.assignment === undefined ? {} : { assignment: raw.assignment }),
       ...(coverage?.kind === 'available' ? { reviewCoverage: coverage.coverage } : {}),
     },
   };
