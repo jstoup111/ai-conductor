@@ -76,6 +76,49 @@ export type ReviewCoverageUnitComparison =
       readonly removedForAssessment: readonly string[];
     };
 
+/** The engine-owned partition of the current inventory for a partial review. */
+export interface ReviewCoverageAssignment {
+  readonly retained: readonly string[];
+  readonly assigned: readonly string[];
+  readonly removedForAssessment: readonly string[];
+}
+
+/** The identity of the judgment responsible for one unit. */
+export interface ReviewCoverageUnitDisposition {
+  readonly key: string;
+  readonly attribution: string;
+}
+
+/** A removal is not current coverage, but it must be explicitly assessed before a partial result closes. */
+export interface ReviewCoverageRemovalDisposition extends ReviewCoverageUnitDisposition {
+  readonly disposition: string;
+}
+
+export interface ReviewCoverageFreshResult {
+  readonly attempt: string;
+  readonly units: readonly ReviewCoverageUnitDisposition[];
+  readonly removals: readonly ReviewCoverageRemovalDisposition[];
+}
+
+export type ReviewCoverageJoinResult =
+  | {
+      readonly kind: 'complete';
+      readonly coverage: ReviewCoverage;
+      readonly dispositions: readonly (ReviewCoverageUnitDisposition & {
+        readonly origin: 'retained' | 'fresh';
+        readonly references: readonly ReviewCoverageReference[];
+      })[];
+    }
+  | { readonly kind: 'incomplete' };
+
+export interface JoinReviewCoverageInput {
+  readonly prior: unknown;
+  readonly current: unknown;
+  readonly assignment: ReviewCoverageAssignment;
+  readonly retained: readonly ReviewCoverageUnitDisposition[];
+  readonly fresh: ReviewCoverageFreshResult;
+}
+
 function hasSameReferences(
   left: readonly ReviewCoverageReference[],
   right: readonly ReviewCoverageReference[],
@@ -192,6 +235,87 @@ export function compareReviewCoverageUnits(prior: unknown, current: unknown): Re
     removedForAssessment: previous.coverage.units
       .filter((unit) => !next.coverage.units.some((candidate) => candidate.key === unit.key))
       .map((unit) => unit.key),
+  };
+}
+
+function hasExactlyKeys(values: readonly string[], expected: readonly string[]): boolean {
+  return (
+    values.length === expected.length &&
+    values.every(nonEmptyString) &&
+    new Set(values).size === values.length &&
+    values.every((value) => expected.includes(value))
+  );
+}
+
+function hasValidDispositions(
+  dispositions: readonly ReviewCoverageUnitDisposition[],
+  expected: readonly string[],
+): boolean {
+  return (
+    dispositions.length === expected.length &&
+    dispositions.every((disposition) => nonEmptyString(disposition.key) && nonEmptyString(disposition.attribution)) &&
+    hasExactlyKeys(
+      dispositions.map((disposition) => disposition.key),
+      expected,
+    )
+  );
+}
+
+/**
+ * Reconcile a scoped response with carried authority.  The review projection
+ * owns the assignments and current references; a response supplies only its
+ * actual judgment identities.  Anything incomplete leaves the caller on its
+ * existing invalid-output route rather than manufacturing a partial pass.
+ */
+export function joinReviewCoverage(input: JoinReviewCoverageInput): ReviewCoverageJoinResult {
+  const prior = parseReviewCoverage(input.prior);
+  const current = parseReviewCoverage(input.current);
+  if (prior.kind !== 'available' || current.kind !== 'available') return { kind: 'incomplete' };
+
+  const { assignment, retained, fresh } = input;
+  const currentKeys = current.coverage.units.map((unit) => unit.key);
+  const priorKeys = prior.coverage.units.map((unit) => unit.key);
+  const removedFromCurrent = priorKeys.filter((key) => !currentKeys.includes(key));
+  const priorByKey = new Map(prior.coverage.units.map((unit) => [unit.key, unit]));
+  const assignedAndRetained = [...assignment.assigned, ...assignment.retained];
+  if (
+    !hasCompatibleBindings(prior.coverage, current.coverage) ||
+    !hasExactlyKeys(assignedAndRetained, currentKeys) ||
+    !hasExactlyKeys(assignment.removedForAssessment, removedFromCurrent) ||
+    !assignment.retained.every((key) => {
+      const before = priorByKey.get(key);
+      const now = current.coverage.units.find((unit) => unit.key === key);
+      return (
+        before !== undefined &&
+        now !== undefined &&
+        hasSameReferences(before.references, now.references) &&
+        hasSameDependencies(before.dependencies ?? [], now.dependencies ?? [])
+      );
+    }) ||
+    !hasValidDispositions(retained, assignment.retained) ||
+    fresh.attempt !== current.coverage.attempt ||
+    !hasValidDispositions(fresh.units, assignment.assigned) ||
+    !hasValidDispositions(fresh.removals, assignment.removedForAssessment) ||
+    !fresh.removals.every((removal) => removal.disposition === 'assessed')
+  ) {
+    return { kind: 'incomplete' };
+  }
+
+  const retainedByKey = new Map(retained.map((disposition) => [disposition.key, disposition]));
+  const freshByKey = new Map(fresh.units.map((disposition) => [disposition.key, disposition]));
+  return {
+    kind: 'complete',
+    coverage: current.coverage,
+    dispositions: current.coverage.units.map((unit) => {
+      const carried = retainedByKey.get(unit.key);
+      const disposition = carried ?? freshByKey.get(unit.key)!;
+      return {
+        key: unit.key,
+        origin: carried === undefined ? 'fresh' : 'retained',
+        attribution: disposition.attribution,
+        references: unit.references,
+      };
+    }),
   };
 }
 

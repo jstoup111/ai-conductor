@@ -9,6 +9,7 @@ import {
   captureReviewCoverage,
   compareReviewCoverage,
   compareReviewCoverageUnits,
+  joinReviewCoverage,
 } from '../../src/engine/review-coverage.js';
 
 function operationWith(): RebaseOperationRecord;
@@ -238,5 +239,156 @@ describe('review coverage on rebase operations', () => {
       retained: ['c'],
       removedForAssessment: ['retired'],
     });
+  });
+
+  // Covers: S8.1
+  it('joins retained units with fresh additions and replacements and assessed removals', () => {
+    const prior = reusableCoverage({
+      attempt: 'attempt-prior',
+      units: [
+        { key: 'retained', references: [{ kind: 'git-object', value: '1'.repeat(40) }] },
+        { key: 'replaced', references: [{ kind: 'git-object', value: '2'.repeat(40) }] },
+        { key: 'retired', references: [{ kind: 'git-object', value: '3'.repeat(40) }] },
+      ],
+    });
+    const current = reusableCoverage({
+      attempt: 'attempt-current',
+      units: [
+        { key: 'retained', references: [{ kind: 'git-object', value: '1'.repeat(40) }] },
+        { key: 'replaced', references: [{ kind: 'git-object', value: '4'.repeat(40) }] },
+        { key: 'added', references: [{ kind: 'git-object', value: '5'.repeat(40) }] },
+      ],
+    });
+
+    expect(
+      joinReviewCoverage({
+        prior,
+        current,
+        assignment: { retained: ['retained'], assigned: ['replaced', 'added'], removedForAssessment: ['retired'] },
+        retained: [{ key: 'retained', attribution: 'reviewer-original' }],
+        fresh: {
+          attempt: 'attempt-current',
+          units: [
+            { key: 'replaced', attribution: 'reviewer-current' },
+            { key: 'added', attribution: 'reviewer-current' },
+          ],
+          removals: [{ key: 'retired', attribution: 'reviewer-current', disposition: 'assessed' }],
+        },
+      }),
+    ).toEqual({
+      kind: 'complete',
+      coverage: {
+        ...current,
+        units: current.units.map((unit) => ({ ...unit, dependencies: [] })),
+      },
+      dispositions: [
+        {
+          key: 'retained',
+          origin: 'retained',
+          attribution: 'reviewer-original',
+          references: [{ kind: 'git-object', value: '1'.repeat(40) }],
+        },
+        {
+          key: 'replaced',
+          origin: 'fresh',
+          attribution: 'reviewer-current',
+          references: [{ kind: 'git-object', value: '4'.repeat(40) }],
+        },
+        {
+          key: 'added',
+          origin: 'fresh',
+          attribution: 'reviewer-current',
+          references: [{ kind: 'git-object', value: '5'.repeat(40) }],
+        },
+      ],
+    });
+  });
+
+  // Covers: S8.2
+  it.each([
+    {
+      name: 'missing fresh unit',
+      fresh: { attempt: 'attempt-current', units: [], removals: [] },
+    },
+    {
+      name: 'duplicate fresh unit',
+      fresh: {
+        attempt: 'attempt-current',
+        units: [
+          { key: 'assigned', attribution: 'reviewer-current' },
+          { key: 'assigned', attribution: 'reviewer-current' },
+        ],
+        removals: [],
+      },
+    },
+    {
+      name: 'retired fresh unit',
+      fresh: {
+        attempt: 'attempt-current',
+        units: [{ key: 'retired', attribution: 'reviewer-current' }],
+        removals: [],
+      },
+    },
+    {
+      name: 'foreign fresh unit',
+      fresh: {
+        attempt: 'attempt-current',
+        units: [{ key: 'foreign', attribution: 'reviewer-current' }],
+        removals: [],
+      },
+    },
+    {
+      name: 'claimed retained unit',
+      fresh: {
+        attempt: 'attempt-current',
+        units: [
+          { key: 'retained', attribution: 'reviewer-current' },
+          { key: 'assigned', attribution: 'reviewer-current' },
+        ],
+        removals: [],
+      },
+    },
+    {
+      name: 'unassessed removal',
+      fresh: {
+        attempt: 'attempt-current',
+        units: [{ key: 'assigned', attribution: 'reviewer-current' }],
+        removals: [],
+      },
+    },
+    {
+      name: 'stale attempt',
+      fresh: {
+        attempt: 'attempt-prior',
+        units: [{ key: 'assigned', attribution: 'reviewer-current' }],
+        removals: [{ key: 'retired', attribution: 'reviewer-current', disposition: 'assessed' }],
+      },
+    },
+  ])('refuses $name when joining partial review coverage', ({ fresh }) => {
+    const prior = reusableCoverage({
+      attempt: 'attempt-prior',
+      units: [
+        { key: 'retained', references: [{ kind: 'git-object', value: '1'.repeat(40) }] },
+        { key: 'assigned', references: [{ kind: 'git-object', value: '2'.repeat(40) }] },
+        { key: 'retired', references: [{ kind: 'git-object', value: '3'.repeat(40) }] },
+      ],
+    });
+    const current = reusableCoverage({
+      attempt: 'attempt-current',
+      units: [
+        { key: 'retained', references: [{ kind: 'git-object', value: '1'.repeat(40) }] },
+        { key: 'assigned', references: [{ kind: 'git-object', value: '4'.repeat(40) }] },
+      ],
+    });
+
+    expect(
+      joinReviewCoverage({
+        prior,
+        current,
+        assignment: { retained: ['retained'], assigned: ['assigned'], removedForAssessment: ['retired'] },
+        retained: [{ key: 'retained', attribution: 'reviewer-original' }],
+        fresh,
+      }),
+    ).toEqual({ kind: 'incomplete' });
   });
 });
