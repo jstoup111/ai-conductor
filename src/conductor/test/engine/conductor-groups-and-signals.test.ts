@@ -1725,7 +1725,7 @@ describe('engine/conductor', () => {
         success: false,
         authFailure: true,
         actualProvider: 'codex' as const,
-        authentication: { provider: 'codex' as const, source: 'cached-login', state: 'unusable' as const },
+        authentication: { provider: 'codex' as const, source: 'cached-login' as const, state: 'unusable' as const },
       };
       const first = new Conductor({
         projectRoot: dir,
@@ -1779,7 +1779,8 @@ describe('engine/conductor', () => {
       expect(resumed).toEqual(['manual_test']);
       const completed = await readState(statePath);
       if (!completed.ok) throw completed.error;
-      expect(completed.value.validation__manual_test).toBe('done');
+      const completedState = completed.value as Record<string, unknown>;
+      expect(completedState['validation__manual_test']).toBe('done');
     });
   });
 
