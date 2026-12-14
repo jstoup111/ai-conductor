@@ -20,6 +20,7 @@ import { resolveFeatureArtifact, worktreeManifestSource } from './feature-manife
 import { makeGitRunner, originDefaultBranch, resolveBase, type GitRunner } from './rebase.js';
 import { readSealedStoryCriteria, splitStoryBlocks } from './story-criteria.js';
 import type { PrdAuditRequirementAssociation } from './prd-audit-contract.js';
+import { PRD_AUDIT_HISTORY_PATH, prdAuditHistoryDigest, readPrdAuditHistory } from './prd-audit-history.js';
 
 /** Incremented only when the engine-rendered PRD-audit input contract changes. */
 export const PRD_AUDIT_PROJECTION_VERSION = 6;
@@ -148,6 +149,12 @@ export interface PrdAuditProjection {
     | {
         readonly decisions: readonly AcceptedWideningDecision[];
         readonly cases: readonly RemediationCasePrdWideningRecord[];
+      readonly laps: readonly {
+        readonly attemptId: string; readonly ordinal: number; readonly codeStamp: string | null; readonly complete: boolean; readonly passCount: number;
+        readonly findings: readonly { readonly id: string; readonly kind: 'criterion' | 'no-owner'; readonly key: string; readonly grade: string; readonly rationale: string; readonly disposition: unknown }[];
+        readonly repairs: readonly { readonly receiptId: string; readonly criteria: readonly string[]; readonly taskIds: readonly { readonly id: string; readonly status: string }[] }[];
+      }[];
+      readonly lapHistory?: { readonly path: typeof PRD_AUDIT_HISTORY_PATH; readonly digest: string };
       };
 }
 
@@ -176,6 +183,7 @@ export type PrdAuditProjectionResult =
 function serializedBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf-8');
 }
+function isObject(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 
 function projectionLimitFault(
   projection: PrdAuditProjection,
@@ -424,8 +432,12 @@ async function scopedChanges(
   };
 }
 
+type WideningOnlyHistory = { readonly kind: 'absent' } | {
+  readonly decisions: readonly AcceptedWideningDecision[];
+  readonly cases: readonly RemediationCasePrdWideningRecord[];
+};
 type WideningHistoryResult =
-  | { readonly kind: 'available'; readonly history: PrdAuditProjection['history'] }
+  | { readonly kind: 'available'; readonly history: WideningOnlyHistory }
   | { readonly kind: 'fault'; readonly detail: string };
 
 const WIDENING_CASE_HISTORY_SOURCE = '.pipeline/remediation-cases.json';
@@ -502,6 +514,7 @@ export async function buildPrdAuditProjection(
   projectRoot: string,
   featureDesc?: string,
   limitOverrides: Partial<PrdAuditProjectionLimits> = {},
+  dispatchingAttemptId?: string,
 ): Promise<PrdAuditProjectionResult> {
   const planPath = await resolveFeaturePlanPath(projectRoot, featureDesc);
   if (!planPath) return { ok: false, fault: { dimension: 'plan', detail: 'active plan is unavailable' } };
@@ -668,12 +681,28 @@ export async function buildPrdAuditProjection(
     // Legacy and pre-BUILD projects have no task-status sidecar. Its absence
     // means no explicit unverified close, rather than an audit input fault.
   }
-  const [changes, history] = await Promise.all([
+  const [changes, history, lapHistory] = await Promise.all([
     scopedChanges(projectRoot),
     wideningHistory(projectRoot, basename(planPath, '.md')),
+    readPrdAuditHistory(projectRoot),
   ]);
   if (!changes) return { ok: false, fault: { dimension: 'changes', detail: 'scoped git changes are unavailable' } };
   if (history.kind === 'fault') return { ok: false, fault: { dimension: 'history', detail: history.detail } };
+  if (lapHistory.kind === 'unreadable') return { ok: false, fault: { dimension: 'history', detail: lapHistory.detail } };
+  const taskStatuses = new Map<string, string>();
+  if (isObject(taskStatus) && Array.isArray(taskStatus.tasks)) for (const row of taskStatus.tasks) {
+    if (isObject(row) && typeof row.id === 'string' && typeof row.status === 'string') taskStatuses.set(row.id, row.status);
+  }
+  const laps = lapHistory.kind === 'present' ? lapHistory.value.laps.filter(lap => lap.attemptId !== dispatchingAttemptId).map(lap => ({
+    attemptId: lap.attemptId, ordinal: lap.ordinal, codeStamp: lap.codeStamp, complete: lap.complete, passCount: lap.passCount,
+    findings: lap.findings.map(({ evidence: _evidence, ...finding }) => finding),
+    repairs: lap.repairs.map(repair => ({ ...repair, taskIds: repair.taskIds.map(id => ({ id, status: taskStatuses.get(id) ?? 'unknown' })) })),
+  })) : [];
+  const widening = history.history;
+  const projectedHistory: PrdAuditProjection['history'] = !('decisions' in widening) && lapHistory.kind === 'absent' ? { kind: 'absent' as const } : {
+    ...(!('decisions' in widening) ? { decisions: [], cases: [] } : widening), laps,
+    ...(lapHistory.kind === 'present' && laps.length > 0 ? { lapHistory: { path: PRD_AUDIT_HISTORY_PATH, digest: prdAuditHistoryDigest(lapHistory.bytes) } } : {}),
+  };
 
   const projection: PrdAuditProjection = {
     version: PRD_AUDIT_PROJECTION_VERSION,
@@ -684,7 +713,7 @@ export async function buildPrdAuditProjection(
     prd,
     coherence,
     changes,
-    history: history.history,
+    history: projectedHistory,
   };
   const fault = projectionLimitFault(projection, { ...PRD_AUDIT_PROJECTION_LIMITS, ...limitOverrides });
   if (fault) return fault;

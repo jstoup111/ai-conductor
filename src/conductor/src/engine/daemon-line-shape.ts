@@ -11,6 +11,7 @@ export type DaemonEventDepthTable = Record<RenderedEventType, DaemonLogDepth>;
  * content; this boundary adds the marker and handles continuations.
  */
 export const DAEMON_EVENT_DEPTH: DaemonEventDepthTable = {
+  prd_audit_lap_recorded: 1,
   session_command_refused: 1,
   github_bypass_attempt: 1,
   github_bypass_result: 1,

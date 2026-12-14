@@ -389,6 +389,7 @@ import {
   readPrdAuditVerdict,
   type PersistedPrdAuditVerdict,
 } from './prd-audit-verdict-store.js';
+import { clearPrdAuditHistory, recordPrdAuditLap, recordPrdAuditRepair } from './prd-audit-history.js';
 import { parsePlanTaskBodies, parsePlanTaskDoneWhen, parsePlanTaskPaths } from './plan-task-parse.js';
 import { runRemediationClosurePass } from './remediation-closure-judgement.js';
 import { AS_BUILT_VERDICT_CONTRACT_VERSION } from './as-built-contract.js';
@@ -6170,12 +6171,22 @@ export class Conductor {
           ...admittedGaps.map((gap) => gap.id),
           ...resolvedExistingTaskIdsByGapId.keys(),
         ]);
-        await recordPendingRepair(this.projectRoot, {
+        const pendingRepair = {
           receiptId: randomUUID(),
           charges,
           taskIds: appendedTaskIds,
           ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
-        });
+        };
+        await recordPendingRepair(this.projectRoot, pendingRepair);
+        if (pendingRepair.prdAuditCriteria !== undefined) {
+          const verdict = await readPrdAuditVerdict(this.projectRoot);
+          if (verdict.kind === 'present') {
+            await recordPrdAuditLap(this.projectRoot, verdict.value, { emit: (event) => this.events.emit(event) });
+            await recordPrdAuditRepair(this.projectRoot, verdict.value.attemptId, {
+              receiptId: pendingRepair.receiptId, criteria: pendingRepair.prdAuditCriteria, taskIds: pendingRepair.taskIds,
+            }, { emit: (event) => this.events.emit(event) });
+          }
+        }
       }
     }
     if (boundExistingAsBuiltFindings.size > 0) {
@@ -6615,12 +6626,22 @@ export class Conductor {
         if (Object.keys(pendingCharges).length > 0 && appendedTaskIds.length === 0) {
           try {
             const prdAuditCriteria = prdAuditCriteriaForGapIds(resolvedExistingTaskIdsByGapId.keys());
-            await recordPendingRepair(this.projectRoot, {
+            const pendingRepair = {
               receiptId: admission.obligation.id,
               charges: pendingCharges,
               taskIds: boundTaskIds,
               ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
-            });
+            };
+            await recordPendingRepair(this.projectRoot, pendingRepair);
+            if (pendingRepair.prdAuditCriteria !== undefined) {
+              const verdict = await readPrdAuditVerdict(this.projectRoot);
+              if (verdict.kind === 'present') {
+                await recordPrdAuditLap(this.projectRoot, verdict.value, { emit: (event) => this.events.emit(event) });
+                await recordPrdAuditRepair(this.projectRoot, verdict.value.attemptId, {
+                  receiptId: pendingRepair.receiptId, criteria: pendingRepair.prdAuditCriteria, taskIds: pendingRepair.taskIds,
+                }, { emit: (event) => this.events.emit(event) });
+              }
+            }
           } catch (error) {
             const detail =
               `existing-task remediation ${refusalContext} could not record its pending repair ` +
@@ -9009,6 +9030,9 @@ export class Conductor {
       });
       await clearKickbackLedger(this.projectRoot).catch(() => {
         // Missing/unwritable ledger file — nothing to clear.
+      });
+      await clearPrdAuditHistory(this.projectRoot).catch(() => {
+        // Missing/unwritable history file — nothing to clear at fresh-session boundary.
       });
     }
 

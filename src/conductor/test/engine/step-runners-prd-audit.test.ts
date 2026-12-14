@@ -271,9 +271,9 @@ describe('PRD audit typed provider dispatch', () => {
     const codexInvoke = vi.fn(async (_options: InvokeOptions) => ({ success: true, output: 'done', finalStructuredResult: passingJudgment } as InvokeResult));
     const codex = codexRunner(root, { name: 'codex', invoke: codexInvoke } as unknown as LLMProvider);
 
-    await expect(claude.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
+    await expect(claude.runner.run('prd_audit', { complexity_tier: 'S' }, { runId: 'shared-attempt' })).resolves.toMatchObject({ success: true });
     const claudeVerdict = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
-    await expect(codex.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
+    await expect(codex.run('prd_audit', { complexity_tier: 'S' }, { runId: 'shared-attempt' })).resolves.toMatchObject({ success: true });
     const codexVerdict = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
 
     expect(claude.invoke.mock.calls[0]![0]).toMatchObject({ interactive: false, nativeSchema: PRD_AUDIT_JUDGMENT_SCHEMA });

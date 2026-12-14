@@ -521,6 +521,17 @@ export interface SessionEventDeliveryDiagnosticEvent {
 
 type ConductorEventBody =
   | {
+      /** Durable summary of a changed PRD-audit lap; detailed evidence stays in the history file. */
+      type: 'prd_audit_lap_recorded';
+      step: 'prd_audit';
+      attemptId: string;
+      lap: number;
+      cause: 'verdict' | 'disposition' | 'repair';
+      findings: number;
+      byGrade: { FIXABLE: number; PLAN_GAP: number; OVER_SCOPE: number };
+      byDisposition: { none: number; record: number; accept: number; refuse: number };
+    }
+  | {
       /** BUILD cited a case settled in, or owned by, another child region. */
       type: 'build_stall_stale_citation';
       caseId: string;

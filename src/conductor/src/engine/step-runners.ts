@@ -1459,7 +1459,7 @@ export class DefaultStepRunner implements StepRunner {
           },
         };
       }
-      const projection = await buildPrdAuditProjection(this.projectDir, this.featureDesc || undefined);
+      const projection = await buildPrdAuditProjection(this.projectDir, this.featureDesc || undefined, {}, opts?.runId ?? this.runId);
       if (!projection.ok) {
         const { dimension, detail, actual, limit } = projection.fault;
         const bounds = actual === undefined || limit === undefined ? '' : ` (actual ${actual}, limit ${limit})`;
@@ -1565,11 +1565,14 @@ export class DefaultStepRunner implements StepRunner {
                     recordedDispositions: [],
                   },
                   { attemptId: opts?.runId ?? this.runId, codeStamp },
+                  { events: this.events },
                 );
               } catch (error) {
                 const reason = error instanceof Error ? error.message : String(error);
                 const stage =
-                  error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
+                  error instanceof PrdAuditVerdictPersistenceError && error.stage === 'history'
+                    ? `history file ${'.pipeline/prd-audit-history.json'}`
+                    : error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
                     ? `report output ${'.pipeline/prd-audit.md'}`
                     : 'authority persistence';
                 return {
@@ -1595,11 +1598,14 @@ export class DefaultStepRunner implements StepRunner {
                 recordedDispositions: [],
               },
               { attemptId: opts?.runId ?? this.runId, codeStamp },
+              { events: this.events },
             );
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             const stage =
-              error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
+              error instanceof PrdAuditVerdictPersistenceError && error.stage === 'history'
+                ? `history file ${'.pipeline/prd-audit-history.json'}`
+                : error instanceof PrdAuditVerdictPersistenceError && error.stage === 'report'
                 ? `report output ${'.pipeline/prd-audit.md'}`
                 : 'authority persistence';
             return {

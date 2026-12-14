@@ -7,6 +7,7 @@ import {
   isPrdAuditNoOwnerOrdinal,
   type PrdAuditJudgment,
 } from './prd-audit-contract.js';
+import { recordPrdAuditLap, type PrdAuditHistoryEvents } from './prd-audit-history.js';
 
 /** Engine-owned authority; the adjacent Markdown report is only a derived view. */
 export const PRD_AUDIT_VERDICT_PATH = '.pipeline/prd-audit.json';
@@ -49,11 +50,12 @@ export type ReadPrdAuditVerdictResult =
 export interface PrdAuditVerdictStoreDependencies {
   readonly write?: (path: string, contents: string) => Promise<void>;
   readonly render?: (value: PersistedPrdAuditVerdict) => string;
+  readonly events?: PrdAuditHistoryEvents;
 }
 
 /** Lets the runner name the output that failed after authority was durable. */
 export class PrdAuditVerdictPersistenceError extends Error {
-  constructor(readonly stage: 'authority' | 'report', cause: unknown) {
+  constructor(readonly stage: 'authority' | 'report' | 'history', cause: unknown) {
     super(cause instanceof Error ? cause.message : String(cause));
     this.name = 'PrdAuditVerdictPersistenceError';
   }
@@ -176,6 +178,11 @@ export async function persistPrdAuditVerdict(
     await write(join(worktree, PRD_AUDIT_REPORT_PATH), render(value));
   } catch (error) {
     throw new PrdAuditVerdictPersistenceError('report', error);
+  }
+  try {
+    await recordPrdAuditLap(worktree, value, dependencies.events);
+  } catch (error) {
+    throw new PrdAuditVerdictPersistenceError('history', error);
   }
   return value;
 }

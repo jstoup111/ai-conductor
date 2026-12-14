@@ -3470,6 +3470,9 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
   // removes their former leading spacing.
   const dot = '';
   switch (event.type) {
+    case 'prd_audit_lap_recorded':
+      log(`${dot} PRD audit lap ${event.lap} recorded (${event.cause})`);
+      break;
     case 'executor_protocol_mismatch':
       log(
         `${dot} executor ${event.slug} protocol mismatch: ${event.reason}${event.restartRequested ? ' (restart requested)' : ''}`,
