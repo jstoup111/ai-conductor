@@ -95,7 +95,9 @@ describe('provider_dead_turn configuration', () => {
       ok: false,
       error: { type: 'validation_error', message: expect.stringContaining('provider_dead_turn.poll_seconds') },
     });
-    expect(validateConfig({ provider_dead_turn: { warn_after_minutes: 40_000, poll_seconds: 2_147_483 } })).toMatchObject({
+    expect(
+      validateConfig({ provider_dead_turn: { warn_after_minutes: 40_000, poll_seconds: 2_147_483 } }),
+    ).toMatchObject({
       ok: true,
     });
   });

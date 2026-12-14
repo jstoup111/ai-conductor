@@ -49,7 +49,10 @@ export class DeadTurnMonitor {
     this.stopInterval = options.clearInterval ?? clearInterval;
   }
 
-  spawned(processId: number | undefined, watched: DeadTurnWatchedCandidate = { provider: 'unknown', attemptId: 'unknown' }): void {
+  spawned(
+    processId: number | undefined,
+    watched: DeadTurnWatchedCandidate = { provider: 'unknown', attemptId: 'unknown' },
+  ): void {
     if (!this.options.config.enabled) return;
     this.processId = processId;
     this.watched = watched;
@@ -172,11 +175,14 @@ export class DeadTurnMonitor {
   private reportUnavailable(): void {
     if (this.unavailable || this.timer === undefined) return;
     this.unavailable = true;
-    this.options.onEvent({
-      action: 'unavailable',
-      idleMinutes: 0,
-      cpuSeconds: 0,
-      lastOutputAt: new Date(this.lastOutputAt).toISOString(),
-    }, this.watched);
+    this.options.onEvent(
+      {
+        action: 'unavailable',
+        idleMinutes: 0,
+        cpuSeconds: 0,
+        lastOutputAt: new Date(this.lastOutputAt).toISOString(),
+      },
+      this.watched,
+    );
   }
 }

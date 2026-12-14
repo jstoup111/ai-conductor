@@ -242,7 +242,7 @@ describe('DeadTurnMonitor', () => {
   });
 
   // Covers: task:7, task:8
-  it('discards a closing candidate\'s late CPU sample and starts a fresh fallback clock', async () => {
+  it("discards a closing candidate's late CPU sample and starts a fresh fallback clock", async () => {
     let now = 0;
     let tick: (() => void) | undefined;
     let resolveFirst!: (sample: number) => void;
@@ -253,7 +253,12 @@ describe('DeadTurnMonitor', () => {
     const onEndAttempt = vi.fn();
     const monitor = new DeadTurnMonitor({
       config: enabled(),
-      sampler: { sample: vi.fn().mockImplementationOnce(() => firstSample).mockResolvedValue(0) },
+      sampler: {
+        sample: vi
+          .fn()
+          .mockImplementationOnce(() => firstSample)
+          .mockResolvedValue(0),
+      },
       onEvent: (event) => events.push(event),
       onEndAttempt,
       now: () => now,
