@@ -157,6 +157,11 @@ export interface VerifiedRepairGrant {
   featureId: string;
   repairId: string;
   settlementId: string;
+  /** Gates that consumed the normal lap while admitting this one exception. */
+  gates?: VerifiedRepairGate[];
+  /** Evidence retained for inspection; it is never inferred from task text. */
+  closedReferences?: string[];
+  outstandingReferences?: string[];
 }
 
 /** Later verification remains attached to the grant and cannot change its owner. */
@@ -165,6 +170,9 @@ export interface VerifiedRepairOutcome {
   featureId: string;
   repairId: string;
   status: 'unverified' | 'passed' | 'partial' | 'no_progress';
+  closedReferences?: string[];
+  outstandingReferences?: string[];
+  blockers?: string[];
 }
 
 /** The plan-growth impact that a durable, not-yet-dispatched repair would incur. */
@@ -702,14 +710,20 @@ function isVerifiedRepairEvidence(value: unknown): value is PreviousRepairEviden
 function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGrant {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const grant = value as Record<string, unknown>;
-  return grant.version === 1 && isNonEmptyString(grant.featureId) && isNonEmptyString(grant.repairId) && isNonEmptyString(grant.settlementId);
+  return grant.version === 1 && isNonEmptyString(grant.featureId) && isNonEmptyString(grant.repairId) && isNonEmptyString(grant.settlementId) &&
+    (grant.gates === undefined || (Array.isArray(grant.gates) && grant.gates.every((gate) => gate === 'prd_audit' || gate === 'architecture_review_as_built'))) &&
+    (grant.closedReferences === undefined || (Array.isArray(grant.closedReferences) && grant.closedReferences.every(isNonEmptyString))) &&
+    (grant.outstandingReferences === undefined || (Array.isArray(grant.outstandingReferences) && grant.outstandingReferences.every(isNonEmptyString)));
 }
 
 function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const outcome = value as Record<string, unknown>;
   return outcome.version === 1 && isNonEmptyString(outcome.featureId) && isNonEmptyString(outcome.repairId) &&
-    ['unverified', 'passed', 'partial', 'no_progress'].includes(outcome.status as string);
+    ['unverified', 'passed', 'partial', 'no_progress'].includes(outcome.status as string) &&
+    [outcome.closedReferences, outcome.outstandingReferences, outcome.blockers].every((references) =>
+      references === undefined || (Array.isArray(references) && references.every(isNonEmptyString)),
+    );
 }
 
 /** Atomically record one admitted round's gate charges; replay is a no-op. */
@@ -1915,6 +1929,52 @@ export async function settlePendingRepair(
   );
   if (settled.growth !== undefined) await options.events?.emit({ type: 'plan_growth', ...settled.growth });
   return settled.result;
+}
+
+/**
+ * Atomically claim the feature-wide verified-progress exception.  This is the
+ * single authority for both flat and recovered/routed callers: a second
+ * settlement id observes the durable spend and cannot mint another attempt.
+ * Charging the ordinary pending repair remains the caller's responsibility;
+ * this operation deliberately does not alter caps or task planning state.
+ */
+export async function settleVerifiedRepairGrant(
+  projectRoot: string,
+  grant: VerifiedRepairGrant,
+): Promise<'granted' | 'already-granted' | 'refused'> {
+  if (!isVerifiedRepairGrant(grant)) throw new Error('verified repair grant must be well-formed');
+  return withKickbackLedgerLease(projectRoot, async () => {
+    const ledger = await readKickbackLedger(projectRoot);
+    requireReadableLedger(ledger);
+    const existing = ledger.verifiedRepairGrant;
+    if (existing !== undefined) {
+      if (existing.settlementId === grant.settlementId && existing.repairId === grant.repairId) return 'already-granted';
+      return 'refused';
+    }
+    if (ledger.previousRepair === undefined ||
+      ledger.previousRepair.featureId !== grant.featureId || ledger.previousRepair.repairId !== grant.repairId) {
+      return 'refused';
+    }
+    await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, verifiedRepairGrant: grant });
+    return 'granted';
+  });
+}
+
+/** Record the first matching verification result; a later/replayed result cannot rewrite it. */
+export async function recordVerifiedRepairOutcome(
+  projectRoot: string,
+  outcome: VerifiedRepairOutcome,
+): Promise<'recorded' | 'already-recorded' | 'refused'> {
+  if (!isVerifiedRepairOutcome(outcome)) throw new Error('verified repair outcome must be well-formed');
+  return withKickbackLedgerLease(projectRoot, async () => {
+    const ledger = await readKickbackLedger(projectRoot);
+    requireReadableLedger(ledger);
+    const grant = ledger.verifiedRepairGrant;
+    if (grant === undefined || grant.featureId !== outcome.featureId || grant.repairId !== outcome.repairId) return 'refused';
+    if (ledger.verifiedRepairOutcome !== undefined) return 'already-recorded';
+    await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, verifiedRepairOutcome: outcome });
+    return 'recorded';
+  });
 }
 
 /**
