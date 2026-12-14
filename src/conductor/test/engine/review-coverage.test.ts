@@ -241,7 +241,7 @@ describe('review coverage on rebase operations', () => {
     });
   });
 
-  // Covers: build-review remediation 257684af, ed073abd
+  // Covers: task:1, task:2, task:7
   it('rejects duplicate references and refuses to carry a dependent unit the frontier assigned', () => {
     const prior = reusableCoverage({
       units: [
