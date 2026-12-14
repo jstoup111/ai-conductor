@@ -65,6 +65,7 @@ export const COVERAGE_DOCUMENT_INPUT_PREFIXES = [
   '.docs/plans/',
   '.docs/coherence/',
   '.docs/decisions/',
+  '.docs/architecture/',
 ] as const;
 
 export function isReviewDocumentPath(path: string): boolean {

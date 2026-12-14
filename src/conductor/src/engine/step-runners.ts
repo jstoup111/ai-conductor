@@ -359,11 +359,13 @@ import {
 import {
   buildPrdAuditProjection,
   PRD_AUDIT_PROJECTION_VERSION,
+  selectPrdAuditAssignment,
   type PrdAuditProjection,
 } from './prd-audit-projection.js';
 import {
   persistPrdAuditVerdict,
   PrdAuditVerdictPersistenceError,
+  readPrdAuditVerdict,
   type PersistedPrdAuditVerdict,
   type PrdAuditVerdictEvidence,
 } from './prd-audit-verdict-store.js';
@@ -1644,11 +1646,27 @@ export class DefaultStepRunner implements StepRunner {
           },
         };
       }
+      // The assignment is the production scoping boundary. Missing prior
+      // typed authority deliberately selects the whole current inventory.
+      const priorAudit = await readPrdAuditVerdict(this.projectDir);
+      const changedDependencies = projection.projection.assignment.units.flatMap((unit) => unit.dependencies);
+      const auditAssignment = selectPrdAuditAssignment(
+        priorAudit.kind === 'present' ? projection.projection.assignment : undefined,
+        changedDependencies,
+      );
+      const assignedCriterionIds =
+        auditAssignment.kind === 'scoped'
+          ? new Set(auditAssignment.assignedCriterionIds)
+          : new Set(projection.projection.criteria.map((criterion) => criterion.id));
+      const auditProjection = {
+        ...projection.projection,
+        criteria: projection.projection.criteria.filter((criterion) => assignedCriterionIds.has(criterion.id)),
+      };
       try {
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {
-            prompt: `PRD-AUDIT EVIDENCE (engine-owned, versioned):\n${JSON.stringify(projection.projection)}\n\nTerminal judgment shape (engine-owned): ${renderPrdAuditJudgmentShape(PRD_AUDIT_JUDGMENT_SCHEMA)}`,
+            prompt: `PRD-AUDIT EVIDENCE (engine-owned, versioned):\n${JSON.stringify(auditProjection)}\n\nEvery fresh criterion judgment must include structured supportingReferences. Terminal judgment shape (engine-owned): ${renderPrdAuditJudgmentShape(PRD_AUDIT_JUDGMENT_SCHEMA)}`,
             systemPrompt,
             cwd: this.projectDir,
             dangerouslySkipPermissions: true,
@@ -1694,11 +1712,12 @@ export class DefaultStepRunner implements StepRunner {
           }
           const requirements = 'sources' in projection.projection.prd ? projection.projection.prd.sources : [];
           const validated = validatePrdAuditJudgment(result.finalStructuredResult, {
-            criteria: projection.projection.criteria,
+            criteria: auditProjection.criteria,
             requirements,
             tasks: projection.projection.tasks,
             waivedRequirements:
               'waivedRequirements' in projection.projection.prd ? projection.projection.prd.waivedRequirements : [],
+            requireSupportingReferences: true,
           });
           let currentHead: string | null = null;
           try {
@@ -4038,6 +4057,7 @@ export class DefaultStepRunner implements StepRunner {
           artifact.reviewScope && !('kind' in artifact.reviewScope) && artifact.result.kind === 'judged'
             ? [
                 {
+                  lapId: artifact.lapId,
                   reviewScope: rubricQualifiedReviewScope(entry.id, artifact.reviewScope),
                   findings: judgedSourcesFor(entry.id, artifact),
                 },
@@ -4045,6 +4065,7 @@ export class DefaultStepRunner implements StepRunner {
             : [],
         ),
         nonBlockingSourceIds: nonBlockingSourcesFor(entry.id, artifacts, entry.policy),
+        rubric: entry.id,
       });
       const decision = decideBuildReviewReviewScope({
         lapId,
@@ -4052,6 +4073,7 @@ export class DefaultStepRunner implements StepRunner {
         mergeBase: scopeSnapshot.mergeBase,
         headSha: scopeSnapshot.headSha,
         policyIdentity,
+        rubric: entry.id,
         priorLaps: artifacts.map((artifact) => ({ lapId: artifact.lapId, reviewScope: artifact.reviewScope })),
         settledHunks: settled,
         openSourceUnmapped: hasUnappliedLiveSourceWithoutCurrentHunk({
@@ -4118,6 +4140,7 @@ export class DefaultStepRunner implements StepRunner {
           artifact.reviewScope && !('kind' in artifact.reviewScope) && artifact.result.kind === 'judged'
             ? [
                 {
+                  lapId: artifact.lapId,
                   reviewScope: rubricQualifiedReviewScope(entry.id, artifact.reviewScope),
                   findings: customJudgedSourcesFor(entry.id, artifact),
                 },
@@ -4125,6 +4148,7 @@ export class DefaultStepRunner implements StepRunner {
             : [],
         ),
         nonBlockingSourceIds: nonBlockingSourcesFor(entry.id, artifacts, entry.policy),
+        rubric: entry.id,
       });
       const decision = decideBuildReviewReviewScope({
         lapId,
@@ -4132,6 +4156,7 @@ export class DefaultStepRunner implements StepRunner {
         mergeBase: inputs.sourceSnapshot.mergeBase,
         headSha: inputs.sourceSnapshot.headSha,
         policyIdentity,
+        rubric: entry.id,
         priorLaps: artifacts.map((artifact) => ({ lapId: artifact.lapId, reviewScope: artifact.reviewScope })),
         settledHunks: settled,
         openSourceUnmapped: hasUnappliedLiveSourceWithoutCurrentHunk({

@@ -1035,6 +1035,9 @@ export async function recoverRestackJournal(options: RecoverRestackJournalOption
           wouldInvalidate: [...(transitionResult.wouldInvalidate.get(range.child) ?? [])],
           parentOverlapPaths: await parentOverlapPaths(range, replayParent, git),
           adaptedPaths: await adaptedPathsFor(range, replayParent, move.newSha, git),
+          owner: { kind: 'child', id: String(range.child) },
+          scope: (transitionResult.wouldInvalidate.get(range.child) ?? []).length === 0 ? 'preserve' : 'full',
+          reason: journal.journal.cause,
         });
         replayParent = move.newSha;
       }

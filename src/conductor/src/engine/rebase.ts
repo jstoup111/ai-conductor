@@ -48,11 +48,13 @@ import {
 } from './rebase-recovery-attempt.js';
 import type { ReplayEvidence } from './gate-verdicts.js';
 import {
+  currentGateReviewCoverage,
   currentPreservedJudgeIdentity,
   gateVerdictStillValid,
   isApplicableOriginalPass,
   replayBoundAuthorityLinks,
 } from './gate-code-validity.js';
+import { compareReviewCoverage } from './review-coverage.js';
 import type { RebasePreservedCandidate, ReplayPreservationLink } from './gate-verdicts.js';
 import type { RestackCause } from './restack/restack-types.js';
 import {
@@ -1593,19 +1595,22 @@ export async function resolveReviewInputs(projectRoot: string, delta: string[], 
     }
     inputs.push(`.docs/decisions/adr-${identity}.md`);
   }
-  // Decision records are inputs only when the feature CITES them.  Binding
-  // every ADR in the checkout made each ADR landed on main reopen
+  // Decision records and diagrams are inputs only when the feature CITES
+  // them. Binding every artifact in either directory made each upstream edit reopen
   // prd_audit / as-built on nearly every rebase, although
   // none of those gates read an uncited decision.  Scan the feature's own
   // documents (plan, coherence, stories, specs/PRD) for decision paths or
   // `adr-<stem>` references; a cited ADR edit still reopens its reviews.
   const cited = new Set<string>();
+  const citedDiagrams = new Set<string>();
   for (const doc of [...new Set(inputs.map(repoPath))]) {
     if (doc.startsWith('.docs/decisions/')) continue;
     const text = await readFile(join(projectRoot, doc), 'utf8').catch(() => '');
     for (const stem of citedDecisionStems(text)) cited.add(`.docs/decisions/${stem}.md`);
+    for (const diagram of citedArchitecturePaths(text)) citedDiagrams.add(diagram);
   }
   inputs.push(...cited);
+  inputs.push(...citedDiagrams);
   return [...new Set(inputs.map(repoPath))];
 }
 
@@ -1617,6 +1622,15 @@ export function citedDecisionStems(text: string): string[] {
     stems.add(match[1].replace(/\.md$/, '').replace(/[._-]+$/, ''));
   }
   return [...stems];
+}
+
+/** Diagrams follow the same explicit-citation rule as ADR records. */
+export function citedArchitecturePaths(text: string): string[] {
+  const paths = new Set<string>();
+  for (const match of text.matchAll(/(?:\.\/)?(\.docs\/architecture\/[A-Za-z0-9][A-Za-z0-9._/-]*\.md)/g)) {
+    paths.add(match[1]!);
+  }
+  return [...paths];
 }
 
 function reviewDelta(outcome: Extract<RebaseOutcome, { kind: 'changed' }>): string[] {
@@ -2704,6 +2718,8 @@ async function applicableOriginalPass(
 ): Promise<{ verdict: GateVerdict; priorLinks?: readonly ReplayPreservationLink[] } | undefined> {
   const verdict = await readVerdict(projectRoot, gate, isRegionStep(gate) ? child : undefined);
   if (!isApplicableOriginalPass(verdict)) return undefined;
+  const coverage = await currentGateReviewCoverage(projectRoot, gate);
+  if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return undefined;
   const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
   if (!git || !identity) return undefined;
   if (verdict!.preservation) {
@@ -3319,6 +3335,8 @@ export async function emitGateInvalidationEvents(
         surface: ['<feature surface uncomputable>'],
         deltaConsidered: [],
         basis,
+        owner: { kind: 'feature' },
+        scope: 'preserve',
       });
     }
     // The applied fail-closed invalidation is known even when its ordinary
@@ -3339,6 +3357,9 @@ export async function emitGateInvalidationEvents(
           type: 'rebase_gate_invalidated',
           gate,
           matchedPaths: ['<feature surface uncomputable>'],
+          owner: { kind: 'feature' },
+          scope: 'full',
+          reason: 'feature surface uncomputable',
         });
       }
     }
@@ -3381,6 +3402,9 @@ export async function emitGateInvalidationEvents(
       type: 'rebase_gate_invalidated',
       gate: gate as StepName,
       matchedPaths: projections[GATE_SURFACE[gate]!].matchedPaths,
+      owner: { kind: 'feature' },
+      scope: projections[GATE_SURFACE[gate]!].matchedPaths.length === 0 ? 'full' : 'subset',
+      reason: 'replay changed reviewed inputs',
     });
   }
 
@@ -3391,6 +3415,9 @@ export async function emitGateInvalidationEvents(
       gate: gate as StepName,
       surface: projections[GATE_SURFACE[gate]!].declaredSurface,
       deltaConsidered: projections[GATE_SURFACE[gate]!].matchedPaths,
+      owner: { kind: 'feature' },
+      scope: 'preserve',
+      reason: 'replay preserved reviewed inputs',
       ...(preservationBases.has(gate as StepName) ? { basis: preservationBases.get(gate as StepName)! } : {}),
     });
   }
