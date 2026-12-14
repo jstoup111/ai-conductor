@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T01:05:47.306Z
 Slug: newer-engine-child-events-vanish-from-otel-when-th
 Class: needs-human
 Halting step: unknown
