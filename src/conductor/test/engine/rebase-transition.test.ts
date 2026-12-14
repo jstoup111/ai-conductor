@@ -804,6 +804,7 @@ describe('completeInterruptedRebaseOperation', () => {
     ).toBe(0);
   });
 
+  // Covers: task:rem-as-built-8
   it('reopens every downstream gate for an interrupted verified-rebase provisional record', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
     dirs.push(dir);

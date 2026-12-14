@@ -30,6 +30,7 @@ afterEach(async () => {
 });
 
 describe('park-marker auto-park provenance (Task 22)', () => {
+  // Covers: task:rem-prd-audit-refusal-f9b2c713-a80e-45df-9685-626a7a7df4ac
   it('publishes operator and auto parks while a live dispatch owner holds the lease', async () => {
     const operatorLease = await acquireFeatureDispatchLease(repoPath, 'operator-park', 'daemon dispatch');
     expect(operatorLease.kind).toBe('acquired');

@@ -103,6 +103,7 @@ describe('feature dispatch lease', () => {
     await held.lease.release();
   });
 
+  // Covers: task:rem-prd-audit-refusal-f9b2c713-a80e-45df-9685-626a7a7df4ac-2
   it('refuses a second acquisition while this process owns the dispatch lease', async () => {
     const repositoryRoot = await createRepository();
     const dispatch = await acquire(repositoryRoot, 'daemon dispatch');

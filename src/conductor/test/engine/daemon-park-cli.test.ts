@@ -896,6 +896,7 @@ describe('engine/daemon-park-cli', () => {
       expect(await isOperatorParked(root, 'worktree-only-slug')).toBe(true);
     });
 
+    // Covers: task:rem-as-built-11
     it('parks a live leased worktree and keeps the original marker on re-park', async () => {
       const slug = 'leased-worktree';
       const worktreeDir = await initGitRepoWithWorktree(root, slug);
