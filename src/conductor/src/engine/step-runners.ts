@@ -1471,6 +1471,7 @@ export class DefaultStepRunner implements StepRunner {
           ? undefined
           : {
               priorReferences: priorGate.findings.map((finding) => finding.reference),
+              priorFindings: priorGate.findings,
               identity: {
                 featureId: baselineEvidence.featureId,
                 repairId: baselineEvidence.repairId,
@@ -1671,6 +1672,7 @@ export class DefaultStepRunner implements StepRunner {
           ? undefined
           : {
               priorReferences: asBuiltPriorGate.findings.map((finding) => finding.reference),
+              priorFindings: asBuiltPriorGate.findings,
               identity: {
                 featureId: asBuiltBaseline.featureId,
                 repairId: asBuiltBaseline.repairId,
@@ -1770,11 +1772,37 @@ export class DefaultStepRunner implements StepRunner {
           const codeStamp = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
           const attemptId = opts?.runId ?? this.runId;
           const stampedVerdict = stampAsBuiltFindingIds(references.verdict, attemptId);
+          // Providers cannot know attempt-qualified ids (they are stamped only
+          // after this response is validated).  Bind their one-based local
+          // finding-row links to the canonical ids before comparison
+          // validation/persistence.
+          const providerComparison = (result.finalStructuredResult as Record<string, unknown>).verifiedRepairComparison;
+          const canonicalComparison =
+            providerComparison !== null &&
+            typeof providerComparison === 'object' &&
+            Array.isArray((providerComparison as { currentLinks?: unknown }).currentLinks)
+              ? {
+                  ...(providerComparison as Record<string, unknown>),
+                  currentLinks: (providerComparison as { currentLinks: unknown[] }).currentLinks.map((link) => {
+                    if (link === null || typeof link !== 'object') return link;
+                    const local = Number((link as { findingId?: unknown }).findingId);
+                    const canonical =
+                      Number.isInteger(local) && local > 0
+                        ? stampedVerdict.verdict === 'BLOCKED'
+                          ? stampedVerdict.findings[local - 1]?.id
+                          : undefined
+                        : undefined;
+                    return canonical === undefined
+                      ? link
+                      : { ...(link as Record<string, unknown>), findingId: canonical };
+                  }),
+                }
+              : providerComparison;
           const comparison =
             verifiedRepairComparison === undefined
               ? undefined
               : validateVerifiedRepairComparison({
-                  value: (result.finalStructuredResult as Record<string, unknown>).verifiedRepairComparison,
+                  value: canonicalComparison,
                   priorReferences: verifiedRepairComparison.priorReferences,
                   currentFindingIds:
                     stampedVerdict.verdict === 'BLOCKED' ? stampedVerdict.findings.map((finding) => finding.id) : [],

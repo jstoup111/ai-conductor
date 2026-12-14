@@ -206,6 +206,7 @@ export const AS_BUILT_VERDICT_SCHEMA = deepFreeze({
                   gate: { const: 'architecture_review_as_built' },
                 },
               },
+              evidence: { type: 'string' },
             },
           },
         },
@@ -285,9 +286,10 @@ export function parseVerifiedRepairComparison(value: unknown): VerifiedRepairCom
     !value.dispositions.every(
       (row) =>
         record(row) &&
-        Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
+        Object.keys(row).every((key) => ['priorReference', 'kind', 'closure', 'evidence'].includes(key)) &&
         nonEmptyText(row.priorReference) &&
         ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+        (row.evidence === undefined || nonEmptyText(row.evidence)) &&
         (row.closure === undefined ||
           (record(row.closure) &&
             exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&

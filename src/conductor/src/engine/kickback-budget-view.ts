@@ -245,7 +245,7 @@ export function renderKickbackBudgetView(
       ? []
       : [
           `Verified repair grant: ${verifiedRepair.grant.repairId} (settlement ${verifiedRepair.grant.settlementId}; gates ${(verifiedRepair.grant.gates ?? []).join(', ') || 'none'})`,
-          `Verified repair closures: ${(verifiedRepair.grant.closedReferences ?? []).join(', ') || 'none'}; outstanding: ${(verifiedRepair.grant.outstandingReferences ?? []).join(', ') || 'none'}`,
+          `Verified repair closures: ${(verifiedRepair.grant.closedReferences ?? []).map((reference) => `${reference}: ${verifiedRepair.grant.closureEvidence?.[reference] ?? 'evidence unavailable'}`).join('; ') || 'none'}; outstanding: ${(verifiedRepair.grant.outstandingReferences ?? []).join(', ') || 'none'}`,
           `Verified repair outcome: ${verifiedRepair.outcome?.status ?? 'unverified'}; closed: ${(verifiedRepair.outcome?.closedReferences ?? []).join(', ') || 'none'}; outstanding: ${(verifiedRepair.outcome?.outstandingReferences ?? []).join(', ') || 'none'}${(verifiedRepair.outcome?.blockers ?? []).length ? `; blockers: ${verifiedRepair.outcome!.blockers!.join(', ')}` : ''}`,
         ]),
   ].join('\n');

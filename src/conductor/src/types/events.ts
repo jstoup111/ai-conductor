@@ -767,6 +767,7 @@ type ConductorEventBody =
       gates: readonly ('prd_audit' | 'architecture_review_as_built')[];
       closedReferences: readonly string[];
       outstandingReferences: readonly string[];
+      closureEvidence: Readonly<Record<string, string>>;
     }
   /** Fresh ordinary verification settled a previously granted repair. */
   | {

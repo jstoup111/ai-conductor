@@ -39,6 +39,16 @@ Preserve the scope limits, evidence, ADR output, and veto/gate behavior regardle
 that facility. A Codex-selected run uses its available subagent facility and configured Codex
 provider policy, without translating Claude model names.
 
+### As-built verified-repair comparison
+
+At the SHIP as-built entry, an engine-supplied verified-repair context is optional evidence, not
+review authority. When it is present, return the full `verifiedRepairComparison` shape requested
+by the native schema: its identity, one disposition for each retained prior finding (including
+summary and governing-reference context), and links from provider-local current finding rows to
+prior references. For a closed row, repeat the supplied identity and provide non-blank substantive
+evidence of the observed fix. Do not mint canonical finding ids: the engine maps provider-local
+rows to its stamped persisted ids after validation.
+
 ### Full vs amendment mode (convergence — adr-2026-06-29-architecture-before-stories-convergent-kickback)
 
 - **Full pass** — the pre-stories run above: full feasibility/alignment, produces APPROVED ADRs.

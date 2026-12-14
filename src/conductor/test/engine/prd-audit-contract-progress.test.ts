@@ -35,6 +35,7 @@ describe('PRD-audit verified-repair evidence', () => {
                 reviewedRevision: 'a'.repeat(40),
                 gate: 'prd_audit',
               },
+              evidence: 'The repaired behavior is present in the current review.',
             },
           ],
           currentLinks: [],

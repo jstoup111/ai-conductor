@@ -212,9 +212,10 @@ function validVerifiedRepairComparison(value: unknown): value is VerifiedRepairC
     value.dispositions.every(
       (row) =>
         isRecord(row) &&
-        Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
+        Object.keys(row).every((key) => ['priorReference', 'kind', 'closure', 'evidence'].includes(key)) &&
         nonEmptyText(row.priorReference) &&
         ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+        (row.evidence === undefined || nonEmptyText(row.evidence)) &&
         (row.closure === undefined ||
           (isRecord(row.closure) &&
             exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&

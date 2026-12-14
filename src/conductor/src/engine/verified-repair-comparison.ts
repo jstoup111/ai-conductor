@@ -12,6 +12,8 @@ export interface VerifiedRepairDisposition {
   readonly priorReference: string;
   readonly kind: 'closed' | 'still_open' | 'reopened' | 'uncertain';
   readonly closure?: VerifiedRepairComparisonIdentity;
+  /** Reviewer-supplied, substantive explanation of the observed fix. */
+  readonly evidence?: string;
 }
 
 /** Provider rows are linked to engine-owned prior/current identities after parsing. */
@@ -26,6 +28,7 @@ export type VerifiedRepairComparisonResult =
       readonly kind: 'eligible';
       readonly closedReferences: readonly string[];
       readonly outstandingReferences: readonly string[];
+      readonly closureEvidence: Readonly<Record<string, string>>;
     }
   | {
       readonly kind: 'operator_review';
@@ -85,7 +88,10 @@ export function evaluateVerifiedRepairComparison(input: {
     if (row.kind === 'uncertain' || row.kind === 'reopened') {
       return { kind: 'operator_review', reason: 'incomplete-or-ambiguous-comparison' };
     }
-    if (row.kind === 'closed' && row.closure === undefined) {
+    if (
+      row.kind === 'closed' &&
+      (row.closure === undefined || row.evidence === undefined || row.evidence.trim().length === 0)
+    ) {
       return { kind: 'operator_review', reason: 'missing-closure-evidence' };
     }
     if (row.closure !== undefined && !sameIdentity(row.closure, input.expectedIdentity)) {
@@ -112,5 +118,17 @@ export function evaluateVerifiedRepairComparison(input: {
   if (input.comparison.currentLinks.some((link) => closedReferences.includes(link.priorReference!))) {
     return { kind: 'operator_review', reason: 'incomplete-or-ambiguous-comparison' };
   }
-  return { kind: 'eligible', closedReferences, outstandingReferences };
+  return {
+    kind: 'eligible',
+    closedReferences,
+    outstandingReferences,
+    closureEvidence: Object.fromEntries(
+      rows
+        .filter(
+          (row): row is VerifiedRepairDisposition & { evidence: string } =>
+            row.kind === 'closed' && row.evidence !== undefined,
+        )
+        .map((row) => [row.priorReference, row.evidence.trim()]),
+    ),
+  };
 }

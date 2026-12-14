@@ -1396,6 +1396,7 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     gates: ['prd_audit'],
     closedReferences: ['A'],
     outstandingReferences: ['B'],
+    closureEvidence: { A: 'The fresh review observed the repaired behavior.' },
   },
   verified_repair_outcome: {
     type: 'verified_repair_outcome',
