@@ -50,6 +50,11 @@ describe('verified repair eligibility', () => {
       evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', [], ['B'])], proposedReferences: ['B'] }),
     ).toEqual({ kind: 'exhausted' });
   });
+  it('does not admit a second exception after the one-past-cap lap was charged', () => {
+    expect(
+      evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', ['A'], ['B'], 4, 3)], proposedReferences: ['B'] }),
+    ).toEqual({ kind: 'exhausted' });
+  });
   it('rejects both joined exhausted gates when only one proves closure', () => {
     expect(
       evaluateVerifiedRepairEligibility({

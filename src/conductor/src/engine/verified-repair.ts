@@ -72,10 +72,19 @@ function sameIdentity(left: VerifiedRepairComparisonIdentity, right: VerifiedRep
 export function evaluateVerifiedRepairComparison(input: {
   readonly priorReferences: readonly string[];
   readonly currentFindingIds: readonly string[];
+  /**
+   * The baseline identity is read by the engine, not supplied by the review
+   * response.  A comparison that names a different repair/revision cannot
+   * authorize a closure even if its rows agree with one another.
+   */
+  readonly expectedIdentity: VerifiedRepairComparisonIdentity;
   readonly comparison: VerifiedRepairComparison;
 }): VerifiedRepairComparisonResult {
   const prior = new Set(input.priorReferences);
   const current = new Set(input.currentFindingIds);
+  if (!sameIdentity(input.comparison.identity, input.expectedIdentity)) {
+    return { kind: 'operator_review', reason: 'invalid-closure-provenance' };
+  }
   if (prior.size !== input.priorReferences.length || current.size !== input.currentFindingIds.length) {
     return { kind: 'operator_review', reason: 'incomplete-or-ambiguous-comparison' };
   }
@@ -98,7 +107,7 @@ export function evaluateVerifiedRepairComparison(input: {
     if (row.kind === 'closed' && row.closure === undefined) {
       return { kind: 'operator_review', reason: 'missing-closure-evidence' };
     }
-    if (row.closure !== undefined && !sameIdentity(row.closure, input.comparison.identity)) {
+    if (row.closure !== undefined && !sameIdentity(row.closure, input.expectedIdentity)) {
       return { kind: 'operator_review', reason: 'invalid-closure-provenance' };
     }
   }
@@ -155,7 +164,10 @@ export function evaluateVerifiedRepairEligibility(input: {
     return { kind: 'exhausted' };
   const exhausted = input.gates.filter((gate) => gate.laps >= gate.cap);
   if (exhausted.length === 0) return { kind: 'ordinary_capacity' };
-  if (exhausted.some((gate) => gate.laps > gate.cap + 1 || gate.closed.length === 0)) return { kind: 'exhausted' };
+  // The exception consumes exactly the lap immediately following the normal
+  // cap.  Once that lap is present, the feature-wide grant is spent and no
+  // second exception may be admitted.
+  if (exhausted.some((gate) => gate.laps >= gate.cap + 1 || gate.closed.length === 0)) return { kind: 'exhausted' };
   const authorized = new Set(input.gates.flatMap((gate) => gate.outstanding));
   if (input.proposedReferences.some((reference) => !authorized.has(reference)))
     return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };

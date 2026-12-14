@@ -209,4 +209,17 @@ describe('verified repair ledger evidence', () => {
     ).rejects.toThrow('already spent');
     await expect(readFile(path, 'utf8')).resolves.toBe(before);
   });
+
+  it('rejects a passed outcome that still carries blockers', async () => {
+    await writeVerifiedRepairBaseline(root, evidence, grant);
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        version: 1,
+        featureId: grant.featureId,
+        repairId: grant.repairId,
+        status: 'passed',
+        blockers: ['D'],
+      }),
+    ).rejects.toThrow('well-formed');
+  });
 });

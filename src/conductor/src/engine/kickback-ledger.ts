@@ -777,7 +777,11 @@ function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome
     ['unverified', 'passed', 'partial', 'no_progress'].includes(outcome.status as string) &&
     [outcome.closedReferences, outcome.outstandingReferences, outcome.blockers].every(
       (references) => references === undefined || (Array.isArray(references) && references.every(isNonEmptyString)),
-    )
+    ) &&
+    // A passed repair cannot carry a currently blocking defect.  Keeping this
+    // at the durable boundary prevents callers from manufacturing a success
+    // record that contradicts the review result.
+    !((outcome.status as string) === 'passed' && Array.isArray(outcome.blockers) && outcome.blockers.length > 0)
   );
 }
 

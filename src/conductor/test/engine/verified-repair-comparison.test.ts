@@ -30,6 +30,7 @@ describe('verified repair comparison', () => {
       evaluateVerifiedRepairComparison({
         priorReferences: prior,
         currentFindingIds: current,
+        expectedIdentity: identity,
         comparison: comparison(),
       }),
     ).toEqual({ kind: 'eligible', closedReferences: ['A'], outstandingReferences: ['B'] });
@@ -40,6 +41,7 @@ describe('verified repair comparison', () => {
       evaluateVerifiedRepairComparison({
         priorReferences: prior,
         currentFindingIds: [],
+        expectedIdentity: identity,
         comparison: comparison({
           dispositions: [
             { priorReference: 'A', kind: 'closed' },
@@ -60,6 +62,7 @@ describe('verified repair comparison', () => {
       evaluateVerifiedRepairComparison({
         priorReferences: prior,
         currentFindingIds: current,
+        expectedIdentity: identity,
         comparison: comparison({
           dispositions: [
             { priorReference: 'A', kind: 'closed', closure },
@@ -93,6 +96,7 @@ describe('verified repair comparison', () => {
       evaluateVerifiedRepairComparison({
         priorReferences: prior,
         currentFindingIds: current,
+        expectedIdentity: identity,
         comparison: comparison({ dispositions }),
       }),
     ).toEqual({ kind: 'operator_review', reason: 'incomplete-or-ambiguous-comparison' });
@@ -103,10 +107,26 @@ describe('verified repair comparison', () => {
       evaluateVerifiedRepairComparison({
         priorReferences: prior,
         currentFindingIds: [...current, 'D-new'],
+        expectedIdentity: identity,
         comparison: comparison({
           currentLinks: [{ findingId: 'B-renamed', priorReference: 'B' }, { findingId: 'D-new' }],
         }),
       }),
     ).toEqual({ kind: 'operator_review', reason: 'new-or-unmapped-current-finding' });
+  });
+
+  it.each([
+    ['an earlier revision', { ...identity, reviewedRevision: 'a'.repeat(40) }],
+    ['another repair', { ...identity, repairId: 'repair-other' }],
+    ['another feature', { ...identity, featureId: 'feature-other' }],
+  ])('rejects comparison identity for %s', (_description, suppliedIdentity) => {
+    expect(
+      evaluateVerifiedRepairComparison({
+        priorReferences: prior,
+        currentFindingIds: current,
+        expectedIdentity: identity,
+        comparison: comparison({ identity: suppliedIdentity }),
+      }),
+    ).toEqual({ kind: 'operator_review', reason: 'invalid-closure-provenance' });
   });
 });
