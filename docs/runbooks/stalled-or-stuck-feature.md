@@ -149,7 +149,7 @@ can be handled with `ai-conductor daemon reclaim-worktree <slug>` when reclaim i
 ### 2. Classify the stall
 
 ```bash
-grep -E 'build_stall|build_no_progress|build_active_stall|zero_work_product|rate_limit|credentials_park' \
+grep -E 'build_stall|build_no_progress|build_active_stall|provider_dead_turn|zero_work_product|rate_limit|credentials_park' \
   .worktrees/<slug>/.pipeline/events.jsonl | tail -20
 ```
 
@@ -225,6 +225,30 @@ non-committing work, raise `active_stall_minutes`. See
 
 **Verification:** later `build_progress` events show `activity: active-committing`, and the log
 stops repeating the active-stall warning.
+
+#### `provider_dead_turn`
+
+**Symptom:** the daemon log shows `<step> provider <provider> warn:` or `end_attempt:`, followed by
+`<N> idle minutes with no output and no CPU activity`. The failed attempt's output begins
+`provider-timeout:`. Alternatively, the log shows `<step> provider <provider> unavailable: CPU usage
+could not be measured`.
+
+**Diagnosis:** the provider process tree produced no output and used less than
+`provider_dead_turn.max_cpu_percent` CPU for the configured window. Confirm with:
+
+```bash
+grep provider_dead_turn .worktrees/<slug>/.pipeline/events.jsonl | tail -5
+```
+
+`warn` only reports it. `end_attempt` aborted the attempt, which spends one ordinary retry.
+`unavailable` means supervision could not sample CPU, so the watchdog will not end that attempt.
+
+**Recovery:** inspect the attempt's transcript for the blocking call; for a self-host build, use
+[`ai-conductor transcripts`](../reference/cli.md#ai-conductor-transcripts). To end such attempts
+automatically, set `provider_dead_turn.end_after_minutes`. For a step that legitimately waits
+silently, raise it. See [`provider_dead_turn`](../reference/configuration.md#provider_dead_turn).
+
+**Verification:** the retried attempt completes, and no new `provider_dead_turn` event appears for it.
 
 #### Build halted with uncommitted paths
 

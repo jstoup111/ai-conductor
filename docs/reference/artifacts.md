@@ -922,7 +922,7 @@ untracked files are moved under `.pipeline/validator-residue/`. `EventPersister`
 `build_review_acceptance_carried`, `remediation_effect_reserved`, `remediation_effect_applied`,
 `remediation_effect_failed`, `remediation_semantic_repeat_halt`,
 `step_started`, `deprecated_step`, `step_completed`, `step_failed`, `step_refused`, `provider_discovery`, `provider_attempt`,
-`provider_attempt_started`, `provider_stream_progress`,
+`provider_attempt_started`, `provider_stream_progress`, `provider_dead_turn`,
 `scratch_cleanup_reclaimed`, `scratch_cleanup_retained`, `scratch_cleanup_failed`,
 `provider_transcripts_captured`, `provider_transcripts_harvest_failed`, `provider_transcripts_retained`,
 `provider_transcripts_pruned`, `provider_transcripts_evicted`, `provider_transcripts_retention_failed`,
@@ -1110,6 +1110,13 @@ disagree on the same turn (an empty commit moves HEAD without moving the tree).
 `{ kind: 'unknown' }`), optional `model`, and optional `executionContext`. One event is emitted per
 candidate and per model-fallback rung. Emission is fire-and-forget and never delays or fails the
 invocation. The event is rendered and persisted but not exported to OpenTelemetry.
+
+`provider_dead_turn` records a supervised provider invocation that was silent and CPU-idle. It
+carries `step`, `provider`, `attemptId`, and `action` (`warn` | `end_attempt` | `unavailable`). It
+also carries `idleMinutes`, `cpuSeconds` (cumulative process-tree CPU), and optional `lastOutputAt`.
+An `unavailable` event means CPU could not be measured; its minute and second values are zero. The
+event is rendered to the daemon log and persisted, but is not audited or sent to OpenTelemetry. See
+[`provider_dead_turn`](configuration.md#provider_dead_turn).
 
 `session_policy` records when the fail-closed `supportsSessionResume` capability seam suppresses a
 would-be session resume. All built-in providers declare the capability false, so this is diagnostic
