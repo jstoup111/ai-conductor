@@ -93,7 +93,10 @@ export interface PrdAuditProjectionLimits {
  * from becoming a dependency of the verdict readers that consume it.
  */
 export interface PrdAuditProjectionDependencies {
-  readonly resolveFeaturePlanPath: (projectRoot: string, featureDesc: string | undefined) => Promise<string | undefined>;
+  readonly resolveFeaturePlanPath: (
+    projectRoot: string,
+    featureDesc: string | undefined,
+  ) => Promise<string | undefined>;
   readonly buildArtifactResolutionContext: (
     projectRoot: string,
     options: { readonly planPath: string; readonly featureDesc: string | undefined },
@@ -634,10 +637,7 @@ async function discoverLocalBase(
 
 async function scopedChanges(
   projectRoot: string,
-  dependencies: Pick<
-    PrdAuditProjectionDependencies,
-    'makeGitRunner' | 'originDefaultBranch' | 'resolveBase'
-  >,
+  dependencies: Pick<PrdAuditProjectionDependencies, 'makeGitRunner' | 'originDefaultBranch' | 'resolveBase'>,
 ): Promise<Extract<PrdAuditProjectionResult, { ok: true }>['projection']['changes'] | undefined> {
   const git = dependencies.makeGitRunner(projectRoot);
   const base = await dependencies.resolveBase(git, await discoverLocalBase(git, dependencies.originDefaultBranch));

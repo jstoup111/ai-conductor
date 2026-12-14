@@ -1,8 +1,4 @@
-import {
-  buildArtifactResolutionContext,
-  resolveFeaturePlanPath,
-  resolveFeaturePrdPaths,
-} from './artifacts.js';
+import { buildArtifactResolutionContext, resolveFeaturePlanPath, resolveFeaturePrdPaths } from './artifacts.js';
 import { collectUnverifiedDoneWhenChecks } from './done-when-test-reference.js';
 import {
   buildPrdAuditProjectionCore,
