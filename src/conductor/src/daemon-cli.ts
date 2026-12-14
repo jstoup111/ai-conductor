@@ -2418,6 +2418,12 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   let recordEngineSourceRefresh: (() => void) | undefined;
   const dispatchDaemon = opts.runDaemon ?? runDaemon;
   const retryableHaltDeps = opts.buildRetryableHaltDeps ?? buildRetryableHaltDeps;
+  // A crashed generation-conditional clear can leave its HALT under a
+  // discoverable claim name.  The scheduler's first claim intentionally
+  // precedes ordinary maintenance, so reconcile that blocker here rather
+  // than letting the initial dispatch decision miss it.  The verified-rebase
+  // maintenance pass repeats this inventory before it admits a recovery.
+  await listHaltedWorktrees(worktreeBase);
   const result = await dispatchDaemon(
     {
       claims: workClaims,
