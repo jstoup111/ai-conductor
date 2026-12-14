@@ -1146,11 +1146,13 @@ export async function assembleBuildReviewInputs(
     }
     if (!complete) continue;
     const fingerprint = `sha256:${createHash('sha256').update(dependencies.join('\n')).digest('hex')}`;
-    hunkDependencyFingerprints.push(...file.hunks.map((hunk) => ({
-      path: file.path,
-      contentHash: hunk.contentHash,
-      fingerprint,
-    })));
+    hunkDependencyFingerprints.push(
+      ...file.hunks.map((hunk) => ({
+        path: file.path,
+        contentHash: hunk.contentHash,
+        fingerprint,
+      })),
+    );
   }
   const snapshotWithoutDigest = {
     baseRef,

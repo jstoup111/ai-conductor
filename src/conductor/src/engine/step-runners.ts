@@ -447,7 +447,8 @@ function changedPrdAuditDependencies(
   current: PrdAuditAssignment,
 ): readonly PrdAuditDependencyReference[] | undefined {
   const old = prior?.assignment;
-  if (old === undefined || old.version !== current.version || old.units.length !== current.units.length) return undefined;
+  if (old === undefined || old.version !== current.version || old.units.length !== current.units.length)
+    return undefined;
   const oldByCriterion = new Map(old.units.map((unit) => [unit.criterionId, unit]));
   const changed: PrdAuditDependencyReference[] = [];
   for (const unit of current.units) {
@@ -481,7 +482,10 @@ function supportingReferencesForAssignment(
   return assignment.units
     .filter((unit) => ids.has(unit.criterionId))
     .flatMap((unit) => unit.dependencies)
-    .filter((reference, index, all) => all.findIndex((candidate) => prdDependencyIdentity(candidate) === prdDependencyIdentity(reference)) === index);
+    .filter(
+      (reference, index, all) =>
+        all.findIndex((candidate) => prdDependencyIdentity(candidate) === prdDependencyIdentity(reference)) === index,
+    );
 }
 
 /** Engine-owned replay authority for a complete as-built judgment. */
@@ -542,9 +546,8 @@ function withBuildReviewCoverage(
   const stampedEngine = /^[a-f0-9]{12}$/.test(engineStamp)
     ? engineStamp
     : createHash('sha256').update(engineStamp, 'utf8').digest('hex').slice(0, 12);
-  const policyIdentity = artifact.reviewScope && !('kind' in artifact.reviewScope)
-    ? artifact.reviewScope.policyIdentity
-    : 'full-review';
+  const policyIdentity =
+    artifact.reviewScope && !('kind' in artifact.reviewScope) ? artifact.reviewScope.policyIdentity : 'full-review';
   return {
     ...artifact,
     reviewCoverage: {
@@ -1767,7 +1770,10 @@ export class DefaultStepRunner implements StepRunner {
             tasks: projection.projection.tasks,
             waivedRequirements:
               'waivedRequirements' in projection.projection.prd ? projection.projection.prd.waivedRequirements : [],
-            supportingReferences: supportingReferencesForAssignment(projection.projection.assignment, assignedCriterionIds),
+            supportingReferences: supportingReferencesForAssignment(
+              projection.projection.assignment,
+              assignedCriterionIds,
+            ),
             requireSupportingReferences: scopedDispatch,
           });
           let currentHead: string | null = null;
@@ -2081,7 +2087,10 @@ export class DefaultStepRunner implements StepRunner {
             completeAssignment.obligations.length > 0 &&
             !hasCompleteAsBuiltCoverage(
               completeVerdict.coverage,
-              completeAssignment.obligations.map((obligation) => ({ key: obligation.key, references: obligation.references })),
+              completeAssignment.obligations.map((obligation) => ({
+                key: obligation.key,
+                references: obligation.references,
+              })),
             )
           ) {
             return {
@@ -3921,12 +3930,10 @@ export class DefaultStepRunner implements StepRunner {
       rubric: string,
       artifacts: readonly BuildReviewBranchArtifact[],
       current: readonly import('./build-review-projections.js').ChangedFileReference[],
-      dependencyFingerprints: readonly import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[] | undefined,
+      dependencyFingerprints:
+        readonly import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[] | undefined,
     ): readonly BuildReviewReplayCarriedHunk[] => {
-      if (
-        replayOperation?.status !== 'applied' ||
-        !replayOperation.transition.preserved.includes('build_review')
-      )
+      if (replayOperation?.status !== 'applied' || !replayOperation.transition.preserved.includes('build_review'))
         return [];
       const candidates = artifacts.filter(
         (artifact) =>
@@ -3944,13 +3951,13 @@ export class DefaultStepRunner implements StepRunner {
       );
       if (previous === undefined) return [];
       const priorDependencies = new Map<string, string>(
-        (previous.reviewScope.dependencyFingerprints ?? []).map((entry) =>
-          [`${entry.path}\u0000${entry.contentHash}`, entry.fingerprint] as const,
+        (previous.reviewScope.dependencyFingerprints ?? []).map(
+          (entry) => [`${entry.path}\u0000${entry.contentHash}`, entry.fingerprint] as const,
         ),
       );
       const currentDependencies = new Map<string, string>(
-        (dependencyFingerprints ?? []).map((entry) =>
-          [`${entry.path}\u0000${entry.contentHash}`, entry.fingerprint] as const,
+        (dependencyFingerprints ?? []).map(
+          (entry) => [`${entry.path}\u0000${entry.contentHash}`, entry.fingerprint] as const,
         ),
       );
       const currentByIdentity = new Map<string, import('./build-review-artifacts.js').ReviewedHunk[]>();
@@ -3967,31 +3974,41 @@ export class DefaultStepRunner implements StepRunner {
         if (matches.length !== 1) return [];
         const currentHunk = matches[0]!;
         const identity = `${prior.path}\u0000${prior.contentHash}`;
-        if (priorDependencies.get(identity) === undefined || priorDependencies.get(identity) !== currentDependencies.get(identity))
+        if (
+          priorDependencies.get(identity) === undefined ||
+          priorDependencies.get(identity) !== currentDependencies.get(identity)
+        )
           return [];
-        return [{
-          rubric,
-          predecessorLapId: previous.lapId,
-          prior,
-          current: currentHunk,
-          contextHash: `sha256:${createHash('sha256')
-            .update(`${prior.path}\u0000${prior.contentHash}\u0000${currentHunk.contentHash}`)
-            .digest('hex')}`,
-        }];
+        return [
+          {
+            rubric,
+            predecessorLapId: previous.lapId,
+            prior,
+            current: currentHunk,
+            contextHash: `sha256:${createHash('sha256')
+              .update(`${prior.path}\u0000${prior.contentHash}\u0000${currentHunk.contentHash}`)
+              .digest('hex')}`,
+          },
+        ];
       });
     };
     const withDependencyFingerprints = (
       scope: import('./build-review-artifacts.js').BuildReviewReviewScope,
       snapshot: import('./build-review-inputs.js').BuildReviewSourceSnapshot,
     ): import('./build-review-artifacts.js').BuildReviewReviewScope => {
-      const known = new Map<string, import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint>((snapshot.hunkDependencyFingerprints ?? []).map((entry) =>
-        [`${entry.path}\u0000${entry.contentHash}`, entry] as const,
-      ));
-      const dependencyFingerprints = scope.reviewedHunks.map((hunk) => known.get(`${hunk.path}\u0000${hunk.contentHash}`));
+      const known = new Map<string, import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint>(
+        (snapshot.hunkDependencyFingerprints ?? []).map(
+          (entry) => [`${entry.path}\u0000${entry.contentHash}`, entry] as const,
+        ),
+      );
+      const dependencyFingerprints = scope.reviewedHunks.map((hunk) =>
+        known.get(`${hunk.path}\u0000${hunk.contentHash}`),
+      );
       if (dependencyFingerprints.some((entry) => entry === undefined)) return scope;
       return {
         ...scope,
-        dependencyFingerprints: dependencyFingerprints as import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[],
+        dependencyFingerprints:
+          dependencyFingerprints as import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[],
       };
     };
     // Candidate ids are the frozen evidence records that back the current
@@ -4138,7 +4155,12 @@ export class DefaultStepRunner implements StepRunner {
             }),
       });
       const artifacts = await priorArtifactsFor(entry.id);
-      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, scopeChangedFiles, scopeSnapshot.hunkDependencyFingerprints);
+      const replayCarriedHunks = replayCarriesFor(
+        entry.id,
+        artifacts,
+        scopeChangedFiles,
+        scopeSnapshot.hunkDependencyFingerprints,
+      );
       const sources = artifacts.flatMap((artifact) => judgedSourcesFor(entry.id, artifact));
       const unknownSources =
         entry.id !== 'testQuality'
@@ -4267,7 +4289,12 @@ export class DefaultStepRunner implements StepRunner {
       policyIdentity: string,
     ): Promise<import('./build-review-artifacts.js').BuildReviewReviewScope | undefined> => {
       const artifacts = await priorArtifactsFor(entry.id);
-      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, changedFiles, inputs.sourceSnapshot.hunkDependencyFingerprints);
+      const replayCarriedHunks = replayCarriesFor(
+        entry.id,
+        artifacts,
+        changedFiles,
+        inputs.sourceSnapshot.hunkDependencyFingerprints,
+      );
       const sources = artifacts.flatMap((artifact) => customJudgedSourcesFor(entry.id, artifact));
       const settled = settledBuildReviewHunks({
         changedFiles,

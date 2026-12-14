@@ -18,7 +18,11 @@ import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
 import { ProviderSessionStore } from '../../src/engine/provider-session.js';
 import { ProviderSetupUnavailableError } from '../../src/execution/provider-setup-failure.js';
 import { PRD_AUDIT_JUDGMENT_SCHEMA } from '../../src/engine/prd-audit-contract.js';
-import { PRD_AUDIT_REPORT_PATH, PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
+import {
+  PRD_AUDIT_REPORT_PATH,
+  PRD_AUDIT_VERDICT_PATH,
+  readPrdAuditVerdict,
+} from '../../src/engine/prd-audit-verdict-store.js';
 import { DefaultStepRunner } from '../../src/engine/step-runners.js';
 
 const execFileAsync = promisify(execFile);
@@ -303,7 +307,10 @@ describe('PRD audit typed provider dispatch', () => {
     expect(await readPrdAuditVerdict(root)).toMatchObject({ kind: 'present' });
 
     const plan = await readFile(join(root, '.docs', 'plans', 'feature.md'), 'utf8');
-    await writeFile(join(root, '.docs', 'plans', 'feature.md'), plan.replace('the audit dispatches typed evidence', 'the audit dispatches revised typed evidence'));
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      plan.replace('the audit dispatches typed evidence', 'the audit dispatches revised typed evidence'),
+    );
     await git('add', '.docs/plans/feature.md');
     await git('commit', '-m', 'change shared audit task evidence');
 
@@ -325,8 +332,14 @@ describe('PRD audit typed provider dispatch', () => {
 
     const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
     expect(persisted.judgment.criterionJudgments).toHaveLength(4);
-    expect(persisted.judgment.criterionJudgments.filter((judgment: { criterionId: string }) => judgment.criterionId.startsWith('S2.'))).toEqual(
-      original.judgment.criterionJudgments.filter((judgment: { criterionId: string }) => judgment.criterionId.startsWith('S2.')),
+    expect(
+      persisted.judgment.criterionJudgments.filter((judgment: { criterionId: string }) =>
+        judgment.criterionId.startsWith('S2.'),
+      ),
+    ).toEqual(
+      original.judgment.criterionJudgments.filter((judgment: { criterionId: string }) =>
+        judgment.criterionId.startsWith('S2.'),
+      ),
     );
   });
 

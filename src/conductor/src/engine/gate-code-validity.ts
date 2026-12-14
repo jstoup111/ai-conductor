@@ -385,7 +385,12 @@ export async function replayBoundAuthorityLinks(
     const unchangedInputs = async (from: string, to: string): Promise<boolean> => {
       const changed = await ctx.git(['diff', '--name-only', from, to]);
       if (changed.exitCode !== 0) return false;
-      const changedPaths = new Set(changed.stdout.split('\n').map((path) => path.trim()).filter(Boolean));
+      const changedPaths = new Set(
+        changed.stdout
+          .split('\n')
+          .map((path) => path.trim())
+          .filter(Boolean),
+      );
       return !inputs.some((path) => changedPaths.has(path!));
     };
     return (await unchangedInputs(authority.original.codeStamp, links[0].replay.preRebaseHead)) &&

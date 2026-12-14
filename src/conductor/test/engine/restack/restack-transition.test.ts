@@ -47,7 +47,8 @@ function closedChildGit(paths: string[]) {
   return async (args: string[]) => {
     if (args[0] === 'diff') return { exitCode: 0, stdout: paths.join('\n'), stderr: '' };
     if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
-    if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
+    if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+      return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
     return { exitCode: 0, stdout: '', stderr: '' };
   };
 }
@@ -58,7 +59,10 @@ describe('applyRestackTransition', () => {
     directories.push(root);
     const child = parseChildId(2)!;
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({ test_suite: 'done', build_review: 'done' }));
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'conduct-state.json'),
+      JSON.stringify({ test_suite: 'done', build_review: 'done' }),
+    );
     await writeVerdict(root, 'test_suite', { satisfied: true, checkedAt: 1, reason: 'passed' }, child);
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, child);
 
@@ -92,14 +96,22 @@ describe('applyRestackTransition', () => {
     directories.push(root);
     const child = parseChildId(2)!;
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'conduct-state.json'),
+      JSON.stringify({ build_review: 'done' }),
+    );
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, child);
-    await writeVerdict(root, RETIRED_COVERAGE_BINDING, { satisfied: true, checkedAt: 1, reason: 'whole feature approved' });
+    await writeVerdict(root, RETIRED_COVERAGE_BINDING, {
+      satisfied: true,
+      checkedAt: 1,
+      reason: 'whole feature approved',
+    });
 
     const git = async (args: string[]) => {
       if (args[0] === 'diff') return { exitCode: 0, stdout: 'src/child.ts\n', stderr: '' };
       if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
-      if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
+      if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+        return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     };
 
@@ -134,34 +146,45 @@ describe('applyRestackTransition', () => {
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
     await mkdir(join(root, '.pipeline', 'children', '3'), { recursive: true });
     await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
-    await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
-    await writeFile(join(root, '.pipeline', 'children', '3', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
-    await writeFile(join(root, '.pipeline', 'children', '2', 'build-review.json'), JSON.stringify({
-      codeStamp: sha('a'),
-      lapId: 'child-review',
-      // The active child must carry its own complete replay authority.  The
-      // foreign parent-side source change below is outside the child's
-      // feature surface, so this is the positive preservation case; a flat
-      // artifact must not be able to substitute for it.
-      reviewCoverage: {
-        version: 1,
-        scope: { feature: 'stack-demo', child: '2' },
-        gate: 'build_review',
-        attempt: 'child-review',
-        base: sha('c'),
-        head: sha('e'),
-        policyDigest: `sha256:${'a'.repeat(64)}`,
-        sourceDigest: `sha256:${'b'.repeat(64)}`,
-        engineContentStamp: 'c'.repeat(12),
-        bundle: 'build-review-v1',
-        projectionVersion: 'projection-v1',
-        contractVersion: 'contract-v1',
-        units: [{
-          key: 'child:hunk',
-          references: [{ kind: 'git-object', value: sha('c') }],
-        }],
-      },
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'conduct-state.json'),
+      JSON.stringify({ build_review: 'done' }),
+    );
+    await writeFile(
+      join(root, '.pipeline', 'children', '3', 'conduct-state.json'),
+      JSON.stringify({ build_review: 'done' }),
+    );
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'build-review.json'),
+      JSON.stringify({
+        codeStamp: sha('a'),
+        lapId: 'child-review',
+        // The active child must carry its own complete replay authority.  The
+        // foreign parent-side source change below is outside the child's
+        // feature surface, so this is the positive preservation case; a flat
+        // artifact must not be able to substitute for it.
+        reviewCoverage: {
+          version: 1,
+          scope: { feature: 'stack-demo', child: '2' },
+          gate: 'build_review',
+          attempt: 'child-review',
+          base: sha('c'),
+          head: sha('e'),
+          policyDigest: `sha256:${'a'.repeat(64)}`,
+          sourceDigest: `sha256:${'b'.repeat(64)}`,
+          engineContentStamp: 'c'.repeat(12),
+          bundle: 'build-review-v1',
+          projectionVersion: 'projection-v1',
+          contractVersion: 'contract-v1',
+          units: [
+            {
+              key: 'child:hunk',
+              references: [{ kind: 'git-object', value: sha('c') }],
+            },
+          ],
+        },
+      }),
+    );
     // A flat artifact must never be accepted as the active child review's
     // provenance. Its deliberately incomplete shape would fail identity
     // validation if the projection accidentally read it.
@@ -182,12 +205,14 @@ describe('applyRestackTransition', () => {
         if (range === `${sha('c')} ${sha('e')}`) {
           return { exitCode: 0, stdout: 'src/child.ts\n', stderr: '' };
         }
-        if (range === `${sha('b')} ${sha('a')}`) return { exitCode: 0, stdout: 'src/parent.ts\nsrc/child.ts\n', stderr: '' };
+        if (range === `${sha('b')} ${sha('a')}`)
+          return { exitCode: 0, stdout: 'src/parent.ts\nsrc/child.ts\n', stderr: '' };
         return { exitCode: 0, stdout: '', stderr: '' };
       }
       if (args[0] === 'symbolic-ref') return { exitCode: 0, stdout: 'refs/remotes/origin/main\n', stderr: '' };
       if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
-      if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('e')}\n`, stderr: '' };
+      if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+        return { exitCode: 0, stdout: `${sha('e')}\n`, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     };
 
@@ -231,10 +256,13 @@ describe('applyRestackTransition', () => {
     const parent = parseChildId(1)!;
     const child = parseChildId(2)!;
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({
-      test_suite: 'done',
-      build_review: 'done',
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'conduct-state.json'),
+      JSON.stringify({
+        test_suite: 'done',
+        build_review: 'done',
+      }),
+    );
     await writeVerdict(root, 'test_suite', { satisfied: true, checkedAt: 1, reason: 'passed' }, child);
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, child);
 
@@ -242,7 +270,11 @@ describe('applyRestackTransition', () => {
       if (args[0] === 'diff') {
         const range = args.slice(-2).join(' ');
         if (range === `${sha('b')} ${sha('c')}`) return { exitCode: 0, stdout: 'src/child.ts\n', stderr: '' };
-        if (range === `${sha('b')} ${sha('d')}` || range === `${sha('c')} ${sha('e')}` || range === `${sha('d')} ${sha('e')}`) {
+        if (
+          range === `${sha('b')} ${sha('d')}` ||
+          range === `${sha('c')} ${sha('e')}` ||
+          range === `${sha('d')} ${sha('e')}`
+        ) {
           return { exitCode: 0, stdout: 'tests/a.test.ts\n', stderr: '' };
         }
         return { exitCode: 0, stdout: '', stderr: '' };
@@ -292,30 +324,36 @@ describe('applyRestackTransition', () => {
     const active = parseChildId(2)!;
     await mkdir(join(root, '.pipeline', 'children', '1'), { recursive: true });
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'conduct-state.json'),
+      JSON.stringify({ build_review: 'done' }),
+    );
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, active);
     // Parent and child both happened to review the same hunk.  The parent's
     // artifact is deliberately valid, but has the wrong child scope and must
     // never be read through the active child's projection.
-    await writeFile(join(root, '.pipeline', 'children', '1', 'build-review.json'), JSON.stringify({
-      codeStamp: sha('a'),
-      lapId: 'parent-review',
-      reviewCoverage: {
-        version: 1,
-        scope: { feature: 'stack-demo', child: '1' },
-        gate: 'build_review',
-        attempt: 'parent-review',
-        base: sha('b'),
-        head: sha('c'),
-        policyDigest: `sha256:${'a'.repeat(64)}`,
-        sourceDigest: `sha256:${'b'.repeat(64)}`,
-        engineContentStamp: 'c'.repeat(12),
-        bundle: 'build-review-v1',
-        projectionVersion: 'projection-v1',
-        contractVersion: 'contract-v1',
-        units: [{ key: 'shared:hunk', references: [{ kind: 'git-object', value: sha('c') }] }],
-      },
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'children', '1', 'build-review.json'),
+      JSON.stringify({
+        codeStamp: sha('a'),
+        lapId: 'parent-review',
+        reviewCoverage: {
+          version: 1,
+          scope: { feature: 'stack-demo', child: '1' },
+          gate: 'build_review',
+          attempt: 'parent-review',
+          base: sha('b'),
+          head: sha('c'),
+          policyDigest: `sha256:${'a'.repeat(64)}`,
+          sourceDigest: `sha256:${'b'.repeat(64)}`,
+          engineContentStamp: 'c'.repeat(12),
+          bundle: 'build-review-v1',
+          projectionVersion: 'projection-v1',
+          contractVersion: 'contract-v1',
+          units: [{ key: 'shared:hunk', references: [{ kind: 'git-object', value: sha('c') }] }],
+        },
+      }),
+    );
 
     const git = async (args: string[]) => {
       if (args[0] === 'diff') {
@@ -324,7 +362,8 @@ describe('applyRestackTransition', () => {
         return { exitCode: 0, stdout: 'src/parent-dependency.ts\n', stderr: '' };
       }
       if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
-      if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
+      if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+        return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     };
 
@@ -356,7 +395,10 @@ describe('applyRestackTransition', () => {
     const leaf = parseChildId(1)!;
     await mkdir(join(root, '.pipeline', 'children', '1'), { recursive: true });
     await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({}));
-    await writeFile(join(root, '.pipeline', 'children', '1', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
+    await writeFile(
+      join(root, '.pipeline', 'children', '1', 'conduct-state.json'),
+      JSON.stringify({ build_review: 'done' }),
+    );
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, leaf);
 
     const git = async (args: string[]) => {
@@ -401,7 +443,8 @@ describe('applyRestackTransition', () => {
         };
       }
       if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
-      if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
+      if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+        return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     };
 
@@ -433,7 +476,8 @@ describe('applyRestackTransition', () => {
     const git = async (args: string[]) => {
       if (args[0] === 'diff') return { exitCode: 0, stdout: '.docs/stories/demo.md\n', stderr: '' };
       if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
-      if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
+      if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+        return { exitCode: 0, stdout: `${sha('a')}\n`, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     };
 
@@ -467,7 +511,8 @@ describe('applyRestackTransition', () => {
       calls.push(args);
       if (args[0] === 'diff') return { exitCode: 0, stdout: 'src/child.ts\n', stderr: '' };
       if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${oldDefault}\n`, stderr: '' };
-      if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('e')}\n`, stderr: '' };
+      if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+        return { exitCode: 0, stdout: `${sha('e')}\n`, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     };
 
@@ -505,13 +550,15 @@ describe('applyRestackTransition', () => {
       git: closedChildGit(['src/a.ts']),
     });
 
-    expect(result.queueInvalidation).toContainEqual(expect.objectContaining({
-      child: closed,
-      position: closed,
-      closureSha: sha('d'),
-      gates: expect.arrayContaining(['test_suite']),
-      replay: { oldParent: sha('b'), newParent: sha('b') },
-    }));
+    expect(result.queueInvalidation).toContainEqual(
+      expect.objectContaining({
+        child: closed,
+        position: closed,
+        closureSha: sha('d'),
+        gates: expect.arrayContaining(['test_suite']),
+        replay: { oldParent: sha('b'), newParent: sha('b') },
+      }),
+    );
   });
 
   // Covers: task:30
@@ -582,9 +629,11 @@ describe('applyRestackTransition', () => {
     });
 
     expect(unchanged.queueInvalidation).toEqual([]);
-    expect(stale.queueInvalidation).toEqual([expect.objectContaining({
-      child: closed,
-      gates: ['build_review'],
-    })]);
+    expect(stale.queueInvalidation).toEqual([
+      expect.objectContaining({
+        child: closed,
+        gates: ['build_review'],
+      }),
+    ]);
   });
 });

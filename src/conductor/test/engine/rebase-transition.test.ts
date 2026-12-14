@@ -54,7 +54,13 @@ async function writeApplyingOperation(
       id: operation.id,
       status: 'applying',
       transition: { preserved: operation.preserved, invalidated: operation.invalidated, reverified: [] },
-      replay: operation.replay ?? { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      replay: operation.replay ?? {
+        preRebaseHead: 'a',
+        mergeBase: 'b',
+        target: 'c',
+        completedHead: 'd',
+        expectedTree: 'e',
+      },
       ...(operation.evidence === undefined ? {} : { preservationEvidence: operation.evidence }),
     },
   });

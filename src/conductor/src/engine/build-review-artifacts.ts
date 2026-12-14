@@ -286,7 +286,9 @@ function parseDependencyFingerprints(value: unknown): BuildReviewReviewScope['de
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined;
     const candidate = entry as Record<string, unknown>;
     return exactKeys(candidate, ['path', 'contentHash', 'fingerprint']) &&
-      isNonEmptyString(candidate.path) && isNonEmptyString(candidate.contentHash) && isNonEmptyString(candidate.fingerprint)
+      isNonEmptyString(candidate.path) &&
+      isNonEmptyString(candidate.contentHash) &&
+      isNonEmptyString(candidate.fingerprint)
       ? { path: candidate.path, contentHash: candidate.contentHash, fingerprint: candidate.fingerprint }
       : undefined;
   });
@@ -355,9 +357,8 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
     : undefined;
   const reviewedHunks = parseReviewedHunks(candidate.reviewedHunks);
   const carriedHunks = candidate.carriedHunks === undefined ? [] : parseReviewedHunks(candidate.carriedHunks);
-  const dependencyFingerprints = candidate.dependencyFingerprints === undefined
-    ? []
-    : parseDependencyFingerprints(candidate.dependencyFingerprints);
+  const dependencyFingerprints =
+    candidate.dependencyFingerprints === undefined ? [] : parseDependencyFingerprints(candidate.dependencyFingerprints);
   const deltaHunks = parseReviewedHunks(candidate.deltaHunks);
   if (
     !unreadableLapIds ||

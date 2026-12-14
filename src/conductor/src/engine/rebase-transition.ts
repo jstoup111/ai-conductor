@@ -44,7 +44,8 @@ function matchesCandidateVerdict(
   const priorLink = candidate.links?.find(
     (link) => link.operationId === stamp.operationId && JSON.stringify(link.replay) === JSON.stringify(stamp.replay),
   );
-  const stampedByCurrentOperation = stamp.operationId === operation.id && JSON.stringify(stamp.replay) === JSON.stringify(operation.replay);
+  const stampedByCurrentOperation =
+    stamp.operationId === operation.id && JSON.stringify(stamp.replay) === JSON.stringify(operation.replay);
   if (
     stamp.gate !== candidate.gate ||
     JSON.stringify(stamp.original) !== JSON.stringify(candidate.original) ||
@@ -54,7 +55,9 @@ function matchesCandidateVerdict(
       stamp.links !== undefined &&
       JSON.stringify(stamp.links) !==
         JSON.stringify([...(candidate.links ?? []), { operationId: operation.id, replay: operation.replay }])) ||
-    (priorLink !== undefined && stamp.links !== undefined && JSON.stringify(stamp.links) !== JSON.stringify(candidate.links))
+    (priorLink !== undefined &&
+      stamp.links !== undefined &&
+      JSON.stringify(stamp.links) !== JSON.stringify(candidate.links))
   )
     return false;
   const { preservation: _preservation, ...unpreserved } = verdict;
