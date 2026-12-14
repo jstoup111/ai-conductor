@@ -1030,6 +1030,9 @@ describe('Task 22: Process-level SIGTERM handler in daemon-cli', () => {
     const events: string[] = [];
     const started: string[] = [];
     await prepareChildDispatchProject(['first', 'second', 'later']);
+    const childWorktrees = new Map(
+      ['first', 'second', 'later'].map((slug) => [slug, join(root, '.worktrees', slug)]),
+    );
     const store = await useTempEngineStore();
     await mkdir(join(root, '.ai-conductor'), { recursive: true });
     await writeFile(
@@ -1064,6 +1067,16 @@ describe('Task 22: Process-level SIGTERM handler in daemon-cli', () => {
       watch: false,
       executorFork: createInMemoryExecutorFork({
         projectRoot: root,
+        // Restart draining is a supervisor concern. Supply the child worktree
+        // seam so this test does not also exercise real worktree preparation,
+        // whose marker-maintenance work continues independently of the
+        // supervisor outcome and races this fixture's root cleanup.
+        createWorktree: async (order) => {
+          const path = childWorktrees.get(order.slug);
+          if (path === undefined) throw new Error(`unexpected child ${order.slug}`);
+          await mkdir(path, { recursive: true });
+          return { path };
+        },
         // This fixture only observes supervisor drain behavior. Capturing
         // child console output locally keeps the in-memory process double
         // from intercepting supervisor console lines while both run.
