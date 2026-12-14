@@ -638,6 +638,7 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
           diagrams: [],
           governingAdrs: [],
           priorFindings: [],
+          assignment: { version: 1, obligations: [] },
           policy: {
             reachability: { enabled: true, reason: 'test' },
             planGap: { enabled: true, reason: 'test' },
@@ -651,11 +652,27 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
         projection: {
           version: 1,
           plan: { intent: 'Audit the typed verdict.' },
-          criteria: [{ id: 'S1.1', storyId: '1', kind: 'happy', text: 'The audit returns a typed verdict.' }],
+          criteria: [
+            {
+              id: 'S1.1',
+              storyId: '1',
+              kind: 'happy',
+              text: 'The audit returns a typed verdict.',
+              requirementAssociations: [],
+            },
+          ],
+          assignment: { version: 1, units: [] },
           tasks: [],
           prd: { kind: 'absent' },
           coherence: { kind: 'absent' },
-          changes: { base: 'base', head: 'head', changedFiles: [], excerpts: [], omittedFiles: [] },
+          unverifiedDoneWhen: [],
+          changes: {
+            base: 'base',
+            head: 'head',
+            changedFiles: [{ path: 'src/example.ts', additions: 1, deletions: 0 }],
+            excerpts: [],
+            omittedFiles: [],
+          },
           history: { kind: 'absent' },
         },
       });
