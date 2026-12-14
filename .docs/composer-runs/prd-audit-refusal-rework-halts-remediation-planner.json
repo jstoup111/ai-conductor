@@ -91,6 +91,82 @@
           "sha256": "89c08abeb83916309bfbdc4c99134bf26494ff782b2e491826d4a85d522ec3af"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:42:08.187Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/prd-audit-refusal-rework-halts-remediation-planner.md",
+          "sha256": "652a79240803e52856ad042da79ac5fe8dd25e91e323bfa61b0d987915fec561"
+        },
+        {
+          "path": ".docs/stories/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+          "sha256": "a1eb92b5fb6d887e2b7da8a732ba84e3a43983af8cd642897fdfae743f18bae8"
+        },
+        {
+          "path": ".docs/stories/bound-repeated-rate-limit-waits-and-record-them-on.md",
+          "sha256": "5c9cc48b613d1467d3e730729461376e8881616433bf84acbeb4e90956ffcb24"
+        },
+        {
+          "path": ".docs/stories/bound-stale-citation-re-dispatch-across-remediatio.md",
+          "sha256": "46e8425a1a95afe3e3c943a4daf84bb0b7c5467b7736ac6897d18451b5404664"
+        },
+        {
+          "path": ".docs/stories/build-review-re-judges-what-the-plan-architecture-.md",
+          "sha256": "62b1e925421119645afe3147037c154728e0f9a3623b83574efb2c51a7a9b1e7"
+        },
+        {
+          "path": ".docs/stories/child-build-halts-needs-human-on-another-child-s-a.md",
+          "sha256": "80a33b25cb9e8b4ce1e0f3224370ca06e5ff7446ae60199d5257a44758aadd06"
+        },
+        {
+          "path": ".docs/stories/daemon-build-review-can-wedge-before-provider-laun.md",
+          "sha256": "dd0f573c6a50e05da2a7d4357a48601d3bb8d83ff7d3fd61455c916070bfccd9"
+        },
+        {
+          "path": ".docs/stories/daemon-records-that-a-build-is-not-advancing-head-.md",
+          "sha256": "1708c9f893424c98fc9fe3e985115db42bd63fc9dacfe832b07f0d32bc3c01cb"
+        },
+        {
+          "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "5e9b71ccacf52a165b1247cb12485d5bb24e87e4072b95339a4ceb3c311aa842"
+        },
+        {
+          "path": ".docs/stories/over-scope-halt-accepts-one-criterion-per-clear-so.md",
+          "sha256": "d68aa77424185b018771c3ab55e5d986fba3ad42fee43c9c6163dcd02bd734fe"
+        },
+        {
+          "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
+        },
+        {
+          "path": ".docs/stories/over-scope-refusal-should-route-to-build-rework-in.md",
+          "sha256": "d0f9478898daa32e8cf68ac2d1ecf6c3b16804eeaeda04ca6134780db53be74f"
+        },
+        {
+          "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+          "sha256": "3c46070dbc696d559c09d926d10038583cf9211198d86c61d44b1a4fc4c8618d"
+        },
+        {
+          "path": ".docs/stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md",
+          "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
+        },
+        {
+          "path": ".docs/stories/prd-audit-receives-bounded-inputs-and-returns-vali.md",
+          "sha256": "1d964ebde563a3ce4913ac49ba9524797fd59d0abb35d2768512d7446097eabe"
+        },
+        {
+          "path": ".docs/stories/record-executor-child-memory-growth-and-oom-kills-.md",
+          "sha256": "56a2d0a660a7c7fb5f2aef19a7350134b385c9ba6d38c251bd1daa10529b8e2d"
+        },
+        {
+          "path": ".docs/stories/validation-group-auth-recovery-redispatches-foreve.md",
+          "sha256": "41f9b64f77d5f82d90a46ee462ec348caa4581d16216a3b3d3d9e7929bf8c2af"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -169,6 +245,76 @@
         "path": ".docs/complexity/validation-group-auth-recovery-redispatches-foreve.md",
         "sha256": "89c08abeb83916309bfbdc4c99134bf26494ff782b2e491826d4a85d522ec3af"
       }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/prd-audit-refusal-rework-halts-remediation-planner.md",
+        "sha256": "652a79240803e52856ad042da79ac5fe8dd25e91e323bfa61b0d987915fec561"
+      },
+      {
+        "path": ".docs/stories/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+        "sha256": "a1eb92b5fb6d887e2b7da8a732ba84e3a43983af8cd642897fdfae743f18bae8"
+      },
+      {
+        "path": ".docs/stories/bound-repeated-rate-limit-waits-and-record-them-on.md",
+        "sha256": "5c9cc48b613d1467d3e730729461376e8881616433bf84acbeb4e90956ffcb24"
+      },
+      {
+        "path": ".docs/stories/bound-stale-citation-re-dispatch-across-remediatio.md",
+        "sha256": "46e8425a1a95afe3e3c943a4daf84bb0b7c5467b7736ac6897d18451b5404664"
+      },
+      {
+        "path": ".docs/stories/build-review-re-judges-what-the-plan-architecture-.md",
+        "sha256": "62b1e925421119645afe3147037c154728e0f9a3623b83574efb2c51a7a9b1e7"
+      },
+      {
+        "path": ".docs/stories/child-build-halts-needs-human-on-another-child-s-a.md",
+        "sha256": "80a33b25cb9e8b4ce1e0f3224370ca06e5ff7446ae60199d5257a44758aadd06"
+      },
+      {
+        "path": ".docs/stories/daemon-build-review-can-wedge-before-provider-laun.md",
+        "sha256": "dd0f573c6a50e05da2a7d4357a48601d3bb8d83ff7d3fd61455c916070bfccd9"
+      },
+      {
+        "path": ".docs/stories/daemon-records-that-a-build-is-not-advancing-head-.md",
+        "sha256": "1708c9f893424c98fc9fe3e985115db42bd63fc9dacfe832b07f0d32bc3c01cb"
+      },
+      {
+        "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "5e9b71ccacf52a165b1247cb12485d5bb24e87e4072b95339a4ceb3c311aa842"
+      },
+      {
+        "path": ".docs/stories/over-scope-halt-accepts-one-criterion-per-clear-so.md",
+        "sha256": "d68aa77424185b018771c3ab55e5d986fba3ad42fee43c9c6163dcd02bd734fe"
+      },
+      {
+        "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "274ff1c49be802e9d5c2fb54c07ccb374d6991224fb8c35dc034facb9b8a0618"
+      },
+      {
+        "path": ".docs/stories/over-scope-refusal-should-route-to-build-rework-in.md",
+        "sha256": "d0f9478898daa32e8cf68ac2d1ecf6c3b16804eeaeda04ca6134780db53be74f"
+      },
+      {
+        "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+        "sha256": "3c46070dbc696d559c09d926d10038583cf9211198d86c61d44b1a4fc4c8618d"
+      },
+      {
+        "path": ".docs/stories/prd-audit-has-no-criterion-key-for-an-over-scope-f.md",
+        "sha256": "b08d0db5b2bd1b375e4583c1bb18b8c29d0c8876fc0089ff49eff14ab7ad824e"
+      },
+      {
+        "path": ".docs/stories/prd-audit-receives-bounded-inputs-and-returns-vali.md",
+        "sha256": "1d964ebde563a3ce4913ac49ba9524797fd59d0abb35d2768512d7446097eabe"
+      },
+      {
+        "path": ".docs/stories/record-executor-child-memory-growth-and-oom-kills-.md",
+        "sha256": "56a2d0a660a7c7fb5f2aef19a7350134b385c9ba6d38c251bd1daa10529b8e2d"
+      },
+      {
+        "path": ".docs/stories/validation-group-auth-recovery-redispatches-foreve.md",
+        "sha256": "41f9b64f77d5f82d90a46ee462ec348caa4581d16216a3b3d3d9e7929bf8c2af"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -190,11 +336,17 @@
         "S, one internal schema correction."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "One accepted story covers refusal routing, mixed rounds and invalid fields."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:41:43.173Z"
+    "at": "2026-12-14T01:42:08.187Z"
   }
 }
