@@ -123,10 +123,11 @@ export async function recordBuildStallStaleCitation(
       )
         continue;
       const prior = event as Partial<Extract<ConductorEvent, { type: 'build_stall_stale_citation' }>>;
-      if (prior.resolvedTasks !== resolvedTasks) break;
-      if (prior.stalledChild === activeChild) total++;
+      const isActiveChild = prior.stalledChild === activeChild;
+      if (isActiveChild && prior.resolvedTasks !== resolvedTasks) break;
+      if (isActiveChild) total++;
       if (consecutiveAttempt) {
-        if (prior.caseId === citation.caseId && prior.stalledChild === activeChild) attempt++;
+        if (prior.caseId === citation.caseId && isActiveChild) attempt++;
         else consecutiveAttempt = false;
       }
     }

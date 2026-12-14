@@ -2737,48 +2737,53 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
         JSON.stringify(store),
       );
     }
-    const firstEvents = new ConductorEventEmitter();
-    const firstPersister = new EventPersister(join(dir, '.pipeline', 'events.jsonl'), firstEvents);
-    firstPersister.start();
     const firstCases = [caseIds[0], caseIds[1], caseIds[0], caseIds[1], caseIds[0]];
-    let firstBuilds = 0;
-    let first: Conductor;
-    first = new Conductor({
-      stateFilePath: statePath,
-      stepRunner: {
-        run: vi.fn(async (step: StepName) => {
-          if (step === 'build') {
-            const caseId = firstCases[firstBuilds++];
-            if (!caseId) throw new Error('unexpected BUILD dispatch after mechanical stale-citation halt');
-            (first as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-            await writeFile(join(dir, '.pipeline', 'halt-user-input-required'), `Do not repeat ${caseId}.`);
-            await writeFile(
-              join(dir, '.pipeline', 'children', String(child3), 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
-            );
-            await writeFile(
-              join(dir, '.pipeline', 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
-            );
-          }
-          return { success: true };
-        }),
-      },
-      events: firstEvents,
-      projectRoot: dir,
-      fromStep: 'build',
-      mode: 'auto',
-      daemon: true,
-      verifyArtifacts: true,
-      maxRetries: 5,
-      childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
-    });
-    (first as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-    try {
-      await first.run();
-    } finally {
-      firstPersister.stop();
-    }
+    const runStalledBuild = async (citationSequence: readonly string[], retryLimit: number) => {
+      const phaseEvents = new ConductorEventEmitter();
+      const phasePersister = new EventPersister(join(dir, '.pipeline', 'events.jsonl'), phaseEvents);
+      phasePersister.start();
+      let builds = 0;
+      let conductor: Conductor;
+      conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName) => {
+            if (step === 'build') {
+              const caseId = citationSequence[builds++];
+              if (!caseId) throw new Error('unexpected BUILD dispatch after stale-citation halt');
+              (conductor as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
+              await writeFile(join(dir, '.pipeline', 'halt-user-input-required'), `Do not repeat ${caseId}.`);
+              await writeFile(
+                join(dir, '.pipeline', 'children', String(child3), 'task-status.json'),
+                JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
+              );
+              await writeFile(
+                join(dir, '.pipeline', 'task-status.json'),
+                JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
+              );
+            }
+            return { success: true };
+          }),
+        },
+        events: phaseEvents,
+        projectRoot: dir,
+        fromStep: 'build',
+        mode: 'auto',
+        daemon: true,
+        verifyArtifacts: true,
+        maxRetries: retryLimit,
+        childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
+      });
+      (conductor as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
+      try {
+        await conductor.run();
+        return builds;
+      } finally {
+        phasePersister.stop();
+      }
+    };
+
+    const firstBuilds = await runStalledBuild(firstCases, 5);
 
     expect(firstBuilds).toBe(5);
     await expect(readFile(join(dir, '.pipeline', 'halt-user-input-required'), 'utf8')).rejects.toMatchObject({
@@ -2788,46 +2793,7 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
     await rm(join(dir, '.pipeline', 'HALT'), { force: true });
     await rm(join(dir, '.pipeline', 'HALT.class'), { force: true });
 
-    const reKickEvents = new ConductorEventEmitter();
-    const reKickPersister = new EventPersister(join(dir, '.pipeline', 'events.jsonl'), reKickEvents);
-    reKickPersister.start();
-    let reKickBuilds = 0;
-    let reKick: Conductor;
-    reKick = new Conductor({
-      stateFilePath: statePath,
-      stepRunner: {
-        run: vi.fn(async (step: StepName) => {
-          if (step === 'build') {
-            reKickBuilds++;
-            (reKick as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-            await writeFile(join(dir, '.pipeline', 'halt-user-input-required'), `Do not repeat ${caseIds[1]}.`);
-            await writeFile(
-              join(dir, '.pipeline', 'children', String(child3), 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
-            );
-            await writeFile(
-              join(dir, '.pipeline', 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
-            );
-          }
-          return { success: true };
-        }),
-      },
-      events: reKickEvents,
-      projectRoot: dir,
-      fromStep: 'build',
-      mode: 'auto',
-      daemon: true,
-      verifyArtifacts: true,
-      maxRetries: 1,
-      childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
-    });
-    (reKick as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-    try {
-      await reKick.run();
-    } finally {
-      reKickPersister.stop();
-    }
+    const reKickBuilds = await runStalledBuild([caseIds[1]], 1);
 
     expect(reKickBuilds).toBe(1);
     expect(await readFile(join(dir, '.pipeline', 'HALT.class'), 'utf8')).toBe('needs-human');
