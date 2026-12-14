@@ -345,6 +345,18 @@ export interface BuildProgressConfig {
   active_stall_action?: 'warn' | 'end_attempt';
 }
 
+/** Opt-in bounds for a provider invocation that is both silent and CPU-idle. */
+export interface ProviderDeadTurnConfig {
+  /** Minutes without output or meaningful CPU activity before warning. */
+  warn_after_minutes?: number;
+  /** Minutes without output or meaningful CPU activity before ending an attempt. */
+  end_after_minutes?: number;
+  /** CPU growth as a percentage of wall time that counts as activity. Defaults to 1. */
+  max_cpu_percent?: number;
+  /** Process-tree CPU polling interval in seconds. Defaults to 60. */
+  poll_seconds?: number;
+}
+
 /** Live provider-stream observation cadence. Non-positive intervals use the default. */
 export interface ProviderStreamConfig {
   /** Minimum milliseconds between progress events. Defaults to 5000 when absent or non-positive. */
@@ -633,6 +645,8 @@ export interface HarnessConfig {
    * See `resolveBuildProgressConfig` in engine/config.ts.
    */
   build_progress?: BuildProgressConfig;
+  /** Opt-in supervision bounds for provider invocations that are silent and idle. */
+  provider_dead_turn?: ProviderDeadTurnConfig;
   /** Live provider-stream observation cadence. See `provider_stream` in the configuration reference. */
   provider_stream?: ProviderStreamConfig;
   /**

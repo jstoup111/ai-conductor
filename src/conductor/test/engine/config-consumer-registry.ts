@@ -72,6 +72,7 @@ export const configConsumerRegistry: Record<string, ConsumerDeclaration> = {
   tracker: consumer('src/conductor/src/engine/tracker-selection.ts'),
   otel: consumer(OTEL_CONFIG),
   build_progress: consumer(BUILD_PROGRESS_WATCHER),
+  provider_dead_turn: consumer(STEP_RUNNERS),
   provider_stream: consumer(STEP_RUNNERS),
   spec_owner: consumer('src/conductor/src/engine/owner-gate/identity.ts'),
   github_bot: consumer('src/conductor/src/engine/github-bot-credential.ts'),
@@ -351,6 +352,13 @@ export const configConsumerRegistry: Record<string, ConsumerDeclaration> = {
   'build_progress.enabled': consumer(BUILD_PROGRESS_WATCHER),
   'build_progress.active_stall_minutes': consumer(BUILD_PROGRESS_WATCHER),
   'build_progress.active_stall_action': consumer(BUILD_PROGRESS_WATCHER),
+
+  // ── provider_dead_turn ───────────────────────────────────────────────────
+  // The step runner resolves the block before constructing per-invocation monitoring.
+  'provider_dead_turn.warn_after_minutes': consumer(STEP_RUNNERS),
+  'provider_dead_turn.end_after_minutes': consumer(STEP_RUNNERS),
+  'provider_dead_turn.max_cpu_percent': consumer(STEP_RUNNERS),
+  'provider_dead_turn.poll_seconds': consumer(STEP_RUNNERS),
 
   // ── provider_stream ───────────────────────────────────────────────────────
   'provider_stream.min_interval_ms': consumer(STEP_RUNNERS),

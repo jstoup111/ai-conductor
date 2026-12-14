@@ -112,6 +112,7 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'tracker',
     'otel',
     'build_progress',
+    'provider_dead_turn',
     'provider_stream',
     'spec_owner',
     'github_bot',
@@ -267,6 +268,7 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'active_stall_minutes',
     'active_stall_action',
   ],
+  provider_dead_turn: ['warn_after_minutes', 'end_after_minutes', 'max_cpu_percent', 'poll_seconds'],
   provider_stream: ['min_interval_ms'],
   build_progress_halt: ['enabled', 'attempt_ceiling', 'dispatch_ceiling'],
   gate_code_validity: ['enabled'],
@@ -1728,6 +1730,11 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
     if (err) return { ok: false, error: err };
   }
 
+  if (obj.provider_dead_turn !== undefined) {
+    const err = validateProviderDeadTurnBlock(obj.provider_dead_turn);
+    if (err) return { ok: false, error: err };
+  }
+
   // provider_stream — live provider-observation cadence. A zero or negative
   // interval deliberately requests the documented default rather than a busy loop.
   if (obj.provider_stream !== undefined) {
@@ -2846,6 +2853,33 @@ function validateBuildProgressBlock(raw: unknown): ConfigError | null {
   return null;
 }
 
+function validateProviderDeadTurnBlock(raw: unknown): ConfigError | null {
+  if (!isPlainObject(raw)) {
+    return { type: 'validation_error', message: 'provider_dead_turn must be an object' };
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const allowed = new Set<string>(CONFIG_CONSUMER_KEY_SETS.provider_dead_turn);
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      return { type: 'validation_error', message: `Unknown key in provider_dead_turn: "${key}"` };
+    }
+  }
+
+  if (
+    typeof obj.warn_after_minutes === 'number' &&
+    typeof obj.end_after_minutes === 'number' &&
+    obj.warn_after_minutes >= obj.end_after_minutes
+  ) {
+    return {
+      type: 'validation_error',
+      message: 'provider_dead_turn.warn_after_minutes must be below provider_dead_turn.end_after_minutes',
+    };
+  }
+
+  return null;
+}
+
 function validateProviderStreamBlock(raw: unknown): ConfigError | null {
   if (!isPlainObject(raw)) {
     return { type: 'validation_error', message: 'provider_stream must be an object' };
@@ -3739,6 +3773,16 @@ export async function resolveMemoryProvider(
  */
 export type ResolvedBuildProgressConfig = Required<BuildProgressConfig>;
 
+export type ResolvedProviderDeadTurnConfig =
+  | { enabled: false }
+  | {
+      enabled: true;
+      warn_after_minutes: number;
+      end_after_minutes: number | undefined;
+      max_cpu_percent: number;
+      poll_seconds: number;
+    };
+
 const BUILD_PROGRESS_DEFAULTS: ResolvedBuildProgressConfig = {
   poll_seconds: 30,
   quiet_minutes: 15,
@@ -3820,5 +3864,24 @@ export function resolveBuildProgressConfig(config: Pick<HarnessConfig, 'build_pr
     enabled: buildProgress.enabled ?? BUILD_PROGRESS_DEFAULTS.enabled,
     active_stall_minutes: buildProgress.active_stall_minutes ?? BUILD_PROGRESS_DEFAULTS.active_stall_minutes,
     active_stall_action: buildProgress.active_stall_action ?? BUILD_PROGRESS_DEFAULTS.active_stall_action,
+  };
+}
+
+/** Resolves the opt-in provider dead-turn block without enabling it by default. */
+export function resolveProviderDeadTurnConfig(
+  config: Pick<HarnessConfig, 'provider_dead_turn'>,
+): ResolvedProviderDeadTurnConfig {
+  const deadTurn = config.provider_dead_turn;
+  if (!deadTurn || (deadTurn.warn_after_minutes === undefined && deadTurn.end_after_minutes === undefined)) {
+    return { enabled: false };
+  }
+
+  const endAfterMinutes = deadTurn.end_after_minutes;
+  return {
+    enabled: true,
+    warn_after_minutes: deadTurn.warn_after_minutes ?? (endAfterMinutes as number) / 2,
+    end_after_minutes: endAfterMinutes,
+    max_cpu_percent: deadTurn.max_cpu_percent ?? 1,
+    poll_seconds: deadTurn.poll_seconds ?? 60,
   };
 }
