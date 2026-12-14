@@ -167,6 +167,50 @@
           "sha256": "41f9b64f77d5f82d90a46ee462ec348caa4581d16216a3b3d3d9e7929bf8c2af"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:45:42.483Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/child-executor-may-detach-before-its-final-ipc-eve.md",
+          "sha256": "67c184d853d1d3d5bb171e0773cd4631bee205a56843504c9b85229621c527e2"
+        },
+        {
+          "path": ".docs/plans/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+          "sha256": "fe170d679548bb7434f6deddef878be77b8eddc1d5e6d025665abb1fa57f9de4"
+        },
+        {
+          "path": ".docs/plans/bound-repeated-rate-limit-waits-and-record-them-on.md",
+          "sha256": "05b07a80f2f43e3d774e956bce35c02c49246d34f0c96dff3b00b46567f97d88"
+        },
+        {
+          "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md",
+          "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
+        },
+        {
+          "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "1b3be4c24c359e93b087cdb0f37b28b4406329de8d4fd0dfb17c42215f59eef1"
+        },
+        {
+          "path": ".docs/plans/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "c847e14af940f8c1559bcb4cc14383f7a60ab8ebb62af0dc93ee8207d87553c1"
+        },
+        {
+          "path": ".docs/plans/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+          "sha256": "3286b17afda642d2b6771e6ab57de9d740f0a70c8d01485914810cb2b00d3a06"
+        },
+        {
+          "path": ".docs/plans/record-executor-child-memory-growth-and-oom-kills-.md",
+          "sha256": "1bee5c0141568024e4368dbc40884a8ca0a1623ecb155ee915c6e8262b62ab79"
+        },
+        {
+          "path": ".docs/plans/validation-group-auth-recovery-redispatches-foreve.md",
+          "sha256": "72d2dd268b024cdf3a714a8aad727a2bb202aa3a981e2429a19eb219dfe7e71c"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -315,6 +359,44 @@
         "path": ".docs/stories/validation-group-auth-recovery-redispatches-foreve.md",
         "sha256": "41f9b64f77d5f82d90a46ee462ec348caa4581d16216a3b3d3d9e7929bf8c2af"
       }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/child-executor-may-detach-before-its-final-ipc-eve.md",
+        "sha256": "67c184d853d1d3d5bb171e0773cd4631bee205a56843504c9b85229621c527e2"
+      },
+      {
+        "path": ".docs/plans/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+        "sha256": "fe170d679548bb7434f6deddef878be77b8eddc1d5e6d025665abb1fa57f9de4"
+      },
+      {
+        "path": ".docs/plans/bound-repeated-rate-limit-waits-and-record-them-on.md",
+        "sha256": "05b07a80f2f43e3d774e956bce35c02c49246d34f0c96dff3b00b46567f97d88"
+      },
+      {
+        "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md",
+        "sha256": "e9c1d6beba416e86540968f537402d9e9d2b4bb189c4945e616cc4eaf73af29f"
+      },
+      {
+        "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "1b3be4c24c359e93b087cdb0f37b28b4406329de8d4fd0dfb17c42215f59eef1"
+      },
+      {
+        "path": ".docs/plans/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "c847e14af940f8c1559bcb4cc14383f7a60ab8ebb62af0dc93ee8207d87553c1"
+      },
+      {
+        "path": ".docs/plans/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+        "sha256": "3286b17afda642d2b6771e6ab57de9d740f0a70c8d01485914810cb2b00d3a06"
+      },
+      {
+        "path": ".docs/plans/record-executor-child-memory-growth-and-oom-kills-.md",
+        "sha256": "1bee5c0141568024e4368dbc40884a8ca0a1623ecb155ee915c6e8262b62ab79"
+      },
+      {
+        "path": ".docs/plans/validation-group-auth-recovery-redispatches-foreve.md",
+        "sha256": "72d2dd268b024cdf3a714a8aad727a2bb202aa3a981e2429a19eb219dfe7e71c"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -342,11 +424,17 @@
         "Accept one technical story for dispatch collection with both exit orders, timeout and late delivery, reusing the existing eligibility and projection contracts."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Bound the IPC drain by the existing teardown allowance and preserve queued telemetry including negotiated meter messages until close. All four criteria passed independent coverage. Independent contradiction review passed after clarifying meter delivery."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:42:39.313Z"
+    "at": "2026-12-14T01:45:42.483Z"
   }
 }
