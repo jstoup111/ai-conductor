@@ -348,6 +348,111 @@ describe('PRD audit typed provider dispatch', () => {
     ).toEqual(['prd-attempt', 'prd-attempt']);
   });
 
+  // Covers: task:11
+  it('regrades every requirement-dependent criterion then persists unowned intent findings from a full audit', async () => {
+    const root = await fixture();
+    const git = (...args: string[]) => execFileAsync('git', ['-C', root, ...args]);
+    const first = runner(root, { success: true, output: 'done', finalStructuredResult: passingJudgment } as InvokeResult);
+    await expect(first.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
+
+    const original = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    const sharedRequirementEvidence = passingJudgment.criterionJudgments.map((_, index) => {
+      const support = original.assignment.units
+        .find((unit: { criterionId: string }) => unit.criterionId === `S1.${index + 1}`)
+        .dependencies.find((dependency: { kind: string }) => dependency.kind === 'task-evidence');
+      if (support === undefined) throw new Error('fixture lacks task evidence for requirement-dependent criterion');
+      return support;
+    });
+    const prd = await readFile(join(root, '.docs', 'specs', 'feature.md'), 'utf8');
+    await writeFile(
+      join(root, '.docs', 'specs', 'feature.md'),
+      prd.replace('The audit uses typed evidence.', 'The audit uses revised typed evidence.'),
+    );
+    await git('add', '.docs/specs/feature.md');
+    await git('commit', '-m', 'change governing audit requirement');
+
+    const requirementChange = runner(root, {
+      success: true,
+      output: 'done',
+      finalStructuredResult: {
+        ...passingJudgment,
+        criterionJudgments: passingJudgment.criterionJudgments.map((judgment, index) => ({
+          ...judgment,
+          evidence: `Fresh requirement evidence ${index}`,
+          supportingReferences: [sharedRequirementEvidence[index]],
+        })),
+      },
+    } as InvokeResult);
+    await expect(requirementChange.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({
+      success: true,
+    });
+    expect(dispatchedProjection(requirementChange.invoke).criteria.map((criterion) => criterion.id)).toEqual(['S1.1', 'S1.2']);
+
+    // Removing the task evidence from the current inventory makes the prior
+    // dependency unassignable.  The runner must not retain any partial
+    // authority and instead request both current criteria again.
+    const plan = await readFile(join(root, '.docs', 'plans', 'feature.md'), 'utf8');
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      plan.slice(0, plan.indexOf('### Task 2: Persist verdict')),
+    );
+    await git('add', '.docs/plans/feature.md');
+    await git('commit', '-m', 'remove unassignable audit task evidence');
+
+    const fullResultWithFindings = {
+      version: 'v1',
+      criterionJudgments: [
+        passingJudgment.criterionJudgments[0],
+        {
+          ...passingJudgment.criterionJudgments[1],
+          evidenceTaskIds: [],
+          grade: 'OVER_SCOPE',
+          evidence: 'The outstanding intent concern remains visible.',
+          rationale: 'The current full audit must preserve this intent finding.',
+          intentRelation: 'outside-visible',
+        },
+      ],
+      noOwnerObservations: [
+        {
+          grade: 'OVER_SCOPE',
+          evidence: 'The observation has no active task owner.',
+          rationale: 'It must remain in the persisted complete judgment.',
+          intentRelation: 'outside-visible',
+        },
+      ],
+    };
+    const unassignableDependency = runner(root, {
+      success: true,
+      output: 'done',
+      finalStructuredResult: fullResultWithFindings,
+    } as InvokeResult);
+
+    await expect(unassignableDependency.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({
+      success: true,
+    });
+    expect(dispatchedProjection(unassignableDependency.invoke).criteria.map((criterion) => criterion.id)).toEqual([
+      'S1.1',
+      'S1.2',
+    ]);
+
+    const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    expect(persisted.judgment.criterionJudgments).toContainEqual(
+      expect.objectContaining({
+        criterionId: 'S1.2',
+        grade: 'OVER_SCOPE',
+        intentRelation: 'outside-visible',
+        evidence: 'The outstanding intent concern remains visible.',
+      }),
+    );
+    expect(persisted.judgment.noOwnerObservations).toEqual([
+      expect.objectContaining({
+        grade: 'OVER_SCOPE',
+        intentRelation: 'outside-visible',
+        evidence: 'The observation has no active task owner.',
+      }),
+    ]);
+  });
+
   // Covers: task:3
   it('dispatches a committed coherence-waived FR and settles the complete verdict', async () => {
     const root = await fixture({ waivedRequirement: true });
