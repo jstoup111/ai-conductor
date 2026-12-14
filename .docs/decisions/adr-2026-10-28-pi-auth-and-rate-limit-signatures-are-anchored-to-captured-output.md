@@ -143,6 +143,22 @@ and D5 of adr-2026-09-24 requires one.
 > upstream's unknown-model rejection, the E11 402, HTTP 403, and a 5xx stay unclassified. E10 and E11
 > are committed under D8. Every other statement in D1 to D8 is unchanged.
 
+> **Amended 2026-12-13 by #3703 (operator decision, James Stoup, 2026-12-13):** HTTP 402 is now
+> classified, and this is a stated exception to the captured-output rule. D1 gains one signature:
+> `402` followed by `: ` or a space at the start of a line, where the same text also contains
+> `Insufficient Balance` (case-insensitive) or a term of Pi's quota vocabulary (Context). It is
+> matched only in the terminal `errorMessage` of an exit-0 error stop, the one D2 channel E11 was
+> captured on, and never on stderr. It maps to usage exhaustion, with the D3 and D4 result of the
+> `429` quota class: `rateLimited: true`, `usageExhausted: true`, `waitSeconds` 3600, and the same
+> fixed `output` that never echoes the provider's body. It is checked after every auth and `429`
+> signature and before the unknown-model signature. Only E11, DeepSeek's shape, is captured. The
+> exception is that a 402 from any other upstream is classified on its status prefix and wording
+> alone, without a capture. The accepted risk is that an upstream using 402 with this wording for
+> something other than an exhausted balance sets Pi aside for an hour. The `429` vocabulary is not
+> extended: a `429` with `Insufficient Balance` stays a rate limit. Balance wording without the
+> `402` prefix, HTTP 403, and a 5xx stay unclassified. This supersedes the two statements above
+> that 402 and the E11 402 stay unclassified. Every other statement in D1 to D8 is unchanged.
+
 ### D2. Only Pi-owned channels are classified
 
 The classified text is the terminal assistant message's `errorMessage` when Pi exits 0 with

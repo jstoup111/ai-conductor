@@ -1315,7 +1315,7 @@ describe('PiProvider captured failure classification', () => {
       } as ExecaResult)
       .mockResolvedValueOnce({ stdout: errorStream('500: insufficient_quota'), stderr: '', exitCode: 0 } as ExecaResult)
       .mockResolvedValueOnce({
-        stdout: errorStream('402: Insufficient Balance'),
+        stdout: errorStream('403: Insufficient Balance'),
         stderr: '',
         exitCode: 0,
       } as ExecaResult);
@@ -1331,6 +1331,36 @@ describe('PiProvider captured failure classification', () => {
     for (const result of [await invoke(), await invoke()]) {
       expect(result).not.toHaveProperty('usageExhausted');
       expect(result).not.toHaveProperty('rateLimited');
+    }
+  });
+
+  it('treats a 402 error stop with balance or quota wording as usage exhaustion', async () => {
+    const exhaustedStops = [
+      await readFixture('pi-1.0.0-e11-insufficient-balance-deepseek.jsonl'),
+      errorStream('402: Insufficient Balance'),
+      errorStream('402 {"error":{"message":"You are out of budget"}}'),
+    ];
+    for (const stdout of exhaustedStops) {
+      spawn.mockResolvedValueOnce({ stdout, stderr: '', exitCode: 0 } as ExecaResult);
+      const result = await invoke();
+      expect(result).toMatchObject({ success: false, usageExhausted: true, rateLimited: true, waitSeconds: 3600 });
+      expect(result.output).toBe('Pi upstream provider usage is exhausted.');
+      for (const property of ['authFailure', 'modelUnavailable', 'providerUnavailable'])
+        expect(result).not.toHaveProperty(property);
+    }
+
+    const ordinaryFailures = [
+      { stdout: errorStream('402: Payment Required'), stderr: '', exitCode: 0 },
+      { stdout: errorStream('Insufficient Balance'), stderr: '', exitCode: 0 },
+      { stdout: errorStream('upstream said 402: Insufficient Balance'), stderr: '', exitCode: 0 },
+      { stdout: '', stderr: '402: Insufficient Balance', exitCode: 1 },
+    ];
+    for (const response of ordinaryFailures) {
+      spawn.mockResolvedValueOnce(response as ExecaResult);
+      const result = await invoke();
+      expect(result.success).toBe(false);
+      for (const property of ['usageExhausted', 'rateLimited', 'authFailure', 'modelUnavailable'])
+        expect(result).not.toHaveProperty(property);
     }
   });
 
@@ -1409,8 +1439,8 @@ describe('PiProvider captured failure classification', () => {
       [
         'E11 insufficient balance',
         'pi-1.0.0-e11-insufficient-balance-deepseek.jsonl',
-        {},
-        ['authFailure', 'rateLimited', 'usageExhausted', 'modelUnavailable', 'providerUnavailable'],
+        { rateLimited: true, usageExhausted: true },
+        ['authFailure', 'modelUnavailable', 'providerUnavailable'],
       ],
       [
         'legacy exit-one Model not found',
