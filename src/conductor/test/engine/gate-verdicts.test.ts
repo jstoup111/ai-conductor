@@ -212,6 +212,50 @@ describe('engine/gate-verdicts', () => {
     expect(validRebaseOperationRecord(operation)).toBe(false);
   });
 
+  // Covers: task:1
+  it('retains valid review coverage ownership but rejects duplicate units', async () => {
+    const reviewCoverage = {
+      version: 1 as const,
+      scope: { feature: 'feature-a' },
+      gate: 'build_review' as const,
+      attempt: 'attempt-a',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      units: [
+        {
+          key: 'hunk-a',
+          references: [{ kind: 'git-object' as const, value: 'e'.repeat(40) }],
+        },
+      ],
+    };
+    const operation = validRebaseOperationFixture({ reviewCoverage });
+
+    expect(validRebaseOperationRecord(operation)).toBe(true);
+    await writeVerdict(dir, 'rebase', {
+      satisfied: true,
+      checkedAt: 123,
+      rebaseOperation: operation,
+    });
+    expect((await readVerdict(dir, 'rebase'))?.rebaseOperation?.reviewCoverage?.units).toEqual(reviewCoverage.units);
+    expect(
+      validRebaseOperationRecord({
+        ...operation,
+        reviewCoverage: {
+          ...reviewCoverage,
+          units: [
+            ...reviewCoverage.units,
+            {
+              key: 'hunk-a',
+              references: [{ kind: 'git-object' as const, value: 'f'.repeat(40) }],
+            },
+          ],
+        },
+      }),
+    ).toBe(false);
+  });
+
   it.each(['', 'persisted-verdict-digest', 'sha256:not-a-digest', `sha1:${'a'.repeat(64)}`])(
     'rejects preservation evidence without a sha256 original verdict digest: %s',
     (originalVerdictDigest) => {
@@ -229,8 +273,19 @@ describe('engine/gate-verdicts', () => {
       checkedAt: 1,
       preservation: {
         gate: 'build_review',
-        original: { artifactDigest: 'sha256:old', attemptId: 'attempt-old', runId: 'run-old', codeStamp: 'a'.repeat(40) },
-        replay: { preRebaseHead: 'a'.repeat(40), mergeBase: 'b'.repeat(40), target: 'c'.repeat(40), completedHead: 'd'.repeat(40), expectedTree: 'e'.repeat(40) },
+        original: {
+          artifactDigest: 'sha256:old',
+          attemptId: 'attempt-old',
+          runId: 'run-old',
+          codeStamp: 'a'.repeat(40),
+        },
+        replay: {
+          preRebaseHead: 'a'.repeat(40),
+          mergeBase: 'b'.repeat(40),
+          target: 'c'.repeat(40),
+          completedHead: 'd'.repeat(40),
+          expectedTree: 'e'.repeat(40),
+        },
         relevantInputIdentities: [],
         operationId: 'old-operation',
       },
@@ -289,18 +344,16 @@ describe('engine/gate-verdicts', () => {
   });
 
   it('refuses a whole-feature child verdict path', () => {
-    expect(() => verdictPathFor(dir, 'prd_audit', parseChildId('2')!)).toThrow(
-      /whole-feature step "prd_audit"/,
-    );
+    expect(() => verdictPathFor(dir, 'prd_audit', parseChildId('2')!)).toThrow(/whole-feature step "prd_audit"/);
   });
 
   it('refuses a whole-feature child write without creating child state, while the flat write still works', async () => {
     // Pre-create the child directory so the refusal is what leaves it empty.
     await mkdir(join(dir, '.pipeline/children/2'), { recursive: true });
 
-    await expect(
-      writeVerdict(dir, 'prd_audit', { satisfied: true, checkedAt: 1 }, parseChildId('2')!),
-    ).rejects.toThrow(/whole-feature step "prd_audit"/);
+    await expect(writeVerdict(dir, 'prd_audit', { satisfied: true, checkedAt: 1 }, parseChildId('2')!)).rejects.toThrow(
+      /whole-feature step "prd_audit"/,
+    );
 
     expect(await readdir(join(dir, '.pipeline/children/2'))).toEqual([]);
 
