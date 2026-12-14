@@ -125,7 +125,7 @@ describe('feature dispatch lease', () => {
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('refuses recovery admission while this process owns the dispatch lease', async () => {
+  it('refuses a second acquisition while this process owns the dispatch lease', async () => {
     const repositoryRoot = await createRepository();
     const dispatch = await acquire(repositoryRoot, 'daemon dispatch');
     expectAcquired(dispatch);
