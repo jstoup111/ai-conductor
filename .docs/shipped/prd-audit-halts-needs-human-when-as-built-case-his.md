@@ -4,6 +4,25 @@ spec_hash: 9f475e9ce682cf314284ee41b811fc3889958f6944fbdc9ffe147ece7c57b291
 pr: https://github.com/jstoup111/ai-conductor/pull/3754
 shipped: 2026-12-14
 engine_version: 20261213T194418Z-c330fbb41791
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "The trailer rationale holds: Task 4 requires conductor-level tests with a failing history writer, and the plan's injected dependencies parameter is otherwise unreachable from the Conductor. Production leaves it unset and uses the real filesystem."
+    accepted: false
+    authority: engine
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-2
+    summary: "No plan task calls for this line-wrapping. It enlarges the diff but changes no types, operator-visible output, CLI result or persisted state."
+    accepted: false
+    authority: engine
+  - gate: architecture_review_as_built
+    finding: "as-built:f846b3d8-5ac8-4284-8714-41508036a212:1"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-10-28-as-built-finding-reconciliation decision 2"
+    outcome: remediated
+    summary: "Verified, 99% confidence: D2 requires source reconciliation reasons in prior-case evidence. remediation-projection.ts:566–571 drops each source's reason, and the new snapshot writer persists that incomplete representation into both active history (:348, :359) and resolved history (:354, :360). Preserve source reasons in both history files."
 ---
 
 ## Cost
