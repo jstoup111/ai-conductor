@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "slug": "prd-audit-refusal-rework-halts-remediation-planner",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/prd-audit-refusal-rework-halts-remediation-planner.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/prd-audit-refusal-rework-halts-remediation-planner.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/prd-audit-refusal-rework-halts-remediation-planner.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/prd-audit-refusal-rework-halts-remediation-planner.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/prd-audit-refusal-rework-halts-remediation-planner.md"
+    }
+  ]
+}
