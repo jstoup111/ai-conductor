@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "kickback-budget-inspect-gate-fails-as-unknown-comm",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:50:39.155Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+          "sha256": "d95de6d3aa277f13e873d2db30053ee26d1159ae97e06b344c696e62314f0bcf"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-14T01:50:39.155Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Product track. Preserve all-gate inspection and identify malformed input across the command family under D3."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/kickback-budget-inspect-gate-fails-as-unknown-comm.md",
+        "sha256": "d95de6d3aa277f13e873d2db30053ee26d1159ae97e06b344c696e62314f0bcf"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-14T01:50:39.155Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3315"
+}
