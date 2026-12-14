@@ -1,4 +1,4 @@
-// Covers: task:1, task:2, task:3, task:4, task:5, task:9, task:11, task:21, task:rem-as-built-rem-vg-ab1, task:rem-prd-audit-rem-vg-design-halt-join, task:rem-as-built-rem-vg-design-halt-serial, task:rem-as-built-rem-vg-resolve-on-gate-pass, task:rem-as-built-rem-vg-drain-before-projection, task:rem-as-built-rem-vg-mixed-append-halt, task:rem-prd-audit-rem-vg-reconciliation-invalid-exhaustion-test, task:rem-prd-audit-rem-vg-unapplied-plan-no-case-test
+// Covers: task:1, task:2, task:3, task:4, task:5, task:6, task:9, task:11, task:21, task:rem-as-built-rem-vg-ab1, task:rem-prd-audit-rem-vg-design-halt-join, task:rem-as-built-rem-vg-design-halt-serial, task:rem-as-built-rem-vg-resolve-on-gate-pass, task:rem-as-built-rem-vg-drain-before-projection, task:rem-as-built-rem-vg-mixed-append-halt, task:rem-prd-audit-rem-vg-reconciliation-invalid-exhaustion-test, task:rem-prd-audit-rem-vg-unapplied-plan-no-case-test
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm } from 'fs/promises';
 import { join } from 'path';
@@ -1966,6 +1966,49 @@ describe('engine/conductor', () => {
       }).run();
       expect(resumed).toContain('manual_test');
       expect(resumed).toContain('prd_audit');
+    });
+
+    it('halts needs-human when a validation member exhausts undated rate-limit waits', async () => {
+      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      const calls: StepName[] = [];
+      const runner: StepRunner = {
+        run: vi.fn(async (step: StepName, _state: ConductState, options?: StepRunOptions) => {
+          calls.push(step);
+          await mkdir(join(dir, '.pipeline'), { recursive: true });
+          if (step === 'manual_test') return { success: false, rateLimited: true };
+          if (step === 'prd_audit') {
+            await writePrdAuditFixture(dir, options?.runId);
+          } else if (step === 'architecture_review_as_built') {
+            await writeAsBuiltFixture(dir, options?.runId, asBuiltApprovedFixture());
+          }
+          return { success: true };
+        }),
+      };
+      const kickbacks: string[] = [];
+      events.on('kickback', (event) => {
+        if (event.type === 'kickback') kickbacks.push(event.to);
+      });
+
+      await new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+      }).run();
+
+      expect({
+        halt: await readFile(join(dir, '.pipeline/HALT'), 'utf-8'),
+        haltClass: await readFile(join(dir, '.pipeline/HALT.class'), 'utf-8'),
+        manualTestCalls: calls.filter((step) => step === 'manual_test').length,
+        kickbacks,
+      }).toEqual({
+        halt: expect.stringMatching(/validation[\s\S]*manual_test[\s\S]*rate-limit waits exhausted/i),
+        haltClass: 'needs-human',
+        manualTestCalls: 4,
+        kickbacks: [],
+      });
     });
   });
 
