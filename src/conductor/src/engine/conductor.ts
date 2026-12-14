@@ -194,6 +194,7 @@ import { ConductorEventEmitter } from './conductor-event-emitter.js';
 import { ExecutionLifecycle } from './execution-lifecycle.js';
 import { BuildProgressWatcher, isNoTaskProgressBuildStall } from './build-progress-watcher.js';
 import { StepInFlightTicker } from './step-in-flight-ticker.js';
+import { createRateLimitWaitBound } from './rate-limit-wait-bound.js';
 import {
   loadConfig,
   resolveBuildProgressConfig,
@@ -12752,6 +12753,9 @@ export class Conductor {
         let successOutput: string | undefined;
         let stepResult: StepRunResult | undefined;
         let failedStepResult: StepRunResult | undefined;
+        // Rate-limit retries have their own bounded consecutive-wait policy.
+        // It deliberately remains independent from the ordinary attempt budget.
+        const rateLimitWaitBound = createRateLimitWaitBound();
 
         // D4 keying (Slice B): snapshot plan artifacts BEFORE the plan step runs
         // so the DECIDE-tail owner stamping targets only the plan(s) authored in
@@ -13772,6 +13776,23 @@ export class Conductor {
                 rejectedRecoveryCounts.delete(recoveredRedispatchSource);
                 recoveredRedispatchSource = undefined;
               }
+              const bound = rateLimitWaitBound.recordRateLimited(
+                result.deadline === undefined ? 'undated' : 'dated',
+              );
+              if (!bound.allowed) {
+                const resetDescription = bound.kind === 'dated' ? 'with' : 'without';
+                const haltReason =
+                  `Step "${step.name}" halted: classified as rate-limited after ${bound.count} ` +
+                  `consecutive waits ${resetDescription} a reset time and never produced a result.`;
+                await this.closeOpenExecutions();
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                const prUrl = await this.surfaceRemediationPr(haltReason);
+                await this.emitLoopHalt(haltReason, prUrl);
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
               // Capture the clock once so a fallback duration is not shortened by
               // the elapsed milliseconds between constructing and consuming its
               // synthetic deadline.
@@ -13835,6 +13856,8 @@ export class Conductor {
               attempt--;
               continue;
             }
+
+            rateLimitWaitBound.recordNonRateLimited();
 
             // Auth failure: park and poll for credentials refresh, then retry without
             // burning budget (TR-3: happy path is park→refresh→resume). The auth

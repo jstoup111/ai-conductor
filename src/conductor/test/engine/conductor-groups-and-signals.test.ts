@@ -6603,6 +6603,105 @@ describe('engine/conductor', () => {
       expect(sleepFn).toHaveBeenCalledWith(300_000);
     });
 
+    it('halts needs-human after three undated rate-limit waits without emitting a fourth event', async () => {
+      const runner: StepRunner = { run: vi.fn(async () => ({ success: false, rateLimited: true })) };
+      const rateLimitEvents: unknown[] = [];
+      events.on('rate_limit', (event) => { if (event.type === 'rate_limit') rateLimitEvents.push(event); });
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(runner.run).toHaveBeenCalledTimes(4);
+      expect(rateLimitEvents).toHaveLength(3);
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toMatch(
+        /Step "memory" halted: classified as rate-limited after 3 consecutive waits without a reset time/,
+      );
+      await expect(readFile(join(dir, '.pipeline/HALT.class'), 'utf8')).resolves.toBe('needs-human');
+    });
+
+    it('halts needs-human after thirty dated rate-limit waits', async () => {
+      const deadline = Date.now() + 1_000;
+      const runner: StepRunner = {
+        run: vi.fn(async () => ({ success: false, rateLimited: true, deadline })),
+      };
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(runner.run).toHaveBeenCalledTimes(31);
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toMatch(
+        /after 30 consecutive waits with a reset time/,
+      );
+      await expect(readFile(join(dir, '.pipeline/HALT.class'), 'utf8')).resolves.toBe('needs-human');
+    });
+
+    it('keeps rate-limit waits outside the ordinary retry budget', async () => {
+      let calls = 0;
+      const runner: StepRunner = {
+        run: vi.fn(async () => {
+          calls += 1;
+          if (calls <= 3) return { success: false, rateLimited: true };
+          return { success: false, output: 'ordinary failure' };
+        }),
+      };
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        maxRetries: 3,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(calls).toBe(6);
+    });
+
+    it('resets the rate-limit bound after an ordinary failure', async () => {
+      let calls = 0;
+      const runner: StepRunner = {
+        run: vi.fn(async () => {
+          calls += 1;
+          if (calls === 3 || calls === 6) return { success: true };
+          if (calls === 3) return { success: false, output: 'ordinary failure' };
+          return { success: false, rateLimited: true };
+        }),
+      };
+
+      // Two waits, one ordinary failure, then two fresh waits and a success.
+      const outcomes = [
+        { success: false, rateLimited: true },
+        { success: false, rateLimited: true },
+        { success: false, output: 'ordinary failure' },
+        { success: false, rateLimited: true },
+        { success: false, rateLimited: true },
+        { success: true },
+      ] as StepRunResult[];
+      runner.run = vi.fn(async () => outcomes.shift() ?? { success: true });
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        maxRetries: 3,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(vi.mocked(runner.run).mock.calls.filter(([step]) => step === 'memory')).toHaveLength(6);
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it('conductor: enters episode and awaits episode.clear() on rate-limited result', async () => {
       // Task 9: RED spec for conductor episode integration
       // Expects: conductor calls episode.enter(deadline) and awaits episode.clear(signal)
