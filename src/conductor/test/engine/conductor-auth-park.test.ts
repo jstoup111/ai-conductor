@@ -18,7 +18,7 @@ import { Conductor } from '../../src/engine/conductor.js';
 import type { StepRunner, StepRunResult, StepRunOptions } from '../../src/engine/conductor.js';
 import { detectsAuthFailure } from '../../src/execution/claude-provider.js';
 import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
-import { CLAUDE_MODEL_POLICY, CODEX_MODEL_POLICY } from '../../src/engine/provider-model-policy.js';
+import { BUILT_IN_PROVIDER_MODEL_POLICIES, CLAUDE_MODEL_POLICY, CODEX_MODEL_POLICY } from '../../src/engine/provider-model-policy.js';
 import { ModelAvailability } from '../../src/engine/model-availability.js';
 import { invokeRuntime } from '../../src/engine/provider-execution.js';
 import type { InvokeResult } from '../../src/execution/llm-provider.js';
@@ -439,6 +439,7 @@ describe('conductor auth-park: daemon-token mode', () => {
       alternateProviderProbes: 0,
       halts: [expect.stringMatching(/Codex cached-login authentication did not become ready[\s\S]*re-queue/i)],
     });
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
   });
 
   it('halts a serial cached-login recovery after three rejected redispatches', async () => {
@@ -574,6 +575,35 @@ describe('conductor auth-park: daemon-token mode', () => {
     expect(halts).toEqual([expect.stringContaining('authentication recovery was rejected three times')]);
   });
 
+  it('returns one recovered serial rejection to ordinary completion without a bound halt', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness }, policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => { if (event.type === 'loop_halt') halts.push(event.reason); });
+    let buildCalls = 0;
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async (step: StepName) => {
+        if (step !== 'build') return { success: true };
+        buildCalls += 1;
+        return buildCalls === 1 ? codexCachedLoginFailure() : { success: true };
+      }) },
+      events, projectRoot: dir, fromStep: 'build', mode: 'auto', maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+
+    await conductor.run();
+
+    expect(buildCalls).toBe(2);
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+  });
+
   it.each(['invalid-json', 'unsupported-schema'] as const)(
     'halts a serial recovery trial with the originating %s classification',
     async (parserRejection) => {
@@ -627,6 +657,7 @@ describe('conductor auth-park: daemon-token mode', () => {
         readinessCalls: 1,
         halts: [expect.stringMatching(new RegExp(`unparseable-output, parser-rejection: ${parserRejection}`))],
       });
+      expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
       expect(JSON.stringify(halts)).not.toContain('sk-live-super-secret-token');
     } finally {
       nowSpy.mockRestore();
@@ -987,6 +1018,7 @@ describe('conductor auth-park: daemon-token mode', () => {
       alternateProviderProbes: 0,
       halts: [expect.stringMatching(/Codex cached-login authentication did not become ready[\s\S]*re-queue/i)],
     });
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
   });
 
   it('halts a grouped cached-login recovery after three rejected redispatches', async () => {
@@ -1125,6 +1157,81 @@ describe('conductor auth-park: daemon-token mode', () => {
     expect(calls.filter((step) => step === 'manual_test')).toHaveLength(6);
     expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
     expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+  });
+
+  it('returns one recovered group rejection to its ordinary join when the next result passes', async () => {
+    await writeState(statePath, {
+      ...READY_STATE, build: 'done', build_review: 'done', rebase: 'done', finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([{
+      key: 'codex', provider: { invoke: vi.fn(), readiness }, policy: CODEX_MODEL_POLICY, builtIn: true,
+      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+    }]);
+    let manualCalls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => { if (event.type === 'loop_halt') halts.push(event.reason); });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async (step: StepName) => {
+        if (step !== 'manual_test') return { success: true };
+        manualCalls += 1;
+        return manualCalls === 1 ? codexCachedLoginFailure() : { success: true };
+      }) },
+      events, projectRoot: dir, fromStep: 'manual_test', mode: 'auto', maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+
+    await conductor.run();
+
+    expect(manualCalls).toBe(2);
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+  });
+
+  it('keeps two provider and source pairs below the grouped rejected-recovery bound', async () => {
+    await writeState(statePath, {
+      ...READY_STATE, build: 'done', build_review: 'done', rebase: 'done', finish: 'done',
+    });
+    const codexReady = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const piReady = vi.fn().mockResolvedValue({ provider: 'pi', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      { key: 'codex', provider: { invoke: vi.fn(), readiness: codexReady }, policy: CODEX_MODEL_POLICY, builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) },
+      { key: 'pi', provider: { invoke: vi.fn(), readiness: piReady }, policy: BUILT_IN_PROVIDER_MODEL_POLICIES.pi!, builtIn: true,
+        availability: new ModelAvailability(BUILT_IN_PROVIDER_MODEL_POLICIES.pi!.modelFallbackLadder) },
+    ]);
+    const calls: Record<string, number> = { manual_test: 0, prd_audit: 0 };
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => { if (event.type === 'loop_halt') halts.push(event.reason); });
+    const piFailure = (): AuthResult => ({
+      success: false, authFailure: true, actualProvider: 'pi',
+      authentication: { provider: 'pi', source: 'cached-login', state: 'unusable' },
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async (step: StepName) => {
+        if (step === 'manual_test' || step === 'prd_audit') {
+          calls[step] += 1;
+          if (calls[step] <= 3) return step === 'manual_test' ? codexCachedLoginFailure() : piFailure();
+        }
+        return { success: true };
+      }) },
+      events, projectRoot: dir, fromStep: 'manual_test', mode: 'auto', maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex', 'pi'] },
+    });
+    // Source-specific readiness itself is covered above. Keep this case at the
+    // group-loop seam: it proves the two recovery keys retain independent
+    // budgets without adding a second provider's polling implementation.
+    (conductor as any).parkOnAuthFailure = vi.fn().mockResolvedValue({ disposition: 'recovered' });
+
+    await conductor.run();
+
+    expect(calls).toEqual({ manual_test: 4, prd_audit: 4 });
     expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
   });
 
