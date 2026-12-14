@@ -12,6 +12,7 @@ import type {
   CheckpointResponse,
   NavigableStep,
   ArtifactReviewResult,
+  ArtifactApprovalReceipt,
 } from '../engine/conductor-options.js';
 
 export interface UIRenderer {
@@ -63,7 +64,11 @@ export interface UIPromptHost {
     isGating: boolean,
     context?: RecoveryContext,
   ): Promise<RecoveryOption>;
-  reviewArtifacts(step: StepName, files: string[]): Promise<ArtifactReviewResult>;
+  reviewArtifacts(
+    step: StepName,
+    files: string[],
+    onApprovedArtifact?: ArtifactApprovalReceipt,
+  ): Promise<ArtifactReviewResult>;
   complexityAssessment(recommended: ComplexityTier | null): Promise<ComplexityTier>;
   navigate(steps: NavigableStep[]): Promise<StepName | null>;
 }

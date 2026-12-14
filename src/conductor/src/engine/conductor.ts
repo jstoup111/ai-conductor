@@ -585,6 +585,7 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
+import { recordDirectPolicyArtifactApproval } from './prd-policy-evidence.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -1818,7 +1819,11 @@ export class Conductor {
   /** Breadcrumb of the last step index reached in the main loop, for terminal-verdict diagnostics. */
   private _breadcrumb: { lastAdvancedStep?: string; exitIndex?: number; lastEventType?: string } = {};
   private sleep: (ms: number) => Promise<void>;
-  private onReviewArtifacts: (step: StepName, files: string[]) => Promise<ArtifactReviewResult>;
+  private onReviewArtifacts: (
+    step: StepName,
+    files: string[],
+    onApprovedArtifact?: (file: string, content: string) => Promise<void>,
+  ) => Promise<ArtifactReviewResult>;
   private onRecovery?: (step: StepName, isGating: boolean, context?: RecoveryContext) => Promise<RecoveryOption>;
   private onComplexityAssessment?: (recommended: ComplexityTier | null) => Promise<ComplexityTier>;
   /** Escalation function — see ConductorOptions.escalateBuildFailure. */
@@ -17631,7 +17636,24 @@ export class Conductor {
                 // review === 'auto' → shouldPrompt stays false.
 
                 if (shouldPrompt) {
-                  reviewResult = await this.onReviewArtifacts(step.name, unapproved);
+                  reviewResult = await this.onReviewArtifacts(step.name, unapproved, async (file, content) => {
+                    const identity = await resolveDaemonOwner(
+                      await readMachineOwnerConfig(), this.gh, this.projectRoot,
+                    );
+                    const targetRevision = await currentCommitSha(this.projectRoot);
+                    if (!identity.resolved || !targetRevision) {
+                      throw new Error('Direct artifact approval requires a resolved operator and target revision.');
+                    }
+                    const receipt = await recordDirectPolicyArtifactApproval({
+                      projectRoot: this.projectRoot,
+                      step: step.name,
+                      file,
+                      content,
+                      operator: identity.id,
+                      targetRevision,
+                    });
+                    if (!receipt) throw new Error('Direct artifact approval is unavailable outside a feature worktree.');
+                  });
                 }
 
                 if (reviewResult === 'rejected') {

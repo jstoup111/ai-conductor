@@ -11,6 +11,7 @@ import type {
   CheckpointResponse,
   NavigableStep,
   ArtifactReviewResult,
+  ArtifactApprovalReceipt,
 } from '../../engine/conductor-options.js';
 import { getRecoveryOptions } from '../../engine/recovery.js';
 import type { LiveRegion } from '../live-region.js';
@@ -116,7 +117,11 @@ export class TerminalPromptHost implements UIPromptHost {
     return null;
   }
 
-  async reviewArtifacts(step: StepName, files: string[]): Promise<ArtifactReviewResult> {
+  async reviewArtifacts(
+    step: StepName,
+    files: string[],
+    onApprovedArtifact?: ArtifactApprovalReceipt,
+  ): Promise<ArtifactReviewResult> {
     const total = files.length;
     this.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
     this.log(`  Artifact review: ${step} (${total} file${total === 1 ? '' : 's'})`);
@@ -125,11 +130,13 @@ export class TerminalPromptHost implements UIPromptHost {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const basename = file.split('/').pop() ?? file;
+      let displayedContent: string | undefined;
 
       this.log(`━━━ [${i + 1}/${total}] ${basename} ━━━\n`);
 
       try {
         const content = await this.readFileFn(file);
+        displayedContent = content;
         this.log(content);
         // If the artifact carries diagrams, render them to a visual so the
         // human approves what they can actually see. Best-effort: a renderer
@@ -156,6 +163,12 @@ export class TerminalPromptHost implements UIPromptHost {
       while (true) {
         const answer = await this.ask('  [enter=approve / r=reject / s=skip remaining]: ');
         if (answer === '' || answer === 'a') {
+          // A receipt is intentionally emitted only after this exact content was
+          // readable, displayed, and explicitly approved. `skip` and aggregate
+          // review success must never manufacture per-file authority.
+          if (onApprovedArtifact && displayedContent !== undefined) {
+            await onApprovedArtifact(file, displayedContent);
+          }
           this.log(`  ✓ Approved: ${basename}`);
           break;
         }
