@@ -342,11 +342,65 @@ import { buildAsBuiltProjection, renderAsBuiltProjection } from './as-built-proj
 import { persistAsBuiltVerdict } from './as-built-verdict-store.js';
 import {
   PRD_AUDIT_JUDGMENT_SCHEMA,
+  PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
   renderPrdAuditJudgmentShape,
   validatePrdAuditJudgment,
 } from './prd-audit-contract.js';
-import { buildPrdAuditProjection } from './prd-audit-projection.js';
+import {
+  buildPrdAuditProjection,
+  PRD_AUDIT_PROJECTION_VERSION,
+  type PrdAuditProjection,
+} from './prd-audit-projection.js';
 import { persistPrdAuditVerdict, PrdAuditVerdictPersistenceError } from './prd-audit-verdict-store.js';
+
+function sha256(value: string): string {
+  return `sha256:${createHash('sha256').update(value, 'utf8').digest('hex')}`;
+}
+
+/**
+ * The PRD-audit projection, not reviewer prose, supplies the complete replay
+ * inventory. Every criterion remains bound to the concrete source inputs
+ * that caused the audit. A source build has no published engine-version
+ * directory, so hash the executing module rather than stamp the reviewed
+ * feature commit as though it were engine content.
+ */
+async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: string) {
+  const sourcePaths = projection.changes.changedFiles.map(({ path }) => path);
+  const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
+  const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
+    ? publishedEngineStamp
+    : createHash('sha256')
+        .update(await readFile(fileURLToPath(import.meta.url), 'utf8'), 'utf8')
+        .digest('hex')
+        .slice(0, 12);
+  const { base: _base, head: _head, ...stableChanges } = projection.changes;
+
+  return {
+    reviewCoverageInventory: {
+      scope: { feature },
+      base: projection.changes.base,
+      head: projection.changes.head,
+      units: projection.criteria.map((criterion) => {
+        const paths = [...new Set([...sourcePaths, ...criterion.requirementAssociations.map(({ path }) => path)])];
+        return {
+          key: `criterion:${criterion.id}`,
+          dependencies: [],
+          references: paths.map((path) => ({ kind: 'artifact' as const, value: path })),
+        };
+      }),
+    },
+    reviewCoverageAuthority: {
+      engineContentStamp: engineStamp,
+      bundle: 'prd-audit-typed',
+      policyDigest: sha256(
+        JSON.stringify({ projection: PRD_AUDIT_PROJECTION_VERSION, contract: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION }),
+      ),
+      sourceDigest: sha256(JSON.stringify({ ...projection, changes: stableChanges })),
+      projectionVersion: `v${PRD_AUDIT_PROJECTION_VERSION}`,
+      contractVersion: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
+    },
+  };
+}
 
 // Autonomous steps run in Claude's `-p` (print) mode with
 // --dangerously-skip-permissions. Completion is enforced by the conductor's
@@ -1593,6 +1647,7 @@ export class DefaultStepRunner implements StepRunner {
                 judgment: validated.judgment,
                 diagnostics: [],
                 recordedDispositions: [],
+                ...(await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))),
               },
               { attemptId: opts?.runId ?? this.runId, codeStamp },
             );
