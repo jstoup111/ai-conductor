@@ -2058,9 +2058,6 @@ export class DefaultStepRunner implements StepRunner {
             onCandidateStart: this.providerCandidateStart,
             warn: this.providerWarn,
             options,
-            // The candidate executor's separate signal authority must be the
-            // composed monitor/caller signal, not the original caller signal.
-            abortSignal: options.abortSignal,
             ...(invocationKind === 'skill' &&
             (Object.prototype.hasOwnProperty.call(STEP_SKILL_INVOCATIONS, step) || customSkill !== undefined)
               ? {
