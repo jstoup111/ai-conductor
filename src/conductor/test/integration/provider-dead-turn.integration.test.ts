@@ -120,6 +120,7 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
       step?: StepName;
       callerSignal?: AbortSignal;
       executor?: (input: ExecuteProviderCandidatesInput) => Promise<any>;
+      realExecutor?: boolean;
       fallbackProvider?: LLMProvider;
       configuredProviders?: string[];
       episodeStore?: ProviderLifecycleEpisodeStore;
@@ -131,6 +132,13 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     const started = deferred<ExecuteProviderCandidatesInput>();
     const completion = deferred<any>();
     const provider = fakeProvider();
+    if (input.realExecutor) {
+      provider.invoke = vi.fn(async (options) => {
+        started.resolve({ options } as ExecuteProviderCandidatesInput);
+        options.onSpawn?.(123);
+        return completion.promise;
+      });
+    }
     const defaultExecutor = vi.fn(async (request: ExecuteProviderCandidatesInput) => {
       started.resolve(request);
       request.options.onSpawn?.(Object.hasOwn(input, 'spawnId') ? input.spawnId : 123);
@@ -190,7 +198,7 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
             configuredProviders: input.configuredProviders ?? ['codex'],
             runtimes,
             sessions: new ProviderSessionStore(),
-            executor,
+            ...(input.realExecutor ? {} : { executor }),
           },
           providerDeadTurnSampler: input.sampler ?? { sample: vi.fn(async () => 0) },
           providerLifecycleEpisodeStore: input.episodeStore,
@@ -290,40 +298,23 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
 
   it('does not invoke a fallback candidate when dead-turn supervision ends the dispatch', async () => {
     const fallbackProvider = fakeProvider();
-    let complete!: (value: any) => void;
-    const executor = vi.fn(async (request) => {
-      request.options.onSpawn?.(123);
-      const first = await new Promise<any>((resolve) => {
-        complete = resolve;
-      });
-      // This is the candidate-loop boundary: a normal failed first candidate
-      // would call the configured fallback provider, whereas a dead turn must not.
-      if (!request.options.abortSignal?.aborted) return fallbackProvider.invoke({ sessionId: 'fallback' } as any);
-      return first;
-    });
-    const fixture = await harness({ executor, fallbackProvider, configuredProviders: ['codex', 'fallback'] });
+    const fixture = await harness({ realExecutor: true, fallbackProvider, configuredProviders: ['codex', 'fallback'] });
     await fixture.clock.advance(3 * 60_000 + 1);
-    complete({ success: false, output: 'cancelled', exitCode: 1, preferredProvider: 'codex', attempts: [] });
+    fixture.completion.resolve({ success: false, output: 'cancelled', exitCode: 1 });
     await fixture.run;
-    // Candidate execution is bounded to the already-started candidate; a timeout does not enter the fallback loop.
-    expect(executor).toHaveBeenCalledTimes(1);
+    // The production candidate loop sees the ended attempt and never starts fallback.
+    expect(fixture.provider.invoke).toHaveBeenCalledTimes(1);
     expect(fallbackProvider.invoke).not.toHaveBeenCalled();
   });
 
   it('ends build with a monitor-owned signal while leaving the caller signal live', async () => {
     const caller = new AbortController();
-    const fixture = await harness({ step: 'build', callerSignal: caller.signal });
-    // The runner fixture above dispatches explore; this direct assertion covers signal composition at the shared boundary.
+    const fixture = await harness({ step: 'build', callerSignal: caller.signal, realExecutor: true });
     await fixture.clock.advance(3 * 60_000 + 1);
-    expect(fixture.request.options.abortSignal?.aborted).toBe(true);
+    expect(fixture.provider.invoke).toHaveBeenCalledOnce();
+    expect((fixture.provider.invoke as any).mock.calls[0][0].abortSignal.aborted).toBe(true);
     expect(caller.signal.aborted).toBe(false);
-    fixture.completion.resolve({
-      success: false,
-      output: 'cancelled',
-      exitCode: 1,
-      preferredProvider: 'codex',
-      attempts: [],
-    });
+    fixture.completion.resolve({ success: false, output: 'cancelled', exitCode: 1 });
     const result = await fixture.run;
     expect(result.output?.split('\n')[0]).toMatch(/^provider-timeout:/);
   });

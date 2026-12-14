@@ -97,16 +97,16 @@ describe('createMacOsProcessTreeCpuSampler', () => {
 describe('createProcessTreeCpuSampler', () => {
   // Covers: task:5
   it('selects samplers by platform and keeps unsupported platforms unknown', async () => {
-    const linux = createProcessTreeCpuSampler('linux', {
+    const dependencies = {
       linuxReader: {
         listProcessIds: async () => [101],
         readStat: async () => stat(101, 1, 100),
       },
-    });
-    const macOs = createProcessTreeCpuSampler('darwin', {
       macOsRunner: { run: async () => '101 1 00:01.00' },
-    });
-    const unsupported = createProcessTreeCpuSampler('win32');
+    };
+    const linux = createProcessTreeCpuSampler('linux', dependencies);
+    const macOs = createProcessTreeCpuSampler('darwin', dependencies);
+    const unsupported = createProcessTreeCpuSampler('win32', dependencies);
 
     await expect(linux.sample(101)).resolves.toBe(1);
     await expect(macOs.sample(101)).resolves.toBe(1);

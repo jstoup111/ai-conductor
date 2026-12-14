@@ -7,7 +7,7 @@ export interface DeadTurnObservation {
   action: DeadTurnAction;
   idleMinutes: number;
   cpuSeconds: number;
-  lastOutputAt: string;
+  lastOutputAt?: string;
 }
 
 export interface DeadTurnMonitorOptions {
@@ -33,7 +33,7 @@ export class DeadTurnMonitor {
   private timer: ReturnType<typeof setInterval> | undefined;
   private processId: number | undefined;
   private idleSince = 0;
-  private lastOutputAt = 0;
+  private lastOutputAt: number | undefined;
   private lastSample: { cpuSeconds: number; at: number } | undefined;
   private processGeneration = 0;
   private watched: DeadTurnWatchedCandidate | undefined;
@@ -58,7 +58,9 @@ export class DeadTurnMonitor {
     this.watched = watched;
     this.processGeneration += 1;
     this.sampleInFlightForGeneration = undefined;
-    this.lastSample = undefined;
+    // Spawn is the zero-CPU baseline, so the idle clock begins immediately.
+    this.lastSample = { cpuSeconds: 0, at: this.now() };
+    this.lastOutputAt = undefined;
     this.unavailable = false;
     this.restartIdleClock();
     if (this.timer === undefined) {
@@ -85,6 +87,7 @@ export class DeadTurnMonitor {
     this.processId = undefined;
     this.watched = undefined;
     this.lastSample = undefined;
+    this.lastOutputAt = undefined;
     this.processGeneration += 1;
     this.sampleInFlightForGeneration = undefined;
     this.warned = false;
@@ -128,12 +131,6 @@ export class DeadTurnMonitor {
       return;
     }
     this.lastSample = { cpuSeconds: sample, at };
-    // The first sample establishes the CPU baseline.  Until there are two
-    // samples, silence alone is not enough evidence to classify a turn idle.
-    if (previous === undefined) {
-      this.restartIdleClock();
-      return;
-    }
     if (previous !== undefined) {
       const elapsedSeconds = (at - previous.at) / 1_000;
       const growth = sample - previous.cpuSeconds;
@@ -153,7 +150,7 @@ export class DeadTurnMonitor {
       action: 'warn',
       idleMinutes,
       cpuSeconds,
-      lastOutputAt: new Date(this.lastOutputAt).toISOString(),
+      ...(this.lastOutputAt === undefined ? {} : { lastOutputAt: new Date(this.lastOutputAt).toISOString() }),
     });
     if (!this.warned && idleMinutes >= config.warn_after_minutes) {
       this.warned = true;
@@ -180,7 +177,7 @@ export class DeadTurnMonitor {
         action: 'unavailable',
         idleMinutes: 0,
         cpuSeconds: 0,
-        lastOutputAt: new Date(this.lastOutputAt).toISOString(),
+        ...(this.lastOutputAt === undefined ? {} : { lastOutputAt: new Date(this.lastOutputAt).toISOString() }),
       },
       this.watched,
     );

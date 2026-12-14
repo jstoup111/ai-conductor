@@ -37,7 +37,7 @@ describe('DeadTurnMonitor', () => {
     const { monitor, events, onEndAttempt } = createMonitor([0, 0]);
 
     monitor.spawned(42);
-    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(events).toMatchObject([{ action: 'warn', idleMinutes: 1 }]);
     await vi.advanceTimersByTimeAsync(60_000);
 
@@ -59,7 +59,7 @@ describe('DeadTurnMonitor', () => {
     await vi.advanceTimersByTimeAsync(60_000); // lower sample resets
 
     expect(onEndAttempt).not.toHaveBeenCalled();
-    expect(events.filter(({ action }) => action === 'warn')).toHaveLength(1);
+    expect(events.filter(({ action }) => action === 'warn')).toHaveLength(2);
   });
 
   // Covers: task:7
@@ -139,7 +139,7 @@ describe('DeadTurnMonitor', () => {
     vi.useFakeTimers();
     const { monitor, events, onEndAttempt } = createMonitor([0, 0, 0, 0, 0], enabled());
     monitor.spawned(42);
-    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     monitor.activity();
     await vi.advanceTimersByTimeAsync(60_000);
 
@@ -153,7 +153,7 @@ describe('DeadTurnMonitor', () => {
   // Covers: task:10
   it('does not warn or end while CPU growth reaches the configured activity share', async () => {
     vi.useFakeTimers();
-    const { monitor, events, onEndAttempt } = createMonitor([0, 1, 2, 3], enabled({ max_cpu_percent: 1 }));
+    const { monitor, events, onEndAttempt } = createMonitor([1, 2, 3, 4], enabled({ max_cpu_percent: 1 }));
     monitor.spawned(42);
     await vi.advanceTimersByTimeAsync(4 * 60_000);
 
@@ -181,9 +181,6 @@ describe('DeadTurnMonitor', () => {
       clearInterval: () => undefined,
     });
     monitor.spawned(42);
-    now = 60_000;
-    tick!();
-    await Promise.resolve();
     now = 5 * 60_000;
     tick!();
     await Promise.resolve();
@@ -281,6 +278,43 @@ describe('DeadTurnMonitor', () => {
     now = 120_000;
     tick!();
     await Promise.resolve();
-    expect(events).toEqual([]); // fallback's first sample is its new baseline
+    expect(events).toMatchObject([{ action: 'warn', idleMinutes: 1 }]);
+  });
+
+  // Covers: task:7, task:8, task:12
+  it('starts the idle clock at spawn, warns at minute 20, and ends at minute 40', async () => {
+    vi.useFakeTimers();
+    const { monitor, events, onEndAttempt } = createMonitor(
+      Array.from({ length: 40 }, () => 0),
+      enabled({ warn_after_minutes: 20, end_after_minutes: 40 }),
+    );
+    monitor.spawned(42);
+    await vi.advanceTimersByTimeAsync(19 * 60_000);
+    expect(events).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events).toMatchObject([{ action: 'warn', idleMinutes: 20 }]);
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(events.map(({ action, idleMinutes }) => ({ action, idleMinutes }))).toEqual([
+      { action: 'warn', idleMinutes: 20 },
+      { action: 'end_attempt', idleMinutes: 40 },
+    ]);
+    expect(onEndAttempt).toHaveBeenCalledOnce();
+  });
+
+  // Covers: task:8
+  it('reports output time only for the current invocation', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-13T00:00:00Z'));
+    const { monitor, events } = createMonitor([0, 0, 0]);
+    monitor.spawned(42);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events[0]).not.toHaveProperty('lastOutputAt');
+    monitor.activity();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events.at(-1)?.lastOutputAt).toBe(new Date(Date.now() - 60_000).toISOString());
+    monitor.candidateClosed();
+    monitor.spawned(84);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events.at(-1)).not.toHaveProperty('lastOutputAt');
   });
 });

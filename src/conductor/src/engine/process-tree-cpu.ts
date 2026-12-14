@@ -1,7 +1,3 @@
-import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { execa } from 'execa';
-
 export const UNKNOWN_PROCESS_TREE_CPU = 'unknown' as const;
 
 export type ProcessTreeCpuSample = number | typeof UNKNOWN_PROCESS_TREE_CPU;
@@ -23,8 +19,8 @@ export interface MacOsPsRunner {
 }
 
 export interface ProcessTreeCpuSamplerDependencies {
-  linuxReader?: LinuxProcReader;
-  macOsRunner?: MacOsPsRunner;
+  linuxReader: LinuxProcReader;
+  macOsRunner: MacOsPsRunner;
 }
 
 interface ProcessStat {
@@ -40,7 +36,7 @@ const DEFAULT_CLOCK_TICKS_PER_SECOND = 100;
  * can keep process-table access outside their test boundary.
  */
 export function createLinuxProcessTreeCpuSampler(
-  reader: LinuxProcReader = nativeLinuxProcReader,
+  reader: LinuxProcReader,
   clockTicksPerSecond = DEFAULT_CLOCK_TICKS_PER_SECOND,
 ): ProcessTreeCpuSampler {
   return {
@@ -79,7 +75,7 @@ export function createLinuxProcessTreeCpuSampler(
 }
 
 /** Creates a macOS sampler from one `ps` process-table snapshot. */
-export function createMacOsProcessTreeCpuSampler(runner: MacOsPsRunner = nativeMacOsPsRunner): ProcessTreeCpuSampler {
+export function createMacOsProcessTreeCpuSampler(runner: MacOsPsRunner): ProcessTreeCpuSampler {
   return {
     async sample(processId: number): Promise<ProcessTreeCpuSample> {
       if (!Number.isInteger(processId) || processId <= 0) return UNKNOWN_PROCESS_TREE_CPU;
@@ -102,8 +98,8 @@ export function createMacOsProcessTreeCpuSampler(runner: MacOsPsRunner = nativeM
 
 /** Selects the host process-tree sampler, keeping unsupported platforms inert. */
 export function createProcessTreeCpuSampler(
-  platform: NodeJS.Platform = process.platform,
-  dependencies: ProcessTreeCpuSamplerDependencies = {},
+  platform: NodeJS.Platform,
+  dependencies: ProcessTreeCpuSamplerDependencies,
 ): ProcessTreeCpuSampler {
   if (platform === 'linux') return createLinuxProcessTreeCpuSampler(dependencies.linuxReader);
   if (platform === 'darwin') return createMacOsProcessTreeCpuSampler(dependencies.macOsRunner);
@@ -187,28 +183,6 @@ function parseMacOsCpuTime(value: string): number | undefined {
   if (parsedSeconds >= 60) return undefined;
   return Number(minutes) * 60 + parsedSeconds + Number(hundredths) / 100;
 }
-
-const nativeLinuxProcReader: LinuxProcReader = {
-  async listProcessIds(): Promise<readonly number[]> {
-    const entries = await readdir('/proc', { withFileTypes: true });
-    return entries.flatMap((entry) => (entry.isDirectory() && /^\d+$/.test(entry.name) ? [Number(entry.name)] : []));
-  },
-  async readStat(processId: number): Promise<string | undefined> {
-    try {
-      return await readFile(join('/proc', String(processId), 'stat'), 'utf8');
-    } catch (error: unknown) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      throw error;
-    }
-  },
-};
-
-const nativeMacOsPsRunner: MacOsPsRunner = {
-  async run(): Promise<string> {
-    const result = await execa('ps', ['-axo', 'pid=,ppid=,time=']);
-    return result.stdout;
-  },
-};
 
 const unknownProcessTreeCpuSampler: ProcessTreeCpuSampler = {
   async sample(): Promise<ProcessTreeCpuSample> {

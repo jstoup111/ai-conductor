@@ -1246,7 +1246,31 @@ export class DefaultStepRunner implements StepRunner {
     this.providerLifecycleTimer = options?.providerLifecycleTimer ?? systemProviderLifecycleTimer;
     this.providerLifecycleEpisodeStore =
       options?.providerLifecycleEpisodeStore ?? createProviderLifecycleEpisodeStore();
-    this.providerDeadTurnSampler = options?.providerDeadTurnSampler ?? createProcessTreeCpuSampler();
+    this.providerDeadTurnSampler =
+      options?.providerDeadTurnSampler ??
+      createProcessTreeCpuSampler(process.platform, {
+        linuxReader: {
+          async listProcessIds(): Promise<readonly number[]> {
+            const entries = await readdir('/proc', { withFileTypes: true });
+            return entries.flatMap((entry) =>
+              entry.isDirectory() && /^\d+$/.test(entry.name) ? [Number(entry.name)] : [],
+            );
+          },
+          async readStat(processId: number): Promise<string | undefined> {
+            try {
+              return await readFile(join('/proc', String(processId), 'stat'), 'utf8');
+            } catch (error: unknown) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+              throw error;
+            }
+          },
+        },
+        macOsRunner: {
+          async run(): Promise<string> {
+            return (await execa('ps', ['-axo', 'pid=,ppid=,time='])).stdout;
+          },
+        },
+      });
     this.providerDeadTurnMonitorOptions = options?.providerDeadTurnMonitor ?? {};
     this.providerAttempt = options?.providerAttempt ?? options?.providerExecution?.onAttempt;
     this.providerCandidateStart = options?.providerExecution?.onCandidateStart;
@@ -2047,7 +2071,7 @@ export class DefaultStepRunner implements StepRunner {
             escalate: opts?.escalate ?? true,
             modelOverride: opts?.modelOverride ?? this.modelOverride,
             effortOverride: opts?.effortOverride ?? this.effortOverride,
-            ...(opts?.abortSignal === undefined ? {} : { abortSignal: opts.abortSignal }),
+            ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
             taskAttribution: this.taskAttribution,
             providerAvailability: this.providerExecutionContext?.providerAvailability,
             withCandidateSafety: safety?.wrapper ?? this.withCandidateSafety,
@@ -2159,6 +2183,7 @@ export class DefaultStepRunner implements StepRunner {
           escalate: request.dispatch?.escalate ?? true,
           modelOverride: request.dispatch?.modelOverride ?? this.modelOverride,
           effortOverride: request.dispatch?.effortOverride ?? this.effortOverride,
+          ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
           taskAttribution: this.taskAttribution,
           providerAvailability: this.providerExecutionContext?.providerAvailability,
           withCandidateSafety: safety?.wrapper ?? this.withCandidateSafety,
@@ -2893,6 +2918,7 @@ export class DefaultStepRunner implements StepRunner {
             onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
             onCandidateStart: this.providerCandidateStart,
             warn: this.providerWarn,
+            ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
             options,
             optionsForCandidate: (providerKey) => ({
               ...options,
@@ -2968,6 +2994,7 @@ export class DefaultStepRunner implements StepRunner {
             onAttempt: this.providerAttempt,
             onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
             warn: this.providerWarn,
+            ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
             options,
             optionsForCandidate: () => options,
           }),
@@ -3129,6 +3156,7 @@ export class DefaultStepRunner implements StepRunner {
               onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
               onCandidateStart: this.providerCandidateStart,
               warn: this.providerWarn,
+              ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
               options,
               optionsForCandidate: () => options,
             }),
@@ -6179,6 +6207,7 @@ export class DefaultStepRunner implements StepRunner {
               prompt,
               cwd: materialized?.headPath ?? this.projectDir,
               dangerouslySkipPermissions: true,
+              abortSignal: controller.signal,
             }),
             (options, onPreparationRevoked) =>
               executeAuxiliaryProviderCandidates({
@@ -6208,7 +6237,7 @@ export class DefaultStepRunner implements StepRunner {
                 onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
                 onCandidateStart: this.providerCandidateStart,
                 warn: this.providerWarn,
-                abortSignal: controller.signal,
+                ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
                 deadlineAt,
                 options: {
                   ...options,

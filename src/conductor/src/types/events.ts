@@ -463,7 +463,7 @@ export interface ProviderDeadTurnEvent {
   action: 'warn' | 'end_attempt' | 'unavailable';
   idleMinutes: number;
   cpuSeconds: number;
-  lastOutputAt: string;
+  lastOutputAt?: string;
 }
 
 /** Activity classification for an intra-step build-progress observation. */
