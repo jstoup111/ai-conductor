@@ -1213,7 +1213,9 @@ describe('conductor auth-park: daemon-token mode', () => {
       alternateProviderProbes: 0,
       halts: [expect.stringMatching(/Codex cached-login authentication did not become ready[\s\S]*re-queue/i)],
     });
-    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
   });
 
   it('retains a same-source rejection count through a mixed recovery round', async () => {
@@ -1384,7 +1386,9 @@ describe('conductor auth-park: daemon-token mode', () => {
     expect(calls.filter((step) => step === 'manual_test')).toHaveLength(6);
     expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
     expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
-    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
   });
 
   it('returns one recovered group rejection to its ordinary join when the next result passes', async () => {
@@ -1432,7 +1436,9 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect(manualCalls).toBe(2);
-    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
   });
 
   it('keeps two provider and source pairs below the grouped rejected-recovery bound', async () => {
@@ -1500,7 +1506,9 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect(calls).toEqual({ manual_test: 4, prd_audit: 4 });
-    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
   });
 
   it('returns a successful grouped recovery trial while leaving completed siblings undispatched', async () => {
