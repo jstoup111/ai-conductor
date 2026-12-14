@@ -380,6 +380,28 @@ export async function verdictProducedByRun(
       : { state: 'stale-run-identity', expectedRunId, foundRunId: stored.value.attemptId };
   }
 
+  if (gate === 'architecture_review_as_built') {
+    const stored = await readAsBuiltVerdict(dir);
+    if (stored.kind !== 'present') return { state: 'unstamped' };
+    if (resolveGateCodeValidityConfig(config).enabled && stored.value.codeStamp !== null) {
+      const validity = await gateVerdictStillValid(
+        { projectRoot: dir, git: makeGitRunner(dir) },
+        'architecture_review_as_built',
+        stored.value.codeStamp,
+      ).catch(() => 'rerun' as const);
+      if (validity !== 'preserve') {
+        return {
+          state: 'invalidated-code-stamp',
+          runId: stored.value.attemptId,
+          reason: 'gate-code-validity-rerun',
+        };
+      }
+    }
+    return stored.value.attemptId === expectedRunId
+      ? { state: 'match', runId: stored.value.attemptId }
+      : { state: 'stale-run-identity', expectedRunId, foundRunId: stored.value.attemptId };
+  }
+
   if (!resolveGateCodeValidityConfig(config).enabled) return { state: 'unstamped' };
 
   const sidecar = verdictRunIdentitySidecar(gate);
@@ -392,6 +414,23 @@ export async function verdictProducedByRun(
     }
     const runId = (parsed as { runId?: unknown }).runId;
     if (typeof runId !== 'string' || runId.length === 0) return { state: 'unstamped' };
+    const codeStamp = (parsed as { codeStamp?: unknown }).codeStamp;
+    // All SHIP verdict sidecars carry the revision the gate completed against.
+    // A matching dispatch id only proves who last settled the file; it cannot
+    // make an older review authority over code committed by a sibling while
+    // this validator was running. Treat a known changed stamp as retryable
+    // staleness before exposing either PASS evidence or manual-test FAIL rows
+    // to the validation join.
+    if (typeof codeStamp === 'string' && codeStamp.length > 0) {
+      const validity = await gateVerdictStillValid(
+        { projectRoot: dir, git: makeGitRunner(dir) },
+        gate,
+        codeStamp,
+      ).catch(() => 'rerun' as const);
+      if (validity !== 'preserve') {
+        return { state: 'invalidated-code-stamp', runId, reason: 'gate-code-validity-rerun' };
+      }
+    }
     return runId === expectedRunId
       ? { state: 'match', runId }
       : { state: 'stale-run-identity', expectedRunId, foundRunId: runId };

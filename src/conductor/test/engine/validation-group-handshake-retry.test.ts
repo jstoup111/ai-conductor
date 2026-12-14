@@ -184,6 +184,43 @@ describe('validation-group dispatch handshake retries', () => {
     });
   });
 
+  it.each(['manual_test', 'architecture_review_as_built'] as const)(
+    'invalidates %s evidence when its reviewed code revision changes',
+    async (gate) => {
+      const { dir } = await fixture();
+      await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+      await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+      await execa('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+      await mkdir(join(dir, 'src'), { recursive: true });
+      await writeFile(join(dir, 'src', 'runtime.ts'), 'export const version = 1;\n');
+      await execa('git', ['add', 'src/runtime.ts'], { cwd: dir });
+      await execa('git', ['commit', '-qm', 'fixture: baseline'], { cwd: dir });
+      const reviewedRevision = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+      await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
+      await execa('git', ['update-ref', 'refs/remotes/origin/main', reviewedRevision], { cwd: dir });
+      await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
+
+      if (gate === 'manual_test') {
+        await writeFile(join(dir, '.pipeline/manual-test-code-stamp.json'), JSON.stringify({
+          runId: 'prior-run', codeStamp: reviewedRevision,
+        }));
+      } else {
+        await writeAsBuiltPass(dir, { runId: 'prior-run' }, reviewedRevision);
+      }
+      await writeFile(join(dir, 'src', 'runtime.ts'), 'export const version = 2;\n');
+      await execa('git', ['add', 'src/runtime.ts'], { cwd: dir });
+      await execa('git', ['commit', '-qm', 'fixture: independent code change'], { cwd: dir });
+
+      await expect(
+        verdictProducedByRun(dir, gate, 'prior-run', { gate_code_validity: { enabled: true } }),
+      ).resolves.toEqual({
+        state: 'invalidated-code-stamp',
+        runId: 'prior-run',
+        reason: 'gate-code-validity-rerun',
+      });
+    },
+  );
+
   it('persists a current taskless manual-test product defect and restages BUILD, test_suite, and build_review on the routed repair host', async () => {
     const { dir, statePath } = await fixture();
     await seedRoutedTasklessFixture(dir);
