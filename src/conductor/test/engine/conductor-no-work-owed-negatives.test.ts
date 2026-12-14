@@ -8,6 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Conductor, type StepRunner } from '../../src/engine/conductor.js';
 import { publishBuildReviewWorkOrder } from '../../src/engine/build-review-work-order.js';
+import { parseChildId } from '../../src/engine/child-context.js';
+import { kickbackLedgerPathFor } from '../../src/engine/kickback-ledger.js';
+import type { NoWorkOwedResult } from '../../src/engine/no-work-owed.js';
 import { RemediationCaseStore } from '../../src/engine/remediation-case-store.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
@@ -136,4 +139,79 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
       retryReason: expect.stringContaining('Repair the owed BUILD case.'),
     });
   });
+});
+
+/**
+ * Asks the conductor's own BUILD obligation check, bound to `child` when the
+ * feature is executing a stacked child, without dispatching anything.
+ */
+async function checkObligations(root: string, statePath: string, child?: number): Promise<NoWorkOwedResult> {
+  const conductor = new Conductor({
+    projectRoot: root,
+    stateFilePath: statePath,
+    mode: 'auto',
+    verifyArtifacts: false,
+    events: new ConductorEventEmitter(),
+    stepRunner: { run: vi.fn(async () => ({ success: true })) },
+  }) as unknown as {
+    activeRegionChild?: ReturnType<typeof parseChildId>;
+    checkBuildNoWorkOwed(state: object, completionContext: object): Promise<NoWorkOwedResult>;
+  };
+  if (child !== undefined) conductor.activeRegionChild = parseChildId(child);
+  return conductor.checkBuildNoWorkOwed({ feature_desc: 'demo' }, {});
+}
+
+async function writeLedger(root: string, ledger: object, child?: number): Promise<void> {
+  const path = kickbackLedgerPathFor(root, child === undefined ? undefined : parseChildId(child));
+  await mkdir(join(path, '..'), { recursive: true });
+  await writeFile(path, JSON.stringify(ledger));
+}
+
+const pendingRepair = { receiptId: 'receipt-1', taskIds: ['rem-1'], charges: { prd_audit: { laps: 1, growth: 0 } } };
+
+describe('BUILD no-work-owed kickback-ledger obligations', () => {
+  it.each([{ child: undefined }, { child: 2 }])(
+    'owes no work when every task is complete and no ledger exists (child: $child)',
+    async ({ child }) => {
+      const { root, statePath } = await fixture('completed');
+
+      await expect(checkObligations(root, statePath, child)).resolves.toEqual({ kind: 'no-work-owed' });
+    },
+  );
+
+  it('finds a feature-root repair receipt while a stacked child is active', async () => {
+    const { root, statePath } = await fixture('completed');
+    await writeLedger(root, { version: 1, gates: {}, pendingRepair });
+
+    await expect(checkObligations(root, statePath, 2)).resolves.toEqual({
+      kind: 'work-present',
+      reasons: ['pending repair receipt-1'],
+    });
+  });
+
+  it.each([{ child: undefined }, { child: 2 }])(
+    'treats a malformed feature-root repair receipt as work present (child: $child)',
+    async ({ child }) => {
+      const { root, statePath } = await fixture('completed');
+      await writeLedger(root, { version: 1, gates: {}, pendingRepair: { ...pendingRepair, taskIds: [] } });
+
+      await expect(checkObligations(root, statePath, child)).resolves.toEqual({
+        kind: 'work-present',
+        reasons: ['BUILD state was unreadable'],
+      });
+    },
+  );
+
+  it.each([{ child: undefined }, { child: 2 }])(
+    'treats a malformed gate entry in the active ledger as work present (child: $child)',
+    async ({ child }) => {
+      const { root, statePath } = await fixture('completed');
+      await writeLedger(root, { version: 1, gates: { build_review: 'not-an-entry' } }, child);
+
+      await expect(checkObligations(root, statePath, child)).resolves.toEqual({
+        kind: 'work-present',
+        reasons: ['BUILD state was unreadable'],
+      });
+    },
+  );
 });

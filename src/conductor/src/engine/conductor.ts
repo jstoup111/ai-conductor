@@ -2370,7 +2370,9 @@ export class Conductor {
         },
         readPendingBuildKickback: async () => {
           const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
-          if (isUnreadableKickbackLedger(ledger)) throw new Error('kickback ledger is unreadable');
+          // A dropped malformed gate entry may be the pending kickback, so a
+          // partially unreadable ledger is not evidence that none is owed.
+          if (ledger.unreadable) throw new Error('kickback ledger is unreadable');
           const pending = Object.entries(ledger.gates)
             .filter(([, entry]) => !entry.priorVerdict)
             .map(([gate]) => gate);
