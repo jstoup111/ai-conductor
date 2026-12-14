@@ -2040,8 +2040,7 @@ async function dispatchCliCommand(): Promise<void> {
       verifyArtifacts: true,
       onCheckpoint: (s) => promptHost.checkpoint(s),
       onNavigate: (steps) => promptHost.navigate(steps),
-      onReviewArtifacts: (s, files, onApprovedArtifact) =>
-        promptHost.reviewArtifacts(s, files, onApprovedArtifact),
+      onReviewArtifacts: (s, files, onApprovedArtifact) => promptHost.reviewArtifacts(s, files, onApprovedArtifact),
       onRecovery: (s, isGating) => promptHost.recovery(s, isGating),
       onComplexityAssessment: (r) => promptHost.complexityAssessment(r),
     });

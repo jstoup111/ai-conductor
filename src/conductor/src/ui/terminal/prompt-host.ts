@@ -1,12 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { CLAUDE_DISPLAY_NAME } from '../../execution/provider-catalog.js';
 import * as readline from 'node:readline';
-import type {
-  StepName,
-  ComplexityTier,
-  RecoveryOption,
-  RecoveryContext,
-} from '../../types/index.js';
+import type { StepName, ComplexityTier, RecoveryOption, RecoveryContext } from '../../types/index.js';
 import type {
   CheckpointResponse,
   NavigableStep,
@@ -189,11 +184,7 @@ export class TerminalPromptHost implements UIPromptHost {
     return 'approved';
   }
 
-  async recovery(
-    step: StepName,
-    isGating: boolean,
-    context?: RecoveryContext,
-  ): Promise<RecoveryOption> {
+  async recovery(step: StepName, isGating: boolean, context?: RecoveryContext): Promise<RecoveryOption> {
     let options = getRecoveryOptions(step, isGating);
     if (context?.retriesExhausted) {
       // Strip `retry` from the menu — the conductor has already seen this
@@ -201,9 +192,7 @@ export class TerminalPromptHost implements UIPromptHost {
       // it's not going to heal itself. Push the user toward interactive,
       // back, or quit instead.
       options = options.filter((o) => o !== 'retry');
-      this.log(
-        `\n  Retry budget exhausted for ${step} — pick a different path below.`,
-      );
+      this.log(`\n  Retry budget exhausted for ${step} — pick a different path below.`);
     }
     const labels = options.map((o) => RECOVERY_LABELS[o]).join(' / ');
     const keys = options.map((o) => o[0]).join('/');
@@ -222,9 +211,7 @@ export class TerminalPromptHost implements UIPromptHost {
   async complexityAssessment(recommended: ComplexityTier | null): Promise<ComplexityTier> {
     if (recommended) {
       this.log(`\n${CLAUDE_DISPLAY_NAME} recommends complexity tier: ${recommended}`);
-      const answer = await this.ask(
-        `  [enter=accept ${recommended} / S / M / L to override]: `,
-      );
+      const answer = await this.ask(`  [enter=accept ${recommended} / S / M / L to override]: `);
       if (answer === '') return recommended;
       if (answer === 's') return 'S';
       if (answer === 'm') return 'M';
