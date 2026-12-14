@@ -1756,77 +1756,110 @@ describe('build_review runner scope decisions', () => {
 
   // Covers: task:9
   it('widens to the complete rubric when replay evidence does not authorize a carried dependency', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-replay-unproved-'));
+    const authorizedDir = await mkdtemp(join(tmpdir(), 'build-review-runner-replay-authorized-'));
+    const unprovedDir = await mkdtemp(join(tmpdir(), 'build-review-runner-replay-unproved-'));
     try {
-      const runner = scopeRunner(dir);
-      await expect(runScopeLap(runner, scopeInput('unproved-before', 'base-before'))).resolves.toMatchObject({
-        success: true,
-      });
-      await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
-      await writeFile(
-        join(dir, '.pipeline', 'gates', 'rebase.json'),
-        JSON.stringify({
-          satisfied: true,
-          checkedAt: 1,
-          rebaseOperation: {
-            id: 'unproved-carry',
-            status: 'applied',
-            transition: { preserved: [], invalidated: ['build_review'], reverified: [] },
-            replay: { preRebaseHead: 'unproved-before' },
-          },
-        }),
-        'utf8',
-      );
+      const replayScope = async (
+        dir: string,
+        transition: { preserved: string[]; invalidated: string[]; reverified: string[] },
+      ) => {
+        const runner = scopeRunner(dir);
+        await expect(runScopeLap(runner, scopeInput('unproved-before', 'base-before'))).resolves.toMatchObject({
+          success: true,
+        });
+        await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
+        await writeFile(
+          join(dir, '.pipeline', 'gates', 'rebase.json'),
+          JSON.stringify({
+            satisfied: true,
+            checkedAt: 1,
+            rebaseOperation: {
+              id: 'unproved-carry',
+              status: 'applied',
+              transition,
+              replay: { preRebaseHead: 'unproved-before' },
+            },
+          }),
+          'utf8',
+        );
+        await expect(runScopeLap(runner, scopeInput('unproved-after', 'base-after'))).resolves.toMatchObject({
+          success: true,
+        });
+        return JSON.parse(await readFile(artifactPath(dir, 'unproved-after'), 'utf8')).reviewScope;
+      };
 
-      await expect(runScopeLap(runner, scopeInput('unproved-after', 'base-after'))).resolves.toMatchObject({
-        success: true,
+      expect(
+        await replayScope(authorizedDir, { preserved: ['build_review'], invalidated: [], reverified: [] }),
+      ).toMatchObject({
+        mode: 'delta',
+        carriedHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
+        deltaHunks: [],
       });
 
-      expect(JSON.parse(await readFile(artifactPath(dir, 'unproved-after'), 'utf8')).reviewScope).toMatchObject({
+      const unprovedScope = await replayScope(unprovedDir, {
+        preserved: [],
+        invalidated: ['build_review'],
+        reverified: [],
+      });
+      expect(unprovedScope).toMatchObject({
         mode: 'full',
         reason: 'merge-base-changed',
         deltaHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
       });
+      expect(unprovedScope.carriedHunks).toBeUndefined();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(authorizedDir, { recursive: true, force: true });
+      await rm(unprovedDir, { recursive: true, force: true });
     }
   });
 
   // Covers: task:9
   it('reopens a textually unchanged hunk when its frozen dependency fingerprint changed upstream', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-dependency-drift-'));
+    const unchangedDir = await mkdtemp(join(tmpdir(), 'build-review-runner-dependency-unchanged-'));
+    const changedDir = await mkdtemp(join(tmpdir(), 'build-review-runner-dependency-drift-'));
     try {
-      const runner = scopeRunner(dir);
-      await expect(
-        runScopeLap(runner, scopeInput('dependency-before', 'base-before', `sha256:${'1'.repeat(64)}`)),
-      ).resolves.toMatchObject({ success: true });
-      await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
-      await writeFile(
-        join(dir, '.pipeline', 'gates', 'rebase.json'),
-        JSON.stringify({
-          satisfied: true,
-          checkedAt: 1,
-          rebaseOperation: {
-            id: 'dependency-drift',
-            status: 'applied',
-            transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
-            replay: { preRebaseHead: 'dependency-before' },
-          },
-        }),
-        'utf8',
-      );
+      const dependencyScope = async (dir: string, dependencyFingerprint: string) => {
+        const runner = scopeRunner(dir);
+        await expect(runScopeLap(runner, scopeInput('dependency-before', 'base-before', `sha256:${'1'.repeat(64)}`))).resolves.toMatchObject({
+          success: true,
+        });
+        await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
+        await writeFile(
+          join(dir, '.pipeline', 'gates', 'rebase.json'),
+          JSON.stringify({
+            satisfied: true,
+            checkedAt: 1,
+            rebaseOperation: {
+              id: 'dependency-drift',
+              status: 'applied',
+              transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+              replay: { preRebaseHead: 'dependency-before' },
+            },
+          }),
+          'utf8',
+        );
+        await expect(runScopeLap(runner, scopeInput('dependency-after', 'base-after', dependencyFingerprint))).resolves.toMatchObject({
+          success: true,
+        });
+        return JSON.parse(await readFile(artifactPath(dir, 'dependency-after'), 'utf8')).reviewScope;
+      };
 
-      await expect(
-        runScopeLap(runner, scopeInput('dependency-after', 'base-after', `sha256:${'2'.repeat(64)}`)),
-      ).resolves.toMatchObject({ success: true });
+      expect(await dependencyScope(unchangedDir, `sha256:${'1'.repeat(64)}`)).toMatchObject({
+        mode: 'delta',
+        carriedHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
+        deltaHunks: [],
+      });
 
-      expect(JSON.parse(await readFile(artifactPath(dir, 'dependency-after'), 'utf8')).reviewScope).toMatchObject({
+      const changedDependencyScope = await dependencyScope(changedDir, `sha256:${'2'.repeat(64)}`);
+      expect(changedDependencyScope).toMatchObject({
         mode: 'full',
         reason: 'merge-base-changed',
         deltaHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
       });
+      expect(changedDependencyScope.carriedHunks).toBeUndefined();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(unchangedDir, { recursive: true, force: true });
+      await rm(changedDir, { recursive: true, force: true });
     }
   });
 

@@ -382,16 +382,9 @@ export async function replayBoundAuthorityLinks(
     // A preservation chain must account for every replay. An ancestry-only
     // check would let a missing intermediate move be silently skipped.
     if (!links[0]) return null;
-    // The writer permits a judge stamp from an ancestor of the first replay
-    // preimage (for example after an engine bookkeeping commit).  Readers
-    // must accept precisely that same bounded relation rather than turning a
-    // valid two-replay chain into a false missing-link failure.
-    if (
-      links[0].replay.preRebaseHead !== authority.original.codeStamp &&
-      (await ctx.git(['merge-base', '--is-ancestor', authority.original.codeStamp, links[0].replay.preRebaseHead]))
-        .exitCode !== 0
-    )
-      return null;
+    // The first link must start at the original judged code stamp. An
+    // ancestry-only relation could otherwise skip an unrecorded replay.
+    if (links[0].replay.preRebaseHead !== authority.original.codeStamp) return null;
     if (links.some((link, index) => index > 0 && links[index - 1]!.replay.completedHead !== link.replay.preRebaseHead))
       return null;
     const finalLink = links.at(-1);
