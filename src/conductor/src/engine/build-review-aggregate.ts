@@ -32,6 +32,7 @@ import {
 import { mapBuildReviewFindingToHunks } from './build-review-finding-hunks.js';
 import type { ChangedFileReference } from './build-review-projections.js';
 import type { BuildReviewCustomFinding, BuildReviewFinding } from './build-review-domain.js';
+import { parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 
 const AGGREGATE_VERSION = 'v1' as const;
 const CUSTOM_AGGREGATE_VERSION = 'v2' as const;
@@ -92,6 +93,8 @@ export interface BuildReviewAggregate {
   readonly customResults?: Readonly<Record<string, BuildReviewCustomArtifactMember>>;
   /** The current lap catalog, not historical evidence, selects active custom members. */
   readonly currentCustomRubrics?: readonly string[];
+  /** Complete current-lap authority assembled from the successful rubric artifacts. */
+  readonly reviewCoverage?: ReviewCoverage;
 }
 
 export interface BuildReviewAggregateInput {
@@ -114,6 +117,7 @@ export interface BuildReviewAggregateInput {
     readonly targetPath: string;
   }[];
   readonly blockingLapLimits?: readonly BuildReviewBlockingLapLimit[];
+  readonly reviewCoverage?: ReviewCoverage;
 }
 
 /** Raw and accepted-risk state remain independently inspectable after join. */
@@ -539,6 +543,7 @@ export function joinBuildReviewRubricOutcomes(input: BuildReviewAggregateInput):
     ...(input.blockingLapLimits === undefined || input.blockingLapLimits.length === 0
       ? {}
       : { blockingLapLimits: Object.freeze([...input.blockingLapLimits]) }),
+    ...(input.reviewCoverage === undefined ? {} : { reviewCoverage: input.reviewCoverage }),
     ...(custom === undefined ? {} : { customResults: custom.results, currentCustomRubrics: custom.current }),
   };
   const validated = parseBuildReviewAggregate(aggregate);
@@ -603,6 +608,7 @@ export function parseBuildReviewAggregate(value: unknown): BuildReviewAggregate 
       ...(source.codeStamp === undefined ? [] : ['codeStamp']),
       ...(source.declaredReplicationSuppressions === undefined ? [] : ['declaredReplicationSuppressions']),
       ...(source.blockingLapLimits === undefined ? [] : ['blockingLapLimits']),
+      ...(source.reviewCoverage === undefined ? [] : ['reviewCoverage']),
       ...(isV2 ? ['customResults', 'currentCustomRubrics'] : []),
     ]) ||
     (!isV1 && !isV2) ||
@@ -623,6 +629,16 @@ export function parseBuildReviewAggregate(value: unknown): BuildReviewAggregate 
           );
         }))) ||
     (source.blockingLapLimits !== undefined && !isBlockingLapLimits(source.blockingLapLimits))
+  )
+    return undefined;
+  const reviewCoverage =
+    source.reviewCoverage === undefined ? undefined : parseReviewCoverage(source.reviewCoverage);
+  // Coverage is replay authority, never a decorative record on a failing or
+  // incomplete aggregate.  Legacy aggregates remain readable without it.
+  if (
+    (reviewCoverage !== undefined && reviewCoverage.kind !== 'available') ||
+    (reviewCoverage?.kind === 'available' &&
+      (reviewCoverage.coverage.gate !== 'build_review' || source.verdict !== 'PASS'))
   )
     return undefined;
   const lapId = parseBuildReviewLapId(source.lapId);
@@ -721,6 +737,7 @@ export function parseBuildReviewAggregate(value: unknown): BuildReviewAggregate 
     ...(source.blockingLapLimits === undefined
       ? {}
       : { blockingLapLimits: Object.freeze(source.blockingLapLimits as BuildReviewBlockingLapLimit[]) }),
+    ...(reviewCoverage?.kind === 'available' ? { reviewCoverage: reviewCoverage.coverage } : {}),
     ...(custom === undefined ? {} : { customResults: custom.results, currentCustomRubrics: custom.current }),
   };
 }

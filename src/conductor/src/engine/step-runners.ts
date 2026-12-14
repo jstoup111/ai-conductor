@@ -230,6 +230,7 @@ import {
   type BuildReviewBlockingLapLimit,
   type BuildReviewEffectiveVerdict,
 } from './build-review-aggregate.js';
+import { captureReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 import {
   blockingBuildReviewRubrics,
   buildReviewBlockingLapLimits,
@@ -391,10 +392,7 @@ async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: s
   const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
-    : createHash('sha256')
-        .update(await readFile(fileURLToPath(import.meta.url), 'utf8'), 'utf8')
-        .digest('hex')
-        .slice(0, 12);
+    : createHash('sha256').update(publishedEngineStamp, 'utf8').digest('hex').slice(0, 12);
   const { base: _base, head: _head, ...stableChanges } = projection.changes;
 
   return {
@@ -428,7 +426,7 @@ function prdDependencyIdentity(reference: PrdAuditDependencyReference): string {
   return reference.kind === 'criterion'
     ? `criterion\u0000${reference.id}\u0000${reference.digest}`
     : reference.kind === 'requirement'
-      ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
+      ? `requirement\u0000${reference.path}\u0000${reference.requirementId}\u0000${reference.digest ?? ''}`
       : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
 }
 
@@ -497,10 +495,7 @@ async function asBuiltReviewCoverage(projection: AsBuiltProjection, feature: str
   const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
-    : createHash('sha256')
-        .update(await readFile(fileURLToPath(import.meta.url), 'utf8'), 'utf8')
-        .digest('hex')
-        .slice(0, 12);
+    : createHash('sha256').update(publishedEngineStamp, 'utf8').digest('hex').slice(0, 12);
   const stableProjection = { ...projection, diff: { ...projection.diff, hunks: undefined } };
   const head = codeStamp ?? 'unavailable-head';
   return {
@@ -542,8 +537,8 @@ function withBuildReviewCoverage(
   child?: import('./child-context.js').ChildId,
 ): BuildReviewBranchArtifactWrite {
   const successful = artifact.result.kind === 'judged' && artifact.result.verdict === 'PASS';
-  const paths = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '').map((change) => change.path);
-  if (!successful || paths.length === 0 || artifact.reviewCoverage !== undefined) return artifact;
+  const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
+  if (!successful || changes.length === 0 || artifact.reviewCoverage !== undefined) return artifact;
   // Development checkouts legitimately have the engine's `dev` sentinel. It
   // is not acceptable replay authority, so derive the same bounded identity
   // shape used by the other typed writers rather than persisting the sentinel.
@@ -561,10 +556,26 @@ function withBuildReviewCoverage(
       },
       base: inputs.sourceSnapshot.mergeBase,
       head: inputs.sourceSnapshot.headSha,
-      units: paths.map((path, index) => ({
-        key: `${artifact.rubric}:${index}:${path}`,
-        references: [{ kind: 'artifact' as const, value: path }],
-      })),
+      units: changes.flatMap((change) =>
+        change.hunks.map((hunk, index) => {
+          const dependency = inputs.sourceSnapshot.hunkDependencyFingerprints?.find(
+            (entry) => entry.path === change.path && entry.contentHash === hunk.contentHash,
+          )?.fingerprint;
+          return {
+            key: `${artifact.rubric}:${change.path}:${index}:${hunk.contentHash}`,
+            // Dependency identities are content-bound inputs, not other
+            // review units. Keep them as a second engine-owned reference so
+            // the generic coverage grammar can compare them without treating
+            // a fingerprint as a nonexistent unit key.
+            references: [
+              { kind: 'artifact' as const, value: change.path },
+              ...(dependency === undefined
+                ? []
+                : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
+            ],
+          };
+        }),
+      ),
     },
     reviewCoverageAuthority: {
       engineContentStamp: stampedEngine,
@@ -1773,10 +1784,22 @@ export class DefaultStepRunner implements StepRunner {
       const priorAudit = await readPrdAuditVerdict(this.projectDir);
       const priorValue = priorAudit.kind === 'present' && priorAudit.value.complete ? priorAudit.value : undefined;
       const changedDependencies = changedPrdAuditDependencies(priorValue, projection.projection.assignment);
-      const auditAssignment =
+      let auditAssignment =
         changedDependencies === undefined || changedDependencies.length === 0
           ? { kind: 'full' as const, reason: 'invalid-assignment' as const }
           : selectPrdAuditAssignment(projection.projection.assignment, changedDependencies);
+      // Retention is an input to dispatch, not a terminal failure after a
+      // scoped provider call.  A prior finding or non-PASS judgment has no
+      // safe carried authority, so send the complete current inventory now.
+      if (
+        auditAssignment.kind === 'scoped' &&
+        (priorValue?.judgment.noOwnerObservations.length !== 0 ||
+          !auditAssignment.retainedCriterionIds.every(
+            (id) => priorValue?.judgment.criterionJudgments.find((judgment) => judgment.criterionId === id)?.grade === 'PASS',
+          ))
+      ) {
+        auditAssignment = { kind: 'full', reason: 'invalid-assignment' };
+      }
       const assignedCriterionIds =
         auditAssignment.kind === 'scoped'
           ? new Set(auditAssignment.assignedCriterionIds)
@@ -1917,9 +1940,9 @@ export class DefaultStepRunner implements StepRunner {
                 // the public contract over the reviewer-shaped fields so the
                 // full-set join remains the single authority check.
                 criterionJudgments: [...validated.judgment.criterionJudgments, ...retained].map(
-                  ({ criterionId: _criterionId, ...judgment }) => judgment,
+                  ({ criterionId: _criterionId, judgingAttempt: _judgingAttempt, ...judgment }) => judgment,
                 ),
-                noOwnerObservations: [],
+                noOwnerObservations: validated.judgment.noOwnerObservations,
               },
               {
                 criteria: projection.projection.criteria,
@@ -1940,8 +1963,29 @@ export class DefaultStepRunner implements StepRunner {
                 output: `scoped prd-audit join rejected: ${joined.diagnostics.join('; ')}`,
               };
             }
-            completeJudgment = joined.judgment;
+            const retainedAttemptByCriterion = new Map(
+              retained.map((judgment) => [judgment.criterionId, judgment.judgingAttempt] as const),
+            );
+            completeJudgment = {
+              ...joined.judgment,
+              criterionJudgments: joined.judgment.criterionJudgments.map((judgment) => ({
+                ...judgment,
+                ...(retainedAttemptByCriterion.get(judgment.criterionId) === undefined
+                  ? {}
+                  : { judgingAttempt: retainedAttemptByCriterion.get(judgment.criterionId) }),
+              })),
+            };
           }
+          // Attribution is engine-owned and survives later scoped joins:
+          // retained judgments keep their prior attempt, while fresh provider
+          // output is stamped by this attempt exactly once.
+          completeJudgment = {
+            ...completeJudgment,
+            criterionJudgments: completeJudgment.criterionJudgments.map((judgment) => ({
+              ...judgment,
+              judgingAttempt: judgment.judgingAttempt ?? (opts?.runId ?? this.runId),
+            })),
+          };
           const reusableCoverage =
             completeJudgment.criterionJudgments.every((judgment) => judgment.grade === 'PASS') &&
             completeJudgment.noOwnerObservations.length === 0
@@ -4104,7 +4148,18 @@ export class DefaultStepRunner implements StepRunner {
       dependencyFingerprints:
         readonly import('./build-review-inputs.js').BuildReviewHunkDependencyFingerprint[] | undefined,
     ): readonly BuildReviewReplayCarriedHunk[] => {
-      if (replayOperation?.status !== 'applied' || !replayOperation.transition.preserved.includes('build_review'))
+      // A replay may reopen this gate because another hunk changed while a
+      // different hunk is still exactly proven.  The applied replay tuple and
+      // the per-hunk content/dependency proof below authorize that carry; a
+      // whole-gate preservation would make partial review impossible.
+      if (
+        replayOperation?.status !== 'applied' ||
+        replayOperation.replay.kind === 'unproved' ||
+        // Legacy records predate the proved/unproved tuple. They have no
+        // per-hunk replay proof, so retain the old whole-gate marker only for
+        // that historical shape; current operations never use this branch.
+        (replayOperation.replay.kind === undefined && !replayOperation.transition.preserved.includes('build_review'))
+      )
         return [];
       const candidates = artifacts.filter(
         (artifact) =>
@@ -5198,7 +5253,7 @@ export class DefaultStepRunner implements StepRunner {
               : [];
           })
         : [];
-    const aggregate = joinBuildReviewRubricOutcomes({
+    let aggregate = joinBuildReviewRubricOutcomes({
       lapId,
       snapshotDigest: inputs.sourceSnapshot.digest,
       ...(inputs.securitySourceSnapshot === undefined
@@ -5214,6 +5269,8 @@ export class DefaultStepRunner implements StepRunner {
           }),
       blockingLapLimits: await this.lapLimitedBuildReviewRubricsFor(config, lapId, child),
     });
+    const reviewCoverage = await this.currentBuildReviewAggregateCoverage(aggregate, child);
+    if (reviewCoverage !== undefined) aggregate = { ...aggregate, reviewCoverage };
     const aggregatePath = join(effectivePipelineDir, 'build-review.json');
     const effective = await this.buildReviewEffectiveResolver(this.projectDir, aggregate, {
       emit: (event) => this.events?.emit(event),
@@ -6424,7 +6481,7 @@ export class DefaultStepRunner implements StepRunner {
     readonly config: ReturnType<typeof resolveBuildReviewConfig>;
     readonly child?: import('./child-context.js').ChildId;
   }): Promise<StepRunResult> {
-    const aggregate = joinBuildReviewRubricOutcomes({
+    let aggregate = joinBuildReviewRubricOutcomes({
       lapId: input.lapId,
       snapshotDigest: input.inputs.sourceSnapshot.digest,
       results: { testQuality: { kind: 'skipped', rubric: 'testQuality', reason: 'disabled' } },
@@ -6432,6 +6489,8 @@ export class DefaultStepRunner implements StepRunner {
       currentCustomRubrics: input.currentCustomRubrics,
       blockingLapLimits: await this.lapLimitedBuildReviewRubricsFor(input.config, input.lapId, input.child),
     });
+    const reviewCoverage = await this.currentBuildReviewAggregateCoverage(aggregate, input.child);
+    if (reviewCoverage !== undefined) aggregate = { ...aggregate, reviewCoverage };
     // An infrastructure-only lap belongs to the mechanical retry lane: below
     // the allowance no aggregate, effective resolution, or verdict may exist,
     // so completion stays absent and no semantic route can observe the lap.
@@ -7776,6 +7835,78 @@ export class DefaultStepRunner implements StepRunner {
     }
     await this.stampBuildReviewVerdict(child);
     return { success: true, output: JSON.stringify(verdict) };
+  }
+
+  /**
+   * The aggregate is the replay reader's artifact, while individual rubric
+   * records are the writers.  Assemble a single authority only when every
+   * current, successful rubric wrote valid typed coverage.  In particular do
+   * not turn a partially persisted PASS into reusable evidence.
+   */
+  private async currentBuildReviewAggregateCoverage(
+    aggregate: BuildReviewAggregate,
+    child?: import('./child-context.js').ChildId,
+  ): Promise<ReviewCoverage | undefined> {
+    if (aggregate.verdict !== 'PASS') return undefined;
+    const rubricIds = [
+      ...Object.values(aggregate.results)
+        .filter((result) => result.kind === 'judged' && result.verdict === 'PASS')
+        .map((result) => result.rubric),
+      ...Object.entries(aggregate.customResults ?? {})
+        .filter(([, member]) => member.result.kind === 'judged' && member.result.verdict === 'PASS')
+        .map(([rubric]) => rubric),
+    ];
+    if (rubricIds.length === 0) return undefined;
+    const artifacts = await Promise.all(
+      rubricIds.map((rubric) =>
+        readBuildReviewBranchArtifact(
+          this.projectDir,
+          rubric,
+          aggregate.lapId,
+          aggregate.snapshotDigest,
+          {
+            readFile: async (path) => readFile(path, 'utf-8'),
+            mkdir: async (path) => {
+              await mkdir(path, { recursive: true });
+            },
+            writeFile,
+            rename,
+          },
+          child,
+        ),
+      ),
+    );
+    if (artifacts.some((artifact) => artifact?.reviewCoverage === undefined)) return undefined;
+    const coverage = artifacts.map((artifact) => artifact!.reviewCoverage!);
+    const first = coverage[0]!;
+    if (
+      coverage.some(
+        (entry) =>
+          entry.gate !== 'build_review' ||
+          entry.scope.feature !== first.scope.feature ||
+          entry.scope.child !== first.scope.child ||
+          entry.base !== first.base ||
+          entry.head !== first.head ||
+          entry.engineContentStamp !== first.engineContentStamp,
+      )
+    )
+      return undefined;
+    const units = coverage.flatMap((entry) => entry.units);
+    if (new Set(units.map((unit) => unit.key)).size !== units.length) return undefined;
+    const digest = (values: readonly string[]) => sha256(JSON.stringify([...values].sort()));
+    return captureReviewCoverage(
+      { scope: first.scope, base: first.base, head: first.head, units },
+      {
+        gate: 'build_review',
+        attempt: String(aggregate.lapId),
+        engineContentStamp: first.engineContentStamp!,
+        bundle: 'build-review-aggregate-v1',
+        policyDigest: digest(coverage.map((entry) => entry.policyDigest)),
+        sourceDigest: digest(coverage.map((entry) => entry.sourceDigest)),
+        projectionVersion: 'build-review-aggregate-v1',
+        contractVersion: digest(coverage.map((entry) => entry.contractVersion ?? '')),
+      },
+    );
   }
 
   private buildReviewPipelineDir(child?: import('./child-context.js').ChildId): string {

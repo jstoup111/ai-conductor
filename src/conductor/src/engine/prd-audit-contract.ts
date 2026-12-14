@@ -37,6 +37,9 @@ export interface PrdAuditCriterionJudgment {
   readonly criterion: PrdAuditCriterionReference;
   /** Canonical, active criterion id added by the engine after resolution. */
   readonly criterionId: string;
+  /** Engine-stamped attempt that actually produced this criterion's grade.
+   * Optional keeps historical verdicts readable. */
+  readonly judgingAttempt?: string;
   readonly grade: PrdAuditJudgmentGrade;
   readonly evidence: string;
   readonly rationale: string;

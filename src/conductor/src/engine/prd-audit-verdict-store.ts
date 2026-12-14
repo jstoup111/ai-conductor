@@ -118,9 +118,10 @@ function validSupportingReference(value: unknown): value is PrdAuditSupportingRe
     );
   if (value.kind === 'requirement')
     return (
-      exactKeys(value, ['kind', 'path', 'requirementId']) &&
+      exactKeys(value, ['kind', 'path', 'requirementId', ...('digest' in value ? ['digest'] : [])]) &&
       nonEmptyText(value.path) &&
-      nonEmptyText(value.requirementId)
+      nonEmptyText(value.requirementId) &&
+      (value.digest === undefined || /^sha256:[a-f0-9]{64}$/.test(String(value.digest)))
     );
   return (
     value.kind === 'task-evidence' &&
@@ -150,6 +151,7 @@ function validCriterionJudgment(value: unknown): boolean {
     !Number.isInteger(value.criterion.ordinal) ||
     value.criterion.ordinal < 1 ||
     !nonEmptyText(value.criterionId) ||
+    (value.judgingAttempt !== undefined && !nonEmptyText(value.judgingAttempt)) ||
     !nonEmptyText(value.evidence) ||
     !nonEmptyText(value.rationale) ||
     !Array.isArray(value.requirementAssociations) ||
@@ -165,6 +167,7 @@ function validCriterionJudgment(value: unknown): boolean {
       exactKeys(value, [
         'criterion',
         'criterionId',
+        ...('judgingAttempt' in value ? ['judgingAttempt'] : []),
         'grade',
         'evidence',
         'rationale',
@@ -180,6 +183,7 @@ function validCriterionJudgment(value: unknown): boolean {
       exactKeys(value, [
         'criterion',
         'criterionId',
+        ...('judgingAttempt' in value ? ['judgingAttempt'] : []),
         'grade',
         'evidence',
         'rationale',
@@ -198,6 +202,7 @@ function validCriterionJudgment(value: unknown): boolean {
     exactKeys(value, [
       'criterion',
       'criterionId',
+      ...('judgingAttempt' in value ? ['judgingAttempt'] : []),
       'grade',
       'evidence',
       'rationale',

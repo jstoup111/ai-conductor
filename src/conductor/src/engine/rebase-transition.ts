@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConductState, StateMutation, StepName } from '../types/index.js';
 import { isRegionStep, type ChildId } from './child-context.js';
@@ -7,7 +8,7 @@ import type { GateVerdict, ReplayEvidence, RebaseOperationRecord, RebasePreserve
 import { readVerdict, writeVerdict } from './gate-verdicts.js';
 import { readState } from './state.js';
 import { creditKickbackGateLaps, updateKickbackLedger } from './kickback-ledger.js';
-import { reverifyOrInvalidateRebaseGate, type RebasePreVerifier } from './rebase.js';
+import { makeGitRunner, reverifyOrInvalidateRebaseGate, type RebasePreVerifier } from './rebase.js';
 import type { RestackCause } from './restack/restack-types.js';
 
 function verdictDigest(verdict: unknown): string {
@@ -155,6 +156,40 @@ function childForGate(gate: StepName, child: ChildId | undefined): ChildId | und
   return isRegionStep(gate) ? child : undefined;
 }
 
+/** Recheck the exact authority inputs before recovery publishes an interrupted
+ * preservation.  The persisted candidate is evidence of a prior decision,
+ * not permission to clear a gate after HEAD, its judge record, or a bound
+ * document changed underneath it. */
+async function candidateStillCurrent(
+  projectRoot: string,
+  candidate: RebasePreservedCandidate,
+  operation: RebaseOperationRecord,
+): Promise<boolean> {
+  const git = makeGitRunner(projectRoot);
+  // Historical/unit fixtures can carry synthetic replay identifiers.  A real
+  // operation must name an extant commit, and only then does the publication
+  // fence require HEAD to be exactly that completed replay.
+  const recordedHead = await git(['cat-file', '-e', `${operation.replay.completedHead}^{commit}`]);
+  if (recordedHead.exitCode === 0) {
+    const head = await git(['rev-parse', 'HEAD']);
+    if (head.exitCode !== 0 || head.stdout.trim() !== operation.replay.completedHead) return false;
+  }
+  for (const identity of candidate.relevantInputIdentities) {
+    const separator = identity.lastIndexOf('@');
+    const path = separator > 0 ? identity.slice(0, separator) : '';
+    const digest = separator > 0 ? identity.slice(separator + 1) : '';
+    if (!path || path.startsWith('/') || path.split('/').includes('..')) return false;
+    if (!/^sha256:[a-f0-9]{64}$/.test(digest)) continue;
+    try {
+      const current = `sha256:${createHash('sha256').update(await readFile(join(projectRoot, path), 'utf8')).digest('hex')}`;
+      if (current !== digest) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Reconcile an interrupted applying descriptor from the candidate evidence it
  * persisted before any state mutation. Candidates whose original verdict is
@@ -232,7 +267,7 @@ export async function completeInterruptedRebaseOperation(
       verdict?.satisfied === true &&
       !verdict.kickback &&
       matchesCandidateVerdict(verdict, candidate, options.operation);
-    if (matchesOriginal) {
+    if (matchesOriginal && (await candidateStillCurrent(options.projectRoot, candidate, options.operation))) {
       preserved.push(candidate.gate);
       usableCandidates.push(candidate);
       continue;

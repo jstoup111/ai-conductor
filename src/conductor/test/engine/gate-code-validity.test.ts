@@ -661,7 +661,7 @@ describe('gateVerdictStillValid', () => {
     });
     await expect(
       gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, secondCompleted),
-    ).resolves.toBe('rerun');
+    ).resolves.toBe('preserve');
   });
 
   it('allows an applied operation to record completed BUILD without inventing a build verdict', async () => {

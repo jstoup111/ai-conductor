@@ -11915,7 +11915,12 @@ export class Conductor {
                   incompleteScopedCoverage =
                     stored.kind === 'present' &&
                     stored.value.assignment !== undefined &&
-                    stored.value.reviewCoverage === undefined;
+                    stored.value.reviewCoverage === undefined &&
+                    // A recorded finding is a complete current judgment but
+                    // intentionally not replay authority.  Its existing
+                    // route must remain visible instead of being rewritten as
+                    // an incomplete scoped pass.
+                    prdAuditRoute?.kind !== 'record';
                 } else if (memberName === 'architecture_review_as_built') {
                   const stored = await readAsBuiltVerdict(this.projectRoot);
                   incompleteScopedCoverage =

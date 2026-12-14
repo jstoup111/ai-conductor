@@ -226,7 +226,7 @@ export interface PrdAuditProjection {
 
 export type PrdAuditDependencyReference =
   | { readonly kind: 'criterion'; readonly id: string; readonly digest: string }
-  | { readonly kind: 'requirement'; readonly path: string; readonly requirementId: string }
+  | { readonly kind: 'requirement'; readonly path: string; readonly requirementId: string; readonly digest?: string }
   | { readonly kind: 'task-evidence'; readonly taskId: string; readonly digest: string };
 
 export interface PrdAuditAssignmentUnit {
@@ -317,7 +317,10 @@ interface PrdAuditStoryRequirementReference {
 }
 
 type PrdAuditCriterionWithoutRequirements = Omit<PrdAuditProjection['criteria'][number], 'requirementAssociations'>;
-type PrdAuditRequirementSource = { readonly path: string; readonly requirements: readonly { readonly id: string }[] };
+type PrdAuditRequirementSource = {
+  readonly path: string;
+  readonly requirements: readonly { readonly id: string; readonly text: string }[];
+};
 
 function criteriaFromStories(stories: string): {
   readonly criteria: readonly PrdAuditCriterionWithoutRequirements[];
@@ -401,6 +404,7 @@ function digest(value: string): string {
 export function buildPrdAuditAssignment(
   criteria: PrdAuditProjection['criteria'],
   tasks: PrdAuditProjection['tasks'],
+  requirementSources: readonly PrdAuditRequirementSource[] = [],
 ): PrdAuditAssignment {
   const tasksByStory = new Map<string, readonly { readonly id: string; readonly doneWhen: readonly string[] }[]>();
   for (const task of tasks) {
@@ -426,7 +430,16 @@ export function buildPrdAuditAssignment(
         taskEvidence,
         dependencies: [
           { kind: 'criterion' as const, id: criterion.id, digest: digest(criterion.text) },
-          ...requirementAssociations.map((association) => ({ kind: 'requirement' as const, ...association })),
+          ...requirementAssociations.map((association) => {
+            const requirement = requirementSources
+              .find((source) => source.path === association.path)
+              ?.requirements.find((candidate) => candidate.id.toUpperCase() === association.requirementId);
+            return {
+              kind: 'requirement' as const,
+              ...association,
+              ...(requirement === undefined ? {} : { digest: digest(requirement.text) }),
+            };
+          }),
           ...taskEvidence.map((evidence) => ({ kind: 'task-evidence' as const, ...evidence })),
         ],
       };
@@ -449,7 +462,8 @@ function validAssignmentReference(reference: unknown): reference is PrdAuditDepe
       typeof candidate.path === 'string' &&
       candidate.path.length > 0 &&
       typeof candidate.requirementId === 'string' &&
-      candidate.requirementId.length > 0
+      candidate.requirementId.length > 0 &&
+      (candidate.digest === undefined || (typeof candidate.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(candidate.digest)))
     );
   return (
     candidate.kind === 'task-evidence' &&
@@ -484,7 +498,7 @@ export function selectPrdAuditAssignment(
     reference.kind === 'criterion'
       ? `criterion\u0000${reference.id}\u0000${reference.digest}`
       : reference.kind === 'requirement'
-        ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
+        ? `requirement\u0000${reference.path}\u0000${reference.requirementId}\u0000${reference.digest ?? ''}`
         : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
   const changed = new Set(changedDependencies.map(identity));
   const units = candidate.units as readonly PrdAuditAssignmentUnit[];
@@ -958,7 +972,7 @@ export async function buildPrdAuditProjectionCore(
     version: PRD_AUDIT_PROJECTION_VERSION,
     plan: { intent },
     criteria,
-    assignment: buildPrdAuditAssignment(criteria, tasks),
+    assignment: buildPrdAuditAssignment(criteria, tasks, 'sources' in prd ? prd.sources : []),
     tasks,
     unverifiedDoneWhen: dependencies.collectUnverifiedDoneWhenChecks(taskStatus),
     prd,
