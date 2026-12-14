@@ -185,13 +185,7 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
   });
 
   // Covers: task:8
-  it.each([
-    ['the task-status file is missing', async (root: string) => rm(join(root, '.pipeline', 'task-status.json'))],
-    [
-      'the task-status file is invalid JSON',
-      async (root: string) => writeFile(join(root, '.pipeline', 'task-status.json'), '{not json'),
-    ],
-  ])('dispatches BUILD before marking it done when %s', async (_name, corruptStatus) => {
+  async function expectUnreadableStatusDispatch(corruptStatus: (root: string) => Promise<void>) {
     const { root, statePath } = await fixture('completed');
     await corruptStatus(root);
 
@@ -200,6 +194,14 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
     expect(statuses).toHaveLength(1);
     expect(statuses[0]).not.toBe('done');
     await expect(readVerdict(root, 'build')).resolves.not.toMatchObject({ outcome: 'no-work-owed' });
+  }
+
+  it('dispatches BUILD before marking it done when the task-status file is missing', async () => {
+    await expectUnreadableStatusDispatch(async (root) => rm(join(root, '.pipeline', 'task-status.json')));
+  });
+
+  it('dispatches BUILD before marking it done when the task-status file is invalid JSON', async () => {
+    await expectUnreadableStatusDispatch(async (root) => writeFile(join(root, '.pipeline', 'task-status.json'), '{not json'));
   });
 
   // Covers: task:8
@@ -218,13 +220,7 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
   });
 
   // Covers: task:8
-  it.each([
-    ['the plan file is missing', async (root: string) => rm(join(root, '.docs', 'plans', 'demo.md'))],
-    [
-      'the plan has no parseable tasks',
-      async (root: string) => writeFile(join(root, '.docs', 'plans', 'demo.md'), '# Plan without task headings\n'),
-    ],
-  ])('takes the existing empty-plan terminal path, rather than no-work-owed, when %s', async (_name, prepare) => {
+  async function expectEmptyPlanTerminalPath(prepare: (root: string) => Promise<void>) {
     const settled = await fixture('completed');
     const bypassed = await fixture('completed');
     await Promise.all([prepare(settled.root), prepare(bypassed.root)]);
@@ -240,6 +236,15 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
     expect(settledRun.build).toBeDefined();
     await expect(readVerdict(settled.root, 'build')).resolves.not.toMatchObject({ outcome: 'no-work-owed' });
     await expect(readVerdict(bypassed.root, 'build')).resolves.not.toMatchObject({ outcome: 'no-work-owed' });
+  }
+
+  it('takes the existing empty-plan terminal path when the plan file is missing', async () => {
+    await expectEmptyPlanTerminalPath(async (root) => rm(join(root, '.docs', 'plans', 'demo.md')));
+  });
+
+  it('takes the existing empty-plan terminal path when the plan has no parseable tasks', async () => {
+    await expectEmptyPlanTerminalPath(async (root) =>
+      writeFile(join(root, '.docs', 'plans', 'demo.md'), '# Plan without task headings\n'));
   });
 
   // Covers: task:8
