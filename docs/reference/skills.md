@@ -774,10 +774,17 @@ the aggregate gate. Scoped success alone never satisfies that gate.
   `FIXABLE` criteria from `.pipeline/prd-audit.json`, the `REMEDIABLE` findings from
   `.pipeline/architecture-review-as-built.json`, and any refusal decisions as required references. It
   adds bounded excerpts of `.pipeline/build-stall-question.md` or `.pipeline/test-failures.md`, the
-  owning active-plan tasks, the pending as-built findings and prior laps from the kickback ledger, and
-  the accepted vocabulary. An unreadable source or an oversized dimension halts `mechanical` with
-  `remediation projection input fault:`, naming the source, the dimension, and the actual size
-  against the limit. A `build_review` FAIL no longer dispatches `/remediate`: it routes straight
+  owning active-plan tasks, and the accepted vocabulary. Remediation history (pending as-built
+  findings, prior as-built cases, prior laps from the kickback ledger, and refusals) is not inlined.
+  The engine writes it to two per-attempt files, `.pipeline/remediation-history/<id>.active.json` and
+  `<id>.resolved.json`, and the projection carries only a `history` index: each file's `path` and
+  `digest`, plus ids and counts per dimension. The planner reads the active file in full, and the
+  resolved file only when a finding may recur a resolved case. A missing or unreadable history file
+  requires a `halt` disposition. History has no byte limit. An unreadable source, a history-file write
+  failure, or a `required-references`, `tasks`, or `total` dimension over its limit halts `mechanical`
+  with `remediation projection input fault:`, naming the source, the dimension, and the actual size
+  against the limit. An unreadable case store, or a prior case's repair task missing from the active
+  plan, halts `needs-human`. A `build_review` FAIL no longer dispatches `/remediate`: it routes straight
   back to `build` with its own best-effort `plan contract:` and `prior attempts:` pointer lines (see
   [gates](../explanation/gates.md#where-a-build_review-fail-goes)).
 - **Outputs** — in gap-plan mode, a native structured result in contract `version: 'v1'`. Each

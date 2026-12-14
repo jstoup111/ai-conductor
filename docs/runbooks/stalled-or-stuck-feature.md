@@ -2280,7 +2280,8 @@ confirm the record itself in `.pipeline/build-review-dispositions.json`.
 | HALT text | `HALT.class` | Meaning |
 | --- | --- | --- |
 | `Remediation planner fault: <fault>`, after the gate's own halt reason | the gate's terminal class | The bounded planner retries are exhausted. `<fault>` is the last attempt's fault |
-| `remediation projection input fault: source <source>, dimension <dimension> (actual <n>, limit <n>): <detail>` | `mechanical` | The engine could not prepare the planner input. The source was unreadable, stale, or a prior contract version, or a dimension exceeded its byte limit |
+| `remediation projection input fault: source <source>, dimension <dimension> (actual <n>, limit <n>): <detail>` | `mechanical`, except as below | The engine could not prepare the planner input. The source was unreadable, stale, or a prior contract version; the `history snapshot` write under `.pipeline/remediation-history/` failed; or the `required-references`, `tasks`, or `total` dimension exceeded its byte limit. Remediation history has no byte limit |
+| `remediation projection input fault: source remediation case store: <detail>`, or `source active plan: <detail>` when the missing task is a prior as-built repair task | `needs-human` | The as-built case store is unreadable, or a repair task recorded in prior as-built history is gone from the active plan. Decide whether that prior case was superseded before resuming |
 | `remediate gap-plan cannot enforce its native output schema: candidate set [...]` | `mechanical` | No configured provider declares `nativeSchemaCapability.nativeOutputSchema` |
 
 A build-stall halt keeps the original stall question as its first lines.

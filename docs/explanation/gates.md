@@ -558,8 +558,11 @@ Each as-built finding id is minted per attempt, so a reworded re-raise of an alr
 carries a new id. Identity across attempts is therefore a planner judgement, recorded as durable case
 history in `remediation-cases.json` (`asBuiltCases`):
 
-1. The remediation projection supplies `priorAsBuiltCases` — each case's id, status, recurrence count,
-   source summaries and references, and repair tasks with their resolution.
+1. The engine writes `priorAsBuiltCases` — each case's id, status, recurrence count, source summaries
+   and references, and repair tasks with their resolution — to the attempt's remediation history files
+   under `.pipeline/remediation-history/`. Open cases, and resolved cases with a still-pending source,
+   go to the active file; other resolved cases go to the resolved file. The planner input carries only
+   their ids.
 2. The planner answers every as-built finding with a `reconciliation` relation and a non-empty reason:
    `same` (the same unresolved case), `recurrence` (an earlier repair recurred), `materially-changed`
    (related, but a materially different failure), or `new`. Every relation except `new` names a
@@ -577,8 +580,8 @@ history in `remediation-cases.json` (`asBuiltCases`):
    resolves every open case. Resolved and `needs-human` cases stay in the history.
 
 These faults halt `needs-human` rather than `mechanical`: an unreadable case store or case-store write
-fault, prior-case history over its projection size limit, and a prior case's repair task missing from
-the active plan.
+fault, and a prior case's repair task missing from the active plan. History size never halts: the
+history files have no byte limit. A history-file write failure halts `mechanical`.
 
 ### Per-task `Done when:` evidence
 
