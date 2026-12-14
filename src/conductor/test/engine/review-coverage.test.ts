@@ -403,7 +403,7 @@ describe('review coverage on rebase operations', () => {
         removals: [{ key: 'retired', attribution: 'reviewer-current', disposition: 'assessed' }],
       },
     },
-  ])('refuses $name when joining partial review coverage', ({ fresh }) => {
+  ])('refuses $name without creating rereadable replay authority', ({ fresh }) => {
     const prior = reusableCoverage({
       attempt: 'attempt-prior',
       units: [
