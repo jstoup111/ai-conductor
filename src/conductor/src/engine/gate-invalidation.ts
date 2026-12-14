@@ -379,8 +379,10 @@ export function classifyReplayGateInvalidation(
     // which do not own review authority (notably restack queue previews);
     // ordinary rebase supplies it for every active gate.
     const coverage = coverageByGate?.[gate];
+    const requiresCoverage = isFeatureScopedReview(surface);
     const compatibleCoverage =
       coverageByGate === undefined ||
+      !requiresCoverage ||
       (coverage !== undefined && compareReviewCoverage(coverage.prior, coverage.current).kind === 'available');
     const decision =
       compatibleCoverage &&

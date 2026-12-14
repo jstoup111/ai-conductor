@@ -538,7 +538,7 @@ function withBuildReviewCoverage(
   child?: import('./child-context.js').ChildId,
 ): BuildReviewBranchArtifactWrite {
   const successful = artifact.result.kind === 'judged' && artifact.result.verdict === 'PASS';
-  const paths = deriveChangedFileReferences(inputs.sourceSnapshot.diff).map((change) => change.path);
+  const paths = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '').map((change) => change.path);
   if (!successful || paths.length === 0 || artifact.reviewCoverage !== undefined) return artifact;
   // Development checkouts legitimately have the engine's `dev` sentinel. It
   // is not acceptable replay authority, so derive the same bounded identity

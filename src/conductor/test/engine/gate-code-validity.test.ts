@@ -69,7 +69,25 @@ async function commit({ repo, git }: Scratch, files: Record<string, string>, mes
 
 async function writeBuildReviewIdentity(s: Scratch, codeStamp: string, runId = 'run-1') {
   const lapId = `lap-${codeStamp}`;
-  const artifact = JSON.stringify({ codeStamp, lapId });
+  const artifact = JSON.stringify({
+    codeStamp,
+    lapId,
+    reviewCoverage: {
+      version: 1,
+      scope: { feature: 'fixture-feature' },
+      gate: 'build_review',
+      attempt: lapId,
+      base: codeStamp,
+      head: codeStamp,
+      policyDigest: `sha256:${'a'.repeat(64)}`,
+      sourceDigest: `sha256:${'b'.repeat(64)}`,
+      engineContentStamp: 'c'.repeat(12),
+      bundle: 'fixture-build-review',
+      projectionVersion: 'fixture-v1',
+      contractVersion: 'fixture-v1',
+      units: [{ key: 'fixture-unit', references: [{ kind: 'git-object', value: codeStamp }] }],
+    },
+  });
   await mkdir(join(s.repo, '.pipeline'), { recursive: true });
   await writeFile(join(s.repo, BUILD_REVIEW_VERDICT), artifact);
   await writeFile(join(s.repo, '.pipeline', 'conduct-session-id'), runId);

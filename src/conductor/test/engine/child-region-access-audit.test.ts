@@ -30,7 +30,7 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
   'engine/conductor.ts:readKickbackLedger': 11,
   'engine/conductor.ts:readVerdict': 5,
   'engine/conductor.ts:updateKickbackLedger': 5,
-  'engine/conductor.ts:writeVerdict': 3,
+  'engine/conductor.ts:writeVerdict': 4,
   'engine/daemon-observe-cli.ts:readKickbackLedger': 1,
   'engine/daemon-rekick.ts:readKickbackLedger': 3,
   'engine/finish-publication-production.ts:readAllVerdicts': 1,
@@ -47,6 +47,7 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
   'engine/rebase-transition.ts:writeVerdict': 3,
   'engine/rebase.ts:readVerdict': 5,
   'engine/rebase.ts:writeVerdict': 4,
+  'engine/step-runners.ts:readVerdict': 1,
   'engine/remediation-caps.ts:readKickbackLedger': 3,
   'engine/restack/restack-transition.ts:readVerdict': 2,
   'engine/rewind.ts:ConductStateStore.applyBatch': 3,
@@ -70,6 +71,7 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
  */
 const CONDUCTOR_WRITE_VERDICT_CLASSIFICATIONS: Readonly<Record<string, Classification>> = {
   prd_audit: 'whole-feature-only',
+  'validation-member': 'whole-feature-only',
   build_review: 'child-aware',
   'current-step': 'child-aware',
 };
@@ -163,6 +165,7 @@ function accessKey(site: string): string {
 function conductorWriteVerdictIdentity(args: readonly string[]): string | undefined {
   const step = args[1]?.replace(/\s+/g, '');
   if (step === "'prd_audit'" || step === '"prd_audit"') return 'prd_audit';
+  if (step === 'memberName') return 'validation-member';
   if (step === "'build_review'" || step === '"build_review"') return 'build_review';
   if (step === 'step.name') return 'current-step';
   return undefined;
@@ -194,6 +197,7 @@ function isWholeFeatureOnly(call: CallSite): boolean {
     ((path === 'engine/rebase-transition.ts' || path === 'engine/rebase.ts') &&
       (accessor === 'readVerdict' || accessor === 'writeVerdict') &&
       (gate === "'rebase'" || gate === "'coverage_binding'")) ||
+    (path === 'engine/step-runners.ts' && accessor === 'readVerdict' && gate === "'rebase'") ||
     (path === 'engine/routing/routed-exit.ts' && accessor === 'writeVerdict') ||
     (path === 'engine/kickback-ledger.ts' && accessor === 'bumpKickbackGate')
   );

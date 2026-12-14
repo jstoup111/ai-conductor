@@ -3313,11 +3313,46 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
 
     expect(res).toBe('rebased');
     expect(invalidated).toEqual([
-      { type: 'rebase_gate_invalidated', gate: 'build_review', matchedPaths: [] },
-      { type: 'rebase_gate_invalidated', gate: 'test_suite', matchedPaths: ['src/sibling.ts'] },
-      { type: 'rebase_gate_invalidated', gate: 'manual_test', matchedPaths: ['src/sibling.ts'] },
-      { type: 'rebase_gate_invalidated', gate: 'prd_audit', matchedPaths: [] },
-      { type: 'rebase_gate_invalidated', gate: 'architecture_review_as_built', matchedPaths: [] },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'build_review',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'replay changed reviewed inputs',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'test_suite',
+        matchedPaths: ['src/sibling.ts'],
+        owner: { kind: 'feature' },
+        reason: 'replay changed reviewed inputs',
+        scope: 'subset',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'manual_test',
+        matchedPaths: ['src/sibling.ts'],
+        owner: { kind: 'feature' },
+        reason: 'replay changed reviewed inputs',
+        scope: 'subset',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'prd_audit',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'replay changed reviewed inputs',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'architecture_review_as_built',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'replay changed reviewed inputs',
+        scope: 'full',
+      },
     ]);
     // The applied decision invalidates these gates because their prior passes
     // are not applicable in this fixture; candidate preservation must never
