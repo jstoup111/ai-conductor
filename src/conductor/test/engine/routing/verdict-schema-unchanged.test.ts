@@ -50,7 +50,7 @@ describe('gate verdict contracts around residue routing', () => {
           kind: 'valid', itemId: 'residue-1', child: 1, candidates: [1], rationale: 'The only declared child can repair it.',
         }],
       },
-      sourceCommit: '8aedc143fa',
+      sourceCommit: 'fac018f5b1',
       prdAudit: { version: 'v1', schemaSha256: schemaDigests.prdAudit.schemaSha256 },
       asBuilt: { version: 'v2', schemaSha256: schemaDigests.asBuilt.schemaSha256 },
     });
