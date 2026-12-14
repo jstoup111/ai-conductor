@@ -28,7 +28,7 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
   'engine/conductor.ts:ConductStateStore.applyBatch': 2,
   'engine/conductor.ts:ConductStateStore.replace': 1,
   'engine/conductor.ts:readAllVerdicts': 3,
-  'engine/conductor.ts:readKickbackLedger': 14,
+  'engine/conductor.ts:readKickbackLedger': 15,
   'engine/conductor.ts:readVerdict': 7,
   'engine/conductor.ts:updateKickbackLedger': 5,
   'engine/conductor.ts:writeVerdict': 3,

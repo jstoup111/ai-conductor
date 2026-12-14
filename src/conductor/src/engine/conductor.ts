@@ -485,8 +485,8 @@ import {
 } from './kickback-ledger.js';
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
 import { resolveVerifiedRepairPolicyForWorktree } from './verified-repair-policy.js';
+import { evaluateVerifiedRepairComparison } from './verified-repair-comparison.js';
 import {
-  evaluateVerifiedRepairComparison,
   evaluateVerifiedRepairEligibility,
   readVerifiedRepairBaseline,
   type VerifiedRepairEvidence,
