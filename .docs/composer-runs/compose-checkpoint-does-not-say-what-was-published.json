@@ -51,6 +51,18 @@
           "sha256": "eef9420857d8365957bd795f09449170e0dae1ef1e25eeed52ce86d6db6d7497"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:55:05.880Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/compose-checkpoint-does-not-say-what-was-published.md",
+          "sha256": "7e3fa3d7d4e674beb2b332ef9649c7c817f224d3139249678c737e3dbfb326ae"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +88,12 @@
       {
         "path": ".docs/stories/compose-checkpoint-does-not-say-what-was-published.md",
         "sha256": "eef9420857d8365957bd795f09449170e0dae1ef1e25eeed52ce86d6db6d7497"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/compose-checkpoint-does-not-say-what-was-published.md",
+        "sha256": "7e3fa3d7d4e674beb2b332ef9649c7c817f224d3139249678c737e3dbfb326ae"
       }
     ]
   },
@@ -110,11 +128,17 @@
         "Separate branch progress from PR failures, preserve proven PR success, and distinguish no new edits from pending retries."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Report publication progress at the actual failure stage. Preserve clean retries. Independent coverage passed for all seven criteria and contradiction review passed."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:52:38.426Z"
+    "at": "2026-12-14T01:55:05.880Z"
   }
 }
