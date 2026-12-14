@@ -468,8 +468,17 @@ describe('PRD audit typed provider dispatch', () => {
       nativeSchema: PRD_AUDIT_JUDGMENT_SCHEMA,
     });
     expect(dispatchedProjection(codexInvoke)).toEqual(dispatchedProjection(claude.invoke));
-    const { attemptId: _claudeAttempt, ...claudeComparable } = claudeVerdict;
-    const { attemptId: _codexAttempt, ...codexComparable } = codexVerdict;
+    const {
+      attemptId: _claudeAttempt,
+      reviewCoverage: { attempt: _claudeCoverageAttempt, ...claudeCoverage },
+      ...claudeComparable
+    } = claudeVerdict;
+    const {
+      attemptId: _codexAttempt,
+      reviewCoverage: { attempt: _codexCoverageAttempt, ...codexCoverage },
+      ...codexComparable
+    } = codexVerdict;
+    expect(codexCoverage).toEqual(claudeCoverage);
     expect(codexComparable).toEqual(claudeComparable);
   });
 
