@@ -401,17 +401,21 @@ async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: s
       head: projection.changes.head,
       units: projection.criteria.map((criterion) => {
         const unit = projection.assignment.units.find((candidate) => candidate.criterionId === criterion.id);
-        const paths = [
-          ...new Set(
-            (unit?.dependencies ?? []).flatMap((dependency) =>
-              dependency.kind === 'implementation' || dependency.kind === 'requirement' ? [dependency.path] : [],
-            ),
-          ),
-        ];
+        const dependencies = unit?.dependencies ?? [];
+        const paths = dependencies.flatMap((dependency) =>
+          dependency.kind === 'implementation' || dependency.kind === 'requirement' ? [dependency.path] : [],
+        );
         return {
           key: `criterion:${criterion.id}`,
-          dependencies: (unit?.dependencies ?? []).map(prdDependencyIdentity),
-          references: paths.map((path) => ({ kind: 'artifact' as const, value: path })),
+          // ReviewCoverage dependencies model edges to other coverage-unit
+          // keys. PRD assignment dependencies are evidence identities, so
+          // retain them as engine-owned references instead of manufacturing
+          // unresolved unit edges.
+          dependencies: [],
+          references: [
+            ...new Set(paths),
+            ...dependencies.map((dependency) => `dependency:${sha256(prdDependencyIdentity(dependency))}`),
+          ].map((path) => ({ kind: 'artifact' as const, value: path })),
         };
       }),
     },

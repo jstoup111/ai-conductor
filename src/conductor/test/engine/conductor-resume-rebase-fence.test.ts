@@ -243,8 +243,12 @@ describe('Conductor resume rebase-operation fence', () => {
       }),
     );
     expect(operationAtFirstDispatch).toMatchObject({ status: 'applied', appliedAt: expect.any(Number) });
+    // The interrupted legacy candidate has no verifiable gap inventory. It
+    // completes the operation by reopening the suite, rather than publishing
+    // an unverifiable preserved pass.
     await expect(readVerdict(projectRoot, 'test_suite')).resolves.toMatchObject({
-      preservation: { gate: 'test_suite', operationId: 'rebase-operation-1' },
+      satisfied: false,
+      kickback: { from: 'rebase', evidence: 'replay preservation gap is unavailable' },
     });
     await expect(readVerdict(projectRoot, 'build_review')).resolves.toMatchObject({ satisfied: true });
 

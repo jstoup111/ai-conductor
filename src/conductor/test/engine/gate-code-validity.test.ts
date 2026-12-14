@@ -593,7 +593,11 @@ describe('gateVerdictStillValid', () => {
     };
     const identity = await writeBuildReviewIdentity(s, original);
     const firstLink = { operationId: 'first-move', replay: firstReplay };
-    const secondLink = { operationId: 'second-move', replay: secondReplay };
+    const secondLink = {
+      operationId: 'second-move',
+      replay: secondReplay,
+      gap: { from: firstCompleted, to: firstCompleted, commits: [] },
+    };
 
     await writeVerdict(s.repo, 'build_review', {
       satisfied: true,

@@ -451,6 +451,7 @@ async function applyDecision(
   events: ConductorEventEmitter | undefined,
   cause?: RestackCause,
   opId?: string,
+  git?: GitRunner,
 ): Promise<void> {
   if (outcome.kind !== 'changed' || outcome.replay === undefined) return;
   const transition = await applyRebaseTransition({
@@ -462,6 +463,7 @@ async function applyDecision(
     preserved: decision.preserved,
     preservedCandidates: decision.preservedCandidates,
     reverified: decision.reverified,
+    ...(git === undefined ? {} : { git }),
     ...(child === undefined ? {} : { child }),
     ...(cause === undefined ? {} : { cause }),
     ...(opId === undefined ? {} : { operationId: opId }),
@@ -583,6 +585,7 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
           options.events,
           options.cause,
           options.opId,
+          options.git,
         );
       });
       wouldInvalidate.set(options.activeChild, invalidated);

@@ -123,6 +123,12 @@ function validSupportingReference(value: unknown): value is PrdAuditSupportingRe
       nonEmptyText(value.requirementId) &&
       (value.digest === undefined || /^sha256:[a-f0-9]{64}$/.test(String(value.digest)))
     );
+  if (value.kind === 'implementation')
+    return (
+      exactKeys(value, ['kind', 'path', 'digest']) &&
+      nonEmptyText(value.path) &&
+      /^sha256:[a-f0-9]{64}$/.test(String(value.digest))
+    );
   return (
     value.kind === 'task-evidence' &&
     exactKeys(value, ['kind', 'taskId', 'digest']) &&

@@ -2722,8 +2722,9 @@ async function applicableOriginalPass(
   if (!isApplicableOriginalPass(verdict)) return undefined;
   const requiresCoverage = gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
   if (requiresCoverage) {
+    if (!git) return undefined;
     const coverage = await currentGateReviewCoverage(projectRoot, gate);
-    const currentCoverage = await currentGateReviewCoverageBinding(projectRoot, gate);
+    const currentCoverage = await currentGateReviewCoverageBinding(projectRoot, gate, git);
     if (
       coverage === null ||
       currentCoverage === null ||
@@ -3005,7 +3006,7 @@ export async function applyRebaseVerdicts(
           await Promise.all(
             Object.keys(GATE_SURFACE).map(async (gate) => {
               const coverage = await currentGateReviewCoverage(projectRoot, gate as StepName);
-              const current = await currentGateReviewCoverageBinding(projectRoot, gate as StepName);
+              const current = await currentGateReviewCoverageBinding(projectRoot, gate as StepName, git!);
               return [gate, coverage === null || current === null ? undefined : { prior: coverage, current }] as const;
             }),
           ),

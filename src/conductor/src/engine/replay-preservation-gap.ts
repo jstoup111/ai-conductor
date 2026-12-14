@@ -45,7 +45,11 @@ export async function validReplayPreservationGap(
   to: string,
   reviewedInputs: readonly string[],
 ): Promise<boolean> {
-  if (!gap || gap.from !== from || gap.to !== to) return false;
+  // Pre-gap authority predates the persisted hop inventory. It can prove
+  // only the degenerate interval where its original verdict already names
+  // the replay preimage; a non-empty interval still requires a recorded gap.
+  if (gap === undefined) return from === to;
+  if (gap.from !== from || gap.to !== to) return false;
   const expected = await captureReplayPreservationGap(git, from, to, reviewedInputs);
   return expected !== null && JSON.stringify(expected.commits) === JSON.stringify(gap.commits);
 }
