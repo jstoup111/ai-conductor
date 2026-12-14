@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "slug": "finish-phase-validator-re-opens-prd-audit-indefini",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-13-finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/finish-phase-validator-re-opens-prd-audit-indefini.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md"
+    }
+  ]
+}

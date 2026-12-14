@@ -134,13 +134,13 @@ As an operator, I want the new carrier to preserve the decisions the audit alrea
 #### Happy Path
 - Given complete clean criterion evidence, when the gate is evaluated, then it passes under the existing completion and preservation rules.
 - Given a valid FIXABLE finding with an admitted existing owner, when the repair route runs, then it uses the existing bounded append or existing-task disposition and preserves the current BUILD-dispatch accounting for lap and growth allowances.
-- Given a happy-path PLAN_GAP, when it is routed, then it requires the existing human plan decision; given a negative-path PLAN_GAP, it retains the existing record-and-ship behavior unless configured to halt.
+- Given a PLAN_GAP on a happy-path or a negative-path criterion, when it is routed, then it requires the existing human plan decision and halts as a plan gap (amended 2026-12-13 by #3326: the negative-path record-and-ship behavior is removed).
 - Given an OVER_SCOPE judgment marked within intent or outside intent without user-visible impact, when it is classified, then it remains recorded and non-blocking under current policy without creating new operator approval authority.
 
 #### Negative Paths
 - Given a proposed repair not owned by an active task, when repair admission checks it, then no new repair authority is inferred from a report, a requirement association or a no-owner scope observation.
 - Given an exhausted lap allowance without an eligible extension or an exhausted growth allowance, when the next admitted BUILD repair would dispatch, then the existing cap halt and pending-repair state are preserved rather than resetting the allowance during conversion.
-- Given a happy/negative criterion classification that cannot be resolved or configuration requiring all plan gaps to halt, when a PLAN_GAP is evaluated, then it cannot silently take the record-and-ship branch.
+- Given a happy/negative criterion classification that cannot be resolved, when a PLAN_GAP is evaluated, then it halts as a plan gap like every other PLAN_GAP and nothing is recorded as shippable (amended 2026-12-13 by #3326).
 - Given mixed blocking grades or incomplete evidence, when a recordable gap or widening is also present, then that recordable item cannot override the other blockers and pass the gate.
 
 ### Done When
