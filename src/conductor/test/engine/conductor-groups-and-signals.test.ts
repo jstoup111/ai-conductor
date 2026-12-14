@@ -1680,7 +1680,10 @@ describe('engine/conductor', () => {
         run: vi.fn(async (step: StepName, _state: ConductState, options?: StepRunOptions) => {
           resumed.push(step);
           if (step === 'manual_test') {
-            await writeFile(join(dir, '.pipeline/manual-test-results.md'), '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+            await writeFile(
+              join(dir, '.pipeline/manual-test-results.md'),
+              '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+            );
           } else if (step === 'prd_audit') {
             await writePrdAuditFixture(dir, options?.runId);
           }
