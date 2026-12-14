@@ -527,6 +527,46 @@ describe('PRD audit judgment contract', () => {
     });
   });
 
+  // Covers: S4.3
+  it('requires bounded engine-assigned structured evidence for a scoped fresh judgment', () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const input = {
+      version: 'v1',
+      criterionJudgments: [{
+        criterion: { storyId: 'alpha', ordinal: 1 },
+        grade: 'PASS',
+        evidence: 'The engine-assigned criterion evidence was inspected.',
+        rationale: 'The supporting dependency is current and bounded.',
+        requirementAssociations: [],
+        evidenceTaskIds: [],
+      }],
+      noOwnerObservations: [],
+    };
+    const context = {
+      criteria: [{ id: 'Salpha.1' }], taskIds: new Set<string>(), requirements: [],
+      requireSupportingReferences: true,
+      supportingReferences: [{ kind: 'criterion' as const, id: 'Salpha.1', digest }],
+    };
+    expect(validatePrdAuditJudgment(input, context)).toMatchObject({ ok: false });
+    expect(validatePrdAuditJudgment(input, context)).toMatchObject({
+      diagnostics: expect.arrayContaining([expect.stringContaining('supportingReferences must be a non-empty bounded array')]),
+    });
+    expect(validatePrdAuditJudgment({
+      ...input,
+      criterionJudgments: [{
+        ...input.criterionJudgments[0],
+        supportingReferences: [{ kind: 'criterion', id: 'Salpha.1', digest }],
+      }],
+    }, context)).toMatchObject({
+      ok: true,
+      judgment: {
+        criterionJudgments: [expect.objectContaining({
+          supportingReferences: [{ kind: 'criterion', id: 'Salpha.1', digest }],
+        })],
+      },
+    });
+  });
+
   it('keeps missing, malformed, and unsupported terminal roots unusable rather than incomplete', () => {
     const context = { criteria: [], taskIds: new Set<string>(), requirements: [] };
 

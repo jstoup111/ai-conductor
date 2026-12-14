@@ -27,6 +27,12 @@ export interface PrdAuditRequirementAssociation {
   readonly requirementId: string;
 }
 
+/** An engine-minted dependency identity supporting a fresh criterion grade. */
+export type PrdAuditSupportingReference =
+  | { readonly kind: 'criterion'; readonly id: string; readonly digest: string }
+  | { readonly kind: 'requirement'; readonly path: string; readonly requirementId: string }
+  | { readonly kind: 'task-evidence'; readonly taskId: string; readonly digest: string };
+
 export interface PrdAuditCriterionJudgment {
   readonly criterion: PrdAuditCriterionReference;
   /** Canonical, active criterion id added by the engine after resolution. */
@@ -36,6 +42,8 @@ export interface PrdAuditCriterionJudgment {
   readonly rationale: string;
   readonly requirementAssociations: readonly PrdAuditRequirementAssociation[];
   readonly evidenceTaskIds: readonly string[];
+  /** Required for scoped fresh judgments; retained legacy results omit it. */
+  readonly supportingReferences?: readonly PrdAuditSupportingReference[];
   readonly ownerTaskId?: string;
   readonly intentRelation?: PrdAuditIntentRelation;
 }
@@ -75,6 +83,10 @@ export interface PrdAuditJudgmentContext {
   /** Compatibility alias for callers that already hold the active-id set. */
   readonly taskIds?: ReadonlySet<string> | readonly string[];
   readonly tasks?: readonly { readonly id: string }[];
+  /** Complete engine-owned references for the currently assigned units. */
+  readonly supportingReferences?: readonly PrdAuditSupportingReference[];
+  /** Managed scoped dispatches require a bounded structured support claim. */
+  readonly requireSupportingReferences?: boolean;
 }
 
 export type ValidatePrdAuditJudgmentResult =
@@ -94,6 +106,23 @@ const requirementAssociationSchema = {
   properties: { path: NON_BLANK_STRING, requirementId: NON_BLANK_STRING },
 } as const;
 
+const supportingReferenceSchema = {
+  oneOf: [
+    {
+      type: 'object', additionalProperties: false, required: ['kind', 'id', 'digest'],
+      properties: { kind: { const: 'criterion' }, id: NON_BLANK_STRING, digest: NON_BLANK_STRING },
+    },
+    {
+      type: 'object', additionalProperties: false, required: ['kind', 'path', 'requirementId'],
+      properties: { kind: { const: 'requirement' }, path: NON_BLANK_STRING, requirementId: NON_BLANK_STRING },
+    },
+    {
+      type: 'object', additionalProperties: false, required: ['kind', 'taskId', 'digest'],
+      properties: { kind: { const: 'task-evidence' }, taskId: NON_BLANK_STRING, digest: NON_BLANK_STRING },
+    },
+  ],
+} as const;
+
 const baseCriterionProperties = {
   criterion: criterionReferenceSchema,
   grade: { type: 'string', enum: PRD_AUDIT_JUDGMENT_GRADES },
@@ -101,6 +130,7 @@ const baseCriterionProperties = {
   rationale: NON_BLANK_STRING,
   requirementAssociations: { type: 'array', items: requirementAssociationSchema },
   evidenceTaskIds: { type: 'array', items: NON_BLANK_STRING },
+  supportingReferences: { type: 'array', items: supportingReferenceSchema },
   ownerTaskId: NON_BLANK_STRING,
   intentRelation: { type: 'string', enum: INTENT_RELATIONS },
 } as const;
@@ -262,6 +292,64 @@ function parseEvidenceTaskIds(value: unknown, field: string, taskIds: ReadonlySe
   return invalid ? undefined : resolved;
 }
 
+function supportingReferenceIdentity(reference: PrdAuditSupportingReference): string {
+  return reference.kind === 'criterion'
+    ? `criterion\u0000${reference.id}\u0000${reference.digest}`
+    : reference.kind === 'requirement'
+      ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
+      : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
+}
+
+function parseSupportingReferences(
+  value: unknown,
+  field: string,
+  allowed: ReadonlySet<string>,
+  required: boolean,
+  diagnostics: string[],
+): PrdAuditSupportingReference[] | undefined {
+  if (value === undefined && !required) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    diagnostics.push(`${field} must be a non-empty bounded array of engine-assigned structured references`);
+    return undefined;
+  }
+  if (value.length > 100) {
+    diagnostics.push(`${field} exceeds the 100-reference limit`);
+    return undefined;
+  }
+  const parsed: PrdAuditSupportingReference[] = [];
+  const seen = new Set<string>();
+  for (const [index, entry] of value.entries()) {
+    const entryField = `${field}[${index}]`;
+    if (!record(entry) || typeof entry.kind !== 'string') {
+      diagnostics.push(`${entryField} must be an engine-assigned structured reference`);
+      continue;
+    }
+    let reference: PrdAuditSupportingReference | undefined;
+    if (entry.kind === 'criterion' && exactKeys(entry, ['kind', 'id', 'digest']) && nonEmptyText(entry.id) &&
+      typeof entry.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(entry.digest)) {
+      reference = { kind: 'criterion', id: entry.id, digest: entry.digest };
+    } else if (entry.kind === 'requirement' && exactKeys(entry, ['kind', 'path', 'requirementId']) &&
+      nonEmptyText(entry.path) && nonEmptyText(entry.requirementId)) {
+      reference = { kind: 'requirement', path: entry.path, requirementId: entry.requirementId };
+    } else if (entry.kind === 'task-evidence' && exactKeys(entry, ['kind', 'taskId', 'digest']) &&
+      nonEmptyText(entry.taskId) && typeof entry.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(entry.digest)) {
+      reference = { kind: 'task-evidence', taskId: entry.taskId, digest: entry.digest };
+    }
+    if (reference === undefined) {
+      diagnostics.push(`${entryField} must identify exactly one bounded criterion, requirement, or task-evidence reference`);
+      continue;
+    }
+    const identity = supportingReferenceIdentity(reference);
+    if (!allowed.has(identity)) diagnostics.push(`${entryField} does not resolve an engine-assigned supporting reference`);
+    else if (seen.has(identity)) diagnostics.push(`${entryField} duplicates a supporting reference`);
+    else {
+      seen.add(identity);
+      parsed.push(reference);
+    }
+  }
+  return diagnostics.some((diagnostic) => diagnostic.startsWith(field)) ? undefined : parsed;
+}
+
 function parseCriterionReference(value: unknown, field: string, criteria: ReadonlyMap<string, string>, diagnostics: string[]): { reference: PrdAuditCriterionReference; id: string } | undefined {
   if (!record(value) || !exactKeys(value, ['storyId', 'ordinal']) || !nonEmptyText(value.storyId) ||
     typeof value.ordinal !== 'number' || !Number.isInteger(value.ordinal) || value.ordinal < 1) {
@@ -343,7 +431,8 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
       : raw.grade === 'OVER_SCOPE'
         ? ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds', 'intentRelation']
         : ['criterion', 'grade', 'evidence', 'rationale', 'requirementAssociations', 'evidenceTaskIds'];
-    if (!exactKeys(raw, permitted)) {
+    const permittedWithSupporting = [...permitted, 'supportingReferences'];
+    if (!exactKeys(raw, 'supportingReferences' in raw ? permittedWithSupporting : permitted)) {
       diagnostics.push(raw.grade === 'OVER_SCOPE' && !('intentRelation' in raw)
         ? `${field}.intentRelation is required for OVER_SCOPE`
         : `${field} has unsupported fields or is missing required fields for grade ${raw.grade}`);
@@ -352,7 +441,16 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
     const criterion = parseCriterionReference(raw.criterion, `${field}.criterion`, criteria, diagnostics);
     const associations = parseAssociations(raw.requirementAssociations, `${field}.requirementAssociations`, requirements, diagnostics);
     const evidenceTaskIds = parseEvidenceTaskIds(raw.evidenceTaskIds, `${field}.evidenceTaskIds`, taskIds, diagnostics);
-    if (criterion === undefined || associations === undefined || evidenceTaskIds === undefined) continue;
+    const allowedSupportingReferences = new Set((context.supportingReferences ?? []).map(supportingReferenceIdentity));
+    const supportingReferences = parseSupportingReferences(
+      raw.supportingReferences,
+      `${field}.supportingReferences`,
+      allowedSupportingReferences,
+      context.requireSupportingReferences === true,
+      diagnostics,
+    );
+    if (criterion === undefined || associations === undefined || evidenceTaskIds === undefined ||
+      (context.requireSupportingReferences === true && supportingReferences === undefined)) continue;
     if (raw.grade === 'FIXABLE') {
       if (!nonEmptyText(raw.ownerTaskId)) {
         diagnostics.push(`${field}.ownerTaskId must identify exactly one active task for FIXABLE`);
@@ -364,7 +462,8 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
         continue;
       }
       criterionJudgments.push({ criterion: criterion.reference, criterionId: criterion.id, grade: raw.grade, evidence: raw.evidence,
-        rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds, ownerTaskId: owner.ids[0] });
+        rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds,
+        ...(supportingReferences === undefined ? {} : { supportingReferences }), ownerTaskId: owner.ids[0] });
       criterionJudgmentIndexes.push(index);
       continue;
     }
@@ -374,12 +473,14 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
         continue;
       }
       criterionJudgments.push({ criterion: criterion.reference, criterionId: criterion.id, grade: raw.grade, evidence: raw.evidence,
-        rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds, intentRelation: raw.intentRelation });
+        rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds,
+        ...(supportingReferences === undefined ? {} : { supportingReferences }), intentRelation: raw.intentRelation });
       criterionJudgmentIndexes.push(index);
       continue;
     }
     criterionJudgments.push({ criterion: criterion.reference, criterionId: criterion.id, grade: raw.grade, evidence: raw.evidence,
-      rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds });
+      rationale: raw.rationale, requirementAssociations: associations, evidenceTaskIds,
+      ...(supportingReferences === undefined ? {} : { supportingReferences }) });
     criterionJudgmentIndexes.push(index);
   }
 

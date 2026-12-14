@@ -23,7 +23,8 @@ import type { PrdAuditRequirementAssociation } from './prd-audit-contract.js';
 import { PRD_AUDIT_HISTORY_PATH, prdAuditHistoryDigest, readPrdAuditHistory } from './prd-audit-history.js';
 
 /** Incremented only when the engine-rendered PRD-audit input contract changes. */
-export const PRD_AUDIT_PROJECTION_VERSION = 6;
+export const PRD_AUDIT_PROJECTION_VERSION = 7;
+export const PRD_AUDIT_ASSIGNMENT_VERSION = 1;
 
 const PRD_AUDIT_DIFF_EXCERPT_PER_FILE_BYTES = 256 * 1024;
 const PRD_AUDIT_DIFF_EXCERPT_TOTAL_BYTES = 512 * 1024;
@@ -101,6 +102,13 @@ export interface PrdAuditProjection {
     /** Source-qualified requirements explicitly mapped by this story, never reviewer prose. */
     readonly requirementAssociations: readonly PrdAuditRequirementAssociation[];
   }[];
+  /**
+   * The engine-owned audit unit inventory.  A reviewer is given the complete
+   * projection for context, but this section is the only authority for a
+   * narrowed request: it ties each sealed criterion to the requirement and
+   * plan-task evidence that can make the criterion change.
+   */
+  readonly assignment: PrdAuditAssignment;
   readonly tasks: readonly {
     readonly id: string;
     readonly storyIds: readonly string[];
@@ -172,6 +180,28 @@ export interface PrdAuditProjection {
         readonly lapHistory?: { readonly path: typeof PRD_AUDIT_HISTORY_PATH; readonly digest: string };
       };
 }
+
+export type PrdAuditDependencyReference =
+  | { readonly kind: 'criterion'; readonly id: string; readonly digest: string }
+  | { readonly kind: 'requirement'; readonly path: string; readonly requirementId: string }
+  | { readonly kind: 'task-evidence'; readonly taskId: string; readonly digest: string };
+
+export interface PrdAuditAssignmentUnit {
+  readonly criterionId: string;
+  readonly sealedTextDigest: string;
+  readonly requirementAssociations: readonly PrdAuditRequirementAssociation[];
+  readonly taskEvidence: readonly { readonly taskId: string; readonly digest: string }[];
+  readonly dependencies: readonly PrdAuditDependencyReference[];
+}
+
+export interface PrdAuditAssignment {
+  readonly version: typeof PRD_AUDIT_ASSIGNMENT_VERSION;
+  readonly units: readonly PrdAuditAssignmentUnit[];
+}
+
+export type PrdAuditAssignmentScope =
+  | { readonly kind: 'scoped'; readonly assignedCriterionIds: readonly string[]; readonly retainedCriterionIds: readonly string[] }
+  | { readonly kind: 'full'; readonly reason: 'unmappable-dependency' | 'invalid-assignment' };
 
 export type PrdIntentSection = { readonly kind: 'present'; readonly text: string } | { readonly kind: 'absent' };
 
@@ -310,6 +340,101 @@ function resolveRequirementAssociations(
       ),
     };
   });
+}
+
+function digest(value: string): string {
+  return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+}
+
+/**
+ * Produce a complete, source-qualified dependency inventory.  This is kept
+ * independent from a provider response: prose returned by a reviewer can
+ * never add a dependency or narrow the next audit request.
+ */
+export function buildPrdAuditAssignment(
+  criteria: PrdAuditProjection['criteria'],
+  tasks: PrdAuditProjection['tasks'],
+): PrdAuditAssignment {
+  const tasksByStory = new Map<string, readonly { readonly id: string; readonly doneWhen: readonly string[] }[]>();
+  for (const task of tasks) {
+    for (const storyId of task.storyIds) {
+      const owned = tasksByStory.get(storyId) ?? [];
+      tasksByStory.set(storyId, [...owned, task]);
+    }
+  }
+
+  return {
+    version: PRD_AUDIT_ASSIGNMENT_VERSION,
+    units: criteria.map((criterion) => {
+      const taskEvidence = (tasksByStory.get(criterion.storyId) ?? [])
+        .map((task) => ({ taskId: task.id, digest: digest(JSON.stringify(task.doneWhen)) }))
+        .sort((left, right) => left.taskId.localeCompare(right.taskId));
+      const requirementAssociations = [...criterion.requirementAssociations].sort((left, right) =>
+        `${left.path}\u0000${left.requirementId}`.localeCompare(`${right.path}\u0000${right.requirementId}`),
+      );
+      return {
+        criterionId: criterion.id,
+        sealedTextDigest: digest(criterion.text),
+        requirementAssociations,
+        taskEvidence,
+        dependencies: [
+          { kind: 'criterion' as const, id: criterion.id, digest: digest(criterion.text) },
+          ...requirementAssociations.map((association) => ({ kind: 'requirement' as const, ...association })),
+          ...taskEvidence.map((evidence) => ({ kind: 'task-evidence' as const, ...evidence })),
+        ],
+      };
+    }),
+  };
+}
+
+function validAssignmentReference(reference: unknown): reference is PrdAuditDependencyReference {
+  if (!reference || typeof reference !== 'object') return false;
+  const candidate = reference as Partial<PrdAuditDependencyReference>;
+  if (candidate.kind === 'criterion') return typeof candidate.id === 'string' && candidate.id.length > 0 && typeof candidate.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(candidate.digest);
+  if (candidate.kind === 'requirement') return typeof candidate.path === 'string' && candidate.path.length > 0 && typeof candidate.requirementId === 'string' && candidate.requirementId.length > 0;
+  return candidate.kind === 'task-evidence' && typeof candidate.taskId === 'string' && candidate.taskId.length > 0 && typeof candidate.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(candidate.digest);
+}
+
+/**
+ * Derive the mandatory subset from engine-owned dependencies. Unknown or
+ * malformed input deliberately widens to a full audit, retaining no inferred
+ * coverage. Callers may pass only references resolved from their current
+ * projection or replay inventory.
+ */
+export function selectPrdAuditAssignment(
+  assignment: unknown,
+  changedDependencies: readonly PrdAuditDependencyReference[],
+): PrdAuditAssignmentScope {
+  if (!assignment || typeof assignment !== 'object') return { kind: 'full', reason: 'invalid-assignment' };
+  const candidate = assignment as Partial<PrdAuditAssignment>;
+  if (candidate.version !== PRD_AUDIT_ASSIGNMENT_VERSION || !Array.isArray(candidate.units) || candidate.units.length === 0) {
+    return { kind: 'full', reason: 'invalid-assignment' };
+  }
+  if (!changedDependencies.every(validAssignmentReference)) return { kind: 'full', reason: 'unmappable-dependency' };
+  const identity = (reference: PrdAuditDependencyReference): string => reference.kind === 'criterion'
+    ? `criterion\u0000${reference.id}\u0000${reference.digest}`
+    : reference.kind === 'requirement'
+      ? `requirement\u0000${reference.path}\u0000${reference.requirementId}`
+      : `task-evidence\u0000${reference.taskId}\u0000${reference.digest}`;
+  const changed = new Set(changedDependencies.map(identity));
+  const units = candidate.units as readonly PrdAuditAssignmentUnit[];
+  const ids = new Set<string>();
+  for (const unit of units) {
+    if (!unit || typeof unit !== 'object' || typeof unit.criterionId !== 'string' ||
+      !/^sha256:[a-f0-9]{64}$/.test(unit.sealedTextDigest ?? '') || !Array.isArray(unit.dependencies) ||
+      !unit.dependencies.every(validAssignmentReference) || ids.has(unit.criterionId)) {
+      return { kind: 'full', reason: 'invalid-assignment' };
+    }
+    ids.add(unit.criterionId);
+  }
+  const assigned = units
+    .filter((unit) => unit.dependencies.some((reference) => changed.has(identity(reference))))
+    .map((unit) => unit.criterionId);
+  return {
+    kind: 'scoped',
+    assignedCriterionIds: assigned,
+    retainedCriterionIds: units.filter((unit) => !assigned.includes(unit.criterionId)).map((unit) => unit.criterionId),
+  };
 }
 
 function prdRequirements(prd: string): { readonly id: string; readonly text: string }[] {
@@ -748,6 +873,7 @@ export async function buildPrdAuditProjection(
     version: PRD_AUDIT_PROJECTION_VERSION,
     plan: { intent },
     criteria,
+    assignment: buildPrdAuditAssignment(criteria, tasks),
     tasks,
     unverifiedDoneWhen: collectUnverifiedDoneWhenChecks(taskStatus),
     prd,
