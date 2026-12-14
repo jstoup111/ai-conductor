@@ -12,7 +12,7 @@ import { startChild } from '../../src/engine/child-lifecycle.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { resolveActiveChild } from '../../src/engine/child-cursor.js';
 import { EventPersister } from '../../src/engine/event-persister.js';
-import { readVerdict } from '../../src/engine/gate-verdicts.js';
+import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { writeSliceTopologyFixture } from './slice-topology-fixture.js';
@@ -29,6 +29,87 @@ async function git(root: string, args: readonly string[]): Promise<void> {
 }
 
 describe('BUILD no-work-owed dispatch boundary', () => {
+  async function storedFlatNoWorkVerdict(withPersistedGateVerdict = false) {
+    const root = await mkdtemp(join(tmpdir(), 'conductor-stored-no-work-owed-'));
+    roots.push(root);
+    await git(root, ['init', '-q', '-b', 'feat/daemon-demo']);
+    await git(root, ['config', 'user.email', 'test@example.test']);
+    await git(root, ['config', 'user.name', 'Test']);
+    await writeFile(join(root, '.git', 'info', 'exclude'), '.pipeline/\n');
+    await mkdir(join(root, '.pipeline', 'audit-trail'), { recursive: true });
+    await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+    await writeFile(join(root, '.docs', 'plans', 'demo.md'), '### Task 1: Completed fixture\n**Dependencies:** none\n');
+    await writeFile(join(root, 'fixture.txt'), 'base\n');
+    await git(root, ['add', '.']);
+    await git(root, ['commit', '-qm', 'base']);
+    await writeFile(join(root, 'fixture.txt'), 'completed\n');
+    await git(root, ['add', 'fixture.txt']);
+    await git(root, ['commit', '-qm', 'complete fixture', '-m', 'Task: 1']);
+    await writeFile(
+      join(root, '.pipeline', 'task-status.json'),
+      JSON.stringify({ plan_ref: '.docs/plans/demo.md', tasks: [{ id: '1', name: 'fixture', status: 'completed', files: [] }] }),
+    );
+    await writeFile(join(root, '.pipeline', 'audit-trail', 'feature-simplification.md'), '## Verdict: CLEAN\n');
+    const statePath = join(root, '.pipeline', 'conduct-state.json');
+    await writeFile(
+      statePath,
+      JSON.stringify({
+        ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+        build: 'in_progress',
+        feature_desc: 'demo',
+        session_started_at: Date.now() - 1_000,
+      }),
+    );
+    const checkedAt = Date.now() - 500;
+    await writeVerdict(root, 'build', {
+      satisfied: true,
+      outcome: 'no-work-owed',
+      origin: 'dispatch-boundary',
+      reason: 'BUILD is complete and owes no work',
+      checkedAt,
+    });
+    if (withPersistedGateVerdict) {
+      await writeFile(
+        join(root, '.pipeline', 'events.jsonl'),
+        JSON.stringify({
+          type: 'gate_verdict',
+          step: 'build',
+          satisfied: true,
+          reason: 'BUILD is complete and owes no work',
+          ts: new Date().toISOString(),
+        }) + '\n',
+      );
+    }
+    return { root, statePath };
+  }
+
+  it.each([{ withPersistedGateVerdict: false }, { withPersistedGateVerdict: true }])(
+    'finishes an interrupted flat no-work settle without duplicating persisted events (gate persisted: $withPersistedGateVerdict)',
+    async ({ withPersistedGateVerdict }) => {
+      const { root, statePath } = await storedFlatNoWorkVerdict(withPersistedGateVerdict);
+      const runner: StepRunner = { run: vi.fn(async () => { throw new Error('unexpected dispatch'); }) };
+      const emitter = new ConductorEventEmitter();
+      const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), emitter);
+      persister.start();
+      const options = { projectRoot: root, stateFilePath: statePath, mode: 'auto' as const, verifyArtifacts: false, events: emitter, stepRunner: runner };
+      try {
+        await new Conductor(options).run();
+        await new Conductor(options).run();
+      } finally {
+        persister.stop();
+      }
+
+      expect(runner.run).not.toHaveBeenCalled();
+      expect(JSON.parse(await readFile(statePath, 'utf8'))).toMatchObject({ build: 'done' });
+      const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      expect(events.filter((event) => event.type === 'gate_verdict' && event.step === 'build')).toHaveLength(1);
+      expect(events.filter((event) => event.type === 'step_completed' && event.step === 'build' && event.unmetered)).toHaveLength(1);
+    },
+  );
+
   it('settles a completed BUILD without a provider attempt and records an unmetered verdict', async () => {
     const root = await mkdtemp(join(tmpdir(), 'conductor-no-work-owed-'));
     roots.push(root);

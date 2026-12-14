@@ -453,6 +453,56 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     await expect(readFile(statePath, 'utf8')).resolves.not.toMatch(/"build": "done"/);
   });
 
+  // Covers: task:7
+  it.each([
+    ['alone', { test_suite: { ...entry(), priorVerdict: false } }],
+    ['beside another pending gate', { test_suite: { ...entry(), priorVerdict: false }, prd_audit: { ...entry(), priorVerdict: false } }],
+  ])('refuses an unchanged test_suite kickback-to-BUILD cycle when it is $0', async (_case, gates) => {
+    const { build } = await runBuild(
+      undefined,
+      { version: 1, gates, growth: { authored: 4, added: 0, byGate: {} } },
+      {
+        treeHash: 'suite-tree',
+        buildOutcome: {
+          version: 1,
+          records: [
+            {
+              outcome: 'no-movement', terminalOutcome: 'done', gate: 'test_suite', verdict: false,
+              rung: { model: 'test-model', effort: 'medium' }, treeBefore: 'suite-tree', treeAfter: 'suite-tree',
+              headBefore: 'head-1', headAfter: 'head-1',
+            },
+          ],
+        },
+      },
+    );
+
+    expect(build).not.toHaveBeenCalled();
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.toContain('test_suite kickback-to-build refused');
+  });
+
+  // Covers: task:7
+  it('still dispatches BUILD for a moved-tree test_suite kickback cycle', async () => {
+    const { build } = await runBuild(
+      undefined,
+      { version: 1, gates: { test_suite: { ...entry(), priorVerdict: false } }, growth: { authored: 4, added: 0, byGate: {} } },
+      {
+        treeHash: 'suite-tree-after',
+        buildOutcome: {
+          version: 1,
+          records: [
+            {
+              outcome: 'no-movement', terminalOutcome: 'done', gate: 'test_suite', verdict: false,
+              rung: { model: 'test-model', effort: 'medium' }, treeBefore: 'suite-tree', treeAfter: 'suite-tree',
+              headBefore: 'head-1', headAfter: 'head-1',
+            },
+          ],
+        },
+      },
+    );
+
+    expect(build).toHaveBeenCalledOnce();
+  });
+
   // Covers: task:3
   it('refuses a legacy wiring_check no-op cycle with no review work order', async () => {
     const { build } = await runBuild(

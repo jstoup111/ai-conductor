@@ -301,7 +301,7 @@ import { enterHostRegion, hostCarriesTasklessObligation, verifyGreenAcceptance }
 import { settleDerivedNoOpHost } from './routing/routed-exit.js';
 import type { requestRoutedExit } from './routing/routed-exit.js';
 import { admitQueuedRevalidation } from './routing/queue-admission.js';
-import { persistOnActiveEventSpine } from './event-persister.js';
+import { persistOnActiveEventSpine, readFeatureEventLog } from './event-persister.js';
 import {
   buildStallStaleCitationOutcome,
   classifyBuildStallStaleCitation,
@@ -2425,13 +2425,53 @@ export class Conductor {
     if (!verdict.satisfied) return false;
     await this.saveConductorStepStatus(state, 'build', 'done');
     state.build = 'done';
-    await emit({ type: 'gate_verdict', step: 'build', satisfied: true, reason: verdict.reason });
-    await this.events.emit(
-      this.stampGateTier(
-        this.withActiveRegionChild({ type: 'step_completed', step: 'build', status: 'done', unmetered: true }),
-      ),
-    );
+    await this.emitMissingBuildNoWorkOwedEvents(verdict, emit);
     return true;
+  }
+
+  /**
+   * Complete a no-work settle that was interrupted after its durable verdict
+   * write. The event ledger is advisory for recovery: an absent, unreadable,
+   * or malformed record never suppresses the corresponding terminal event.
+   */
+  private async emitMissingBuildNoWorkOwedEvents(
+    verdict: GateObjectiveVerdict,
+    emit: (event: ConductorEvent) => Promise<void>,
+  ): Promise<void> {
+    let hasVerdict = false;
+    let hasCompletion = false;
+    const content = readFeatureEventLog(this.projectRoot);
+    if (content !== undefined) {
+      for (const line of content.split('\n')) {
+        if (!line.trim()) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+        const event = parsed as Record<string, unknown>;
+        const occurredAt = typeof event.ts === 'string' ? Date.parse(event.ts) : Number.NaN;
+        if (
+          !Number.isFinite(occurredAt) ||
+          occurredAt < verdict.checkedAt ||
+          event.step !== 'build' ||
+          event.child !== this.activeRegionChild
+        )
+          continue;
+        if (event.type === 'gate_verdict' && event.satisfied === true) hasVerdict = true;
+        if (event.type === 'step_completed' && event.status === 'done' && event.unmetered === true) hasCompletion = true;
+      }
+    }
+    if (!hasVerdict) await emit({ type: 'gate_verdict', step: 'build', satisfied: true, reason: verdict.reason });
+    if (!hasCompletion) {
+      await this.events.emit(
+        this.stampGateTier(
+          this.withActiveRegionChild({ type: 'step_completed', step: 'build', status: 'done', unmetered: true }),
+        ),
+      );
+    }
   }
 
   /**
@@ -9410,6 +9450,7 @@ export class Conductor {
       const pending = Object.entries(ledger.gates)
         .filter(([, entry]) => !entry.priorVerdict)
         .map(([gate]) => gate);
+      if (pending.includes('test_suite')) return 'test_suite';
       return pending.length === 1 ? pending[0]! : null;
     };
 
@@ -10010,6 +10051,7 @@ export class Conductor {
               if (priorVerdict?.satisfied && priorVerdict.outcome === 'no-work-owed') {
                 await this.saveConductorStepStatus(state, step.name, 'done');
                 state[step.name] = 'done';
+                await this.emitMissingBuildNoWorkOwedEvents(priorVerdict, emitTracked);
                 continue;
               }
               if (await this.settleBuildNoWorkOwed(state, completionContext, 'dispatch-boundary', emitTracked))
@@ -13523,11 +13565,7 @@ export class Conductor {
                       currentTreeHash(this.projectRoot),
                     ]);
                     const prior = latestBuildOutcome(outcomes);
-                    // test_suite owns a distinct durable repair cap. Let its
-                    // failure branch account for every suite retry instead of
-                    // preempting that budget with BUILD's generic no-op fence.
                     if (
-                      gate !== 'test_suite' &&
                       prior !== null &&
                       sameNoOpCycle(prior, {
                         gate,
@@ -18049,6 +18087,28 @@ export class Conductor {
             // A gap plan is single-use routing authority. Once its target BUILD
             // passes, retaining it would make a later retry read stale input.
             await removeTypedRemediationPlan(this.projectRoot, {}, this.activeRegionChild).catch(() => undefined);
+          }
+
+          // A passing suite consumes the no-op baseline its prior failure
+          // created, while retaining its durable budget history for future
+          // failures and recovery diagnostics.
+          if (step.name === 'test_suite' && this.activeRegionChild !== undefined) {
+            await updateKickbackLedger(
+              this.projectRoot,
+              (ledger) => {
+                const entry = ledger.gates.test_suite;
+                if (!entry || entry.priorVerdict) return { result: false };
+                return {
+                  ledger: {
+                    ...ledger,
+                    gates: { ...ledger.gates, test_suite: { ...entry, priorVerdict: true } },
+                  },
+                  result: true,
+                };
+              },
+              'test_suite',
+              this.activeRegionChild,
+            );
           }
 
           // For complexity + worktree, 'done' (and tier / worktree fields) are
