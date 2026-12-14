@@ -454,6 +454,7 @@ engine/unpark-halt-warning.ts -> filesystem
 engine/update-cli.ts -> filesystem
 engine/update-cli.ts -> process
 engine/user-config.ts -> filesystem
+engine/verified-repair-cost.ts -> filesystem
 engine/version-report.ts -> filesystem
 engine/worktree-prepare.ts -> clock
 engine/worktree-prepare.ts -> filesystem
