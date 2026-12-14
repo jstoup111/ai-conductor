@@ -241,12 +241,24 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
       ...fakeProvider(),
       nativeSchemaCapability: { nativeOutputSchema: true as const },
     };
-    const runtimes = new ProviderRuntimeSet(
-      [
-        { key: 'codex', provider, lifecycleCapability: { synchronousSpawnPermit: true as const }, policy: CODEX_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) },
-        { key: 'fallback', provider: fallbackProvider, lifecycleCapability: { synchronousSpawnPermit: true as const }, policy: CODEX_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) },
-      ],
-    );
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider,
+        lifecycleCapability: { synchronousSpawnPermit: true as const },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+      {
+        key: 'fallback',
+        provider: fallbackProvider,
+        lifecycleCapability: { synchronousSpawnPermit: true as const },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     const runner = new DefaultStepRunner(provider, 'dead-turn-rubric', root, {
       mode: 'auto',
       config: {
@@ -254,12 +266,49 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
       } as any,
       providerExecution: { configuredProviders: ['codex', 'fallback'], runtimes, sessions: new ProviderSessionStore() },
       providerDeadTurnSampler: { sample: vi.fn(async () => 0) },
-      providerDeadTurnMonitor: { now: clock.now, setInterval: clock.setInterval as any, clearInterval: clock.clearInterval as any },
+      providerDeadTurnMonitor: {
+        now: clock.now,
+        setInterval: clock.setInterval as any,
+        clearInterval: clock.clearInterval as any,
+      },
     });
-    const run = (runner as unknown as { dispatchBuildReviewRubric: (...args: unknown[]) => Promise<unknown> }).dispatchBuildReviewRubric(
-      { rubric: 'security', skillName: 'build-review-security', policy: { enabled: true, llm_provider: ['codex', 'fallback'], timeout_seconds: timeoutSeconds, model: 'gpt-5.6-sol', effort: 'medium', model_fallback_ladder: ['gpt-5.6-sol'], max_retries: 1, escalate: false, min_confidence: 0 } },
-      { rubric: 'security', contractVersion: 'v4', projectionVersion: 'v4', lapId: 'lap-dead-turn', snapshotDigest: 'sha256:snapshot', contentDigest: 'sha256:content', digest: 'sha256:projection', mergeBase: 'base', headSha: 'head', changedFiles: [], reviewScope: { mode: 'full', deltaHunks: [] }, repairContext: [], removalContext: { deletedFiles: [], removedDeclarations: [], removedMembers: [] } },
-      'S', undefined, undefined, undefined,
+    const run = (
+      runner as unknown as { dispatchBuildReviewRubric: (...args: unknown[]) => Promise<unknown> }
+    ).dispatchBuildReviewRubric(
+      {
+        rubric: 'security',
+        skillName: 'build-review-security',
+        policy: {
+          enabled: true,
+          llm_provider: ['codex', 'fallback'],
+          timeout_seconds: timeoutSeconds,
+          model: 'gpt-5.6-sol',
+          effort: 'medium',
+          model_fallback_ladder: ['gpt-5.6-sol'],
+          max_retries: 1,
+          escalate: false,
+          min_confidence: 0,
+        },
+      },
+      {
+        rubric: 'security',
+        contractVersion: 'v4',
+        projectionVersion: 'v4',
+        lapId: 'lap-dead-turn',
+        snapshotDigest: 'sha256:snapshot',
+        contentDigest: 'sha256:content',
+        digest: 'sha256:projection',
+        mergeBase: 'base',
+        headSha: 'head',
+        changedFiles: [],
+        reviewScope: { mode: 'full', deltaHunks: [] },
+        repairContext: [],
+        removalContext: { deletedFiles: [], removedDeclarations: [], removedMembers: [] },
+      },
+      'S',
+      undefined,
+      undefined,
+      undefined,
     );
     return { clock, provider, fallbackProvider, started: await started.promise, run };
   }
