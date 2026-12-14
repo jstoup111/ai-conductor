@@ -39,6 +39,18 @@
           "sha256": "938e4a4a5ae220a23b1cd1b6c03c1b89b8e0e843bf6d0c5ac3766ce18653f676"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:04:34.165Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/child-executor-may-detach-before-its-final-ipc-eve.md",
+          "sha256": "67c184d853d1d3d5bb171e0773cd4631bee205a56843504c9b85229621c527e2"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/stories/child-executor-may-detach-before-its-final-ipc-eve.md",
         "sha256": "938e4a4a5ae220a23b1cd1b6c03c1b89b8e0e843bf6d0c5ac3766ce18653f676"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/child-executor-may-detach-before-its-final-ipc-eve.md",
+        "sha256": "67c184d853d1d3d5bb171e0773cd4631bee205a56843504c9b85229621c527e2"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Accept one technical story for dispatch collection with both exit orders, timeout and late delivery, reusing the existing eligibility and projection contracts."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Bound the IPC drain by the existing teardown allowance and preserve queued telemetry including negotiated meter messages until close. All four criteria passed independent coverage. Independent contradiction review passed after clarifying meter delivery."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:04:30.065Z"
+    "at": "2026-12-14T02:04:34.165Z"
   }
 }
