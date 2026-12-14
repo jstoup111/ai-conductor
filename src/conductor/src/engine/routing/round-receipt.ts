@@ -235,13 +235,16 @@ function withTasklessCharge(receipt: RoundReceipt, gate: TasklessReceiptGate): R
  * idempotency guard here (rather than solely in reconciliation): recovery
  * may rebuild and then replay the same receipt after an interruption.
  */
-export function applySettledReceiptToLedger(ledger: KickbackLedger, record: RouteRecord): KickbackLedger {
-  if (record.receipt.settlementId === undefined) return ledger;
+export function applySettledReceiptToLedger(
+  ledger: KickbackLedger,
+  record: RouteRecord,
+): { readonly ledger: KickbackLedger; readonly changed: boolean } {
+  if (record.receipt.settlementId === undefined) return { ledger, changed: false };
   if (record.sealedAuthored === undefined) {
     throw new Error(`routing round ${record.roundId} has no sealed authored denominator`);
   }
   const settlementId = record.receipt.settlementId;
-  if (ledger.settlementReceipts?.[settlementId] !== undefined) return ledger;
+  if (ledger.settlementReceipts?.[settlementId] !== undefined) return { ledger, changed: false };
   const charges = receiptCharges(record);
   const gates = { ...ledger.gates };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {
@@ -261,10 +264,16 @@ export function applySettledReceiptToLedger(ledger: KickbackLedger, record: Rout
     byGate: { ...prior.byGate, [owner]: (prior.byGate[owner] ?? 0) + charges.growth },
   };
   return {
-    ...ledger,
-    gates,
-    growth,
-    settlementReceipts: { ...(ledger.settlementReceipts ?? {}), [settlementId]: { gates: Object.keys(charges.laps) } },
+    changed: true,
+    ledger: {
+      ...ledger,
+      gates,
+      growth,
+      settlementReceipts: {
+        ...(ledger.settlementReceipts ?? {}),
+        [settlementId]: { gates: Object.keys(charges.laps) },
+      },
+    },
   };
 }
 
@@ -278,7 +287,8 @@ function nextLedgerForReceipt(
 } {
   const charges = receiptCharges(record);
   const budgetByGate = new Map(budgets.map((budget) => [budget.gate, budget]));
-  const next = applySettledReceiptToLedger(ledger, record);
+  const projection = applySettledReceiptToLedger(ledger, record);
+  const next = projection.ledger;
   const growthCap = next.effectiveGrowthCap ?? budgets[0]?.growthCap ?? 0;
   const owner = WHOLE_FEATURE_BUDGET_GATES.find((gate) => charges.laps[gate] !== undefined) ?? 'prd_audit';
   const round = {
@@ -337,12 +347,11 @@ export async function reconcileReceiptLedgerUnlocked(
   let changed = false;
   for (const item of records) {
     if (item.kind !== 'ok') return { kind: item.kind, ref: item.ref };
-    if (item.record.receipt.settlementId === undefined || ledger.settlementReceipts?.[item.record.receipt.settlementId])
-      continue;
     // Reconciliation deliberately uses the receipt's durable numbers rather
     // than current caps: the admission was already settled by the ref CAS.
-    ledger = applySettledReceiptToLedger(ledger, item.record);
-    changed = true;
+    const projection = applySettledReceiptToLedger(ledger, item.record);
+    ledger = projection.ledger;
+    changed ||= projection.changed;
   }
   if (changed) await writeKickbackLedgerUnlocked(projectRoot, ledger);
   return { kind: 'reconciled' };
@@ -579,8 +588,7 @@ export async function rebuildLedgerFromReceipts(
         const entry = ledger.gates[gate] ?? defaultGateEntry();
         ledger = { ...ledger, gates: { ...ledger.gates, [gate]: { ...entry, count: entry.count + amount } } };
       }
-      if (!receipt.settlementId) continue;
-      ledger = applySettledReceiptToLedger(ledger, item.record);
+      ledger = applySettledReceiptToLedger(ledger, item.record).ledger;
     }
     // A receipt reconstruction without the sealed denominator would turn a
     // lost worktree into free growth. Refuse rather than inventing a zero.

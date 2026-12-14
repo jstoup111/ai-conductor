@@ -1,5 +1,6 @@
 import {
   isUnreadableKickbackLedger,
+  hasValidVerifiedRepairOwnership,
   readKickbackLedger,
   updateKickbackLedger,
   type PreviousRepairEvidence,
@@ -139,6 +140,7 @@ export function evaluateVerifiedRepairEligibility(input: {
   readonly noOp?: boolean;
 }):
   | { readonly kind: 'eligible'; readonly references: readonly string[] }
+  | { readonly kind: 'ordinary_capacity' }
   | { readonly kind: 'exhausted' }
   | { readonly kind: 'operator_review'; readonly reason: 'new-or-reopened-blocker' | 'refusal' | 'no-op' } {
   if (input.refusal) return { kind: 'operator_review', reason: 'refusal' };
@@ -150,6 +152,7 @@ export function evaluateVerifiedRepairEligibility(input: {
   )
     return { kind: 'exhausted' };
   const exhausted = input.gates.filter((gate) => gate.laps >= gate.cap);
+  if (exhausted.length === 0) return { kind: 'ordinary_capacity' };
   if (exhausted.some((gate) => gate.laps > gate.cap + 1 || gate.closed.length === 0)) return { kind: 'exhausted' };
   const authorized = new Set(input.gates.flatMap((gate) => gate.outstanding));
   if (input.proposedReferences.some((reference) => !authorized.has(reference)))
@@ -181,11 +184,17 @@ export async function writeVerifiedRepairBaseline(
     throw new Error('verified repair grant owner must match previous repair evidence');
   }
   await updateKickbackLedger(projectRoot, (ledger) => ({
-    ledger: {
-      ...ledger,
-      previousRepair: evidence,
-      ...(grant === undefined ? {} : { verifiedRepairGrant: ledger.verifiedRepairGrant ?? grant }),
-    },
+    ledger: (() => {
+      const next = {
+        ...ledger,
+        previousRepair: evidence,
+        ...(grant === undefined ? {} : { verifiedRepairGrant: ledger.verifiedRepairGrant ?? grant }),
+      };
+      if (!hasValidVerifiedRepairOwnership(next)) {
+        throw new Error('verified repair baseline, grant, and outcome owners are incompatible');
+      }
+      return next;
+    })(),
     result: undefined,
   }));
 }

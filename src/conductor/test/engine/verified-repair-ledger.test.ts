@@ -109,7 +109,55 @@ describe('verified repair ledger evidence', () => {
     );
 
     await expect(readVerifiedRepairBaseline(root)).resolves.toMatchObject({ kind: 'unreadable' });
+
+    await writeFile(
+      join(root, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        gates: {},
+        previousRepair: evidence,
+        verifiedRepairGrant: grant,
+        verifiedRepairOutcome: { version: 1, featureId: 'other-feature', repairId: 'repair-17', status: 'passed' },
+      }),
+    );
+
+    await expect(readVerifiedRepairBaseline(root)).resolves.toMatchObject({ kind: 'unreadable' });
   });
+
+  it.each([{ outcome: false }, { outcome: true }])(
+    'retains the spent R1 grant after R2 becomes the baseline (outcome: $outcome)',
+    async ({ outcome }) => {
+      await writeVerifiedRepairBaseline(root, evidence);
+      await expect(settleVerifiedRepairGrant(root, grant)).resolves.toBe('granted');
+      if (outcome) {
+        await expect(
+          recordVerifiedRepairOutcome(root, {
+            version: 1,
+            featureId: grant.featureId,
+            repairId: grant.repairId,
+            status: 'passed',
+          }),
+        ).resolves.toBe('recorded');
+      }
+      const laterEvidence = { ...evidence, repairId: 'repair-18', reviewedRevision: 'b'.repeat(40) };
+
+      await writeVerifiedRepairBaseline(root, laterEvidence);
+
+      await expect(readVerifiedRepairBaseline(root)).resolves.toEqual({ kind: 'ok', evidence: laterEvidence, grant });
+      await expect(
+        settleVerifiedRepairGrant(root, {
+          ...grant,
+          repairId: laterEvidence.repairId,
+          settlementId: 'settlement-4',
+        }),
+      ).resolves.toBe('refused');
+      await expect(readKickbackLedger(root)).resolves.toMatchObject({
+        previousRepair: laterEvidence,
+        verifiedRepairGrant: grant,
+        ...(outcome ? { verifiedRepairOutcome: { repairId: 'repair-17', status: 'passed' } } : {}),
+      });
+    },
+  );
 
   it('serializes one verified grant and retains only its first matching outcome', async () => {
     await writeVerifiedRepairBaseline(root, evidence);
