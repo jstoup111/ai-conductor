@@ -741,9 +741,9 @@ export async function gateVerdictStillValid(
     case 'feature-runtime-or-prd-inputs':
     case 'feature-runtime-or-coverage-inputs':
       isSurfaceMiss =
-        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[surface]
-          .matchedPaths
-          .length === 0;
+        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[
+          surface
+        ].matchedPaths.length === 0;
       break;
     // Outside a rebase, a feature-owned code change is the feature's own new
     // work (e.g. a kickback fix), so document-bound gates still re-judge it.
@@ -753,9 +753,9 @@ export async function gateVerdictStillValid(
       const withRuntime =
         surface === 'feature-prd-inputs' ? 'feature-runtime-or-prd-inputs' : 'feature-runtime-or-coverage-inputs';
       isSurfaceMiss =
-        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[withRuntime]
-          .matchedPaths
-          .length === 0;
+        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[
+          withRuntime
+        ].matchedPaths.length === 0;
       break;
     }
     case 'all-runtime':
