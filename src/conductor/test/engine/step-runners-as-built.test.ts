@@ -447,12 +447,17 @@ describe('architecture_review_as_built native-schema dispatch', () => {
   });
 
   it.each([
-    ['successful prose without structured output', { success: true, output: 'Verdict: APPROVED', exitCode: 0 }],
+    [
+      'successful prose without structured output',
+      { success: true, output: 'Verdict: APPROVED', exitCode: 0 },
+      'structured-result-missing',
+    ],
     [
       'Codex structured-result failure',
       { success: false, output: 'missing schema result', exitCode: 1, structuredResultFailure: 'missing' },
+      'missing schema result',
     ],
-  ] as const)('rejects %s as structured-result-missing without consulting prose', async (_name, result) => {
+  ] as const)('refuses %s without consulting prose', async (_name, result, expectedOutput) => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-structured-missing-'));
     dirs.push(projectDir);
     buildProjection.mockResolvedValue({ ok: true, projection });
@@ -465,7 +470,7 @@ describe('architecture_review_as_built native-schema dispatch', () => {
 
     await expect(
       runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
-    ).resolves.toMatchObject({ success: false, output: 'structured-result-missing' });
+    ).resolves.toMatchObject({ success: false, output: expectedOutput });
   });
 
   it('preserves an exhausted model result instead of classifying it as a missing structured result', async () => {
