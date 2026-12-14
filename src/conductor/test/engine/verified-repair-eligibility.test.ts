@@ -19,6 +19,14 @@ describe('verified repair eligibility', () => {
       }),
     ).toEqual({ kind: 'eligible', references: ['B', 'C'] });
   });
+  it('keeps the extension unspent while every gate has ordinary capacity', () => {
+    expect(
+      evaluateVerifiedRepairEligibility({
+        gates: [gate('prd_audit', ['A'], ['B'], 2, 3)],
+        proposedReferences: ['B'],
+      }),
+    ).toEqual({ kind: 'ordinary_capacity' });
+  });
   it.each(['new', 'reopened'] as const)('stops when a %s blocker appears', (kind) => {
     expect(
       evaluateVerifiedRepairEligibility({

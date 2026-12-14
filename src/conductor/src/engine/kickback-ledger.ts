@@ -753,6 +753,25 @@ function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome
   );
 }
 
+/**
+ * A baseline rolls forward for one feature, while a verified grant and its
+ * outcome remain immutable evidence for the repair that spent the exception.
+ */
+export function hasValidVerifiedRepairOwnership(input: {
+  previousRepair?: PreviousRepairEvidence;
+  verifiedRepairGrant?: VerifiedRepairGrant;
+  verifiedRepairOutcome?: VerifiedRepairOutcome;
+}): boolean {
+  const { previousRepair, verifiedRepairGrant: grant, verifiedRepairOutcome: outcome } = input;
+  if (grant === undefined && outcome !== undefined) return false;
+  if (previousRepair === undefined) return grant === undefined && outcome === undefined;
+  if (grant !== undefined && grant.featureId !== previousRepair.featureId) return false;
+  return (
+    outcome === undefined ||
+    (grant !== undefined && outcome.featureId === grant.featureId && outcome.repairId === grant.repairId)
+  );
+}
+
 /** Atomically record one admitted round's gate charges; replay is a no-op. */
 export async function settleRemediationRound(
   projectRoot: string,
@@ -884,13 +903,7 @@ function parseKickbackLedger(value: unknown): KickbackLedger | undefined {
   if (ledger.verifiedRepairOutcome !== undefined && !isVerifiedRepairOutcome(ledger.verifiedRepairOutcome)) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
-  const owner = ledger.previousRepair ?? ledger.verifiedRepairGrant ?? ledger.verifiedRepairOutcome;
-  if (
-    owner !== undefined &&
-    [ledger.previousRepair, ledger.verifiedRepairGrant, ledger.verifiedRepairOutcome]
-      .filter((entry) => entry !== undefined)
-      .some((entry) => entry.featureId !== owner.featureId || entry.repairId !== owner.repairId)
-  ) {
+  if (!hasValidVerifiedRepairOwnership(ledger)) {
     return unreadableLedger(normalizeKickbackLedger({ version: 1, gates }).gates);
   }
   const receipts = ledger.convergenceCreditReceipts;
@@ -1956,7 +1969,11 @@ export async function settleVerifiedRepairGrant(
     requireReadableLedger(ledger);
     const existing = ledger.verifiedRepairGrant;
     if (existing !== undefined) {
-      if (existing.settlementId === grant.settlementId && existing.repairId === grant.repairId)
+      if (
+        existing.featureId === grant.featureId &&
+        existing.settlementId === grant.settlementId &&
+        existing.repairId === grant.repairId
+      )
         return 'already-granted';
       return 'refused';
     }
