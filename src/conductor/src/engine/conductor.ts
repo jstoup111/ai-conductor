@@ -13776,9 +13776,7 @@ export class Conductor {
                 rejectedRecoveryCounts.delete(recoveredRedispatchSource);
                 recoveredRedispatchSource = undefined;
               }
-              const bound = rateLimitWaitBound.recordRateLimited(
-                result.deadline === undefined ? 'undated' : 'dated',
-              );
+              const bound = rateLimitWaitBound.recordRateLimited(result.deadline === undefined ? 'undated' : 'dated');
               if (!bound.allowed) {
                 const resetDescription = bound.kind === 'dated' ? 'with' : 'without';
                 const haltReason =

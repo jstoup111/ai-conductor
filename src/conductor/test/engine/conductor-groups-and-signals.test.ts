@@ -441,9 +441,7 @@ describe('engine/conductor', () => {
           if (step === 'manual_test') {
             manualTestCalls += 1;
             timeline.push(`dispatch:${manualTestCalls}`);
-            return manualTestCalls === 1
-              ? { success: false, rateLimited: true, deadline }
-              : { success: true };
+            return manualTestCalls === 1 ? { success: false, rateLimited: true, deadline } : { success: true };
           }
           return { success: true };
         }),
@@ -702,9 +700,7 @@ describe('engine/conductor', () => {
       run: vi.fn(async (step) => {
         if (step === 'configured-rate-limited-member') {
           memberCalls += 1;
-          return memberCalls === 1
-            ? { success: false, rateLimited: true, deadline }
-            : { success: true };
+          return memberCalls === 1 ? { success: false, rateLimited: true, deadline } : { success: true };
         }
         return { success: true };
       }),
@@ -6649,7 +6645,9 @@ describe('engine/conductor', () => {
     it('halts needs-human after three undated rate-limit waits without emitting a fourth event', async () => {
       const runner: StepRunner = { run: vi.fn(async () => ({ success: false, rateLimited: true })) };
       const rateLimitEvents: unknown[] = [];
-      events.on('rate_limit', (event) => { if (event.type === 'rate_limit') rateLimitEvents.push(event); });
+      events.on('rate_limit', (event) => {
+        if (event.type === 'rate_limit') rateLimitEvents.push(event);
+      });
 
       await new Conductor({
         stateFilePath: statePath,

@@ -7,17 +7,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { access, readFile, readdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-const { mockExeca, mockValidateSpawnPermit, mockEnforceFreshSessionOptions, mockEnsureGitGuardForDispatch } = vi.hoisted(() => ({
-  mockExeca: vi.fn(),
-  mockValidateSpawnPermit: vi.fn((permit, purpose) =>
-    permit?.(purpose) ?? { permitted: true as const }),
-  mockEnforceFreshSessionOptions: vi.fn(),
-  mockEnsureGitGuardForDispatch: vi.fn(),
-}));
+const { mockExeca, mockValidateSpawnPermit, mockEnforceFreshSessionOptions, mockEnsureGitGuardForDispatch } =
+  vi.hoisted(() => ({
+    mockExeca: vi.fn(),
+    mockValidateSpawnPermit: vi.fn((permit, purpose) => permit?.(purpose) ?? { permitted: true as const }),
+    mockEnforceFreshSessionOptions: vi.fn(),
+    mockEnsureGitGuardForDispatch: vi.fn(),
+  }));
 vi.mock('execa', () => ({ execa: mockExeca }));
 vi.mock('../../src/execution/spawn-permit.js', () => ({
-  validateSpawnPermit: (...args: Parameters<typeof mockValidateSpawnPermit>) =>
-    mockValidateSpawnPermit(...args),
+  validateSpawnPermit: (...args: Parameters<typeof mockValidateSpawnPermit>) => mockValidateSpawnPermit(...args),
 }));
 vi.mock('../../src/execution/fresh-session.js', () => ({
   enforceFreshSessionOptions: (...args: Parameters<typeof mockEnforceFreshSessionOptions>) =>
@@ -31,12 +30,8 @@ vi.mock('../../src/engine/git-guard.js', () => ({
 vi.resetModules();
 
 import { PassThrough } from 'node:stream';
-const {
-  ClaudeProvider,
-  detectsSessionLimit,
-  parseRateLimitWaitSeconds,
-  resolveSystemPromptTempRoot,
-} = await import('../../src/execution/claude-provider.js');
+const { ClaudeProvider, detectsSessionLimit, parseRateLimitWaitSeconds, resolveSystemPromptTempRoot } =
+  await import('../../src/execution/claude-provider.js');
 import { classifyMetering } from '../../src/engine/metering.js';
 import { executeAuxiliaryProviderCandidates } from '../../src/engine/provider-execution.js';
 import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
@@ -48,7 +43,6 @@ import type { ResolvedBuildReviewRubricPolicy } from '../../src/engine/resolved-
 import type { InvokeOptions } from '../../src/execution/llm-provider.js';
 import type { IntervalClock } from '../../src/execution/observed-interval.js';
 import type { ClaudeProvider as ClaudeProviderInstance } from '../../src/execution/claude-provider.js';
-
 
 /**
  * `execa`'s exported type is an intersection of several call-signature
@@ -74,15 +68,17 @@ const claudeRubricPolicy: ResolvedBuildReviewRubricPolicy = {
 };
 
 function claudeRuntime(provider: ClaudeProviderInstance): ProviderRuntimeSet {
-  return new ProviderRuntimeSet([{
-    key: 'claude',
-    provider,
-    lifecycleCapability: provider.lifecycleCapability,
-    nativeSchemaCapability: provider.nativeSchemaCapability,
-    policy: CLAUDE_MODEL_POLICY,
-    builtIn: true,
-    availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
-  }]);
+  return new ProviderRuntimeSet([
+    {
+      key: 'claude',
+      provider,
+      lifecycleCapability: provider.lifecycleCapability,
+      nativeSchemaCapability: provider.nativeSchemaCapability,
+      policy: CLAUDE_MODEL_POLICY,
+      builtIn: true,
+      availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
+    },
+  ]);
 }
 
 describe('ClaudeProvider', () => {
@@ -106,10 +102,15 @@ describe('ClaudeProvider', () => {
   };
 
   it('keeps system-prompt files within the Vitest scope while nested discovery clears its run root', () => {
-    expect(resolveSystemPromptTempRoot({
-      AI_CONDUCTOR_TEST_TMP_SCOPE: '/isolated/vitest-scope',
-      TMPDIR: '/tmp',
-    }, () => '/tmp')).toBe('/isolated/vitest-scope');
+    expect(
+      resolveSystemPromptTempRoot(
+        {
+          AI_CONDUCTOR_TEST_TMP_SCOPE: '/isolated/vitest-scope',
+          TMPDIR: '/tmp',
+        },
+        () => '/tmp',
+      ),
+    ).toBe('/isolated/vitest-scope');
   });
 
   it.each([
@@ -171,14 +172,22 @@ describe('ClaudeProvider', () => {
     expect(result.success).toBe(false);
     // Only the terminal record counts: the mid-stream assistant usage is never added to it.
     expect(result.tokenUsage).toEqual({
-      input: 12, output: 7, cacheRead: 400, costUsd: 3.25, costSource: 'provider', numTurns: 14,
+      input: 12,
+      output: 7,
+      cacheRead: 400,
+      costUsd: 3.25,
+      costSource: 'provider',
+      numTurns: 14,
     });
     expect(classifyMetering(result.tokenUsage)).toBe('fully-metered');
   });
 
   it('records the terminal record usage when a native-schema result is missing', async () => {
     const stdout = JSON.stringify({
-      type: 'result', result: 'prose', total_cost_usd: 0.5, usage: { input_tokens: 3, output_tokens: 2 },
+      type: 'result',
+      result: 'prose',
+      total_cost_usd: 0.5,
+      usage: { input_tokens: 3, output_tokens: 2 },
     });
     mockExeca.mockResolvedValue({ stdout, stderr: '', exitCode: 0, failed: false } as any);
 
@@ -253,7 +262,9 @@ describe('ClaudeProvider', () => {
           stdout: [
             JSON.stringify({
               type: 'assistant',
-              message: { content: [{ type: 'tool_use', name: 'inspect', input: { structured_output: { forged: true } } }] },
+              message: {
+                content: [{ type: 'tool_use', name: 'inspect', input: { structured_output: { forged: true } } }],
+              },
             }),
             JSON.stringify({
               type: 'result',
@@ -378,7 +389,9 @@ describe('ClaudeProvider', () => {
           name: 'has no terminal result envelope',
           stdout: JSON.stringify({
             type: 'assistant',
-            message: { content: [{ type: 'tool_use', name: 'inspect', input: { structured_output: { forged: true } } }] },
+            message: {
+              content: [{ type: 'tool_use', name: 'inspect', input: { structured_output: { forged: true } } }],
+            },
           }),
           expected: 'missing terminal result record',
           structuredResultFailure: undefined,
@@ -513,15 +526,18 @@ describe('ClaudeProvider', () => {
       const schema: { self?: unknown } = {};
       schema.self = schema;
 
-      await expect(provider.invoke({
-        ...baseOptions,
-        interactive: false,
-        systemPrompt: 'Keep this private.',
-        nativeSchema: schema,
-      })).rejects.toThrow(/circular structure/i);
+      await expect(
+        provider.invoke({
+          ...baseOptions,
+          interactive: false,
+          systemPrompt: 'Keep this private.',
+          nativeSchema: schema,
+        }),
+      ).rejects.toThrow(/circular structure/i);
 
-      expect((await readdir(testTmpRoot))
-        .filter((entry) => entry.startsWith('ai-conductor-claude-system-prompt-'))).toEqual([]);
+      expect(
+        (await readdir(testTmpRoot)).filter((entry) => entry.startsWith('ai-conductor-claude-system-prompt-')),
+      ).toEqual([]);
       expect(mockExeca).not.toHaveBeenCalled();
     });
 
@@ -531,12 +547,7 @@ describe('ClaudeProvider', () => {
       await provider.invoke({ ...baseOptions, interactive: false });
 
       const [, args] = mockExeca.mock.calls[0] as [string, string[], any];
-      expect(args).toEqual(expect.arrayContaining([
-        '--print',
-        '--output-format',
-        'stream-json',
-        '--verbose',
-      ]));
+      expect(args).toEqual(expect.arrayContaining(['--print', '--output-format', 'stream-json', '--verbose']));
     });
 
     it('uses the self-host executable, arguments, and environment for a non-REPL streaming dispatch', async () => {
@@ -606,8 +617,8 @@ describe('ClaudeProvider', () => {
     });
 
     it('delegates REPL dispatch through the shared invocation process seam', async () => {
-      const subprocessFactory = vi.fn(() =>
-        Promise.resolve({ stdout: 'Done.', stderr: '', exitCode: 0, failed: false }) as any,
+      const subprocessFactory = vi.fn(
+        () => Promise.resolve({ stdout: 'Done.', stderr: '', exitCode: 0, failed: false }) as any,
       );
       provider = new ClaudeProvider(dispatchGitGuard, undefined, subprocessFactory);
       const invoke = vi.spyOn(provider, 'invoke');
@@ -662,9 +673,12 @@ describe('ClaudeProvider', () => {
       const started = new Promise<void>((resolve) => {
         resolveStarted = resolve;
       });
-      const process = Object.assign(new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve) => {
-        resolveProcess = resolve;
-      }), { stdout, kill: vi.fn() });
+      const process = Object.assign(
+        new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve) => {
+          resolveProcess = resolve;
+        }),
+        { stdout, kill: vi.fn() },
+      );
       provider = new ClaudeProvider(dispatchGitGuard, undefined, () => {
         resolveStarted!();
         return process as any;
@@ -693,10 +707,12 @@ describe('ClaudeProvider', () => {
         output: 'Done!',
         tokenUsage: { input: 17, output: 7 },
       });
-      expect(onProviderStream).toHaveBeenCalledWith(expect.objectContaining({
-        uncachedInputTokens: 17,
-        outputTokens: 7,
-      }));
+      expect(onProviderStream).toHaveBeenCalledWith(
+        expect.objectContaining({
+          uncachedInputTokens: 17,
+          outputTokens: 7,
+        }),
+      );
     });
 
     it('does not turn partial stream observations from a signal-killed dispatch into usage', async () => {
@@ -743,10 +759,12 @@ describe('ClaudeProvider', () => {
 
       const result = await invocation;
 
-      expect(onProviderStream).toHaveBeenLastCalledWith(expect.objectContaining({
-        uncachedInputTokens: 46,
-        outputTokens: 20,
-      }));
+      expect(onProviderStream).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          uncachedInputTokens: 46,
+          outputTokens: 20,
+        }),
+      );
       expect(result).toMatchObject({ success: false, exitCode: 1 });
       expect(result.tokenUsage).toBeUndefined();
       expect(classifyMetering(result.tokenUsage)).toBe('unmetered');
@@ -760,9 +778,12 @@ describe('ClaudeProvider', () => {
         resolveStarted = resolve;
       });
       const kill = vi.fn();
-      const process = Object.assign(new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve) => {
-        resolveProcess = resolve;
-      }), { stdout, kill });
+      const process = Object.assign(
+        new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve) => {
+          resolveProcess = resolve;
+        }),
+        { stdout, kill },
+      );
       provider = new ClaudeProvider(dispatchGitGuard, undefined, () => {
         resolveStarted!();
         return process as any;
@@ -887,9 +908,7 @@ describe('ClaudeProvider', () => {
     });
 
     it('fails closed without creating a child when its permit is revoked', async () => {
-      const subprocessFactory = vi.fn(() =>
-        Promise.resolve({ stdout: 'ok', exitCode: 0, failed: false }) as any,
-      );
+      const subprocessFactory = vi.fn(() => Promise.resolve({ stdout: 'ok', exitCode: 0, failed: false }) as any);
       provider = new ClaudeProvider(dispatchGitGuard, undefined, subprocessFactory);
 
       await expect(
@@ -905,7 +924,11 @@ describe('ClaudeProvider', () => {
     it('returns the successful subprocess interval without changing output or provider usage', async () => {
       const readings = [1_000, 1_025, 2_000, 2_025];
       const clock: IntervalClock = {
-        nowMs: () => readings.shift() ?? (() => { throw new Error('scripted clock exhausted'); })(),
+        nowMs: () =>
+          readings.shift() ??
+          (() => {
+            throw new Error('scripted clock exhausted');
+          })(),
       };
       provider = new ClaudeProvider(dispatchGitGuard, clock, mockExeca as never);
       const terminalResult = {
@@ -916,29 +939,31 @@ describe('ClaudeProvider', () => {
         usage: { input_tokens: 12, output_tokens: 7 },
         duration_ms: 20,
       };
-      mockExeca.mockResolvedValueOnce({
-        stdout: [
-          JSON.stringify({ type: 'system', subtype: 'init' }),
-          JSON.stringify({
-            type: 'result',
-            result: 'stale result',
-            usage: { input_tokens: 1, output_tokens: 1 },
-          }),
-          JSON.stringify({
-            type: 'assistant',
-            message: { content: [{ type: 'text', text: 'intermediate activity' }] },
-          }),
-          JSON.stringify(terminalResult),
-        ].join('\n'),
-        stderr: '',
-        exitCode: 0,
-        failed: false,
-      } as any).mockResolvedValueOnce({
-        stdout: JSON.stringify(terminalResult),
-        stderr: '',
-        exitCode: 0,
-        failed: false,
-      } as any);
+      mockExeca
+        .mockResolvedValueOnce({
+          stdout: [
+            JSON.stringify({ type: 'system', subtype: 'init' }),
+            JSON.stringify({
+              type: 'result',
+              result: 'stale result',
+              usage: { input_tokens: 1, output_tokens: 1 },
+            }),
+            JSON.stringify({
+              type: 'assistant',
+              message: { content: [{ type: 'text', text: 'intermediate activity' }] },
+            }),
+            JSON.stringify(terminalResult),
+          ].join('\n'),
+          stderr: '',
+          exitCode: 0,
+          failed: false,
+        } as any)
+        .mockResolvedValueOnce({
+          stdout: JSON.stringify(terminalResult),
+          stderr: '',
+          exitCode: 0,
+          failed: false,
+        } as any);
 
       const streamResult = await provider.invoke(baseOptions);
       const singleJsonResult = await provider.invoke(baseOptions);
@@ -959,7 +984,11 @@ describe('ClaudeProvider', () => {
     it('returns the interactive subprocess interval without changing completion classification', async () => {
       const readings = [2_000, 2_040];
       const clock: IntervalClock = {
-        nowMs: () => readings.shift() ?? (() => { throw new Error('scripted clock exhausted'); })(),
+        nowMs: () =>
+          readings.shift() ??
+          (() => {
+            throw new Error('scripted clock exhausted');
+          })(),
       };
       provider = new ClaudeProvider(dispatchGitGuard, clock, mockExeca as never);
       mockExeca.mockResolvedValue({
@@ -1013,7 +1042,11 @@ describe('ClaudeProvider', () => {
     it('returns the unsuccessful subprocess interval and the terminal record usage without changing output', async () => {
       const readings = [3_000, 3_055];
       const clock: IntervalClock = {
-        nowMs: () => readings.shift() ?? (() => { throw new Error('scripted clock exhausted'); })(),
+        nowMs: () =>
+          readings.shift() ??
+          (() => {
+            throw new Error('scripted clock exhausted');
+          })(),
       };
       provider = new ClaudeProvider(dispatchGitGuard, clock, mockExeca as never);
       mockExeca.mockResolvedValue({
@@ -1075,9 +1108,9 @@ describe('ClaudeProvider', () => {
         stdoutBytes: 0,
         stderrBytes: 0,
       });
-      expect(diagnosticLog.mock.calls).toEqual([[
-        'claude subprocess exited without a classifiable result: exitCode=1 stdoutBytes=0 stderrBytes=0',
-      ]]);
+      expect(diagnosticLog.mock.calls).toEqual([
+        ['claude subprocess exited without a classifiable result: exitCode=1 stdoutBytes=0 stderrBytes=0'],
+      ]);
     });
 
     it('records a SIGKILL without inventing an exit code for an unclassified empty subprocess failure', async () => {
@@ -1205,9 +1238,17 @@ describe('ClaudeProvider', () => {
     ])('does not add exit facts or an exit diagnostic to a classified $name', async (fixture) => {
       const diagnosticLog = vi.fn();
       const readings = [1_000, 1_050];
-      provider = new ClaudeProvider(dispatchGitGuard, {
-        nowMs: () => readings.shift() ?? (() => { throw new Error('scripted clock exhausted'); })(),
-      }, mockExeca as never);
+      provider = new ClaudeProvider(
+        dispatchGitGuard,
+        {
+          nowMs: () =>
+            readings.shift() ??
+            (() => {
+              throw new Error('scripted clock exhausted');
+            })(),
+        },
+        mockExeca as never,
+      );
       mockExeca.mockResolvedValue({
         stdout: fixture.stdout,
         stderr: fixture.stderr,
@@ -1301,8 +1342,10 @@ describe('ClaudeProvider', () => {
         await provider.invoke({ ...baseOptions, dangerouslySkipPermissions: true });
         expect(mockExeca.mock.calls[0]?.[0]).toBe('claude');
       } finally {
-        if (priorPath === undefined) delete process.env.PATH; else process.env.PATH = priorPath;
-        if (priorCodex === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = priorCodex;
+        if (priorPath === undefined) delete process.env.PATH;
+        else process.env.PATH = priorPath;
+        if (priorCodex === undefined) delete process.env.CODEX_HOME;
+        else process.env.CODEX_HOME = priorCodex;
       }
     });
 
@@ -1323,9 +1366,7 @@ describe('ClaudeProvider', () => {
       // Boundary enforcement mints a fresh session id; the caller-supplied id
       // never reaches the CLI (session reuse was removed by design).
       expect(args[sessionIndex + 1]).not.toBe('abc-123');
-      expect(args[sessionIndex + 1]).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-      );
+      expect(args[sessionIndex + 1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
       expect(args).not.toContain('--resume');
     });
 
@@ -1376,12 +1417,7 @@ describe('ClaudeProvider', () => {
       const [, args, opts] = mockExeca.mock.calls[0] as [string, string[], any];
       expect(opts).toMatchObject({ stdin: 'ignore' });
       expect(opts.input).toBeUndefined();
-      expect(args).toEqual(expect.arrayContaining([
-        '--print',
-        '--output-format',
-        'stream-json',
-        '--verbose',
-      ]));
+      expect(args).toEqual(expect.arrayContaining(['--print', '--output-format', 'stream-json', '--verbose']));
     });
 
     it('starts a fresh Claude session when handed resume: true', async () => {
@@ -1444,20 +1480,25 @@ describe('ClaudeProvider', () => {
       expect(readOnlyArgs).toContain('--restricted');
       expect(readOnlyArgs[readOnlyArgs.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Bash');
       const allowedTools = readOnlyArgs[readOnlyArgs.indexOf('--allowedTools') + 1];
-      expect(allowedTools).toBe([
-        'Bash(git show:*)',
-        'Bash(git diff:*)',
-        'Bash(git log:*)',
-        'Bash(git ls-tree:*)',
-        'Bash(git ls-files:*)',
-        'Bash(git cat-file:*)',
-        'Bash(git rev-parse:*)',
-        'Bash(git blame:*)',
-        'Bash(git grep:*)',
-      ].join(','));
-      expect(allowedTools).not.toMatch(/Edit|Write|NotebookEdit|mcp|Bash\((?!git (?:show|diff|log|ls-tree|ls-files|cat-file|rev-parse|blame|grep):)/i);
-      expect(readOnlyArgs[readOnlyArgs.indexOf('--disallowedTools') + 1])
-        .toBe('Bash(gh:*),Bash(ai-conductor:*),Bash(conduct:*),Bash(conduct-ts:*)');
+      expect(allowedTools).toBe(
+        [
+          'Bash(git show:*)',
+          'Bash(git diff:*)',
+          'Bash(git log:*)',
+          'Bash(git ls-tree:*)',
+          'Bash(git ls-files:*)',
+          'Bash(git cat-file:*)',
+          'Bash(git rev-parse:*)',
+          'Bash(git blame:*)',
+          'Bash(git grep:*)',
+        ].join(','),
+      );
+      expect(allowedTools).not.toMatch(
+        /Edit|Write|NotebookEdit|mcp|Bash\((?!git (?:show|diff|log|ls-tree|ls-files|cat-file|rev-parse|blame|grep):)/i,
+      );
+      expect(readOnlyArgs[readOnlyArgs.indexOf('--disallowedTools') + 1]).toBe(
+        'Bash(gh:*),Bash(ai-conductor:*),Bash(conduct:*),Bash(conduct-ts:*)',
+      );
       expect(readOnlyArgs).toContain('--strict-mcp-config');
       expect(readOnlyArgs).not.toContain('--dangerously-skip-permissions');
       expect(readOnlyOptions.env).toEqual(ordinaryOptions.env);
@@ -1479,7 +1520,8 @@ describe('ClaudeProvider', () => {
     it.each([
       {
         name: 'does not classify a quoted rate-limit error after the terminal result begins with ordinary prose',
-        result: 'The prior output quoted Error 429: rate limit exceeded and overloaded, but this dispatch failed elsewhere.',
+        result:
+          'The prior output quoted Error 429: rate limit exceeded and overloaded, but this dispatch failed elsewhere.',
         stderr: '',
         rateLimited: undefined,
       },
@@ -1597,8 +1639,7 @@ describe('ClaudeProvider', () => {
     });
 
     it('classifies only anchored ENOENT and exit 127 as run-wide provider unavailability', async () => {
-      const missingOutput =
-        "LLM provider 'claude' not found. Install it or check your PATH.";
+      const missingOutput = "LLM provider 'claude' not found. Install it or check your PATH.";
       const cases = [
         {
           name: 'structured ENOENT',
@@ -1705,26 +1746,14 @@ describe('ClaudeProvider', () => {
         cases.map(({ name, expected }) => ({
           name,
           output: expected.output,
-          providerUnavailable:
-            'providerUnavailable' in expected
-              ? expected.providerUnavailable
-              : undefined,
+          providerUnavailable: 'providerUnavailable' in expected ? expected.providerUnavailable : undefined,
           providerUnavailableScope:
-            'providerUnavailableScope' in expected
-              ? expected.providerUnavailableScope
-              : undefined,
+            'providerUnavailableScope' in expected ? expected.providerUnavailableScope : undefined,
           providerUnavailableReason:
-            'providerUnavailableReason' in expected
-              ? expected.providerUnavailableReason
-              : undefined,
-          authFailure:
-            'authFailure' in expected ? expected.authFailure : undefined,
-          modelUnavailable:
-            'modelUnavailable' in expected
-              ? expected.modelUnavailable
-              : undefined,
-          rateLimited:
-            'rateLimited' in expected ? expected.rateLimited : undefined,
+            'providerUnavailableReason' in expected ? expected.providerUnavailableReason : undefined,
+          authFailure: 'authFailure' in expected ? expected.authFailure : undefined,
+          modelUnavailable: 'modelUnavailable' in expected ? expected.modelUnavailable : undefined,
+          rateLimited: 'rateLimited' in expected ? expected.rateLimited : undefined,
         })),
       );
     });
@@ -1732,8 +1761,7 @@ describe('ClaudeProvider', () => {
     it('detects model-unavailable from a not_found_error API response', async () => {
       mockExeca.mockResolvedValue({
         stdout: '',
-        stderr:
-          'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-bogus"}}',
+        stderr: 'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-bogus"}}',
         exitCode: 1,
         failed: true,
       } as any);
@@ -1758,8 +1786,7 @@ describe('ClaudeProvider', () => {
 
     it('treats "out of usage credits" (on a ZERO exit code) as modelUnavailable and NOT success', async () => {
       mockExeca.mockResolvedValue({
-        stdout:
-          "You're out of usage credits. Run /usage-credits to keep using Fable 5 or /model to switch models.",
+        stdout: "You're out of usage credits. Run /usage-credits to keep using Fable 5 or /model to switch models.",
         stderr: '',
         exitCode: 0,
         failed: false,
@@ -1787,8 +1814,7 @@ describe('ClaudeProvider', () => {
 
     it('does not flag modelUnavailable when prose quotes the monthly spend limit message', async () => {
       mockExeca.mockResolvedValue({
-        stdout:
-          'The incident report quotes "You\'ve hit your monthly spend limit" as an example.',
+        stdout: 'The incident report quotes "You\'ve hit your monthly spend limit" as an example.',
         stderr: '',
         exitCode: 0,
         failed: false,
@@ -2021,7 +2047,7 @@ describe('ClaudeProvider', () => {
       // A contrived case where message matches both session-limit AND auth patterns
       // (unlikely in practice, but tests the precedence)
       mockExeca.mockResolvedValue({
-        stdout: 'You\'ve hit your session limit and are not logged in',
+        stdout: "You've hit your session limit and are not logged in",
         stderr: '',
         exitCode: 1,
         failed: true,
@@ -2214,7 +2240,8 @@ describe('ClaudeProvider', () => {
     it('Task 2 pin: session-limit precedence holds over extended auth patterns (failed to authenticate)', async () => {
       // Message matches BOTH session-limit AND the new auth patterns from Task 1.
       mockExeca.mockResolvedValue({
-        stdout: "You've hit your session limit · resets 3:20pm (America/New_York). Failed to authenticate. API Error: 401 Invalid bearer token",
+        stdout:
+          "You've hit your session limit · resets 3:20pm (America/New_York). Failed to authenticate. API Error: 401 Invalid bearer token",
         stderr: '',
         exitCode: 1,
         failed: true,
@@ -2482,11 +2509,7 @@ describe('ClaudeProvider', () => {
       expect(args).toContain('--print');
       expect(args).not.toContain('-p');
       expect(args).not.toContain('Do the thing');
-      expect(args).toEqual(expect.arrayContaining([
-        '--output-format',
-        'stream-json',
-        '--verbose',
-      ]));
+      expect(args).toEqual(expect.arrayContaining(['--output-format', 'stream-json', '--verbose']));
     });
 
     it('keeps a prompt larger than MAX_ARG_STRLEN out of argv entirely', async () => {
@@ -2530,8 +2553,7 @@ describe('ClaudeProvider', () => {
   });
 
   it('streams interactive output and returns classified completion', async () => {
-    const missingOutput =
-      "LLM provider 'claude' not found. Install it or check your PATH.";
+    const missingOutput = "LLM provider 'claude' not found. Install it or check your PATH.";
     const cases = [
       {
         name: 'success',
@@ -2617,11 +2639,7 @@ describe('ClaudeProvider', () => {
         ...baseOptions,
         ...('interactive' in fixture && fixture.interactive ? { interactive: true } : {}),
       });
-      const [, , execaOptions] = mockExeca.mock.calls.at(-1) as [
-        string,
-        string[],
-        any,
-      ];
+      const [, , execaOptions] = mockExeca.mock.calls.at(-1) as [string, string[], any];
       observed.push({
         name: fixture.name,
         result:
@@ -2652,28 +2670,15 @@ describe('ClaudeProvider', () => {
           success: expected.success,
           output: expected.output,
           exitCode: expected.exitCode,
-          modelUnavailable:
-            'modelUnavailable' in expected
-              ? expected.modelUnavailable
-              : undefined,
-          providerUnavailable:
-            'providerUnavailable' in expected
-              ? expected.providerUnavailable
-              : undefined,
+          modelUnavailable: 'modelUnavailable' in expected ? expected.modelUnavailable : undefined,
+          providerUnavailable: 'providerUnavailable' in expected ? expected.providerUnavailable : undefined,
           providerUnavailableScope:
-            'providerUnavailableScope' in expected
-              ? expected.providerUnavailableScope
-              : undefined,
+            'providerUnavailableScope' in expected ? expected.providerUnavailableScope : undefined,
           providerUnavailableReason:
-            'providerUnavailableReason' in expected
-              ? expected.providerUnavailableReason
-              : undefined,
-          authFailure:
-            'authFailure' in expected ? expected.authFailure : undefined,
-          rateLimited:
-            'rateLimited' in expected ? expected.rateLimited : undefined,
-          waitSeconds:
-            'waitSeconds' in expected ? expected.waitSeconds : undefined,
+            'providerUnavailableReason' in expected ? expected.providerUnavailableReason : undefined,
+          authFailure: 'authFailure' in expected ? expected.authFailure : undefined,
+          rateLimited: 'rateLimited' in expected ? expected.rateLimited : undefined,
+          waitSeconds: 'waitSeconds' in expected ? expected.waitSeconds : undefined,
         },
         // Print mode now carries the prompt on `input`, so no explicit stdin
         // mode is set; the interactive ('missing executable') case still

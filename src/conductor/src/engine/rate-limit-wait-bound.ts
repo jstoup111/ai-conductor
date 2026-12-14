@@ -3,9 +3,7 @@ export const MAX_CONSECUTIVE_DATED_RATE_LIMIT_WAITS = 30;
 
 export type RateLimitWaitKind = 'dated' | 'undated';
 
-export type RateLimitWaitDecision =
-  | { allowed: true }
-  | { allowed: false; kind: RateLimitWaitKind; count: number };
+export type RateLimitWaitDecision = { allowed: true } | { allowed: false; kind: RateLimitWaitKind; count: number };
 
 export interface RateLimitWaitBound {
   recordRateLimited(kind: RateLimitWaitKind): RateLimitWaitDecision;
@@ -23,9 +21,8 @@ export function createRateLimitWaitBound(): RateLimitWaitBound {
   return {
     recordRateLimited(kind) {
       const count = kind === 'dated' ? datedWaits : undatedWaits;
-      const limit = kind === 'dated'
-        ? MAX_CONSECUTIVE_DATED_RATE_LIMIT_WAITS
-        : MAX_CONSECUTIVE_UNDATED_RATE_LIMIT_WAITS;
+      const limit =
+        kind === 'dated' ? MAX_CONSECUTIVE_DATED_RATE_LIMIT_WAITS : MAX_CONSECUTIVE_UNDATED_RATE_LIMIT_WAITS;
 
       if (count >= limit) {
         return { allowed: false, kind, count };

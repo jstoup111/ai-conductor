@@ -16,30 +16,27 @@
  * never touch branch B's.
  */
 
-import { v4 as uuidv4 } from "uuid";
-import type { StepName, ConductState } from "../types/index.js";
-import type { StepRunResult, StepRunOptions } from "./step-runner-types.js";
-import { sweepStaleReviewArtifacts } from "./artifacts.js";
-import type { ConductorEvent, ExecutionContext } from "../types/events.js";
-import type { HarnessConfig } from "../types/config.js";
-import type { ProviderSessionScope } from "./provider-session.js";
-import type { AuthenticationReadiness } from "../execution/llm-provider.js";
-import type { ObservedInterval } from "../execution/observed-interval.js";
-import {
-  MAX_PROVIDER_SUPPRESSION_MS,
-  type ProviderAvailability,
-} from "./provider-availability.js";
-import { createRateLimitWaitBound } from "./rate-limit-wait-bound.js";
+import { v4 as uuidv4 } from 'uuid';
+import type { StepName, ConductState } from '../types/index.js';
+import type { StepRunResult, StepRunOptions } from './step-runner-types.js';
+import { sweepStaleReviewArtifacts } from './artifacts.js';
+import type { ConductorEvent, ExecutionContext } from '../types/events.js';
+import type { HarnessConfig } from '../types/config.js';
+import type { ProviderSessionScope } from './provider-session.js';
+import type { AuthenticationReadiness } from '../execution/llm-provider.js';
+import type { ObservedInterval } from '../execution/observed-interval.js';
+import { MAX_PROVIDER_SUPPRESSION_MS, type ProviderAvailability } from './provider-availability.js';
+import { createRateLimitWaitBound } from './rate-limit-wait-bound.js';
 
 /** The three possible verdicts a validator branch can produce. */
-export type Verdict = "pass" | "fail" | "blocked";
+export type Verdict = 'pass' | 'fail' | 'blocked';
 
 /**
  * A branch reached a verdict (PASS/FAIL/BLOCKED) — the normal, expected
  * terminal state of a validator branch.
  */
 export interface VerdictOutcome {
-  kind: "verdict";
+  kind: 'verdict';
   verdict: Verdict;
   authentication?: AuthenticationReadiness;
   observedIntervals?: readonly ObservedInterval[];
@@ -53,7 +50,7 @@ export interface VerdictOutcome {
  * branch is an intentional, expected non-dispatch.
  */
 export interface NoVerdictOutcome {
-  kind: "no-verdict";
+  kind: 'no-verdict';
   reason: string;
   authentication?: AuthenticationReadiness;
   observedIntervals?: readonly ObservedInterval[];
@@ -61,7 +58,7 @@ export interface NoVerdictOutcome {
 
 /** A deterministic as-built precondition fault that must bypass retry policy. */
 export interface MechanicalFaultOutcome {
-  kind: "mechanical-fault";
+  kind: 'mechanical-fault';
   reason: string;
   authentication?: AuthenticationReadiness;
   observedIntervals?: readonly ObservedInterval[];
@@ -69,10 +66,10 @@ export interface MechanicalFaultOutcome {
 
 /** A provider denied a required action under its unattended permission policy. */
 export interface PermissionDeniedOutcome {
-  kind: "permission-denied";
+  kind: 'permission-denied';
   provider: string;
   reason: string;
-  authentication?: Pick<AuthenticationReadiness, "provider" | "source" | "state">;
+  authentication?: Pick<AuthenticationReadiness, 'provider' | 'source' | 'state'>;
   observedIntervals?: readonly ObservedInterval[];
 }
 
@@ -82,12 +79,12 @@ export interface PermissionDeniedOutcome {
  * an intentional non-dispatch, no-verdict is a failure after dispatch.
  */
 export interface SkippedOutcome {
-  kind: "skipped";
+  kind: 'skipped';
 }
 
 /** A member stopped between attempts because its feature was operator-parked. */
 export interface ParkedOutcome {
-  kind: "parked";
+  kind: 'parked';
   /** The retry admission that observed the park (group members park only on retry). */
   attempt?: number;
 }
@@ -98,12 +95,7 @@ export interface ParkedOutcome {
  * explicitly (see classifyOutcome below for the exhaustiveness contract).
  */
 export type BranchOutcome =
-  | VerdictOutcome
-  | NoVerdictOutcome
-  | MechanicalFaultOutcome
-  | PermissionDeniedOutcome
-  | SkippedOutcome
-  | ParkedOutcome;
+  VerdictOutcome | NoVerdictOutcome | MechanicalFaultOutcome | PermissionDeniedOutcome | SkippedOutcome | ParkedOutcome;
 
 export function makeVerdictOutcome(
   verdict: Verdict,
@@ -111,7 +103,7 @@ export function makeVerdictOutcome(
   observedIntervals?: readonly ObservedInterval[],
 ): VerdictOutcome {
   return {
-    kind: "verdict",
+    kind: 'verdict',
     verdict,
     ...(authentication ? { authentication } : {}),
     ...(observedIntervals ? { observedIntervals } : {}),
@@ -124,7 +116,7 @@ export function makeNoVerdictOutcome(
   observedIntervals?: readonly ObservedInterval[],
 ): NoVerdictOutcome {
   return {
-    kind: "no-verdict",
+    kind: 'no-verdict',
     reason,
     ...(authentication ? { authentication } : {}),
     ...(observedIntervals ? { observedIntervals } : {}),
@@ -137,7 +129,7 @@ export function makeMechanicalFaultOutcome(
   observedIntervals?: readonly ObservedInterval[],
 ): MechanicalFaultOutcome {
   return {
-    kind: "mechanical-fault",
+    kind: 'mechanical-fault',
     reason,
     ...(authentication ? { authentication } : {}),
     ...(observedIntervals ? { observedIntervals } : {}),
@@ -145,11 +137,11 @@ export function makeMechanicalFaultOutcome(
 }
 
 export function makeSkippedOutcome(): SkippedOutcome {
-  return { kind: "skipped" };
+  return { kind: 'skipped' };
 }
 
 export function makeParkedOutcome(attempt?: number): ParkedOutcome {
-  return { kind: "parked", ...(attempt === undefined ? {} : { attempt }) };
+  return { kind: 'parked', ...(attempt === undefined ? {} : { attempt }) };
 }
 
 /** A single member of a concurrent group: its name, dispatched skill, and outcome. */
@@ -174,18 +166,18 @@ export interface GroupResult {
  */
 export function classifyOutcome(outcome: BranchOutcome): string {
   switch (outcome.kind) {
-    case "verdict":
+    case 'verdict':
       return `verdict:${outcome.verdict}`;
-    case "no-verdict":
-      return "no-verdict";
-    case "mechanical-fault":
-      return "mechanical-fault";
-    case "permission-denied":
-      return "permission-denied";
-    case "skipped":
-      return "skipped";
-    case "parked":
-      return "parked";
+    case 'no-verdict':
+      return 'no-verdict';
+    case 'mechanical-fault':
+      return 'mechanical-fault';
+    case 'permission-denied':
+      return 'permission-denied';
+    case 'skipped':
+      return 'skipped';
+    case 'parked':
+      return 'parked';
   }
   return assertNever(outcome);
 }
@@ -195,13 +187,13 @@ function assertNever(x: never): never {
 }
 
 /** The `group_member_step` variant of `ConductorEvent` (Task 25). */
-export type GroupMemberStepEvent = Extract<ConductorEvent, { type: "group_member_step" }>;
+export type GroupMemberStepEvent = Extract<ConductorEvent, { type: 'group_member_step' }>;
 
 /** The `parallel_started` variant of `ConductorEvent`. */
-export type ParallelStartedEvent = Extract<ConductorEvent, { type: "parallel_started" }>;
+export type ParallelStartedEvent = Extract<ConductorEvent, { type: 'parallel_started' }>;
 
 /** The `parallel_failure` variant of `ConductorEvent`. */
-export type ParallelFailureEvent = Extract<ConductorEvent, { type: "parallel_failure" }>;
+export type ParallelFailureEvent = Extract<ConductorEvent, { type: 'parallel_failure' }>;
 
 /**
  * Builds the `parallel_started` event payload from a group's FULL member
@@ -215,14 +207,11 @@ export type ParallelFailureEvent = Extract<ConductorEvent, { type: "parallel_fai
  * group join) get an identical result either way, since skipped members are
  * filtered here regardless.
  */
-export function buildParallelStartedEvent(
-  step: StepName,
-  members: GroupMember[],
-): ParallelStartedEvent {
+export function buildParallelStartedEvent(step: StepName, members: GroupMember[]): ParallelStartedEvent {
   return {
-    type: "parallel_started",
+    type: 'parallel_started',
     step,
-    branches: members.filter((m) => m.outcome.kind !== "skipped").map((m) => m.name),
+    branches: members.filter((m) => m.outcome.kind !== 'skipped').map((m) => m.name),
   };
 }
 
@@ -236,24 +225,18 @@ export function buildParallelStartedEvent(
  * parked members never produce a `parallel_failure` — they were never
  * dispatched or intentionally stopped.
  */
-export function buildParallelFailureEvents(
-  step: StepName,
-  members: GroupMember[],
-): ParallelFailureEvent[] {
+export function buildParallelFailureEvents(step: StepName, members: GroupMember[]): ParallelFailureEvent[] {
   const events: ParallelFailureEvent[] = [];
   for (const member of members) {
     const { outcome } = member;
-    if (
-      outcome.kind === "skipped"
-      || outcome.kind === "parked"
-    ) continue;
-    if (outcome.kind === "verdict" && outcome.verdict === "pass") continue;
+    if (outcome.kind === 'skipped' || outcome.kind === 'parked') continue;
+    if (outcome.kind === 'verdict' && outcome.verdict === 'pass') continue;
 
     const error =
-      outcome.kind === "no-verdict" || outcome.kind === "mechanical-fault"
+      outcome.kind === 'no-verdict' || outcome.kind === 'mechanical-fault'
         ? outcome.reason
         : `branch ${member.name} failed: ${classifyOutcome(outcome)}`;
-    events.push({ type: "parallel_failure", step, branch: member.name, error });
+    events.push({ type: 'parallel_failure', step, branch: member.name, error });
   }
   return events;
 }
@@ -313,7 +296,7 @@ export function runWithConcurrency<T>(
 
     if (signal && !aborted) {
       signal.addEventListener(
-        "abort",
+        'abort',
         () => {
           aborted = true;
           finishOnAbort();
@@ -427,7 +410,7 @@ export interface GroupBranchRateLimitWait extends GroupBranchLifecycleBase {
   /** The bounded epoch-millisecond deadline given to the shared episode. */
   deadline: number;
   /** Closed reason retained on the existing rate-limit event schema. */
-  reason?: "usage-exhausted";
+  reason?: 'usage-exhausted';
   /** Provider identity only when the runner supplied a non-empty value. */
   provider?: string;
 }
@@ -589,7 +572,11 @@ export function runAuxiliaryGroupBranches<MemberId extends string, Policy, Outco
   execute: AuxiliaryBranchExecutor<MemberId, Policy, Outcome>,
 ): Promise<Outcome[]> {
   return runWithConcurrency(
-    members.map(({ memberId, policy }) => () => runAuxiliaryGroupBranch(memberId, policy, execute)),
+    members.map(
+      ({ memberId, policy }) =>
+        () =>
+          runAuxiliaryGroupBranch(memberId, policy, execute),
+    ),
     maxParallel,
   );
 }
@@ -616,12 +603,12 @@ export async function runGroupBranch(
   maxRetries: number,
 ): Promise<BranchOutcome> {
   if (deps.lifecycleObserver === undefined) {
-    throw new Error("runGroupBranch requires a lifecycleObserver");
+    throw new Error('runGroupBranch requires a lifecycleObserver');
   }
   // `runWithConcurrency` calls this only after semaphore admission. If an
   // abort won the race before that call, there was no work admission and no
   // lifecycle start, settlement, or duration to report.
-  if (deps.signal?.aborted) return makeNoVerdictOutcome("aborted");
+  if (deps.signal?.aborted) return makeNoVerdictOutcome('aborted');
 
   const observer = deps.lifecycleObserver;
   const lifecycleAttempts: GroupBranchAttempt[] = [];
@@ -669,10 +656,10 @@ export async function runGroupBranch(
   // outcome (pass, no-verdict/aborted/authFailure, retries exhausted) is
   // reported exactly once, attributed to THIS member.
   await deps.onMemberEvent?.({
-    type: "group_member_step",
+    type: 'group_member_step',
     member: member.name,
     skill: member.skill,
-    phase: "result",
+    phase: 'result',
     outcome: classifyOutcome(outcome),
     ...(deps.executionContext === undefined ? {} : { executionContext: deps.executionContext }),
   });
@@ -700,25 +687,19 @@ async function runGroupBranchInner(
   // the member's step is outside STALE_SWEEP_STEPS / the artifact is fresh
   // (see sweepStaleReviewArtifacts, artifacts.ts).
   if (deps.projectRoot !== undefined) {
-    await sweepStaleReviewArtifacts(
-      deps.projectRoot,
-      member.name as StepName,
-      deps.sessionStartedAt,
-      deps.config,
-    );
+    await sweepStaleReviewArtifacts(deps.projectRoot, member.name as StepName, deps.sessionStartedAt, deps.config);
   }
 
-  let lastOutput = "";
+  let lastOutput = '';
   const observedIntervals: ObservedInterval[] = [];
   const rateLimitWaitBound = createRateLimitWaitBound();
   // Initial fan-out is admitted by the group entry gate.  From the first
   // provider call onward, every loop iteration is a possible redispatch,
   // including free retries that reset `attempt` back to one.
   let dispatchedOnce = false;
-  const accumulatedObservedIntervals = () =>
-    observedIntervals.length > 0 ? observedIntervals : undefined;
+  const accumulatedObservedIntervals = () => (observedIntervals.length > 0 ? observedIntervals : undefined);
   const declineRedispatchAtBoundary = async (attempt: number): Promise<BranchOutcome | undefined> => {
-    if (dispatchedOnce && await deps.operatorParkBoundary?.().catch(() => true)) {
+    if (dispatchedOnce && (await deps.operatorParkBoundary?.().catch(() => true))) {
       return makeParkedOutcome(attempt);
     }
     return undefined;
@@ -727,7 +708,7 @@ async function runGroupBranchInner(
   // Pre-dispatch setup above can yield. Abort once more before admitting the
   // logical execution so queue/pre-admission cancellation never manufactures
   // a lifecycle start or duration.
-  if (deps.signal?.aborted) return makeNoVerdictOutcome("aborted");
+  if (deps.signal?.aborted) return makeNoVerdictOutcome('aborted');
   await deps.lifecycleObserver.onAdmitted({
     member: member.name,
     skill: member.skill,
@@ -738,11 +719,7 @@ async function runGroupBranchInner(
     // behind the semaphore, or between retries, must stop the branch from
     // issuing another stepRunner.run() call.
     if (deps.signal?.aborted) {
-      return makeNoVerdictOutcome(
-        "aborted",
-        undefined,
-        accumulatedObservedIntervals(),
-      );
+      return makeNoVerdictOutcome('aborted', undefined, accumulatedObservedIntervals());
     }
     // The group entry gate covers initial fan-out. Re-read park state before
     // each member attempt so a member already running can drain, while a
@@ -751,10 +728,10 @@ async function runGroupBranchInner(
     if (parkedBeforeDispatch) return parkedBeforeDispatch;
 
     await deps.onMemberEvent?.({
-      type: "group_member_step",
+      type: 'group_member_step',
       member: member.name,
       skill: member.skill,
-      phase: "dispatch",
+      phase: 'dispatch',
       ...(deps.executionContext === undefined ? {} : { executionContext: deps.executionContext }),
     });
     let result: StepRunResult;
@@ -765,7 +742,11 @@ async function runGroupBranchInner(
         state,
         providerSessions
           ? {
-              providerSessions, attempt, escalate, runId: deps.runId, executionContext: deps.executionContext,
+              providerSessions,
+              attempt,
+              escalate,
+              runId: deps.runId,
+              executionContext: deps.executionContext,
               ...(member.skill ? { branchSkill: member.skill } : {}),
               ...(member.name === 'prd_audit' && deps.prdWideningReviewContext
                 ? { prdWideningReviewContext: deps.prdWideningReviewContext }
@@ -828,11 +809,12 @@ async function runGroupBranchInner(
     // Projection and capability faults are deterministic engine preconditions,
     // not provider failures. Surface them to the group join without consuming
     // its ordinary retry budget so auto/daemon matches the serial path.
-    const deterministicFault = member.name === 'architecture_review_as_built'
-      ? result.asBuiltFault
-      : member.name === 'prd_audit'
-        ? result.prdAuditFault
-        : undefined;
+    const deterministicFault =
+      member.name === 'architecture_review_as_built'
+        ? result.asBuiltFault
+        : member.name === 'prd_audit'
+          ? result.prdAuditFault
+          : undefined;
     if (deterministicFault) {
       return makeMechanicalFaultOutcome(
         deterministicFault.reason,
@@ -862,22 +844,18 @@ async function runGroupBranchInner(
         }
         continue;
       }
-      return makeVerdictOutcome(
-        "pass",
-        result.authentication,
-        accumulatedObservedIntervals(),
-      );
+      return makeVerdictOutcome('pass', result.authentication, accumulatedObservedIntervals());
     }
 
     // Rate limit: enter the shared episode with the parsed deadline (or a
     // default backoff window), await clear(), then retry WITHOUT burning
     // the branch's retry budget — mirrors conductor.ts:1717-1755.
     if (result.rateLimited) {
-      const waitKind = result.deadline === undefined ? "undated" : "dated";
+      const waitKind = result.deadline === undefined ? 'undated' : 'dated';
       const waitDecision = rateLimitWaitBound.recordRateLimited(waitKind);
       if (!waitDecision.allowed) {
         return makeNoVerdictOutcome(
-          `rate-limit waits exhausted: classified as rate-limited after ${waitDecision.count} consecutive waits ${waitDecision.kind === "dated" ? "with" : "without"} a reset time`,
+          `rate-limit waits exhausted: classified as rate-limited after ${waitDecision.count} consecutive waits ${waitDecision.kind === 'dated' ? 'with' : 'without'} a reset time`,
           result.authentication,
           accumulatedObservedIntervals(),
         );
@@ -886,16 +864,17 @@ async function runGroupBranchInner(
       const requestedDeadline = result.deadline ?? rateLimitNow + (result.waitSeconds ?? 300) * 1000;
       const deadline = Math.min(requestedDeadline, rateLimitNow + MAX_PROVIDER_SUPPRESSION_MS);
       const waitSeconds = Math.max(1, Math.ceil((deadline - rateLimitNow) / 1000));
-      const provider = typeof result.actualProvider === "string" && result.actualProvider.trim() !== ""
-        ? result.actualProvider
-        : undefined;
+      const provider =
+        typeof result.actualProvider === 'string' && result.actualProvider.trim() !== ''
+          ? result.actualProvider
+          : undefined;
       await deps.lifecycleObserver.onRateLimitWait?.({
         member: member.name,
         skill: member.skill,
         ...(deps.executionContext === undefined ? {} : { executionContext: deps.executionContext }),
         waitSeconds,
         deadline,
-        ...(result.usageExhausted === true ? { reason: "usage-exhausted" as const } : {}),
+        ...(result.usageExhausted === true ? { reason: 'usage-exhausted' as const } : {}),
         ...(provider === undefined ? {} : { provider }),
       });
       if (result.usageExhausted === true && provider !== undefined) {
@@ -912,11 +891,7 @@ async function runGroupBranchInner(
       // (not because the rate limit actually cleared) — exit cleanly with
       // a recorded outcome instead of looping back into another dispatch.
       if (deps.signal?.aborted) {
-        return makeNoVerdictOutcome(
-          "aborted",
-          undefined,
-          accumulatedObservedIntervals(),
-        );
+        return makeNoVerdictOutcome('aborted', undefined, accumulatedObservedIntervals());
       }
 
       attempt -= 1;
@@ -930,18 +905,14 @@ async function runGroupBranchInner(
     // no-verdict outcome carrying the "authFailure" reason so the core can
     // route it to halt/park handling instead of silently retrying it.
     if (result.authFailure) {
-      return makeNoVerdictOutcome(
-        "authFailure",
-        result.authentication,
-        accumulatedObservedIntervals(),
-      );
+      return makeNoVerdictOutcome('authFailure', result.authentication, accumulatedObservedIntervals());
     }
 
     if (result.permissionDenied) {
       return {
-        kind: "permission-denied",
-        provider: result.actualProvider ?? result.preferredProvider ?? "selected provider",
-        reason: result.output ?? "Permission review denied the required action.",
+        kind: 'permission-denied',
+        provider: result.actualProvider ?? result.preferredProvider ?? 'selected provider',
+        reason: result.output ?? 'Permission review denied the required action.',
         ...(result.authentication
           ? {
               authentication: {
@@ -951,9 +922,7 @@ async function runGroupBranchInner(
               },
             }
           : {}),
-        ...(accumulatedObservedIntervals()
-          ? { observedIntervals: accumulatedObservedIntervals() }
-          : {}),
+        ...(accumulatedObservedIntervals() ? { observedIntervals: accumulatedObservedIntervals() } : {}),
       };
     }
 
@@ -973,9 +942,5 @@ async function runGroupBranchInner(
     }
   }
 
-  return makeNoVerdictOutcome(
-    lastOutput || "retries exhausted",
-    undefined,
-    accumulatedObservedIntervals(),
-  );
+  return makeNoVerdictOutcome(lastOutput || 'retries exhausted', undefined, accumulatedObservedIntervals());
 }
