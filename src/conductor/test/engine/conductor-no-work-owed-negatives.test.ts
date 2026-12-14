@@ -201,7 +201,9 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
   });
 
   it('dispatches BUILD before marking it done when the task-status file is invalid JSON', async () => {
-    await expectUnreadableStatusDispatch(async (root) => writeFile(join(root, '.pipeline', 'task-status.json'), '{not json'));
+    await expectUnreadableStatusDispatch(async (root) =>
+      writeFile(join(root, '.pipeline', 'task-status.json'), '{not json'),
+    );
   });
 
   // Covers: task:8
@@ -244,7 +246,8 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
 
   it('takes the existing empty-plan terminal path when the plan has no parseable tasks', async () => {
     await expectEmptyPlanTerminalPath(async (root) =>
-      writeFile(join(root, '.docs', 'plans', 'demo.md'), '# Plan without task headings\n'));
+      writeFile(join(root, '.docs', 'plans', 'demo.md'), '# Plan without task headings\n'),
+    );
   });
 
   // Covers: task:8
