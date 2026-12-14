@@ -496,7 +496,8 @@ const scopeDiff = [
   '+export const scope = true;',
 ].join('\n');
 
-function scopeInput(headSha: string, mergeBase = 'base') {
+function scopeInput(headSha: string, mergeBase = 'base', dependencyFingerprint = `sha256:${'f'.repeat(64)}`) {
+  const scopeHunk = deriveChangedFileReferences(scopeDiff)[0]!.hunks[0]!;
   return {
     sourceSnapshot: {
       digest: `sha256:${headSha}`,
@@ -505,6 +506,9 @@ function scopeInput(headSha: string, mergeBase = 'base') {
       headSha,
       diff: scopeDiff,
       sourceChanges: [],
+      hunkDependencyFingerprints: [{
+        path: 'src/scope.ts', contentHash: scopeHunk.contentHash, fingerprint: dependencyFingerprint,
+      }],
     },
   };
 }
@@ -1004,6 +1008,35 @@ describe('build_review runner scope decisions', () => {
       expect(JSON.parse(await readFile(artifactPath(dir, 'unproved-after'), 'utf8')).reviewScope).toMatchObject({
         mode: 'full',
         reason: 'merge-base-changed',
+        deltaHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:9
+  it('reopens a textually unchanged hunk when its frozen dependency fingerprint changed upstream', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-dependency-drift-'));
+    try {
+      const runner = scopeRunner(dir);
+      await expect(runScopeLap(runner, scopeInput('dependency-before', 'base-before', `sha256:${'1'.repeat(64)}`)))
+        .resolves.toMatchObject({ success: true });
+      await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
+      await writeFile(join(dir, '.pipeline', 'gates', 'rebase.json'), JSON.stringify({
+        satisfied: true, checkedAt: 1,
+        rebaseOperation: {
+          id: 'dependency-drift', status: 'applied',
+          transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+          replay: { preRebaseHead: 'dependency-before' },
+        },
+      }), 'utf8');
+
+      await expect(runScopeLap(runner, scopeInput('dependency-after', 'base-after', `sha256:${'2'.repeat(64)}`)))
+        .resolves.toMatchObject({ success: true });
+
+      expect(JSON.parse(await readFile(artifactPath(dir, 'dependency-after'), 'utf8')).reviewScope).toMatchObject({
+        mode: 'full', reason: 'merge-base-changed',
         deltaHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
       });
     } finally {
