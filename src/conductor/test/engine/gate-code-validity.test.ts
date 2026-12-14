@@ -42,6 +42,15 @@ import {
   PRD_AUDIT_VERDICT_PATH,
   persistPrdAuditVerdict,
 } from '../../src/engine/prd-audit-verdict-store.js';
+import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
+import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
+
+const AS_BUILT_TEST_POLICY: AsBuiltPolicy = {
+  reachability: { enabled: true, reason: 'test fixture' },
+  planGap: { enabled: true, reason: 'test fixture' },
+  adrCompliance: { enabled: false, reason: 'test fixture' },
+  diagramDrift: { enabled: false, reason: 'test fixture' },
+};
 
 interface Scratch {
   repo: string;
@@ -313,12 +322,26 @@ describe('verdictProducedByRun', () => {
     ['manual_test', MANUAL_TEST_CODE_STAMP],
   ] as const;
 
+  async function writeGateIdentity(dir: string, gate: (typeof verdictGates)[number][0], sidecar: string, runId: string): Promise<void> {
+    if (gate === 'architecture_review_as_built') {
+      await persistAsBuiltVerdict(dir, {
+        version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [],
+      }, {
+        attemptId: runId,
+        codeStamp: null,
+        policy: AS_BUILT_TEST_POLICY,
+      });
+      return;
+    }
+    await writeFile(join(dir, sidecar), JSON.stringify({ runId }));
+  }
+
   for (const [gate, sidecar] of verdictGates) {
     it(`returns match for ${gate} when its sidecar carries the expected run id`, async () => {
       const dir = await mkdtemp(join(tmpdir(), 'verdict-run-identity-'));
       scratches.push(dir);
       await mkdir(join(dir, '.pipeline'), { recursive: true });
-      await writeFile(join(dir, sidecar), JSON.stringify({ runId: 'run-current' }));
+      await writeGateIdentity(dir, gate, sidecar, 'run-current');
 
       const result = await verdictProducedByRun(dir, gate, 'run-current');
 
@@ -329,7 +352,7 @@ describe('verdictProducedByRun', () => {
       const dir = await mkdtemp(join(tmpdir(), 'verdict-run-identity-'));
       scratches.push(dir);
       await mkdir(join(dir, '.pipeline'), { recursive: true });
-      await writeFile(join(dir, sidecar), JSON.stringify({ runId: 'run-prior' }));
+      await writeGateIdentity(dir, gate, sidecar, 'run-prior');
 
       const result = await verdictProducedByRun(dir, gate, 'run-current');
 

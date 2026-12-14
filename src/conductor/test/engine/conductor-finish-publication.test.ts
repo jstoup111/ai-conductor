@@ -856,7 +856,7 @@ describe('Conductor FINISH publication routing', () => {
       stateFilePath: statePath, stepRunner: runner, finishPublication: { advance },
       events: new ConductorEventEmitter(), projectRoot: dir, fromStep: 'finish',
       mode: 'auto', daemon: true, verifyArtifacts: true, maxRetries: 2,
-      config: { steps: { manual_test: { disable: true } } },
+      config: { steps: { manual_test: { disable: true } }, gate_code_validity: { enabled: false } },
       git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
     }).run();
 

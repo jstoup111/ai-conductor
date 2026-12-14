@@ -506,6 +506,7 @@ describe('validation-group no-verdict sibling retention (#1425)', () => {
       const conductor = new Conductor({
         stateFilePath: statePath, events: new ConductorEventEmitter(), projectRoot: dir, mode: 'auto', daemon: true,
         verifyArtifacts: true, fromStep: 'manual_test', stepRunner: runner,
+        config: { gate_code_validity: { enabled: false } },
       });
       const rebaseTail = conductor as unknown as {
         lastRebaseOutcome: RebaseOutcome;
@@ -528,6 +529,7 @@ describe('validation-group no-verdict sibling retention (#1425)', () => {
       await new Conductor({
         stateFilePath: statePath, events: new ConductorEventEmitter(), projectRoot: dir, mode: 'auto', daemon: true,
         verifyArtifacts: true, fromStep: 'manual_test', stepRunner: runner,
+        config: { gate_code_validity: { enabled: false } },
       }).run();
       expect(calls.filter(step => step === 'prd_audit')).toEqual(['prd_audit']);
     } finally { await rm(dir, { recursive: true, force: true }); }
