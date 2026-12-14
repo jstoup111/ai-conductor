@@ -21,49 +21,49 @@ async function governingReferenceFixture(): Promise<string> {
   dirs.push(root);
   await mkdir(join(root, '.docs', 'decisions'), { recursive: true });
   await mkdir(join(root, '.docs', 'plans'), { recursive: true });
-  await writeFile(join(root, '.docs', 'decisions', 'adr-approved.md'), [
-    '# ADR: Approved architecture',
-    '',
-    'Status: APPROVED',
-    '',
-    '## Decision',
-    '',
-    '1. First decision.',
-    '2. Second decision.',
-    '3. Third decision.',
-    '4. Fourth decision.',
-    '5. Fifth decision, including D5.2 detail.',
-    '',
-    '### D5.2: Detail',
-  ].join('\n'));
-  await writeFile(join(root, '.docs', 'decisions', 'adr-superseded.md'), [
-    '# ADR: Superseded architecture',
-    '',
-    'Status: SUPERSEDED',
-    '',
-    '## Decision',
-    '',
-    '1. Superseded decision.',
-  ].join('\n'));
-  await writeFile(join(root, '.docs', 'decisions', 'adr-atx.md'), [
-    '# ADR: ATX-numbered architecture',
-    '',
-    'Status: APPROVED',
-    '',
-    '## Decision',
-    '',
-    '### 1. One.',
-    '### 2. Two.',
-    '### 3. Three.',
-    '### 4. Four.',
-  ].join('\n'));
-  await writeFile(join(root, '.docs', 'plans', 'feature.md'), [
-    '### Task 1: First',
-    '',
-    '### Task 2: Second',
-    '',
-    '### Task 3: Third',
-  ].join('\n'));
+  await writeFile(
+    join(root, '.docs', 'decisions', 'adr-approved.md'),
+    [
+      '# ADR: Approved architecture',
+      '',
+      'Status: APPROVED',
+      '',
+      '## Decision',
+      '',
+      '1. First decision.',
+      '2. Second decision.',
+      '3. Third decision.',
+      '4. Fourth decision.',
+      '5. Fifth decision, including D5.2 detail.',
+      '',
+      '### D5.2: Detail',
+    ].join('\n'),
+  );
+  await writeFile(
+    join(root, '.docs', 'decisions', 'adr-superseded.md'),
+    ['# ADR: Superseded architecture', '', 'Status: SUPERSEDED', '', '## Decision', '', '1. Superseded decision.'].join(
+      '\n',
+    ),
+  );
+  await writeFile(
+    join(root, '.docs', 'decisions', 'adr-atx.md'),
+    [
+      '# ADR: ATX-numbered architecture',
+      '',
+      'Status: APPROVED',
+      '',
+      '## Decision',
+      '',
+      '### 1. One.',
+      '### 2. Two.',
+      '### 3. Three.',
+      '### 4. Four.',
+    ].join('\n'),
+  );
+  await writeFile(
+    join(root, '.docs', 'plans', 'feature.md'),
+    ['### Task 1: First', '', '### Task 2: Second', '', '### Task 3: Third'].join('\n'),
+  );
   return root;
 }
 
@@ -96,8 +96,7 @@ function everySchemaObjectIsClosed(schema: unknown): boolean {
     ...(source.items === undefined ? [] : [source.items]),
     ...(Array.isArray(source.oneOf) ? source.oneOf : []),
   ];
-  return (source.type !== 'object' || source.additionalProperties === false)
-    && nested.every(everySchemaObjectIsClosed);
+  return (source.type !== 'object' || source.additionalProperties === false) && nested.every(everySchemaObjectIsClosed);
 }
 
 function schemaPropertyNames(schema: unknown): string[] {
@@ -160,9 +159,8 @@ describe('as-built verdict contract', () => {
       frozen: Object.isFrozen(AS_BUILT_VERDICT_SCHEMA),
       closed: everySchemaObjectIsClosed(schema),
       verdicts: verdict.enum,
-      findingClasses: object(finding.properties).class === undefined
-        ? undefined
-        : object(object(finding.properties).class).enum,
+      findingClasses:
+        object(finding.properties).class === undefined ? undefined : object(object(finding.properties).class).enum,
       references: Array.isArray(referenceAlternatives) ? referenceAlternatives.length : undefined,
       adrDecision: {
         properties: Object.keys(object(adrDecision.properties)),
@@ -181,7 +179,10 @@ describe('as-built verdict contract', () => {
       },
       planTask: ['kind', 'taskId'],
     });
-    expect({ version: AS_BUILT_VERDICT_CONTRACT_VERSION, findingProperties: Object.keys(object(finding.properties)) }).toEqual({
+    expect({
+      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+      findingProperties: Object.keys(object(finding.properties)),
+    }).toEqual({
       version: 'v2',
       findingProperties: ['class', 'reference', 'summary'],
     });
@@ -191,10 +192,12 @@ describe('as-built verdict contract', () => {
     const verdict = {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'APPROVED',
-      reachability: [{
-        primitive: 'validateAsBuiltVerdict',
-        callerChain: ['AsBuiltReviewStep.run', 'validateAsBuiltVerdict'],
-      }],
+      reachability: [
+        {
+          primitive: 'validateAsBuiltVerdict',
+          callerChain: ['AsBuiltReviewStep.run', 'validateAsBuiltVerdict'],
+        },
+      ],
       driftNotes: [],
     };
 
@@ -206,10 +209,12 @@ describe('as-built verdict contract', () => {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'APPROVED WITH DRIFT NOTES',
       reachability: [],
-      driftNotes: [{
-        note: 'The deployed event has not yet been observed.',
-        unexercised: { primitive: 'emitVerdictFreshness', signature: 'verdict_freshness' },
-      }],
+      driftNotes: [
+        {
+          note: 'The deployed event has not yet been observed.',
+          unexercised: { primitive: 'emitVerdictFreshness', signature: 'verdict_freshness' },
+        },
+      ],
     };
 
     expect(validateAsBuiltVerdict(verdict)).toMatchObject({
@@ -253,15 +258,17 @@ describe('as-built verdict contract', () => {
 
   // Covers: task:12
   it('rejects a provider-supplied finding id as an unsupported schema field', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'BLOCKED',
-      reachability: [],
-      driftNotes: [],
-      findings: [{ id: 'provider-minted', class: 'DESIGN', summary: 'The engine owns persisted finding ids.' }],
-      violations: 'The provider attempted to author engine-owned identity.',
-      resolution: 'Return the finding judgment without an id.',
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [],
+        driftNotes: [],
+        findings: [{ id: 'provider-minted', class: 'DESIGN', summary: 'The engine owns persisted finding ids.' }],
+        violations: 'The provider attempted to author engine-owned identity.',
+        resolution: 'Return the finding judgment without an id.',
+      }),
+    ).toEqual({
       ok: false,
       field: 'findings[0].id',
       requirement: 'provider finding ids are not permitted; the engine stamps persisted ids',
@@ -275,7 +282,10 @@ describe('as-built verdict contract', () => {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'BLOCKED',
       reachability: [
-        { primitive: 'fileIntakeIssue', callerChain: ['skills/intake/scripts/intake-file:12', 'intake-file-cli.ts:119'] },
+        {
+          primitive: 'fileIntakeIssue',
+          callerChain: ['skills/intake/scripts/intake-file:12', 'intake-file-cli.ts:119'],
+        },
         { primitive: 'createGithubTrackerClient().addIssueDependency', callerChain: [] },
       ],
       driftNotes: [],
@@ -291,18 +301,20 @@ describe('as-built verdict contract', () => {
   });
 
   it('drops blank caller-chain hops and treats an all-blank chain as unreachable', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'BLOCKED',
-      reachability: [
-        { primitive: 'wired', callerChain: ['bin/conduct:1', ' ', 'step-runners.ts:10'] },
-        { primitive: 'unwired', callerChain: [''] },
-      ],
-      driftNotes: [],
-      findings: [{ class: 'DESIGN', summary: 'unwired has no production caller.' }],
-      violations: 'One unreachable production rung.',
-      resolution: 'Wire it.',
-    })).toMatchObject({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [
+          { primitive: 'wired', callerChain: ['bin/conduct:1', ' ', 'step-runners.ts:10'] },
+          { primitive: 'unwired', callerChain: [''] },
+        ],
+        driftNotes: [],
+        findings: [{ class: 'DESIGN', summary: 'unwired has no production caller.' }],
+        violations: 'One unreachable production rung.',
+        resolution: 'Wire it.',
+      }),
+    ).toMatchObject({
       ok: true,
       verdict: {
         reachability: [
@@ -316,13 +328,15 @@ describe('as-built verdict contract', () => {
   it.each(['APPROVED', 'APPROVED WITH DRIFT NOTES', 'PLAN_GAP'] as const)(
     'rejects an unreachable primitive on a %s verdict instead of admitting it as reachable',
     (verdict) => {
-      expect(validateAsBuiltVerdict({
-        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-        verdict,
-        reachability: [{ primitive: 'addIssueDependency', callerChain: [] }],
-        driftNotes: [],
-        ...(verdict === 'PLAN_GAP' ? { outcomeDelivered: true, affectedOutcome: 'The sealed outcome.' } : {}),
-      })).toEqual({
+      expect(
+        validateAsBuiltVerdict({
+          version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+          verdict,
+          reachability: [{ primitive: 'addIssueDependency', callerChain: [] }],
+          driftNotes: [],
+          ...(verdict === 'PLAN_GAP' ? { outcomeDelivered: true, affectedOutcome: 'The sealed outcome.' } : {}),
+        }),
+      ).toEqual({
         ok: false,
         field: 'reachability[0].callerChain',
         requirement: 'an empty caller chain records an unreachable primitive, which requires a BLOCKED verdict',
@@ -331,46 +345,57 @@ describe('as-built verdict contract', () => {
   );
 
   it('rejects a caller chain that is not an array of strings', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'BLOCKED',
-      reachability: [{ primitive: 'addIssueDependency', callerChain: ['bin/conduct:1', 7] }],
-      driftNotes: [],
-      findings: [{ class: 'DESIGN', summary: 'x' }],
-      violations: 'v',
-      resolution: 'r',
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [{ primitive: 'addIssueDependency', callerChain: ['bin/conduct:1', 7] }],
+        driftNotes: [],
+        findings: [{ class: 'DESIGN', summary: 'x' }],
+        violations: 'v',
+        resolution: 'r',
+      }),
+    ).toEqual({
       ok: false,
       field: 'reachability[0].callerChain',
-      requirement: 'an array of caller strings is required; use an empty array only for a primitive with no production caller',
+      requirement:
+        'an array of caller strings is required; use an empty array only for a primitive with no production caller',
     });
   });
 
   it('exports a verdict-discriminated union with arm-specific fields', () => {
     expectTypeOf<Extract<AsBuiltProviderVerdict, { verdict: 'PLAN_GAP' }>>().toHaveProperty('outcomeDelivered');
-    expectTypeOf<Extract<Exclude<AsBuiltProviderVerdict, { verdict: 'PLAN_GAP' }>, Record<'outcomeDelivered', unknown>>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      Extract<Exclude<AsBuiltProviderVerdict, { verdict: 'PLAN_GAP' }>, Record<'outcomeDelivered', unknown>>
+    >().toEqualTypeOf<never>();
     expectTypeOf<Extract<AsBuiltProviderVerdict, { verdict: 'BLOCKED' }>>().toHaveProperty('findings');
-    expectTypeOf<Extract<Exclude<AsBuiltProviderVerdict, { verdict: 'BLOCKED' }>, Record<'findings', unknown>>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      Extract<Exclude<AsBuiltProviderVerdict, { verdict: 'BLOCKED' }>, Record<'findings', unknown>>
+    >().toEqualTypeOf<never>();
   });
 
   it('rejects a PLAN_GAP without its boolean outcomeDelivered flag', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'PLAN_GAP',
-      reachability: [],
-      driftNotes: [],
-      affectedOutcome: 'The sealed criterion needs an unplanned delivery path.',
-    })).toEqual({ ok: false, field: 'outcomeDelivered', requirement: 'a boolean is required' });
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'PLAN_GAP',
+        reachability: [],
+        driftNotes: [],
+        affectedOutcome: 'The sealed criterion needs an unplanned delivery path.',
+      }),
+    ).toEqual({ ok: false, field: 'outcomeDelivered', requirement: 'a boolean is required' });
   });
 
   it('rejects findings on an APPROVED verdict', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'APPROVED',
-      reachability: [],
-      driftNotes: [],
-      findings: [{ class: 'DESIGN', summary: 'An approval that still lists a finding.' }],
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'APPROVED',
+        reachability: [],
+        driftNotes: [],
+        findings: [{ class: 'DESIGN', summary: 'An approval that still lists a finding.' }],
+      }),
+    ).toEqual({
       ok: false,
       field: 'findings',
       requirement: 'findings are not permitted for an APPROVED verdict',
@@ -378,15 +403,17 @@ describe('as-built verdict contract', () => {
   });
 
   it('rejects a REMEDIABLE finding without a governing reference', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'BLOCKED',
-      reachability: [],
-      driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', summary: 'The fix must follow an approved decision.' }],
-      violations: 'The delivery violates an approved decision.',
-      resolution: 'Apply the governing remediation.',
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [],
+        driftNotes: [],
+        findings: [{ class: 'REMEDIABLE', summary: 'The fix must follow an approved decision.' }],
+        violations: 'The delivery violates an approved decision.',
+        resolution: 'Apply the governing remediation.',
+      }),
+    ).toEqual({
       ok: false,
       field: 'findings[0].reference',
       requirement: 'a governing reference is required for a REMEDIABLE finding',
@@ -394,19 +421,23 @@ describe('as-built verdict contract', () => {
   });
 
   it('rejects a dotted ADR decision identifier', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'BLOCKED',
-      reachability: [],
-      driftNotes: [],
-      findings: [{
-        class: 'REMEDIABLE',
-        reference: { kind: 'adr-decision', stem: 'approved-design', decision: '5.2' },
-        summary: 'The fix must follow an approved decision.',
-      }],
-      violations: 'The delivery violates an approved decision.',
-      resolution: 'Apply the governing remediation.',
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [],
+        driftNotes: [],
+        findings: [
+          {
+            class: 'REMEDIABLE',
+            reference: { kind: 'adr-decision', stem: 'approved-design', decision: '5.2' },
+            summary: 'The fix must follow an approved decision.',
+          },
+        ],
+        violations: 'The delivery violates an approved decision.',
+        resolution: 'Apply the governing remediation.',
+      }),
+    ).toEqual({
       ok: false,
       field: 'findings[0].reference.decision',
       requirement: 'a whole-number decision id is required',
@@ -414,12 +445,14 @@ describe('as-built verdict contract', () => {
   });
 
   it('rejects an unknown verdict with the admitted verdict values', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'UNDECIDED',
-      reachability: [],
-      driftNotes: [],
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'UNDECIDED',
+        reachability: [],
+        driftNotes: [],
+      }),
+    ).toEqual({
       ok: false,
       field: 'verdict',
       requirement: 'one of APPROVED, APPROVED WITH DRIFT NOTES, PLAN_GAP, BLOCKED is required',
@@ -427,15 +460,17 @@ describe('as-built verdict contract', () => {
   });
 
   it('rejects an unknown finding class with the admitted finding classes', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'BLOCKED',
-      reachability: [],
-      driftNotes: [],
-      findings: [{ class: 'UNSUPPORTED', summary: 'The declared class is not part of the contract.' }],
-      violations: 'The delivery violates an approved decision.',
-      resolution: 'Apply the governing remediation.',
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [],
+        driftNotes: [],
+        findings: [{ class: 'UNSUPPORTED', summary: 'The declared class is not part of the contract.' }],
+        violations: 'The delivery violates an approved decision.',
+        resolution: 'Apply the governing remediation.',
+      }),
+    ).toEqual({
       ok: false,
       field: 'findings[0].class',
       requirement: 'one of REMEDIABLE or DESIGN is required',
@@ -444,72 +479,128 @@ describe('as-built verdict contract', () => {
 
   it('drops PLAN_GAP outcome fields a provider filled on a BLOCKED verdict', () => {
     const finding = { class: 'DESIGN', summary: 'Abort is not wired.' };
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'BLOCKED',
-      reachability: [], driftNotes: [],
-      outcomeDelivered: false,
-      affectedOutcome: 'Story 5 abort is not delivered.',
-      findings: [finding],
-      violations: 'Abort has no production caller.',
-      resolution: 'Wire abort.',
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [],
+        driftNotes: [],
+        outcomeDelivered: false,
+        affectedOutcome: 'Story 5 abort is not delivered.',
+        findings: [finding],
+        violations: 'Abort has no production caller.',
+        resolution: 'Wire abort.',
+      }),
+    ).toEqual({
       ok: true,
       verdict: {
-        version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'BLOCKED', reachability: [], driftNotes: [],
-        findings: [finding], violations: 'Abort has no production caller.', resolution: 'Wire abort.',
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [],
+        driftNotes: [],
+        findings: [finding],
+        violations: 'Abort has no production caller.',
+        resolution: 'Wire abort.',
       },
     });
   });
 
-  it.each(['APPROVED', 'APPROVED WITH DRIFT NOTES'])('drops outcome fields and empty BLOCKED fields on an %s verdict', (verdict) => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict, reachability: [], driftNotes: [],
-      outcomeDelivered: true, affectedOutcome: 'Delivered.', findings: [], violations: '', resolution: null,
-    })).toEqual({ ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict, reachability: [], driftNotes: [] } });
-  });
+  it.each(['APPROVED', 'APPROVED WITH DRIFT NOTES'])(
+    'drops outcome fields and empty BLOCKED fields on an %s verdict',
+    (verdict) => {
+      expect(
+        validateAsBuiltVerdict({
+          version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+          verdict,
+          reachability: [],
+          driftNotes: [],
+          outcomeDelivered: true,
+          affectedOutcome: 'Delivered.',
+          findings: [],
+          violations: '',
+          resolution: null,
+        }),
+      ).toEqual({
+        ok: true,
+        verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict, reachability: [], driftNotes: [] },
+      });
+    },
+  );
 
-  it.each(['APPROVED', 'APPROVED WITH DRIFT NOTES'])('rejects an %s verdict that reports an undelivered outcome', (verdict) => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict, reachability: [], driftNotes: [],
-      outcomeDelivered: false, affectedOutcome: 'Story 3 is not delivered.',
-    })).toEqual({
-      ok: false,
-      field: 'outcomeDelivered',
-      requirement: `an undelivered outcome contradicts an ${verdict} verdict; use PLAN_GAP or BLOCKED`,
-    });
-  });
+  it.each(['APPROVED', 'APPROVED WITH DRIFT NOTES'])(
+    'rejects an %s verdict that reports an undelivered outcome',
+    (verdict) => {
+      expect(
+        validateAsBuiltVerdict({
+          version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+          verdict,
+          reachability: [],
+          driftNotes: [],
+          outcomeDelivered: false,
+          affectedOutcome: 'Story 3 is not delivered.',
+        }),
+      ).toEqual({
+        ok: false,
+        field: 'outcomeDelivered',
+        requirement: `an undelivered outcome contradicts an ${verdict} verdict; use PLAN_GAP or BLOCKED`,
+      });
+    },
+  );
 
   it('drops BLOCKED prose on a PLAN_GAP verdict but keeps rejecting non-empty findings', () => {
     const planGap = {
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'PLAN_GAP', reachability: [], driftNotes: [],
-      outcomeDelivered: false, affectedOutcome: 'Story 2 is undelivered.',
+      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+      verdict: 'PLAN_GAP',
+      reachability: [],
+      driftNotes: [],
+      outcomeDelivered: false,
+      affectedOutcome: 'Story 2 is undelivered.',
     };
-    expect(validateAsBuiltVerdict({ ...planGap, findings: [], violations: null, resolution: '' })).toEqual({ ok: true, verdict: planGap });
-    expect(validateAsBuiltVerdict({ ...planGap, violations: 'Something is wrong.', resolution: 'Fix it.' })).toEqual({ ok: true, verdict: planGap });
-    expect(validateAsBuiltVerdict({
-      ...planGap,
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '2' }, summary: 'Wire it.' }],
-    })).toMatchObject({ ok: false, field: 'findings' });
+    expect(validateAsBuiltVerdict({ ...planGap, findings: [], violations: null, resolution: '' })).toEqual({
+      ok: true,
+      verdict: planGap,
+    });
+    expect(validateAsBuiltVerdict({ ...planGap, violations: 'Something is wrong.', resolution: 'Fix it.' })).toEqual({
+      ok: true,
+      verdict: planGap,
+    });
+    expect(
+      validateAsBuiltVerdict({
+        ...planGap,
+        findings: [{ class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '2' }, summary: 'Wire it.' }],
+      }),
+    ).toMatchObject({ ok: false, field: 'findings' });
   });
 
   // Codex strict mode fills every flat-schema field, so an approval arrives carrying
   // explanatory violation/resolution prose; that prose is not a contradiction.
   it.each(['APPROVED', 'APPROVED WITH DRIFT NOTES'])('drops non-empty BLOCKED prose on an %s verdict', (verdict) => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict, reachability: [], driftNotes: [],
-      findings: [], violations: 'None.', resolution: 'No action required.',
-    })).toEqual({ ok: true, verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict, reachability: [], driftNotes: [] } });
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict,
+        reachability: [],
+        driftNotes: [],
+        findings: [],
+        violations: 'None.',
+        resolution: 'No action required.',
+      }),
+    ).toEqual({
+      ok: true,
+      verdict: { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict, reachability: [], driftNotes: [] },
+    });
   });
 
   it('rejects an unknown top-level key with the admitted APPROVED keys', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'APPROVED',
-      reachability: [],
-      driftNotes: [],
-      unexplained: true,
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'APPROVED',
+        reachability: [],
+        driftNotes: [],
+        unexplained: true,
+      }),
+    ).toEqual({
       ok: false,
       field: 'unexplained',
       requirement: 'only version, verdict, reachability, and driftNotes are permitted for an APPROVED verdict',
@@ -524,8 +615,16 @@ describe('as-built verdict contract', () => {
       reachability: [],
       driftNotes: [],
       findings: [
-        { class: 'REMEDIABLE', reference: { kind: 'adr-decision', stem: 'adr-approved', decision: 4 }, summary: 'Apply the approved fourth decision.' },
-        { class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '2' }, summary: 'Complete the active second task.' },
+        {
+          class: 'REMEDIABLE',
+          reference: { kind: 'adr-decision', stem: 'adr-approved', decision: 4 },
+          summary: 'Apply the approved fourth decision.',
+        },
+        {
+          class: 'REMEDIABLE',
+          reference: { kind: 'plan-task', taskId: '2' },
+          summary: 'Complete the active second task.',
+        },
       ],
       violations: 'The implementation misses both governing obligations.',
       resolution: 'Apply the approved ADR and active-plan task.',
@@ -542,16 +641,27 @@ describe('as-built verdict contract', () => {
       verdict: 'BLOCKED',
       reachability: [],
       driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'adr-decision', stem: 'adr-atx', decision: 4 }, summary: 'Apply the fourth ATX decision.' }],
+      findings: [
+        {
+          class: 'REMEDIABLE',
+          reference: { kind: 'adr-decision', stem: 'adr-atx', decision: 4 },
+          summary: 'Apply the fourth ATX decision.',
+        },
+      ],
       violations: 'The implementation misses its governing decision.',
       resolution: 'Apply the approved decision.',
     };
 
     await expect(resolveAsBuiltReferences(verdict, root)).resolves.toEqual({ ok: true, verdict });
-    await expect(resolveAsBuiltReferences({
-      ...verdict,
-      findings: [{ ...verdict.findings[0]!, reference: { kind: 'adr-decision', stem: 'adr-atx', decision: 9 } }],
-    }, root)).resolves.toEqual({
+    await expect(
+      resolveAsBuiltReferences(
+        {
+          ...verdict,
+          findings: [{ ...verdict.findings[0]!, reference: { kind: 'adr-decision', stem: 'adr-atx', decision: 9 } }],
+        },
+        root,
+      ),
+    ).resolves.toEqual({
       ok: false,
       field: 'findings[0].reference.decision',
       requirement: 'one of ADR adr-atx declared decision ids 1, 2, 3, 4 is required',
@@ -563,8 +673,15 @@ describe('as-built verdict contract', () => {
     const verdict: AsBuiltProviderVerdict = {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'BLOCKED',
-      reachability: [], driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'adr-decision', stem: 'adr-superseded', decision: 1 }, summary: 'Follow superseded work.' }],
+      reachability: [],
+      driftNotes: [],
+      findings: [
+        {
+          class: 'REMEDIABLE',
+          reference: { kind: 'adr-decision', stem: 'adr-superseded', decision: 1 },
+          summary: 'Follow superseded work.',
+        },
+      ],
       violations: 'The implementation is governed by a superseded ADR.',
       resolution: 'Use a current ADR.',
     };
@@ -581,8 +698,15 @@ describe('as-built verdict contract', () => {
     const verdict: AsBuiltProviderVerdict = {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'BLOCKED',
-      reachability: [], driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'adr-decision', stem: 'adr-approved', decision: 9 }, summary: 'Follow a missing decision.' }],
+      reachability: [],
+      driftNotes: [],
+      findings: [
+        {
+          class: 'REMEDIABLE',
+          reference: { kind: 'adr-decision', stem: 'adr-approved', decision: 9 },
+          summary: 'Follow a missing decision.',
+        },
+      ],
       violations: 'The implementation cites no declared decision.',
       resolution: 'Use a declared decision.',
     };
@@ -600,14 +724,20 @@ describe('as-built verdict contract', () => {
     const verdict: AsBuiltProviderVerdict = {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'BLOCKED',
-      reachability: [], driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '2' }, summary: 'Complete the second task.' }],
+      reachability: [],
+      driftNotes: [],
+      findings: [
+        { class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '2' }, summary: 'Complete the second task.' },
+      ],
       violations: 'The second task is unreached.',
       resolution: 'Wire the second task.',
     };
 
     await expect(resolveAsBuiltReferences(verdict, root)).resolves.toMatchObject({ ok: false });
-    await expect(resolveAsBuiltReferences(verdict, root, '.docs/plans/feature.md')).resolves.toEqual({ ok: true, verdict });
+    await expect(resolveAsBuiltReferences(verdict, root, '.docs/plans/feature.md')).resolves.toEqual({
+      ok: true,
+      verdict,
+    });
   });
 
   it('resolves a task- prefixed reference and returns the canonical task id', async () => {
@@ -615,8 +745,15 @@ describe('as-built verdict contract', () => {
     const verdict: AsBuiltProviderVerdict = {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'BLOCKED',
-      reachability: [], driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: 'task-2' }, summary: 'Complete the second task.' }],
+      reachability: [],
+      driftNotes: [],
+      findings: [
+        {
+          class: 'REMEDIABLE',
+          reference: { kind: 'plan-task', taskId: 'task-2' },
+          summary: 'Complete the second task.',
+        },
+      ],
       violations: 'The second task is unreached.',
       resolution: 'Wire the second task.',
     };
@@ -632,8 +769,15 @@ describe('as-built verdict contract', () => {
     const verdict: AsBuiltProviderVerdict = {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'BLOCKED',
-      reachability: [], driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: 'task-7' }, summary: 'Complete an absent task.' }],
+      reachability: [],
+      driftNotes: [],
+      findings: [
+        {
+          class: 'REMEDIABLE',
+          reference: { kind: 'plan-task', taskId: 'task-7' },
+          summary: 'Complete an absent task.',
+        },
+      ],
       violations: 'The implementation cites no active task.',
       resolution: 'Use an active task.',
     };
@@ -650,8 +794,11 @@ describe('as-built verdict contract', () => {
     const verdict: AsBuiltProviderVerdict = {
       version: AS_BUILT_VERDICT_CONTRACT_VERSION,
       verdict: 'BLOCKED',
-      reachability: [], driftNotes: [],
-      findings: [{ class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '7' }, summary: 'Complete an absent task.' }],
+      reachability: [],
+      driftNotes: [],
+      findings: [
+        { class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '7' }, summary: 'Complete an absent task.' },
+      ],
       violations: 'The implementation cites no active task.',
       resolution: 'Use an active task.',
     };
@@ -665,21 +812,25 @@ describe('as-built verdict contract', () => {
 
   // Covers: S5.1, S5.3
   it('requires explicit positive coverage for every requested architecture obligation', () => {
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'APPROVED',
-      reachability: [],
-      driftNotes: [],
-      coverage: [{ key: 'reachability:src/component.ts', references: ['src/component.ts'] }],
-    })).toMatchObject({ ok: true });
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'APPROVED',
+        reachability: [],
+        driftNotes: [],
+        coverage: [{ key: 'reachability:src/component.ts', references: ['src/component.ts'] }],
+      }),
+    ).toMatchObject({ ok: true });
 
-    expect(validateAsBuiltVerdict({
-      version: AS_BUILT_VERDICT_CONTRACT_VERSION,
-      verdict: 'APPROVED',
-      reachability: [],
-      driftNotes: [],
-      coverage: [{ key: '', references: [] }],
-    })).toEqual({
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'APPROVED',
+        reachability: [],
+        driftNotes: [],
+        coverage: [{ key: '', references: [] }],
+      }),
+    ).toEqual({
       ok: false,
       field: 'coverage[0].key',
       requirement: 'a non-empty assigned obligation key is required',
@@ -688,13 +839,14 @@ describe('as-built verdict contract', () => {
     const assignment = [{ key: 'reachability:src/component.ts', references: [{ path: 'src/component.ts' }] }];
     expect(hasCompleteAsBuiltCoverage(undefined, assignment)).toBe(false);
     expect(hasCompleteAsBuiltCoverage([], assignment)).toBe(false);
-    expect(hasCompleteAsBuiltCoverage(
-      [{ key: 'reachability:src/component.ts', references: ['stale.ts'] }],
-      assignment,
-    )).toBe(false);
-    expect(hasCompleteAsBuiltCoverage(
-      [{ key: 'reachability:src/component.ts', references: ['src/component.ts'] }],
-      assignment,
-    )).toBe(true);
+    expect(
+      hasCompleteAsBuiltCoverage([{ key: 'reachability:src/component.ts', references: ['stale.ts'] }], assignment),
+    ).toBe(false);
+    expect(
+      hasCompleteAsBuiltCoverage(
+        [{ key: 'reachability:src/component.ts', references: ['src/component.ts'] }],
+        assignment,
+      ),
+    ).toBe(true);
   });
 });

@@ -166,24 +166,48 @@ describe('PRD-audit feature projection', () => {
   it('assigns only shared dependent criteria and reopens every criterion tied to a changed requirement', () => {
     const assignment = buildPrdAuditAssignment(
       [
-        { id: 'Salpha.1', storyId: 'alpha', kind: 'happy', text: 'first sealed criterion', requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-1' }] },
-        { id: 'Salpha.2', storyId: 'alpha', kind: 'negative', text: 'second sealed criterion', requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-1' }] },
-        { id: 'Sbeta.1', storyId: 'beta', kind: 'happy', text: 'independent sealed criterion', requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-2' }] },
+        {
+          id: 'Salpha.1',
+          storyId: 'alpha',
+          kind: 'happy',
+          text: 'first sealed criterion',
+          requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-1' }],
+        },
+        {
+          id: 'Salpha.2',
+          storyId: 'alpha',
+          kind: 'negative',
+          text: 'second sealed criterion',
+          requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-1' }],
+        },
+        {
+          id: 'Sbeta.1',
+          storyId: 'beta',
+          kind: 'happy',
+          text: 'independent sealed criterion',
+          requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-2' }],
+        },
       ],
       [
         { id: 'task-alpha', storyIds: ['alpha'], doneWhen: ['shared evidence'] },
         { id: 'task-beta', storyIds: ['beta'], doneWhen: ['independent evidence'] },
       ],
     );
-    const sharedTaskEvidence = assignment.units[0]!.dependencies.find((reference) => reference.kind === 'task-evidence');
+    const sharedTaskEvidence = assignment.units[0]!.dependencies.find(
+      (reference) => reference.kind === 'task-evidence',
+    );
     const sharedRequirement = assignment.units[0]!.dependencies.find((reference) => reference.kind === 'requirement');
     if (!sharedTaskEvidence || !sharedRequirement) throw new Error('fixture assignment is incomplete');
 
     expect(selectPrdAuditAssignment(assignment, [sharedTaskEvidence])).toEqual({
-      kind: 'scoped', assignedCriterionIds: ['Salpha.1', 'Salpha.2'], retainedCriterionIds: ['Sbeta.1'],
+      kind: 'scoped',
+      assignedCriterionIds: ['Salpha.1', 'Salpha.2'],
+      retainedCriterionIds: ['Sbeta.1'],
     });
     expect(selectPrdAuditAssignment(assignment, [sharedRequirement])).toEqual({
-      kind: 'scoped', assignedCriterionIds: ['Salpha.1', 'Salpha.2'], retainedCriterionIds: ['Sbeta.1'],
+      kind: 'scoped',
+      assignedCriterionIds: ['Salpha.1', 'Salpha.2'],
+      retainedCriterionIds: ['Sbeta.1'],
     });
   });
 
@@ -193,11 +217,15 @@ describe('PRD-audit feature projection', () => {
       [{ id: 'Salpha.1', storyId: 'alpha', kind: 'happy', text: 'sealed', requirementAssociations: [] }],
       [{ id: 'task-alpha', storyIds: ['alpha'], doneWhen: ['evidence'] }],
     );
-    expect(selectPrdAuditAssignment(assignment, [{ kind: 'requirement', path: '', requirementId: 'FR-unknown' }])).toEqual({
-      kind: 'full', reason: 'unmappable-dependency',
+    expect(
+      selectPrdAuditAssignment(assignment, [{ kind: 'requirement', path: '', requirementId: 'FR-unknown' }]),
+    ).toEqual({
+      kind: 'full',
+      reason: 'unmappable-dependency',
     });
     expect(selectPrdAuditAssignment({ version: 1, units: [] }, [])).toEqual({
-      kind: 'full', reason: 'invalid-assignment',
+      kind: 'full',
+      reason: 'invalid-assignment',
     });
   });
 

@@ -1848,7 +1848,8 @@ export class DefaultStepRunner implements StepRunner {
             return {
               ...this.toStepRunResult(step, result),
               success: false,
-              output: 'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
+              output:
+                'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
             };
           }
           const references = await resolveAsBuiltReferences(validated.verdict, this.projectDir, featurePlanPath);

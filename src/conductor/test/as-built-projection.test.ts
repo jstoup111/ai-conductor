@@ -36,7 +36,9 @@ async function fixture({
   await mkdir(join(root, '.docs', 'stories'), { recursive: true });
   await mkdir(join(root, '.docs', 'decisions'), { recursive: true });
   await mkdir(join(root, '.docs', 'architecture'), { recursive: true });
-  await writeFile(join(root, '.docs', 'plans', 'feature.md'), `# Plan
+  await writeFile(
+    join(root, '.docs', 'plans', 'feature.md'),
+    `# Plan
 
 **Stories:** .docs/stories/feature.md
 
@@ -56,8 +58,11 @@ async function fixture({
 
 **Done when:**
 - second done condition
-`);
-  await writeFile(join(root, '.docs', 'stories', 'feature.md'), `# Stories
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'stories', 'feature.md'),
+    `# Stories
 
 ## Story 1: Projection
 
@@ -66,23 +71,30 @@ async function fixture({
 
 ### Negative Paths
 - Given a missing input, when projected, then it is reported.
-`);
-  await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+    `# ADR
 
 Status: APPROVED
 
 ## Decision
 
 1. First plan decision.
-`);
-  await writeFile(join(root, '.docs', 'decisions', 'adr-plan-two.md'), `# ADR
+`,
+  );
+  await writeFile(
+    join(root, '.docs', 'decisions', 'adr-plan-two.md'),
+    `# ADR
 
 Status: APPROVED
 
 ## Decision
 
 2. Second plan decision.
-`);
+`,
+  );
   if (includeDiagram) await writeFile(join(root, '.docs', 'architecture', 'system.md'), '# Diagram\n');
   await writeFile(join(root, 'tracked.ts'), 'export const unchanged = true;\n');
   await git('add', '.');
@@ -90,14 +102,18 @@ Status: APPROVED
 
   await git('checkout', '-b', 'feature/projection');
   await writeFile(join(root, 'tracked.ts'), 'export const changed = true;\n');
-  if (includeDiffAdr) await writeFile(join(root, '.docs', 'decisions', 'adr-diff.md'), `# ADR
+  if (includeDiffAdr)
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-diff.md'),
+      `# ADR
 
 Status: APPROVED
 
 ## Decision
 
 3. Diff decision.
-`);
+`,
+    );
   await git('add', '.');
   await git('commit', '-m', 'feature change');
   return root;
@@ -144,7 +160,10 @@ describe('as-built projection', () => {
     expect(second).toEqual(first);
     if (!first.ok || !second.ok) throw new Error('expected populated projections');
 
-    expect(first.projection.diff.changedFiles).toEqual([{ path: '.docs/decisions/adr-diff.md', additions: 7, deletions: 0 }, { path: 'tracked.ts', additions: 1, deletions: 1 }]);
+    expect(first.projection.diff.changedFiles).toEqual([
+      { path: '.docs/decisions/adr-diff.md', additions: 7, deletions: 0 },
+      { path: 'tracked.ts', additions: 1, deletions: 1 },
+    ]);
     expect(first.projection.diff.hunks.join('\n')).toContain('export const changed = true;');
     expect(first.projection.tasks).toEqual([
       { id: '1', doneWhen: ['first done condition'] },
@@ -156,9 +175,7 @@ describe('as-built projection', () => {
     ]);
     expect(first.projection.policy.reachability).toMatchObject({ enabled: true });
     expect(first.projection.diagrams).toEqual(['.docs/architecture/system.md']);
-    expect(first.projection.governingAdrs.map((adr) => adr.stem)).toEqual([
-      'adr-diff', 'adr-plan-one', 'adr-plan-two',
-    ]);
+    expect(first.projection.governingAdrs.map((adr) => adr.stem)).toEqual(['adr-diff', 'adr-plan-one', 'adr-plan-two']);
     expect(first.projection.governingAdrs.map((adr) => adr.decisions)).toEqual([
       [{ id: '3', text: 'Diff decision.' }],
       [{ id: '1', text: 'First plan decision.' }],
@@ -176,14 +193,17 @@ describe('as-built projection', () => {
     const before = await buildAsBuiltProjection(root);
     if (!before.ok) throw new Error('expected populated projection before superseding an ADR');
 
-    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+      `# ADR
 
 Status: SUPERSEDED by adr-plan-two
 
 ## Decision
 
 1. First plan decision.
-`);
+`,
+    );
 
     const result = await buildAsBuiltProjection(root);
     expect(result).toMatchObject({ ok: true });
@@ -198,7 +218,9 @@ Status: SUPERSEDED by adr-plan-two
 
   it('projects a governing decision declaration, its full body, and additive amendments in document order', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+      `# ADR
 
 Status: APPROVED
 
@@ -210,7 +232,8 @@ Its multi-line body remains part of the decision.
 2. Second decision.
 
 D1.1 — Additive amendment for the first decision.
-`);
+`,
+    );
 
     const result = await buildAsBuiltProjection(root);
     expect(result).toMatchObject({ ok: true });
@@ -227,7 +250,9 @@ D1.1 — Additive amendment for the first decision.
 
   it('projects ATX-numbered decision headings with their bounded bodies', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+      `# ADR
 
 Status: APPROVED
 
@@ -238,7 +263,8 @@ Status: APPROVED
 Its body stays with decision two.
 ### 3. Third decision.
 ### 4. Fourth decision.
-`);
+`,
+    );
 
     const result = await buildAsBuiltProjection(root);
     if (!result.ok) throw new Error('expected a projection with the governing ADR');
@@ -253,7 +279,9 @@ Its body stays with decision two.
 
   it('prefers an ATX-numbered heading over a later decision-index line for the same id', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+      `# ADR
 
 Status: APPROVED
 
@@ -262,7 +290,8 @@ Status: APPROVED
 ### 1. First decision.
 ### 2. Second decision.
 **D1** — First summary.
-`);
+`,
+    );
 
     const result = await buildAsBuiltProjection(root);
     if (!result.ok) throw new Error('expected a projection with the governing ADR');
@@ -275,7 +304,9 @@ Status: APPROVED
 
   it('projects blockquoted multi-line additive amendments under their owning decisions, not the final base decision', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+      `# ADR
 
 Status: APPROVED
 
@@ -294,7 +325,8 @@ Status: APPROVED
 >
 > **D2.1 — Second amendment heading.** Second body
 > continues here.
-`);
+`,
+    );
 
     const result = await buildAsBuiltProjection(root);
     if (!result.ok) throw new Error('expected a projection with the governing ADR');
@@ -313,7 +345,9 @@ Status: APPROVED
 
   it('renders an empty governing ADR set without disabling repository-wide ADR compliance', async () => {
     const root = await fixture({ includeDiffAdr: false });
-    await writeFile(join(root, '.docs', 'plans', 'feature.md'), `# Plan
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      `# Plan
 
 **Stories:** .docs/stories/feature.md
 
@@ -321,7 +355,8 @@ Status: APPROVED
 
 **Done when:**
 - first done condition
-`);
+`,
+    );
 
     const result = await buildAsBuiltProjection(root);
     expect(result).toMatchObject({ ok: true });
@@ -329,7 +364,9 @@ Status: APPROVED
 
     expect(result.projection.governingAdrs).toEqual([]);
     expect(result.projection.policy.adrCompliance).toEqual({ enabled: true, reason: 'approved ADRs present' });
-    expect(renderAsBuiltProjection(result.projection)).toContain('No ADR is pre-selected; APPROVED ADRs may be read on demand.');
+    expect(renderAsBuiltProjection(result.projection)).toContain(
+      'No ADR is pre-selected; APPROVED ADRs may be read on demand.',
+    );
   });
 
   it('keeps an empty diagram set and the existing no-diagrams policy reason', async () => {
@@ -345,7 +382,9 @@ Status: APPROVED
 
   it('fails closed when a plan task has no Done when criteria', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'plans', 'feature.md'), `# Plan
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      `# Plan
 
 **Stories:** .docs/stories/feature.md
 
@@ -355,7 +394,8 @@ Status: APPROVED
 - first done condition
 
 ### Task 2: Missing criteria
-`);
+`,
+    );
 
     await expect(buildAsBuiltProjection(root)).resolves.toEqual({
       ok: false,
@@ -395,20 +435,52 @@ Status: APPROVED
     expect(absent).toMatchObject({ ok: true, projection: { priorFindings: [] } });
 
     await mkdir(join(root, '.pipeline'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'kickback-ledger.json'), JSON.stringify({
-      version: 1,
-      gates: {},
-      pendingAsBuiltRemediationFindings: [
-        { gate: 'architecture_review_as_built', finding: 'ARCH-1', class: 'REMEDIABLE', governingClause: 'adr-plan-one decision 1', summary: 'first prior finding', outcome: 'remediated' },
-        { gate: 'architecture_review_as_built', finding: 'ARCH-2', class: 'REMEDIABLE', governingClause: 'adr-plan-two decision 2', summary: 'second prior finding', outcome: 'remediated' },
-      ],
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        gates: {},
+        pendingAsBuiltRemediationFindings: [
+          {
+            gate: 'architecture_review_as_built',
+            finding: 'ARCH-1',
+            class: 'REMEDIABLE',
+            governingClause: 'adr-plan-one decision 1',
+            summary: 'first prior finding',
+            outcome: 'remediated',
+          },
+          {
+            gate: 'architecture_review_as_built',
+            finding: 'ARCH-2',
+            class: 'REMEDIABLE',
+            governingClause: 'adr-plan-two decision 2',
+            summary: 'second prior finding',
+            outcome: 'remediated',
+          },
+        ],
+      }),
+    );
 
     const present = await buildAsBuiltProjection(root);
-    expect(present).toMatchObject({ ok: true, projection: { priorFindings: [
-      { finding: 'ARCH-1', class: 'REMEDIABLE', governingClause: 'adr-plan-one decision 1', summary: 'first prior finding' },
-      { finding: 'ARCH-2', class: 'REMEDIABLE', governingClause: 'adr-plan-two decision 2', summary: 'second prior finding' },
-    ] } });
+    expect(present).toMatchObject({
+      ok: true,
+      projection: {
+        priorFindings: [
+          {
+            finding: 'ARCH-1',
+            class: 'REMEDIABLE',
+            governingClause: 'adr-plan-one decision 1',
+            summary: 'first prior finding',
+          },
+          {
+            finding: 'ARCH-2',
+            class: 'REMEDIABLE',
+            governingClause: 'adr-plan-two decision 2',
+            summary: 'second prior finding',
+          },
+        ],
+      },
+    });
   });
 
   it('returns a pending-findings fault rather than projecting an unreadable ledger', async () => {
@@ -434,11 +506,13 @@ Status: APPROVED
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) throw new Error('expected an omitted-diff projection');
 
-    expect(result.projection.diff.omittedFiles).toEqual(expect.arrayContaining([
-      { path: 'oversized.ts', digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
-      { path: 'Z-overflow.ts', digest: await diffDigest(root, 'Z-overflow.ts') },
-      { path: 'a-overflow.ts', digest: await diffDigest(root, 'a-overflow.ts') },
-    ]));
+    expect(result.projection.diff.omittedFiles).toEqual(
+      expect.arrayContaining([
+        { path: 'oversized.ts', digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
+        { path: 'Z-overflow.ts', digest: await diffDigest(root, 'Z-overflow.ts') },
+        { path: 'a-overflow.ts', digest: await diffDigest(root, 'a-overflow.ts') },
+      ]),
+    );
     expect(result.projection.diff.hunks.join('\n')).not.toContain('oversized =');
     expect(renderAsBuiltProjection(result.projection)).toContain('Omitted files may be read on demand.');
   });
@@ -453,10 +527,12 @@ Status: APPROVED
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) throw new Error('total diff overflow must remain projectable');
 
-    expect(result.projection.diff.omittedFiles).toEqual(expect.arrayContaining([
-      { path: 'first-overflow.ts', digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
-      { path: 'second-overflow.ts', digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
-    ]));
+    expect(result.projection.diff.omittedFiles).toEqual(
+      expect.arrayContaining([
+        { path: 'first-overflow.ts', digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
+        { path: 'second-overflow.ts', digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
+      ]),
+    );
   });
 
   it('keeps binary diff omission digests attached to their diff-header paths', async () => {
@@ -469,10 +545,12 @@ Status: APPROVED
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) throw new Error('binary diff overflow must remain projectable');
 
-    expect(result.projection.diff.omittedFiles).toEqual(expect.arrayContaining([
-      { path: 'Z-binary.bin', digest: await diffDigest(root, 'Z-binary.bin') },
-      { path: 'a-binary.bin', digest: await diffDigest(root, 'a-binary.bin') },
-    ]));
+    expect(result.projection.diff.omittedFiles).toEqual(
+      expect.arrayContaining([
+        { path: 'Z-binary.bin', digest: await diffDigest(root, 'Z-binary.bin') },
+        { path: 'a-binary.bin', digest: await diffDigest(root, 'a-binary.bin') },
+      ]),
+    );
   });
 
   it('keeps quoted diff-header paths attached to their omission digests', async () => {
@@ -485,14 +563,18 @@ Status: APPROVED
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) throw new Error('quoted diff overflow must remain projectable');
 
-    expect(result.projection.diff.omittedFiles).toEqual(expect.arrayContaining([
-      { path: await quotedDiffHeaderPath(root, path), digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
-    ]));
+    expect(result.projection.diff.omittedFiles).toEqual(
+      expect.arrayContaining([
+        { path: await quotedDiffHeaderPath(root, path), digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) },
+      ]),
+    );
   });
 
   it('returns a complete plan-tasks fault instead of truncating over-limit Done when blocks', async () => {
     const root = await fixture();
-    await writeFile(join(root, '.docs', 'plans', 'feature.md'), `# Plan
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      `# Plan
 
 **Stories:** .docs/stories/feature.md
 
@@ -500,7 +582,8 @@ Status: APPROVED
 
 **Done when:**
 - ${'required evidence '.repeat(32)}
-`);
+`,
+    );
 
     await expect(buildAsBuiltProjection(root, { planTasksBytes: 1 })).resolves.toEqual({
       ok: false,
@@ -544,25 +627,32 @@ Status: APPROVED
     const initial = await buildAsBuiltProjection(root);
     if (!initial.ok) throw new Error('expected an initial projection');
 
-    expect(initial.projection.assignment.obligations).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        key: 'reachability:tracked.ts',
-        check: 'reachability',
-        component: 'tracked.ts',
-        references: expect.arrayContaining([{ kind: 'source', path: 'tracked.ts' }]),
-      }),
-    ]));
+    expect(initial.projection.assignment.obligations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'reachability:tracked.ts',
+          check: 'reachability',
+          component: 'tracked.ts',
+          references: expect.arrayContaining([{ kind: 'source', path: 'tracked.ts' }]),
+        }),
+      ]),
+    );
 
-    await writeFile(join(root, '.docs', 'decisions', 'adr-plan-one.md'), `# ADR\n\nStatus: APPROVED\n\n## Decision\n\n1. Changed governing decision.\n`);
+    await writeFile(
+      join(root, '.docs', 'decisions', 'adr-plan-one.md'),
+      `# ADR\n\nStatus: APPROVED\n\n## Decision\n\n1. Changed governing decision.\n`,
+    );
     await commit(root, 'change governing decision');
     const widened = await buildAsBuiltProjection(root);
     if (!widened.ok) throw new Error('expected widened projection');
 
-    expect(widened.projection.assignment.obligations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ check: 'reachability', component: 'tracked.ts' }),
-      expect.objectContaining({ check: 'adrCompliance', component: 'tracked.ts' }),
-      expect.objectContaining({ check: 'diagramDrift', component: 'tracked.ts' }),
-    ]));
+    expect(widened.projection.assignment.obligations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ check: 'reachability', component: 'tracked.ts' }),
+        expect.objectContaining({ check: 'adrCompliance', component: 'tracked.ts' }),
+        expect.objectContaining({ check: 'diagramDrift', component: 'tracked.ts' }),
+      ]),
+    );
   });
 
   // Covers: S5.3
@@ -578,7 +668,8 @@ Status: APPROVED
     const root = await fixture();
     await rm(join(root, '.docs', 'stories', 'feature.md'));
     await expect(buildAsBuiltProjection(root)).resolves.toMatchObject({
-      ok: false, fault: { dimension: 'story-criteria', detail: expect.stringContaining('.docs/stories/feature.md') },
+      ok: false,
+      fault: { dimension: 'story-criteria', detail: expect.stringContaining('.docs/stories/feature.md') },
     });
 
     const adrRoot = await fixture();
