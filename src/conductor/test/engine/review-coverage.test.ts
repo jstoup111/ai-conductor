@@ -250,7 +250,15 @@ describe('review coverage on rebase operations', () => {
       ],
     });
     const duplicate = reusableCoverage({
-      units: [{ key: 'a', references: [{ kind: 'git-object', value: '1'.repeat(40) }, { kind: 'git-object', value: '1'.repeat(40) }] }],
+      units: [
+        {
+          key: 'a',
+          references: [
+            { kind: 'git-object', value: '1'.repeat(40) },
+            { kind: 'git-object', value: '1'.repeat(40) },
+          ],
+        },
+      ],
     });
     expect(compareReviewCoverage(prior, duplicate)).toEqual({ kind: 'full-verification-due' });
 

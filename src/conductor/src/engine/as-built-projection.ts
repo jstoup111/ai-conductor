@@ -166,7 +166,7 @@ function decisionText(content: string, id: string): string {
 function parseNumstat(text: string): AsBuiltProjection['diff']['changedFiles'] {
   const fields = text.split('\0');
   const files: AsBuiltProjection['diff']['changedFiles'][number][] = [];
-  for (let index = 0; index < fields.length; ) {
+  for (let index = 0; index < fields.length;) {
     const record = fields[index++];
     if (!record) continue;
     const [added, deleted, firstPath] = record.split('\t');
