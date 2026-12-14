@@ -1820,7 +1820,9 @@ describe('build_review runner scope decisions', () => {
     try {
       const dependencyScope = async (dir: string, dependencyFingerprint: string) => {
         const runner = scopeRunner(dir);
-        await expect(runScopeLap(runner, scopeInput('dependency-before', 'base-before', `sha256:${'1'.repeat(64)}`))).resolves.toMatchObject({
+        await expect(
+          runScopeLap(runner, scopeInput('dependency-before', 'base-before', `sha256:${'1'.repeat(64)}`)),
+        ).resolves.toMatchObject({
           success: true,
         });
         await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
@@ -1838,7 +1840,9 @@ describe('build_review runner scope decisions', () => {
           }),
           'utf8',
         );
-        await expect(runScopeLap(runner, scopeInput('dependency-after', 'base-after', dependencyFingerprint))).resolves.toMatchObject({
+        await expect(
+          runScopeLap(runner, scopeInput('dependency-after', 'base-after', dependencyFingerprint)),
+        ).resolves.toMatchObject({
           success: true,
         });
         return JSON.parse(await readFile(artifactPath(dir, 'dependency-after'), 'utf8')).reviewScope;
