@@ -336,6 +336,9 @@ export async function dispatchKickbackBudgetCommand(
         liveHaltGeneration,
         pendingLaps(gate),
         allowances[gate],
+        flatLedger.verifiedRepairGrant === undefined
+          ? undefined
+          : { grant: flatLedger.verifiedRepairGrant, ...(flatLedger.verifiedRepairOutcome === undefined ? {} : { outcome: flatLedger.verifiedRepairOutcome }) },
       ),
     );
     const cascadeState = child === undefined ? undefined : await readCascadeCounts(worktree, command.feature);
