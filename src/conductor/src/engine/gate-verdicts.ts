@@ -9,6 +9,7 @@ import {
 } from './artifacts.js';
 import { isRegionStep, pipelinePathFor, type ChildId } from './child-context.js';
 import type { RestackCause } from './restack/restack-types.js';
+import { parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 
 /**
  * Objective completion check for a gate. Prefers the richer kickback-target
@@ -104,6 +105,8 @@ export interface RebaseOperationRecord {
    * operation. New descriptors persist every candidate before state changes.
    */
   preservationEvidence?: readonly RebasePreservedCandidate[];
+  /** Optional versioned coverage retained with the replay operation. */
+  reviewCoverage?: ReviewCoverage;
 }
 
 /** The one structural contract used by both transition writers and finish
@@ -156,6 +159,9 @@ export function validRebaseOperationRecord(operation: RebaseOperationRecord | un
     )
       return false;
   }
+  if (operation.reviewCoverage !== undefined && parseReviewCoverage(operation.reviewCoverage).kind !== 'available') {
+    return false;
+  }
   if (replay.kind === 'unproved') return transition.preserved.length === 0 && replay.expectedTree === undefined;
   return typeof replay.expectedTree === 'string' && replay.expectedTree.length > 0;
 }
@@ -185,6 +191,8 @@ export interface GateVerdict {
   };
   /** Optional additive authority for a previously judged pass after one replay. */
   preservation?: ReplayPreservationRecord;
+  /** Optional versioned review coverage used only after defensive validation. */
+  reviewCoverage?: ReviewCoverage;
   /** Present only on the existing `rebase` gate record while its effects apply. */
   rebaseOperation?: RebaseOperationRecord;
 }

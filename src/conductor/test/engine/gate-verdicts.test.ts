@@ -293,6 +293,50 @@ describe('engine/gate-verdicts', () => {
     expect(validRebaseOperationRecord(operation)).toBe(false);
   });
 
+  // Covers: task:1
+  it('retains valid review coverage ownership but rejects duplicate units', async () => {
+    const reviewCoverage = {
+      version: 1 as const,
+      scope: { feature: 'feature-a' },
+      gate: 'build_review' as const,
+      attempt: 'attempt-a',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      units: [
+        {
+          key: 'hunk-a',
+          references: [{ kind: 'git-object' as const, value: 'e'.repeat(40) }],
+        },
+      ],
+    };
+    const operation = validRebaseOperationFixture({ reviewCoverage });
+
+    expect(validRebaseOperationRecord(operation)).toBe(true);
+    await writeVerdict(dir, 'rebase', {
+      satisfied: true,
+      checkedAt: 123,
+      rebaseOperation: operation,
+    });
+    expect((await readVerdict(dir, 'rebase'))?.rebaseOperation?.reviewCoverage?.units).toEqual(reviewCoverage.units);
+    expect(
+      validRebaseOperationRecord({
+        ...operation,
+        reviewCoverage: {
+          ...reviewCoverage,
+          units: [
+            ...reviewCoverage.units,
+            {
+              key: 'hunk-a',
+              references: [{ kind: 'git-object' as const, value: 'f'.repeat(40) }],
+            },
+          ],
+        },
+      }),
+    ).toBe(false);
+  });
+
   it.each(['', 'persisted-verdict-digest', 'sha256:not-a-digest', `sha1:${'a'.repeat(64)}`])(
     'rejects preservation evidence without a sha256 original verdict digest: %s',
     (originalVerdictDigest) => {
