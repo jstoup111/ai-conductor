@@ -532,4 +532,84 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
       },
     ).toEqual({ build_review: 'done', prd_audit: 'done', architecture_review_as_built: 'done' });
   });
+
+  // Covers: S1.1
+  it('reopens only a gate whose intermediate replay binding is missing on the second unrelated move', async () => {
+    await initRepoOnFeatureBranch({ path: 'src/feature.ts', content: 'export const feature = 1;\n' });
+    await writeState(statePath, {
+      ...FRONT_DONE_M,
+      build_review: 'done',
+      prd_audit: 'done',
+      architecture_review_as_built: 'done',
+    });
+    await seedReplayPreservablePasses();
+    await advanceBaseWithForeignRuntime('src/foreign-one.ts');
+    await applyCompletedReplay();
+    await writeVerdict(dir, 'test_suite', { satisfied: true, checkedAt: Date.now() });
+    const afterFirst = await readState(statePath);
+    if (!afterFirst.ok) throw new Error('fixture state is unreadable after first replay');
+    await writeState(statePath, { ...afterFirst.value, test_suite: 'done' });
+
+    // A stale artifact cannot silently skip a replay link. Keep the original
+    // judgment but erase the operation chain before the next independently
+    // proven replay; only this gate must reopen.
+    const broken = await readVerdict(dir, 'build_review');
+    if (!broken?.preservation) throw new Error('first replay did not establish build-review authority');
+    await writeVerdict(dir, 'build_review', {
+      ...broken,
+      preservation: { ...broken.preservation, links: [] },
+    });
+    await advanceBaseWithForeignRuntime('src/foreign-two.ts');
+    const decision = await applyCompletedReplay();
+
+    expect(decision.kickedBack).toContain('build_review');
+    expect(decision.preservedGates).not.toContain('build_review');
+    expect(decision.preservedGates).toEqual(expect.arrayContaining(['prd_audit', 'architecture_review_as_built']));
+    expect(await readVerdict(dir, 'build_review')).toMatchObject({ satisfied: false, kickback: { from: 'rebase' } });
+  });
+
+  // Covers: S1.3
+  it('leaves an existing repair pending and a disabled review skipped without resetting completed BUILD', async () => {
+    await initRepoOnFeatureBranch({ path: 'src/feature.ts', content: 'export const feature = 1;\n' });
+    await writeState(statePath, {
+      ...FRONT_DONE_M,
+      build: 'done',
+      build_review: 'done',
+      prd_audit: 'pending',
+      architecture_review_as_built: 'skipped',
+    });
+    await seedReplayPreservablePasses();
+    await writeVerdict(dir, 'prd_audit', {
+      satisfied: false,
+      checkedAt: Date.now(),
+      reason: 'prior audit repair remains outstanding',
+    });
+    await writeVerdict(dir, 'architecture_review_as_built', {
+      satisfied: true,
+      checkedAt: Date.now(),
+      reason: 'skipped: architecture review disabled for this feature',
+    });
+    await advanceBaseWithForeignRuntime('src/foreign-one.ts');
+    const decision = await applyCompletedReplay();
+
+    expect(decision.kickedBack).toContain('prd_audit');
+    expect(decision.preservedGates).not.toContain('prd_audit');
+    expect(decision.kickedBack).not.toContain('architecture_review_as_built');
+    expect(await readVerdict(dir, 'prd_audit')).toMatchObject({
+      satisfied: false,
+      reason: 'prior audit repair remains outstanding',
+    });
+    expect(await readVerdict(dir, 'architecture_review_as_built')).toMatchObject({
+      satisfied: true,
+      reason: 'skipped: architecture review disabled for this feature',
+    });
+    const state = await readState(statePath);
+    expect(
+      state.ok && {
+        build: state.value.build,
+        prd_audit: state.value.prd_audit,
+        architecture_review_as_built: state.value.architecture_review_as_built,
+      },
+    ).toEqual({ build: 'done', prd_audit: 'pending', architecture_review_as_built: 'skipped' });
+  });
 });
