@@ -85,6 +85,33 @@ async function inspectFeature(fixture: { root: string }): Promise<{
 }
 
 describe('kickback budget view', () => {
+  // Covers: task:18
+  it('keeps durable verified-repair grant and outcome in the structured budget view', () => {
+    const verifiedRepair = {
+      grant: {
+        version: 1 as const,
+        featureId: 'feature',
+        repairId: 'repair-1',
+        settlementId: 'settlement-1',
+        gates: ['prd_audit'] as const,
+        closedReferences: ['A'],
+        outstandingReferences: ['B'],
+      },
+      outcome: {
+        version: 1 as const,
+        featureId: 'feature',
+        repairId: 'repair-1',
+        status: 'partial' as const,
+        closedReferences: ['B'],
+        outstandingReferences: ['C'],
+      },
+    };
+    const view = kickbackBudgetView(baseEntry, 'prd_audit', 2, undefined, undefined, 0, undefined, verifiedRepair);
+    expect(view.verifiedRepair).toEqual(verifiedRepair);
+    expect(renderKickbackBudgetView(baseEntry, 'prd_audit', 2, undefined, undefined, undefined, 0, undefined, verifiedRepair))
+      .toContain('Verified repair outcome: partial; closed: B; outstanding: C');
+  });
+
   it('renders the charged budget, reason, history, and mechanical faults', () => {
     const entry = {
       count: 2, cumulative: 5, treeHash: null, lastReason: 'grader finding', priorVerdict: true,

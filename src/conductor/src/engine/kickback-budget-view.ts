@@ -97,6 +97,7 @@ export function kickbackBudgetView(
   liveHaltGeneration?: string,
   pendingLaps = 0,
   allowance?: RemediationLapAllowance,
+  verifiedRepair?: KickbackBudgetView['verifiedRepair'],
 ): KickbackBudgetView {
   const remediation = gate === 'prd_audit' || gate === 'architecture_review_as_built';
   const restack = gate === 'restack';
@@ -148,6 +149,7 @@ export function kickbackBudgetView(
           allowanceSource: entry?.effectiveLapCap === undefined ? allowance.source : 'raised' as const,
         }
       : {}),
+    ...(verifiedRepair === undefined ? {} : { verifiedRepair }),
   };
 }
 
@@ -162,7 +164,7 @@ export function renderKickbackBudgetView(
   allowance?: RemediationLapAllowance,
   verifiedRepair?: KickbackBudgetView['verifiedRepair'],
 ): string {
-  const view = kickbackBudgetView(entry, gate, fallbackLimit, planGrowth, liveHaltGeneration, pendingLaps, allowance);
+  const view = kickbackBudgetView(entry, gate, fallbackLimit, planGrowth, liveHaltGeneration, pendingLaps, allowance, verifiedRepair);
   const history = view.adjustments === 'unavailable' ? 'unavailable' : (view.adjustments ?? []);
   const authorization = view.resumeAuthorization;
   const authorizationLine = authorization === undefined
