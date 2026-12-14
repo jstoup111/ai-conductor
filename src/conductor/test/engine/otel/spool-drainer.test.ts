@@ -379,7 +379,10 @@ describe('SpoolDrainer', () => {
     const server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
-      received.push({ path: request.url ?? '', body: Buffer.concat(chunks) });
+      // This host probes freshly opened loopback ports with GET /. The
+      // drainer contract under test is its OTLP POST, so do not attribute
+      // unrelated probe traffic to the delivery sequence.
+      if (request.method === 'POST') received.push({ path: request.url ?? '', body: Buffer.concat(chunks) });
       response.writeHead(200).end();
     });
     const endpoint = await listen(server, reservedPort);
