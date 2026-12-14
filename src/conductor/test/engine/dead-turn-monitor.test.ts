@@ -161,6 +161,20 @@ describe('DeadTurnMonitor', () => {
     expect(onEndAttempt).not.toHaveBeenCalled();
   });
 
+  // Covers: task:9
+  it('treats CPU growth in the first polling interval as activity', async () => {
+    vi.useFakeTimers();
+    // Spawn seeds a zero-second baseline, so this first observed CPU second
+    // resets the clock instead of treating the process as idle since spawn.
+    const { monitor, events, onEndAttempt } = createMonitor([1, 1, 1]);
+    monitor.spawned(42);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events).toMatchObject([{ action: 'warn', idleMinutes: 1 }]);
+    expect(onEndAttempt).not.toHaveBeenCalled();
+  });
+
   // Covers: task:11
   it('resets after a late poll and takes that poll as a fresh baseline', async () => {
     let now = 0;

@@ -219,6 +219,54 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     return { root, clock, completion, executor, request, run, provider };
   }
 
+  async function rubricHarness(timeoutSeconds = 300) {
+    const root = await mkdtemp(join(tmpdir(), 'provider-dead-turn-rubric-'));
+    roots.push(root);
+    const clock = new Clock();
+    const started = deferred<any>();
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true as const },
+      invoke: vi.fn(async (options) => {
+        started.resolve(options);
+        options.onSpawn?.(123);
+        if (options.abortSignal?.aborted) return { success: false, output: 'cancelled', exitCode: 1 };
+        return await new Promise<Awaited<ReturnType<LLMProvider['invoke']>>>((resolve) => {
+          options.abortSignal?.addEventListener(
+            'abort',
+            () => resolve({ success: false, output: 'cancelled', exitCode: 1 }),
+            { once: true },
+          );
+        });
+      }),
+    };
+    const fallbackProvider: LLMProvider = {
+      ...fakeProvider(),
+      nativeSchemaCapability: { nativeOutputSchema: true as const },
+    };
+    const runtimes = new ProviderRuntimeSet(
+      [
+        { key: 'codex', provider, lifecycleCapability: { synchronousSpawnPermit: true as const }, policy: CODEX_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) },
+        { key: 'fallback', provider: fallbackProvider, lifecycleCapability: { synchronousSpawnPermit: true as const }, policy: CODEX_MODEL_POLICY, builtIn: true, availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder) },
+      ],
+    );
+    const runner = new DefaultStepRunner(provider, 'dead-turn-rubric', root, {
+      mode: 'auto',
+      config: {
+        provider_dead_turn: { warn_after_minutes: 1, end_after_minutes: 2, poll_seconds: 30 },
+      } as any,
+      providerExecution: { configuredProviders: ['codex', 'fallback'], runtimes, sessions: new ProviderSessionStore() },
+      providerDeadTurnSampler: { sample: vi.fn(async () => 0) },
+      providerDeadTurnMonitor: { now: clock.now, setInterval: clock.setInterval as any, clearInterval: clock.clearInterval as any },
+    });
+    const run = (runner as unknown as { dispatchBuildReviewRubric: (...args: unknown[]) => Promise<unknown> }).dispatchBuildReviewRubric(
+      { rubric: 'security', skillName: 'build-review-security', policy: { enabled: true, llm_provider: ['codex', 'fallback'], timeout_seconds: timeoutSeconds, model: 'gpt-5.6-sol', effort: 'medium', model_fallback_ladder: ['gpt-5.6-sol'], max_retries: 1, escalate: false, min_confidence: 0 } },
+      { rubric: 'security', contractVersion: 'v4', projectionVersion: 'v4', lapId: 'lap-dead-turn', snapshotDigest: 'sha256:snapshot', contentDigest: 'sha256:content', digest: 'sha256:projection', mergeBase: 'base', headSha: 'head', changedFiles: [], reviewScope: { mode: 'full', deltaHunks: [] }, repairContext: [], removalContext: { deletedFiles: [], removedDeclarations: [], removedMembers: [] } },
+      'S', undefined, undefined, undefined,
+    );
+    return { clock, provider, fallbackProvider, started: await started.promise, run };
+  }
+
   it('ends one silent idle attempt as provider-timeout and records warn then end_attempt', async () => {
     const episodeStore: ProviderLifecycleEpisodeStore = {
       readProviderLifecycleEpisode: vi.fn(async () => ({ recoveryAuthority: 'fresh' as const })),
@@ -319,6 +367,22 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     expect(result.output?.split('\n')[0]).toMatch(/^provider-timeout:/);
   });
 
+  it('ends a silent rubric candidate at the monitor threshold without retrying or falling back', async () => {
+    const fixture = await rubricHarness();
+    await fixture.clock.advance(2 * 60_000);
+    expect(fixture.started.abortSignal?.aborted).toBe(true);
+    await fixture.run;
+    expect(fixture.provider.invoke).toHaveBeenCalledOnce();
+    expect(fixture.fallbackProvider.invoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps a rubric deadline distinct from a provider dead-turn timeout', async () => {
+    const fixture = await rubricHarness(0.001);
+    const result = await fixture.run;
+    expect(fixture.started.abortSignal?.aborted).toBe(true);
+    expect(JSON.stringify(result)).not.toContain('provider-timeout');
+  });
+
   it('does not end a provider whose CPU grows enough to restart every idle episode', async () => {
     let cpu = 0;
     const fixture = await harness({ sampler: { sample: vi.fn(async () => (cpu += 1)) } });
@@ -412,15 +476,20 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
 
   it('derives warnings from an end-only threshold and warns once per idle episode', async () => {
     const endOnly = await harness({ config: { warn_after_minutes: undefined, end_after_minutes: 40 } });
-    // Establish the CPU baseline at dispatch time; the subsequent twenty
-    // minutes are a single silent, idle episode.
-    await endOnly.clock.tickNow();
     await endOnly.clock.advance(20 * 60_000);
-    expect((await deadTurnEvents(endOnly.root)).some((event) => event.action === 'warn')).toBe(true);
+    expect((await deadTurnEvents(endOnly.root)).map(({ action, idleMinutes }) => ({ action, idleMinutes }))).toEqual([
+      { action: 'warn', idleMinutes: 20 },
+    ]);
+    await endOnly.clock.advance(20 * 60_000);
+    expect(endOnly.request.options.abortSignal?.aborted).toBe(true);
+    expect((await deadTurnEvents(endOnly.root)).map(({ action, idleMinutes }) => ({ action, idleMinutes }))).toEqual([
+      { action: 'warn', idleMinutes: 20 },
+      { action: 'end_attempt', idleMinutes: 40 },
+    ]);
     endOnly.completion.resolve({
-      success: true,
-      output: 'done',
-      exitCode: 0,
+      success: false,
+      output: 'cancelled',
+      exitCode: 1,
       preferredProvider: 'codex',
       attempts: [],
     });
