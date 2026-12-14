@@ -460,10 +460,13 @@ describe('engine/conductor', () => {
         events,
         fromStep: 'manual_test',
         mode: 'auto',
+        sleepFn: async (ms) => {
+          if (ms > 50_000) timeline.push('wait');
+        },
       }).run();
 
       expect(rateLimits).toEqual([{ waitSeconds: 60, deadline }]);
-      expect(timeline).toEqual(['dispatch:1', 'rate_limit', 'dispatch:2']);
+      expect(timeline).toEqual(['dispatch:1', 'rate_limit', 'wait', 'dispatch:2']);
     });
 
     it('width 2 with one skip: parallel_started lists only the dispatchable members, not the skipped phantom', async () => {
@@ -691,11 +694,12 @@ describe('engine/conductor', () => {
     });
   });
 
-  it('records a rate_limit event for a configured validation group member', async () => {
+  it('records a rate_limit event and waits out the deadline for a configured validation group member with no shared episode', async () => {
     await writeState(statePath, { worktree: 'done' } as ConductState);
     const deadline = Date.now() + 60_000;
     const rateLimits: Array<{ waitSeconds: number; deadline?: number }> = [];
     let memberCalls = 0;
+    const waits: Array<{ ms: number; memberCalls: number }> = [];
     const runner: StepRunner = {
       run: vi.fn(async (step) => {
         if (step === 'configured-rate-limited-member') {
@@ -726,10 +730,17 @@ describe('engine/conductor', () => {
       fromStep: 'memory',
       mode: 'auto',
       verifyArtifacts: false,
+      sleepFn: async (ms) => {
+        waits.push({ ms, memberCalls });
+      },
     }).run();
 
     expect(memberCalls).toBe(2);
     expect(rateLimits).toEqual([{ waitSeconds: 60, deadline }]);
+    const memberWaits = waits.filter((wait) => wait.ms > 50_000);
+    expect(memberWaits).toHaveLength(1);
+    expect(memberWaits[0]).toEqual({ ms: expect.any(Number), memberCalls: 1 });
+    expect(memberWaits[0]!.ms).toBeLessThanOrEqual(60_000);
   });
 
   it('waits for a configured validation-group member before redispatching it', async () => {
@@ -2039,6 +2050,7 @@ describe('engine/conductor', () => {
         events,
         fromStep: 'manual_test',
         mode: 'auto',
+        sleepFn: async () => {},
       }).run();
 
       expect({

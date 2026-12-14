@@ -10760,6 +10760,7 @@ export class Conductor {
                             // dispatch (acceptance flow E) and without burning its
                             // own retry budget.
                             rateLimitEpisode: this.rateLimitEpisode,
+                            rateLimitSleep: (ms) => this.sleep(ms),
                             operatorParkBoundary:
                               this.daemon && this.featureSlug !== undefined ? this.operatorParkBoundary : undefined,
                             // Record each member's completion into the pending
@@ -19343,6 +19344,7 @@ export class Conductor {
             onProviderSuppressed: this.providerExecution?.onProviderSuppressed,
             executionContext,
             rateLimitEpisode: this.rateLimitEpisode,
+            rateLimitSleep: (ms) => this.sleep(ms),
             // A configured group's members must drain once admitted. Its retry
             // gate still observes the composed park+yield predicate: a yield
             // declines only a redispatch, then surfaces at the owning join.

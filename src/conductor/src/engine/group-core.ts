@@ -366,6 +366,22 @@ export interface BranchStepRunner {
   resetSession?(step?: StepName, providerKey?: string): Promise<void>;
 }
 
+/** Resolves after `ms`, or as soon as `signal` aborts. */
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * The narrow slice of `RateLimitEpisode` the branch executor needs — passed
  * in (dependency-injected) rather than owned by the branch, so multiple
@@ -461,10 +477,15 @@ export interface BranchExecutorDeps {
    * result is `rateLimited`, the branch calls `enter(deadline)` on this
    * shared episode and awaits `clear()` before retrying — WITHOUT burning
    * the branch's own retry budget, mirroring conductor.ts's SERIAL loop.
-   * Optional: when absent, the branch retries immediately without waiting
-   * (still without burning budget).
+   * Optional: when absent, the branch waits out its own deadline through
+   * `rateLimitSleep` (still without burning budget).
    */
   rateLimitEpisode?: BranchRateLimitEpisode;
+  /**
+   * The wait taken when no shared episode coordinates the backoff. Defaults
+   * to a real timer that the branch `signal` cuts short.
+   */
+  rateLimitSleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /**
    * Task 8: abort signal threaded through the branch's rate-limit episode
    * wait (`rateLimitEpisode.clear(signal)`) and checked before every
@@ -874,9 +895,15 @@ async function runGroupBranchInner(
         await deps.onProviderSuppressed?.(observation.provider, observation.deadline);
       }
 
+      const remainingMs = observation.deadline - Date.now();
       if (deps.rateLimitEpisode) {
-        deps.rateLimitEpisode.enter(observation.deadline);
+        // The episode reads an expired deadline as a request to clear, which
+        // would release every other member's backoff. Only a live deadline
+        // may extend the shared episode; this branch still waits on it.
+        if (remainingMs > 0) deps.rateLimitEpisode.enter(observation.deadline);
         await deps.rateLimitEpisode.clear(deps.signal);
+      } else if (remainingMs > 0) {
+        await (deps.rateLimitSleep ?? abortableSleep)(remainingMs, deps.signal);
       }
 
       // The episode wait may have resolved BECAUSE the signal aborted

@@ -24,25 +24,40 @@ function mockRunner(result: StepRunResult = { success: true }): StepRunner {
 function collectEvents(emitter: ConductorEventEmitter): ConductorEvent[] {
   const collected: ConductorEvent[] = [];
   const ALL_EVENT_TYPES: ConductorEvent['type'][] = [
-    'step_started', 'step_completed', 'step_failed', 'step_retry',
-    'checkpoint_reached', 'recovery_needed', 'gate_blocked', 'tier_skip',
-    'config_skip', 'navigation_back', 'rate_limit', 'session_reset',
-    'feature_complete', 'dashboard_refresh', 'auto_heal', 'mode_skip',
-    'build_stall', 'when_skip', 'parallel_started', 'parallel_completed',
-    'parallel_failure', 'step_refused',
+    'step_started',
+    'step_completed',
+    'step_failed',
+    'step_retry',
+    'checkpoint_reached',
+    'recovery_needed',
+    'gate_blocked',
+    'tier_skip',
+    'config_skip',
+    'navigation_back',
+    'rate_limit',
+    'session_reset',
+    'feature_complete',
+    'dashboard_refresh',
+    'auto_heal',
+    'mode_skip',
+    'build_stall',
+    'when_skip',
+    'parallel_started',
+    'parallel_completed',
+    'parallel_failure',
+    'step_refused',
   ];
   for (const t of ALL_EVENT_TYPES) {
-    emitter.on(t, (e) => { collected.push(e); });
+    emitter.on(t, (e) => {
+      collected.push(e);
+    });
   }
   return collected;
 }
 
 // Build a state file that marks all built-in steps done except a named one,
 // so the conductor only runs that step during the test.
-async function seedAllDoneExcept(
-  statePath: string,
-  exceptStep: StepName,
-): Promise<void> {
+async function seedAllDoneExcept(statePath: string, exceptStep: StepName): Promise<void> {
   const { ALL_STEPS } = await import('../../src/engine/steps.js');
   const state: Record<string, string> = {};
   for (const s of ALL_STEPS) {
@@ -99,8 +114,7 @@ describe('when: conditional step skip (T9)', () => {
     await conductor.run();
 
     const skipEvt = emitted.find((e) => e.type === 'when_skip') as
-      | Extract<ConductorEvent, { type: 'when_skip' }>
-      | undefined;
+      Extract<ConductorEvent, { type: 'when_skip' }> | undefined;
     expect(skipEvt).toBeDefined();
     expect(skipEvt?.step).toBe('explore');
     expect(skipEvt?.expression).toBe('tier == L');
@@ -113,9 +127,7 @@ describe('when: conditional step skip (T9)', () => {
     }
 
     // Runner should NOT have been called for the skipped step
-    const runCalls = (runner.run as ReturnType<typeof vi.fn>).mock.calls.map(
-      (c: unknown[]) => c[0],
-    );
+    const runCalls = (runner.run as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => c[0]);
     expect(runCalls).not.toContain('explore');
   });
 
@@ -165,8 +177,7 @@ describe('when: conditional step skip (T9)', () => {
     await conductor.run();
 
     const skipEvt = emitted.find((e) => e.type === 'when_skip') as
-      | Extract<ConductorEvent, { type: 'when_skip' }>
-      | undefined;
+      Extract<ConductorEvent, { type: 'when_skip' }> | undefined;
     expect(skipEvt).toBeDefined();
     expect(skipEvt?.undefinedKey).toBe('bootstrap_mode');
   });
@@ -364,7 +375,8 @@ describe('parallel: group execution (T15-T22)', () => {
     await seedAllDoneExcept(statePath, 'explore');
 
     const runner: StepRunner = {
-      run: vi.fn()
+      run: vi
+        .fn()
         .mockResolvedValueOnce({ success: false, output: 'branch error' })
         .mockResolvedValue({ success: true }),
     };
@@ -380,7 +392,7 @@ describe('parallel: group execution (T15-T22)', () => {
             // The first failed result is the group outcome under test.
             max_retries: 1,
             parallel: [
-              { name: 'gating-branch', skill: 'skills/explore/SKILL.md' },   // advisory defaults to false → gating
+              { name: 'gating-branch', skill: 'skills/explore/SKILL.md' }, // advisory defaults to false → gating
               { name: 'other-branch', skill: 'skills/explore/SKILL.md' },
             ],
           },
@@ -408,14 +420,16 @@ describe('parallel: group execution (T15-T22)', () => {
     await seedAllDoneExcept(statePath, 'explore');
 
     const runner: StepRunner = {
-      run: vi.fn(async (step) => step === 'permission-denied-member'
-        ? {
-            success: false,
-            output: 'permission review denied',
-            permissionDenied: true,
-            actualProvider: 'codex',
-          }
-        : { success: true }),
+      run: vi.fn(async (step) =>
+        step === 'permission-denied-member'
+          ? {
+              success: false,
+              output: 'permission review denied',
+              permissionDenied: true,
+              actualProvider: 'codex',
+            }
+          : { success: true },
+      ),
     };
 
     const conductor = new Conductor({
@@ -438,30 +452,35 @@ describe('parallel: group execution (T15-T22)', () => {
 
     await conductor.run();
 
-    const failures = emitted.filter((event): event is Extract<ConductorEvent, { type: 'parallel_failure' }> =>
-      event.type === 'parallel_failure',
+    const failures = emitted.filter(
+      (event): event is Extract<ConductorEvent, { type: 'parallel_failure' }> => event.type === 'parallel_failure',
     );
-    const refusals = emitted.filter((event): event is Extract<ConductorEvent, { type: 'step_refused' }> =>
-      event.type === 'step_refused',
+    const refusals = emitted.filter(
+      (event): event is Extract<ConductorEvent, { type: 'step_refused' }> => event.type === 'step_refused',
     );
 
-    expect(failures).toEqual([expect.objectContaining({
-      branch: 'permission-denied-member',
-      error: 'branch permission-denied-member failed: permission-denied',
-    })]);
+    expect(failures).toEqual([
+      expect.objectContaining({
+        branch: 'permission-denied-member',
+        error: 'branch permission-denied-member failed: permission-denied',
+      }),
+    ]);
     expect(failures).not.toContainEqual(expect.objectContaining({ branch: 'conductor' }));
-    expect(refusals).toEqual([expect.objectContaining({
-      step: 'explore',
-      reason: 'permission review denied',
-      provider: 'codex',
-    })]);
+    expect(refusals).toEqual([
+      expect.objectContaining({
+        step: 'explore',
+        reason: 'permission review denied',
+        provider: 'codex',
+      }),
+    ]);
   });
 
   it('continues group on advisory branch failure (T19)', async () => {
     await seedAllDoneExcept(statePath, 'explore');
 
     const runner: StepRunner = {
-      run: vi.fn()
+      run: vi
+        .fn()
         .mockResolvedValueOnce({ success: false, output: 'advisory error' })
         .mockResolvedValue({ success: true }),
     };
@@ -607,9 +626,7 @@ describe('parallel: group execution (T15-T22)', () => {
 
     await conductor.run();
 
-    const runCalls = (runner.run as ReturnType<typeof vi.fn>).mock.calls.map(
-      (c: unknown[]) => c[0],
-    );
+    const runCalls = (runner.run as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => c[0]);
     // Each branch must be dispatched under its OWN name — never the group's name.
     expect(runCalls).toContain('frontend');
     expect(runCalls).toContain('backend');
@@ -622,8 +639,15 @@ describe('parallel: group execution (T15-T22)', () => {
     const providerAvailability = { suppress: vi.fn(), isAvailable: () => true };
     const onProviderSuppressed = vi.fn();
     const runner: StepRunner = {
-      run: vi.fn()
-        .mockResolvedValueOnce({ success: false, rateLimited: true, usageExhausted: true, actualProvider: 'codex', deadline })
+      run: vi
+        .fn()
+        .mockResolvedValueOnce({
+          success: false,
+          rateLimited: true,
+          usageExhausted: true,
+          actualProvider: 'codex',
+          deadline,
+        })
         .mockResolvedValue({ success: true }),
     };
 
@@ -634,6 +658,7 @@ describe('parallel: group execution (T15-T22)', () => {
       events,
       config: { steps: { explore: { parallel: [{ name: 'backend', skill: 'skills/explore/SKILL.md' }] } } },
       mode: 'auto',
+      sleepFn: async () => {},
       providerExecution: {
         runtimes: {} as never,
         sessions: {} as never,

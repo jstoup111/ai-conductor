@@ -1045,7 +1045,7 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
       const outcome = await runGroupBranch(
         member,
         fakeState,
-        { stepRunner: runner, operatorParkBoundary: boundary },
+        { stepRunner: runner, operatorParkBoundary: boundary, rateLimitSleep: async () => {} },
         1,
       );
 
@@ -1324,17 +1324,43 @@ describe('group-core: runGroupBranch rate-limit pass-through into shared episode
     expect(episode.latestDeadline).toBe(laterDeadline);
   });
 
-  it('without a rateLimitEpisode dep, a rate-limited result still retries without burning budget (falls back gracefully)', async () => {
-    const runner = spyRunner([{ success: false, rateLimited: true, deadline: Date.now() + 10 }, { success: true }]);
-    const member: GroupMember = {
-      name: 'manual_test' as unknown as string,
-      skill: 'manual-test',
-      outcome: makeSkippedOutcome(),
+  it('without a rateLimitEpisode dep, a rate-limited branch waits out its deadline before redispatching, without burning budget', async () => {
+    const runner = spyRunner([{ success: false, rateLimited: true, deadline: Date.now() + 60_000 }, { success: true }]);
+    const dispatchesAtWait: number[] = [];
+    const waits: number[] = [];
+    const rateLimitSleep = async (ms: number) => {
+      waits.push(ms);
+      dispatchesAtWait.push(runner.calls.length);
     };
 
-    const outcome = await runGroupBranch(member, fakeState, { stepRunner: runner }, 1);
+    const outcome = await runGroupBranch(
+      { name: 'manual_test', skill: 'manual-test', outcome: makeSkippedOutcome() },
+      fakeState,
+      { stepRunner: runner, rateLimitSleep },
+      1,
+    );
 
+    expect(dispatchesAtWait).toEqual([1]);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(55_000);
+    expect(waits[0]).toBeLessThanOrEqual(60_000);
     expect(runner.calls).toHaveLength(2);
+    expect(classifyOutcome(outcome)).toBe('verdict:pass');
+  });
+
+  it('an already-expired deadline never enters the shared episode, so other members keep their backoff', async () => {
+    const runner = spyRunner([{ success: false, rateLimited: true, deadline: Date.now() - 1_000 }, { success: true }]);
+    const episode = fakeEpisode();
+
+    const outcome = await runGroupBranch(
+      { name: 'manual_test', skill: 'manual-test', outcome: makeSkippedOutcome() },
+      fakeState,
+      { stepRunner: runner, rateLimitEpisode: episode },
+      1,
+    );
+
+    expect(episode.enterCalls).toEqual([]);
+    expect(episode.clearCalls).toBe(1);
     expect(classifyOutcome(outcome)).toBe('verdict:pass');
   });
 
@@ -1916,7 +1942,7 @@ describe('group-core: complete member lifecycle observations (Task 11)', () => {
     const outcome = await runGroupBranch(
       member(),
       fakeState,
-      { stepRunner: runner, lifecycleObserver: lifecycle.lifecycleObserver },
+      { stepRunner: runner, lifecycleObserver: lifecycle.lifecycleObserver, rateLimitSleep: async () => {} },
       2,
     );
 
@@ -1951,7 +1977,16 @@ describe('group-core: complete member lifecycle observations (Task 11)', () => {
       onRateLimitWait(observation: unknown): void;
     };
 
-    const outcome = await runGroupBranch(member(), fakeState, { stepRunner: runner, lifecycleObserver }, 1);
+    const rateLimitSleep = async (ms: number) => {
+      events.push(`sleep:${ms}`);
+    };
+
+    const outcome = await runGroupBranch(
+      member(),
+      fakeState,
+      { stepRunner: runner, lifecycleObserver, rateLimitSleep },
+      1,
+    );
 
     expect(outcome).toEqual({ kind: 'verdict', verdict: 'pass' });
     expect(waits).toEqual([
@@ -1962,7 +1997,7 @@ describe('group-core: complete member lifecycle observations (Task 11)', () => {
         deadline,
       },
     ]);
-    expect(events).toEqual(['dispatch:1', 'wait', 'dispatch:2']);
+    expect(events).toEqual(['dispatch:1', 'wait', 'sleep:61001', 'dispatch:2']);
   });
 
   it('reports only closed usage-exhaustion facts for a rate-limit wait', async () => {
@@ -1993,6 +2028,7 @@ describe('group-core: complete member lifecycle observations (Task 11)', () => {
           { success: true },
         ]),
         lifecycleObserver,
+        rateLimitSleep: async () => {},
       },
       1,
     );
