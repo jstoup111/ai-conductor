@@ -31,12 +31,26 @@ async function createCheckout(): Promise<{ liveCheckout: string; worktreeRoot: s
 }
 
 const BUILD_ONLY: ConductState = {
-  worktree: 'done', memory: 'done', explore: 'done', complexity: 'done',
-  stories: 'done', conflict_check: 'done', plan: 'done', architecture_diagram: 'done',
-  architecture_review: 'done', acceptance_specs: 'done', test_suite: 'done',
-  build_review: 'done', manual_test: 'done', prd_audit: 'done',
-  architecture_review_as_built: 'done', rebase: 'done', finish: 'done',
-  complexity_tier: 'M', track: 'technical', feature_desc: 'live-containment',
+  worktree: 'done',
+  memory: 'done',
+  explore: 'done',
+  complexity: 'done',
+  stories: 'done',
+  conflict_check: 'done',
+  plan: 'done',
+  architecture_diagram: 'done',
+  architecture_review: 'done',
+  acceptance_specs: 'done',
+  test_suite: 'done',
+  build_review: 'done',
+  manual_test: 'done',
+  prd_audit: 'done',
+  architecture_review_as_built: 'done',
+  rebase: 'done',
+  finish: 'done',
+  complexity_tier: 'M',
+  track: 'technical',
+  feature_desc: 'live-containment',
 } as ConductState;
 
 function fullSuiteVerifierStub() {
@@ -79,23 +93,26 @@ async function prepareCandidate(
   if (!containmentAvailable) await rm(join(fakeBin, 'bwrap'));
 
   const policy = providerKey === 'claude' ? CLAUDE_MODEL_POLICY : CODEX_MODEL_POLICY;
-  const env = providerKey === 'codex'
-    ? { CODEX_HOME: join(projectRoot, '.daemon', 'scratch', 'codex-home') }
-    : { CLAUDE_CONFIG_DIR: join(projectRoot, '.pipeline', 'sandbox-config') };
+  const env =
+    providerKey === 'codex'
+      ? { CODEX_HOME: join(projectRoot, '.daemon', 'scratch', 'codex-home') }
+      : { CLAUDE_CONFIG_DIR: join(projectRoot, '.pipeline', 'sandbox-config') };
   const args = providerKey === 'codex' ? ['--isolated-home'] : [];
   const teardown = vi.fn(async () => {});
-  const runtimes = new ProviderRuntimeSet([{
-    key: providerKey,
-    provider: {
-      invoke: vi.fn(),
-      prepareSelfHostAuth: vi.fn(async () => ({})),
-      resolveSelfHostExecutable: vi.fn(async () => providerKey),
-      lifecycleCapability: { synchronousSpawnPermit: true },
+  const runtimes = new ProviderRuntimeSet([
+    {
+      key: providerKey,
+      provider: {
+        invoke: vi.fn(),
+        prepareSelfHostAuth: vi.fn(async () => ({})),
+        resolveSelfHostExecutable: vi.fn(async () => providerKey),
+        lifecycleCapability: { synchronousSpawnPermit: true },
+      },
+      policy,
+      builtIn: true,
+      availability: new ModelAvailability(policy.modelFallbackLadder),
     },
-    policy,
-    builtIn: true,
-    availability: new ModelAvailability(policy.modelFallbackLadder),
-  }] as never);
+  ] as never);
   const providerExecution: ProviderExecutionContext = {
     runtimes,
     sessions: {} as never,
@@ -160,9 +177,11 @@ async function prepareCandidate(
         steps: { build: { llm_provider: providerKey } },
       } as never,
     });
-    await (conductor as unknown as {
-      runSelfBuildDispatch: (step: StepName, state: ConductState) => Promise<StepRunResult>;
-    }).runSelfBuildDispatch('build', BUILD_ONLY);
+    await (
+      conductor as unknown as {
+        runSelfBuildDispatch: (step: StepName, state: ConductState) => Promise<StepRunResult>;
+      }
+    ).runSelfBuildDispatch('build', BUILD_ONLY);
   } finally {
     if (priorPath === undefined) delete process.env.PATH;
     else process.env.PATH = priorPath;
@@ -183,7 +202,10 @@ function deriveBindSet(liveCheckout: string, worktreeRoot: string): readonly str
   return (candidate as (live: string, worktree: string) => readonly string[])(liveCheckout, worktreeRoot);
 }
 
-type ProbeRunner = (executable: string, args: readonly string[]) => Promise<{
+type ProbeRunner = (
+  executable: string,
+  args: readonly string[],
+) => Promise<{
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
@@ -197,12 +219,14 @@ function probeContainment(
 ): Promise<ContainmentVerdict> {
   const candidate: unknown = Reflect.get(liveContainment, 'probeContainment');
   if (typeof candidate !== 'function') throw new Error('probeContainment is not available');
-  return (candidate as (
-    binds: readonly string[],
-    live: string,
-    worktree: string,
-    commandRunner: ProbeRunner,
-  ) => Promise<ContainmentVerdict>)(bindSet, liveCheckout, worktreeRoot, runner);
+  return (
+    candidate as (
+      binds: readonly string[],
+      live: string,
+      worktree: string,
+      commandRunner: ProbeRunner,
+    ) => Promise<ContainmentVerdict>
+  )(bindSet, liveCheckout, worktreeRoot, runner);
 }
 
 describe('ContainmentVerdict', () => {
@@ -233,9 +257,9 @@ describe('deriveBindSet', () => {
   it('binds the host, live checkout, existing guard carve-outs, and node_modules in bwrap order', async () => {
     const { liveCheckout, worktreeRoot } = await createCheckout();
     await Promise.all([
-      ...LIVE_CHECKOUT_VOLATILE
-        .filter((path) => path !== 'src/conductor/dist-versions')
-        .map((path) => mkdir(join(liveCheckout, path), { recursive: true })),
+      ...LIVE_CHECKOUT_VOLATILE.filter((path) => path !== 'src/conductor/dist-versions').map((path) =>
+        mkdir(join(liveCheckout, path), { recursive: true }),
+      ),
       mkdir(join(liveCheckout, 'node_modules'), { recursive: true }),
       mkdir(join(liveCheckout, 'src', 'conductor', 'node_modules'), { recursive: true }),
     ]);
@@ -243,19 +267,24 @@ describe('deriveBindSet', () => {
     const bindSet = deriveBindSet(liveCheckout, worktreeRoot);
     const readOnlyLiveRoot = ['--ro-bind', liveCheckout, liveCheckout];
     const expectedReadWritePaths = [
-      ...LIVE_CHECKOUT_VOLATILE
-        .filter((path) => path !== 'src/conductor/dist-versions')
-        .map((path) => join(liveCheckout, path)),
+      ...LIVE_CHECKOUT_VOLATILE.filter((path) => path !== 'src/conductor/dist-versions').map((path) =>
+        join(liveCheckout, path),
+      ),
       join(liveCheckout, 'node_modules'),
       join(liveCheckout, 'src', 'conductor', 'node_modules'),
     ];
 
     expect(bindSet).toEqual([
-      '--dev-bind', '/', '/',
+      '--dev-bind',
+      '/',
+      '/',
       '--unshare-pid',
-      '--proc', '/proc',
+      '--proc',
+      '/proc',
       ...readOnlyLiveRoot,
-      '--bind', worktreeRoot, worktreeRoot,
+      '--bind',
+      worktreeRoot,
+      worktreeRoot,
       ...expectedReadWritePaths.flatMap((path) => ['--bind', path, path]),
     ]);
   });
@@ -281,9 +310,7 @@ describe('deriveBindSet', () => {
 
     const bindSet = deriveBindSet(liveCheckout, worktreeRoot);
 
-    expect(bindSet).toEqual(expect.arrayContaining([
-      '--bind', discovered, discovered,
-    ]));
+    expect(bindSet).toEqual(expect.arrayContaining(['--bind', discovered, discovered]));
     for (const path of pruned) expect(bindSet).not.toContain(path);
   });
 });
@@ -294,13 +321,12 @@ describe('wrapForContainment', () => {
     const candidate: unknown = Reflect.get(liveContainment, 'wrapForContainment');
     if (typeof candidate !== 'function') throw new Error('wrapForContainment is not available');
 
-    const wrapped = (candidate as (
-      command: { executable: string; args: readonly string[]; env: Record<string, string> },
-      binds: readonly string[],
-    ) => { executable: string; args: readonly string[]; env: Record<string, string> })(
-      { executable: 'claude', args: ['--x'], env: { A: '1' } },
-      bindSet,
-    );
+    const wrapped = (
+      candidate as (
+        command: { executable: string; args: readonly string[]; env: Record<string, string> },
+        binds: readonly string[],
+      ) => { executable: string; args: readonly string[]; env: Record<string, string> }
+    )({ executable: 'claude', args: ['--x'], env: { A: '1' } }, bindSet);
 
     expect(wrapped).toEqual({
       executable: 'bwrap',
@@ -315,16 +341,19 @@ describe('prepareCandidateSelfHost containment seam', () => {
   it.each([
     ['claude', 'claude'],
     ['codex', 'codex'],
-  ] as const)('wraps the contained %s candidate without changing its provider environment', async (providerKey, executable) => {
-    const { prepared, unwrapped, providerTeardown, bindSet } = await prepareCandidate(providerKey, true);
+  ] as const)(
+    'wraps the contained %s candidate without changing its provider environment',
+    async (providerKey, executable) => {
+      const { prepared, unwrapped, providerTeardown, bindSet } = await prepareCandidate(providerKey, true);
 
-    expect(prepared.executable).toBe('bwrap');
-    expect(prepared.args).toEqual([...bindSet, '--', executable, ...unwrapped.args]);
-    expect(prepared.env).toEqual(unwrapped.env);
-    if (providerKey === 'codex') expect(prepared.env.CODEX_HOME).toBe(unwrapped.env.CODEX_HOME);
-    await prepared.teardown();
-    expect(providerTeardown).toHaveBeenCalledOnce();
-  });
+      expect(prepared.executable).toBe('bwrap');
+      expect(prepared.args).toEqual([...bindSet, '--', executable, ...unwrapped.args]);
+      expect(prepared.env).toEqual(unwrapped.env);
+      if (providerKey === 'codex') expect(prepared.env.CODEX_HOME).toBe(unwrapped.env.CODEX_HOME);
+      await prepared.teardown();
+      expect(providerTeardown).toHaveBeenCalledOnce();
+    },
+  );
 
   it.each(['claude', 'codex'] as const)(
     'leaves the %s candidate unwrapped with its teardown when containment is unavailable',
@@ -422,7 +451,9 @@ describe('probeContainment', () => {
   it('collapses a missing bwrap executable to an unavailable verdict', async () => {
     const { liveCheckout, worktreeRoot } = await createCheckout();
     const missingBwrap = Object.assign(new Error('spawn bwrap ENOENT'), { code: 'ENOENT' });
-    const runner: ProbeRunner = async () => { throw missingBwrap; };
+    const runner: ProbeRunner = async () => {
+      throw missingBwrap;
+    };
 
     const verdict = await probeContainment([], liveCheckout, worktreeRoot, runner);
 
@@ -451,7 +482,9 @@ describe('probeContainment', () => {
   it('collapses a timed-out probe to an unavailable verdict', async () => {
     const { liveCheckout, worktreeRoot } = await createCheckout();
     const timeout = Object.assign(new Error('probe timed out after 5000ms'), { timedOut: true });
-    const runner: ProbeRunner = async () => { throw timeout; };
+    const runner: ProbeRunner = async () => {
+      throw timeout;
+    };
 
     const verdict = await probeContainment([], liveCheckout, worktreeRoot, runner);
 
@@ -538,7 +571,8 @@ describe('probeShipValidatorContainment', () => {
       calls.push(args);
       return {
         stdout: 'product-write-refused\ngit-write-refused\nevidence-writable\nnested-sandbox-available\n',
-        stderr: '', exitCode: 0,
+        stderr: '',
+        exitCode: 0,
       };
     });
 
@@ -553,7 +587,8 @@ describe('probeShipValidatorContainment', () => {
     if (typeof probe !== 'function') throw new Error('probeShipValidatorContainment is not available');
     const verdict = await probe([], worktreeRoot, async () => ({
       stdout: 'product-write-allowed\ngit-write-refused\nevidence-writable\nnested-sandbox-available\n',
-      stderr: '', exitCode: 0,
+      stderr: '',
+      exitCode: 0,
     }));
 
     expect(verdict).toEqual({ contained: false, reason: expect.stringMatching(/unparseable|incomplete/i) });

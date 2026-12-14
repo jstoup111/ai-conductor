@@ -201,9 +201,13 @@ describe('validation-group dispatch handshake retries', () => {
       await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
 
       if (gate === 'manual_test') {
-        await writeFile(join(dir, '.pipeline/manual-test-code-stamp.json'), JSON.stringify({
-          runId: 'prior-run', codeStamp: reviewedRevision,
-        }));
+        await writeFile(
+          join(dir, '.pipeline/manual-test-code-stamp.json'),
+          JSON.stringify({
+            runId: 'prior-run',
+            codeStamp: reviewedRevision,
+          }),
+        );
       } else {
         await writeAsBuiltPass(dir, { runId: 'prior-run' }, reviewedRevision);
       }
@@ -344,22 +348,14 @@ describe('validation-group dispatch handshake retries', () => {
           );
         } else if (step === 'prd_audit') {
           prdAttempts += 1;
-          await writePrdPass(
-            dir,
-            options,
-            (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim(),
-          );
+          await writePrdPass(dir, options, (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim());
           if (prdAttempts === 1) firstAuditWritten?.();
         } else if (step === 'architecture_review_as_built') {
           await firstAudit;
           await writeFile(join(dir, 'src', 'audited.ts'), 'export const value = 2;\n');
           await execa('git', ['add', 'src/audited.ts'], { cwd: dir });
           await execa('git', ['commit', '-qm', 'fixture: independent audited change'], { cwd: dir });
-          await writeAsBuiltPass(
-            dir,
-            options,
-            (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim(),
-          );
+          await writeAsBuiltPass(dir, options, (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim());
         }
         return { success: true };
       }),

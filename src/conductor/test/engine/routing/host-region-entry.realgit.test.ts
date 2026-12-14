@@ -294,11 +294,18 @@ describe('routed host region entry (real local Git)', () => {
     });
 
     expect(result).toEqual({ kind: 'captured', path: pendingPath(subject.repo, 'ignored-source') });
-    const parsed = parseFallbackValidatorHandoff(await readFile(pendingPath(subject.repo, 'ignored-source'), 'utf8'), 'ignored-source');
+    const parsed = parseFallbackValidatorHandoff(
+      await readFile(pendingPath(subject.repo, 'ignored-source'), 'utf8'),
+      'ignored-source',
+    );
     if (parsed.kind !== 'valid') throw new Error(parsed.detail);
-    expect(parsed.handoff.additions).toEqual([expect.objectContaining({
-      path: 'ignored-source.cfg', type: 'file', bytes: Buffer.from('validator-owned=true\n').toString('base64'),
-    })]);
+    expect(parsed.handoff.additions).toEqual([
+      expect.objectContaining({
+        path: 'ignored-source.cfg',
+        type: 'file',
+        bytes: Buffer.from('validator-owned=true\n').toString('base64'),
+      }),
+    ]);
     await expect(
       deliverFallbackValidatorHandoffs({ worktree: subject.repo, ids: ['ignored-source'], owner: undefined }),
     ).resolves.toEqual({ kind: 'delivered', ids: ['ignored-source'] });

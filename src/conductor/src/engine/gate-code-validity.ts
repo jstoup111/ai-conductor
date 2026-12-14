@@ -54,11 +54,14 @@ function nonEmptyString(value: unknown): value is string {
 }
 
 function sameReplay(left: ReplayEvidence, right: ReplayEvidence): boolean {
-  return left.preRebaseHead === right.preRebaseHead &&
+  return (
+    left.preRebaseHead === right.preRebaseHead &&
     left.mergeBase === right.mergeBase &&
     left.target === right.target &&
     left.completedHead === right.completedHead &&
-    left.expectedTree === right.expectedTree && left.kind === right.kind;
+    left.expectedTree === right.expectedTree &&
+    left.kind === right.kind
+  );
 }
 
 function relevantInputPath(identity: unknown): string | null {
@@ -70,14 +73,14 @@ function relevantInputPath(identity: unknown): string | null {
 
 function parsedGateVerdict(value: unknown): GateVerdict | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-  return typeof (value as { satisfied?: unknown }).satisfied === 'boolean'
-    ? value as GateVerdict
-    : null;
+  return typeof (value as { satisfied?: unknown }).satisfied === 'boolean' ? (value as GateVerdict) : null;
 }
 
 async function persistedVerdict(projectRoot: string, gate: StepName): Promise<GateVerdict | null> {
   try {
-    return parsedGateVerdict(JSON.parse(await readFile(join(projectRoot, '.pipeline', 'gates', `${gate}.json`), 'utf-8')));
+    return parsedGateVerdict(
+      JSON.parse(await readFile(join(projectRoot, '.pipeline', 'gates', `${gate}.json`), 'utf-8')),
+    );
   } catch {
     return null;
   }
@@ -88,10 +91,10 @@ export type RebaseOperationClassification =
   | { kind: 'applying'; operation: RebaseOperationRecord }
   | { kind: 'outstanding-gate'; gate: StepName }
   | {
-    kind: 'integrity-fault';
-    gate?: StepName;
-    reason: 'malformed-record' | 'missing-verdict' | 'pre-applied-unsatisfied' | 'missing-authority';
-  };
+      kind: 'integrity-fault';
+      gate?: StepName;
+      reason: 'malformed-record' | 'missing-verdict' | 'pre-applied-unsatisfied' | 'missing-authority';
+    };
 
 /**
  * Classify the durable rebase-operation fence for resume and publication.
@@ -142,8 +145,11 @@ export async function rebaseOperationPublicationBlocker(projectRoot: string): Pr
   if (classification.kind === 'applying') {
     return 'rebase transition is still applying; reconcile the persisted rebase operation before publication';
   }
-  if (classification.kind === 'outstanding-gate' ||
-    classification.reason === 'missing-verdict' || classification.reason === 'pre-applied-unsatisfied') {
+  if (
+    classification.kind === 'outstanding-gate' ||
+    classification.reason === 'missing-verdict' ||
+    classification.reason === 'pre-applied-unsatisfied'
+  ) {
     return `rebase transition still has an outstanding ${classification.gate} repair or re-verification`;
   }
   if (classification.reason === 'malformed-record') {
@@ -251,32 +257,50 @@ async function replayBoundAuthorityStillValid(
     if (await hasOutstandingVerificationRepair(ctx.projectRoot)) return false;
 
     const authority = preserved.preservation;
-    if (authority.gate !== gate || authority.original.codeStamp !== codeStamp ||
+    if (
+      authority.gate !== gate ||
+      authority.original.codeStamp !== codeStamp ||
       !nonEmptyString(authority.original.artifactDigest) ||
       !nonEmptyString(authority.original.attemptId) ||
       !nonEmptyString(authority.original.runId) ||
       !nonEmptyString(authority.operationId) ||
       !Array.isArray(authority.relevantInputIdentities) ||
-      authority.relevantInputIdentities.length === 0) return false;
+      authority.relevantInputIdentities.length === 0
+    )
+      return false;
 
     const currentIdentity = await currentPreservedJudgeIdentity(ctx.projectRoot, gate as StepName);
-    if (!currentIdentity ||
+    if (
+      !currentIdentity ||
       authority.original.artifactDigest !== currentIdentity.artifactDigest ||
       authority.original.attemptId !== currentIdentity.attemptId ||
       authority.original.runId !== currentIdentity.runId ||
-      authority.original.codeStamp !== currentIdentity.codeStamp) {
+      authority.original.codeStamp !== currentIdentity.codeStamp
+    ) {
       return false;
     }
 
     const replay = authority.replay;
-    if (!nonEmptyString(replay.preRebaseHead) || !nonEmptyString(replay.mergeBase) ||
-      !nonEmptyString(replay.target) || !nonEmptyString(replay.completedHead) ||
-      !nonEmptyString(replay.expectedTree) || replay.kind === 'unproved') return false;
+    if (
+      !nonEmptyString(replay.preRebaseHead) ||
+      !nonEmptyString(replay.mergeBase) ||
+      !nonEmptyString(replay.target) ||
+      !nonEmptyString(replay.completedHead) ||
+      !nonEmptyString(replay.expectedTree) ||
+      replay.kind === 'unproved'
+    )
+      return false;
 
     const rebase = await persistedVerdict(ctx.projectRoot, 'rebase');
     const operation = rebase?.rebaseOperation;
-    if (!operation || operation.status !== 'applied' || operation.id !== authority.operationId ||
-      !operation.transition.preserved.includes(gate as StepName) || !sameReplay(operation.replay, replay)) return false;
+    if (
+      !operation ||
+      operation.status !== 'applied' ||
+      operation.id !== authority.operationId ||
+      !operation.transition.preserved.includes(gate as StepName) ||
+      !sameReplay(operation.replay, replay)
+    )
+      return false;
 
     for (const object of [replay.preRebaseHead, replay.mergeBase, replay.target, replay.completedHead]) {
       if ((await ctx.git(['cat-file', '-e', `${object}^{commit}`])).exitCode !== 0) return false;
@@ -294,10 +318,19 @@ async function replayBoundAuthorityStillValid(
     const declaredInputs = await resolveReviewInputs(ctx.projectRoot, [], true);
     const storedDecisions = inputs.filter((path): path is string => path!.startsWith('.docs/decisions/'));
     const currentDecisions = declaredInputs.filter((path) => path.startsWith('.docs/decisions/'));
-    if (storedDecisions.length !== currentDecisions.length || currentDecisions.some((path) => !storedDecisions.includes(path))) return false;
+    if (
+      storedDecisions.length !== currentDecisions.length ||
+      currentDecisions.some((path) => !storedDecisions.includes(path))
+    )
+      return false;
     const changed = await ctx.git(['diff', '--name-only', replay.completedHead, 'HEAD']);
     if (changed.exitCode !== 0) return false;
-    const changedPaths = new Set(changed.stdout.split('\n').map((path) => path.trim()).filter(Boolean));
+    const changedPaths = new Set(
+      changed.stdout
+        .split('\n')
+        .map((path) => path.trim())
+        .filter(Boolean),
+    );
     return !inputs.some((path) => changedPaths.has(path!));
   } catch {
     return false;
@@ -312,9 +345,7 @@ async function replayBoundAuthorityStillValid(
 export function isApplicableOriginalPass(
   verdict: { satisfied: boolean; reason?: string; kickback?: unknown } | null | undefined,
 ): boolean {
-  return verdict?.satisfied === true &&
-    verdict.kickback === undefined &&
-    !verdict.reason?.startsWith('skipped: ');
+  return verdict?.satisfied === true && verdict.kickback === undefined && !verdict.reason?.startsWith('skipped: ');
 }
 
 /** The identity comparison result for a SHIP-tail verdict sidecar. */
@@ -489,10 +520,7 @@ async function deriveFeatureSurface(ctx: GateCodeValidityContext): Promise<strin
  * rewritten sha when the map knows the stamp, otherwise null. Missing or
  * unreadable map → null (fail closed: nothing explains the orphan).
  */
-async function translateThroughRebaseRewrites(
-  projectRoot: string,
-  codeStamp: string,
-): Promise<string | null> {
+async function translateThroughRebaseRewrites(projectRoot: string, codeStamp: string): Promise<string | null> {
   try {
     const raw = await readFile(join(projectRoot, '.pipeline', 'rebase-rewrites.json'), 'utf-8');
     const parsed: unknown = JSON.parse(raw);
@@ -581,17 +609,20 @@ export async function gateVerdictStillValid(
       break;
     case 'feature-runtime-or-prd-inputs':
     case 'feature-runtime-or-coverage-inputs':
-      isSurfaceMiss = projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[surface].matchedPaths.length === 0;
+      isSurfaceMiss =
+        projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[surface].matchedPaths
+          .length === 0;
       break;
     // Outside a rebase, a feature-owned code change is the feature's own new
     // work (e.g. a kickback fix), so document-bound gates still re-judge it.
     // Only the post-rebase classifier narrows them to document inputs.
     case 'feature-prd-inputs':
     case 'feature-coverage-inputs': {
-      const withRuntime = surface === 'feature-prd-inputs'
-        ? 'feature-runtime-or-prd-inputs'
-        : 'feature-runtime-or-coverage-inputs';
-      isSurfaceMiss = projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[withRuntime].matchedPaths.length === 0;
+      const withRuntime =
+        surface === 'feature-prd-inputs' ? 'feature-runtime-or-prd-inputs' : 'feature-runtime-or-coverage-inputs';
+      isSurfaceMiss =
+        projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[withRuntime].matchedPaths
+          .length === 0;
       break;
     }
     case 'all-runtime':

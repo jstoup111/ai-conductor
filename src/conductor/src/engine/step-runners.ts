@@ -1690,9 +1690,10 @@ export class DefaultStepRunner implements StepRunner {
       const featurePlanPath =
         this.planPathOverride ?? (await resolveFeaturePlanPath(this.projectDir, this.featureDesc || undefined));
       const dispatchHeadResult = await this.gitRunner(['rev-parse', 'HEAD']);
-      const dispatchHead = dispatchHeadResult.exitCode === 0 && dispatchHeadResult.stdout.trim().length > 0
-        ? dispatchHeadResult.stdout.trim()
-        : null;
+      const dispatchHead =
+        dispatchHeadResult.exitCode === 0 && dispatchHeadResult.stdout.trim().length > 0
+          ? dispatchHeadResult.stdout.trim()
+          : null;
       const projection = await buildAsBuiltProjection(
         this.projectDir,
         undefined,

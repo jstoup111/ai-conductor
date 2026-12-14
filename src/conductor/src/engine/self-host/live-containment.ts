@@ -4,8 +4,7 @@ import { LIVE_CHECKOUT_VOLATILE } from './live-boundary.js';
 
 /** Result of determining whether a self-host build has filesystem containment. */
 export type ContainmentVerdict =
-  | { readonly contained: true; readonly evidence: string }
-  | { readonly contained: false; readonly reason: string };
+  { readonly contained: true; readonly evidence: string } | { readonly contained: false; readonly reason: string };
 
 /** Executes the isolated containment probe without coupling it to process spawning. */
 export type ContainmentProbeRunner = (
@@ -22,9 +21,7 @@ const MAX_NODE_MODULES_DISCOVERY_DEPTH = 8;
 function discoverNodeModules(liveCheckout: string): readonly string[] {
   const discovered: string[] = [];
   const prunedRoots = new Set(
-    LIVE_CHECKOUT_VOLATILE
-      .filter((path) => path.startsWith('.'))
-      .map((path) => path.split('/')[0]),
+    LIVE_CHECKOUT_VOLATILE.filter((path) => path.startsWith('.')).map((path) => path.split('/')[0]),
   );
   const pending: Array<{ readonly path: string; readonly depth: number }> = [{ path: liveCheckout, depth: 0 }];
 
@@ -60,19 +57,24 @@ function discoverNodeModules(liveCheckout: string): readonly string[] {
  * guard's volatile surface and installed dependency trees.
  */
 export function deriveBindSet(liveCheckout: string, worktreeRoot: string): readonly string[] {
-  const writablePaths = [...new Set([
-    worktreeRoot,
-    ...LIVE_CHECKOUT_VOLATILE
-      .map((path) => join(liveCheckout, path))
-      .filter((path) => existsSync(path)),
-    ...discoverNodeModules(liveCheckout),
-  ])];
+  const writablePaths = [
+    ...new Set([
+      worktreeRoot,
+      ...LIVE_CHECKOUT_VOLATILE.map((path) => join(liveCheckout, path)).filter((path) => existsSync(path)),
+      ...discoverNodeModules(liveCheckout),
+    ]),
+  ];
 
   return [
-    '--dev-bind', '/', '/',
+    '--dev-bind',
+    '/',
+    '/',
     '--unshare-pid',
-    '--proc', '/proc',
-    '--ro-bind', liveCheckout, liveCheckout,
+    '--proc',
+    '/proc',
+    '--ro-bind',
+    liveCheckout,
+    liveCheckout,
     ...writablePaths.flatMap((path) => ['--bind', path, path]),
   ];
 }
@@ -105,17 +107,23 @@ export function deriveShipValidatorBindSet(
   const gitDir = gitDirPointer
     ? realpathSync(isAbsolute(gitDirPointer) ? gitDirPointer : join(worktreeRoot, gitDirPointer))
     : undefined;
-  const commonDir = gitDir && existsSync(join(gitDir, 'commondir'))
-    ? realpathSync(join(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim()))
-    : undefined;
+  const commonDir =
+    gitDir && existsSync(join(gitDir, 'commondir'))
+      ? realpathSync(join(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim()))
+      : undefined;
   const evidence = join(worktreeRoot, '.pipeline');
   const writable = [...new Set([evidence, ...writablePaths].filter(existsSync))];
 
   return [
-    '--dev-bind', '/', '/',
+    '--dev-bind',
+    '/',
+    '/',
     '--unshare-pid',
-    '--proc', '/proc',
-    '--ro-bind', worktreeRoot, worktreeRoot,
+    '--proc',
+    '/proc',
+    '--ro-bind',
+    worktreeRoot,
+    worktreeRoot,
     // A linked-worktree's Git metadata is outside its product root.  Bind all
     // three surfaces explicitly so ref/index/config writes cannot escape via
     // the .git pointer or its shared common directory.
@@ -129,7 +137,12 @@ export function deriveShipValidatorBindSet(
 export function wrapForContainment<TEnv>(
   command: { readonly executable: string; readonly args: readonly string[]; readonly env: TEnv },
   bindSet: readonly string[],
-): { readonly executable: string; readonly args: readonly string[]; readonly env: TEnv; readonly launcherArgCount: number } {
+): {
+  readonly executable: string;
+  readonly args: readonly string[];
+  readonly env: TEnv;
+  readonly launcherArgCount: number;
+} {
   return {
     executable: 'bwrap',
     args: [...bindSet, '--', command.executable, ...command.args],
@@ -147,8 +160,8 @@ const CONTAINMENT_PROBE = [
   // sandbox fails and the provider cannot write a single file — a contained
   // dispatch that makes zero progress. Prove nesting works before claiming
   // containment.
-  'if bwrap --dev-bind / / -- true >/dev/null 2>&1;'
-  + ' then printf "nested-sandbox-available\\n"; else printf "nested-sandbox-denied\\n"; fi',
+  'if bwrap --dev-bind / / -- true >/dev/null 2>&1;' +
+    ' then printf "nested-sandbox-available\\n"; else printf "nested-sandbox-denied\\n"; fi',
 ].join('; ');
 
 const SHIP_VALIDATOR_CONTAINMENT_PROBE = [
@@ -166,14 +179,13 @@ function unavailableProbeFailure(error: unknown): ContainmentVerdict {
     return { contained: false, reason: 'containment unavailable: bwrap not found' };
   }
 
-  const detail = typeof failure.stderr === 'string' && failure.stderr.trim()
-    ? failure.stderr.trim()
-    : typeof failure.message === 'string' && failure.message.trim()
-      ? failure.message.trim()
-      : 'unknown probe failure';
-  const timedOut = failure.timedOut === true
-    || failure.code === 'ETIMEDOUT'
-    || /timed out/i.test(detail);
+  const detail =
+    typeof failure.stderr === 'string' && failure.stderr.trim()
+      ? failure.stderr.trim()
+      : typeof failure.message === 'string' && failure.message.trim()
+        ? failure.message.trim()
+        : 'unknown probe failure';
+  const timedOut = failure.timedOut === true || failure.code === 'ETIMEDOUT' || /timed out/i.test(detail);
 
   return {
     contained: false,
@@ -271,8 +283,14 @@ export async function probeShipValidatorContainment(
   let probe: Awaited<ReturnType<ContainmentProbeRunner>>;
   try {
     probe = await runner('bwrap', [
-      ...bindSet, '--', '/bin/sh', '-c', SHIP_VALIDATOR_CONTAINMENT_PROBE,
-      'ship-validator-containment-probe', worktreeRoot, join(worktreeRoot, '.pipeline'),
+      ...bindSet,
+      '--',
+      '/bin/sh',
+      '-c',
+      SHIP_VALIDATOR_CONTAINMENT_PROBE,
+      'ship-validator-containment-probe',
+      worktreeRoot,
+      join(worktreeRoot, '.pipeline'),
     ]);
   } catch (error) {
     return unavailableProbeFailure(error);
@@ -282,13 +300,24 @@ export async function probeShipValidatorContainment(
   }
   const observations = probe.stdout.trim().split(/\s+/);
   const expected = new Set([
-    'product-write-refused', 'git-write-refused', 'evidence-writable', 'nested-sandbox-available',
+    'product-write-refused',
+    'git-write-refused',
+    'evidence-writable',
+    'nested-sandbox-available',
   ]);
-  if (observations.length !== expected.size || new Set(observations).size !== expected.size || observations.some((item) => !expected.has(item))) {
-    return { contained: false, reason: 'containment unavailable: validator probe produced unparseable or incomplete output' };
+  if (
+    observations.length !== expected.size ||
+    new Set(observations).size !== expected.size ||
+    observations.some((item) => !expected.has(item))
+  ) {
+    return {
+      contained: false,
+      reason: 'containment unavailable: validator probe produced unparseable or incomplete output',
+    };
   }
   return {
     contained: true,
-    evidence: 'probe confirmed product-write-refused, git-write-refused, evidence-writable, and nested-sandbox-available',
+    evidence:
+      'probe confirmed product-write-refused, git-write-refused, evidence-writable, and nested-sandbox-available',
   };
 }

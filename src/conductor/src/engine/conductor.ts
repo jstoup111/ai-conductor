@@ -11627,7 +11627,8 @@ export class Conductor {
                 if (staleIndexes.length === 0) break;
 
                 const retryIndexes = staleIndexes.filter(
-                  (idx) => (staleJoinReruns.get(membership.dispatchable[idx]!.name) ?? 0) + 1 <
+                  (idx) =>
+                    (staleJoinReruns.get(membership.dispatchable[idx]!.name) ?? 0) + 1 <
                     memberAttemptBudgets.get(membership.dispatchable[idx]!.name)!,
                 );
                 if (retryIndexes.length === 0) break;
@@ -11635,10 +11636,15 @@ export class Conductor {
                   const member = membership.dispatchable[idx]!;
                   staleJoinReruns.set(member.name, (staleJoinReruns.get(member.name) ?? 0) + 1);
                   branchHandshakeFailures.delete(member.name);
-                  branchHandshakeRetryReasons.set(member.name, 'validator evidence was invalidated by code drift before join');
+                  branchHandshakeRetryReasons.set(
+                    member.name,
+                    'validator evidence was invalidated by code drift before join',
+                  );
                 }
                 inFlightGroupCompletions = {};
-                const retryOutcomes = await dispatchGroupRound(retryIndexes.map((idx) => membership.dispatchable[idx]!));
+                const retryOutcomes = await dispatchGroupRound(
+                  retryIndexes.map((idx) => membership.dispatchable[idx]!),
+                );
                 inFlightGroupCompletions = undefined;
                 if (signalExitRequested || this.shutdownRequested) return;
                 for (const [position, idx] of retryIndexes.entries()) outcomes[idx] = retryOutcomes[position]!;
