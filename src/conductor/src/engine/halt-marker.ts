@@ -53,10 +53,7 @@ export async function readRebaseRecoveryHaltGeneration(worktreePath: string): Pr
  * replacement.  Claiming the exact HALT first leaves any later writer with a
  * fresh canonical name which this operation never removes.
  */
-export async function clearRebaseRecoveryHaltIfGeneration(
-  worktreePath: string,
-  generation: string,
-): Promise<boolean> {
+export async function clearRebaseRecoveryHaltIfGeneration(worktreePath: string, generation: string): Promise<boolean> {
   const haltPath = join(worktreePath, HALT_MARKER);
   const classPath = join(worktreePath, HALT_CLASS_MARKER);
   const claim = `${haltPath}.verified-rebase-clear-${randomUUID()}`;
@@ -80,12 +77,22 @@ export async function clearRebaseRecoveryHaltIfGeneration(
     }
     // A replacement published after the claim already owns the canonical
     // marker. Leave it (and its class) untouched.
-    if (await readFile(haltPath, 'utf8').then(() => true, () => false)) {
+    if (
+      await readFile(haltPath, 'utf8').then(
+        () => true,
+        () => false,
+      )
+    ) {
       await unlink(claim).catch(() => undefined);
       return false;
     }
     await rename(classPath, classClaim);
-    if (await readFile(haltPath, 'utf8').then(() => true, () => false)) {
+    if (
+      await readFile(haltPath, 'utf8').then(
+        () => true,
+        () => false,
+      )
+    ) {
       await restore(classClaim, classPath);
       await unlink(claim).catch(() => undefined);
       return false;

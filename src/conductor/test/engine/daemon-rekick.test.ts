@@ -2172,11 +2172,7 @@ describe('admitVerifiedRebaseRecoveries', () => {
           'rebase-recovery',
         );
         if (race === 'replacement halt') {
-          await writeHaltMarker(
-            worktree,
-            'replacement recovery\nRebase recovery generation: g2\n',
-            'rebase-recovery',
-          );
+          await writeHaltMarker(worktree, 'replacement recovery\nRebase recovery generation: g2\n', 'rebase-recovery');
           await expect(clearRebaseRecoveryHaltIfGeneration(worktree, attempt.generation)).resolves.toBe(false);
           await expect(readRebaseRecoveryHaltGeneration(worktree)).resolves.toBe('g2');
           await expect(readFile(join(worktree, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('rebase-recovery');

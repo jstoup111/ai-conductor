@@ -30,10 +30,7 @@ import { computeTimingRollup } from './timing-rollup.js';
 import { readState } from './state.js';
 import type { GithubOperationRunner } from './github-operations.js';
 import { hasDurableChildState } from './child-cursor.js';
-import {
-  acquireFeatureDispatchLease,
-  type FeatureDispatchLease,
-} from './feature-dispatch-lease.js';
+import { acquireFeatureDispatchLease, type FeatureDispatchLease } from './feature-dispatch-lease.js';
 import { isOperatorParked } from './park-marker.js';
 
 function timingReasonClass(reason: string | undefined): import('../types/events.js').TimingReasonClass {

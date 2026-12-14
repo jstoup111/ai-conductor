@@ -2853,46 +2853,46 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
               return;
             }
             try {
-            const liveCursor = await resolveActiveChild(worktreePath, slug);
-            const liveExecution = resolveExecutionChild(liveCursor, slug);
-            const liveChild = 'target' in liveExecution ? liveExecution.target.child : undefined;
-            const liveHeadResult = await git(['rev-parse', 'HEAD']);
-            const liveProof = await evaluateRebaseRecoveryHalt({
-              worktreePath,
-              feature: slug,
-              ...(liveChild === undefined ? {} : { child: liveChild }),
-              git,
-            });
-            const stillVerified =
-              !(await isOperatorParked(projectRoot, slug)) &&
-              (await readRawHaltClass(worktreePath)).trim() === 'rebase-recovery' &&
-              (await readRebaseRecoveryHaltGeneration(worktreePath)).trim() === proof.attemptGeneration &&
-              liveChild === child &&
-              liveHeadResult.exitCode === 0 &&
-              liveHeadResult.stdout.trim() === proof.completedHead &&
-              liveProof.kind === 'verified' &&
-              liveProof.proof.attemptGeneration === proof.attemptGeneration &&
-              liveProof.proof.completedHead === proof.completedHead;
-            if (!stillVerified) {
-              log(`verified-rebase ${slug}: retained — recovery ownership changed before clear`);
-              return;
-            }
-            // Persist the occurrence before removing the recovery signal. The
-            // conditional clear below claims only this exact generation, so a
-            // writer that timed out waiting for this lock can still publish a
-            // replacement HALT that survives with its class.
-            // The feature persister deduplicates the stable id if a process
-            // dies after delivery but before the conditional clear.
-            await publishVerifiedRebaseHaltCleared({
-              worktreePath,
-              featureSlug: slug,
-              globalEvents: events,
-              completedHead: proof.completedHead,
-            });
-            if (!(await clearRebaseRecoveryHaltIfGeneration(worktreePath, proof.attemptGeneration))) {
-              log(`verified-rebase ${slug}: retained — recovery marker changed before clear`);
-              return;
-            }
+              const liveCursor = await resolveActiveChild(worktreePath, slug);
+              const liveExecution = resolveExecutionChild(liveCursor, slug);
+              const liveChild = 'target' in liveExecution ? liveExecution.target.child : undefined;
+              const liveHeadResult = await git(['rev-parse', 'HEAD']);
+              const liveProof = await evaluateRebaseRecoveryHalt({
+                worktreePath,
+                feature: slug,
+                ...(liveChild === undefined ? {} : { child: liveChild }),
+                git,
+              });
+              const stillVerified =
+                !(await isOperatorParked(projectRoot, slug)) &&
+                (await readRawHaltClass(worktreePath)).trim() === 'rebase-recovery' &&
+                (await readRebaseRecoveryHaltGeneration(worktreePath)).trim() === proof.attemptGeneration &&
+                liveChild === child &&
+                liveHeadResult.exitCode === 0 &&
+                liveHeadResult.stdout.trim() === proof.completedHead &&
+                liveProof.kind === 'verified' &&
+                liveProof.proof.attemptGeneration === proof.attemptGeneration &&
+                liveProof.proof.completedHead === proof.completedHead;
+              if (!stillVerified) {
+                log(`verified-rebase ${slug}: retained — recovery ownership changed before clear`);
+                return;
+              }
+              // Persist the occurrence before removing the recovery signal. The
+              // conditional clear below claims only this exact generation, so a
+              // writer that timed out waiting for this lock can still publish a
+              // replacement HALT that survives with its class.
+              // The feature persister deduplicates the stable id if a process
+              // dies after delivery but before the conditional clear.
+              await publishVerifiedRebaseHaltCleared({
+                worktreePath,
+                featureSlug: slug,
+                globalEvents: events,
+                completedHead: proof.completedHead,
+              });
+              if (!(await clearRebaseRecoveryHaltIfGeneration(worktreePath, proof.attemptGeneration))) {
+                log(`verified-rebase ${slug}: retained — recovery marker changed before clear`);
+                return;
+              }
             } finally {
               await markerLock.release();
             }

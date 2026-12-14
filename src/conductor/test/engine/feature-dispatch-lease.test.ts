@@ -131,8 +131,12 @@ describe('feature dispatch lease', () => {
     expectAcquired(dispatch);
 
     await expect(
-      acquireFeatureDispatchLease(repositoryRoot, 'demo', 'verified rebase recovery',
-        leaseOptions({ 123: 'current-start' }, 'recovery-token')),
+      acquireFeatureDispatchLease(
+        repositoryRoot,
+        'demo',
+        'verified rebase recovery',
+        leaseOptions({ 123: 'current-start' }, 'recovery-token'),
+      ),
     ).resolves.toMatchObject({ kind: 'live-owner', owner: { purpose: 'daemon dispatch' } });
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).resolves.toContain('daemon dispatch');
 

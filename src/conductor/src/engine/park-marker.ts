@@ -256,24 +256,24 @@ export async function writeOperatorPark(root: string, slug: string): Promise<voi
   return withFeatureDispatchSerialization(mainRoot, slug, async () => {
     const markerLock = await acquireMarkerMutationLock(mainRoot, slug);
     try {
-    const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
-    await mkdir(dir, { recursive: true });
-    const body = `${new Date().toISOString()}\nparked by operator\n`;
-    let handle;
-    try {
-      handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-        // Already parked — writeOperatorPark is idempotent, so this is a no-op.
-        return;
+      const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
+      await mkdir(dir, { recursive: true });
+      const body = `${new Date().toISOString()}\nparked by operator\n`;
+      let handle;
+      try {
+        handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+          // Already parked — writeOperatorPark is idempotent, so this is a no-op.
+          return;
+        }
+        throw err;
       }
-      throw err;
-    }
-    try {
-      await handle.writeFile(body, 'utf-8');
-    } finally {
-      await handle.close();
-    }
+      try {
+        await handle.writeFile(body, 'utf-8');
+      } finally {
+        await handle.close();
+      }
     } finally {
       await markerLock?.release();
     }
@@ -373,24 +373,24 @@ export async function writeAutoPark(root: string, slug: string, reason: string):
   return withFeatureDispatchSerialization(mainRoot, slug, async () => {
     const markerLock = await acquireMarkerMutationLock(mainRoot, slug);
     try {
-    const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
-    await mkdir(dir, { recursive: true });
-    const body = `auto-parked: ${reason}\ntimestamp: ${new Date().toISOString()}\n`;
-    let handle;
-    try {
-      handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-        // Already parked — writeAutoPark is idempotent, so this is a no-op.
-        return;
+      const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
+      await mkdir(dir, { recursive: true });
+      const body = `auto-parked: ${reason}\ntimestamp: ${new Date().toISOString()}\n`;
+      let handle;
+      try {
+        handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+          // Already parked — writeAutoPark is idempotent, so this is a no-op.
+          return;
+        }
+        throw err;
       }
-      throw err;
-    }
-    try {
-      await handle.writeFile(body, 'utf-8');
-    } finally {
-      await handle.close();
-    }
+      try {
+        await handle.writeFile(body, 'utf-8');
+      } finally {
+        await handle.close();
+      }
     } finally {
       await markerLock?.release();
     }

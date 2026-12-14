@@ -835,7 +835,9 @@ describe('completeInterruptedRebaseOperation', () => {
       downstreamSteps,
     });
     expect(first.operation).toMatchObject({
-      id: 'verified-rebase-d', status: 'applied', replay: { kind: 'unproved' },
+      id: 'verified-rebase-d',
+      status: 'applied',
+      replay: { kind: 'unproved' },
     });
     expect(validRebaseOperationRecord(first.operation)).toBe(true);
     for (const gate of downstreamSteps) expect(await readVerdict(dir, gate)).toMatchObject({ satisfied: false });
