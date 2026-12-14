@@ -11073,6 +11073,37 @@ export class Conductor {
                 }
               }
 
+              // Scoped/replayed validators persist an engine assignment beside
+              // their typed result.  That is the durable marker that this
+              // round needs a combined coverage inventory at the join; older
+              // ordinary full validators deliberately have no assignment and
+              // retain the historical coverage-less path.  Readers have
+              // already parsed the coverage strictly, so a present assignment
+              // without coverage is an incomplete result (not a partial pass).
+              for (const member of membership.dispatchable) {
+                const memberName = member.name as StepName;
+                const current = gateVerdicts.get(memberName);
+                if (!this.verifyArtifacts || current?.satisfied !== true) continue;
+                let incompleteScopedCoverage = false;
+                if (memberName === 'prd_audit') {
+                  const stored = await readPrdAuditVerdict(this.projectRoot);
+                  incompleteScopedCoverage =
+                    stored.kind === 'present' && stored.value.assignment !== undefined && stored.value.reviewCoverage === undefined;
+                } else if (memberName === 'architecture_review_as_built') {
+                  const stored = await readAsBuiltVerdict(this.projectRoot);
+                  incompleteScopedCoverage =
+                    stored.kind === 'present' && stored.value.assignment !== undefined && stored.value.reviewCoverage === undefined;
+                }
+                if (!incompleteScopedCoverage) continue;
+                const rejected = {
+                  ...current,
+                  satisfied: false,
+                  reason: 'validation join rejected incomplete scoped replay coverage',
+                };
+                gateVerdicts.set(memberName, rejected);
+                await writeVerdict(this.projectRoot, memberName, rejected);
+              }
+
               // The group join is the same verdict boundary as the serial
               // post-dispatch tail. Emit the final member verdicts only after
               // accepted-risk routing has had a chance to replace prd_audit's
