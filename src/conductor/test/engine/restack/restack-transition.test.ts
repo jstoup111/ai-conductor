@@ -123,12 +123,19 @@ describe('applyRestackTransition', () => {
   });
 
   // Covers: task:15
-  it('takes active-child build-review provenance from that child store, never flat evidence', async () => {
+  it('keeps an unaffected active child pass while whole-feature review uses a parent repair’s combined change', async () => {
     const root = await mkdtemp(join(tmpdir(), 'restack-transition-'));
     directories.push(root);
+    const parent = parseChildId(1)!;
     const child = parseChildId(2)!;
+    const leaf = parseChildId(3)!;
+    const calls: string[][] = [];
+    await mkdir(join(root, '.pipeline'), { recursive: true });
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
+    await mkdir(join(root, '.pipeline', 'children', '3'), { recursive: true });
+    await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
     await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
+    await writeFile(join(root, '.pipeline', 'children', '3', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
     await writeFile(join(root, '.pipeline', 'children', '2', 'build-review.json'), JSON.stringify({
       codeStamp: sha('a'),
       lapId: 'child-review',
@@ -141,8 +148,8 @@ describe('applyRestackTransition', () => {
         scope: { feature: 'stack-demo', child: '2' },
         gate: 'build_review',
         attempt: 'child-review',
-        base: sha('b'),
-        head: sha('c'),
+        base: sha('c'),
+        head: sha('e'),
         policyDigest: `sha256:${'a'.repeat(64)}`,
         sourceDigest: `sha256:${'b'.repeat(64)}`,
         engineContentStamp: 'c'.repeat(12),
@@ -160,15 +167,22 @@ describe('applyRestackTransition', () => {
     // validation if the projection accidentally read it.
     await writeFile(join(root, '.pipeline', 'build-review.json'), JSON.stringify({ lapId: 'whole-feature-review' }));
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, child);
+    await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, leaf);
+    await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' });
 
     const git = async (args: string[]) => {
+      calls.push(args);
       if (args[0] === 'diff') {
         const range = args.slice(2).join(' ');
-        if (range === `${sha('c')} ${sha('d')}`) return { exitCode: 0, stdout: 'src/upstream.ts\n', stderr: '' };
-        if (range === `${sha('b')} ${sha('c')}` || range === `${sha('b')} HEAD`) {
+        // The repaired parent is foreign to child 2's own range, but is part
+        // of the combined feature range that ends at the leaf.
+        if (range === `${sha('e')} ${sha('f')}` || range === `${sha('a')} ${sha('b')}`) {
+          return { exitCode: 0, stdout: 'src/parent.ts\n', stderr: '' };
+        }
+        if (range === `${sha('c')} ${sha('e')}`) {
           return { exitCode: 0, stdout: 'src/child.ts\n', stderr: '' };
         }
-        if (range === `${sha('a')} ${sha('c')}`) return { exitCode: 0, stdout: 'src/upstream.ts\n', stderr: '' };
+        if (range === `${sha('b')} ${sha('a')}`) return { exitCode: 0, stdout: 'src/parent.ts\nsrc/child.ts\n', stderr: '' };
         return { exitCode: 0, stdout: '', stderr: '' };
       }
       if (args[0] === 'symbolic-ref') return { exitCode: 0, stdout: 'refs/remotes/origin/main\n', stderr: '' };
@@ -183,13 +197,31 @@ describe('applyRestackTransition', () => {
       oldDefault: sha('b'),
       newDefault: sha('b'),
       activeChild: child,
-      ranges: [{ child, oldParent: sha('b'), oldTip: sha('c'), kind: 'active' }],
-      moves: [move(child)],
+      ranges: [
+        { child: parent, oldParent: sha('b'), oldTip: sha('c'), kind: 'closed' },
+        { child, oldParent: sha('c'), oldTip: sha('e'), kind: 'active' },
+        { child: leaf, oldParent: sha('e'), oldTip: sha('a'), kind: 'leaf-active' },
+      ],
+      moves: [
+        { ref: parseRefName('refs/heads/stack/1')!, child: parent, oldSha: sha('c'), newSha: sha('d') },
+        { ref: parseRefName('refs/heads/stack/2')!, child, oldSha: sha('e'), newSha: sha('f') },
+        { ref: parseRefName('refs/heads/stack/3')!, child: leaf, oldSha: sha('a'), newSha: sha('b') },
+      ],
       git,
     });
 
+    // The active child keeps its own proven review: the parent repair is not
+    // in child 2's feature surface.
     expect(await readVerdict(root, 'build_review', child)).toMatchObject({ satisfied: true });
-    expect(await readVerdict(root, 'build_review')).toBeNull();
+    const childState = await readState(join(root, '.pipeline', 'children', '2', 'conduct-state.json'));
+    expect(childState).toMatchObject({ ok: true, value: { build_review: 'done' } });
+    // Whole-feature policy instead sees the repaired parent's code in the
+    // combined range and reopens the leaf's whole-stack review, despite an
+    // unchanged default.
+    expect(await readVerdict(root, 'build_review', leaf)).toMatchObject({ satisfied: false });
+    const leafState = await readState(join(root, '.pipeline', 'children', '3', 'conduct-state.json'));
+    expect(leafState).toMatchObject({ ok: true, value: { build_review: 'pending' } });
+    expect(calls).toContainEqual(['diff', '--name-only', sha('b'), sha('a')]);
   });
 
   // Covers: task:15
