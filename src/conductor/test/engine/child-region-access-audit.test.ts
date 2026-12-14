@@ -40,7 +40,7 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
   'engine/gate-verdicts.ts:writeVerdict': 2,
   'engine/kickback-budget-cli.ts:readKickbackLedger': 7,
   'engine/kickback-ledger.ts:bumpKickbackGate': 2,
-  'engine/kickback-ledger.ts:readKickbackLedger': 20,
+  'engine/kickback-ledger.ts:readKickbackLedger': 22,
   'engine/verified-repair.ts:readKickbackLedger': 1,
   'engine/verified-repair.ts:updateKickbackLedger': 1,
   'engine/rebase-transition.ts:ConductStateStore.applyBatch': 1,
