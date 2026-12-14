@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import type { ConductState } from '../../src/types/index.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { writeState, readState } from '../../src/engine/state.js';
-import { readVerdict } from '../../src/engine/gate-verdicts.js';
+import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { Conductor } from '../../src/engine/conductor.js';
 import type { StepRunner, StepRunOptions, StepRunResult } from '../../src/engine/conductor.js';
 import type { GitRunner } from '../../src/engine/pr-labels.js';
@@ -16,6 +16,10 @@ import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.j
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+import { applyRebaseVerdicts, makeGitRunner, performRebase } from '../../src/engine/rebase.js';
+import { applyRebaseTransition } from '../../src/engine/rebase-transition.js';
+import { createFilesystemConductStateStore } from '../../src/engine/filesystem-conduct-state-store.js';
+import type { ReviewCoverageInventory } from '../../src/engine/review-coverage.js';
 
 const prospectiveMergeFixture = vi.hoisted(() => ({ forceIndeterminate: false }));
 
@@ -130,6 +134,114 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await git('add', '.');
     await git('commit', '-m', 'foreign runtime change merged to base');
     await git('checkout', 'feature/foo');
+  }
+
+  async function advanceBaseWithForeignRuntime(path: string): Promise<void> {
+    await git('checkout', BASE);
+    await mkdir(join(dir, 'src'), { recursive: true });
+    await writeFile(join(dir, path), `export const ${path.replace(/\W/g, '')} = 1;\n`);
+    await git('add', '.');
+    await git('commit', '-m', `foreign runtime change at ${path}`);
+    await git('checkout', 'feature/foo');
+  }
+
+  function coverageInventory(
+    gate: 'build_review' | 'prd_audit' | 'architecture_review_as_built',
+    head: string,
+  ): ReviewCoverageInventory {
+    return {
+      scope: { feature: 'feature/foo' },
+      base: head,
+      head,
+      units: [{ key: `${gate}:fixture`, references: [{ kind: 'git-object', value: head }] }],
+    };
+  }
+
+  const coverageAuthority = {
+    engineContentStamp: 'a'.repeat(12),
+    bundle: 'fixture-bundle-v1',
+    policyDigest: `sha256:${'b'.repeat(64)}`,
+    sourceDigest: `sha256:${'c'.repeat(64)}`,
+    projectionVersion: 'fixture-projection-v1',
+    contractVersion: 'fixture-contract-v1',
+  };
+
+  async function seedReplayPreservablePasses(): Promise<void> {
+    const head = await git('rev-parse', 'HEAD');
+    const buildCoverage = {
+      version: 1,
+      ...coverageInventory('build_review', head),
+      gate: 'build_review',
+      attempt: 'fixture-build-lap',
+      ...coverageAuthority,
+    };
+    await writeFile(
+      join(dir, '.pipeline/build-review.json'),
+      JSON.stringify({ verdict: 'PASS', codeStamp: head, lapId: 'fixture-build-lap', reviewCoverage: buildCoverage }),
+    );
+    await writeVerdict(dir, 'build_review', { satisfied: true, checkedAt: Date.now() });
+
+    await persistPrdAuditVerdict(
+      dir,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 1 },
+              criterionId: 'S1.1',
+              grade: 'PASS',
+              evidence: 'fixture evidence',
+              rationale: 'fixture judgment',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
+        reviewCoverageInventory: coverageInventory('prd_audit', head),
+        reviewCoverageAuthority: coverageAuthority,
+      },
+      { attemptId: 'fixture-prd-attempt', codeStamp: head },
+    );
+    await writeVerdict(dir, 'prd_audit', { satisfied: true, checkedAt: Date.now() });
+
+    await persistAsBuiltVerdict(
+      dir,
+      { version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [] },
+      {
+        attemptId: 'fixture-as-built-attempt',
+        codeStamp: head,
+        policy: AS_BUILT_TEST_POLICY,
+        reviewCoverageInventory: coverageInventory('architecture_review_as_built', head),
+        reviewCoverageAuthority: coverageAuthority,
+      },
+    );
+    await writeVerdict(dir, 'architecture_review_as_built', { satisfied: true, checkedAt: Date.now() });
+  }
+
+  async function applyCompletedReplay(): Promise<Awaited<ReturnType<typeof applyRebaseVerdicts>>> {
+    const gitRunner = makeGitRunner(dir);
+    const outcome = await performRebase(gitRunner, dir, BASE);
+    expect(outcome.kind).toBe('changed');
+    if (outcome.kind !== 'changed') throw new Error('fixture expected a changed replay');
+    const decision = await applyRebaseVerdicts(dir, outcome, false, undefined, gitRunner);
+    expect(decision.replay).toBeDefined();
+    const transition = await applyRebaseTransition({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stateStore: createFilesystemConductStateStore(statePath),
+      replay: decision.replay!,
+      invalidated: decision.kickedBack,
+      preserved: decision.preservedGates ?? [],
+      preservedCandidates: decision.preservedCandidates ?? [],
+      reverified: decision.reverified,
+    });
+    expect(transition.stateResult).toBe('applied');
+    return decision;
   }
 
   beforeEach(async () => {
@@ -363,5 +475,61 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
       expect(afterReplay.indexOf(review)).toBeGreaterThan(proofAt);
     }
     expect(afterReplay.indexOf('manual_test')).toBeGreaterThan(proofAt);
+  });
+
+  // Covers: S1.1, S1.2, S1.3
+  it('carries all three proven review passes through two unrelated replays without reopening them', async () => {
+    await initRepoOnFeatureBranch({
+      path: 'src/feature.ts',
+      content: 'export const feature = 1;\n',
+    });
+    await writeState(statePath, {
+      ...FRONT_DONE_M,
+      build_review: 'done',
+      prd_audit: 'done',
+      architecture_review_as_built: 'done',
+    });
+    await seedReplayPreservablePasses();
+
+    // Both moves touch runtime code outside the feature contribution. The
+    // second file makes the replay a genuine second operation rather than a
+    // no-op rebase, while the reviewed feature and its input inventory remain
+    // unchanged.
+    await advanceBaseWithForeignRuntime('src/foreign-one.ts');
+    await applyCompletedReplay();
+    const first = await readVerdict(dir, 'rebase');
+    expect(first?.rebaseOperation?.transition.preserved).toEqual(
+      expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
+    );
+    // The merged-result suite is deliberately independent from review reuse.
+    // Settle its ordinary post-replay obligation before the next unrelated
+    // move, exactly as the conductor loop does before it reaches finish.
+    await writeVerdict(dir, 'test_suite', { satisfied: true, checkedAt: Date.now() });
+    const afterFirst = await readState(statePath);
+    if (!afterFirst.ok) throw new Error('fixture state is unreadable after first replay');
+    await writeState(statePath, { ...afterFirst.value, test_suite: 'done' });
+
+    await advanceBaseWithForeignRuntime('src/foreign-two.ts');
+    await applyCompletedReplay();
+    const second = await readVerdict(dir, 'rebase');
+    expect(second?.rebaseOperation?.transition.preserved).toEqual(
+      expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
+    );
+    for (const gate of ['build_review', 'prd_audit', 'architecture_review_as_built'] as const) {
+      const verdict = await readVerdict(dir, gate);
+      expect(verdict).toMatchObject({
+        satisfied: true,
+        preservation: { gate, operationId: second?.rebaseOperation?.id },
+      });
+      expect(verdict?.preservation?.links).toHaveLength(2);
+    }
+    const state = await readState(statePath);
+    expect(
+      state.ok && {
+        build_review: state.value.build_review,
+        prd_audit: state.value.prd_audit,
+        architecture_review_as_built: state.value.architecture_review_as_built,
+      },
+    ).toEqual({ build_review: 'done', prd_audit: 'done', architecture_review_as_built: 'done' });
   });
 });
