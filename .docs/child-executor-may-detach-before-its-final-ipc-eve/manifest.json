@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "slug": "child-executor-may-detach-before-its-final-ipc-eve",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/child-executor-may-detach-before-its-final-ipc-eve.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/child-executor-may-detach-before-its-final-ipc-eve.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/child-executor-may-detach-before-its-final-ipc-eve.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/child-executor-may-detach-before-its-final-ipc-eve.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/child-executor-may-detach-before-its-final-ipc-eve.md"
+    }
+  ]
+}
