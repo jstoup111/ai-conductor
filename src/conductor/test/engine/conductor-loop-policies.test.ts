@@ -2737,26 +2737,10 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
         JSON.stringify(store),
       );
     }
-    await writeFile(
-      join(dir, '.pipeline', 'events.jsonl'),
-      [caseIds[0], caseIds[1], caseIds[0], caseIds[1]]
-        .map((caseId) =>
-          JSON.stringify({
-            type: 'build_stall_stale_citation',
-            caseId,
-            stalledChild: child3,
-            ownerChild: child4,
-            state: 'resolved',
-            resolvedTasks: 0,
-            attempt: 1,
-          }),
-        )
-        .join('\n') + '\n',
-    );
     const firstEvents = new ConductorEventEmitter();
     const firstPersister = new EventPersister(join(dir, '.pipeline', 'events.jsonl'), firstEvents);
     firstPersister.start();
-    const firstCases = [caseIds[0]];
+    const firstCases = [caseIds[0], caseIds[1], caseIds[0], caseIds[1], caseIds[0]];
     let firstBuilds = 0;
     let first: Conductor;
     first = new Conductor({
@@ -2786,7 +2770,7 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
       mode: 'auto',
       daemon: true,
       verifyArtifacts: true,
-      maxRetries: 1,
+      maxRetries: 5,
       childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
     });
     (first as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
@@ -2796,7 +2780,7 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
       firstPersister.stop();
     }
 
-    expect(firstBuilds).toBe(1);
+    expect(firstBuilds).toBe(5);
     await expect(readFile(join(dir, '.pipeline', 'halt-user-input-required'), 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     });
@@ -2852,7 +2836,7 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
       .split('\n')
       .map((line) => JSON.parse(line) as { type?: string; caseId?: string; attempt?: number })
       .filter((event) => event.type === 'build_stall_stale_citation');
-    expect(staleCitations.map((event) => event.caseId)).toEqual([...caseIds, ...caseIds, ...firstCases, caseIds[1]]);
+    expect(staleCitations.map((event) => event.caseId)).toEqual([...firstCases, caseIds[1]]);
     expect(staleCitations.map((event) => event.attempt)).toEqual([1, 1, 1, 1, 1, 1]);
   });
 
