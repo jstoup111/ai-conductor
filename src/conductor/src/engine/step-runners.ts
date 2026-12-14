@@ -1535,8 +1535,12 @@ export class DefaultStepRunner implements StepRunner {
       const baseline = policy.enabled ? await readVerifiedRepairBaseline(this.projectDir) : undefined;
       const baselineEvidence = baseline?.kind === 'ok' ? baseline.evidence : undefined;
       const priorGate = baselineEvidence?.gates.prd_audit;
+      // A closure belongs to the checkout being reviewed, while repairId
+      // continues to identify the prior repair whose finding is being closed.
+      // Never hand the provider the old baseline revision as closure authority.
+      const reviewedRevision = (await currentCommitSha(this.projectDir).catch(() => undefined)) ?? undefined;
       const verifiedRepairComparison =
-        priorGate === undefined || baselineEvidence === undefined
+        priorGate === undefined || baselineEvidence === undefined || reviewedRevision === undefined
           ? undefined
           : {
               priorReferences: priorGate.findings.map((finding) => finding.reference),
@@ -1544,7 +1548,7 @@ export class DefaultStepRunner implements StepRunner {
               identity: {
                 featureId: baselineEvidence.featureId,
                 repairId: baselineEvidence.repairId,
-                reviewedRevision: baselineEvidence.reviewedRevision,
+                reviewedRevision,
                 gate: 'prd_audit' as const,
               },
             };
@@ -1719,8 +1723,11 @@ export class DefaultStepRunner implements StepRunner {
         : undefined;
       const asBuiltBaseline = verifiedRepairBaseline?.kind === 'ok' ? verifiedRepairBaseline.evidence : undefined;
       const asBuiltPriorGate = asBuiltBaseline?.gates.architecture_review_as_built;
+      // As above, bind closure evidence to this as-built review's revision,
+      // not the revision that produced the prior repair baseline.
+      const asBuiltReviewedRevision = (await currentCommitSha(this.projectDir).catch(() => undefined)) ?? undefined;
       const verifiedRepairComparison =
-        asBuiltBaseline === undefined || asBuiltPriorGate === undefined
+        asBuiltBaseline === undefined || asBuiltPriorGate === undefined || asBuiltReviewedRevision === undefined
           ? undefined
           : {
               priorReferences: asBuiltPriorGate.findings.map((finding) => finding.reference),
@@ -1728,7 +1735,7 @@ export class DefaultStepRunner implements StepRunner {
               identity: {
                 featureId: asBuiltBaseline.featureId,
                 repairId: asBuiltBaseline.repairId,
-                reviewedRevision: asBuiltBaseline.reviewedRevision,
+                reviewedRevision: asBuiltReviewedRevision,
                 gate: 'architecture_review_as_built' as const,
               },
             };
