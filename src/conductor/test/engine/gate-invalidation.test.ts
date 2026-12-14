@@ -245,14 +245,9 @@ describe('classifyReplayGateInvalidation coverage authority', () => {
     ['policy bundle', { bundle: 'rubric-v2' }],
     ['projection contract', { contractVersion: 'contract-v2' }],
   ])('requires build review to reopen when identical replay coverage has a changed %s', (_name, changed) => {
-    const result = classifyReplayGateInvalidation(
-      [],
-      [],
-      false,
-      replay,
-      [],
-      { build_review: { prior: coverage, current: { ...coverage, ...changed } } },
-    );
+    const result = classifyReplayGateInvalidation([], [], false, replay, [], {
+      build_review: { prior: coverage, current: { ...coverage, ...changed } },
+    });
 
     expect(result.invalidated).toContain('build_review');
     expect(result.preserved).not.toContain('build_review');
@@ -263,14 +258,9 @@ describe('classifyReplayGateInvalidation coverage authority', () => {
 
   // Covers: task:2
   it('requires full verification when a replay authority is legacy or unavailable', () => {
-    const result = classifyReplayGateInvalidation(
-      [],
-      [],
-      false,
-      replay,
-      [],
-      { build_review: { prior: { ...coverage, engineContentStamp: undefined }, current: coverage } },
-    );
+    const result = classifyReplayGateInvalidation([], [], false, replay, [], {
+      build_review: { prior: { ...coverage, engineContentStamp: undefined }, current: coverage },
+    });
 
     expect(result.invalidated).toContain('build_review');
   });
@@ -330,7 +320,9 @@ describe('projectGateSurfaces', () => {
     });
     expect(projection['feature-coverage-inputs']).toEqual({
       matchedPaths: ['.docs/stories/feature.md', '.docs/specs/feature.md'],
-      declaredSurface: ['<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/|.docs/architecture/>'],
+      declaredSurface: [
+        '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/|.docs/architecture/>',
+      ],
     });
     expect(projection['all-runtime']).toEqual({
       matchedPaths: ['src/feature.ts', 'src/foreign.ts'],

@@ -95,25 +95,42 @@ async function writePrdPass(dir: string, options?: StepRunOptions, codeStamp = '
  * reusable.  The validation join, rather than the mocked provider result,
  * owns the refusal. */
 async function writeScopedPrdPassWithoutCoverage(dir: string, options?: StepRunOptions): Promise<void> {
-  await persistPrdAuditVerdict(dir, {
-    complete: true,
-    judgment: {
-      version: 'v1',
-      criterionJudgments: [{
-        criterion: { storyId: '1', ordinal: 1 }, criterionId: 'S1.1', grade: 'PASS',
-        evidence: 'fixture: scoped pass without coverage', rationale: 'fixture', requirementAssociations: [], evidenceTaskIds: [],
-      }],
-      noOwnerObservations: [],
+  await persistPrdAuditVerdict(
+    dir,
+    {
+      complete: true,
+      judgment: {
+        version: 'v1',
+        criterionJudgments: [
+          {
+            criterion: { storyId: '1', ordinal: 1 },
+            criterionId: 'S1.1',
+            grade: 'PASS',
+            evidence: 'fixture: scoped pass without coverage',
+            rationale: 'fixture',
+            requirementAssociations: [],
+            evidenceTaskIds: [],
+          },
+        ],
+        noOwnerObservations: [],
+      },
+      diagnostics: [],
+      recordedDispositions: [],
+      assignment: {
+        version: 1,
+        units: [
+          {
+            criterionId: 'S1.1',
+            sealedTextDigest: `sha256:${'a'.repeat(64)}`,
+            requirementAssociations: [],
+            taskEvidence: [],
+            dependencies: [],
+          },
+        ],
+      },
     },
-    diagnostics: [], recordedDispositions: [],
-    assignment: {
-      version: 1,
-      units: [{
-        criterionId: 'S1.1', sealedTextDigest: `sha256:${'a'.repeat(64)}`,
-        requirementAssociations: [], taskEvidence: [], dependencies: [],
-      }],
-    },
-  }, { attemptId: options?.runId ?? 'fixture-run', codeStamp: 'fixture-head' });
+    { attemptId: options?.runId ?? 'fixture-run', codeStamp: 'fixture-head' },
+  );
 }
 
 async function writePrdFixable(dir: string, options?: StepRunOptions): Promise<void> {
@@ -187,7 +204,10 @@ describe('validation-group dispatch handshake retries', () => {
     const runner: StepRunner = {
       run: vi.fn(async (step, _state, options) => {
         if (step === 'manual_test') {
-          await writeFile(join(dir, '.pipeline/manual-test-results.md'), '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+          await writeFile(
+            join(dir, '.pipeline/manual-test-results.md'),
+            '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+          );
         } else if (step === 'prd_audit') {
           await writeScopedPrdPassWithoutCoverage(dir, options);
         } else if (step === 'architecture_review_as_built') {
@@ -198,8 +218,14 @@ describe('validation-group dispatch handshake retries', () => {
     };
 
     await new Conductor({
-      projectRoot: dir, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter(),
-      fromStep: 'manual_test', mode: 'auto', daemon: true, verifyArtifacts: true,
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      fromStep: 'manual_test',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
       config: { gate_code_validity: { enabled: false }, defaults: { max_retries: 1 } },
     }).run();
 

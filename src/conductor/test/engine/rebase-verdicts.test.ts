@@ -284,24 +284,34 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
   it('reports the applied replay reopening with bounded owner scope and reason', async () => {
     const events = new ConductorEventEmitter();
     const observed: unknown[] = [];
-    events.on('rebase_gate_invalidated', (event) => observed.push(event));
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
 
-    await emitGateInvalidationEvents(events, {
-      kind: 'changed',
-      changedCodePaths: ['src/feature-change.ts'],
-      featureSurface: ['src/feature-change.ts'],
-    }, false, {
-      kickedBack: ['build_review'],
-      reverified: [],
-    }, { kind: 'child', id: '2' });
+    await emitGateInvalidationEvents(
+      events,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+      {
+        kickedBack: ['build_review'],
+        reverified: [],
+      },
+      { kind: 'child', id: '2' },
+    );
 
-    expect(observed).toEqual([expect.objectContaining({
-      type: 'rebase_gate_invalidated',
-      gate: 'build_review',
-      owner: { kind: 'child', id: '2' },
-      scope: 'subset',
-      reason: 'replay changed reviewed inputs',
-      matchedPaths: ['src/feature-change.ts'],
-    })]);
+    expect(observed).toEqual([
+      expect.objectContaining({
+        type: 'rebase_gate_invalidated',
+        gate: 'build_review',
+        owner: { kind: 'child', id: '2' },
+        scope: 'subset',
+        reason: 'replay changed reviewed inputs',
+        matchedPaths: ['src/feature-change.ts'],
+      }),
+    ]);
   });
 });

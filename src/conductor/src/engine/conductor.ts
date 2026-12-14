@@ -11913,11 +11913,15 @@ export class Conductor {
                 if (memberName === 'prd_audit') {
                   const stored = await readPrdAuditVerdict(this.projectRoot);
                   incompleteScopedCoverage =
-                    stored.kind === 'present' && stored.value.assignment !== undefined && stored.value.reviewCoverage === undefined;
+                    stored.kind === 'present' &&
+                    stored.value.assignment !== undefined &&
+                    stored.value.reviewCoverage === undefined;
                 } else if (memberName === 'architecture_review_as_built') {
                   const stored = await readAsBuiltVerdict(this.projectRoot);
                   incompleteScopedCoverage =
-                    stored.kind === 'present' && stored.value.assignment !== undefined && stored.value.reviewCoverage === undefined;
+                    stored.kind === 'present' &&
+                    stored.value.assignment !== undefined &&
+                    stored.value.reviewCoverage === undefined;
                 }
                 if (!incompleteScopedCoverage) continue;
                 const rejected = {

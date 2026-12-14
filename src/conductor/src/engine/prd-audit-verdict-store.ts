@@ -263,9 +263,11 @@ function validAssignment(value: unknown): value is PrdAuditAssignment {
     keys.add(unit.criterionId);
     return (
       /^sha256:[a-f0-9]{64}$/.test(String(unit.sealedTextDigest)) &&
-      Array.isArray(unit.requirementAssociations) && unit.requirementAssociations.every(validAssociation) &&
+      Array.isArray(unit.requirementAssociations) &&
+      unit.requirementAssociations.every(validAssociation) &&
       Array.isArray(unit.taskEvidence) &&
-      Array.isArray(unit.dependencies) && unit.dependencies.every(validSupportingReference)
+      Array.isArray(unit.dependencies) &&
+      unit.dependencies.every(validSupportingReference)
     );
   });
 }

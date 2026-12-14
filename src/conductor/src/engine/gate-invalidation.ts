@@ -206,10 +206,16 @@ export interface ReplayGateInvalidation {
  * change, and callers must not reconstruct that exception after the shared
  * decision has been made.
  */
-export type ReplayCoverageByGate = Readonly<Record<string, {
-  readonly prior: unknown;
-  readonly current: unknown;
-} | undefined>>;
+export type ReplayCoverageByGate = Readonly<
+  Record<
+    string,
+    | {
+        readonly prior: unknown;
+        readonly current: unknown;
+      }
+    | undefined
+  >
+>;
 
 /**
  * The one projection shared by classification and rebase event payloads.
@@ -382,8 +388,7 @@ export function classifyReplayGateInvalidation(
     // later completion/finish reader to reject.  This includes the
     // document-input-only gates: an unproved replay has no expected tree, so
     // the transition cannot bind preservation authority for any of them.
-    const unprovedFeatureScopedReplay = replay.kind === 'unproved' &&
-      isFeatureScopedReview(surface);
+    const unprovedFeatureScopedReplay = replay.kind === 'unproved' && isFeatureScopedReview(surface);
     // A path/tree replay is only one side of the proof.  A missing,
     // legacy, incomplete, or version-incompatible coverage pair has no
     // reusable subset, even when the replay's files are byte-identical.
@@ -391,12 +396,15 @@ export function classifyReplayGateInvalidation(
     // which do not own review authority (notably restack queue previews);
     // ordinary rebase supplies it for every active gate.
     const coverage = coverageByGate?.[gate];
-    const compatibleCoverage = coverageByGate === undefined ||
+    const compatibleCoverage =
+      coverageByGate === undefined ||
       (coverage !== undefined && compareReviewCoverage(coverage.prior, coverage.current).kind === 'available');
-    const decision = compatibleCoverage && !unprovedFeatureScopedReplay &&
+    const decision =
+      compatibleCoverage &&
+      !unprovedFeatureScopedReplay &&
       (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
-      ? 'preserve'
-      : 'invalidate';
+        ? 'preserve'
+        : 'invalidate';
     (decision === 'preserve' ? preserved : invalidated).push(gate);
     candidates.push({
       gate,

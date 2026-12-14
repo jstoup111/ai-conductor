@@ -294,7 +294,10 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       { complexity_tier: 'M' },
       { runId: 'codex-attempt' },
     );
-    expect([claudeResult, codexResult]).toEqual([expect.objectContaining({ success: true }), expect.objectContaining({ success: true })]);
+    expect([claudeResult, codexResult]).toEqual([
+      expect.objectContaining({ success: true }),
+      expect.objectContaining({ success: true }),
+    ]);
 
     const withoutAttemptId = (value: Record<string, unknown>) => {
       const { attemptId: _attemptId, ...content } = value;
@@ -554,21 +557,30 @@ describe('architecture_review_as_built native-schema dispatch', () => {
         version: 1 as const,
         obligations: [
           {
-            key: 'reachability:src/first.ts', check: 'reachability' as const, component: 'src/first.ts',
+            key: 'reachability:src/first.ts',
+            check: 'reachability' as const,
+            component: 'src/first.ts',
             references: [{ kind: 'source' as const, path: 'src/first.ts' }],
           },
           {
-            key: 'reachability:src/second.ts', check: 'reachability' as const, component: 'src/second.ts',
+            key: 'reachability:src/second.ts',
+            check: 'reachability' as const,
+            component: 'src/second.ts',
             references: [{ kind: 'source' as const, path: 'src/second.ts' }],
           },
         ],
       },
     };
     const firstOnly = { ...both, assignment: { version: 1 as const, obligations: [both.assignment.obligations[0]!] } };
-    buildProjection.mockResolvedValueOnce({ ok: true, projection: both }).mockResolvedValueOnce({ ok: true, projection: firstOnly });
-    const invoke = vi.fn<LLMProvider['invoke']>()
+    buildProjection
+      .mockResolvedValueOnce({ ok: true, projection: both })
+      .mockResolvedValueOnce({ ok: true, projection: firstOnly });
+    const invoke = vi
+      .fn<LLMProvider['invoke']>()
       .mockResolvedValueOnce({
-        success: true, output: 'initial', exitCode: 0,
+        success: true,
+        output: 'initial',
+        exitCode: 0,
         finalStructuredResult: {
           ...approvedVerdict(),
           coverage: [
@@ -578,16 +590,29 @@ describe('architecture_review_as_built native-schema dispatch', () => {
         },
       })
       .mockResolvedValueOnce({
-        success: true, output: 'caller changed', exitCode: 0,
+        success: true,
+        output: 'caller changed',
+        exitCode: 0,
         finalStructuredResult: {
-          ...approvedVerdict(), coverage: [{ key: 'reachability:src/first.ts', references: ['src/first.ts'] }],
+          ...approvedVerdict(),
+          coverage: [{ key: 'reachability:src/first.ts', references: ['src/first.ts'] }],
         },
       });
-    const provider: LLMProvider = { lifecycleCapability: { synchronousSpawnPermit: true }, nativeSchemaCapability: { nativeOutputSchema: true }, invoke };
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
     const subject = runner(projectDir, 'claude', provider);
-    await expect(subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'initial' })).resolves.toMatchObject({ success: true });
-    await expect(subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'caller-change' })).resolves.toMatchObject({ success: true });
-    const persisted = JSON.parse(await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'));
+    await expect(
+      subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'initial' }),
+    ).resolves.toMatchObject({ success: true });
+    await expect(
+      subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'caller-change' }),
+    ).resolves.toMatchObject({ success: true });
+    const persisted = JSON.parse(
+      await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'),
+    );
     expect(persisted).toMatchObject({
       attemptId: 'caller-change',
       assignment: { obligations: [{ key: 'reachability:src/first.ts' }, { key: 'reachability:src/second.ts' }] },
