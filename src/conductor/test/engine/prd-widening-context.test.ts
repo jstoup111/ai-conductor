@@ -1,7 +1,7 @@
 // Covers: task:11, task:12
 import { describe, expect, it } from 'vitest';
 import { buildPrdWideningContext, prdWideningSourceId, PRD_WIDENING_CONTEXT_LIMITS } from '../../src/engine/prd-widening-context.js';
-import type { AcceptedWideningDecision } from '../../src/engine/accepted-widenings.js';
+import type { AcceptedWideningHumanDecision } from '../../src/engine/accepted-widenings.js';
 import type { PrdAuditFinding } from '../../src/engine/artifacts.js';
 import type { RemediationCasePrdWideningRecord } from '../../src/engine/remediation-case-store.js';
 
@@ -17,7 +17,7 @@ describe('PRD widening context', () => {
     relationships: [{ currentSourceId: 'current-1', kind: 'same-case', caseId: 'case-1', reason: 'The evidence describes the same behavior.' }],
     ...overrides,
   });
-  const decision = (overrides: Partial<AcceptedWideningDecision> = {}): AcceptedWideningDecision => ({
+  const decision = (overrides: Partial<AcceptedWideningHumanDecision> = {}): AcceptedWideningHumanDecision => ({
     id: 'decision-1', criterion: 'NC.1', authority: 'accept', rationale: 'The operator accepts this widening.', operator: 'operator', revision: 1,
     originalSource: { id: 'original-1', snapshot: 'Original widening evidence.' }, originalCaseId: 'case-1', offerEntryId: 'offer-1',
     ...overrides,

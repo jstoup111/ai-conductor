@@ -14,8 +14,11 @@ import {
 } from '../../src/engine/prd-widening-capture.js';
 import {
   AcceptedWideningDecisionStore,
+  policyFindingIdentity,
   renderOverScopeDecisionBlock,
+  type AcceptedWideningDecision,
   type AcceptedWideningDecisionInput,
+  type AcceptedWideningPolicyDecisionInput,
 } from '../../src/engine/accepted-widenings.js';
 import type { RemediationCaseStoreState } from '../../src/engine/remediation-case-store.js';
 
@@ -65,11 +68,31 @@ function offerStore(state = offerState()): PrdWideningCaptureOfferStore {
   };
 }
 
+function isPolicyDecisionInput(input: AcceptedWideningDecisionInput): input is AcceptedWideningPolicyDecisionInput {
+  return 'actor' in input && input.actor === 'policy';
+}
+
+function recordedDecision(
+  input: AcceptedWideningDecisionInput,
+  id: string,
+  revision: number,
+): AcceptedWideningDecision {
+  if (isPolicyDecisionInput(input)) {
+    return {
+      ...input,
+      id,
+      revision,
+      findingId: policyFindingIdentity(input.criterion, input.finding),
+    };
+  }
+  return { ...input, id, revision };
+}
+
 function decisionStore(recorded: AcceptedWideningDecisionInput[] = []): PrdWideningCaptureDecisionStore {
   return {
     append: async (input) => {
       recorded.push(input);
-      return { ok: true, decision: { id: `decision-${recorded.length}`, ...input, revision: recorded.length } };
+      return { ok: true, decision: recordedDecision(input, `decision-${recorded.length}`, recorded.length) };
     },
   };
 }
@@ -421,11 +444,11 @@ describe('capturePrdWideningDecisions', () => {
   });
 
   it('keeps a later refusal effective when an earlier legacy acceptance is replayed', async () => {
-    const captured: Array<AcceptedWideningDecisionInput & { id: string; revision: number }> = [];
+    const captured: AcceptedWideningDecision[] = [];
     const store: PrdWideningCaptureDecisionStore = {
       read: async () => ({ kind: 'valid', state: { version: 2, feature: { ...feature, version: 1 }, decisions: captured } }),
       append: async (input) => {
-        const decision = { id: `decision-${captured.length + 1}`, revision: captured.length + 1, ...input };
+        const decision = recordedDecision(input, `decision-${captured.length + 1}`, captured.length + 1);
         captured.push(decision);
         return { ok: true, decision };
       },
