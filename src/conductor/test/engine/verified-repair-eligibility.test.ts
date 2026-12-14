@@ -1,0 +1,24 @@
+// Covers: task:6
+import { describe, expect, it } from 'vitest';
+import { evaluateVerifiedRepairEligibility } from '../../src/engine/verified-repair.js';
+
+const gate = (name: 'prd_audit' | 'architecture_review_as_built', closed: string[], outstanding: string[], laps = 3, cap = 3) => ({ gate: name, closed, outstanding, laps, cap });
+
+describe('verified repair eligibility', () => {
+  it('authorizes B and C together after A closes', () => {
+    expect(evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', ['A'], ['B', 'C'])], proposedReferences: ['B', 'C'] }))
+      .toEqual({ kind: 'eligible', references: ['B', 'C'] });
+  });
+  it.each(['new', 'reopened'] as const)('stops when a %s blocker appears', (kind) => {
+    expect(evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', ['A'], ['B'])], proposedReferences: ['B'], blocker: kind }))
+      .toEqual({ kind: 'operator_review', reason: 'new-or-reopened-blocker' });
+  });
+  it('leaves renamed or narrowed work exhausted without verified closure', () => {
+    expect(evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', [], ['B'])], proposedReferences: ['B'] }))
+      .toEqual({ kind: 'exhausted' });
+  });
+  it('rejects both joined exhausted gates when only one proves closure', () => {
+    expect(evaluateVerifiedRepairEligibility({ gates: [gate('prd_audit', ['A'], ['B']), gate('architecture_review_as_built', [], ['C'])], proposedReferences: ['B', 'C'] }))
+      .toEqual({ kind: 'exhausted' });
+  });
+});

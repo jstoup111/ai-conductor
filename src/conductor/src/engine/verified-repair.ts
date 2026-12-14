@@ -116,6 +116,36 @@ export function evaluateVerifiedRepairComparison(input: {
   return { kind: 'eligible', closedReferences, outstandingReferences };
 }
 
+export interface VerifiedRepairEligibilityGate {
+  readonly gate: VerifiedRepairComparisonGate;
+  readonly closed: readonly string[];
+  readonly outstanding: readonly string[];
+  readonly laps: number;
+  readonly cap: number;
+}
+
+/** Decide a complete joined repair before spending any one gate's exception. */
+export function evaluateVerifiedRepairEligibility(input: {
+  readonly gates: readonly VerifiedRepairEligibilityGate[];
+  readonly proposedReferences: readonly string[];
+  readonly blocker?: 'new' | 'reopened';
+  readonly refusal?: boolean;
+  readonly noOp?: boolean;
+}):
+  | { readonly kind: 'eligible'; readonly references: readonly string[] }
+  | { readonly kind: 'exhausted' }
+  | { readonly kind: 'operator_review'; readonly reason: 'new-or-reopened-blocker' | 'refusal' | 'no-op' } {
+  if (input.refusal) return { kind: 'operator_review', reason: 'refusal' };
+  if (input.noOp) return { kind: 'operator_review', reason: 'no-op' };
+  if (input.blocker !== undefined) return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };
+  if (input.proposedReferences.length === 0 || new Set(input.proposedReferences).size !== input.proposedReferences.length) return { kind: 'exhausted' };
+  const exhausted = input.gates.filter((gate) => gate.laps >= gate.cap);
+  if (exhausted.some((gate) => gate.laps > gate.cap + 1 || gate.closed.length === 0)) return { kind: 'exhausted' };
+  const authorized = new Set(input.gates.flatMap((gate) => gate.outstanding));
+  if (input.proposedReferences.some((reference) => !authorized.has(reference))) return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };
+  return { kind: 'eligible', references: input.proposedReferences };
+}
+
 /** Read the feature-wide review baseline once; never derive authority from a child ledger. */
 export async function readVerifiedRepairBaseline(projectRoot: string): Promise<VerifiedRepairBaselineReadResult> {
   const ledger = await readKickbackLedger(projectRoot);
