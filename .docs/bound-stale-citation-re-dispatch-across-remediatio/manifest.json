@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "slug": "bound-stale-citation-re-dispatch-across-remediatio",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/bound-stale-citation-re-dispatch-across-remediatio.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-11-15-remediation-build-inputs-are-region-state-retired-on-settlement.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/bound-stale-citation-re-dispatch-across-remediatio.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/bound-stale-citation-re-dispatch-across-remediatio.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/bound-stale-citation-re-dispatch-across-remediatio.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md"
+    }
+  ]
+}

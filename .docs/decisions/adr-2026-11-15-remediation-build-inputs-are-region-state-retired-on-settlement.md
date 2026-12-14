@@ -108,6 +108,12 @@ requirement, and no new operator command.
    halt whose attempt is not on the spine could retry without end. This follows the bounded
    routing-stall recorder (`adr-2026-10-12-routed-whole-feature-repair`, #3445 amendment).
 
+   > **Amended 2026-12-13 by #3739:** Changing case IDs can keep the same-case attempt at
+   > one indefinitely. Keep that attempt and its thresholds. Also count stale stalls across
+   > case IDs for the stalled child without task completion, using the same event history.
+   > The fifth produces a mechanical halt and the sixth and later require human intervention.
+   > Apply the stronger outcome. Task completion resets both counts and restart preserves both.
+
 7. **This amends `adr-2026-07-10-daemon-stall-remediation` decisions 1 and 2.** Decision 1 there
    fixes the stall-question evidence at `.pipeline/build-stall-question.md`; in a stacked feature
    it is now in the active child's region. Decision 2 there routes every `halt_marker` stall
@@ -131,6 +137,11 @@ requirement, and no new operator command.
 - A child's BUILD has no settled or foreign remediation artifact on its live path.
 - A stale citation costs at most two extra BUILD dispatches before the feature stops, and stops
   mechanical first.
+
+  > **Amended 2026-12-13 by #3739:** The limit remains two extra dispatches for one
+  > repeated case. A sequence of changing cases allows at most four extra dispatches
+  > before a halt without task progress.
+
 - The foreign-effect needs-human halt cannot occur between children.
 
 ### Negative
