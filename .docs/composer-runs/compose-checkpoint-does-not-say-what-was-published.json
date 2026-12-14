@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "compose-checkpoint-does-not-say-what-was-published",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3811",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "62b6fd8cb8186f27238eb4058f2960962890f369bfedc49d89d9e27dfbf07d26"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:51:39.730Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/compose-checkpoint-does-not-say-what-was-published.md",
+          "sha256": "b2741528d0cb181b2917816d6adf6bded0df62d52d5293e9f3ed8dfb8888a067"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/compose-checkpoint-does-not-say-what-was-published.md",
+        "sha256": "62b6fd8cb8186f27238eb4058f2960962890f369bfedc49d89d9e27dfbf07d26"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/compose-checkpoint-does-not-say-what-was-published.md",
+        "sha256": "b2741528d0cb181b2917816d6adf6bded0df62d52d5293e9f3ed8dfb8888a067"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Report the checkpoint outcome at each publication stage and retain idempotent retries."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Small. Existing publication sequence and retries stay intact."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/compose-checkpoint-does-not-say-what-was-published.md",
-        "sha256": "62b6fd8cb8186f27238eb4058f2960962890f369bfedc49d89d9e27dfbf07d26"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T01:51:20.793Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3811"
+    "at": "2026-12-14T01:51:39.730Z"
+  }
 }
