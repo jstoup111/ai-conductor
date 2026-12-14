@@ -181,7 +181,9 @@ async function candidateStillCurrent(
     if (!path || path.startsWith('/') || path.split('/').includes('..')) return false;
     if (!/^sha256:[a-f0-9]{64}$/.test(digest)) continue;
     try {
-      const current = `sha256:${createHash('sha256').update(await readFile(join(projectRoot, path), 'utf8')).digest('hex')}`;
+      const current = `sha256:${createHash('sha256')
+        .update(await readFile(join(projectRoot, path), 'utf8'))
+        .digest('hex')}`;
       if (current !== digest) return false;
     } catch {
       return false;

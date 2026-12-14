@@ -631,8 +631,7 @@ export function parseBuildReviewAggregate(value: unknown): BuildReviewAggregate 
     (source.blockingLapLimits !== undefined && !isBlockingLapLimits(source.blockingLapLimits))
   )
     return undefined;
-  const reviewCoverage =
-    source.reviewCoverage === undefined ? undefined : parseReviewCoverage(source.reviewCoverage);
+  const reviewCoverage = source.reviewCoverage === undefined ? undefined : parseReviewCoverage(source.reviewCoverage);
   // Coverage is replay authority, never a decorative record on a failing or
   // incomplete aggregate.  Legacy aggregates remain readable without it.
   if (

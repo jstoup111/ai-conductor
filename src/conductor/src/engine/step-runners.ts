@@ -565,9 +565,7 @@ function withBuildReviewCoverage(
             // a fingerprint as a nonexistent unit key.
             references: [
               { kind: 'artifact' as const, value: change.path },
-              ...(dependency === undefined
-                ? []
-                : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
+              ...(dependency === undefined ? [] : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
             ],
           };
         }),
@@ -1724,7 +1722,8 @@ export class DefaultStepRunner implements StepRunner {
         auditAssignment.kind === 'scoped' &&
         (priorValue?.judgment.noOwnerObservations.length !== 0 ||
           !auditAssignment.retainedCriterionIds.every(
-            (id) => priorValue?.judgment.criterionJudgments.find((judgment) => judgment.criterionId === id)?.grade === 'PASS',
+            (id) =>
+              priorValue?.judgment.criterionJudgments.find((judgment) => judgment.criterionId === id)?.grade === 'PASS',
           ))
       ) {
         auditAssignment = { kind: 'full', reason: 'invalid-assignment' };
@@ -1923,7 +1922,7 @@ export class DefaultStepRunner implements StepRunner {
             ...completeJudgment,
             criterionJudgments: completeJudgment.criterionJudgments.map((judgment) => ({
               ...judgment,
-              judgingAttempt: judgment.judgingAttempt ?? (opts?.runId ?? this.runId),
+              judgingAttempt: judgment.judgingAttempt ?? opts?.runId ?? this.runId,
             })),
           };
           try {
