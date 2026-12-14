@@ -4,6 +4,13 @@ spec_hash: e176a749b016ef5ad32be7e052f87ea501d2b1e65ce2fb69ebcbcfc01b2950a2
 pr: https://github.com/jstoup111/ai-conductor/pull/3767
 shipped: 2026-12-14
 engine_version: 20261214T014106Z-144dc8c58653
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "The supervisor now waits for the child to report that its projection started, and keeps projecting itself if the child could not start (for example, its config fails to load). Without it, such a dispatch would lose all OTel. It therefore serves Story 1's aim that traces are not lost and Story 4's complete supervisor-side fallback, and it leaves the protocol version at 1."
+    accepted: false
+    authority: engine
 ---
 
 ## Cost
