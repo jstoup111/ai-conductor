@@ -6,7 +6,9 @@ import { join } from 'node:path';
 
 import {
   bumpKickbackGateInLedger,
+  recordVerifiedRepairOutcome,
   readKickbackLedger,
+  settleVerifiedRepairGrant,
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
 import { parseChildId } from '../../src/engine/child-context.js';
@@ -83,5 +85,31 @@ describe('verified repair ledger evidence', () => {
     }));
 
     await expect(readVerifiedRepairBaseline(root)).resolves.toMatchObject({ kind: 'unreadable' });
+  });
+
+  it('serializes one verified grant and retains only its first matching outcome', async () => {
+    await writeVerifiedRepairBaseline(root, evidence);
+    const detailedGrant = {
+      ...grant,
+      gates: ['prd_audit'] as const,
+      closedReferences: ['PRD-1'],
+      outstandingReferences: ['PRD-4'],
+    };
+    await expect(Promise.all([
+      settleVerifiedRepairGrant(root, detailedGrant),
+      settleVerifiedRepairGrant(root, detailedGrant),
+    ])).resolves.toEqual(expect.arrayContaining(['granted', 'already-granted']));
+    await expect(settleVerifiedRepairGrant(root, { ...detailedGrant, settlementId: 'other' })).resolves.toBe('refused');
+    await expect(recordVerifiedRepairOutcome(root, {
+      version: 1, featureId: 'feature-one', repairId: 'repair-17', status: 'partial',
+      closedReferences: ['PRD-1'], outstandingReferences: ['PRD-4'],
+    })).resolves.toBe('recorded');
+    await expect(recordVerifiedRepairOutcome(root, {
+      version: 1, featureId: 'feature-one', repairId: 'repair-17', status: 'passed',
+    })).resolves.toBe('already-recorded');
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({
+      verifiedRepairGrant: detailedGrant,
+      verifiedRepairOutcome: { status: 'partial', outstandingReferences: ['PRD-4'] },
+    });
   });
 });
