@@ -104,20 +104,31 @@ async function observeBuildStatus(root: string, statePath: string, fromStep?: 'b
     }),
   };
   await new Conductor({
-    projectRoot: root, stateFilePath: statePath, mode: 'auto', verifyArtifacts: false,
-    events: new ConductorEventEmitter(), stepRunner: runner,
+    projectRoot: root,
+    stateFilePath: statePath,
+    mode: 'auto',
+    verifyArtifacts: false,
+    events: new ConductorEventEmitter(),
+    stepRunner: runner,
     ...(fromStep === undefined ? {} : { fromStep }),
-  }).run().catch((error: unknown) => {
-    if (!(error instanceof Error) || error.message !== 'stop after BUILD dispatch') throw error;
-  });
+  })
+    .run()
+    .catch((error: unknown) => {
+      if (!(error instanceof Error) || error.message !== 'stop after BUILD dispatch') throw error;
+    });
   return { runner, statuses };
 }
 
 async function runBuildToTerminal(root: string, statePath: string, fromStep?: 'build') {
   const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
   await new Conductor({
-    projectRoot: root, stateFilePath: statePath, mode: 'auto', verifyArtifacts: false,
-    events: new ConductorEventEmitter(), stepRunner: runner, maxRetries: 1,
+    projectRoot: root,
+    stateFilePath: statePath,
+    mode: 'auto',
+    verifyArtifacts: false,
+    events: new ConductorEventEmitter(),
+    stepRunner: runner,
+    maxRetries: 1,
     ...(fromStep === undefined ? {} : { fromStep }),
   }).run();
   return { runner, build: JSON.parse(await readFile(statePath, 'utf8')).build };
@@ -176,7 +187,10 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
   // Covers: task:8
   it.each([
     ['the task-status file is missing', async (root: string) => rm(join(root, '.pipeline', 'task-status.json'))],
-    ['the task-status file is invalid JSON', async (root: string) => writeFile(join(root, '.pipeline', 'task-status.json'), '{not json')],
+    [
+      'the task-status file is invalid JSON',
+      async (root: string) => writeFile(join(root, '.pipeline', 'task-status.json'), '{not json'),
+    ],
   ])('dispatches BUILD before marking it done when %s', async (_name, corruptStatus) => {
     const { root, statePath } = await fixture('completed');
     await corruptStatus(root);
@@ -206,7 +220,10 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
   // Covers: task:8
   it.each([
     ['the plan file is missing', async (root: string) => rm(join(root, '.docs', 'plans', 'demo.md'))],
-    ['the plan has no parseable tasks', async (root: string) => writeFile(join(root, '.docs', 'plans', 'demo.md'), '# Plan without task headings\n')],
+    [
+      'the plan has no parseable tasks',
+      async (root: string) => writeFile(join(root, '.docs', 'plans', 'demo.md'), '# Plan without task headings\n'),
+    ],
   ])('takes the existing empty-plan terminal path, rather than no-work-owed, when %s', async (_name, prepare) => {
     const settled = await fixture('completed');
     const bypassed = await fixture('completed');
@@ -231,12 +248,19 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
     await writeFile(join(root, '.pipeline', 'halt-user-input-required'), 'Need operator input\n');
     const events = new ConductorEventEmitter();
     const stalls: unknown[] = [];
-    events.on('build_stall', (event) => { stalls.push(event); });
+    events.on('build_stall', (event) => {
+      stalls.push(event);
+    });
     const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
 
     await new Conductor({
-      projectRoot: root, stateFilePath: statePath, mode: 'auto', verifyArtifacts: true,
-      events, stepRunner: runner, maxRetries: 1,
+      projectRoot: root,
+      stateFilePath: statePath,
+      mode: 'auto',
+      verifyArtifacts: true,
+      events,
+      stepRunner: runner,
+      maxRetries: 1,
     }).run();
 
     expect(runner.run).toHaveBeenCalledWith('build', expect.anything(), expect.anything());

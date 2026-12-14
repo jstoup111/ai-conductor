@@ -2383,7 +2383,9 @@ export class Conductor {
         },
         readRawTaskStatus: async () => {
           const status = await readRawTaskStatus(this.projectRoot);
-          return status.kind === 'available' ? null : 'task-status.json is missing, unreadable, or has no usable task rows';
+          return status.kind === 'available'
+            ? null
+            : 'task-status.json is missing, unreadable, or has no usable task rows';
         },
         readUncommittedCompletedTasks: async () => {
           const status = await readRawTaskStatus(this.projectRoot);
@@ -2401,7 +2403,9 @@ export class Conductor {
           }
           const unmatched = await completedTaskIdsWithoutTrailers(this.projectRoot, taskIds, status.tasks);
           if (unmatched.kind === 'unavailable') throw new Error('task trailers are unreadable');
-          return unmatched.ids.length === 0 ? null : `completed task rows lack Task: trailers: ${unmatched.ids.join(', ')}`;
+          return unmatched.ids.length === 0
+            ? null
+            : `completed task rows lack Task: trailers: ${unmatched.ids.join(', ')}`;
         },
       },
     });
