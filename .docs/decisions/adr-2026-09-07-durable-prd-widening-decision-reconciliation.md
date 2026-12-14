@@ -28,6 +28,8 @@ Installed CLI help verifies Claude --json-schema and Codex exec --output-schema.
 
 Operator accept/refuse authority remains in accepted-widenings.json, upgraded to version 2 with engine decision IDs, feature identity, original finding/source reference, explicit decision, rationale, operator identity, and an engine-ordered revision. Historical records are immutable; supersession explicitly names an earlier decision for the same case. A provider cannot author these fields or supersede a decision. Existing story-criterion decisions retain criterion-only scope. An NC decision binds the original behavior, not a current report ordinal.
 
+> **Amended 2026-12-13 by #2204:** The same decision store also holds engine-attributed applications of explicit operator policy, bound to the actual finding and current evidence even for a story criterion. Human decisions retain their original scope and precedence. Neither model output nor case similarity creates authority. See adr-2026-12-13-explicit-policy-over-scope-authority D1–D4.
+
 Autonomous relationships belong in remediation-cases.json under a new discriminated prd_widening case shape, with engine case IDs, immutable original source snapshots, current source links, and reconciliation reasons. These records have no build work order, deferral issue, autonomous acceptance, confidence suppression, or act/defer/reject disposition. A relationship alone is never an operator decision.
 
 ### D2 — Extend existing storage machinery without losing #2383 data

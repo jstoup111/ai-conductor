@@ -52,7 +52,7 @@ rework never skips a decision I have not made.
 
 #### Negative Paths
 - Given the over-scope projection reports a defect (`projection-failed`, `foreign-feature`, or `persistence-failed`) alongside refused findings, when the gate is routed, then the existing named-defect HALT is written and no remediation is dispatched.
-- Given a HALT was cleared by a machine clear (daemon rekick rename) with every decision left `pending`, when the next lap routes, then no refusal is minted, no remediation is dispatched, and the same pending HALT is written again.
+- Given a HALT was cleared by a machine clear (daemon rekick rename) with every decision left `pending` and no independent policy resolves any finding, when the next lap routes, then no refusal is minted, no remediation is dispatched, and the same pending HALT is written again.
 - Given a later `accept` revises a prior `refuse` for the same case, when the gate is routed, then the finding is accepted and no refusal remediation is dispatched for it.
 
 ### Done When

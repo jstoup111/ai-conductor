@@ -55,6 +55,8 @@ halt (adr-2026-07-27-daemon-decide-kickback-halt, adr-2026-08-03-fail-closed-dec
    > Verdict Table) remain whole-report mechanical faults. Findings with no owning criterion
    > still never become work — they route only to the operator decision block.
    > **Amended 2026-10-03 by #2931:** The exception is a finding the operator has explicitly *refused*. It may become bounded removal/rework through the existing append seam. The refusal decision id binds that task in place of an owning criterion or parent task. Unrefused no-owner findings still never become work. See adr-2026-10-03-over-scope-refusal-routes-to-bounded-build-rework.
+
+   > **Amended 2026-12-13 by #2204:** An independently verified policy refusal also qualifies for bounded removal under the same limits. Unresolved findings without an owning criterion still require the operator. See adr-2026-12-13-explicit-policy-over-scope-authority D1–D4.
    > **Amended 2026-09-30 by #2521:** Decision 3's machine carrier is now the engine-validated
    > typed PRD verdict, with structured criterion/task/requirement references and explicit
    > intent relations. The Markdown tables become a human view, never a parser contract.
@@ -77,6 +79,8 @@ halt (adr-2026-07-27-daemon-decide-kickback-halt, adr-2026-08-03-fail-closed-dec
    recorded as a widening; outside intent, not user-visible → recorded, ships; outside intent,
    user-visible → HALT. Operator-reseal rationale justification (formerly a Scope sub-rule) is judged
    here; seal detection stays mechanical at commit.
+
+   > **Amended 2026-12-13 by #2204:** Apply adr-2026-12-13-explicit-policy-over-scope-authority D1–D4 before requesting a human decision on a visible widening. Retain valid human decisions. Only independently verified explicit policy can settle a remaining finding automatically. Unresolved findings still halt, and neither acceptance nor bounded refusal rework bypasses other blockers.
 
    > **Amended 2026-08-24 by #1846:** The outside-intent, user-visible HALT now carries a fourth
    > durable disposition: an operator **refusal**, recorded per criterion (with rationale,

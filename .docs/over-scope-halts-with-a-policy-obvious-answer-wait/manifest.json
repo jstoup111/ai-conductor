@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "slug": "over-scope-halts-with-a-policy-obvious-answer-wait",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-22-prd-audit-stories-authority-and-bounded-kickback.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-24-over-scope-decision-block-and-durable-refusals.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-09-07-durable-prd-widening-decision-reconciliation.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-03-over-scope-refusal-routes-to-bounded-build-rework.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-13-explicit-policy-over-scope-authority.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-13-over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md"
+    }
+  ]
+}

@@ -31,6 +31,8 @@ representable state: the candidate's `accepted: false` field is written but neve
    body — inverting the sidecar-for-machine-data pattern (adr-2026-08-05 build-settle D7) —
    because the operator must *author* the decisions, which no engine-written sidecar affords.
 
+   > **Amended 2026-12-13 by #2204:** Only independently authorized explicit policy may resolve a pending finding before the decision block. The operator retains unresolved choices and can revise either automatic outcome. A machine clear remains inert. See adr-2026-12-13-explicit-policy-over-scope-authority D1–D4.
+
    > **Amended 2026-09-07 by #2429:** New offers persist original source/case provenance before rendering an editable decision block; explicit offer references accompany the human-editable decision and rationale under adr-2026-09-07-durable-prd-widening-decision-reconciliation D3. This extends the operator handoff without using report prose as identity.
 
 3. **Wholesale reader; `pending` is inert.** On the next prd_audit lap the conductor parses the

@@ -88,6 +88,10 @@ A second problem compounds this: most features are classified technical, so SHIP
   self-accepted and recorded; a widening outside intent with no user-visible effect is recorded in
   the verdict and the shipped record and the feature ships; a widening outside intent with
   user-visible effect halts for the operator.
+
+  > **Amended 2026-12-13 by #2204:** A visible widening requires a human choice only when neither a valid prior decision nor independently verified explicit operator policy settles it.
+  > Acceptance covers only the authorized behavior. Refusal retains existing rework limits and halt conditions. A clear alone grants no authority.
+
 - **FR-10:** Each prd_audit finding carries exactly one grade: PASS, FIXABLE (criterion unmet and an
   existing plan task owns the fix), PLAN_GAP (criterion unmet and no plan task owns the fix), or
   OVER_SCOPE.

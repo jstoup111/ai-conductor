@@ -76,22 +76,22 @@ As the operator, I want my explicit decision on a no-owner finding preserved and
 - [ ] Routing and artifact completion agree on accepted, refused, and unresolved current findings
 - [ ] Capture and reconciliation expose distinct defect results, retaining valid historical authority when current matching fails
 
-## Story 5: No-owner findings route uniformly and never become work
+## Story 5: No-owner findings use the same decision and bounded refusal rules
 
 As the conductor, I want NC findings to flow through the same relation, classification,
 decision-block, and recording machinery as criterion findings so that an outside-visible
-unplanned change is decided by the operator and any other unplanned change is recorded
+unplanned change follows a valid decision or independently verified explicit policy, unresolved choices reach the operator and any other unplanned change is recorded
 without blocking.
 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a validated NC.1 finding with intent relation outside-visible and no recorded decision, when the prd_audit gate evaluates the report, then the halt's over-scope-decisions block contains an entry for NC.1 with its summary and relation, pending decision
+- Given a validated NC.1 finding with intent relation outside-visible and no valid decision or determinative policy, when the prd_audit gate evaluates the report, then the halt's over-scope-decisions block contains an entry for NC.1 with its summary and relation, pending decision
 - Given a validated NC.1 finding with relation within or outside-harmless, when the prd_audit gate evaluates the report, then NC.1 is recorded and does not block
 
 #### Negative Paths
 - Given a refused decision for NC.1 and no refusal rework admitted (allowance spent or `prd_audit` remediation unavailable), when the next lap re-reports NC.1 with matching summary, then the halt names NC.1 as refused — rework required, and does not re-offer a pending entry for it
-- Given a validated NC finding with no recorded refusal, when routing computes follow-up work, then no plan task is appended and no kickback names the NC finding as work — it routes only to the operator decision block; a refused NC finding may produce only the bounded removal/rework task bound to its refusal decision id
+- Given a validated NC finding with no recorded refusal, when routing computes follow-up work, then no plan task is appended and no kickback names the NC finding as work — only unresolved blocking findings require an operator decision. A refused NC finding may produce only bounded removal or rework tied to its refusal decision id
 
 ### Done When
 - [ ] `overScopeRelations` and `classifyOverScopeCriterion` accept NC keys with unchanged semantics for criterion keys
