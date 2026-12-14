@@ -89,6 +89,10 @@ No new event bus, datastore, service, credential reader, external integration, r
 > **D4** — Add the top-level config key `codex_doctor_timeout_seconds` (default `10`, finite positive, invalid fails validation), resolved once and injected; no private runtime constant owns production behavior. (above: "### 4. Make the doctor timeout reviewed configuration")
 > **D5** — Probe failures use the existing `diagnosticLog` and `credentials_park_progress` event, and no new event bus, datastore, service, credential reader, external integration, retry budget, or provider fallback behavior is introduced. (above: "### 5. Preserve observability and security boundaries")
 
+> **Amended 2026-12-13 by #3689:** D3's sentence "resumes normally when a probe returns `ready`" has no bound, and a `ready` probe is not proof that the credential works. The doctor's credential check accepted a cached login whose refresh token was already spent, so every recovery redispatch failed authentication, the next probe again reported `ready`, and one feature redispatched 3,558 times in about 28 hours. The real invocation stays authoritative, as D2 already states for ordinary dispatch. D6 adds the missing bound. D1 to D5 are otherwise unchanged, and D3's one-trial rule for a failed probe keeps its own bound.
+>
+> **D6** — A recovery redispatch that fails authentication again counts as one contradicted recovery for that provider and auth source. After three consecutive contradicted recoveries the caller stops before a fourth redispatch with a needs-human halt that names the provider and the auth source and tells the operator to sign in again. Any result other than an authentication failure resets the count. The serial step loop and the validation-group join apply the same rule to every provider and source that reports a recovered credential. The halt uses the existing halt marker and loop-halt event, carries no provider output, and spends no retry, escalation or fallback budget.
+
 ## Consequences
 
 ### Positive
