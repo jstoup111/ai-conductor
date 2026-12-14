@@ -15,7 +15,9 @@ describe('readOomEvidence', () => {
     });
 
     await expect(readOomEvidence({ pid: 4242, windowStart }, runner)).resolves.toEqual({
-      kind: 'evidence', killer: 'kernel', memoryKb: 151936,
+      kind: 'evidence',
+      killer: 'kernel',
+      memoryKb: 151936,
     });
     expect(runner).toHaveBeenCalledWith('journalctl', expect.any(Array), { timeoutMs: 5_000 });
   });
@@ -36,11 +38,16 @@ describe('readOomEvidence', () => {
       ].join('\n'),
     });
 
-    await expect(readOomEvidence({
-      pid: 4242,
-      controlGroupPath: '/user.slice/user-1000.slice/app.scope',
-      windowStart,
-    }, runner)).resolves.toEqual({ kind: 'evidence', killer: 'systemd-oomd' });
+    await expect(
+      readOomEvidence(
+        {
+          pid: 4242,
+          controlGroupPath: '/user.slice/user-1000.slice/app.scope',
+          windowStart,
+        },
+        runner,
+      ),
+    ).resolves.toEqual({ kind: 'evidence', killer: 'systemd-oomd' });
   });
 
   it.each([

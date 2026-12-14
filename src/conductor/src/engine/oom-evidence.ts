@@ -9,7 +9,11 @@ export interface OomEvidenceInput {
 }
 
 export interface JournalRunner {
-  (program: string, args: readonly string[], options: { readonly timeoutMs: number }): Promise<{ readonly stdout: string }>;
+  (
+    program: string,
+    args: readonly string[],
+    options: { readonly timeoutMs: number },
+  ): Promise<{ readonly stdout: string }>;
 }
 
 export type OomEvidence =
@@ -69,7 +73,10 @@ function systemdOomdEvidence(line: string, controlGroupPath: string | undefined)
 function unreadableReason(error: unknown): string {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   if (code === 'ENOENT') return 'journal reader is missing';
-  if (code === 'ETIMEDOUT' || (typeof error === 'object' && error !== null && (error as { killed?: unknown }).killed === true)) {
+  if (
+    code === 'ETIMEDOUT' ||
+    (typeof error === 'object' && error !== null && (error as { killed?: unknown }).killed === true)
+  ) {
     return 'journal reader exceeded five seconds';
   }
   if (typeof code === 'number') return `journal reader exited with exit code ${code}`;
