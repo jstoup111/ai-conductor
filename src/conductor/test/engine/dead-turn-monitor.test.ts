@@ -30,7 +30,7 @@ describe('DeadTurnMonitor', () => {
     const { monitor, events, onEndAttempt } = createMonitor([0, 0]);
 
     monitor.spawned(42);
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
     expect(events).toMatchObject([{ action: 'warn', idleMinutes: 1 }]);
     await vi.advanceTimersByTimeAsync(60_000);
 
@@ -52,7 +52,7 @@ describe('DeadTurnMonitor', () => {
     await vi.advanceTimersByTimeAsync(60_000); // lower sample resets
 
     expect(onEndAttempt).not.toHaveBeenCalled();
-    expect(events.filter(({ action }) => action === 'warn')).toHaveLength(2);
+    expect(events.filter(({ action }) => action === 'warn')).toHaveLength(1);
   });
 
   // Covers: task:7
@@ -79,5 +79,94 @@ describe('DeadTurnMonitor', () => {
 
     expect(events.filter(({ action }) => action === 'warn')).toHaveLength(1);
     expect(onEndAttempt).not.toHaveBeenCalled();
+  });
+
+  // Covers: task:9, task:10, task:11, task:12
+  it('treats unknown CPU evidence as activity and reports its unavailability once', async () => {
+    vi.useFakeTimers();
+    const events: DeadTurnObservation[] = [];
+    const onEndAttempt = vi.fn();
+    const monitor = new DeadTurnMonitor({
+      config: enabled(), sampler: { sample: vi.fn(async () => 'unknown' as const) },
+      onEvent: (event) => events.push(event), onEndAttempt,
+    });
+    monitor.spawned(42);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(onEndAttempt).not.toHaveBeenCalled();
+    expect(events.map(({ action }) => action)).toEqual(['unavailable']);
+  });
+
+  // Covers: task:9, task:11
+  it('reports an unavailable monitor once when spawn has no process identity', async () => {
+    vi.useFakeTimers();
+    const { monitor, events, onEndAttempt, sampler } = createMonitor([0]);
+    monitor.spawned(undefined);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(sampler.sample).not.toHaveBeenCalled();
+    expect(onEndAttempt).not.toHaveBeenCalled();
+    expect(events.map(({ action }) => action)).toEqual(['unavailable']);
+  });
+
+  // Covers: task:10, task:12
+  it('does not end a provider whose output begins a new idle episode', async () => {
+    vi.useFakeTimers();
+    const { monitor, events, onEndAttempt } = createMonitor([0, 0, 0, 0], enabled({ end_after_minutes: undefined }));
+    monitor.spawned(42);
+    await vi.advanceTimersByTimeAsync(60_000);
+    monitor.activity();
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+
+    expect(events.filter(({ action }) => action === 'warn')).toHaveLength(1);
+    expect(onEndAttempt).not.toHaveBeenCalled();
+  });
+
+  // Covers: task:10
+  it('does not warn or end while CPU growth reaches the configured activity share', async () => {
+    vi.useFakeTimers();
+    const { monitor, events, onEndAttempt } = createMonitor([0, 1, 2, 3], enabled({ max_cpu_percent: 1 }));
+    monitor.spawned(42);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+
+    expect(events).toEqual([]);
+    expect(onEndAttempt).not.toHaveBeenCalled();
+  });
+
+  // Covers: task:11
+  it('resets after a late poll and takes that poll as a fresh baseline', async () => {
+    let now = 0;
+    let tick: (() => void) | undefined;
+    const events: DeadTurnObservation[] = [];
+    const onEndAttempt = vi.fn();
+    const sampler = { sample: vi.fn(async () => 0) };
+    const monitor = new DeadTurnMonitor({
+      config: enabled(),
+      sampler,
+      onEvent: (event) => events.push(event),
+      onEndAttempt,
+      now: () => now,
+      setInterval: ((callback: () => void) => {
+        tick = callback;
+        return {} as ReturnType<typeof setInterval>;
+      }) as typeof setInterval,
+      clearInterval: () => undefined,
+    });
+    monitor.spawned(42);
+    now = 60_000;
+    tick!();
+    await Promise.resolve();
+    now = 5 * 60_000;
+    tick!();
+    await Promise.resolve();
+
+    expect(events).toEqual([]);
+    expect(onEndAttempt).not.toHaveBeenCalled();
+    now = 6 * 60_000;
+    tick!();
+    await Promise.resolve();
+    expect(events).toMatchObject([{ action: 'warn', idleMinutes: 1 }]);
   });
 });

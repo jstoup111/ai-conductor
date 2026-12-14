@@ -326,8 +326,8 @@ import {
   type ProviderLifecycleTimer,
 } from './provider-lifecycle.js';
 import { createProviderLifecycleEpisodeStore, type ProviderLifecycleEpisodeStore } from './provider-lifecycle-store.js';
-import { DeadTurnMonitor } from './dead-turn-monitor.js';
-import { createProcessTreeCpuSampler } from './process-tree-cpu.js';
+import { DeadTurnMonitor, type DeadTurnMonitorOptions } from './dead-turn-monitor.js';
+import { createProcessTreeCpuSampler, type ProcessTreeCpuSampler } from './process-tree-cpu.js';
 import { DEFAULT_PROVIDER_STREAM_MIN_INTERVAL_MS as CONFIGURED_PROVIDER_STREAM_MIN_INTERVAL_MS } from './config.js';
 import { parseFinishPrProseJudgment } from './finish-pr-prose-judgment.js';
 import { resolvePlanPatternSource } from './plan-pattern-source.js';
@@ -820,6 +820,10 @@ export interface StepRunnerOptions {
   providerLifecycleTimer?: ProviderLifecycleTimer;
   /** Injectable lifecycle episode store; production uses durable filesystem storage. */
   providerLifecycleEpisodeStore?: ProviderLifecycleEpisodeStore;
+  /** Test seam for dead-turn CPU observation; production samples the spawned child tree. */
+  providerDeadTurnSampler?: ProcessTreeCpuSampler;
+  /** Test seams for the monitor clock; production uses Date and system intervals. */
+  providerDeadTurnMonitor?: Pick<DeadTurnMonitorOptions, 'now' | 'setInterval' | 'clearInterval'>;
   /** Shared provider routing state owned by this conductor run. */
   providerExecution?: ProviderExecutionContext;
   /** Test seam for a runner invoked outside daemon or interactive setup. */
@@ -1150,6 +1154,8 @@ export class DefaultStepRunner implements StepRunner {
   private providerWarn: NonNullable<ExecuteProviderCandidatesInput['warn']>;
   private providerLifecycleTimer: ProviderLifecycleTimer;
   private providerLifecycleEpisodeStore: ProviderLifecycleEpisodeStore;
+  private readonly providerDeadTurnSampler: ProcessTreeCpuSampler;
+  private readonly providerDeadTurnMonitorOptions: Pick<DeadTurnMonitorOptions, 'now' | 'setInterval' | 'clearInterval'>;
   private taskAttribution?: ExecuteProviderCandidatesInput['taskAttribution'];
   /** Shared context remains live because Conductor installs self-host hooks at dispatch time. */
   private providerExecutionContext?: ProviderExecutionContext;
@@ -1237,6 +1243,8 @@ export class DefaultStepRunner implements StepRunner {
     this.providerLifecycleTimer = options?.providerLifecycleTimer ?? systemProviderLifecycleTimer;
     this.providerLifecycleEpisodeStore =
       options?.providerLifecycleEpisodeStore ?? createProviderLifecycleEpisodeStore();
+    this.providerDeadTurnSampler = options?.providerDeadTurnSampler ?? createProcessTreeCpuSampler();
+    this.providerDeadTurnMonitorOptions = options?.providerDeadTurnMonitor ?? {};
     this.providerAttempt = options?.providerAttempt ?? options?.providerExecution?.onAttempt;
     this.providerCandidateStart = options?.providerExecution?.onCandidateStart;
     this.taskAttribution = options?.providerExecution?.taskAttribution;
@@ -2238,7 +2246,8 @@ export class DefaultStepRunner implements StepRunner {
     const monitor = deadTurn.enabled
       ? new DeadTurnMonitor({
           config: deadTurn,
-          sampler: createProcessTreeCpuSampler(),
+          sampler: this.providerDeadTurnSampler,
+          ...this.providerDeadTurnMonitorOptions,
           onEvent: (observation) => {
             void this.events?.emit({ type: 'provider_dead_turn', step, provider: this.configuredProviders[0] ?? 'unknown', attemptId: dispatchRunId ?? `${this.runId}:${step}`, ...observation });
           },

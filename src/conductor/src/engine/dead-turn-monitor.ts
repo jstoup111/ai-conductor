@@ -75,7 +75,21 @@ export class DeadTurnMonitor {
     }
 
     const previous = this.lastSample;
+    // A long scheduling gap is normally host suspend, not evidence that the
+    // provider was idle.  Keep this sample only as the fresh baseline for the
+    // next ordinary tick; it must not immediately produce a warning or end.
+    if (previous !== undefined && at - previous.at > config.poll_seconds * 3_000) {
+      this.lastSample = { cpuSeconds: sample, at };
+      this.restartIdleClock();
+      return;
+    }
     this.lastSample = { cpuSeconds: sample, at };
+    // The first sample establishes the CPU baseline.  Until there are two
+    // samples, silence alone is not enough evidence to classify a turn idle.
+    if (previous === undefined) {
+      this.restartIdleClock();
+      return;
+    }
     if (previous !== undefined) {
       const elapsedSeconds = (at - previous.at) / 1_000;
       const growth = sample - previous.cpuSeconds;
