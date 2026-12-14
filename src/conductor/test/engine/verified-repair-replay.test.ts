@@ -80,7 +80,10 @@ describe('verified repair settlement replay', () => {
   it('does not rebuild an unreadable spent ledger while replaying a settled receipt', async () => {
     const root = await mkdtemp(join(tmpdir(), 'verified-repair-replay-unreadable-'));
     const git = makeGitRunner(root);
-    const routing = { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } } as const;
+    const routing = {
+      cursor: { kind: 'active' },
+      config: { stacked_prs: { route_whole_feature_fixes: true } },
+    } as const;
     try {
       await git(['init', '-q', '-b', 'main']);
       await git(['config', 'user.email', 'receipt@example.test']);
@@ -89,16 +92,51 @@ describe('verified repair settlement replay', () => {
       await git(['add', 'base.txt']);
       await git(['commit', '-qm', 'base']);
       const made = await createRouteRecord(root, 'demo', {
-        roundId, sealedAuthored: 1, kind: 'audit',
+        roundId,
+        sealedAuthored: 1,
+        kind: 'audit',
         items: [{ findingId: 'finding', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
         allocation: { [child]: { remTaskIds: ['rem-prd-audit-T1'], blockBodies: ['### Task rem-prd-audit-T1\n'] } },
         receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1 }, growth: 1 },
       });
       if (made.kind !== 'created') throw new Error(made.kind);
-      await expect(settleRoundAtDispatch({ projectRoot: root, slug: 'demo', roundId, dispatchingChild: child, budgets: [{ gate: 'prd_audit', lapCap: 2, growthCap: 4, growth: { authored: 4, added: 0, byGate: {}, remaining: 4 }, authoredSource: 'plan' }], routing, git })).resolves.toMatchObject({ kind: 'settled' });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: child,
+          budgets: [
+            {
+              gate: 'prd_audit',
+              lapCap: 2,
+              growthCap: 4,
+              growth: { authored: 4, added: 0, byGate: {}, remaining: 4 },
+              authoredSource: 'plan',
+            },
+          ],
+          routing,
+          git,
+        }),
+      ).resolves.toMatchObject({ kind: 'settled' });
       const path = join(root, '.pipeline', 'kickback-ledger.json');
       await mkdir(join(root, '.pipeline'), { recursive: true });
-      await writeFile(path, JSON.stringify({ version: 1, gates: {}, previousRepair: { version: 1, featureId: 'feature', repairId: 'repair', reviewedRevision: 'a'.repeat(40), gates: {} }, verifiedRepairGrant: { version: 1, featureId: 'feature', repairId: 'repair', settlementId: 'spent' }, verifiedRepairOutcome: { version: 1, featureId: 'other-feature', repairId: 'repair', status: 'passed' } }));
+      await writeFile(
+        path,
+        JSON.stringify({
+          version: 1,
+          gates: {},
+          previousRepair: {
+            version: 1,
+            featureId: 'feature',
+            repairId: 'repair',
+            reviewedRevision: 'a'.repeat(40),
+            gates: {},
+          },
+          verifiedRepairGrant: { version: 1, featureId: 'feature', repairId: 'repair', settlementId: 'spent' },
+          verifiedRepairOutcome: { version: 1, featureId: 'other-feature', repairId: 'repair', status: 'passed' },
+        }),
+      );
       const before = await readFile(path, 'utf8');
 
       await expect(reconcileReceiptLedger(root, 'demo', routing, git)).rejects.toThrow('unreadable');

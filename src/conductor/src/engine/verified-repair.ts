@@ -189,7 +189,8 @@ export async function writeVerifiedRepairBaseline(
         throw new Error('verified repair grant owner must match previous repair evidence');
       }
       const issued = issueVerifiedRepairGrant(next, grant);
-      if (issued.kind === 'refused') throw new Error('verified repair grant is already spent or does not match its baseline');
+      if (issued.kind === 'refused')
+        throw new Error('verified repair grant is already spent or does not match its baseline');
       next = issued.ledger;
     }
     if (!hasValidVerifiedRepairOwnership(next)) {

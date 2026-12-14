@@ -196,9 +196,9 @@ describe('verified repair ledger evidence', () => {
   });
 
   it('refuses empty or competing baseline grants without rewriting the ledger', async () => {
-    await expect(
-      writeVerifiedRepairBaseline(root, evidence, { ...grant, settlementId: '' }),
-    ).rejects.toThrow('well-formed');
+    await expect(writeVerifiedRepairBaseline(root, evidence, { ...grant, settlementId: '' })).rejects.toThrow(
+      'well-formed',
+    );
     await expect(readKickbackLedger(root)).resolves.toEqual({ version: 1, gates: {} });
 
     await writeVerifiedRepairBaseline(root, evidence, grant);
