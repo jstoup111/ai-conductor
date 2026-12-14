@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "slug": "prd-audit-refusal-rework-halts-remediation-planner",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T01:41:23.902Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/prd-audit-refusal-rework-halts-remediation-planner.md",
+          "sha256": "289cfeae0ae7f9d5f1fbd9080e079e89ca29429cd27cc0271f87224b550135dc"
+        },
+        {
+          "path": ".docs/track/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+          "sha256": "6e5b15e4d92fa02ff494b362695e783e2203eaa4fe790fbd5ed129f9336cd0aa"
+        },
+        {
+          "path": ".docs/track/bound-repeated-rate-limit-waits-and-record-them-on.md",
+          "sha256": "b01ef0b32d57806e9999031122d256dc40b9a4e0cf8f1fc3c436987c8fe2b671"
+        },
+        {
+          "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md",
+          "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
+        },
+        {
+          "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
+          "sha256": "870fb9c9cd3e9ac355491ab60ace1a859cd764ec9f71053ced1cfe21dc0cbc2b"
+        },
+        {
+          "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+          "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
+        },
+        {
+          "path": ".docs/track/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+          "sha256": "2227ad8b0e32d85425b631ae5e5ba4ac48c5affd42399ea4aefc5714c6474f52"
+        },
+        {
+          "path": ".docs/track/record-executor-child-memory-growth-and-oom-kills-.md",
+          "sha256": "a80963bb7e0a1fa6fc0d6a6299d7f87cef72e4230143e5dbbaa483698b36d8eb"
+        },
+        {
+          "path": ".docs/track/validation-group-auth-recovery-redispatches-foreve.md",
+          "sha256": "fb9c58a9d2d4e1dce32aadb049f6b69ffce276e38ffe5ad25a4247d2544cd5e4"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-14T01:41:23.903Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical S candidate covering both issue outcomes. Use the single static schema to enforce existing rules on each disposition."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/prd-audit-refusal-rework-halts-remediation-planner.md",
+        "sha256": "289cfeae0ae7f9d5f1fbd9080e079e89ca29429cd27cc0271f87224b550135dc"
+      },
+      {
+        "path": ".docs/track/a-provider-turn-can-hang-forever-no-watchdog-no-ha.md",
+        "sha256": "6e5b15e4d92fa02ff494b362695e783e2203eaa4fe790fbd5ed129f9336cd0aa"
+      },
+      {
+        "path": ".docs/track/bound-repeated-rate-limit-waits-and-record-them-on.md",
+        "sha256": "b01ef0b32d57806e9999031122d256dc40b9a4e0cf8f1fc3c436987c8fe2b671"
+      },
+      {
+        "path": ".docs/track/bound-stale-citation-re-dispatch-across-remediatio.md",
+        "sha256": "e63835a92991cb04734aa100a2abab891083d30caff14c55d4f56b4df0c60592"
+      },
+      {
+        "path": ".docs/track/finish-phase-validator-re-opens-prd-audit-indefini.md",
+        "sha256": "870fb9c9cd3e9ac355491ab60ace1a859cd764ec9f71053ced1cfe21dc0cbc2b"
+      },
+      {
+        "path": ".docs/track/over-scope-halts-with-a-policy-obvious-answer-wait.md",
+        "sha256": "a9b25ae3e6b78200c4e6416e604b7a1f615b836e63d85bfb46d5939d9d6f7ed2"
+      },
+      {
+        "path": ".docs/track/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+        "sha256": "2227ad8b0e32d85425b631ae5e5ba4ac48c5affd42399ea4aefc5714c6474f52"
+      },
+      {
+        "path": ".docs/track/record-executor-child-memory-growth-and-oom-kills-.md",
+        "sha256": "a80963bb7e0a1fa6fc0d6a6299d7f87cef72e4230143e5dbbaa483698b36d8eb"
+      },
+      {
+        "path": ".docs/track/validation-group-auth-recovery-redispatches-foreve.md",
+        "sha256": "fb9c58a9d2d4e1dce32aadb049f6b69ffce276e38ffe5ad25a4247d2544cd5e4"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-14T01:41:23.903Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3722"
+}
