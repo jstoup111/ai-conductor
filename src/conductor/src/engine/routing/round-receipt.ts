@@ -6,6 +6,7 @@ import type { StackedPrsConfig } from '../../types/config.js';
 import type { ChildId } from '../child-context.js';
 import {
   readKickbackLedger,
+  isUnreadableKickbackLedger,
   MAX_KICKBACKS_PER_GATE,
   updateKickbackLedger,
   withKickbackLedgerLease,
@@ -344,6 +345,7 @@ export async function reconcileReceiptLedgerUnlocked(
 ): Promise<{ readonly kind: 'reconciled' } | { readonly kind: 'malformed' | 'unreadable'; readonly ref?: string }> {
   const records = await enumerateRouteReceiptRecords({ projectRoot, slug, routing, git });
   let ledger = await readKickbackLedger(projectRoot);
+  if (isUnreadableKickbackLedger(ledger)) return { kind: 'unreadable' };
   let changed = false;
   for (const item of records) {
     if (item.kind !== 'ok') return { kind: item.kind, ref: item.ref };

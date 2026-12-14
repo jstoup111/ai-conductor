@@ -1,6 +1,6 @@
 // Covers: task:2
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -193,5 +193,20 @@ describe('verified repair ledger evidence', () => {
       verifiedRepairGrant: detailedGrant,
       verifiedRepairOutcome: { status: 'partial', outstandingReferences: ['PRD-4'] },
     });
+  });
+
+  it('refuses empty or competing baseline grants without rewriting the ledger', async () => {
+    await expect(
+      writeVerifiedRepairBaseline(root, evidence, { ...grant, settlementId: '' }),
+    ).rejects.toThrow('well-formed');
+    await expect(readKickbackLedger(root)).resolves.toEqual({ version: 1, gates: {} });
+
+    await writeVerifiedRepairBaseline(root, evidence, grant);
+    const path = join(root, '.pipeline', 'kickback-ledger.json');
+    const before = await readFile(path, 'utf8');
+    await expect(
+      writeVerifiedRepairBaseline(root, evidence, { ...grant, settlementId: 'competing-settlement' }),
+    ).rejects.toThrow('already spent');
+    await expect(readFile(path, 'utf8')).resolves.toBe(before);
   });
 });
