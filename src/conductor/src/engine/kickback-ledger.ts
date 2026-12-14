@@ -143,6 +143,12 @@ export interface PendingRepair {
     closedReferences: string[];
     outstandingReferences: string[];
   };
+  /**
+   * The complete review snapshot that admitted ordinary work.  It is retained
+   * only when BUILD actually settles this receipt, so an abandoned plan edit
+   * cannot become the next repair's comparison baseline.
+   */
+  baseline?: PreviousRepairEvidence;
 }
 
 export type VerifiedRepairGate = 'prd_audit' | 'architecture_review_as_built';
@@ -680,6 +686,7 @@ function isPendingRepair(value: unknown): value is PendingRepair {
     )
       return false;
   }
+  if (repair.baseline !== undefined && !isVerifiedRepairEvidence(repair.baseline)) return false;
   if (
     repair.prdAuditCriteria !== undefined &&
     (!Array.isArray(repair.prdAuditCriteria) ||
@@ -2040,6 +2047,10 @@ export async function settlePendingRepair(
                 outstandingReferences: issuedGrant.outstandingReferences,
               },
             }),
+        // An ordinary opted-in settlement is the only point at which review
+        // evidence becomes a future baseline.  Keeping it in this write makes
+        // the baseline and its lap charges crash-consistent.
+        ...(pendingRepair.baseline === undefined ? {} : { previousRepair: pendingRepair.baseline }),
       };
       await writeKickbackLedgerUnsafe(projectRoot, nextLedger);
       return {
