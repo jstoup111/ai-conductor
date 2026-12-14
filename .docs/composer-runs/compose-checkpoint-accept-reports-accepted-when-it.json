@@ -39,6 +39,18 @@
           "sha256": "28e469c96e88f3715b3f037210d78175dec27e5076f43148d1d653c4de626a4a"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "codex",
+      "at": "2026-12-14T01:53:20.289Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/compose-checkpoint-accept-reports-accepted-when-it.md",
+          "sha256": "d4756a13e7bd57ade306b9b8296f35ca0d8aa1f7be86130ad9fd78482cd3baae"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/compose-checkpoint-accept-reports-accepted-when-it.md",
         "sha256": "28e469c96e88f3715b3f037210d78175dec27e5076f43148d1d653c4de626a4a"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/compose-checkpoint-accept-reports-accepted-when-it.md",
+        "sha256": "d4756a13e7bd57ade306b9b8296f35ca0d8aa1f7be86130ad9fd78482cd3baae"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Require affirmative approval evidence, explain missing work and unavailable branch changes, and preserve identical retries."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Separate absent artifacts from unavailable branch evidence. Retain successful idempotent acceptance."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "codex",
-    "at": "2026-12-14T01:53:09.484Z"
+    "at": "2026-12-14T01:53:20.289Z"
   }
 }
