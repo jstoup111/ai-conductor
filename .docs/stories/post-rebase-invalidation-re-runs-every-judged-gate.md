@@ -46,11 +46,11 @@ relative to what the feature owns.
 
 ---
 
-## Story: Test-only rebase delta preserves prd_audit and architecture_review_as_built
+## Story: An unrelated test-only rebase with valid evidence preserves prd_audit and architecture_review_as_built
 
 **Requirement:** Acceptance (1) — headline #642 case
 
-As an operator, I want a rebase whose only feature-relevant change is a reconciled test file (plus
+As an operator, I want a rebase whose only feature-relevant change is a reconciled test file outside audit evidence (plus
 unrelated main-side changes) to NOT re-run the judged audit tail, so ship latency and token cost are
 not paid for deltas that cannot change the audit verdicts.
 
@@ -58,24 +58,24 @@ not paid for deltas that cannot change the audit verdicts.
 
 #### Happy Path
 - Given a `changed` rebase where `D_featureSrc = ∅` (the only feature-owned path in D is a `*.test.*`
-  file, e.g. `autoheal.test.ts`, and all runtime changes in D are foreign main-side), when
+  file, e.g. `autoheal.test.ts`, and all runtime changes in D are foreign main-side) and both audit passes remain provably valid, when
   `applyRebaseVerdicts` and the tail run, then `prd_audit` and `architecture_review_as_built` are
   **preserved**: their state stays `done`, no `satisfied:false` kickback verdict is written for them,
   and neither is re-dispatched.
 - Given the same rebase, when the audit trail is inspected, then a `rebase_gate_preserved` event is
   emitted for each of `prd_audit` and `architecture_review_as_built` carrying the surface and the
-  (empty) `D_featureSrc` that justified preservation.
+  (empty) `D_featureSrc` alongside the verified basis for preservation.
 
 #### Negative Paths
 - Given `D_featureSrc = ∅` but the `prd_audit` verdict file is absent/`satisfied:false` before the
   rebase, when the tail runs, then the gate is NOT falsely marked preserved-done — preservation only
   keeps an already-satisfied gate satisfied; a not-yet-passed gate is still selected to run.
-- Given a delta that is test-only for the feature BUT also contains a feature-owned runtime path without valid unchanged-replay evidence,
+- Given a delta with a test change and a feature-owned runtime change whose replay cannot be proved,
   when the decision runs, then `D_featureSrc ≠ ∅` and the gates are NOT preserved (they re-run) —
-  a feature runtime change without valid unchanged-replay evidence defeats preservation.
+  an unproved replay defeats preservation.
 
 ### Done When
-- [ ] Integration/unit test: a rebase with delta = {foreign runtime paths} ∪ {one feature test file}
+- [ ] Integration/unit test: a rebase with verified unaffected audit evidence and delta = {foreign runtime paths} ∪ {one feature test file}
       leaves `prd_audit` and `architecture_review_as_built` `done` with no re-dispatch.
 - [ ] The two `rebase_gate_preserved` events are emitted with a non-null surface and empty
       `D_featureSrc`.
@@ -83,11 +83,11 @@ not paid for deltas that cannot change the audit verdicts.
 
 ---
 
-## Story: A change to the feature's own runtime source re-runs the judged audit gates
+## Story: A runtime change affecting both audits reopens both gates
 
 **Requirement:** Acceptance (2)
 
-As the conductor, I want a rebase that changes the feature's contribution, or lacks proof of its preservation, to re-run
+As the conductor, I want a rebase that changes evidence for both audits, or lacks replay proof, to re-run
 `prd_audit` and `architecture_review_as_built`, so a genuinely changed implementation is re-audited
 against its FRs / APPROVED ADRs.
 
@@ -95,7 +95,7 @@ against its FRs / APPROVED ADRs.
 
 #### Happy Path
 - Given a `changed` rebase where `D_featureSrc ≠ ∅` (a conflict resolution modified a feature-owned
-  `src/**` runtime file and unchanged replay is not proved), when the tail runs, then `prd_audit` and `architecture_review_as_built`
+  `src/**` runtime file used by both audits), when the tail runs, then `prd_audit` and `architecture_review_as_built`
   are **invalidated**: a `satisfied:false` `kickback:{from:'rebase'}`-shaped invalidation is applied
   and each is re-selected to run.
 - Given the same rebase, when the audit trail is inspected, then a `rebase_gate_invalidated` event is
@@ -105,28 +105,28 @@ against its FRs / APPROVED ADRs.
 - Given `D_featureSrc` contains only a `.docs/**` path from the feature (docs excluded from D by
   `isCodeOrTestPath`), when the decision runs, then the judged gates are NOT invalidated on that
   basis alone (docs are not runtime source); changed active review inputs still invalidate their owning reviews through the document-input policy.
-- Given `D_featureSrc ≠ ∅` and unchanged replay is not proved, when invalidation is applied, then the gate is reset to be re-run and its
+- Given `D_featureSrc ≠ ∅` and replay cannot be verified, when invalidation is applied, then the gate is reset to be re-run and its
   prior (now stale) `done`/verdict is not left in place to satisfy the gate.
 
 ### Done When
-- [ ] Test: a changed or unproved feature replay touching a feature-owned runtime file re-runs both judged gates; valid unchanged-replay evidence may preserve them when their review inputs are unchanged.
+- [ ] Test: an unproved replay or a change to runtime evidence shared by both audits re-runs both judged gates; valid unchanged-replay evidence may preserve them when their review inputs are unchanged.
 - [ ] `rebase_gate_invalidated` events name the matched feature-source paths.
 - [ ] Docs-only feature paths never appear in `D_featureSrc` (excluded upstream).
 
 ---
 
-## Story: Foreign main-side runtime change re-runs manual_test/wiring_check but preserves the audits
+## Story: Proven unrelated main-side runtime change re-runs manual_test/wiring_check but preserves the audits
 
 **Requirement:** Acceptance (3)
 
-As the conductor, I want a rebase that pulls in foreign main-side runtime changes to re-run the
+As the conductor, I want a rebase that pulls in verified unrelated main-side runtime changes to re-run the
 whole-tree-behavior gates (`manual_test`, `wiring_check`) while preserving the feature-scoped audit
 gates, so runtime behavior is re-validated without paying for a re-audit that cannot change.
 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a `changed` rebase where `D_foreignSrc ≠ ∅` and `D_featureSrc = ∅`, when the tail runs, then
+- Given a `changed` rebase where `D_foreignSrc ≠ ∅` and `D_featureSrc = ∅` and both audit passes remain provably valid, when the tail runs, then
   `manual_test` (if it had run) and `wiring_check` are **invalidated** (surface = whole runtime tree,
   which foreign changes touch), while `prd_audit` and `architecture_review_as_built` are **preserved**.
 - Given the same rebase, when the audit trail is inspected, then `rebase_gate_invalidated` events are
@@ -141,9 +141,9 @@ gates, so runtime behavior is re-validated without paying for a re-audit that ca
   behavior or reachability).
 
 ### Done When
-- [ ] Test: delta = {foreign `src/**`} preserves both audit gates but invalidates `wiring_check`
+- [ ] Test: verified unrelated delta = {foreign `src/**`} preserves both audit gates but invalidates `wiring_check`
       (and `manual_test` when it ran).
-- [ ] Test: delta = {`*.test.*` only} preserves `manual_test`, `wiring_check`, `prd_audit`, and
+- [ ] Test: verified unrelated delta = {`*.test.*` only} preserves `manual_test`, `wiring_check`, `prd_audit`, and
       `architecture_review_as_built` together.
 - [ ] `manual_test` decision respects `ranManualTest` (no event / no invalidation when it never ran).
 
@@ -264,11 +264,10 @@ the preservation logic (the oscillation hazard the 2026-07-08 ADR guards against
 ### Acceptance Criteria
 
 #### Happy Path
-- Given a downstream kickback with `kickback.from !== 'rebase'` (e.g. `build_review` requesting
+- Given an ordinary repair outside a replay with `kickback.from !== 'rebase'` (e.g. `build_review` requesting
   rework), when the tail runs, then the delta-aware preserve/invalidate decision and the delta-gated
   sweep do NOT apply — the requested rework proceeds exactly as today.
-- Given the delta-gated sweep, when it decides whether to preserve a judged gate, then it keys strictly
-  on `kickback.from === 'rebase'` for the current invalidation origin.
+- Given a rebase or restack, when the engine decides whether to preserve a judged gate, then verified replay and review evidence govern eligibility regardless of the recorded kickback cause.
 
 #### Negative Paths
 - Given a `prd_audit` impl-gap kickback routes back to BUILD outside a rebase, when the loop proceeds,

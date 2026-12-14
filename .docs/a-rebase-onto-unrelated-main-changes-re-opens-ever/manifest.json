@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "slug": "a-rebase-onto-unrelated-main-changes-re-opens-ever",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-13-a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-07-20-post-rebase-delta-aware-invalidation.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-24-lap-monotonic-build-review-scope.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-13-review-coverage-across-replay.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/a-rebase-onto-unrelated-main-changes-re-opens-ever.md"
+    }
+  ]
+}
