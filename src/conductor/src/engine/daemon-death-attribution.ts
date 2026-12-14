@@ -1,0 +1,69 @@
+import { open } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ConductorEvent } from '../types/events.js';
+import { readOomEvidence, type JournalRunner } from './oom-evidence.js';
+import { readLastExit } from './daemon-ledger-readers.js';
+
+export const DAEMON_LEDGER_TAIL_BYTES = 4 * 1024 * 1024;
+
+type Sample = Extract<ConductorEvent, { type: 'daemon_memory_sample' }> & { ts?: string };
+type Death = Extract<ConductorEvent, { type: 'process_death_attributed' }>;
+
+/** Read only the final bounded portion: an ever-growing daemon ledger must not
+ * make startup latency or memory usage grow with daemon lifetime. */
+export async function readDaemonLedgerTail(path: string, maxBytes = DAEMON_LEDGER_TAIL_BYTES): Promise<string> {
+  try {
+    const file = await open(path, 'r');
+    try {
+      const size = (await file.stat()).size;
+      const length = Math.min(size, maxBytes);
+      const data = Buffer.alloc(length);
+      await file.read(data, 0, length, Math.max(0, size - length));
+      const text = data.toString('utf8');
+      return size > length ? text.slice(text.indexOf('\n') + 1) : text;
+    } finally { await file.close(); }
+  } catch { return ''; }
+}
+
+function records(tail: string): Array<Sample | Death> {
+  const result: Array<Sample | Death> = [];
+  for (const line of tail.split('\n')) {
+    try {
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      if (parsed.type === 'daemon_memory_sample' || parsed.type === 'process_death_attributed') result.push(parsed as Sample | Death);
+    } catch { /* corrupt records are observationally irrelevant */ }
+  }
+  return result;
+}
+
+export interface PreviousDaemonAttributionOptions {
+  projectRoot: string;
+  currentPid: number;
+  emit: (event: Death) => Promise<void>;
+  readTail?: (path: string, maxBytes: number) => Promise<string>;
+  readEvidence?: typeof readOomEvidence;
+  journalRunner?: JournalRunner;
+}
+
+/** Attribute one predecessor, if the bounded canonical ledger establishes one.
+ * Failures deliberately degrade to an unconfirmed event rather than blocking
+ * daemon startup. */
+export async function attributePreviousDaemonDeath(options: PreviousDaemonAttributionOptions): Promise<void> {
+  const tail = await (options.readTail ?? readDaemonLedgerTail)(join(options.projectRoot, '.daemon', 'events.jsonl'), DAEMON_LEDGER_TAIL_BYTES);
+  const all = records(tail);
+  const samples = all.filter((entry): entry is Sample => entry.type === 'daemon_memory_sample' && (entry.source === undefined || entry.source === 'daemon') && entry.pid !== options.currentPid);
+  const previous = samples.at(-1);
+  if (!previous || previous.boundary === 'shutdown' || !samples.some((sample) => sample.pid === previous.pid && sample.boundary === 'interval')) return;
+  if (all.some((entry) => entry.type === 'process_death_attributed' && entry.process === 'daemon' && entry.pid === previous.pid)) return;
+  const at = previous.ts ? new Date(previous.ts) : new Date();
+  const exit = await readLastExit(options.projectRoot, previous.pid);
+  const witness = 'event' in exit ? exit.event : null;
+  const common = { type: 'process_death_attributed' as const, process: 'daemon' as const, pid: previous.pid,
+    ...(witness?.signal === undefined ? {} : { signal: witness.signal }), ...(witness?.code === undefined ? {} : { code: witness.code }),
+    lastRss: previous.rss, lastRssAt: at.toISOString() };
+  if (witness?.code === 134 || witness?.signal === 'SIGABRT') { await options.emit({ ...common, cause: 'heap-exhaustion' }); return; }
+  const evidence = await (options.readEvidence ?? readOomEvidence)({ pid: previous.pid, windowStart: at, controlGroupPath: previous.controlGroup }, options.journalRunner);
+  if (evidence.kind === 'evidence') await options.emit({ ...common, cause: 'oom-kill', killer: evidence.killer, ...(evidence.killer === 'kernel' && evidence.memoryKb !== undefined ? { oomRss: evidence.memoryKb * 1024 } : {}) });
+  else if (evidence.kind === 'none') await options.emit({ ...common, cause: 'unexplained' });
+  else await options.emit({ ...common, cause: 'unconfirmed', reason: evidence.reason });
+}

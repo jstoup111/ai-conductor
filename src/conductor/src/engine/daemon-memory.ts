@@ -83,15 +83,18 @@ export function startDaemonProcessMemorySampler(
   events: ConductorEventEmitter,
   children: () => readonly RunningExecutorChild[],
   options: DaemonProcessMemorySamplerOptions = {},
-): { sample: () => Promise<void>; stop: () => void } {
+): { sample: () => Promise<void>; stop: () => void; latest: (pid: number) => { rss: number; at: Date } | undefined; shutdown: () => Promise<void> } {
   const childSampler = startExecutorChildMemorySampler(events, children, { ...options, setInterval: () => undefined as unknown as ReturnType<typeof setInterval> });
   const reader = options.readProcessMemory ?? readProcessMemory;
   const usage = options.memoryUsage ?? process.memoryUsage;
   const pid = options.pid ?? process.pid;
   const now = options.now ?? (() => new Date());
   let last: { rss: number; at: number } | undefined;
+  const latestChildren = new Map<number, { rss: number; at: Date }>();
   const sample = async (): Promise<void> => {
     await childSampler.sample();
+    // Child events are emitted synchronously by the emitter.  Retain only the
+    // most recent observation so exit attribution never has to reread a ledger.
     const observed = await reader(pid);
     if (observed === undefined) return;
     const at = now();
@@ -108,7 +111,22 @@ export function startDaemonProcessMemorySampler(
   const schedule = options.setInterval ?? ((callback, milliseconds) => setInterval(callback, milliseconds));
   const cancel = options.clearInterval ?? ((timer) => clearInterval(timer));
   const timer = schedule(() => { void sample(); }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
-  return { sample, stop: () => { childSampler.stop(); cancel(timer); } };
+  const onSample = (event: ConductorEvent) => {
+    if (event.type === 'daemon_memory_sample' && event.source === 'executor-child' && event.pid !== undefined) {
+      latestChildren.set(event.pid, { rss: event.rss, at: now() });
+    }
+  };
+  events.on('daemon_memory_sample', onSample);
+  const shutdown = async (): Promise<void> => {
+    const observed = await reader(pid);
+    const heap = usage();
+    await events.emit({ type: 'daemon_memory_sample', source: 'daemon', boundary: 'shutdown', pid,
+      rss: observed?.rss ?? heap.rss, heapUsed: heap.heapUsed, heapTotal: heap.heapTotal, external: heap.external,
+      ...(observed?.peakRss === undefined ? {} : { peakRss: observed.peakRss }),
+      ...(observed?.controlGroup === undefined ? {} : { controlGroup: observed.controlGroup }),
+    });
+  };
+  return { sample, latest: (childPid) => latestChildren.get(childPid), shutdown, stop: () => { events.off('daemon_memory_sample', onSample); childSampler.stop(); cancel(timer); } };
 }
 
 /** The operator-configured heap-dump threshold and retention; absent keys keep the defaults. */

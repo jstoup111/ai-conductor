@@ -93,6 +93,7 @@ import {
   withSessionEventTail,
 } from './engine/event-persister.js';
 import { heapDumpOptionsFromConfig, startDaemonMemorySampler, startDaemonProcessMemorySampler } from './engine/daemon-memory.js';
+import { attributePreviousDaemonDeath } from './engine/daemon-death-attribution.js';
 import {
   formatSessionOccurrence,
   renderedEventTypes,
@@ -1478,6 +1479,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // before the scheduler begins its drain and before the daemon lock releases.
   let stopChildExecutors: (() => Promise<void>) | undefined;
   let abortChildBroker: (() => void) | undefined;
+  let recordDaemonShutdown: (() => Promise<void>) | undefined;
 
   // #561 (Story 1 + Story 3): SIGTERM must drain in-flight work before the
   // lock is released — force-exiting on SIGTERM (the old behavior) let a
@@ -1514,6 +1516,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       controller.abort();
     }
     abortChildBroker?.();
+    await recordDaemonShutdown?.();
     await stopChildExecutors?.();
     // Daemon conductors intentionally have no per-conductor SIGTERM listener.
     // Close their real lifecycle ledgers before the scheduler drain can release
@@ -1602,6 +1605,9 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // Both daemon-only occurrences and forwarded feature events share one bus;
   // the sibling ledger deliberately persists only daemon-origin copies.
   const daemonEventPersistence = startDaemonEventPersistence(projectRoot, events, log);
+  // This runs only after this daemon owns the lock and its root ledger writer
+  // is live, so a predecessor attribution is durable before any new dispatch.
+  await attributePreviousDaemonDeath({ projectRoot, currentPid: process.pid, emit: (event) => events.emit(event) });
   await emitDeprecatedConfigKeyEvents(configResult, events);
   const daemonMemorySampler = startDaemonMemorySampler(events, heapDumpOptionsFromConfig(config));
   const daemonOtel = wireDaemonOtel(config ?? {}, {
@@ -1924,6 +1930,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
     attachFeatureOtelVisualizer: attachChildFeatureOtelVisualizer,
     log,
   });
+  let daemonProcessMemorySampler: ReturnType<typeof startDaemonProcessMemorySampler> | undefined;
   const childExecutor = createChildProcessFeatureExecutor({
     projectRoot,
     // The order carries only a stable version id. Resolve it from the immutable
@@ -1941,6 +1948,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       return isArmed;
     },
     log,
+    latestMemory: (pid) => daemonProcessMemorySampler?.latest(pid),
     ...(opts.executorFork === undefined ? {} : { fork: opts.executorFork }),
   });
   const executor = {
@@ -1952,7 +1960,13 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       }
     },
   };
-  const daemonProcessMemorySampler = startDaemonProcessMemorySampler(events, () => childExecutor.runningChildren());
+  daemonProcessMemorySampler = startDaemonProcessMemorySampler(events, () => childExecutor.runningChildren());
+  let shutdownRecorded = false;
+  recordDaemonShutdown = async () => {
+    if (shutdownRecorded) return;
+    shutdownRecorded = true;
+    await daemonProcessMemorySampler!.shutdown();
+  };
   stopChildExecutors = () => childExecutor.stopAll();
   abortChildBroker = () => executorBroker.abortAll();
   // Reap a predecessor's durable child references before the scheduler can
@@ -3028,6 +3042,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   );
 
   await subscriber.stop();
+  await recordDaemonShutdown();
   await daemonOtel?.stop();
   removeDaemonOtelSighupHandler();
   removeDaemonOtelSigintHandler();
