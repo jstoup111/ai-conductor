@@ -96,24 +96,30 @@ async function writePrdAuditFixture(
   grade: 'PASS' | 'PLAN_GAP' = 'PASS',
   codeStamp: string | null = 'fixture-head',
 ): Promise<void> {
-  await persistPrdAuditVerdict(dir, {
-    complete: true,
-    judgment: {
-      version: 'v1',
-      criterionJudgments: [{
-        criterion: { storyId: '1', ordinal: 1 },
-        criterionId: 'S1.1',
-        grade,
-        evidence: 'finish evidence',
-        rationale: 'The fixture supplies the current typed audit judgment.',
-        requirementAssociations: [],
-        evidenceTaskIds: ['1'],
-      }],
-      noOwnerObservations: [],
+  await persistPrdAuditVerdict(
+    dir,
+    {
+      complete: true,
+      judgment: {
+        version: 'v1',
+        criterionJudgments: [
+          {
+            criterion: { storyId: '1', ordinal: 1 },
+            criterionId: 'S1.1',
+            grade,
+            evidence: 'finish evidence',
+            rationale: 'The fixture supplies the current typed audit judgment.',
+            requirementAssociations: [],
+            evidenceTaskIds: ['1'],
+          },
+        ],
+        noOwnerObservations: [],
+      },
+      diagnostics: [],
+      recordedDispositions: [],
     },
-    diagnostics: [],
-    recordedDispositions: [],
-  }, { attemptId, codeStamp });
+    { attemptId, codeStamp },
+  );
 }
 
 async function writeGreenShipValidatorEvidence(dir: string, attemptId?: string): Promise<void> {
@@ -135,16 +141,20 @@ async function writeGreenShipValidatorEvidence(dir: string, attemptId?: string):
     '# Stories\n\n## Story 1: Finish publication\n\n**Requirement:** FR-1\n\n### Happy Path\n\n- Given a ready feature, when it finishes, then it is published.\n',
   );
   await writePrdAuditFixture(dir, attemptId);
-  await persistAsBuiltVerdict(dir, {
-    version: 'v2',
-    verdict: 'APPROVED',
-    reachability: [],
-    driftNotes: [],
-  }, {
-    attemptId: 'fixture-run',
-    codeStamp: null,
-    policy: AS_BUILT_FIXTURE_POLICY,
-  });
+  await persistAsBuiltVerdict(
+    dir,
+    {
+      version: 'v2',
+      verdict: 'APPROVED',
+      reachability: [],
+      driftNotes: [],
+    },
+    {
+      attemptId: 'fixture-run',
+      codeStamp: null,
+      policy: AS_BUILT_FIXTURE_POLICY,
+    },
+  );
   const fresh = new Date(Date.now() + 60_000);
   await utimes(join(dir, '.pipeline', 'prd-audit.json'), fresh, fresh);
   await utimes(join(dir, '.pipeline', 'prd-audit.md'), fresh, fresh);
@@ -179,11 +189,28 @@ describe('Conductor FINISH publication routing', () => {
       feature_desc: 'finish-publication',
     };
     for (const step of [
-      'bootstrap', 'memory', 'assess', 'explore', 'prd', 'complexity', 'stories',
-      'conflict_check', 'plan', 'coherence_check', 'plan_review', 'architecture_diagram',
-      'architecture_review', 'worktree', 'acceptance_specs', 'build', 'build_review',
-      'test_suite', 'manual_test', 'prd_audit',
-      'architecture_review_as_built', 'rebase',
+      'bootstrap',
+      'memory',
+      'assess',
+      'explore',
+      'prd',
+      'complexity',
+      'stories',
+      'conflict_check',
+      'plan',
+      'coherence_check',
+      'plan_review',
+      'architecture_diagram',
+      'architecture_review',
+      'worktree',
+      'acceptance_specs',
+      'build',
+      'build_review',
+      'test_suite',
+      'manual_test',
+      'prd_audit',
+      'architecture_review_as_built',
+      'rebase',
     ] satisfies StepName[]) {
       state[step] = 'done';
     }
@@ -191,7 +218,11 @@ describe('Conductor FINISH publication routing', () => {
   });
 
   it('refuses FINISH without its coordinator before any provider recording dispatch', async () => {
-    const runner: StepRunner = { run: vi.fn(async () => { throw new Error('provider must not run'); }) };
+    const runner: StepRunner = {
+      run: vi.fn(async () => {
+        throw new Error('provider must not run');
+      }),
+    };
     const conductor = new Conductor({
       stateFilePath: statePath,
       stepRunner: runner,
@@ -239,7 +270,9 @@ describe('Conductor FINISH publication routing', () => {
     ] as const;
     const record: PublicationRecord = { version: 1, members, stack: { number: 42, verified: true } };
     const tips: Record<string, string> = {
-      'feat/c1/demo': '1'.repeat(40), 'feat/c3/demo': '3'.repeat(40), 'feat/daemon-demo': '5'.repeat(40),
+      'feat/c1/demo': '1'.repeat(40),
+      'feat/c3/demo': '3'.repeat(40),
+      'feat/daemon-demo': '5'.repeat(40),
     };
     const blob = 'a'.repeat(40);
     const git = async (args: string[]) => {
@@ -249,7 +282,8 @@ describe('Conductor FINISH publication routing', () => {
       if (args[0] === 'rev-parse' && args.at(-1) === 'refs/conductor/demo/publication') {
         return { exitCode: 0, stdout: `${blob}\n`, stderr: '' };
       }
-      if (args[0] === 'cat-file' && args[2] === blob) return { exitCode: 0, stdout: JSON.stringify(record), stderr: '' };
+      if (args[0] === 'cat-file' && args[2] === blob)
+        return { exitCode: 0, stdout: JSON.stringify(record), stderr: '' };
       if (args[0] === 'rev-parse' && args.at(-1)?.startsWith('refs/conductor/demo/pushed/')) {
         const branch = args.at(-1)!.replace('refs/conductor/demo/pushed/', '');
         return { exitCode: 0, stdout: `${tips[branch]}\n`, stderr: '' };
@@ -260,41 +294,57 @@ describe('Conductor FINISH publication routing', () => {
       const number = Number(args[2]);
       const member = members.find((candidate) => candidate.pr === number)!;
       const index = members.indexOf(member);
-      return { stdout: JSON.stringify({
-        state: 'OPEN', isDraft: true,
-        baseRefName: index === 0 ? 'main' : index === 1 ? 'feat/c1/demo' : 'main',
-        // #c3 and #500 have been server-rebased; #c1 remains sound.
-        headRefOid: number === 101 ? tips[member.branch] : 'f'.repeat(40),
-      }) };
+      return {
+        stdout: JSON.stringify({
+          state: 'OPEN',
+          isDraft: true,
+          baseRefName: index === 0 ? 'main' : index === 1 ? 'feat/c1/demo' : 'main',
+          // #c3 and #500 have been server-rebased; #c1 remains sound.
+          headRefOid: number === 101 ? tips[member.branch] : 'f'.repeat(40),
+        }),
+      };
     };
     const advance = vi.fn(async (): Promise<PublicationDisposition> => {
-      const observed = await observeStackDimension(dir, 'demo', {
-        kind: 'active', child: c5, position: c5, isLeaf: true, branch: 'feat/daemon-demo',
-      }, {
-        git,
-        gh,
-        repository: 'acme/demo',
-        baseBranch: 'main',
-        onDiverged: (diverged, detail) => haltStackTipDiverged(dir, diverged, events, detail),
-      });
+      const observed = await observeStackDimension(
+        dir,
+        'demo',
+        {
+          kind: 'active',
+          child: c5,
+          position: c5,
+          isLeaf: true,
+          branch: 'feat/daemon-demo',
+        },
+        {
+          git,
+          gh,
+          repository: 'acme/demo',
+          baseBranch: 'main',
+          onDiverged: (diverged, detail) => haltStackTipDiverged(dir, diverged, events, detail),
+        },
+      );
       const snapshot = {
         mode: 'daemon',
         intent: { outcome: 'pr', authority: { kind: 'unattended_policy', mode: 'daemon' } },
-        implementationEvidence: 'valid', shipEvidence: 'valid', releaseReadiness: 'valid', branchPushed: 'valid',
-        shippedRecord: 'valid', outcomeRecord: 'missing',
+        implementationEvidence: 'valid',
+        shipEvidence: 'valid',
+        releaseReadiness: 'valid',
+        branchPushed: 'valid',
+        shippedRecord: 'valid',
+        outcomeRecord: 'missing',
         stack: typeof observed === 'string' ? observed : observed.dimension,
-        ...(typeof observed === 'string' ? {} : {
-          stackDivergenceDetail: `published stack tip diverged at positions: ${observed.members.map((member) => member.position).join(', ')}`,
-        }),
+        ...(typeof observed === 'string'
+          ? {}
+          : {
+              stackDivergenceDetail: `published stack tip diverged at positions: ${observed.members.map((member) => member.position).join(', ')}`,
+            }),
         pr: { identity: 'one', url: 'https://github.com/acme/demo/pull/500', prose: 'accepted', ready: false },
       } as const satisfies PublicationSnapshot;
       const result = await advanceFinishPublication({
         observe: async () => snapshot,
         effects: { dispatchJudgment: async () => ({ kind: 'accepted' }) },
       });
-      return result.kind === 'advanced'
-        ? { kind: 'publication_progress', transition: result.transition }
-        : result;
+      return result.kind === 'advanced' ? { kind: 'publication_progress', transition: result.transition } : result;
     });
     const conductor = new Conductor({
       stateFilePath: statePath,
@@ -326,29 +376,53 @@ describe('Conductor FINISH publication routing', () => {
     let body = '## Summary\n\nReader-facing prose';
     const edits: GithubOperationRequest[] = [];
     let bodySeenByJudge = '';
-    const operations: GithubOperationRunner = { run: async (request) => {
-      edits.push(request);
-      body = (request.payload as { body: string }).body;
-      return {} as never;
-    } };
-    const runner: StepRunner = { run: vi.fn(async (_step, _state, options) => {
-      if (options?.finishProsePass === 'judge') bodySeenByJudge = body;
-      return { success: true };
-    }) };
-    const finishPublication = { advance: vi.fn(async ({ dispatchAuthoring, dispatchJudgment }) => {
-      await dispatchAuthoring({ kind: 'author_pr_prose', pullRequestUrl: prUrl, revisionGuidance: undefined });
-      await dispatchJudgment({ kind: 'finish_pr_prose_quality', pullRequestUrl: prUrl, qualityScope: ['title', 'body'], maximumPasses: 1 });
-      return { kind: 'complete' } as const;
-    }) };
+    const operations: GithubOperationRunner = {
+      run: async (request) => {
+        edits.push(request);
+        body = (request.payload as { body: string }).body;
+        return {} as never;
+      },
+    };
+    const runner: StepRunner = {
+      run: vi.fn(async (_step, _state, options) => {
+        if (options?.finishProsePass === 'judge') bodySeenByJudge = body;
+        return { success: true };
+      }),
+    };
+    const finishPublication = {
+      advance: vi.fn(async ({ dispatchAuthoring, dispatchJudgment }) => {
+        await dispatchAuthoring({ kind: 'author_pr_prose', pullRequestUrl: prUrl, revisionGuidance: undefined });
+        await dispatchJudgment({
+          kind: 'finish_pr_prose_quality',
+          pullRequestUrl: prUrl,
+          qualityScope: ['title', 'body'],
+          maximumPasses: 1,
+        });
+        return { kind: 'complete' } as const;
+      }),
+    };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication, events: new ConductorEventEmitter(), projectRoot: dir,
-      gh: async () => ({ stdout: JSON.stringify({ body }) }), git: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      gh: async () => ({ stdout: JSON.stringify({ body }) }),
+      git: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
       resolveShipDraftPublicationDependencies: async () => ({ operations }) as never,
     });
 
-    await (conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }).runFinishPublication({
-      feature_desc: 'finish-publication', worktree_branch: 'feat/region', complexity_tier: 'S',
-    } as ConductState, {} as never);
+    await (
+      conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }
+    ).runFinishPublication(
+      {
+        feature_desc: 'finish-publication',
+        worktree_branch: 'feat/region',
+        complexity_tier: 'S',
+      } as ConductState,
+      {} as never,
+    );
 
     const restored = `<!-- ai-conductor:step ${owner} -->${capture}<!-- /ai-conductor:step -->`;
     expect(edits).toHaveLength(1);
@@ -363,28 +437,52 @@ describe('Conductor FINISH publication routing', () => {
     const restored = `<!-- ai-conductor:step ${owner} -->${capture}<!-- /ai-conductor:step -->`;
     await writeRegionCapture(dir, prUrl, owner, capture);
     let body = `## Summary\n\n${restored}`;
-    const operations: GithubOperationRunner = { run: async (request) => {
-      body = (request.payload as { body: string }).body;
-      return {} as never;
-    } };
-    const runner: StepRunner = { run: vi.fn(async (_step, _state, options) => {
-      if (options?.finishProsePass === 'judge') body = '## Summary\n\nJudge-repaired prose';
-      return { success: true };
-    }) };
-    const finishPublication = { advance: vi.fn(async ({ dispatchJudgment }) => {
-      await dispatchJudgment({ kind: 'finish_pr_prose_quality', pullRequestUrl: prUrl, qualityScope: ['title', 'body'], maximumPasses: 1 });
-      expect(body).toContain(restored);
-      return { kind: 'complete' } as const;
-    }) };
+    const operations: GithubOperationRunner = {
+      run: async (request) => {
+        body = (request.payload as { body: string }).body;
+        return {} as never;
+      },
+    };
+    const runner: StepRunner = {
+      run: vi.fn(async (_step, _state, options) => {
+        if (options?.finishProsePass === 'judge') body = '## Summary\n\nJudge-repaired prose';
+        return { success: true };
+      }),
+    };
+    const finishPublication = {
+      advance: vi.fn(async ({ dispatchJudgment }) => {
+        await dispatchJudgment({
+          kind: 'finish_pr_prose_quality',
+          pullRequestUrl: prUrl,
+          qualityScope: ['title', 'body'],
+          maximumPasses: 1,
+        });
+        expect(body).toContain(restored);
+        return { kind: 'complete' } as const;
+      }),
+    };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication, events: new ConductorEventEmitter(), projectRoot: dir,
-      gh: async () => ({ stdout: JSON.stringify({ body }) }), git: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      gh: async () => ({ stdout: JSON.stringify({ body }) }),
+      git: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
       resolveShipDraftPublicationDependencies: async () => ({ operations }) as never,
     });
 
-    await (conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }).runFinishPublication({
-      feature_desc: 'finish-publication', worktree_branch: 'feat/region', complexity_tier: 'S',
-    } as ConductState, {} as never);
+    await (
+      conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }
+    ).runFinishPublication(
+      {
+        feature_desc: 'finish-publication',
+        worktree_branch: 'feat/region',
+        complexity_tier: 'S',
+      } as ConductState,
+      {} as never,
+    );
   });
 
   it.each([
@@ -400,34 +498,59 @@ describe('Conductor FINISH publication routing', () => {
     const dispatchError = new Error(`${pass} response lost`);
     await writeRegionCapture(dir, prUrl, owner, capture);
     let body = `## Summary\n\n${restored}`;
-    const operations: GithubOperationRunner = { run: async (request) => {
-      body = (request.payload as { body: string }).body;
-      return {} as never;
-    } };
-    const runner: StepRunner = { run: vi.fn(async () => {
-      body = `## Summary\n\n${pass} rewrote prose without the capture`;
-      if (outcome === 'throws') throw dispatchError;
-      return { success: false };
-    }) };
-    const finishPublication = { advance: vi.fn(async ({ dispatchAuthoring, dispatchJudgment }) => {
-      const dispatch = pass === 'author' ? dispatchAuthoring : dispatchJudgment;
-      const request = pass === 'author'
-        ? { kind: 'author_pr_prose' as const, pullRequestUrl: prUrl, revisionGuidance: undefined }
-        : { kind: 'finish_pr_prose_quality' as const, pullRequestUrl: prUrl, qualityScope: ['title', 'body'] as const, maximumPasses: 1 };
-      if (outcome === 'throws') await expect(dispatch(request)).rejects.toBe(dispatchError);
-      else await expect(dispatch(request)).resolves.toEqual({ success: false });
-      expect(body).toContain(restored);
-      return { kind: 'complete' } as const;
-    }) };
+    const operations: GithubOperationRunner = {
+      run: async (request) => {
+        body = (request.payload as { body: string }).body;
+        return {} as never;
+      },
+    };
+    const runner: StepRunner = {
+      run: vi.fn(async () => {
+        body = `## Summary\n\n${pass} rewrote prose without the capture`;
+        if (outcome === 'throws') throw dispatchError;
+        return { success: false };
+      }),
+    };
+    const finishPublication = {
+      advance: vi.fn(async ({ dispatchAuthoring, dispatchJudgment }) => {
+        const dispatch = pass === 'author' ? dispatchAuthoring : dispatchJudgment;
+        const request =
+          pass === 'author'
+            ? { kind: 'author_pr_prose' as const, pullRequestUrl: prUrl, revisionGuidance: undefined }
+            : {
+                kind: 'finish_pr_prose_quality' as const,
+                pullRequestUrl: prUrl,
+                qualityScope: ['title', 'body'] as const,
+                maximumPasses: 1,
+              };
+        if (outcome === 'throws') await expect(dispatch(request)).rejects.toBe(dispatchError);
+        else await expect(dispatch(request)).resolves.toEqual({ success: false });
+        expect(body).toContain(restored);
+        return { kind: 'complete' } as const;
+      }),
+    };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication, events: new ConductorEventEmitter(), projectRoot: dir,
-      gh: async () => ({ stdout: JSON.stringify({ body }) }), git: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      gh: async () => ({ stdout: JSON.stringify({ body }) }),
+      git: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
       resolveShipDraftPublicationDependencies: async () => ({ operations }) as never,
     });
 
-    await (conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }).runFinishPublication({
-      feature_desc: 'finish-publication', worktree_branch: 'feat/region', complexity_tier: 'S',
-    } as ConductState, {} as never);
+    await (
+      conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }
+    ).runFinishPublication(
+      {
+        feature_desc: 'finish-publication',
+        worktree_branch: 'feat/region',
+        complexity_tier: 'S',
+      } as ConductState,
+      {} as never,
+    );
   });
 
   it('restores every omitted captured region once with its own bytes after authoring', async () => {
@@ -438,24 +561,41 @@ describe('Conductor FINISH publication routing', () => {
     ] as const;
     for (const [owner, bytes] of captures) await writeRegionCapture(dir, prUrl, owner, bytes);
     let body = '## Summary\n\nAuthoring omitted both project-owned regions.';
-    const operations: GithubOperationRunner = { run: async (request) => {
-      body = (request.payload as { body: string }).body;
-      return {} as never;
-    } };
+    const operations: GithubOperationRunner = {
+      run: async (request) => {
+        body = (request.payload as { body: string }).body;
+        return {} as never;
+      },
+    };
     const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
-    const finishPublication = { advance: vi.fn(async ({ dispatchAuthoring }) => {
-      await dispatchAuthoring({ kind: 'author_pr_prose', pullRequestUrl: prUrl, revisionGuidance: undefined });
-      return { kind: 'complete' } as const;
-    }) };
+    const finishPublication = {
+      advance: vi.fn(async ({ dispatchAuthoring }) => {
+        await dispatchAuthoring({ kind: 'author_pr_prose', pullRequestUrl: prUrl, revisionGuidance: undefined });
+        return { kind: 'complete' } as const;
+      }),
+    };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication, events: new ConductorEventEmitter(), projectRoot: dir,
-      gh: async () => ({ stdout: JSON.stringify({ body }) }), git: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      gh: async () => ({ stdout: JSON.stringify({ body }) }),
+      git: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
       resolveShipDraftPublicationDependencies: async () => ({ operations }) as never,
     });
 
-    await (conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }).runFinishPublication({
-      feature_desc: 'finish-publication', worktree_branch: 'feat/region', complexity_tier: 'S',
-    } as ConductState, {} as never);
+    await (
+      conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }
+    ).runFinishPublication(
+      {
+        feature_desc: 'finish-publication',
+        worktree_branch: 'feat/region',
+        complexity_tier: 'S',
+      } as ConductState,
+      {} as never,
+    );
 
     for (const [owner, bytes] of captures) {
       expect(body).toContain(`<!-- ai-conductor:step ${owner} -->${bytes}<!-- /ai-conductor:step -->`);
@@ -471,19 +611,39 @@ describe('Conductor FINISH publication routing', () => {
     let body = `## Summary\n\n<!-- ai-conductor:step ${owner} -->${capture}<!-- /ai-conductor:step -->`;
     const operations = { run: vi.fn(async () => ({})) } as unknown as GithubOperationRunner;
     const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
-    const finishPublication = { advance: vi.fn(async ({ dispatchJudgment }) => {
-      await dispatchJudgment({ kind: 'finish_pr_prose_quality', pullRequestUrl: prUrl, qualityScope: ['title', 'body'], maximumPasses: 1 });
-      return { kind: 'complete' } as const;
-    }) };
+    const finishPublication = {
+      advance: vi.fn(async ({ dispatchJudgment }) => {
+        await dispatchJudgment({
+          kind: 'finish_pr_prose_quality',
+          pullRequestUrl: prUrl,
+          qualityScope: ['title', 'body'],
+          maximumPasses: 1,
+        });
+        return { kind: 'complete' } as const;
+      }),
+    };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication, events: new ConductorEventEmitter(), projectRoot: dir,
-      gh: async () => ({ stdout: JSON.stringify({ body }) }), git: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      gh: async () => ({ stdout: JSON.stringify({ body }) }),
+      git: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
       resolveShipDraftPublicationDependencies: async () => ({ operations }) as never,
     });
 
-    await (conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }).runFinishPublication({
-      feature_desc: 'finish-publication', worktree_branch: 'feat/region', complexity_tier: 'S',
-    } as ConductState, {} as never);
+    await (
+      conductor as unknown as { runFinishPublication(state: ConductState, options: never): Promise<unknown> }
+    ).runFinishPublication(
+      {
+        feature_desc: 'finish-publication',
+        worktree_branch: 'feat/region',
+        complexity_tier: 'S',
+      } as ConductState,
+      {} as never,
+    );
 
     expect(operations.run).not.toHaveBeenCalled();
     expect(runner.run).toHaveBeenCalledTimes(1);
@@ -497,55 +657,72 @@ describe('Conductor FINISH publication routing', () => {
     let body = '## Summary\n\nAuthor omitted the project-owned content';
     const ready = vi.fn();
     const operations: GithubOperationRunner = { run: async () => ({ kind: 'refused', reason: 'other-owner' }) };
-    const finishPublication = { advance: vi.fn(async ({ dispatchAuthoring }) => {
-      await dispatchAuthoring({ kind: 'author_pr_prose', pullRequestUrl: prUrl, revisionGuidance: undefined });
-      ready();
-      return { kind: 'complete' } as const;
-    }) };
+    const finishPublication = {
+      advance: vi.fn(async ({ dispatchAuthoring }) => {
+        await dispatchAuthoring({ kind: 'author_pr_prose', pullRequestUrl: prUrl, revisionGuidance: undefined });
+        ready();
+        return { kind: 'complete' } as const;
+      }),
+    };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: { run: vi.fn(async () => ({ success: true })) }, finishPublication,
-      events: new ConductorEventEmitter(), projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true, maxRetries: 1,
-      gh: async () => ({ stdout: JSON.stringify({ body }) }), git: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
-      resolveShipDraftPublicationDependencies: async () => ({ operations }) as never, log: () => {},
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async () => ({ success: true })) },
+      finishPublication,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      maxRetries: 1,
+      gh: async () => ({ stdout: JSON.stringify({ body }) }),
+      git: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
+      resolveShipDraftPublicationDependencies: async () => ({ operations }) as never,
+      log: () => {},
     });
 
     await conductor.run();
 
     expect(ready).not.toHaveBeenCalled();
-    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(`project-owned region restore failed for ${owner}: guarded edit refused`);
+    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(
+      `project-owned region restore failed for ${owner}: guarded edit refused`,
+    );
   });
 
   it.each([
     { name: 'interactive', mode: 'interactive' as const, daemon: false },
     { name: 'default foreground', mode: 'default' as const, daemon: false },
-  ])('does not write a synthetic validation key for a successful serial member in %s mode', async ({ mode, daemon }) => {
-    const persisted = await readState(statePath);
-    if (!persisted.ok) throw persisted.error;
-    await writeState(statePath, {
-      ...persisted.value,
-      prd_audit: 'pending',
-      validation__manual_test: 'done',
-    } as ConductState);
+  ])(
+    'does not write a synthetic validation key for a successful serial member in %s mode',
+    async ({ mode, daemon }) => {
+      const persisted = await readState(statePath);
+      if (!persisted.ok) throw persisted.error;
+      await writeState(statePath, {
+        ...persisted.value,
+        prd_audit: 'pending',
+        validation__manual_test: 'done',
+      } as ConductState);
 
-    await new Conductor({
-      stateFilePath: statePath,
-      stepRunner: { run: vi.fn(async () => ({ success: true })) },
-      events: new ConductorEventEmitter(),
-      projectRoot: dir,
-      fromStep: 'prd_audit',
-      mode,
-      daemon,
-      verifyArtifacts: false,
-    }).run();
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: { run: vi.fn(async () => ({ success: true })) },
+        events: new ConductorEventEmitter(),
+        projectRoot: dir,
+        fromStep: 'prd_audit',
+        mode,
+        daemon,
+        verifyArtifacts: false,
+      }).run();
 
-    const after = await readState(statePath);
-    if (!after.ok) throw after.error;
-    expect(after.value.prd_audit).toBe('done');
-    expect((after.value as Record<string, unknown>).validation__prd_audit).toBeUndefined();
-  });
+      const after = await readState(statePath);
+      if (!after.ok) throw after.error;
+      expect(after.value.prd_audit).toBe('done');
+      expect((after.value as Record<string, unknown>).validation__prd_audit).toBeUndefined();
+    },
+  );
 
   it('lets a mocked daemon FINISH use its runner result without synthetic validator evidence', async () => {
-    const advance = vi.fn(async () => ({ kind: 'complete' } as const));
+    const advance = vi.fn(async () => ({ kind: 'complete' }) as const);
     await new Conductor({
       stateFilePath: statePath,
       stepRunner: { run: vi.fn(async () => ({ success: true })) },
@@ -579,16 +756,20 @@ describe('Conductor FINISH publication routing', () => {
     {
       name: 'as-built evidence',
       write: async () => {
-        await persistAsBuiltVerdict(dir, {
-          version: 'v2',
-          verdict: 'APPROVED',
-          reachability: [],
-          driftNotes: [],
-        }, {
-          attemptId: 'synthetic-finish-evidence',
-          codeStamp: null,
-          policy: AS_BUILT_FIXTURE_POLICY,
-        });
+        await persistAsBuiltVerdict(
+          dir,
+          {
+            version: 'v2',
+            verdict: 'APPROVED',
+            reachability: [],
+            driftNotes: [],
+          },
+          {
+            attemptId: 'synthetic-finish-evidence',
+            codeStamp: null,
+            policy: AS_BUILT_FIXTURE_POLICY,
+          },
+        );
       },
     },
   ])('rejects a FINISH coordinator variant that writes synthetic $name before advancing', async ({ write }) => {
@@ -655,12 +836,13 @@ describe('Conductor FINISH publication routing', () => {
     };
     const coordinator = {
       advance: vi.fn(async ({ dispatchJudgment }) => {
-        if (mode !== 'default') await dispatchJudgment({
-          kind: 'finish_pr_prose_quality',
-          pullRequestUrl: 'https://example.test/pr/17',
-          qualityScope: ['title', 'body'],
-          maximumPasses: 1,
-        });
+        if (mode !== 'default')
+          await dispatchJudgment({
+            kind: 'finish_pr_prose_quality',
+            pullRequestUrl: 'https://example.test/pr/17',
+            qualityScope: ['title', 'body'],
+            maximumPasses: 1,
+          });
         return { kind: 'complete' } as const;
       }),
     };
@@ -699,7 +881,7 @@ describe('Conductor FINISH publication routing', () => {
     events.on('kickback', (event) => {
       if (event.type === 'kickback') kickbacks.push({ from: event.from, to: event.to });
     });
-    const advance = vi.fn(async () => ({ kind: 'complete' } as const));
+    const advance = vi.fn(async () => ({ kind: 'complete' }) as const);
 
     await new Conductor({
       stateFilePath: statePath,
@@ -744,7 +926,7 @@ describe('Conductor FINISH publication routing', () => {
     events.on('gate_verdict', (event) => {
       if (event.type === 'gate_verdict') gateVerdicts.push({ step: event.step, reason: event.reason });
     });
-    const advance = vi.fn(async () => ({ kind: 'complete' } as const));
+    const advance = vi.fn(async () => ({ kind: 'complete' }) as const);
     const runner: StepRunner = {
       run: vi.fn(async (step) => {
         if (step === 'manual_test') throw ROUTED_SENTINEL;
@@ -753,18 +935,29 @@ describe('Conductor FINISH publication routing', () => {
     };
 
     await new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication: { advance }, events,
-      projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true, verifyArtifacts: true,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication: { advance },
+      events,
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     }).run();
 
     expect(advance).not.toHaveBeenCalled();
     expect(runner.run).toHaveBeenCalledWith('manual_test', expect.anything(), expect.anything());
     expect(kickbacks).toEqual([{ from: 'finish', to: 'manual_test' }]);
-    expect(gateVerdicts).toEqual([{
-      step: 'manual_test',
-      reason: 'manual test evidence contains FAIL rows',
-    }]);
+    expect(gateVerdicts).toEqual([
+      {
+        step: 'manual_test',
+        reason: 'manual test evidence contains FAIL rows',
+      },
+    ]);
   });
 
   it('blocks publication when a retained done prd_audit has an unsatisfied on-disk verdict', async () => {
@@ -781,19 +974,32 @@ describe('Conductor FINISH publication routing', () => {
     if (!persisted.ok) throw new Error('test fixture state must be readable');
     await writeState(statePath, {
       ...persisted.value,
-      complexity_tier: 'M', architecture_review: 'skipped',
-      manual_test: 'done', prd_audit: 'done', architecture_review_as_built: 'done',
+      complexity_tier: 'M',
+      architecture_review: 'skipped',
+      manual_test: 'done',
+      prd_audit: 'done',
+      architecture_review_as_built: 'done',
       validation__prd_audit: 'done',
     } as ConductState);
-    const advance = vi.fn(async () => ({ kind: 'complete' } as const));
+    const advance = vi.fn(async () => ({ kind: 'complete' }) as const);
     const conductor = new Conductor({
       stateFilePath: statePath,
-      stepRunner: { run: vi.fn(async (step) => {
-        if (step === 'prd_audit') throw ROUTED_SENTINEL;
-        return { success: true };
-      }) },
-      finishPublication: { advance }, events: new ConductorEventEmitter(), projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true,
-      verifyArtifacts: true, git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stepRunner: {
+        run: vi.fn(async (step) => {
+          if (step === 'prd_audit') throw ROUTED_SENTINEL;
+          return { success: true };
+        }),
+      },
+      finishPublication: { advance },
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     });
     const finishFence = conductor as unknown as {
       nonGreenFinishValidators(state: ConductState): Promise<Array<{ name: StepName }>>;
@@ -814,19 +1020,28 @@ describe('Conductor FINISH publication routing', () => {
       join(dir, '.pipeline', 'manual-test-results.md'),
       '# Manual Test Results\n\n## Attempt 1\n\n| Story | Result |\n|---|---|\n| Story 1 | PASS |\n',
     );
-    await writeFile(join(dir, '.pipeline', 'manual-test-fail-evidence.json'), JSON.stringify({ codeStamp: 'baseline' }));
+    await writeFile(
+      join(dir, '.pipeline', 'manual-test-fail-evidence.json'),
+      JSON.stringify({ codeStamp: 'baseline' }),
+    );
     await writePrdAuditFixture(dir, 'fixture-run', 'PASS', 'baseline');
-    await writeFile(join(dir, '.pipeline', 'architecture-review-as-built-code-stamp.json'), JSON.stringify({ codeStamp: 'baseline' }));
+    await writeFile(
+      join(dir, '.pipeline', 'architecture-review-as-built-code-stamp.json'),
+      JSON.stringify({ codeStamp: 'baseline' }),
+    );
     // The FINISH fence must distrust this retained member's stale evidence.
     await writePrdAuditFixture(dir, 'retained-blocked-verdict', 'PLAN_GAP');
     const persisted = await readState(statePath);
     if (!persisted.ok) throw new Error('test fixture state must be readable');
     await writeState(statePath, {
       ...persisted.value,
-      complexity_tier: 'M', architecture_review: 'skipped',
+      complexity_tier: 'M',
+      architecture_review: 'skipped',
       session_started_at: Date.now() - 60_000,
       coverage_binding: 'done',
-      manual_test: 'skipped', prd_audit: 'done', architecture_review_as_built: 'done',
+      manual_test: 'skipped',
+      prd_audit: 'done',
+      architecture_review_as_built: 'done',
       validation__prd_audit: 'done',
       validation__architecture_review_as_built: 'done',
     } as ConductState);
@@ -853,22 +1068,34 @@ describe('Conductor FINISH publication routing', () => {
     };
 
     await new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication: { advance },
-      events: new ConductorEventEmitter(), projectRoot: dir, fromStep: 'finish',
-      mode: 'auto', daemon: true, verifyArtifacts: true, maxRetries: 2,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication: { advance },
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      maxRetries: 2,
       config: { steps: { manual_test: { disable: true } }, gate_code_validity: { enabled: false } },
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     }).run();
 
     expect(calls.filter((step) => step === 'prd_audit')).toEqual(['prd_audit', 'prd_audit']);
     expect(calls).not.toContain('manual_test');
     expect(advance).toHaveBeenCalled();
     const after = await readState(statePath);
-    expect(after.ok && [
-      after.value.prd_audit, after.value.architecture_review_as_built,
-      (after.value as Record<string, unknown>).validation__prd_audit,
-      (after.value as Record<string, unknown>).validation__architecture_review_as_built,
-    ]).toEqual(['done', 'done', 'done', 'done']);
+    expect(
+      after.ok && [
+        after.value.prd_audit,
+        after.value.architecture_review_as_built,
+        (after.value as Record<string, unknown>).validation__prd_audit,
+        (after.value as Record<string, unknown>).validation__architecture_review_as_built,
+      ],
+    ).toEqual(['done', 'done', 'done', 'done']);
   });
 
   it('routes a changed-only lap PASS back through one aggregate test_suite run before publishing', async () => {
@@ -877,7 +1104,8 @@ describe('Conductor FINISH publication routing', () => {
     if (!persisted.ok) throw new Error('test fixture state must be readable');
     await writeState(statePath, {
       ...persisted.value,
-      complexity_tier: 'M', architecture_review: 'skipped',
+      complexity_tier: 'M',
+      architecture_review: 'skipped',
       session_started_at: Date.now() - 60_000,
       coverage_binding: 'done',
       manual_test: 'skipped',
@@ -891,7 +1119,8 @@ describe('Conductor FINISH publication routing', () => {
       inspect: vi.fn(async (options?: { requireAggregate?: boolean }) =>
         options?.requireAggregate === true && !aggregateRan
           ? { status: 'STALE' as const, reason: 'aggregate_required' as const }
-          : { status: 'CURRENT' as const, evidence: PASS_EVIDENCE }),
+          : { status: 'CURRENT' as const, evidence: PASS_EVIDENCE },
+      ),
       ensure: vi.fn(async (_inspection?: unknown, options?: { requireAggregate?: boolean }) => {
         order.push(`ensure:${options?.requireAggregate === true ? 'aggregate' : 'lap'}`);
         if (options?.requireAggregate === true) aggregateRan = true;
@@ -911,8 +1140,12 @@ describe('Conductor FINISH publication routing', () => {
       stateFilePath: statePath,
       stepRunner: { run: vi.fn(async () => ({ success: true })) },
       finishPublication: { advance },
-      events: new ConductorEventEmitter(), projectRoot: dir, fromStep: 'finish',
-      mode: 'auto', daemon: true, verifyArtifacts: true,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
       config: {
         steps: { manual_test: { disable: true } },
         test_suite: {
@@ -922,7 +1155,9 @@ describe('Conductor FINISH publication routing', () => {
         },
       },
       fullSuiteVerifier: fullSuiteVerifier as never,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     }).run();
 
     // One aggregate run, strictly before the first publication attempt.
@@ -937,31 +1172,51 @@ describe('Conductor FINISH publication routing', () => {
       join(dir, '.pipeline', 'manual-test-results.md'),
       '# Manual Test Results\n\n## Attempt 1\n\n| Story | Result |\n|---|---|\n| Story 1 | PASS |\n',
     );
-    await writeFile(join(dir, '.pipeline', 'manual-test-fail-evidence.json'), JSON.stringify({ codeStamp: 'baseline' }));
+    await writeFile(
+      join(dir, '.pipeline', 'manual-test-fail-evidence.json'),
+      JSON.stringify({ codeStamp: 'baseline' }),
+    );
     await writePrdAuditFixture(dir, 'fixture-run', 'PASS', 'baseline');
-    await writeFile(join(dir, '.pipeline', 'architecture-review-as-built-code-stamp.json'), JSON.stringify({ codeStamp: 'baseline' }));
+    await writeFile(
+      join(dir, '.pipeline', 'architecture-review-as-built-code-stamp.json'),
+      JSON.stringify({ codeStamp: 'baseline' }),
+    );
     await writePrdAuditFixture(dir, 'retained-blocked-verdict', 'PLAN_GAP');
     const persisted = await readState(statePath);
     if (!persisted.ok) throw new Error('test fixture state must be readable');
     await writeState(statePath, {
       ...persisted.value,
-      complexity_tier: 'M', architecture_review: 'skipped',
+      complexity_tier: 'M',
+      architecture_review: 'skipped',
       session_started_at: Date.now() - 60_000,
       coverage_binding: 'done',
-      manual_test: 'skipped', prd_audit: 'done', architecture_review_as_built: 'done',
+      manual_test: 'skipped',
+      prd_audit: 'done',
+      architecture_review_as_built: 'done',
       validation__prd_audit: 'done',
       validation__architecture_review_as_built: 'done',
     } as ConductState);
 
-    const advance = vi.fn(async () => ({ kind: 'complete' } as const));
-    const runnerRun = vi.fn<StepRunner['run']>(async () => { throw new Error('validator remains down'); });
+    const advance = vi.fn(async () => ({ kind: 'complete' }) as const);
+    const runnerRun = vi.fn<StepRunner['run']>(async () => {
+      throw new Error('validator remains down');
+    });
     const runner: StepRunner = { run: runnerRun };
     await new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication: { advance },
-      events: new ConductorEventEmitter(), projectRoot: dir, fromStep: 'finish',
-      mode: 'auto', daemon: true, verifyArtifacts: true, maxRetries: 2,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication: { advance },
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      maxRetries: 2,
       config: { steps: { manual_test: { disable: true } } },
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     }).run();
 
     expect(runnerRun.mock.calls.filter(([step]) => step === 'prd_audit')).toHaveLength(2);
@@ -979,19 +1234,27 @@ describe('Conductor FINISH publication routing', () => {
     if (!persisted.ok) throw new Error('test fixture state must be readable');
     await writeState(statePath, {
       ...persisted.value,
-      complexity_tier: 'M', track: 'product', architecture_review: 'done',
-      manual_test: 'stale', prd_audit: 'stale', architecture_review_as_built: 'done',
+      complexity_tier: 'M',
+      track: 'product',
+      architecture_review: 'done',
+      manual_test: 'stale',
+      prd_audit: 'stale',
+      architecture_review_as_built: 'done',
     });
-    await persistAsBuiltVerdict(dir, {
-      version: 'v2',
-      verdict: 'APPROVED',
-      reachability: [],
-      driftNotes: [],
-    }, {
-      attemptId: 'fixture-run',
-      codeStamp: null,
-      policy: AS_BUILT_FIXTURE_POLICY,
-    });
+    await persistAsBuiltVerdict(
+      dir,
+      {
+        version: 'v2',
+        verdict: 'APPROVED',
+        reachability: [],
+        driftNotes: [],
+      },
+      {
+        attemptId: 'fixture-run',
+        codeStamp: null,
+        policy: AS_BUILT_FIXTURE_POLICY,
+      },
+    );
     const architectureEvidence = join(dir, '.pipeline', 'architecture-review-as-built.md');
     const freshMtime = new Date(Date.now() + 5_000);
     await utimes(architectureEvidence, freshMtime, freshMtime);
@@ -1007,15 +1270,21 @@ describe('Conductor FINISH publication routing', () => {
         return { success: true };
       }),
     };
-    const advance = vi.fn(async () => ({ kind: 'complete' } as const));
+    const advance = vi.fn(async () => ({ kind: 'complete' }) as const);
 
     await new Conductor({
       stateFilePath: statePath,
       stepRunner: runner,
       finishPublication: { advance },
       events,
-      projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true, verifyArtifacts: true,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     }).run();
 
     const after = await readState(statePath);
@@ -1026,7 +1295,9 @@ describe('Conductor FINISH publication routing', () => {
     expect(after.ok && after.value.finish).not.toBe('in_progress');
     expect(after.ok && after.value.architecture_review_as_built).toBe('done');
     expect(verdicts.architecture_review_as_built).toMatchObject({ satisfied: true });
-    await expect(readFile(join(dir, '.pipeline', 'architecture-review-as-built.md'), 'utf8')).resolves.toContain('APPROVED');
+    await expect(readFile(join(dir, '.pipeline', 'architecture-review-as-built.md'), 'utf8')).resolves.toContain(
+      'APPROVED',
+    );
   });
 
   it('preserves green validator evidence across repeated docs-only FINISH laps without rerunning test_suite', async () => {
@@ -1036,12 +1307,22 @@ describe('Conductor FINISH publication routing', () => {
       join(dir, '.pipeline', 'manual-test-results.md'),
       '# Manual Test Results\n\n## Attempt 1 — 2026-08-16T00:00:00Z\n\n| Story | Result |\n|---|---|\n| Story 1 | PASS |\n',
     );
-    await writeFile(join(dir, '.pipeline', 'manual-test-fail-evidence.json'), JSON.stringify({ codeStamp: 'baseline' }));
+    await writeFile(
+      join(dir, '.pipeline', 'manual-test-fail-evidence.json'),
+      JSON.stringify({ codeStamp: 'baseline' }),
+    );
     const persisted = await readState(statePath);
     if (!persisted.ok) throw new Error('test fixture state must be readable');
     await writePrdAuditFixture(dir, 'fixture-run', 'PASS', 'baseline');
-    await utimes(join(dir, '.pipeline', 'prd-audit.json'), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
-    await writeFile(join(dir, '.pipeline', 'architecture-review-as-built-code-stamp.json'), JSON.stringify({ codeStamp: 'baseline' }));
+    await utimes(
+      join(dir, '.pipeline', 'prd-audit.json'),
+      new Date(Date.now() + 60_000),
+      new Date(Date.now() + 60_000),
+    );
+    await writeFile(
+      join(dir, '.pipeline', 'architecture-review-as-built-code-stamp.json'),
+      JSON.stringify({ codeStamp: 'baseline' }),
+    );
     await writeState(statePath, {
       ...persisted.value,
       complexity_tier: 'M',
@@ -1092,7 +1373,8 @@ describe('Conductor FINISH publication routing', () => {
         stdout: args[0] === 'diff' ? 'docs/notes.md\n' : '',
         exitCode: 0,
       }),
-      gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     });
 
     const firstLapState = await readState(statePath);
@@ -1118,10 +1400,12 @@ describe('Conductor FINISH publication routing', () => {
 
     expect(firstLap).toEqual([]);
     expect(secondLap).toEqual([]);
-    expect(failedLap).toEqual([expect.objectContaining({
-      name: 'manual_test',
-      reason: 'manual test evidence contains FAIL rows',
-    })]);
+    expect(failedLap).toEqual([
+      expect.objectContaining({
+        name: 'manual_test',
+        reason: 'manual test evidence contains FAIL rows',
+      }),
+    ]);
     expect(firstFinish.success).toBe(true);
     expect(secondFinish.success).toBe(true);
     expect(runnerRun.mock.calls.map(([step]) => step)).toEqual(['finish', 'finish']);
@@ -1138,14 +1422,16 @@ describe('Conductor FINISH publication routing', () => {
     if (!persisted.ok) throw new Error('test fixture state must be readable');
     await writeState(statePath, {
       ...persisted.value,
-      complexity_tier: 'M', architecture_review: 'skipped', manual_test: 'done',
+      complexity_tier: 'M',
+      architecture_review: 'skipped',
+      manual_test: 'done',
     });
     const events = new ConductorEventEmitter();
     const kickbacks: Array<{ from: StepName; to: StepName }> = [];
     events.on('kickback', (event) => {
       if (event.type === 'kickback') kickbacks.push({ from: event.from, to: event.to });
     });
-    const advance = vi.fn(async () => ({ kind: 'complete' } as const));
+    const advance = vi.fn(async () => ({ kind: 'complete' }) as const);
     const runner: StepRunner = {
       run: vi.fn(async (step) => {
         if (step === 'manual_test') throw ROUTED_SENTINEL;
@@ -1154,9 +1440,18 @@ describe('Conductor FINISH publication routing', () => {
     };
 
     await new Conductor({
-      stateFilePath: statePath, stepRunner: runner, finishPublication: { advance }, events,
-      projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true, verifyArtifacts: true,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      finishPublication: { advance },
+      events,
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     }).run();
 
     expect(advance).not.toHaveBeenCalled();
@@ -1209,9 +1504,7 @@ describe('Conductor FINISH publication routing', () => {
     expect(dispositions).toEqual(['retry_finish']);
     expect(calls[1]?.retryReason).toContain('Retry only the incomplete publication transition.');
     expect(calls[1]?.retryReason).toContain('presentation_repair_failed');
-    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(
-      ROUTED_SENTINEL.message,
-    );
+    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(ROUTED_SENTINEL.message);
   });
 
   it('re-enters FINISH after verified publication progress without charging a retry', async () => {
@@ -1220,7 +1513,8 @@ describe('Conductor FINISH publication routing', () => {
     events.on('step_retry', (event) => {
       if (event.type === 'step_retry') stepRetries.push(event.step);
     });
-    const advance = vi.fn()
+    const advance = vi
+      .fn()
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'ready_pr' } as const)
       .mockResolvedValueOnce({ kind: 'complete' } as const);
     const conductor = new Conductor({
@@ -1257,7 +1551,8 @@ describe('Conductor FINISH publication routing', () => {
     events.on('step_retry', (event) => {
       if (event.type === 'step_retry') stepRetries.push(event.step);
     });
-    const advance = vi.fn()
+    const advance = vi
+      .fn()
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'establish_pr' } as const)
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'write_shipped_record' } as const)
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'judge_pr_prose' } as const)
@@ -1544,23 +1839,42 @@ describe('Conductor FINISH publication routing', () => {
       pr_url: prUrl,
     };
     for (const step of [
-      'bootstrap', 'memory', 'assess', 'explore', 'prd', 'complexity', 'stories',
-      'conflict_check', 'plan', 'coherence_check', 'architecture_diagram',
-      'worktree', 'acceptance_specs', 'build', 'build_review',
-      'test_suite', 'manual_test', 'prd_audit',
-      'architecture_review_as_built', 'rebase',
-    ] satisfies StepName[]) state[step] = 'done';
+      'bootstrap',
+      'memory',
+      'assess',
+      'explore',
+      'prd',
+      'complexity',
+      'stories',
+      'conflict_check',
+      'plan',
+      'coherence_check',
+      'architecture_diagram',
+      'worktree',
+      'acceptance_specs',
+      'build',
+      'build_review',
+      'test_suite',
+      'manual_test',
+      'prd_audit',
+      'architecture_review_as_built',
+      'rebase',
+    ] satisfies StepName[])
+      state[step] = 'done';
     // The as-built review now runs even without an upstream DECIDE review.
     state.architecture_review = 'skipped';
     await writeState(productionStatePath, state as ConductState);
     const runner: StepRunner = {
       run: vi.fn(async (_step, _state, options) => {
         if (options.finishProsePass === 'author') {
-          await writeFile(join(pipeline, 'finish-pr-prose.json'), JSON.stringify({
-            version: 1,
-            title: 'feat: publish coherent finish',
-            body: 'Reader-facing summary of the completed change.',
-          }));
+          await writeFile(
+            join(pipeline, 'finish-pr-prose.json'),
+            JSON.stringify({
+              version: 1,
+              title: 'feat: publish coherent finish',
+              body: 'Reader-facing summary of the completed change.',
+            }),
+          );
         }
         return { success: true, publicationDisposition: { kind: 'accepted' } };
       }),
@@ -1578,11 +1892,12 @@ describe('Conductor FINISH publication routing', () => {
       projectRoot: dir,
       stateFilePath: productionStatePath,
       baseBranch: 'main',
-      git: async (args) => args[0] === 'rev-parse'
-        ? { stdout: 'refs/remotes/origin/feat/finish-publication\n' }
-        : args[0] === 'cat-file'
-          ? { stdout: '', exitCode: 1 }
-          : { stdout: '' },
+      git: async (args) =>
+        args[0] === 'rev-parse'
+          ? { stdout: 'refs/remotes/origin/feat/finish-publication\n' }
+          : args[0] === 'cat-file'
+            ? { stdout: '', exitCode: 1 }
+            : { stdout: '' },
       gh: async (args) => {
         if (args[0] === 'pr' && args[1] === 'view') return { stdout: JSON.stringify(pullRequest) };
         if (args[0] === 'pr' && args[1] === 'edit') {
@@ -1615,10 +1930,18 @@ describe('Conductor FINISH publication routing', () => {
       recordFinish,
     });
     const conductor = new Conductor({
-      stateFilePath: productionStatePath, stepRunner: runner, finishPublication: coordinator,
-      events, projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true,
+      stateFilePath: productionStatePath,
+      stepRunner: runner,
+      finishPublication: coordinator,
+      events,
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
       verifyArtifacts: false,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     });
 
     await conductor.run();
@@ -1653,37 +1976,77 @@ describe('Conductor FINISH publication routing', () => {
     await mkdir(join(dir, '.docs', 'shipped'), { recursive: true });
     await writeFile(join(dir, '.docs', 'shipped', 'finish-publication.md'), '---\nslug: finish-publication\n---\n');
     const state: Record<string, unknown> = {
-      complexity_tier: 'S', track: 'technical', feature_desc: 'finish-publication',
-      worktree_branch: 'feat/finish-publication', pr_url: prUrl,
+      complexity_tier: 'S',
+      track: 'technical',
+      feature_desc: 'finish-publication',
+      worktree_branch: 'feat/finish-publication',
+      pr_url: prUrl,
     };
     for (const step of [
-      'bootstrap', 'memory', 'assess', 'explore', 'prd', 'complexity', 'stories',
-      'conflict_check', 'plan', 'coherence_check', 'architecture_diagram',
-      'worktree', 'acceptance_specs', 'build', 'build_review', 'test_suite', 'manual_test',
-      'prd_audit', 'architecture_review_as_built', 'rebase',
-    ] satisfies StepName[]) state[step] = 'done';
+      'bootstrap',
+      'memory',
+      'assess',
+      'explore',
+      'prd',
+      'complexity',
+      'stories',
+      'conflict_check',
+      'plan',
+      'coherence_check',
+      'architecture_diagram',
+      'worktree',
+      'acceptance_specs',
+      'build',
+      'build_review',
+      'test_suite',
+      'manual_test',
+      'prd_audit',
+      'architecture_review_as_built',
+      'rebase',
+    ] satisfies StepName[])
+      state[step] = 'done';
     state.architecture_review = 'skipped';
     await writeState(productionStatePath, state as ConductState);
     const queuedPublishFailures: Array<{
-      type: 'github_operation_failed'; operation: 'pull-request.edit';
-      target: { kind: 'pull-request'; repository: string; number: number }; error: string; ts: string;
+      type: 'github_operation_failed';
+      operation: 'pull-request.edit';
+      target: { kind: 'pull-request'; repository: string; number: number };
+      error: string;
+      ts: string;
     }> = [];
-    const runner: StepRunner = { run: vi.fn(async (_step, _state, options) => {
-      if (options.finishProsePass === 'author') {
-        await writeFile(join(pipeline, 'finish-pr-prose.json'), JSON.stringify({
-          version: 1,
-          title: 'feat: publish coherent finish',
-          body: 'Reader-facing summary of the completed change.',
-        }));
-      }
-      if (writeFailures) {
-        queuedPublishFailures.push(
-          { type: 'github_operation_failed', operation: 'pull-request.edit', target: { kind: 'pull-request', repository: 'acme/repo', number: 17 }, error: 'first missing-scope error', ts: '2026-10-25T00:00:00.000Z' },
-          { type: 'github_operation_failed', operation: 'pull-request.edit', target: { kind: 'pull-request', repository: 'acme/repo', number: 17 }, error: missingScope, ts: '2026-10-25T00:00:01.000Z' },
-        );
-      }
-      return { success: true };
-    }) };
+    const runner: StepRunner = {
+      run: vi.fn(async (_step, _state, options) => {
+        if (options.finishProsePass === 'author') {
+          await writeFile(
+            join(pipeline, 'finish-pr-prose.json'),
+            JSON.stringify({
+              version: 1,
+              title: 'feat: publish coherent finish',
+              body: 'Reader-facing summary of the completed change.',
+            }),
+          );
+        }
+        if (writeFailures) {
+          queuedPublishFailures.push(
+            {
+              type: 'github_operation_failed',
+              operation: 'pull-request.edit',
+              target: { kind: 'pull-request', repository: 'acme/repo', number: 17 },
+              error: 'first missing-scope error',
+              ts: '2026-10-25T00:00:00.000Z',
+            },
+            {
+              type: 'github_operation_failed',
+              operation: 'pull-request.edit',
+              target: { kind: 'pull-request', repository: 'acme/repo', number: 17 },
+              error: missingScope,
+              ts: '2026-10-25T00:00:01.000Z',
+            },
+          );
+        }
+        return { success: true };
+      }),
+    };
     const events = new ConductorEventEmitter();
     const dispositions: Array<{ reason?: string; detail?: string }> = [];
     const loopHalts: string[] = [];
@@ -1694,10 +2057,15 @@ describe('Conductor FINISH publication routing', () => {
       if (event.type === 'loop_halt') loopHalts.push(event.reason);
     });
     const coordinator = createProductionFinishPublicationCoordinator({
-      projectRoot: dir, stateFilePath: productionStatePath, baseBranch: 'main',
-      git: async (args) => args[0] === 'rev-parse'
-        ? { stdout: 'refs/remotes/origin/feat/finish-publication\n' }
-        : args[0] === 'cat-file' ? { stdout: '', exitCode: 1 } : { stdout: '' },
+      projectRoot: dir,
+      stateFilePath: productionStatePath,
+      baseBranch: 'main',
+      git: async (args) =>
+        args[0] === 'rev-parse'
+          ? { stdout: 'refs/remotes/origin/feat/finish-publication\n' }
+          : args[0] === 'cat-file'
+            ? { stdout: '', exitCode: 1 }
+            : { stdout: '' },
       gh: async (args) => {
         if (args[0] === 'pr' && args[1] === 'view') return { stdout: JSON.stringify(pullRequest) };
         throw new Error(`unexpected gh command: ${args.join(' ')}`);
@@ -1715,9 +2083,18 @@ describe('Conductor FINISH publication routing', () => {
       },
     });
     const conductor = new Conductor({
-      stateFilePath: productionStatePath, stepRunner: runner, finishPublication: coordinator, events,
-      projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true, verifyArtifacts: false,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      stateFilePath: productionStatePath,
+      stepRunner: runner,
+      finishPublication: coordinator,
+      events,
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: false,
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     });
 
     await conductor.run();
@@ -1728,12 +2105,13 @@ describe('Conductor FINISH publication routing', () => {
       expect(halt).toContain('A FINISH pull-request publish failed');
       expect(halt).toContain(missingScope);
       expect(halt).not.toContain('left pr.prose unchanged at placeholder');
-      expect(dispositions).toEqual([expect.objectContaining({
-        reason: 'publication_operation_failed', detail: `pull-request.edit failed: guarded pull-request.edit failed: ${missingScope}`,
-      })]);
-      expect(loopHalts).toEqual([
-        expect.stringContaining('A FINISH pull-request publish failed'),
+      expect(dispositions).toEqual([
+        expect.objectContaining({
+          reason: 'publication_operation_failed',
+          detail: `pull-request.edit failed: guarded pull-request.edit failed: ${missingScope}`,
+        }),
       ]);
+      expect(loopHalts).toEqual([expect.stringContaining('A FINISH pull-request publish failed')]);
       expect(loopHalts[0]).toContain(missingScope);
     } else {
       expect(halt).toContain('The author_pr_prose transition left pr.prose unchanged at placeholder.');
@@ -1766,11 +2144,26 @@ describe('Conductor FINISH publication routing', () => {
       pr_url: prUrl,
     };
     for (const step of [
-      'bootstrap', 'memory', 'assess', 'explore', 'prd', 'complexity', 'stories',
-      'conflict_check', 'plan', 'coherence_check', 'architecture_diagram',
-      'worktree', 'acceptance_specs', 'build', 'build_review',
-      'test_suite', 'architecture_review_as_built', 'rebase',
-    ] satisfies StepName[]) state[step] = 'done';
+      'bootstrap',
+      'memory',
+      'assess',
+      'explore',
+      'prd',
+      'complexity',
+      'stories',
+      'conflict_check',
+      'plan',
+      'coherence_check',
+      'architecture_diagram',
+      'worktree',
+      'acceptance_specs',
+      'build',
+      'build_review',
+      'test_suite',
+      'architecture_review_as_built',
+      'rebase',
+    ] satisfies StepName[])
+      state[step] = 'done';
     // The as-built review runs independently of an upstream DECIDE review.
     state.architecture_review = 'skipped';
     // S-tier features legitimately skip manual testing; the other validators remain green.
@@ -1795,11 +2188,12 @@ describe('Conductor FINISH publication routing', () => {
       projectRoot: dir,
       stateFilePath: productionStatePath,
       baseBranch: 'main',
-      git: async (args) => args[0] === 'rev-parse'
-        ? { stdout: 'refs/remotes/origin/feat/finish-publication\n' }
-        : args[0] === 'cat-file'
-          ? { stdout: '', exitCode: 1 }
-        : { stdout: '' },
+      git: async (args) =>
+        args[0] === 'rev-parse'
+          ? { stdout: 'refs/remotes/origin/feat/finish-publication\n' }
+          : args[0] === 'cat-file'
+            ? { stdout: '', exitCode: 1 }
+            : { stdout: '' },
       gh: async (args) => {
         if (args[0] === 'pr' && args[1] === 'view') return { stdout: JSON.stringify(pullRequest) };
         if (args[0] === 'pr' && args[1] === 'edit') {
@@ -1819,10 +2213,18 @@ describe('Conductor FINISH publication routing', () => {
       },
     });
     const conductor = new Conductor({
-      stateFilePath: productionStatePath, stepRunner: runner, finishPublication: coordinator,
-      events, projectRoot: dir, fromStep: 'finish', mode: 'auto', daemon: true,
+      stateFilePath: productionStatePath,
+      stepRunner: runner,
+      finishPublication: coordinator,
+      events,
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'auto',
+      daemon: true,
       verifyArtifacts: false,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     });
 
     await conductor.run();
@@ -1839,10 +2241,7 @@ describe('Conductor FINISH publication routing', () => {
       'a cited implementation defect',
       'build-review FAIL: src/engine/finish-publication.ts:497 returns an invalid implementation proof',
     ],
-    [
-      'a stale BUILD proof',
-      'stale BUILD proof: .pipeline/gates/build.json predates the current HEAD',
-    ],
+    ['a stale BUILD proof', 'stale BUILD proof: .pipeline/gates/build.json predates the current HEAD'],
   ])('routes %s back to BUILD with its evidence', async (_caseName, evidence) => {
     const calls: Array<{ step: StepName; retryReason?: string }> = [];
     const kickbacks: Array<{ from: StepName; to: StepName; evidence?: string }> = [];
@@ -1890,56 +2289,57 @@ describe('Conductor FINISH publication routing', () => {
     expect(recordedEvidence).toContain(evidence);
     expect(calls.map(({ step }) => step)).not.toContain('remediate');
     expect(dispositions).toEqual(['retry_build']);
-    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(
-      ROUTED_SENTINEL.message,
-    );
+    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(ROUTED_SENTINEL.message);
   });
 
   it.each([
     'implementation_evidence_invalid: Implementation evidence is invalid. Re-run the BUILD verification, then retry FINISH.',
     'rewritten implementation-evidence guidance that deliberately names no gate',
-  ])('names the typed build-review member in the kickback and retry hint without parsing evidence text', async (evidence) => {
-    const calls: Array<{ step: StepName; retryReason?: string }> = [];
-    const kickbacks: Array<{ from: StepName; to: StepName; evidence?: string }> = [];
-    const events = new ConductorEventEmitter();
-    events.on('kickback', (event) => {
-      if (event.type === 'kickback') kickbacks.push(event);
-    });
-    const runner: StepRunner = {
-      run: vi.fn(async (step, _state, options) => {
-        calls.push({ step, retryReason: options?.retryReason });
-        if (step === 'build') throw ROUTED_SENTINEL;
-        return {
-          success: false,
-          publicationDisposition: {
-            kind: 'implementation_invalid',
-            evidence,
-            unsatisfiedMembers: ['build_review'],
-          },
-        };
-      }),
-    };
-    const conductor = new Conductor({
-      stateFilePath: statePath,
-      stepRunner: runner,
-      events,
-      projectRoot: dir,
-      fromStep: 'finish',
-      mode: 'auto',
-      maxRetries: 2,
-      git: async () => ({ stdout: '' }),
-      gh: async () => ({ stdout: '' }),
-      runGh: async () => ({ stdout: '' }),
-      escalateBuildFailure: vi.fn(async () => ({})),
-    });
+  ])(
+    'names the typed build-review member in the kickback and retry hint without parsing evidence text',
+    async (evidence) => {
+      const calls: Array<{ step: StepName; retryReason?: string }> = [];
+      const kickbacks: Array<{ from: StepName; to: StepName; evidence?: string }> = [];
+      const events = new ConductorEventEmitter();
+      events.on('kickback', (event) => {
+        if (event.type === 'kickback') kickbacks.push(event);
+      });
+      const runner: StepRunner = {
+        run: vi.fn(async (step, _state, options) => {
+          calls.push({ step, retryReason: options?.retryReason });
+          if (step === 'build') throw ROUTED_SENTINEL;
+          return {
+            success: false,
+            publicationDisposition: {
+              kind: 'implementation_invalid',
+              evidence,
+              unsatisfiedMembers: ['build_review'],
+            },
+          };
+        }),
+      };
+      const conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        fromStep: 'finish',
+        mode: 'auto',
+        maxRetries: 2,
+        git: async () => ({ stdout: '' }),
+        gh: async () => ({ stdout: '' }),
+        runGh: async () => ({ stdout: '' }),
+        escalateBuildFailure: vi.fn(async () => ({})),
+      });
 
-    await conductor.run();
+      await conductor.run();
 
-    const recordedEvidence = kickbacks.find((event) => event.from === 'finish' && event.to === 'build')?.evidence;
-    const buildHint = calls.find(({ step }) => step === 'build')?.retryReason;
-    expect(recordedEvidence).toContain('build_review');
-    expect(buildHint).toContain('build_review');
-  });
+      const recordedEvidence = kickbacks.find((event) => event.from === 'finish' && event.to === 'build')?.evidence;
+      const buildHint = calls.find(({ step }) => step === 'build')?.retryReason;
+      expect(recordedEvidence).toContain('build_review');
+      expect(buildHint).toContain('build_review');
+    },
+  );
 
   it.each([
     ['failed', 'failed' as const],
@@ -1999,7 +2399,7 @@ describe('Conductor FINISH publication routing', () => {
         maxRetries: 1,
         fullSuiteVerifier: {
           ensure,
-          inspect: async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE } as const),
+          inspect: async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE }) as const,
         },
         git: async () => ({ stdout: '' }),
         gh: async () => ({ stdout: '' }),
@@ -2014,9 +2414,7 @@ describe('Conductor FINISH publication routing', () => {
         test_suite: 'stale',
         build_review: 'stale',
       });
-      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(
-        ROUTED_SENTINEL.message,
-      );
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(ROUTED_SENTINEL.message);
     },
   );
 
@@ -2124,9 +2522,7 @@ describe('Conductor FINISH publication routing', () => {
     const state = await readState(statePath);
     expect(state.ok && state.value.finish).toBe('failed');
     await expect(readFile(join(dir, '.pipeline/HALT.class'), 'utf8')).resolves.toBe('needs-human');
-    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.not.toContain(
-      'judgment_dispatch_failed',
-    );
+    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.not.toContain('judgment_dispatch_failed');
   });
 
   it('halts an unselectable judgment retry without spending the Conductor FINISH attempt', async () => {
@@ -2166,9 +2562,7 @@ describe('Conductor FINISH publication routing', () => {
           }),
         },
       });
-      return result.kind === 'advanced'
-        ? { kind: 'publication_progress', transition: result.transition }
-        : result;
+      return result.kind === 'advanced' ? { kind: 'publication_progress', transition: result.transition } : result;
     });
     const conductor = new Conductor({
       stateFilePath: statePath,
@@ -2193,17 +2587,19 @@ describe('Conductor FINISH publication routing', () => {
     expect(dispositions).toEqual(['human_required']);
     const state = await readState(statePath);
     expect(state.ok && state.value.finish).toBe('failed');
-    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(
-      'author_pr_prose retry cannot run',
-    );
+    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain('author_pr_prose retry cannot run');
   });
 
   it('halts a newly halted judgment retry without spending the Conductor FINISH attempt', async () => {
     const initial = {
       mode: 'daemon',
       intent: { outcome: 'pr', authority: { kind: 'unattended_policy', mode: 'daemon' } },
-      implementationEvidence: 'valid', shipEvidence: 'valid', releaseReadiness: 'valid',
-      branchPushed: 'valid', shippedRecord: 'valid', outcomeRecord: 'missing',
+      implementationEvidence: 'valid',
+      shipEvidence: 'valid',
+      releaseReadiness: 'valid',
+      branchPushed: 'valid',
+      shippedRecord: 'valid',
+      outcomeRecord: 'missing',
       pr: { identity: 'one', url: 'https://example.test/pr/newly-halted', prose: 'stale', ready: false },
     } as const satisfies PublicationSnapshot;
     const newlyHalted = {
@@ -2220,23 +2616,32 @@ describe('Conductor FINISH publication routing', () => {
       if (event.type === 'finish_publication_disposition') dispositions.push(event.disposition);
     });
     const advance = vi.fn(async (): Promise<PublicationDisposition> => {
-      const observe = vi.fn<() => Promise<PublicationSnapshot>>()
+      const observe = vi
+        .fn<() => Promise<PublicationSnapshot>>()
         .mockResolvedValueOnce(initial)
         .mockResolvedValueOnce(newlyHalted);
       const result = await advanceFinishPublication({
         observe,
-        effects: { dispatchJudgment: async () => { throw new Error('response lost'); } },
+        effects: {
+          dispatchJudgment: async () => {
+            throw new Error('response lost');
+          },
+        },
       });
-      return result.kind === 'advanced'
-        ? { kind: 'publication_progress', transition: result.transition }
-        : result;
+      return result.kind === 'advanced' ? { kind: 'publication_progress', transition: result.transition } : result;
     });
     const conductor = new Conductor({
       stateFilePath: statePath,
       stepRunner: { run: vi.fn(async () => ({ success: true })) },
-      finishPublication: { advance }, events, projectRoot: dir, fromStep: 'finish',
-      mode: 'default', maxRetries: 3,
-      git: async () => ({ stdout: '' }), gh: async () => ({ stdout: '' }), runGh: async () => ({ stdout: '' }),
+      finishPublication: { advance },
+      events,
+      projectRoot: dir,
+      fromStep: 'finish',
+      mode: 'default',
+      maxRetries: 3,
+      git: async () => ({ stdout: '' }),
+      gh: async () => ({ stdout: '' }),
+      runGh: async () => ({ stdout: '' }),
     });
 
     await conductor.run();
@@ -2248,46 +2653,44 @@ describe('Conductor FINISH publication routing', () => {
     expect(state.ok && state.value.finish).toBe('failed');
   });
 
-  it.each([
-    { kind: 'complete', reason: 'contradictory' },
-    { kind: 'unknown' },
-  ])('halts unknown publication disposition without broad remediation', async (publicationDisposition) => {
-    const calls: StepName[] = [];
-    const dispositions: string[] = [];
-    const events = new ConductorEventEmitter();
-    events.on('finish_publication_disposition', (event) => {
-      if (event.type === 'finish_publication_disposition') dispositions.push(event.disposition);
-    });
-    const runner: StepRunner = {
-      run: vi.fn(async (step) => {
-        calls.push(step);
-        return { success: false, publicationDisposition };
-      }),
-    };
-    const conductor = new Conductor({
-      stateFilePath: statePath,
-      stepRunner: runner,
-      events,
-      projectRoot: dir,
-      fromStep: 'finish',
-      mode: 'auto',
-      maxRetries: 2,
-      git: async () => ({ stdout: '' }),
-      gh: async () => ({ stdout: '' }),
-      runGh: async () => ({ stdout: '' }),
-      escalateBuildFailure: vi.fn(async () => ({})),
-    });
+  it.each([{ kind: 'complete', reason: 'contradictory' }, { kind: 'unknown' }])(
+    'halts unknown publication disposition without broad remediation',
+    async (publicationDisposition) => {
+      const calls: StepName[] = [];
+      const dispositions: string[] = [];
+      const events = new ConductorEventEmitter();
+      events.on('finish_publication_disposition', (event) => {
+        if (event.type === 'finish_publication_disposition') dispositions.push(event.disposition);
+      });
+      const runner: StepRunner = {
+        run: vi.fn(async (step) => {
+          calls.push(step);
+          return { success: false, publicationDisposition };
+        }),
+      };
+      const conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        fromStep: 'finish',
+        mode: 'auto',
+        maxRetries: 2,
+        git: async () => ({ stdout: '' }),
+        gh: async () => ({ stdout: '' }),
+        runGh: async () => ({ stdout: '' }),
+        escalateBuildFailure: vi.fn(async () => ({})),
+      });
 
-    await conductor.run();
+      await conductor.run();
 
-    expect(calls).toEqual(['finish']);
-    expect(calls).not.toContain('build');
-    expect(calls).not.toContain('remediate');
-    expect(dispositions).toEqual(['human_required']);
-    await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(
-      'publication disposition',
-    );
-  });
+      expect(calls).toEqual(['finish']);
+      expect(calls).not.toContain('build');
+      expect(calls).not.toContain('remediate');
+      expect(dispositions).toEqual(['human_required']);
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain('publication disposition');
+    },
+  );
 
   it.each([
     {
@@ -2311,7 +2714,8 @@ describe('Conductor FINISH publication routing', () => {
     events.on('step_retry', (event) => {
       if (event.type === 'step_retry') stepRetries.push(event.step);
     });
-    const advance = vi.fn()
+    const advance = vi
+      .fn()
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'establish_pr' } as const)
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'write_shipped_record' } as const)
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'establish_pr' } as const)
@@ -2367,7 +2771,8 @@ describe('Conductor FINISH publication routing', () => {
 
     await unlink(join(dir, '.pipeline/HALT'));
     await unlink(join(dir, '.pipeline/HALT.class'));
-    const freshAdvance = vi.fn()
+    const freshAdvance = vi
+      .fn()
       .mockResolvedValueOnce({ kind: 'publication_progress', transition: 'ready_pr' } as const)
       .mockResolvedValueOnce({ kind: 'complete' } as const);
     const fresh = new Conductor({
@@ -2398,23 +2803,38 @@ describe('Conductor FINISH publication routing', () => {
 
   it.each([
     {
-      name: 'a transient retry', behavior: 'retry_then_sentinel', calls: 2, retries: 1,
+      name: 'a transient retry',
+      behavior: 'retry_then_sentinel',
+      calls: 2,
+      retries: 1,
       halt: ROUTED_SENTINEL.message,
     },
     {
-      name: 'retry exhaustion', behavior: 'retry_exhaustion', calls: 3, retries: 2,
+      name: 'retry exhaustion',
+      behavior: 'retry_exhaustion',
+      calls: 3,
+      retries: 2,
       halt: 'FINISH publication retry exhausted: draft_pr_failed',
     },
     {
-      name: 'a non-retryable first observation', behavior: 'non_retryable', calls: 1, retries: 0,
+      name: 'a non-retryable first observation',
+      behavior: 'non_retryable',
+      calls: 1,
+      retries: 0,
       halt: 'draft_pr_lease-rejected is not retryable',
     },
     {
-      name: 'a BUILD kickback', behavior: 'build_kickback', calls: 2, retries: 0,
+      name: 'a BUILD kickback',
+      behavior: 'build_kickback',
+      calls: 2,
+      retries: 0,
       halt: ROUTED_SENTINEL.message,
     },
     {
-      name: 'a human-required result', behavior: 'human_required', calls: 1, retries: 0,
+      name: 'a human-required result',
+      behavior: 'human_required',
+      calls: 1,
+      retries: 0,
       halt: 'operator must reconcile the publication state',
     },
   ] as const)('keeps legacy routing accounting for %s', async ({ behavior, calls: expectedCalls, retries, halt }) => {
@@ -2450,9 +2870,7 @@ describe('Conductor FINISH publication routing', () => {
           publicationDisposition: {
             kind: 'publication_retry',
             transition: 'establish_pr',
-            reason: behavior === 'non_retryable'
-              ? 'draft_pr_lease-rejected'
-              : 'draft_pr_failed',
+            reason: behavior === 'non_retryable' ? 'draft_pr_lease-rejected' : 'draft_pr_failed',
           },
         };
       }),
