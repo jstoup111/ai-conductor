@@ -1,4 +1,9 @@
 import { normalizePlanTaskId, resolvePlanTaskReference } from './plan-task-parse.js';
+import {
+  evaluateVerifiedRepairComparison,
+  type VerifiedRepairComparison,
+  type VerifiedRepairComparisonIdentity,
+} from './verified-repair.js';
 
 /** The versioned, engine-owned output contract for PRD-audit judgments. */
 export const PRD_AUDIT_JUDGMENT_CONTRACT_VERSION = 'v1' as const;
@@ -75,10 +80,14 @@ export interface PrdAuditJudgmentContext {
   /** Compatibility alias for callers that already hold the active-id set. */
   readonly taskIds?: ReadonlySet<string> | readonly string[];
   readonly tasks?: readonly { readonly id: string }[];
+  readonly verifiedRepairComparison?: {
+    readonly priorReferences: readonly string[];
+    readonly identity: VerifiedRepairComparisonIdentity;
+  };
 }
 
 export type ValidatePrdAuditJudgmentResult =
-  | { readonly ok: true; readonly judgment: PrdAuditJudgment }
+  | { readonly ok: true; readonly judgment: PrdAuditJudgment; readonly verifiedRepairComparison?: VerifiedRepairComparison }
   | { readonly ok: false; readonly judgment?: PrdAuditJudgment; readonly diagnostics: readonly string[] };
 
 const NON_BLANK_STRING = { type: 'string', minLength: 1 } as const;
@@ -152,6 +161,7 @@ export const PRD_AUDIT_JUDGMENT_SCHEMA = deepFreeze({
         properties: noOwnerProperties,
       },
     },
+    verifiedRepairComparison: { type: 'object' },
   },
 } as const);
 
@@ -296,13 +306,36 @@ function validBase(value: Record<string, unknown>, field: string, diagnostics: s
 }
 
 /**
+ * Comparison evidence is optional and must never change the ordinary audit
+ * verdict.  Validate the provider-shaped value before handing it to the
+ * eligibility evaluator, whose inputs are deliberately domain typed.
+ */
+function verifiedRepairComparison(value: unknown): VerifiedRepairComparison | undefined {
+  if (!record(value) || !exactKeys(value, ['identity', 'dispositions', 'currentLinks'])) return undefined;
+  if (!record(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate'])) return undefined;
+  const identity = value.identity;
+  if (!nonEmptyText(identity.featureId) || !nonEmptyText(identity.repairId) || !nonEmptyText(identity.reviewedRevision) || identity.gate !== 'prd_audit') return undefined;
+  if (!Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return undefined;
+  if (!value.dispositions.every((row) => {
+    if (!record(row) || !Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key))) return false;
+    if (!nonEmptyText(row.priorReference) || !['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind))) return false;
+    if (row.closure === undefined) return true;
+    return record(row.closure) && exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+      nonEmptyText(row.closure.featureId) && nonEmptyText(row.closure.repairId) && nonEmptyText(row.closure.reviewedRevision) && row.closure.gate === 'prd_audit';
+  })) return undefined;
+  if (!value.currentLinks.every((link) => record(link) && Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) &&
+    nonEmptyText(link.findingId) && (link.priorReference === undefined || nonEmptyText(link.priorReference)))) return undefined;
+  return value as unknown as VerifiedRepairComparison;
+}
+
+/**
  * Validate a provider's terminal structured result and resolve every reference against the
  * independently prepared feature context. The engine, never the reviewer, adds display IDs.
  */
 export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgmentContext): ValidatePrdAuditJudgmentResult {
   const diagnostics: string[] = [];
   if (!record(input)) return { ok: false, diagnostics: ['root must be a judgment object'] };
-  const rootKeys = ['version', 'criterionJudgments', 'noOwnerObservations'];
+  const rootKeys = ['version', 'criterionJudgments', 'noOwnerObservations', 'verifiedRepairComparison'];
   const reviewerAuthorityRootFields = ['accept', 'refuse', 'engineIdentity', 'codeStamp', 'recordedDisposition'];
   const unsupportedRootFields = Object.keys(input).filter((key) => !rootKeys.includes(key));
   if (unsupportedRootFields.length > 0 && unsupportedRootFields.every((field) => reviewerAuthorityRootFields.includes(field))) {
@@ -310,7 +343,8 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
       `root.${field} is an unsupported reviewer-supplied authority field`),
     };
   }
-  if (!exactKeys(input, rootKeys)) {
+  if (!Object.keys(input).every((key) => rootKeys.includes(key)) ||
+    !['version', 'criterionJudgments', 'noOwnerObservations'].every((key) => key in input)) {
     return { ok: false, diagnostics: ['root permits only version, criterionJudgments, and noOwnerObservations'] };
   }
   if (input.version !== PRD_AUDIT_JUDGMENT_CONTRACT_VERSION) {
@@ -473,7 +507,22 @@ export function validatePrdAuditJudgment(input: unknown, context: PrdAuditJudgme
       diagnostics.push(`requirement ${path}:${requirementId} lacks a criterion association or valid PLAN_GAP evidence`);
     }
   }
-  if (diagnostics.length === 0) return { ok: true, judgment };
+  if (diagnostics.length === 0) {
+    if (context.verifiedRepairComparison === undefined || input.verifiedRepairComparison === undefined)
+      return { ok: true, judgment };
+    const comparison = verifiedRepairComparison(input.verifiedRepairComparison);
+    if (comparison === undefined) return { ok: true, judgment };
+    const currentFindingIds = judgment.criterionJudgments
+      .filter((entry) => entry.grade !== 'PASS')
+      .map((entry) => entry.criterionId);
+    const compared = evaluateVerifiedRepairComparison({
+      priorReferences: context.verifiedRepairComparison.priorReferences,
+      currentFindingIds,
+      expectedIdentity: context.verifiedRepairComparison.identity,
+      comparison,
+    });
+    return compared.kind === 'eligible' ? { ok: true, judgment, verifiedRepairComparison: comparison } : { ok: true, judgment };
+  }
   return judgment.criterionJudgments.length > 0 || judgment.noOwnerObservations.length > 0
     ? { ok: false, judgment, diagnostics }
     : { ok: false, diagnostics };

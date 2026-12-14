@@ -33,6 +33,12 @@ export type AsBuiltProviderFinding =
   | { readonly class: 'REMEDIABLE'; readonly reference: AsBuiltGoverningReference; readonly summary: string }
   | { readonly class: 'DESIGN'; readonly reference?: AsBuiltGoverningReference; readonly summary: string };
 
+import {
+  evaluateVerifiedRepairComparison,
+  type VerifiedRepairComparison,
+  type VerifiedRepairComparisonIdentity,
+} from './verified-repair.js';
+
 /** A finding becomes durable only after the engine applies its attempt-qualified id. */
 export type AsBuiltFinding =
   | (AsBuiltProviderFinding & { readonly id: string });
@@ -56,7 +62,7 @@ export type AsBuiltVerdict =
   | (AsBuiltVerdictBase & { readonly verdict: 'BLOCKED'; readonly findings: readonly AsBuiltFinding[]; readonly violations: string; readonly resolution: string });
 
 export type ValidateAsBuiltVerdictResult =
-  | { readonly ok: true; readonly verdict: AsBuiltProviderVerdict }
+  | { readonly ok: true; readonly verdict: AsBuiltProviderVerdict; readonly verifiedRepairComparison?: VerifiedRepairComparison }
   | { readonly ok: false; readonly field: string; readonly requirement: string };
 
 type AsBuiltVerdictRejection = Extract<ValidateAsBuiltVerdictResult, { readonly ok: false }>;
@@ -131,6 +137,17 @@ export const AS_BUILT_VERDICT_SCHEMA = deepFreeze({
     },
     violations: { type: 'string' },
     resolution: { type: 'string' },
+    verifiedRepairComparison: {
+      type: 'object', additionalProperties: false, required: ['identity', 'dispositions', 'currentLinks'],
+      properties: {
+        identity: {
+          type: 'object', additionalProperties: false, required: ['featureId', 'repairId', 'reviewedRevision', 'gate'],
+          properties: { featureId: { type: 'string' }, repairId: { type: 'string' }, reviewedRevision: { type: 'string' }, gate: { const: 'architecture_review_as_built' } },
+        },
+        dispositions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['priorReference', 'kind'], properties: { priorReference: { type: 'string' }, kind: { type: 'string' }, closure: { type: 'object', additionalProperties: false, required: ['featureId', 'repairId', 'reviewedRevision', 'gate'], properties: { featureId: { type: 'string' }, repairId: { type: 'string' }, reviewedRevision: { type: 'string' }, gate: { const: 'architecture_review_as_built' } } } } } },
+        currentLinks: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['findingId'], properties: { findingId: { type: 'string' }, priorReference: { type: 'string' } } } },
+      },
+    },
   },
 } as const);
 
@@ -177,6 +194,37 @@ function unexpectedKey(value: Record<string, unknown>, keys: readonly string[]):
 
 function nonEmptyText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
+}
+
+export function parseVerifiedRepairComparison(value: unknown): VerifiedRepairComparison | undefined {
+  if (!record(value) || !exactKeys(value, ['identity', 'dispositions', 'currentLinks'])) return undefined;
+  if (!record(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate'])) return undefined;
+  const identity = value.identity;
+  if (!nonEmptyText(identity.featureId) || !nonEmptyText(identity.repairId) || !nonEmptyText(identity.reviewedRevision) || identity.gate !== 'architecture_review_as_built') return undefined;
+  if (!Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return undefined;
+  if (!value.dispositions.every((row) => record(row) && Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
+    nonEmptyText(row.priorReference) && ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+    (row.closure === undefined || (record(row.closure) && exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+      nonEmptyText(row.closure.featureId) && nonEmptyText(row.closure.repairId) && nonEmptyText(row.closure.reviewedRevision) && row.closure.gate === 'architecture_review_as_built')))) return undefined;
+  if (!value.currentLinks.every((link) => record(link) && Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) &&
+    nonEmptyText(link.findingId) && (link.priorReference === undefined || nonEmptyText(link.priorReference)))) return undefined;
+  return value as unknown as VerifiedRepairComparison;
+}
+
+export function validateVerifiedRepairComparison(input: {
+  readonly value: unknown;
+  readonly priorReferences: readonly string[];
+  readonly currentFindingIds: readonly string[];
+  readonly identity: VerifiedRepairComparisonIdentity;
+}): VerifiedRepairComparison | undefined {
+  const comparison = parseVerifiedRepairComparison(input.value);
+  if (comparison === undefined) return undefined;
+  return evaluateVerifiedRepairComparison({
+    priorReferences: input.priorReferences,
+    currentFindingIds: input.currentFindingIds,
+    expectedIdentity: input.identity,
+    comparison,
+  }).kind === 'eligible' ? comparison : undefined;
 }
 
 function rejected(field: string, requirement: string): AsBuiltVerdictRejection {
@@ -321,7 +369,7 @@ export function validateAsBuiltVerdict(input: unknown): ValidateAsBuiltVerdictRe
   if ((input.verdict === 'APPROVED' || input.verdict === 'APPROVED WITH DRIFT NOTES') && input.outcomeDelivered === false) {
     return rejected('outcomeDelivered', `an undelivered outcome contradicts an ${input.verdict} verdict; use PLAN_GAP or BLOCKED`);
   }
-  const value = withoutForeignVariantFields(input);
+  const value = withoutForeignVariantFields(Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'verifiedRepairComparison')));
   if (value.version !== AS_BUILT_VERDICT_CONTRACT_VERSION) return rejected('version', `the contract version ${AS_BUILT_VERDICT_CONTRACT_VERSION} is required`);
   if (!AS_BUILT_VERDICTS.includes(value.verdict as typeof AS_BUILT_VERDICTS[number])) return rejected('verdict', `one of ${AS_BUILT_VERDICTS.join(', ')} is required`);
   const reachability = parseReachability(value.reachability);

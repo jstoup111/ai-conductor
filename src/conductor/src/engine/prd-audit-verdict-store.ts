@@ -7,6 +7,7 @@ import {
   isPrdAuditNoOwnerOrdinal,
   type PrdAuditJudgment,
 } from './prd-audit-contract.js';
+import type { VerifiedRepairComparison } from './verified-repair.js';
 
 /** Engine-owned authority; the adjacent Markdown report is only a derived view. */
 export const PRD_AUDIT_VERDICT_PATH = '.pipeline/prd-audit.json';
@@ -38,6 +39,11 @@ export interface PersistedPrdAuditVerdict {
   readonly diagnostics: readonly string[];
   /** Engine-derived routing/display projections, never reviewer or operator authority. */
   readonly recordedDispositions: readonly PrdAuditRecordedDisposition[];
+  /**
+   * Optional exception evidence.  Ordinary PRD-audit verdicts deliberately
+   * retain their original envelope and carry no inferred comparison.
+   */
+  readonly verifiedRepairComparison?: VerifiedRepairComparison;
 }
 
 export type ReadPrdAuditVerdictResult =
@@ -115,6 +121,22 @@ function validRecordedDisposition(value: unknown): value is PrdAuditRecordedDisp
     nonEmptyText(value.criterionId) && (value.grade === 'PLAN_GAP' || value.grade === 'OVER_SCOPE') &&
     (value.decision === 'record' || value.decision === 'accept' || value.decision === 'refuse') &&
     nonEmptyText(value.rationale) && nonEmptyText(value.authority);
+}
+
+function validVerifiedRepairComparison(value: unknown): value is VerifiedRepairComparison {
+  if (!isRecord(value) || !exactKeys(value, ['identity', 'dispositions', 'currentLinks']) ||
+    !isRecord(value.identity) || !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']) ||
+    !nonEmptyText(value.identity.featureId) || !nonEmptyText(value.identity.repairId) ||
+    !nonEmptyText(value.identity.reviewedRevision) || value.identity.gate !== 'prd_audit' ||
+    !Array.isArray(value.dispositions) || !Array.isArray(value.currentLinks)) return false;
+  return value.dispositions.every((row) => isRecord(row) &&
+    Object.keys(row).every((key) => ['priorReference', 'kind', 'closure'].includes(key)) &&
+    nonEmptyText(row.priorReference) && ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+    (row.closure === undefined || (isRecord(row.closure) && exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+      nonEmptyText(row.closure.featureId) && nonEmptyText(row.closure.repairId) && nonEmptyText(row.closure.reviewedRevision) && row.closure.gate === 'prd_audit')),
+  ) && value.currentLinks.every((link) => isRecord(link) &&
+    Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) && nonEmptyText(link.findingId) &&
+    (link.priorReference === undefined || nonEmptyText(link.priorReference)));
 }
 
 /** Render a human-readable view. No machine reader may treat this text as authority. */
@@ -208,10 +230,11 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: unsupported typed evidence version ${raw.judgment.version}`,
     };
   }
-  if (!isRecord(raw) || !exactKeys(raw, ['attemptId', 'codeStamp', 'complete', 'judgment', 'diagnostics', 'recordedDispositions']) ||
+  if (!isRecord(raw) || !Object.keys(raw).every((key) => ['attemptId', 'codeStamp', 'complete', 'judgment', 'diagnostics', 'recordedDispositions', 'verifiedRepairComparison'].includes(key)) ||
     !nonEmptyText(raw.attemptId) || (raw.codeStamp !== null && !nonEmptyText(raw.codeStamp)) || typeof raw.complete !== 'boolean' ||
     !validJudgment(raw.judgment) || !Array.isArray(raw.diagnostics) || !raw.diagnostics.every(nonEmptyText) ||
-    !Array.isArray(raw.recordedDispositions) || !raw.recordedDispositions.every(validRecordedDisposition)) {
+    !Array.isArray(raw.recordedDispositions) || !raw.recordedDispositions.every(validRecordedDisposition) ||
+    (raw.verifiedRepairComparison !== undefined && !validVerifiedRepairComparison(raw.verifiedRepairComparison))) {
     return { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid persisted envelope` };
   }
   return {
@@ -223,6 +246,7 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       judgment: raw.judgment,
       diagnostics: raw.diagnostics,
       recordedDispositions: raw.recordedDispositions,
+      ...(raw.verifiedRepairComparison === undefined ? {} : { verifiedRepairComparison: raw.verifiedRepairComparison }),
     },
   };
 }
