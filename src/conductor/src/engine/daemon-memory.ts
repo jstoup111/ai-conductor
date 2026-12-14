@@ -24,6 +24,11 @@ export interface ExecutorChildMemorySamplerOptions {
   clearInterval?: (timer: ReturnType<typeof setInterval>) => void;
 }
 
+export interface DaemonProcessMemorySamplerOptions extends ExecutorChildMemorySamplerOptions {
+  memoryUsage?: () => NodeJS.MemoryUsage;
+  pid?: number;
+}
+
 function shouldRecordProcessSample(last: { rss: number; at: number } | undefined, rss: number, now: number): boolean {
   if (last === undefined) return true;
   if (Math.abs(rss - last.rss) / last.rss >= 0.1) return true;
@@ -71,6 +76,39 @@ export function startExecutorChildMemorySampler(
     void sample();
   }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
   return { sample, stop: () => cancel(timer) };
+}
+
+/** Samples the supervisor and its live executor children on the same cadence. */
+export function startDaemonProcessMemorySampler(
+  events: ConductorEventEmitter,
+  children: () => readonly RunningExecutorChild[],
+  options: DaemonProcessMemorySamplerOptions = {},
+): { sample: () => Promise<void>; stop: () => void } {
+  const childSampler = startExecutorChildMemorySampler(events, children, { ...options, setInterval: () => undefined as unknown as ReturnType<typeof setInterval> });
+  const reader = options.readProcessMemory ?? readProcessMemory;
+  const usage = options.memoryUsage ?? process.memoryUsage;
+  const pid = options.pid ?? process.pid;
+  const now = options.now ?? (() => new Date());
+  let last: { rss: number; at: number } | undefined;
+  const sample = async (): Promise<void> => {
+    await childSampler.sample();
+    const observed = await reader(pid);
+    if (observed === undefined) return;
+    const at = now();
+    if (!shouldRecordProcessSample(last, observed.rss, at.getTime())) return;
+    const heap = usage();
+    await events.emit({
+      type: 'daemon_memory_sample', source: 'daemon', boundary: 'interval', pid,
+      rss: observed.rss, heapUsed: heap.heapUsed, heapTotal: heap.heapTotal, external: heap.external,
+      ...(observed.peakRss === undefined ? {} : { peakRss: observed.peakRss }),
+      ...(observed.controlGroup === undefined ? {} : { controlGroup: observed.controlGroup }),
+    });
+    last = { rss: observed.rss, at: at.getTime() };
+  };
+  const schedule = options.setInterval ?? ((callback, milliseconds) => setInterval(callback, milliseconds));
+  const cancel = options.clearInterval ?? ((timer) => clearInterval(timer));
+  const timer = schedule(() => { void sample(); }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
+  return { sample, stop: () => { childSampler.stop(); cancel(timer); } };
 }
 
 /** The operator-configured heap-dump threshold and retention; absent keys keep the defaults. */

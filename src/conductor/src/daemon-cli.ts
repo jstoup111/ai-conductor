@@ -92,7 +92,7 @@ import {
   withFeatureEventPersistence,
   withSessionEventTail,
 } from './engine/event-persister.js';
-import { heapDumpOptionsFromConfig, startDaemonMemorySampler } from './engine/daemon-memory.js';
+import { heapDumpOptionsFromConfig, startDaemonMemorySampler, startDaemonProcessMemorySampler } from './engine/daemon-memory.js';
 import {
   formatSessionOccurrence,
   renderedEventTypes,
@@ -1952,6 +1952,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       }
     },
   };
+  const daemonProcessMemorySampler = startDaemonProcessMemorySampler(events, () => childExecutor.runningChildren());
   stopChildExecutors = () => childExecutor.stopAll();
   abortChildBroker = () => executorBroker.abortAll();
   // Reap a predecessor's durable child references before the scheduler can
@@ -3031,6 +3032,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   removeDaemonOtelSighupHandler();
   removeDaemonOtelSigintHandler();
   daemonMemorySampler.stop();
+  daemonProcessMemorySampler.stop();
   daemonEventPersistence.stop();
   // A finite daemon invocation (including test/CLI bounded runs) has no
   // remaining work for the process-level signal handler to coordinate.

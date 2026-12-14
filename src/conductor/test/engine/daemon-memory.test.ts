@@ -8,12 +8,29 @@ import {
   DEFAULT_HEAP_DUMP_RETENTION,
   DEFAULT_HEAP_DUMP_THRESHOLD_MB,
   heapDumpOptionsFromConfig,
+  startDaemonProcessMemorySampler,
   startExecutorChildMemorySampler,
   startDaemonMemorySampler,
 } from '../../src/engine/daemon-memory.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 
 describe('startDaemonMemorySampler', () => {
+  // Covers: S1.4, S1.6, S1.7
+  it('records an interval sample for the daemon with OS memory and V8 heap fields', async () => {
+    const events = new ConductorEventEmitter();
+    const samples: Record<string, unknown>[] = [];
+    events.on('daemon_memory_sample', (event) => samples.push(event as Record<string, unknown>));
+    const sampler = startDaemonProcessMemorySampler(events, () => [], {
+      pid: 42,
+      memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
+      readProcessMemory: async () => ({ rss: 100, controlGroup: '/scope' }),
+      setInterval: () => ({} as ReturnType<typeof setInterval>), clearInterval: () => {},
+    });
+    try {
+      await sampler.sample();
+      expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'interval', pid: 42, rss: 100, heapUsed: 2, heapTotal: 3, external: 4, controlGroup: '/scope' })]);
+    } finally { sampler.stop(); }
+  });
   // Covers: S1.1, S1.2, S1.3, S1.4, S1.5
   it('records first, materially changed, and five-minute-due child memory samples without stopping for missing children', async () => {
     const events = new ConductorEventEmitter();
