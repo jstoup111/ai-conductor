@@ -2003,6 +2003,13 @@ describe('build_review runner scope decisions', () => {
       const customScope = JSON.parse(
         await readFile(join(dir, '.pipeline', 'build-review', 'lap-custom-after', 'portable.json'), 'utf8'),
       ).reviewScope;
+      const expectedReplayCarryScope = {
+        mode: 'delta',
+        carriedHunks: [expect.objectContaining({ path: 'src/scope.ts', contentHash: hunk.contentHash })],
+        deltaHunks: [],
+      };
+      expect(builtinScope).toMatchObject(expectedReplayCarryScope);
+      expect(customScope).toMatchObject(expectedReplayCarryScope);
       expect({
         mode: customScope.mode,
         carriedHunks: customScope.carriedHunks,
