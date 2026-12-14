@@ -255,6 +255,7 @@ describe('architecture_review_as_built native-schema dispatch', () => {
   });
 
   // Covers: task:12
+  // Covers: task:3
   it('stamps identical provider findings with distinct attempt-qualified ids', async () => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-finding-stamps-'));
     dirs.push(projectDir);

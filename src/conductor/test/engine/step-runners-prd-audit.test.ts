@@ -151,6 +151,7 @@ const passingJudgment = {
 };
 
 describe('PRD audit typed provider dispatch', () => {
+  // Covers: task:3
   it('dispatches a committed coherence-waived FR and settles the complete verdict', async () => {
     const root = await fixture({ waivedRequirement: true });
     const { invoke, runner: subject } = runner(root, { success: true, output: 'done', finalStructuredResult: passingJudgment } as InvokeResult);
@@ -167,6 +168,13 @@ describe('PRD audit typed provider dispatch', () => {
     expect(dispatchedProjection(invoke).prd.waivedRequirements).not.toContainEqual(expect.objectContaining({ requirementId: 'FR-1' }));
     const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
     expect(persisted).toMatchObject({ complete: true, diagnostics: [] });
+    expect(persisted.reviewCoverage).toMatchObject({
+      gate: 'prd_audit',
+      attempt: expect.any(String),
+      engineContentStamp: expect.any(String),
+      policyDigest: expect.stringMatching(/^sha256:/),
+      sourceDigest: expect.stringMatching(/^sha256:/),
+    });
     expect(persisted.judgment.criterionJudgments).not.toContainEqual(expect.objectContaining({ grade: 'PLAN_GAP' }));
   });
 
