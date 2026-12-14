@@ -2718,8 +2718,11 @@ async function applicableOriginalPass(
 ): Promise<{ verdict: GateVerdict; priorLinks?: readonly ReplayPreservationLink[] } | undefined> {
   const verdict = await readVerdict(projectRoot, gate, isRegionStep(gate) ? child : undefined);
   if (!isApplicableOriginalPass(verdict)) return undefined;
-  const coverage = await currentGateReviewCoverage(projectRoot, gate);
-  if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return undefined;
+  const requiresCoverage = gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
+  if (requiresCoverage) {
+    const coverage = await currentGateReviewCoverage(projectRoot, gate);
+    if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return undefined;
+  }
   const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
   if (!git || !identity) return undefined;
   if (verdict!.preservation) {

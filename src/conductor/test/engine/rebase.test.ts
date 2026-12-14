@@ -1461,7 +1461,7 @@ describe('engine/rebase — applyRebaseVerdicts (FR-4/FR-5)', () => {
     expect(byGate.prd_audit.surface).toEqual(['<.docs/stories/|.docs/specs/>']);
     // The as-built review consumes the review decision inputs.
     expect(byGate.architecture_review_as_built.surface).toEqual([
-      '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/>',
+      '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/|.docs/architecture/>',
     ]);
     expect(byGate.prd_audit.deltaConsidered).toEqual([]);
     // The as-built review sees neither feature runtime nor declared inputs.

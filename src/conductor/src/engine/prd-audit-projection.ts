@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative } from 'node:path';
 
-import { buildArtifactResolutionContext, resolveFeaturePlanPath, resolveFeaturePrdPaths } from './artifacts.js';
 import { AcceptedWideningDecisionStore, type AcceptedWideningDecision } from './accepted-widenings.js';
 import {
   prdWideningCasesForState,
@@ -697,6 +696,12 @@ export async function buildPrdAuditProjection(
   limitOverrides: Partial<PrdAuditProjectionLimits> = {},
   dispatchingAttemptId?: string,
 ): Promise<PrdAuditProjectionResult> {
+  // `artifacts` reads typed audit verdicts for gate completion, which in turn
+  // import this projection. Resolve this shared selection seam only when an
+  // audit is actually built so the projection stays below that completion
+  // layer (and its static dependency graph remains acyclic).
+  const { buildArtifactResolutionContext, resolveFeaturePlanPath, resolveFeaturePrdPaths } =
+    await import('./artifacts.js');
   const planPath = await resolveFeaturePlanPath(projectRoot, featureDesc);
   if (!planPath) return { ok: false, fault: { dimension: 'plan', detail: 'active plan is unavailable' } };
 

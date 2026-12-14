@@ -56,6 +56,12 @@ function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+/** Typed coverage transports reviewer judgment only. Suite and manual gates
+ * retain their existing tree/runtime-specific replay authorities. */
+function requiresReviewCoverage(gate: string): boolean {
+  return gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
+}
+
 function sameReplay(left: ReplayEvidence, right: ReplayEvidence): boolean {
   return (
     left.preRebaseHead === right.preRebaseHead &&
@@ -290,8 +296,10 @@ export async function replayBoundAuthorityLinks(
     if (await hasOutstandingVerificationRepair(ctx.projectRoot)) return null;
 
     const authority = preserved.preservation;
-    const coverage = await currentGateReviewCoverage(ctx.projectRoot, gate as StepName);
-    if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return null;
+    if (requiresReviewCoverage(gate)) {
+      const coverage = await currentGateReviewCoverage(ctx.projectRoot, gate as StepName);
+      if (coverage === null || compareReviewCoverage(coverage, coverage).kind !== 'available') return null;
+    }
     if (
       authority.gate !== gate ||
       authority.original.codeStamp !== codeStamp ||
@@ -342,14 +350,10 @@ export async function replayBoundAuthorityLinks(
     const inferredCurrent: ReplayPreservationLink = { operationId: authority.operationId, replay };
     const links = authority.links === undefined ? [inferredCurrent] : authority.links;
     if (!validReplayPreservationLinks(links)) return null;
-    // The first link may start after a bookkeeping commit, but only when the
-    // same reviewed inputs remain unchanged. Missing ancestry is still an
-    // unproved link, never a partial carry.
-    if (
-      !links[0] ||
-      (await ctx.git(['merge-base', '--is-ancestor', authority.original.codeStamp, links[0].replay.preRebaseHead]))
-        .exitCode !== 0
-    )
+    // A preservation chain must account for every replay. An ancestry-only
+    // check would let a missing intermediate move be silently skipped.
+    if (!links[0] || links[0].replay.preRebaseHead !== authority.original.codeStamp) return null;
+    if (links.some((link, index) => index > 0 && links[index - 1]!.replay.completedHead !== link.replay.preRebaseHead))
       return null;
     const finalLink = links.at(-1);
     if (!finalLink || finalLink.operationId !== authority.operationId || !sameReplay(finalLink.replay, replay))

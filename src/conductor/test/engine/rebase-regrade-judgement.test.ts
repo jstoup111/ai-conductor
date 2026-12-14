@@ -35,6 +35,24 @@ vi.mock('../../src/engine/gate-code-validity.js', async (importOriginal) => {
     isApplicableOriginalPass: (verdict: { satisfied?: unknown } | null | undefined) => verdict?.satisfied === true,
     gateVerdictStillValid: async () => 'preserve',
     currentPreservedJudgeIdentity: async () => ({ codeStamp: 'stamp' }),
+    // Coverage transport is independently verified in review-coverage tests;
+    // these cases isolate the semantic regrade seam after that authority has
+    // already admitted the candidate.
+    currentGateReviewCoverage: async (gate: string) => ({
+      version: 1,
+      scope: { feature: 'fixture' },
+      gate,
+      attempt: 'fixture-attempt',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      engineContentStamp: 'e'.repeat(12),
+      bundle: 'fixture-bundle',
+      projectionVersion: 'fixture-projection',
+      contractVersion: 'fixture-contract',
+      units: [{ key: 'fixture-unit', references: [{ kind: 'git-object', value: 'f'.repeat(40) }] }],
+    }),
   };
 });
 
