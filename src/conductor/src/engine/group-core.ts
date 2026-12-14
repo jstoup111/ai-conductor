@@ -419,6 +419,18 @@ export interface GroupBranchRetry extends GroupBranchLifecycleBase {
   attempt: number;
 }
 
+/** One rate-limit wait observed before the branch is eligible to dispatch again. */
+export interface GroupBranchRateLimitWait extends GroupBranchLifecycleBase {
+  /** Rounded-up duration until the episode's bounded deadline. */
+  waitSeconds: number;
+  /** The bounded epoch-millisecond deadline given to the shared episode. */
+  deadline: number;
+  /** Closed reason retained on the existing rate-limit event schema. */
+  reason?: "usage-exhausted";
+  /** Provider identity only when the runner supplied a non-empty value. */
+  provider?: string;
+}
+
 /** One admitted branch has returned its final outcome, before caller join work. */
 export interface GroupBranchSettlement extends GroupBranchLifecycleBase {
   outcome: BranchOutcome;
@@ -437,6 +449,7 @@ export interface GroupBranchLifecycleObserver {
   onAdmitted(observation: GroupBranchAdmission): void | Promise<void>;
   onAttempt(observation: GroupBranchAttempt): void | Promise<void>;
   onRetry(observation: GroupBranchRetry): void | Promise<void>;
+  onRateLimitWait?(observation: GroupBranchRateLimitWait): void | Promise<void>;
   onSettled(observation: GroupBranchSettlement): void | Promise<void>;
 }
 
@@ -630,6 +643,7 @@ export async function runGroupBranch(
         await observer.onAttempt(observation);
       },
       onRetry: (observation) => observer.onRetry(observation),
+      onRateLimitWait: (observation) => observer.onRateLimitWait?.(observation),
       // The outer exit point below is the sole settlement owner.
       onSettled: () => undefined,
     },
@@ -857,9 +871,19 @@ async function runGroupBranchInner(
       const rateLimitNow = Date.now();
       const requestedDeadline = result.deadline ?? rateLimitNow + (result.waitSeconds ?? 300) * 1000;
       const deadline = Math.min(requestedDeadline, rateLimitNow + MAX_PROVIDER_SUPPRESSION_MS);
+      const waitSeconds = Math.max(1, Math.ceil((deadline - rateLimitNow) / 1000));
       const provider = typeof result.actualProvider === "string" && result.actualProvider.trim() !== ""
         ? result.actualProvider
         : undefined;
+      await deps.lifecycleObserver.onRateLimitWait?.({
+        member: member.name,
+        skill: member.skill,
+        ...(deps.executionContext === undefined ? {} : { executionContext: deps.executionContext }),
+        waitSeconds,
+        deadline,
+        ...(result.usageExhausted === true ? { reason: "usage-exhausted" as const } : {}),
+        ...(provider === undefined ? {} : { provider }),
+      });
       if (result.usageExhausted === true && provider !== undefined) {
         deps.providerAvailability?.suppress(provider, deadline);
         await deps.onProviderSuppressed?.(provider, deadline);

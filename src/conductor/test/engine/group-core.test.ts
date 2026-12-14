@@ -1817,6 +1817,100 @@ describe("group-core: complete member lifecycle observations (Task 11)", () => {
     expect(lifecycle.settlements).toEqual([expect.objectContaining({ outcome })]);
   });
 
+  it("reports a rate-limit wait with the member, whole-second wait, and deadline before redispatch", async () => {
+    const now = 1_000_000;
+    const deadline = now + 61_001;
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const events: string[] = [];
+    const waits: unknown[] = [];
+    const runner = {
+      calls: [] as StepName[],
+      run: async (step: StepName) => {
+        runner.calls.push(step);
+        events.push(`dispatch:${runner.calls.length}`);
+        return runner.calls.length === 1
+          ? { success: false, rateLimited: true, deadline }
+          : { success: true };
+      },
+    };
+    const lifecycleObserver = {
+      ...TEST_LIFECYCLE_OBSERVER,
+      onRateLimitWait: (observation: unknown) => {
+        waits.push(observation);
+        events.push("wait");
+      },
+    } as GroupBranchLifecycleObserver & {
+      onRateLimitWait(observation: unknown): void;
+    };
+
+    const outcome = await runGroupBranch(
+      member(),
+      fakeState,
+      { stepRunner: runner, lifecycleObserver },
+      1,
+    );
+
+    expect(outcome).toEqual({ kind: "verdict", verdict: "pass" });
+    expect(waits).toEqual([{
+      member: "manual_test",
+      skill: "manual-test",
+      waitSeconds: 62,
+      deadline,
+    }]);
+    expect(events).toEqual(["dispatch:1", "wait", "dispatch:2"]);
+  });
+
+  it("reports only closed usage-exhaustion facts for a rate-limit wait", async () => {
+    const deadline = Date.now() + 60_000;
+    const waits: unknown[] = [];
+    const lifecycleObserver = {
+      ...TEST_LIFECYCLE_OBSERVER,
+      onRateLimitWait: (observation: unknown) => { waits.push(observation); },
+    } as GroupBranchLifecycleObserver & {
+      onRateLimitWait(observation: unknown): void;
+    };
+
+    await runGroupBranch(
+      member(),
+      fakeState,
+      {
+        stepRunner: scriptedRunner([
+          { success: false, rateLimited: true, usageExhausted: true, actualProvider: "codex", output: "secret provider output", deadline },
+          { success: true },
+        ]),
+        lifecycleObserver,
+      },
+      1,
+    );
+
+    expect(waits).toEqual([expect.objectContaining({
+      member: "manual_test",
+      reason: "usage-exhausted",
+      provider: "codex",
+      deadline,
+    })]);
+    expect(JSON.stringify(waits)).not.toContain("secret provider output");
+  });
+
+  it("does not report a rate-limit wait for an ordinary retryable failure", async () => {
+    const waits: unknown[] = [];
+    const lifecycleObserver = {
+      ...TEST_LIFECYCLE_OBSERVER,
+      onRateLimitWait: (observation: unknown) => { waits.push(observation); },
+    } as GroupBranchLifecycleObserver & {
+      onRateLimitWait(observation: unknown): void;
+    };
+
+    await runGroupBranch(
+      member(),
+      fakeState,
+      { stepRunner: scriptedRunner([{ success: false, output: "ordinary failure" }, { success: true }]), lifecycleObserver },
+      2,
+    );
+
+    expect(waits).toEqual([]);
+  });
+
   it("reports thrown work attempts and settles their exhausted outcome exactly once", async () => {
     const lifecycle = lifecycleRecorder();
     const runner = {
