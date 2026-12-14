@@ -221,6 +221,7 @@ import {
   type BuildReviewBranchArtifactWrite,
   type BuildReviewBranchProvenance,
   type BuildReviewCustomArtifactMember,
+  type BuildReviewReplayCarriedHunk,
 } from './build-review-artifacts.js';
 import {
   joinBuildReviewRubricOutcomes,
@@ -264,6 +265,7 @@ import {
   projectBuildReviewSuppressionEntries,
 } from './build-review-suppression-history.js';
 import { bumpMechanicalFaultsInLedger, MAX_MECHANICAL_FAULTS_BUILD_REVIEW } from './kickback-ledger.js';
+import { readVerdict } from './gate-verdicts.js';
 
 import {
   deriveBuildReviewInfrastructureFailureReason,
@@ -3909,6 +3911,61 @@ export class DefaultStepRunner implements StepRunner {
       );
       return artifacts.filter((artifact): artifact is NonNullable<typeof artifact> => artifact !== undefined);
     };
+    // A matching hunk hash is never sufficient by itself: an applied replay
+    // operation must have preserved build review before a prior lap can cross
+    // a new merge base.  The old lap's frozen scope supplies the bounded
+    // candidates; absent or mismatched authority leaves the existing full
+    // frontier intact.
+    const replayOperation = (await readVerdict(this.projectDir, 'rebase'))?.rebaseOperation;
+    const replayCarriesFor = (
+      rubric: string,
+      artifacts: readonly BuildReviewBranchArtifact[],
+      current: readonly import('./build-review-projections.js').ChangedFileReference[],
+    ): readonly BuildReviewReplayCarriedHunk[] => {
+      if (
+        replayOperation?.status !== 'applied' ||
+        !replayOperation.transition.preserved.includes('build_review')
+      )
+        return [];
+      const candidates = artifacts.filter(
+        (artifact) =>
+          artifact.result.kind === 'judged' &&
+          artifact.reviewScope !== undefined &&
+          !('kind' in artifact.reviewScope) &&
+          artifact.reviewScope.headSha === replayOperation.replay.preRebaseHead,
+      ) as readonly (BuildReviewBranchArtifact & {
+        readonly reviewScope: import('./build-review-artifacts.js').BuildReviewReviewScope;
+      })[];
+      const previous = candidates.reduce<(typeof candidates)[number] | undefined>(
+        (latest, artifact) =>
+          latest === undefined || artifact.reviewScope.sequence > latest.reviewScope.sequence ? artifact : latest,
+        undefined,
+      );
+      if (previous === undefined) return [];
+      const currentByIdentity = new Map<string, import('./build-review-artifacts.js').ReviewedHunk[]>();
+      for (const file of current) {
+        for (const hunk of file.hunks) {
+          const identity = `${file.path}\u0000${hunk.contentHash}`;
+          const matches = currentByIdentity.get(identity) ?? [];
+          matches.push({ path: file.path, contentHash: hunk.contentHash });
+          currentByIdentity.set(identity, matches);
+        }
+      }
+      return previous.reviewScope.reviewedHunks.flatMap((prior) => {
+        const matches = currentByIdentity.get(`${prior.path}\u0000${prior.contentHash}`) ?? [];
+        if (matches.length !== 1) return [];
+        const currentHunk = matches[0]!;
+        return [{
+          rubric,
+          predecessorLapId: previous.lapId,
+          prior,
+          current: currentHunk,
+          contextHash: `sha256:${createHash('sha256')
+            .update(`${prior.path}\u0000${prior.contentHash}\u0000${currentHunk.contentHash}`)
+            .digest('hex')}`,
+        }];
+      });
+    };
     // Candidate ids are the frozen evidence records that back the current
     // source snapshot's uncertain candidates.  Other evidence records (for
     // example established targets) must not revive an old indeterminate
@@ -4053,6 +4110,7 @@ export class DefaultStepRunner implements StepRunner {
             }),
       });
       const artifacts = await priorArtifactsFor(entry.id);
+      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, scopeChangedFiles);
       const sources = artifacts.flatMap((artifact) => judgedSourcesFor(entry.id, artifact));
       const unknownSources =
         entry.id !== 'testQuality'
@@ -4115,6 +4173,7 @@ export class DefaultStepRunner implements StepRunner {
               ]
             : [],
         ),
+        replayCarriedHunks,
         nonBlockingSourceIds: nonBlockingSourcesFor(entry.id, artifacts, entry.policy),
         rubric: entry.id,
       });
@@ -4126,6 +4185,7 @@ export class DefaultStepRunner implements StepRunner {
         policyIdentity,
         rubric: entry.id,
         priorLaps: artifacts.map((artifact) => ({ lapId: artifact.lapId, reviewScope: artifact.reviewScope })),
+        replayCarriedHunks,
         settledHunks: settled,
         openSourceUnmapped: hasUnappliedLiveSourceWithoutCurrentHunk({
           sources,
@@ -4179,6 +4239,7 @@ export class DefaultStepRunner implements StepRunner {
       policyIdentity: string,
     ): Promise<import('./build-review-artifacts.js').BuildReviewReviewScope | undefined> => {
       const artifacts = await priorArtifactsFor(entry.id);
+      const replayCarriedHunks = replayCarriesFor(entry.id, artifacts, changedFiles);
       const sources = artifacts.flatMap((artifact) => customJudgedSourcesFor(entry.id, artifact));
       const settled = settledBuildReviewHunks({
         changedFiles,
@@ -4198,6 +4259,7 @@ export class DefaultStepRunner implements StepRunner {
               ]
             : [],
         ),
+        replayCarriedHunks,
         nonBlockingSourceIds: nonBlockingSourcesFor(entry.id, artifacts, entry.policy),
         rubric: entry.id,
       });
@@ -4209,6 +4271,7 @@ export class DefaultStepRunner implements StepRunner {
         policyIdentity,
         rubric: entry.id,
         priorLaps: artifacts.map((artifact) => ({ lapId: artifact.lapId, reviewScope: artifact.reviewScope })),
+        replayCarriedHunks,
         settledHunks: settled,
         openSourceUnmapped: hasUnappliedLiveSourceWithoutCurrentHunk({
           sources,

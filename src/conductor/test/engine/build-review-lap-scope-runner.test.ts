@@ -152,7 +152,13 @@ describe('build_review lap scope runner', () => {
   async function run(headSha: string, mergeBase = 'a'.repeat(40), child?: ChildId): Promise<void> {
     await expect((runner as never as { runRubricBuildReviewInner: (...args: unknown[]) => Promise<unknown> })
       .runRubricBuildReviewInner({
-        sourceSnapshot: { digest: `sha256:${headSha}`, mergeBase, headSha, diff: DIFF },
+        sourceSnapshot: {
+          digest: `sha256:${headSha}`,
+          contentDigest: `sha256:${'f'.repeat(64)}`,
+          mergeBase,
+          headSha,
+          diff: DIFF,
+        },
       }, config, 'M', 'plan.md', undefined, undefined, child)).resolves.toMatchObject({ success: true });
   }
 
@@ -245,10 +251,12 @@ describe('build_review lap scope runner', () => {
     await expect((runner as never as { runRubricBuildReviewInner: (...args: unknown[]) => Promise<unknown> })
       .runRubricBuildReviewInner({
         sourceSnapshot: {
-          digest: `sha256:${childHead}`, mergeBase: childMergeBase, headSha: childHead, diff: DIFF,
+          digest: `sha256:${childHead}`, contentDigest: `sha256:${'a'.repeat(64)}`,
+          mergeBase: childMergeBase, headSha: childHead, diff: DIFF,
         },
         securitySourceSnapshot: {
-          digest: `sha256:${wholeFeatureHead}`, mergeBase: wholeFeatureMergeBase, headSha: wholeFeatureHead, diff: wholeFeatureDiff,
+          digest: `sha256:${wholeFeatureHead}`, contentDigest: `sha256:${'b'.repeat(64)}`,
+          mergeBase: wholeFeatureMergeBase, headSha: wholeFeatureHead, diff: wholeFeatureDiff,
         },
       }, config, 'M', 'plan.md', undefined, undefined, child)).resolves.toMatchObject({ success: true });
 
@@ -492,7 +500,7 @@ function scopeInput(headSha: string, mergeBase = 'base') {
   return {
     sourceSnapshot: {
       digest: `sha256:${headSha}`,
-      contentDigest: 'sha256:scope-content',
+      contentDigest: `sha256:${'c'.repeat(64)}`,
       mergeBase,
       headSha,
       diff: scopeDiff,
@@ -707,7 +715,7 @@ describe('build-review lap scope runner', () => {
         };
       });
       const inputs = (headSha: string) => ({ sourceSnapshot: {
-        digest: `sha256:${headSha}`, contentDigest: 'sha256:content', mergeBase: 'base', headSha,
+        digest: `sha256:${headSha}`, contentDigest: `sha256:${'d'.repeat(64)}`, mergeBase: 'base', headSha,
         diff: [
           'diff --git a/src/feature.ts b/src/feature.ts\n@@ -0,0 +1 @@\n+export const feature = true;',
           'diff --git a/src/repair.ts b/src/repair.ts\n@@ -0,0 +1 @@\n+export const repair = true;',
@@ -823,7 +831,7 @@ describe('build-review lap scope runner', () => {
           { concernKind: 'duplication', severity: 'major', summary: 'Repair hunk.', evidenceLocations: ['src/repair.ts:1'], anchor: { rubric: 'implementationQuality', locus: { path: 'src/repair.ts', contentHash: h2.contentHash, display: 'src/repair.ts:1' } } },
         ] : [{ concernKind: 'non-semantic-name', severity: 'major', summary: 'Different wording after rejection.', evidenceLocations: ['src/feature.ts:1'], anchor: { rubric: 'implementationQuality', locus: { path: 'src/feature.ts', contentHash: h1.contentHash, display: 'src/feature.ts:1' } } }] };
       });
-      const input = (headSha: string) => ({ sourceSnapshot: { digest: `sha256:${headSha}`, contentDigest: 'sha256:content', mergeBase: 'base', headSha, diff: [
+      const input = (headSha: string) => ({ sourceSnapshot: { digest: `sha256:${headSha}`, contentDigest: `sha256:${'e'.repeat(64)}`, mergeBase: 'base', headSha, diff: [
         'diff --git a/src/feature.ts b/src/feature.ts\n@@ -0,0 +1 @@\n+export const feature = true;',
         'diff --git a/src/repair.ts b/src/repair.ts\n@@ -0,0 +1 @@\n+export const repair = true;',
       ].join('\n'), sourceChanges: [] } });
@@ -938,6 +946,39 @@ describe('build_review runner scope decisions', () => {
     }
   });
 
+  // Covers: task:9
+  it('uses the applied replay operation to carry an unchanged hunk across a new base', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-replay-carry-'));
+    try {
+      const runner = scopeRunner(dir);
+      await expect(runScopeLap(runner, scopeInput('replay-before', 'base-before')))
+        .resolves.toMatchObject({ success: true });
+      await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
+      await writeFile(join(dir, '.pipeline', 'gates', 'rebase.json'), JSON.stringify({
+        satisfied: true,
+        checkedAt: 1,
+        rebaseOperation: {
+          id: 'replay-carry',
+          status: 'applied',
+          transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+          replay: { preRebaseHead: 'replay-before' },
+        },
+      }), 'utf8');
+
+      await expect(runScopeLap(runner, scopeInput('replay-after', 'base-after')))
+        .resolves.toMatchObject({ success: true });
+
+      expect(JSON.parse(await readFile(artifactPath(dir, 'replay-after'), 'utf8')).reviewScope).toMatchObject({
+        mode: 'delta',
+        predecessorLapId: 'lap-replay-before',
+        carriedHunks: [expect.objectContaining({ path: 'src/scope.ts' })],
+        deltaHunks: [],
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('records an unreadable prior scope once without altering the corrupt artifact', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-unreadable-'));
     try {
@@ -1000,7 +1041,6 @@ describe('build_review runner scope decisions', () => {
       policyIdentity: 'sha256:policy', reviewedHunks: [{ path: 'src/scope.ts', contentHash: 'sha256:hunk' }], deltaHunks: [{ path: 'src/scope.ts', contentHash: 'sha256:hunk' }], outOfDeltaSourceIds: [],
     };
     const runner = new DefaultStepRunner(provider, 'scope-infrastructure', dir, {
-      gitRunner: async () => ({ exitCode: 1, stdout: '', stderr: '' }),
       config: { llm_provider: ['claude'] } as HarnessConfig,
       providerRuntimes: new ProviderRuntimeSet([{
         key: 'claude', provider: runtimeProvider, lifecycleCapability: runtimeProvider.lifecycleCapability,
@@ -1032,8 +1072,8 @@ describe('build_review runner scope decisions', () => {
       }, 'lap-failed', undefined, undefined, async (provider) => ({ provider, platform: process.platform, status: 'available' as const }), undefined, undefined, reviewScope);
 
       expect(outcome).toMatchObject({ member: { result: { kind: 'infrastructure-failure' } } });
-      const failedArtifact = JSON.parse(await readFile(join(dir, '.pipeline', 'build-review', 'lap-failed', 'custom-policy.json'), 'utf8'));
-      expect(failedArtifact).not.toHaveProperty('reviewScope');
+      await expect(access(join(dir, '.pipeline', 'build-review', 'lap-failed', 'custom-policy.json')))
+        .rejects.toMatchObject({ code: 'ENOENT' });
       expect(settledBuildReviewHunks({
         changedFiles: [{ path: 'src/scope.ts', changeKind: 'modified', hunks: [{ oldStart: 1, oldCount: 1, newStart: 1, newCount: 1, contentHash: 'sha256:hunk' }] }],
         mergeBase: 'base', policyIdentity: 'sha256:policy', laps: [],
