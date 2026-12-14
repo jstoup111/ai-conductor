@@ -41,6 +41,8 @@ export interface PreviousDaemonAttributionOptions {
   currentPid: number;
   emit: (event: Death) => Promise<void>;
   readTail?: (path: string, maxBytes: number) => Promise<string>;
+  /** Injectable ledger boundary so attribution can be exercised without a daemon filesystem. */
+  readExit?: typeof readLastExit;
   readEvidence?: typeof readOomEvidence;
   journalRunner?: JournalRunner;
 }
@@ -56,7 +58,7 @@ export async function attributePreviousDaemonDeath(options: PreviousDaemonAttrib
   if (!previous || previous.boundary === 'shutdown' || !samples.some((sample) => sample.pid === previous.pid && sample.boundary === 'interval')) return;
   if (all.some((entry) => entry.type === 'process_death_attributed' && entry.process === 'daemon' && entry.pid === previous.pid)) return;
   const at = previous.ts ? new Date(previous.ts) : new Date();
-  const exit = await readLastExit(options.projectRoot, previous.pid);
+  const exit = await (options.readExit ?? readLastExit)(options.projectRoot, previous.pid);
   const witness = 'event' in exit ? exit.event : null;
   const common = { type: 'process_death_attributed' as const, process: 'daemon' as const, pid: previous.pid,
     ...(witness?.signal === undefined ? {} : { signal: witness.signal }), ...(witness?.code === undefined ? {} : { code: witness.code }),

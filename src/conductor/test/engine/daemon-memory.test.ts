@@ -19,7 +19,7 @@ describe('startDaemonMemorySampler', () => {
   it('records an interval sample for the daemon with OS memory and V8 heap fields', async () => {
     const events = new ConductorEventEmitter();
     const samples: Record<string, unknown>[] = [];
-    events.on('daemon_memory_sample', (event) => samples.push(event as Record<string, unknown>));
+    events.on('daemon_memory_sample', (event) => { samples.push(event as Record<string, unknown>); });
     const sampler = startDaemonProcessMemorySampler(events, () => [], {
       pid: 42,
       memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
@@ -29,6 +29,23 @@ describe('startDaemonMemorySampler', () => {
     try {
       await sampler.sample();
       expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'interval', pid: 42, rss: 100, heapUsed: 2, heapTotal: 3, external: 4, controlGroup: '/scope' })]);
+    } finally { sampler.stop(); }
+  });
+
+  // Covers: task:7
+  it('records one daemon shutdown sample with the supervisor pid', async () => {
+    const events = new ConductorEventEmitter();
+    const samples: Record<string, unknown>[] = [];
+    events.on('daemon_memory_sample', (event) => { samples.push(event as Record<string, unknown>); });
+    const sampler = startDaemonProcessMemorySampler(events, () => [], {
+      pid: 42,
+      memoryUsage: () => ({ rss: 100, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
+      readProcessMemory: async () => ({ rss: 100 }),
+      setInterval: () => ({} as ReturnType<typeof setInterval>), clearInterval: () => {},
+    });
+    try {
+      await sampler.shutdown();
+      expect(samples).toEqual([expect.objectContaining({ source: 'daemon', boundary: 'shutdown', pid: 42, rss: 100 })]);
     } finally { sampler.stop(); }
   });
 
@@ -57,7 +74,7 @@ describe('startDaemonMemorySampler', () => {
   it('records first, materially changed, and five-minute-due child memory samples without stopping for missing children', async () => {
     const events = new ConductorEventEmitter();
     const samples: Array<Record<string, unknown>> = [];
-    events.on('daemon_memory_sample', (event) => samples.push(event as Record<string, unknown>));
+    events.on('daemon_memory_sample', (event) => { samples.push(event as Record<string, unknown>); });
     let now = new Date('2026-12-14T10:00:00.000Z');
     let children = [
       { pid: 11, slug: 'one' },
