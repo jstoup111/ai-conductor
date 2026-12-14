@@ -558,3 +558,11 @@ events read through `EventPersister` from `.pipeline/events.jsonl`, and verdicts
 - [ ] No task exceeds 5 minutes of work
 - [ ] Every task has a `Done when:` block of falsifiable checks
 - [ ] Dependencies are explicit and acyclic
+
+### Task rem-as-built-as-built-earlier-halt-reasons-boundary: Move the event-ledger file read out of src/conductor/src/engine/earlier-halt-reasons.ts into src/conductor/src/engine/event-persister.ts by exporting a small reader for FEATURE_EVENT_LOG_PATH that reuses readCanonicalEvents (about line 302); have readEarlierHaltReasons call it and still return an empty list when the ledger is missing or unreadable; remove the node:fs/promises import from earlier-halt-reasons.ts and delete the 'engine/earlier-halt-reasons.ts -> filesystem' line from src/conductor/test/structural/boundary-allowlist.txt without adding any other line; keep every Task 15 assertion in src/conductor/test/engine/earlier-halt-reasons.test.ts passing unchanged, and run that test and the structural boundary ratchet test
+**Gate:** as-built
+**Rationale:** Verified (97%): earlier-halt-reasons.ts imports readFile from node:fs/promises and the branch adds one line to the shrink-only boundary allowlist to permit it. The approved decision stands and the code must conform, so this is BUILD work with no architecture change. event-persister.ts already owns the event ledger path and its filesystem access, is already on the allowlist, and is already imported by the reader. The behavior delivered by completed Task 15 (scope by step and child, missing ledger gives an empty list, malformed lines skipped, repeats dropped, five most recent first) and its tests must survive unchanged.
+**Governing clause:** adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4
+**Done when:**
+- adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4 is satisfied by this task.
+- The repair for task rem-as-built-as-built-earlier-halt-reasons-boundary is committed and its targeted tests pass.
