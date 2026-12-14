@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   acquireFeatureDispatchLease,
+  acquireMarkerMutationLock,
   type FeatureDispatchLeaseOwner,
 } from '../../src/engine/feature-dispatch-lease.js';
 import { writeHaltMarker } from '../../src/engine/halt-marker.js';
@@ -24,6 +25,22 @@ function leasePath(repositoryRoot: string, slug = 'demo'): string {
 
 function ownerPath(repositoryRoot: string, slug = 'demo'): string {
   return join(leasePath(repositoryRoot, slug), 'owner.json');
+}
+
+function markerLockPath(repositoryRoot: string, slug = 'demo'): string {
+  return join(repositoryRoot, '.daemon', 'marker-mutations', slug);
+}
+
+function markerOptions(processStarts: Record<number, string | undefined>, token: string, sleeps: number[] = []) {
+  return {
+    hostname: () => 'local-host',
+    pid: 123,
+    processStartTime: async (pid: number) => processStarts[pid],
+    newToken: () => token,
+    sleep: async (milliseconds: number) => {
+      sleeps.push(milliseconds);
+    },
+  };
 }
 
 function leaseOptions(processStarts: Record<number, string | undefined>, token: string) {
@@ -62,6 +79,68 @@ afterEach(async () => {
 });
 
 describe('feature dispatch lease', () => {
+  describe('marker mutation lock', () => {
+    it('reclaims a dead owner and records a full process identity', async () => {
+      const repositoryRoot = await createRepository();
+      const abandoned = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        { ...markerOptions({ 456: 'dead-start' }, 'dead-token'), pid: 456 },
+      );
+      expect(abandoned).toBeDefined();
+
+      const recovered = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        markerOptions({ 123: 'current-start', 456: undefined }, 'replacement-token'),
+      );
+      expect(recovered).toBeDefined();
+      await expect(readFile(join(markerLockPath(repositoryRoot), 'marker-owner.json'), 'utf8')).resolves.toSatisfy((text) => {
+        expect(JSON.parse(text)).toMatchObject({ pid: 123, processStartTime: 'current-start', token: 'replacement-token' });
+        return true;
+      });
+      await recovered?.release();
+    });
+
+    it('reclaims a reused pid but retains a live owner through bounded retries', async () => {
+      const repositoryRoot = await createRepository();
+      const held = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'old-start' }, 'old-token'));
+      expect(held).toBeDefined();
+      const reclaimed = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        markerOptions({ 123: 'new-start' }, 'new-token'),
+      );
+      expect(reclaimed).toBeDefined();
+      await reclaimed?.release();
+
+      const live = await acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'live-start' }, 'live-token'));
+      expect(live).toBeDefined();
+      const sleeps: number[] = [];
+      await expect(
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 10, markerOptions({ 123: 'live-start' }, 'other-token', sleeps)),
+      ).resolves.toBeUndefined();
+      expect(sleeps).toEqual([5, 5]);
+      await live?.release();
+    });
+
+    it('reclaims an unreadable owner after the wait and only one contender wins', async () => {
+      const repositoryRoot = await createRepository();
+      await mkdir(markerLockPath(repositoryRoot), { recursive: true });
+      await writeFile(join(markerLockPath(repositoryRoot), 'marker-owner.json'), 'not json');
+      const [first, second] = await Promise.all([
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'start' }, 'first-token')),
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions({ 123: 'start' }, 'second-token')),
+      ]);
+      expect([first, second].filter(Boolean)).toHaveLength(1);
+      await first?.release();
+      await second?.release();
+    });
+  });
+
   it('writes the dispatch owner record for a free feature lease and removes it on release', async () => {
     const repositoryRoot = await createRepository();
     const acquired = await acquire(repositoryRoot, 'daemon dispatch');

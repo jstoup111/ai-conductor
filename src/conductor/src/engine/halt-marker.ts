@@ -8,7 +8,7 @@
 // all of them. Both the constant and the best-effort writer now live here.
 
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { execa } from 'execa';
 import {
@@ -35,6 +35,7 @@ export const HALT_CLASS_MARKER = '.pipeline/HALT.class';
 
 /** A recovery HALT binds its body to this one persisted replay generation. */
 export const REBASE_RECOVERY_GENERATION_PREFIX = 'Rebase recovery generation: ';
+const VERIFIED_REBASE_CLEAR_CLAIM = '.verified-rebase-clear-';
 
 /** Read the generation embedded in a rebase-recovery marker, if it is intact. */
 export async function readRebaseRecoveryHaltGeneration(worktreePath: string): Promise<string> {
@@ -56,8 +57,9 @@ export async function readRebaseRecoveryHaltGeneration(worktreePath: string): Pr
 export async function clearRebaseRecoveryHaltIfGeneration(worktreePath: string, generation: string): Promise<boolean> {
   const haltPath = join(worktreePath, HALT_MARKER);
   const classPath = join(worktreePath, HALT_CLASS_MARKER);
-  const claim = `${haltPath}.verified-rebase-clear-${randomUUID()}`;
-  const classClaim = `${classPath}.verified-rebase-clear-${randomUUID()}`;
+  const claimId = randomUUID();
+  const claim = `${haltPath}${VERIFIED_REBASE_CLEAR_CLAIM}${claimId}`;
+  const classClaim = `${classPath}${VERIFIED_REBASE_CLEAR_CLAIM}${claimId}`;
   const restore = async (from: string, to: string): Promise<void> => {
     await link(from, to).catch(() => undefined);
     await unlink(from).catch(() => undefined);
@@ -106,6 +108,43 @@ export async function clearRebaseRecoveryHaltIfGeneration(worktreePath: string, 
     await restore(claim, haltPath);
     return false;
   }
+}
+
+/**
+ * Restore the marker claimed by a process that died partway through a
+ * generation-conditional clear. Claims are deliberately discoverable, so a
+ * replacement halt cannot disappear merely because its clearer did.
+ */
+export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath: string): Promise<boolean> {
+  const mainRoot = await resolveMainRepoRoot(worktreePath);
+  const slug = basename(worktreePath);
+  return withFeatureDispatchSerialization(mainRoot, slug, async () => {
+    const lock = await acquireMarkerMutationLock(mainRoot, slug);
+    if (!lock) return false;
+    try {
+      const pipeline = join(worktreePath, '.pipeline');
+      const haltPath = join(worktreePath, HALT_MARKER);
+      const classPath = join(worktreePath, HALT_CLASS_MARKER);
+      if (await readFile(haltPath, 'utf8').then(() => true, () => false)) return false;
+      const entries = await readdir(pipeline).catch(() => [] as string[]);
+      const prefix = `HALT${VERIFIED_REBASE_CLEAR_CLAIM}`;
+      const bodyClaim = entries.find((entry) => entry.startsWith(prefix));
+      if (!bodyClaim) return false;
+      const suffix = bodyClaim.slice(prefix.length);
+      const claimedBody = join(pipeline, bodyClaim);
+      // Never overwrite a marker published after the initial existence check.
+      if (await readFile(haltPath, 'utf8').then(() => true, () => false)) return false;
+      await rename(claimedBody, haltPath).catch(() => undefined);
+      if (!(await readFile(haltPath, 'utf8').then(() => true, () => false))) return false;
+      const claimedClass = join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`);
+      if (!(await readFile(classPath, 'utf8').then(() => true, () => false))) {
+        await rename(claimedClass, classPath).catch(() => undefined);
+      }
+      return true;
+    } finally {
+      await lock.release();
+    }
+  });
 }
 
 /** HALT class for a feature-authored protected-artifact violation. */

@@ -21,6 +21,7 @@ import {
   HALT_MARKER,
   HALT_CLASS_MARKER,
   PLAN_GAP_HALT_CLASS,
+  reconcileInterruptedRebaseRecoveryHaltClaims,
 } from '../../src/engine/halt-marker';
 import type { HaltClass } from '../../src/engine/halt-marker';
 import { ConductorEventEmitter } from '../../src/ui/events';
@@ -290,6 +291,45 @@ describe('writeHaltMarker', () => {
     });
 
     await expect(readFile(join(root, HALT_MARKER), 'utf-8')).resolves.toBe('reason');
+    await expect(readHaltClass(root)).resolves.toBe('unclassified');
+  });
+});
+
+describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
+  let root: string;
+
+  afterEach(async () => {
+    if (root) await rm(root, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  it('restores a body and only its matching class claim after an interrupted clear', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    const pipeline = join(root, '.pipeline');
+    await actual.mkdir(pipeline, { recursive: true });
+    await actual.writeFile(join(pipeline, 'HALT.verified-rebase-clear-body-id'), 'replacement halt\n');
+    await actual.writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-body-id'), 'needs-human');
+    await actual.writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'mechanical');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe('replacement halt\n');
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('needs-human');
+    await expect(readFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'utf8')).resolves.toBe('mechanical');
+  });
+
+  it('never overwrites a newer canonical halt and leaves a classless claim unclassified', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    const pipeline = join(root, '.pipeline');
+    await actual.mkdir(pipeline, { recursive: true });
+    await actual.writeFile(join(pipeline, 'HALT.verified-rebase-clear-id'), 'claimed halt\n');
+    await actual.writeFile(join(root, HALT_MARKER), 'newer halt\n');
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(false);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe('newer halt\n');
+
+    await actual.rm(join(root, HALT_MARKER));
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
     await expect(readHaltClass(root)).resolves.toBe('unclassified');
   });
 });

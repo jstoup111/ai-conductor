@@ -26,6 +26,14 @@ export interface MarkerMutationLock {
   release(): Promise<void>;
 }
 
+export interface MarkerMutationLockOptions {
+  readonly hostname?: () => string;
+  readonly pid?: number;
+  readonly processStartTime?: (pid: number) => Promise<string | undefined>;
+  readonly newToken?: () => string;
+  readonly sleep?: (milliseconds: number) => Promise<void>;
+}
+
 // Local writers still need this keyed queue to avoid racing one another.
 const localSerializationTails = new Map<string, Promise<void>>();
 
@@ -111,30 +119,86 @@ export async function acquireMarkerMutationLock(
   repositoryRoot: string,
   slug: string,
   waitMs = MARKER_MUTATION_WAIT_MS,
+  options: MarkerMutationLockOptions = {},
 ): Promise<MarkerMutationLock | undefined> {
   const path = markerMutationLockPath(repositoryRoot, slug);
-  const token = randomUUID();
+  const hostname = options.hostname ?? localHostname;
+  const pid = options.pid ?? process.pid;
+  const processStartTime = options.processStartTime ?? linuxProcessStartTime;
+  const token = (options.newToken ?? randomUUID)();
+  const startTime = await processStartTime(pid);
+  if (startTime === undefined) return undefined;
+  const owner: FeatureDispatchLeaseOwner = {
+    host: hostname(),
+    pid,
+    processStartTime: startTime,
+    token,
+    purpose: 'marker mutation',
+  };
+  const serializedOwner = JSON.stringify(owner);
   const ownerPath = join(path, MARKER_MUTATION_OWNER_FILE);
-  const deadline = Date.now() + waitMs;
-  for (;;) {
+  const sleep = options.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  const attempts = Math.max(1, Math.ceil(waitMs / MARKER_MUTATION_RETRY_MS) + 1);
+  const isLiveOwner = async (candidate: FeatureDispatchLeaseOwner): Promise<boolean> => {
+    if (candidate.host !== hostname()) return true;
+    return (await processStartTime(candidate.pid)) === candidate.processStartTime;
+  };
+  const reclaim = async (): Promise<boolean> => {
+    let serialized: string;
+    try {
+      serialized = await readFile(ownerPath, 'utf8');
+    } catch {
+      // An incomplete publication has had the full bounded wait to settle.
+      serialized = '';
+    }
+    const existing = parseOwner(serialized);
+    if (existing && (await isLiveOwner(existing))) return false;
+    // Revalidate the exact owner immediately before moving the directory. A
+    // replacement lock is never moved by a contender that observed stale data.
+    if (serialized && (await readFile(ownerPath, 'utf8').catch(() => '')) !== serialized) return false;
+    const quarantine = `${path}.reclaim-${token}`;
+    try {
+      await rename(path, quarantine);
+      await rm(quarantine, { recursive: true, force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       await mkdir(dirname(path), { recursive: true });
-      await mkdir(path);
-      await writeFile(ownerPath, token, { encoding: 'utf8', flag: 'wx' });
+      // Build a complete owner directory off-name, then publish it with one
+      // rename. A crash can leave only a disposable temp directory, never a
+      // canonical lock with no owner.
+      const temporary = `${path}.new-${token}`;
+      await rm(temporary, { recursive: true, force: true });
+      await mkdir(temporary);
+      await writeFile(join(temporary, MARKER_MUTATION_OWNER_FILE), serializedOwner, { encoding: 'utf8', flag: 'wx' });
+      await rename(temporary, path);
       return {
         async release() {
           try {
-            if ((await readFile(ownerPath, 'utf8')) === token) await rm(path, { recursive: true, force: true });
+            if ((await readFile(ownerPath, 'utf8')) === serializedOwner) await rm(path, { recursive: true, force: true });
           } catch {
             // A missing or replaced lock is no longer ours to release.
           }
         },
       };
     } catch (error) {
-      if (!isAlreadyExists(error) || Date.now() >= deadline) return undefined;
-      await new Promise<void>((resolve) => setTimeout(resolve, MARKER_MUTATION_RETRY_MS));
+      if (!isAlreadyExists(error)) return undefined;
+      if (attempt + 1 === attempts) {
+        if (await reclaim()) {
+          // Claiming stale state is itself recoverable: a crash after the
+          // rename leaves no canonical owner, so the next contender retries.
+          return acquireMarkerMutationLock(repositoryRoot, slug, 0, options);
+        }
+        return undefined;
+      }
+      await sleep(MARKER_MUTATION_RETRY_MS);
     }
   }
+  return undefined;
 }
 
 function ownerPath(leasePath: string): string {
@@ -146,7 +210,8 @@ function recoveryClaimPath(leasePath: string): string {
 }
 
 function isAlreadyExists(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException).code === 'EEXIST';
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'EEXIST' || code === 'ENOTEMPTY';
 }
 
 function isMissing(error: unknown): boolean {

@@ -174,7 +174,6 @@ engine/executor-child-runtime.ts -> process
 engine/executor-child.ts -> filesystem
 engine/executor-proxies.ts -> clock
 engine/executor-records.ts -> filesystem
-engine/feature-dispatch-lease.ts -> clock
 engine/feature-dispatch-lease.ts -> filesystem
 engine/feature-manifest-source.ts -> filesystem
 engine/feature-manifest-source.ts -> process

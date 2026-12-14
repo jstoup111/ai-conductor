@@ -5,6 +5,7 @@ import {
   HALT_CLASS_MARKER,
   PLAN_GAP_HALT_CLASS,
   STACK_TIP_DIVERGED_HALT_CLASS,
+  reconcileInterruptedRebaseRecoveryHaltClaims,
   type HaltDisposition,
 } from './halt-marker.js';
 import {
@@ -867,7 +868,12 @@ export async function listHaltedWorktrees(worktreeBase: string): Promise<string[
   const out: string[] = [];
   for (const e of entries) {
     if (!e.isDirectory()) continue;
-    if (await exists(join(worktreeBase, e.name, HALT_MARKER))) out.push(e.name);
+    const worktreePath = join(worktreeBase, e.name);
+    // A crashed conditional clear can have moved a replacement HALT under a
+    // discoverable claim. Reconcile before this canonical-marker inventory so
+    // no dispatch decision can miss that blocker.
+    await reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath);
+    if (await exists(join(worktreePath, HALT_MARKER))) out.push(e.name);
   }
   return out;
 }

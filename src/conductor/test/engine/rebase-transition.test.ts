@@ -18,6 +18,7 @@ import { classifyRebaseOperation, rebaseOperationPublicationBlocker } from '../.
 import { earliestUnsatisfiedGateIndex } from '../../src/engine/selector.js';
 import { readAllVerdicts } from '../../src/engine/gate-verdicts.js';
 import { parseChildId } from '../../src/engine/child-context.js';
+import { rebaseRecoveryInvalidationSteps } from '../../src/engine/gate-invalidation.js';
 
 function preservedCandidate(gate: 'build_review' | 'prd_audit' | 'test_suite', checkedAt = 2) {
   const original = { satisfied: true, checkedAt, reason: 'approved' };
@@ -809,9 +810,12 @@ describe('completeInterruptedRebaseOperation', () => {
     const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
     dirs.push(dir);
     const statePath = join(dir, '.pipeline/conduct-state.json');
-    const downstreamSteps = ['build_review', 'test_suite', 'prd_audit', 'finish'] as const;
+    const downstreamSteps = rebaseRecoveryInvalidationSteps(false);
     await mkdir(join(dir, '.pipeline'), { recursive: true });
-    await writeFile(statePath, JSON.stringify(Object.fromEntries(downstreamSteps.map((gate) => [gate, 'done']))));
+    await writeFile(
+      statePath,
+      JSON.stringify({ ...Object.fromEntries(downstreamSteps.map((gate) => [gate, 'done'])), plan: 'done', build: 'done' }),
+    );
     for (const gate of downstreamSteps) {
       await writeVerdict(dir, gate, { satisfied: true, checkedAt: 1, reason: 'pre-rebase pass' });
     }
@@ -841,6 +845,7 @@ describe('completeInterruptedRebaseOperation', () => {
     });
     expect(validRebaseOperationRecord(first.operation)).toBe(true);
     for (const gate of downstreamSteps) expect(await readVerdict(dir, gate)).toMatchObject({ satisfied: false });
+    expect(JSON.parse(await (await import('node:fs/promises')).readFile(statePath, 'utf8'))).toMatchObject({ plan: 'done', build: 'done' });
     await expect(classifyRebaseOperation(dir)).resolves.toEqual({ kind: 'clear' });
 
     const second = await completeInterruptedRebaseOperation({
@@ -851,5 +856,40 @@ describe('completeInterruptedRebaseOperation', () => {
     });
     expect(second.stateResult).toBe('already-applied');
     await expect(classifyRebaseOperation(dir)).resolves.toEqual({ kind: 'clear' });
+  });
+
+  it('completes a legacy applying record that incorrectly lists rebase as invalidated', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
+    dirs.push(dir);
+    const statePath = join(dir, '.pipeline/conduct-state.json');
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(statePath, JSON.stringify({ build_review: 'done', rebase: 'done' }));
+    await writeVerdict(dir, 'build_review', { satisfied: true, checkedAt: 1, reason: 'pre-rebase pass' });
+    await writeVerdict(dir, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'legacy-self-invalidating',
+        status: 'applying',
+        transition: { preserved: [], invalidated: ['build_review', 'rebase'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: '' },
+      },
+    });
+
+    const result = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps: rebaseRecoveryInvalidationSteps(false),
+    });
+    expect(result.stateResult).toBe('applied');
+    expect(result.operation.transition.invalidated).toEqual(['build_review']);
+    const again = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps: rebaseRecoveryInvalidationSteps(false),
+    });
+    expect(again.stateResult).toBe('already-applied');
   });
 });

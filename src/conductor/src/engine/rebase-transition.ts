@@ -159,7 +159,7 @@ export async function completeInterruptedRebaseOperation(
           ? options.downstreamSteps
           : [...options.operation.transition.invalidated, ...options.operation.transition.preserved],
       ),
-    ];
+    ].filter((gate) => gate !== 'rebase');
     for (const gate of invalidated) {
       await reverifyOrInvalidateRebaseGate(
         options.projectRoot,
@@ -249,6 +249,11 @@ export async function completeInterruptedRebaseOperation(
  * this function (or its retry) has observed the exact completed result.
  */
 export async function applyRebaseTransition(options: ApplyRebaseTransitionOptions): Promise<AppliedRebaseTransition> {
+  // Rebase publishes its own operation descriptor as satisfied.  A legacy
+  // interrupted descriptor may have listed it as an invalidated lifecycle
+  // gate; never let that self-contradiction make recovery refuse forever.
+  const invalidated = options.invalidated.filter((gate) => gate !== 'rebase');
+  options = { ...options, invalidated };
   const statePath = options.stateFilePath ?? join(options.projectRoot, '.pipeline', 'conduct-state.json');
   const preservationCandidates = new Map(options.preservedCandidates.map((candidate) => [candidate.gate, candidate]));
   const operation: RebaseOperationRecord = {

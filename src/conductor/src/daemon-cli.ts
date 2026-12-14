@@ -56,6 +56,7 @@ import { formatProviderStartLine } from './ui/provider-start-line.js';
 import type { TerminalRendererOptions } from './ui/terminal-renderer.js';
 import type { UIRenderer } from './ui/types.js';
 import { ALL_STEPS } from './engine/steps.js';
+import { rebaseRecoveryInvalidationSteps } from './engine/gate-invalidation.js';
 import { pipelinePathFor } from './engine/child-context.js';
 import { DefaultStepRunner } from './engine/step-runners.js';
 import { createProviderRuntimeSet } from './engine/provider-runtime.js';
@@ -259,6 +260,7 @@ import {
   readHaltClass,
   readRebaseRecoveryHaltGeneration,
   clearRebaseRecoveryHaltIfGeneration,
+  reconcileInterruptedRebaseRecoveryHaltClaims,
 } from './engine/halt-marker.js';
 import { migrateLegacyHaltClasses } from './engine/halt-class-migration.js';
 import {
@@ -2766,6 +2768,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           recheckScheduler: async (slug) => !(await isOperatorParked(projectRoot, slug)),
           admit: async (slug, proof) => {
             const worktreePath = join(worktreeBase, slug);
+            await reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath);
             const git = makeGitRunner(worktreePath);
             const cursor = await resolveActiveChild(worktreePath, slug);
             const execution = resolveExecutionChild(cursor, slug);
@@ -2811,7 +2814,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
                     stateFilePath: statePath,
                     stateStore,
                     operation: recorded,
-                    downstreamSteps: ALL_STEPS.map((step) => step.name),
+                    downstreamSteps: rebaseRecoveryInvalidationSteps(state.value.manual_test === 'done'),
                     preVerify: makeRekickBuildPreVerify(worktreePath, slug),
                     ...(child === undefined ? {} : { child }),
                   })

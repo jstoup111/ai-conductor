@@ -8,6 +8,7 @@
 import { isCodeOrTestPath } from './rebase.js';
 import type { ReplayComparison } from './rebase-replay.js';
 import { isTestPath } from './test-path.js';
+import type { StepName } from '../types/index.js';
 
 /**
  * Test-path convention: a path is test-only if it matches
@@ -91,6 +92,20 @@ export const GATE_SURFACE: Record<string, GateSurfaceKind> = {
   // architecture_review_as_built (plans, coherence, stories, specs, cited ADRs).
   architecture_review_as_built: 'feature-coverage-inputs',
 };
+
+/**
+ * The conservative tail for recovering an interrupted rebase transition.
+ * Unlike the linear lifecycle tail, this is the set a file-changing replay
+ * can invalidate.  It deliberately excludes `rebase` itself and all DECIDE
+ * and BUILD steps, and does not manufacture a manual-test obligation when
+ * that gate had not run.
+ */
+export function rebaseRecoveryInvalidationSteps(ranManualTest: boolean): StepName[] {
+  return [
+    ...Object.keys(GATE_SURFACE).filter((gate) => ranManualTest || gate !== 'manual_test'),
+    'finish',
+  ] as StepName[];
+}
 
 /**
  * Partition of a post-rebase delta `D` relative to the feature's claimed
