@@ -303,6 +303,48 @@ describe('SpoolStore', () => {
     await expect(readdir(directory)).resolves.not.toContain('.cap.lock.acquire.41004.dead-reclaimer');
   });
 
+  it('preserves a live recovery entry installed after a stale reclaimer observes its owner', async () => {
+    const directory = await temporaryDirectory();
+    await mkdir(directory, { recursive: true });
+    const recoveryPath = join(directory, '.cap.lock.acquire.41005.stale-recovery-token');
+    const staleEntry = ownerEntry(41_005, 'stale-recovery-token');
+    const liveEntry = ownerEntry(41_006, 'live-recovery-token');
+    await mkdir(recoveryPath, { recursive: true });
+    await writeFile(join(recoveryPath, staleEntry), owner(41_005, 'stale-recovery-token'));
+    let removalReached!: () => void;
+    const removal = new Promise<void>((resolve) => {
+      removalReached = resolve;
+    });
+    let resumeRemoval!: () => void;
+    const resume = new Promise<void>((resolve) => {
+      resumeRemoval = resolve;
+    });
+    let pauseStaleRemoval = true;
+    const store = new SpoolStore(directory, {
+      maxBytes: 12,
+      isProcessAlive: (pid) => pid === 41_006,
+      filesystem: filesystem({
+        async rm(path, options): Promise<void> {
+          if (pauseStaleRemoval && path === join(recoveryPath, staleEntry)) {
+            pauseStaleRemoval = false;
+            removalReached();
+            await resume;
+          }
+          await rm(path, options);
+        },
+      }),
+    });
+
+    const write = store.write('traces', Buffer.alloc(8));
+    await removal;
+    await writeFile(join(recoveryPath, liveEntry), owner(41_006, 'live-recovery-token'));
+    resumeRemoval();
+    await write;
+
+    await expect(readdir(recoveryPath)).resolves.toEqual([liveEntry]);
+    await expect(store.totalBytes()).resolves.toBe(8);
+  });
+
   it('does not remove a live successor recovery attempt when stale cleanup resumes', async () => {
     const directory = await temporaryDirectory();
     await mkdir(directory, { recursive: true });
