@@ -12,6 +12,7 @@ import {
 } from '../../src/engine/daemon-park-cli.js';
 import { isOperatorParked, __resetResolveCacheForTests } from '../../src/engine/park-marker.js';
 import { discoverBacklog } from '../../src/engine/daemon-backlog.js';
+import { acquireFeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
 
 const execFile = promisify(execFileCb);
 
@@ -893,6 +894,23 @@ describe('engine/daemon-park-cli', () => {
       );
       expect(code).toBe(0);
       expect(await isOperatorParked(root, 'worktree-only-slug')).toBe(true);
+    });
+
+    it('parks a live leased worktree and keeps the original marker on re-park', async () => {
+      const slug = 'leased-worktree';
+      const worktreeDir = await initGitRepoWithWorktree(root, slug);
+      const lease = await acquireFeatureDispatchLease(root, slug, 'daemon dispatch');
+      expect(lease.kind).toBe('acquired');
+      if (lease.kind !== 'acquired') return;
+      try {
+        expect(await dispatchDaemonPark({ kind: 'park', slug }, { cwd: worktreeDir, out: () => {} })).toBe(0);
+        const marker = join(root, '.daemon', 'parked', slug);
+        const first = await readFile(marker, 'utf8');
+        expect(await dispatchDaemonPark({ kind: 'park', slug }, { cwd: worktreeDir, out: () => {} })).toBe(0);
+        await expect(readFile(marker, 'utf8')).resolves.toBe(first);
+      } finally {
+        await lease.lease.release();
+      }
     });
 
     it('parks successfully on a fresh checkout with no .daemon/ dir yet', async () => {

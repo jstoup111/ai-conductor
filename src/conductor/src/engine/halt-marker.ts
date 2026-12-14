@@ -18,7 +18,7 @@ import {
   type HaltRecordRemoteOptions,
 } from './halt-record.js';
 import { resolveActiveChild } from './child-cursor.js';
-import { acquireFeatureDispatchLease, withFeatureDispatchSerialization } from './feature-dispatch-lease.js';
+import { acquireMarkerMutationLock, withFeatureDispatchSerialization } from './feature-dispatch-lease.js';
 import { resolveMainRepoRoot } from './park-marker.js';
 import { readRestackJournal, isJournalOwnerAlive } from './restack/restack-journal.js';
 import { recoverRestackJournal } from './restack/restack-recovery.js';
@@ -158,18 +158,8 @@ export async function writeHaltMarker(
 
   const mainRoot = await resolveMainRepoRoot(projectRoot);
   return withFeatureDispatchSerialization(mainRoot, basename(projectRoot), async () => {
-    const acquired = await acquireFeatureDispatchLease(mainRoot, basename(projectRoot), 'halt marker write');
-    if (acquired.kind !== 'acquired') {
-      const path = markerPath;
-      const reason = 'feature serialization boundary unavailable';
-      await events?.emit({ type: 'halt_marker_write_failed', path, reason }).catch(() => {});
-      return {
-        status: 'failed' as const,
-        path,
-        reason,
-      };
-    }
-    const release = () => acquired.lease.release().catch(() => undefined);
+    const markerLock = await acquireMarkerMutationLock(mainRoot, basename(projectRoot));
+    try {
     const haltClassPath = join(projectRoot, HALT_CLASS_MARKER);
     const haltClassTempPath = `${haltClassPath}.tmp`;
 
@@ -182,7 +172,6 @@ export async function writeHaltMarker(
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       await events?.emit({ type: 'halt_marker_write_failed', path: markerPath, reason }).catch(() => {});
-      await release();
       return { status: 'failed', path: markerPath, reason };
     }
 
@@ -193,14 +182,15 @@ export async function writeHaltMarker(
         ...recordRemote,
         events: recordRemote?.events ?? events,
       });
-      await release();
       return { status: 'written' };
     } catch (error) {
       await unlink(haltClassTempPath).catch(() => {});
       const reason = error instanceof Error ? error.message : String(error);
       await events?.emit({ type: 'halt_marker_write_failed', path: haltClassPath, reason }).catch(() => {});
-      await release();
       return { status: 'partial', writtenPath: markerPath, path: haltClassPath, reason };
+    }
+    } finally {
+      await markerLock?.release();
     }
   });
 }

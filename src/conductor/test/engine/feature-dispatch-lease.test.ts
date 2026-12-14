@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   acquireFeatureDispatchLease,
-  registerFeatureDispatchLease,
   type FeatureDispatchLeaseOwner,
 } from '../../src/engine/feature-dispatch-lease.js';
 
@@ -104,36 +103,33 @@ describe('feature dispatch lease', () => {
     await held.lease.release();
   });
 
-  it('lets a marker writer share a stacked dispatch lease without releasing its owner', async () => {
+  it('refuses a second acquisition while this process owns the dispatch lease', async () => {
     const repositoryRoot = await createRepository();
     const dispatch = await acquire(repositoryRoot, 'daemon dispatch');
     expectAcquired(dispatch);
-    const owner = registerFeatureDispatchLease(repositoryRoot, 'demo', dispatch.lease);
 
-    const markerWriter = await acquire(repositoryRoot, 'halt marker write');
-    expectAcquired(markerWriter);
-    await expect(markerWriter.lease.release()).resolves.toEqual({ ok: true });
+    await expect(acquire(repositoryRoot, 'halt marker write')).resolves.toMatchObject({
+      kind: 'live-owner',
+      owner: { purpose: 'daemon dispatch' },
+    });
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).resolves.toContain('daemon dispatch');
 
-    await expect(owner.release()).resolves.toEqual({ ok: true });
+    await expect(dispatch.lease.release()).resolves.toEqual({ ok: true });
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('refuses a recovery admission while this process owns the dispatch lease', async () => {
+  it('refuses recovery admission while this process owns the dispatch lease', async () => {
     const repositoryRoot = await createRepository();
     const dispatch = await acquire(repositoryRoot, 'daemon dispatch');
     expectAcquired(dispatch);
-    const owner = registerFeatureDispatchLease(repositoryRoot, 'demo', dispatch.lease);
 
     await expect(
-      acquireFeatureDispatchLease(repositoryRoot, 'demo', 'verified rebase recovery', {
-        ...leaseOptions({ 123: 'current-start' }, 'recovery-token'),
-        allowReentrant: false,
-      }),
-    ).resolves.toEqual({ kind: 'unavailable', message: 'feature dispatch lease is held by this process' });
+      acquireFeatureDispatchLease(repositoryRoot, 'demo', 'verified rebase recovery',
+        leaseOptions({ 123: 'current-start' }, 'recovery-token')),
+    ).resolves.toMatchObject({ kind: 'live-owner', owner: { purpose: 'daemon dispatch' } });
     await expect(readFile(ownerPath(repositoryRoot), 'utf8')).resolves.toContain('daemon dispatch');
 
-    await owner.release();
+    await dispatch.lease.release();
   });
 
   it('reclaims a lease from a dead pid', async () => {

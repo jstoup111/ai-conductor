@@ -168,7 +168,7 @@ import {
 } from './engine/daemon-command.js';
 import { hasDurableChildState, resolveActiveChild } from './engine/child-cursor.js';
 import { resolveExecutionChild } from './engine/routing/execution-child.js';
-import { acquireFeatureDispatchLease, withFeatureDispatchSerialization } from './engine/feature-dispatch-lease.js';
+import { acquireFeatureDispatchLease, acquireMarkerMutationLock, withFeatureDispatchSerialization } from './engine/feature-dispatch-lease.js';
 import { createChildProcessFeatureExecutor, type ChildFeatureExecutorDeps } from './engine/child-feature-executor.js';
 import { createExecutorBroker } from './engine/executor-broker.js';
 import { sweepExecutorRecordsOnBoot } from './engine/executor-records.js';
@@ -2761,7 +2761,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           readHaltClass: (slug) => readRawHaltClass(join(worktreeBase, slug)),
           readHaltGeneration: (slug) => readRebaseRecoveryHaltGeneration(join(worktreeBase, slug)),
           acquireFeatureDispatchLease: (slug) =>
-            acquireFeatureDispatchLease(projectRoot, slug, 'verified rebase recovery', { allowReentrant: false }),
+            acquireFeatureDispatchLease(projectRoot, slug, 'verified rebase recovery'),
           serializeFeatureMutation: (slug, run) => withFeatureDispatchSerialization(projectRoot, slug, run),
           recheckScheduler: async (slug) => !(await isOperatorParked(projectRoot, slug)),
           admit: async (slug, proof) => {
@@ -2793,7 +2793,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
             // Transition recording is a durable two-phase operation.  A retry
             // must continue the matching record rather than let verdict
             // application overwrite it with a fresh provisional descriptor.
-            const recorded = (await readVerdict(worktreePath, 'rebase', child))?.rebaseOperation;
+            const recorded = (await readVerdict(worktreePath, 'rebase'))?.rebaseOperation;
             // `applyRebaseVerdicts` first publishes a preparing-* descriptor.
             // That descriptor deliberately has no caller-supplied operation
             // id yet, but it describes this same completed replay.  Resume it
@@ -2847,6 +2847,12 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
             // The transition can perform filesystem work.  Do not let an
             // operator park or replacement recovery halt that arrived during
             // it get erased by the originally verified proof.
+            const markerLock = await acquireMarkerMutationLock(projectRoot, slug);
+            if (!markerLock) {
+              log(`verified-rebase ${slug}: retained — marker mutation boundary unavailable`);
+              return;
+            }
+            try {
             const liveCursor = await resolveActiveChild(worktreePath, slug);
             const liveExecution = resolveExecutionChild(liveCursor, slug);
             const liveChild = 'target' in liveExecution ? liveExecution.target.child : undefined;
@@ -2884,6 +2890,9 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
             // rebased, so writing REKICK would replay it a second time.
             await rename(join(worktreePath, HALT_MARKER), join(worktreePath, '.pipeline', 'HALT.cleared'));
             await rm(join(worktreePath, '.pipeline', 'HALT.class'), { force: true });
+            } finally {
+              await markerLock.release();
+            }
           },
           log,
         });

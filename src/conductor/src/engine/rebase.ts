@@ -2851,7 +2851,7 @@ export async function applyRebaseVerdicts(
           mergeBase: outcome.replay?.mergeBase ?? '',
           target: outcome.replay?.target ?? '',
           completedHead: outcome.replay?.completedHead ?? '',
-          expectedTree: '',
+          kind: 'unproved' as const,
         }
       : undefined;
   const provisionalOperation =

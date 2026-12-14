@@ -5,6 +5,9 @@ import { dirname, join } from 'node:path';
 
 const OWNER_FILE = 'owner.json';
 const RECOVERY_CLAIM_FILE = 'recovery.json';
+const MARKER_MUTATION_OWNER_FILE = 'marker-owner.json';
+const MARKER_MUTATION_WAIT_MS = 40;
+const MARKER_MUTATION_RETRY_MS = 5;
 
 export interface FeatureDispatchLeaseOwner {
   readonly host: string;
@@ -18,14 +21,12 @@ export interface FeatureDispatchLease {
   release(): Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
-// A stacked executor holds this lease for its complete dispatch. Marker
-// writers belong to that dispatch, so they share its ownership rather than
-// contend with it as a second dispatch. The on-disk owner remains the
-// cross-process boundary; this registry only makes that owner reentrant here.
-const locallyOwnedLeases = new Map<string, FeatureDispatchLease>();
-// The durable lease excludes other processes.  A registered owner deliberately
-// makes acquisition re-entrant for work performed by its dispatch, so local
-// writers still need this keyed queue to avoid racing one another.
+/** A very short cross-process exclusion only for marker publish/clear. */
+export interface MarkerMutationLock {
+  release(): Promise<void>;
+}
+
+// Local writers still need this keyed queue to avoid racing one another.
 const localSerializationTails = new Map<string, Promise<void>>();
 
 function localLeaseKey(repositoryRoot: string, slug: string): string {
@@ -53,21 +54,6 @@ export async function withFeatureDispatchSerialization<T>(
     release();
     if (localSerializationTails.get(key) === tail) localSerializationTails.delete(key);
   }
-}
-
-export function registerFeatureDispatchLease(
-  repositoryRoot: string,
-  slug: string,
-  lease: FeatureDispatchLease,
-): FeatureDispatchLease {
-  const key = localLeaseKey(repositoryRoot, slug);
-  locallyOwnedLeases.set(key, lease);
-  return {
-    async release() {
-      if (locallyOwnedLeases.get(key) === lease) locallyOwnedLeases.delete(key);
-      return lease.release();
-    },
-  };
 }
 
 export type FeatureDispatchLeaseAcquireResult =
@@ -99,12 +85,6 @@ export interface FeatureDispatchLeaseOptions {
   readonly pid?: number;
   readonly processStartTime?: (pid: number) => Promise<string | undefined>;
   readonly newToken?: () => string;
-  /**
-   * Marker writers invoked by the owning dispatch may share its lease. A
-   * competing admission must opt out: treating an already-running dispatch
-   * as re-entrant would let it clear a newly-written halt or park.
-   */
-  readonly allowReentrant?: boolean;
 }
 
 interface RecoveryClaim {
@@ -115,6 +95,46 @@ interface RecoveryClaim {
 
 function featureDispatchLeasePath(repositoryRoot: string, slug: string): string {
   return join(repositoryRoot, '.daemon', 'leases', slug);
+}
+
+function markerMutationLockPath(repositoryRoot: string, slug: string): string {
+  return join(repositoryRoot, '.daemon', 'marker-mutations', slug);
+}
+
+/**
+ * Try briefly to serialize marker writers with recovery's final clear.  A
+ * writer may proceed without this lock: publishing a park or halt must never
+ * be refused because a recovery is in progress. Recovery, by contrast, keeps
+ * its HALT when it cannot get this boundary.
+ */
+export async function acquireMarkerMutationLock(
+  repositoryRoot: string,
+  slug: string,
+  waitMs = MARKER_MUTATION_WAIT_MS,
+): Promise<MarkerMutationLock | undefined> {
+  const path = markerMutationLockPath(repositoryRoot, slug);
+  const token = randomUUID();
+  const ownerPath = join(path, MARKER_MUTATION_OWNER_FILE);
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      await mkdir(dirname(path), { recursive: true });
+      await mkdir(path);
+      await writeFile(ownerPath, token, { encoding: 'utf8', flag: 'wx' });
+      return {
+        async release() {
+          try {
+            if ((await readFile(ownerPath, 'utf8')) === token) await rm(path, { recursive: true, force: true });
+          } catch {
+            // A missing or replaced lock is no longer ours to release.
+          }
+        },
+      };
+    } catch (error) {
+      if (!isAlreadyExists(error) || Date.now() >= deadline) return undefined;
+      await new Promise<void>((resolve) => setTimeout(resolve, MARKER_MUTATION_RETRY_MS));
+    }
+  }
 }
 
 function ownerPath(leasePath: string): string {
@@ -204,12 +224,6 @@ export async function acquireFeatureDispatchLease(
   purpose: string,
   options: FeatureDispatchLeaseOptions = {},
 ): Promise<FeatureDispatchLeaseAcquireResult> {
-  if (locallyOwnedLeases.has(localLeaseKey(repositoryRoot, slug)) && options.allowReentrant !== false) {
-    return { kind: 'acquired', lease: { release: async () => ({ ok: true }) } };
-  }
-  if (locallyOwnedLeases.has(localLeaseKey(repositoryRoot, slug))) {
-    return { kind: 'unavailable', message: 'feature dispatch lease is held by this process' };
-  }
   const leasePath = featureDispatchLeasePath(repositoryRoot, slug);
   const hostname = options.hostname ?? localHostname;
   const pid = options.pid ?? process.pid;

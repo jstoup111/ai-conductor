@@ -15,6 +15,7 @@ import {
   __resetResolveCacheForTests,
   reconcileStrandedParkMarkers,
 } from '../../src/engine/park-marker';
+import { acquireFeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
 
 const execFile = promisify(execFileCb);
 
@@ -29,6 +30,19 @@ afterEach(async () => {
 });
 
 describe('park-marker auto-park provenance (Task 22)', () => {
+  it('publishes operator and auto parks while a live dispatch owner holds the lease', async () => {
+    const operatorLease = await acquireFeatureDispatchLease(repoPath, 'operator-park', 'daemon dispatch');
+    expect(operatorLease.kind).toBe('acquired');
+    if (operatorLease.kind !== 'acquired') return;
+    await expect(writeOperatorPark(repoPath, 'operator-park')).resolves.toBeUndefined();
+    await operatorLease.lease.release();
+
+    const autoLease = await acquireFeatureDispatchLease(repoPath, 'auto-park', 'daemon dispatch');
+    expect(autoLease.kind).toBe('acquired');
+    if (autoLease.kind !== 'acquired') return;
+    await expect(writeAutoPark(repoPath, 'auto-park', 'no progress')).resolves.toBeUndefined();
+    await autoLease.lease.release();
+  });
   it('writeAutoPark() creates .daemon/parked/<slug> with auto-parked: <reason> body', async () => {
     const slug = 'my-feature';
     const reason = 'No evidence after 3 attempts';

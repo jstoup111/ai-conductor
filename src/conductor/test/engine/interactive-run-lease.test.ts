@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execa } from 'execa';
 import type { FeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
 import { acquireFeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
+import { writeHaltMarker } from '../../src/engine/halt-marker.js';
 import {
   prepareInteractiveConductorRunWithLease,
 } from '../../src/engine/interactive-run-lease.js';
@@ -316,6 +317,20 @@ describe('interactive conductor run lease', () => {
       expect(`${result.stdout}${result.stderr}`).toContain(`operator stack land (pid ${process.pid})`);
       expect(existsSync(join(fixture.activeRoot, '.pipeline'))).toBe(false);
       expect(existsSync(fixture.providerDispatched)).toBe(false);
+    } finally {
+      await acquired.lease.release();
+    }
+  });
+
+  it('allows an interactive run to publish its halt while it owns the dispatch lease', async () => {
+    const fixture = await createInteractiveFixture(true, false);
+    const acquired = await acquireFeatureDispatchLease(fixture.root, 'demo', 'interactive conductor run');
+    expect(acquired.kind).toBe('acquired');
+    if (acquired.kind !== 'acquired') return;
+    try {
+      await expect(writeHaltMarker(fixture.activeRoot, 'operator decision', 'needs-human')).resolves.toEqual({
+        status: 'written',
+      });
     } finally {
       await acquired.lease.release();
     }

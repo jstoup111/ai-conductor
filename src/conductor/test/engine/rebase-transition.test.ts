@@ -803,4 +803,50 @@ describe('completeInterruptedRebaseOperation', () => {
       }),
     ).toBe(0);
   });
+
+  it('reopens every downstream gate for an interrupted verified-rebase provisional record', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
+    dirs.push(dir);
+    const statePath = join(dir, '.pipeline/conduct-state.json');
+    const downstreamSteps = ['build_review', 'test_suite', 'prd_audit', 'finish'] as const;
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(statePath, JSON.stringify(Object.fromEntries(downstreamSteps.map((gate) => [gate, 'done']))));
+    for (const gate of downstreamSteps) {
+      await writeVerdict(dir, gate, { satisfied: true, checkedAt: 1, reason: 'pre-rebase pass' });
+    }
+    // This is the exact durable shape written by applyRebaseVerdicts when the
+    // verified-rebase recovery is interrupted immediately after its fence.
+    await writeVerdict(dir, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'verified-rebase-d',
+        status: 'applying',
+        transition: { preserved: [], invalidated: [], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: '' },
+      },
+    });
+
+    const first = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps,
+    });
+    expect(first.operation).toMatchObject({
+      id: 'verified-rebase-d', status: 'applied', replay: { kind: 'unproved' },
+    });
+    expect(validRebaseOperationRecord(first.operation)).toBe(true);
+    for (const gate of downstreamSteps) expect(await readVerdict(dir, gate)).toMatchObject({ satisfied: false });
+    await expect(classifyRebaseOperation(dir)).resolves.toEqual({ kind: 'clear' });
+
+    const second = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps,
+    });
+    expect(second.stateResult).toBe('already-applied');
+    await expect(classifyRebaseOperation(dir)).resolves.toEqual({ kind: 'clear' });
+  });
 });

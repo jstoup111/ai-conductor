@@ -26,6 +26,7 @@ import type { HaltClass } from '../../src/engine/halt-marker';
 import { ConductorEventEmitter } from '../../src/ui/events';
 import { GithubBotAuthRefusalError } from '../../src/engine/github-bot-auth-refusal.js';
 import { executeRemoteGit } from '../../src/engine/remote-git-operations.js';
+import { acquireFeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
 
 // These assertions are checked by `npm run typecheck:test`. They deliberately
 // live outside Vitest cases because they describe the TypeScript API contract,
@@ -58,6 +59,15 @@ describe('writeHaltMarker', () => {
     await expect(writeHaltMarker(root, 'reason', 'needs-human')).resolves.toEqual({ status: 'written' });
     const contents = await readFile(join(root, HALT_CLASS_MARKER), 'utf-8');
     expect(contents).toContain('needs-human');
+  });
+
+  it('publishes a halt while a live dispatch owner holds the lease', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const lease = await acquireFeatureDispatchLease(root, root.split('/').at(-1)!, 'interactive conductor run');
+    expect(lease.kind).toBe('acquired');
+    if (lease.kind !== 'acquired') return;
+    await expect(writeHaltMarker(root, 'interactive halt', 'needs-human')).resolves.toEqual({ status: 'written' });
+    await lease.lease.release();
   });
 
   it('commits a record and emits its push-refusal outcome for a needs-human halt', async () => {

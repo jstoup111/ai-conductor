@@ -132,10 +132,12 @@ function childForGate(gate: StepName, child: ChildId | undefined): ChildId | und
 export async function completeInterruptedRebaseOperation(
   options: CompleteInterruptedRebaseOperationOptions,
 ): Promise<AppliedRebaseTransition> {
-  const provisional = options.operation.id.startsWith('preparing-') &&
+  const provisional =
+    options.operation.status === 'applying' &&
     options.operation.transition.preserved.length === 0 &&
     options.operation.transition.invalidated.length === 0 &&
-    options.operation.transition.reverified.length === 0;
+    options.operation.transition.reverified.length === 0 &&
+    options.operation.preservationEvidence === undefined;
   // A descriptor from before transition construction (or from before durable
   // candidate evidence existed) cannot prove that any old PASS survived the
   // replay.  Re-open every affected gate rather than reconstructing authority
@@ -158,11 +160,20 @@ export async function completeInterruptedRebaseOperation(
         options.operation.cause,
       );
     }
+    // Earlier provisional descriptors used an empty expectedTree as a
+    // placeholder. Normalize it while completing so both the applying record
+    // and its applied result satisfy the replay-record contract.
+    const replay = options.operation.replay.expectedTree === ''
+      ? (() => {
+          const { expectedTree: _emptyExpectedTree, ...identity } = options.operation.replay;
+          return { ...identity, kind: 'unproved' as const };
+        })()
+      : options.operation.replay;
     return applyRebaseTransition({
       projectRoot: options.projectRoot,
       ...(options.stateFilePath === undefined ? {} : { stateFilePath: options.stateFilePath }),
       stateStore: options.stateStore,
-      replay: options.operation.replay,
+      replay,
       invalidated,
       preserved: [],
       preservedCandidates: [],

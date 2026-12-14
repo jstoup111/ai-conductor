@@ -14,7 +14,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFile as execFileCb } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
-import { acquireFeatureDispatchLease, withFeatureDispatchSerialization } from './feature-dispatch-lease.js';
+import { acquireMarkerMutationLock, withFeatureDispatchSerialization } from './feature-dispatch-lease.js';
 
 const execFile = promisify(execFileCb);
 
@@ -254,29 +254,28 @@ async function restoreParkClaim(claimPath: string, markerPath: string): Promise<
 export async function writeOperatorPark(root: string, slug: string): Promise<void> {
   const mainRoot = await resolveMainRepoRoot(root);
   return withFeatureDispatchSerialization(mainRoot, slug, async () => {
-    const acquired = await acquireFeatureDispatchLease(mainRoot, slug, 'operator park write');
-    if (acquired.kind !== 'acquired') throw new Error('feature serialization boundary unavailable');
+    const markerLock = await acquireMarkerMutationLock(mainRoot, slug);
     try {
-      const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
-      await mkdir(dir, { recursive: true });
-      const body = `${new Date().toISOString()}\nparked by operator\n`;
-      let handle;
-      try {
-        handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-          // Already parked — writeOperatorPark is idempotent, so this is a no-op.
-          return;
-        }
-        throw err;
+    const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
+    await mkdir(dir, { recursive: true });
+    const body = `${new Date().toISOString()}\nparked by operator\n`;
+    let handle;
+    try {
+      handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        // Already parked — writeOperatorPark is idempotent, so this is a no-op.
+        return;
       }
-      try {
-        await handle.writeFile(body, 'utf-8');
-      } finally {
-        await handle.close();
-      }
+      throw err;
+    }
+    try {
+      await handle.writeFile(body, 'utf-8');
     } finally {
-      await acquired.lease.release();
+      await handle.close();
+    }
+    } finally {
+      await markerLock?.release();
     }
   });
 }
@@ -372,29 +371,28 @@ export async function listOperatorParkedSlugs(root: string): Promise<string[]> {
 export async function writeAutoPark(root: string, slug: string, reason: string): Promise<void> {
   const mainRoot = await resolveMainRepoRoot(root);
   return withFeatureDispatchSerialization(mainRoot, slug, async () => {
-    const acquired = await acquireFeatureDispatchLease(mainRoot, slug, 'auto park write');
-    if (acquired.kind !== 'acquired') throw new Error('feature serialization boundary unavailable');
+    const markerLock = await acquireMarkerMutationLock(mainRoot, slug);
     try {
-      const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
-      await mkdir(dir, { recursive: true });
-      const body = `auto-parked: ${reason}\ntimestamp: ${new Date().toISOString()}\n`;
-      let handle;
-      try {
-        handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-          // Already parked — writeAutoPark is idempotent, so this is a no-op.
-          return;
-        }
-        throw err;
+    const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
+    await mkdir(dir, { recursive: true });
+    const body = `auto-parked: ${reason}\ntimestamp: ${new Date().toISOString()}\n`;
+    let handle;
+    try {
+      handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        // Already parked — writeAutoPark is idempotent, so this is a no-op.
+        return;
       }
-      try {
-        await handle.writeFile(body, 'utf-8');
-      } finally {
-        await handle.close();
-      }
+      throw err;
+    }
+    try {
+      await handle.writeFile(body, 'utf-8');
     } finally {
-      await acquired.lease.release();
+      await handle.close();
+    }
+    } finally {
+      await markerLock?.release();
     }
   });
 }
