@@ -143,10 +143,12 @@ describe('startDaemonMemorySampler', () => {
       expect(samples).toEqual([
         expect.objectContaining({
           rss: 101, heapUsed: 102, heapTotal: 103, external: 104,
+          source: 'daemon',
           slug: 'f', step: 'build', boundary: 'started', pid: 105, dispatchSeq: 1,
         }),
         expect.objectContaining({
           rss: 101, heapUsed: 102, heapTotal: 103, external: 104,
+          source: 'daemon',
           slug: 'f', step: 'build', boundary: 'completed', pid: 105, dispatchSeq: 1,
         }),
       ]);

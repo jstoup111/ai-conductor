@@ -431,6 +431,7 @@ const PINNED_PERSISTED_EVENT_TYPES = [
   'otel_spool_backlog',
   'daemon_backlog_snapshot',
   'daemon_memory_sample',
+  'process_death_attributed',
   'daemon_heap_dump_written',
   'daemon_exited',
   'executor_started',
@@ -569,6 +570,7 @@ const PRE_REFACTOR_AUDITED_EVENT_TYPES = [
 ] satisfies Array<ConductorEvent['type']>;
 
 const DAEMON_SWITCH_HANDLED_EVENT_TYPES = [
+  'process_death_attributed',
   'github_write_credential_fallback',
   'bot_co_author_skipped',
   'test_suite_verification',
@@ -1400,6 +1402,36 @@ describe('event sink subscriptions', () => {
       },
       persisted: [true, true, true],
     });
+  });
+
+  // Covers: S2.1
+  it('registers attributed process deaths for rendering and daemon-ledger persistence without OpenTelemetry', () => {
+    const intervalSample = {
+      type: 'daemon_memory_sample',
+      source: 'daemon',
+      boundary: 'interval',
+      rss: 100,
+      pid: 123,
+      controlGroup: '/user.slice/example.scope',
+    } satisfies ConductorEvent;
+    const attributedDeath = {
+      type: 'process_death_attributed',
+      process: 'executor-child',
+      pid: 123,
+      slug: 'feature',
+      signal: 'SIGKILL',
+      cause: 'oom-kill',
+      killer: 'kernel',
+      lastRss: 100,
+      lastRssAt: '2026-12-13T00:00:00.000Z',
+      oomRss: 200,
+    } satisfies ConductorEvent;
+
+    expect(intervalSample).toMatchObject({ boundary: 'interval', source: 'daemon' });
+    expect(EVENT_SINKS[attributedDeath.type]).toEqual({ render: true, persist: true, audit: false, otel: false });
+    expect(renderedEventTypes()).toContain(attributedDeath.type);
+    expect(persistedEventTypes()).toContain(attributedDeath.type);
+    expect(otelEventTypes()).not.toContain(attributedDeath.type);
   });
 
   it('declares feature cost snapshots as OpenTelemetry-only ledger projections', () => {

@@ -60,6 +60,7 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   otel_spool_backlog: 'not-audited-by-design',
   daemon_backlog_snapshot: 'not-audited-by-design',
   daemon_memory_sample: 'not-audited-by-design',
+  process_death_attributed: 'not-audited-by-design',
   daemon_heap_dump_written: 'not-audited-by-design',
   daemon_exited: 'not-audited-by-design',
   daemon_maintenance_phase: 'not-audited-by-design',
@@ -350,6 +351,15 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     boundary: 'started',
     pid: 1,
     dispatchSeq: 1,
+  },
+  process_death_attributed: {
+    type: 'process_death_attributed',
+    process: 'executor-child',
+    pid: 1,
+    slug: 'feature',
+    signal: 'SIGKILL',
+    cause: 'oom-kill',
+    killer: 'kernel',
   },
   daemon_heap_dump_written: {
     type: 'daemon_heap_dump_written',

@@ -67,6 +67,7 @@ export function startDaemonMemorySampler(
     const usage = memoryUsage();
     await events.emit({
       type: 'daemon_memory_sample',
+      source: 'daemon',
       rss: usage.rss,
       heapUsed: usage.heapUsed,
       heapTotal: usage.heapTotal,

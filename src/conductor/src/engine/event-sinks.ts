@@ -25,6 +25,7 @@ export const EVENT_SINKS = {
   session_event_delivery_diagnostic: { render: true, persist: true, audit: false, otel: false },
   daemon_backlog_snapshot: { render: false, persist: true, audit: false, otel: true, otelTrace: false },
   daemon_memory_sample: { render: false, persist: true, audit: false, otel: false, otelTrace: false },
+  process_death_attributed: { render: true, persist: true, audit: false, otel: false },
   daemon_heap_dump_written: { render: false, persist: true, audit: false, otel: false, otelTrace: false },
   daemon_exited: { render: false, persist: true, audit: false, otel: false, otelTrace: false },
   daemon_maintenance_phase: { render: false, persist: true, audit: false, otel: false },

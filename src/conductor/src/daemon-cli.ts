@@ -3145,6 +3145,19 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
         `${dot} executor ${event.slug} started on ${event.engineVersionId} (protocol ${event.protocolVersion}; supervisor ${event.supervisorEngineVersionId})`,
       );
       break;
+    case 'process_death_attributed': {
+      const subject = event.process === 'executor-child' && event.slug ? `executor-child ${event.slug}` : event.process;
+      const killer = event.killer ? ` by ${event.killer}` : '';
+      const lastMemory =
+        event.lastRss === undefined
+          ? ''
+          : `; last rss ${Math.round(event.lastRss / (1024 * 1024))} MB${event.lastRssAt ? ` at ${event.lastRssAt}` : ''}`;
+      const reportedMemory =
+        event.oomRss === undefined ? '' : `; reported rss ${Math.round(event.oomRss / (1024 * 1024))} MB`;
+      const reason = event.reason ? `; ${event.reason}` : '';
+      log(`${dot} ${subject} (pid ${event.pid}) died: ${event.cause}${killer}${lastMemory}${reportedMemory}${reason}`);
+      break;
+    }
     case 'test_suite_verification':
       if (event.executionSummary) {
         log(

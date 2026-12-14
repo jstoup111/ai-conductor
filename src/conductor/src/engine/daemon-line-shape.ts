@@ -17,6 +17,7 @@ export const DAEMON_EVENT_DEPTH: DaemonEventDepthTable = {
   github_possible_bypass: 1,
   session_event_delivery_diagnostic: 1,
   executor_started: 1,
+  process_death_attributed: 1,
   executor_protocol_mismatch: 1,
   operator_rewind: 0,
   setup_repair: 1,

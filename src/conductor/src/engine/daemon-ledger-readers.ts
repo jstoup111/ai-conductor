@@ -12,8 +12,13 @@ export interface DaemonExitRecord {
 
 export interface DaemonMemorySample {
   type: 'daemon_memory_sample';
+  source?: 'daemon' | 'executor-child';
   ts?: string;
   [field: string]: unknown;
+}
+
+export function isDaemonSourceMemorySample(sample: DaemonMemorySample): boolean {
+  return sample.source === undefined || sample.source === 'daemon';
 }
 
 /** A dispatch record is kept in the diagnostic timeline so legacy ledgers

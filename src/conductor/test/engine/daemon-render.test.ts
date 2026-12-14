@@ -56,6 +56,24 @@ describe('renderDaemonEvent', () => {
     ]);
   });
 
+  // Covers: S2.1
+  it('renders an attributed process death with its cause and observed memory', () => {
+    expect(lines({
+      type: 'process_death_attributed',
+      process: 'executor-child',
+      pid: 123,
+      slug: 'feature-a',
+      signal: 'SIGKILL',
+      cause: 'oom-kill',
+      killer: 'kernel',
+      lastRss: 512 * 1024 * 1024,
+      lastRssAt: '2026-12-13T00:00:00.000Z',
+      oomRss: 600 * 1024 * 1024,
+    })).toEqual([
+      '· executor-child feature-a (pid 123) died: oom-kill by kernel; last rss 512 MB at 2026-12-13T00:00:00.000Z; reported rss 600 MB',
+    ]);
+  });
+
   it('renders build tree witnesses without changing legacy or non-build lines', () => {
     expect(lines({ type: 'step_completed', step: 'build', status: 'done', treeBefore: 'abc123456', treeAfter: 'abc123456' }))
       .toEqual(['·   build ✓ done (tree abc1234 unchanged)']);

@@ -579,14 +579,31 @@ type ConductorEventBody =
   | {
       type: 'daemon_memory_sample';
       rss: number;
-      heapUsed: number;
-      heapTotal: number;
-      external: number;
-      slug: string;
-      step: string;
-      boundary: 'started' | 'completed';
+      heapUsed?: number;
+      heapTotal?: number;
+      external?: number;
+      slug?: string;
+      step?: string;
+      source?: 'daemon' | 'executor-child';
+      boundary: 'started' | 'completed' | 'interval' | 'shutdown';
       pid: number;
-      dispatchSeq: number;
+      dispatchSeq?: number;
+      peakRss?: number;
+      controlGroup?: string;
+    }
+  | {
+      type: 'process_death_attributed';
+      process: 'daemon' | 'executor-child';
+      pid: number;
+      slug?: string;
+      signal?: string | null;
+      code?: number | null;
+      cause: 'oom-kill' | 'heap-exhaustion' | 'unexplained' | 'unconfirmed';
+      killer?: 'kernel' | 'systemd-oomd';
+      lastRss?: number;
+      lastRssAt?: string;
+      oomRss?: number;
+      reason?: string;
     }
   | {
       type: 'daemon_heap_dump_written';
