@@ -241,6 +241,37 @@ describe('review coverage on rebase operations', () => {
     });
   });
 
+  // Covers: build-review remediation 257684af, ed073abd
+  it('rejects duplicate references and refuses to carry a dependent unit the frontier assigned', () => {
+    const prior = reusableCoverage({
+      units: [
+        { key: 'a', references: [{ kind: 'git-object', value: '1'.repeat(40) }] },
+        { key: 'b', dependencies: ['a'], references: [{ kind: 'git-object', value: '2'.repeat(40) }] },
+      ],
+    });
+    const duplicate = reusableCoverage({
+      units: [{ key: 'a', references: [{ kind: 'git-object', value: '1'.repeat(40) }, { kind: 'git-object', value: '1'.repeat(40) }] }],
+    });
+    expect(compareReviewCoverage(prior, duplicate)).toEqual({ kind: 'full-verification-due' });
+
+    const current = reusableCoverage({
+      attempt: 'attempt-current',
+      units: [
+        { key: 'a', references: [{ kind: 'git-object', value: '3'.repeat(40) }] },
+        { key: 'b', dependencies: ['a'], references: [{ kind: 'git-object', value: '2'.repeat(40) }] },
+      ],
+    });
+    expect(
+      joinReviewCoverage({
+        prior,
+        current,
+        assignment: { assigned: ['a'], retained: ['b'], removedForAssessment: [] },
+        retained: [{ key: 'b', attribution: 'prior' }],
+        fresh: { attempt: 'attempt-current', units: [{ key: 'a', attribution: 'fresh' }], removals: [] },
+      }),
+    ).toEqual({ kind: 'incomplete' });
+  });
+
   // Covers: S8.1
   it('joins retained units with fresh additions and replacements and assessed removals', () => {
     const prior = reusableCoverage({

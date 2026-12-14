@@ -1641,6 +1641,11 @@ export class DefaultStepRunner implements StepRunner {
             };
           }
           try {
+            const reusableCoverage =
+              validated.judgment.criterionJudgments.every((judgment) => judgment.grade === 'PASS') &&
+              validated.judgment.noOwnerObservations.length === 0
+                ? await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))
+                : {};
             await persistPrdAuditVerdict(
               this.projectDir,
               {
@@ -1648,7 +1653,7 @@ export class DefaultStepRunner implements StepRunner {
                 judgment: validated.judgment,
                 diagnostics: [],
                 recordedDispositions: [],
-                ...(await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))),
+                ...reusableCoverage,
               },
               { attemptId: opts?.runId ?? this.runId, codeStamp },
             );

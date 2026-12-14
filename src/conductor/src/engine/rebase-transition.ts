@@ -11,6 +11,13 @@ import { reverifyOrInvalidateRebaseGate, type RebasePreVerifier } from './rebase
 import type { RestackCause } from './restack/restack-types.js';
 
 function verdictDigest(verdict: unknown): string {
+  // Preservation is this transition's transport envelope, not a new judge
+  // result. Hash the same canonical authority before and after the envelope
+  // is written so interrupted chained replays can reconcile idempotently.
+  if (verdict && typeof verdict === 'object' && !Array.isArray(verdict)) {
+    const { preservation: _preservation, ...canonical } = verdict as Record<string, unknown>;
+    return `sha256:${createHash('sha256').update(JSON.stringify(canonical)).digest('hex')}`;
+  }
   return `sha256:${createHash('sha256').update(JSON.stringify(verdict)).digest('hex')}`;
 }
 
@@ -25,8 +32,8 @@ function matchesCandidateVerdict(
   candidate: RebasePreservedCandidate,
   operation: RebaseOperationRecord,
 ): boolean {
-  if (verdictDigest(verdict) === candidate.originalVerdictDigest) return true;
   const preservation = verdict.preservation;
+  if (!preservation) return verdictDigest(verdict) === candidate.originalVerdictDigest;
   if (!preservation || typeof preservation !== 'object') return false;
   const stamp = preservation;
   if (

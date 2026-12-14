@@ -375,18 +375,22 @@ export interface SettledBuildReviewHunksInput {
  */
 export function settledBuildReviewHunks(input: SettledBuildReviewHunksInput): readonly ReviewedHunk[] {
   const current = currentHunks(input.changedFiles);
+  const latest = input.laps.reduce<(typeof input.laps)[number] | undefined>(
+    (winner, lap) => (winner === undefined || lap.reviewScope.sequence > winner.reviewScope.sequence ? lap : winner),
+    undefined,
+  );
+  const authorizedCarries =
+    latest === undefined || latest.lapId === undefined || !input.rubric
+      ? []
+      : carriesFromLatest(
+          { lapId: latest.lapId, reviewScope: latest.reviewScope },
+          { replayCarriedHunks: input.replayCarriedHunks, rubric: input.rubric },
+        );
+  const authorizedCarryKeys = new Set(authorizedCarries.map(hunkKey));
   const eligible = input.laps.filter((lap) => {
     if (lap.reviewScope.policyIdentity !== input.policyIdentity) return false;
     if (lap.reviewScope.mergeBase === input.mergeBase) return true;
-    if (!input.rubric) return false;
-    const carried =
-      lap.lapId === undefined
-        ? []
-        : carriesFromLatest(
-            { lapId: lap.lapId, reviewScope: lap.reviewScope },
-            { replayCarriedHunks: input.replayCarriedHunks, rubric: input.rubric },
-          );
-    return carried.length > 0;
+    return lap === latest && authorizedCarries.length > 0;
   });
   const nonBlocking = input.nonBlockingSourceIds ?? new Set<string>();
   const resolvedAppliedAct = input.resolvedAppliedActSourceIds ?? new Set<string>();
@@ -399,12 +403,17 @@ export function settledBuildReviewHunks(input: SettledBuildReviewHunksInput): re
     const reviewed = eligible.some((lap) => {
       if (lap.reviewScope.mergeBase === input.mergeBase)
         return lap.reviewScope.reviewedHunks.some((candidate) => hunkKey(candidate) === key);
-      return (input.replayCarriedHunks ?? []).some(
-        (carry) =>
-          carry.rubric === input.rubric &&
-          carry.contextHash.length > 0 &&
-          hunkKey(carry.current) === key &&
-          lap.reviewScope.reviewedHunks.some((candidate) => hunkKey(candidate) === hunkKey(carry.prior)),
+      return (
+        authorizedCarryKeys.has(key) &&
+        (input.replayCarriedHunks ?? []).some(
+          (carry) =>
+            carry.rubric === input.rubric &&
+            carry.predecessorLapId === lap.lapId &&
+            carry.contextHash.length > 0 &&
+            carry.prior.path === carry.current.path &&
+            hunkKey(carry.current) === key &&
+            lap.reviewScope.reviewedHunks.some((candidate) => hunkKey(candidate) === hunkKey(carry.prior)),
+        )
       );
     });
     if (!reviewed) return false;

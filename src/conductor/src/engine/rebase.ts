@@ -4,7 +4,7 @@ import { writeFile, readFile, access, lstat, mkdir, rename } from 'node:fs/promi
 import { join, isAbsolute, relative, basename, resolve, dirname } from 'node:path';
 import type { CiRepairDiagnosticReason, StepName } from '../types/index.js';
 import { isRegionStep, type ChildId } from './child-context.js';
-import { isSkipVerdict, readVerdict, writeVerdict, type GateVerdict } from './gate-verdicts.js';
+import { isSkipVerdict, readVerdict, writeVerdict, type GateVerdict, type RebaseOperationRecord } from './gate-verdicts.js';
 import { writeHaltMarker } from './halt-marker.js';
 import type { HaltMarkerWriteResult } from './halt-marker.js';
 import type { ConductorEventEmitter } from './conductor-event-emitter.js';
@@ -2600,18 +2600,30 @@ async function applicableOriginalPass(
   preRebaseHead: string,
   git: GitRunner | undefined,
   child?: ChildId,
+  priorOperation?: RebaseOperationRecord,
 ): Promise<{ verdict: GateVerdict; priorLinks?: readonly ReplayPreservationLink[] } | undefined> {
   const verdict = await readVerdict(projectRoot, gate, isRegionStep(gate) ? child : undefined);
   if (!isApplicableOriginalPass(verdict)) return undefined;
   const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
   if (!git || !identity) return undefined;
   if (verdict!.preservation) {
-    const priorLinks = await replayBoundAuthorityLinks({ projectRoot, git }, gate, identity.codeStamp, preRebaseHead);
+    const priorLinks = await replayBoundAuthorityLinks(
+      { projectRoot, git },
+      gate,
+      identity.codeStamp,
+      preRebaseHead,
+      priorOperation,
+    );
     return priorLinks === null ? undefined : { verdict: verdict!, priorLinks };
   }
   return (await gateVerdictStillValid({ projectRoot, git }, gate, identity.codeStamp, preRebaseHead)) === 'preserve'
     ? { verdict: verdict! }
     : undefined;
+}
+
+function canonicalVerdictDigest(verdict: GateVerdict): string {
+  const { preservation: _preservation, ...canonical } = verdict;
+  return `sha256:${createHash('sha256').update(JSON.stringify(canonical)).digest('hex')}`;
 }
 
 /**
@@ -2854,6 +2866,10 @@ export async function applyRebaseVerdicts(
           outcome.documentInputs,
         )
       : undefined;
+  // Capture the last applied fence before publishing this move's applying
+  // marker. Consecutive unrelated rebases otherwise erase the predecessor
+  // that proves the carried verdict's lineage.
+  const previousRebaseOperation = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
   // ADR-2026-07-20 amendment: a replay that CHANGED the feature's own
   // contribution leaves the document-bound judged gates' inputs intact, so
   // the path classifier preserves them — but whether the resolved diff now
@@ -2936,6 +2952,7 @@ export async function applyRebaseVerdicts(
         outcome.replay?.preRebaseHead ?? '',
         git,
         child,
+        previousRebaseOperation,
       );
       const classified = replayCandidates.find((candidate) => candidate.gate === gate);
       if (applicable) {
@@ -2943,18 +2960,26 @@ export async function applyRebaseVerdicts(
       }
       if (applicable && classified) {
         const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
-        if (identity) {
+        if (identity && git) {
+          const links = applicable.priorLinks;
+          // A chain is bounded; the next replay would be the ninth link and
+          // therefore needs a fresh judgement rather than an unreadable stamp.
+          if (links !== undefined && links.length >= 8) continue;
+          if (links === undefined) {
+            const ancestry = await git(['merge-base', '--is-ancestor', identity.codeStamp, outcome.replay?.preRebaseHead ?? '']);
+            if (ancestry.exitCode !== 0) continue;
+          }
           preservedCandidates.push({
             gate,
             original: identity,
-            originalVerdictDigest: `sha256:${createHash('sha256').update(JSON.stringify(applicable.verdict)).digest('hex')}`,
+            originalVerdictDigest: canonicalVerdictDigest(applicable.verdict),
             // `activeInputs` is only the changed slice.  Bound every resolved
             // review document instead, so a later story/plan/coherence/ADR
             // edit cannot silently retain this replay authority.
             relevantInputIdentities: fullReviewInputs.map(
               (path) => `${path}@${replayComparison?.identity.completedHead ?? ''}`,
             ),
-            ...(applicable.priorLinks === undefined ? {} : { links: applicable.priorLinks }),
+            ...(links === undefined ? {} : { links }),
           });
         }
       }

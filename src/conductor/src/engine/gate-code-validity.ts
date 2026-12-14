@@ -260,6 +260,7 @@ export async function replayBoundAuthorityLinks(
   gate: string,
   codeStamp: string,
   head = 'HEAD',
+  priorOperation?: RebaseOperationRecord,
 ): Promise<readonly ReplayPreservationLink[] | null> {
   try {
     const preserved = await persistedVerdict(ctx.projectRoot, gate as StepName);
@@ -301,8 +302,7 @@ export async function replayBoundAuthorityLinks(
     )
       return null;
 
-    const rebase = await persistedVerdict(ctx.projectRoot, 'rebase');
-    const operation = rebase?.rebaseOperation;
+    const operation = priorOperation ?? (await persistedVerdict(ctx.projectRoot, 'rebase'))?.rebaseOperation;
     if (
       !operation ||
       operation.status !== 'applied' ||
