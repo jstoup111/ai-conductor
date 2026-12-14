@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { parseChildId } from '../../../src/engine/child-context.js';
-import { kickbackLedgerPathFor, readKickbackLedger, updateKickbackLedger } from '../../../src/engine/kickback-ledger.js';
+import {
+  kickbackLedgerPathFor,
+  readKickbackLedger,
+  updateKickbackLedger,
+} from '../../../src/engine/kickback-ledger.js';
 
 const roots: string[] = [];
 
@@ -35,7 +39,10 @@ describe('routed revalidation no-work settlement', () => {
       (ledger) => {
         const entry = ledger.gates.test_suite;
         if (!entry || entry.priorVerdict) return { result: false };
-        return { ledger: { ...ledger, gates: { ...ledger.gates, test_suite: { ...entry, priorVerdict: true } } }, result: true };
+        return {
+          ledger: { ...ledger, gates: { ...ledger.gates, test_suite: { ...entry, priorVerdict: true } } },
+          result: true,
+        };
       },
       'test_suite',
       child,

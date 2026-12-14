@@ -47,7 +47,10 @@ describe('BUILD no-work-owed dispatch boundary', () => {
     await git(root, ['commit', '-qm', 'complete fixture', '-m', 'Task: 1']);
     await writeFile(
       join(root, '.pipeline', 'task-status.json'),
-      JSON.stringify({ plan_ref: '.docs/plans/demo.md', tasks: [{ id: '1', name: 'fixture', status: 'completed', files: [] }] }),
+      JSON.stringify({
+        plan_ref: '.docs/plans/demo.md',
+        tasks: [{ id: '1', name: 'fixture', status: 'completed', files: [] }],
+      }),
     );
     await writeFile(join(root, '.pipeline', 'audit-trail', 'feature-simplification.md'), '## Verdict: CLEAN\n');
     const statePath = join(root, '.pipeline', 'conduct-state.json');
@@ -87,11 +90,22 @@ describe('BUILD no-work-owed dispatch boundary', () => {
     'finishes an interrupted flat no-work settle without duplicating persisted events (gate persisted: $withPersistedGateVerdict)',
     async ({ withPersistedGateVerdict }) => {
       const { root, statePath } = await storedFlatNoWorkVerdict(withPersistedGateVerdict);
-      const runner: StepRunner = { run: vi.fn(async () => { throw new Error('unexpected dispatch'); }) };
+      const runner: StepRunner = {
+        run: vi.fn(async () => {
+          throw new Error('unexpected dispatch');
+        }),
+      };
       const emitter = new ConductorEventEmitter();
       const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), emitter);
       persister.start();
-      const options = { projectRoot: root, stateFilePath: statePath, mode: 'auto' as const, verifyArtifacts: false, events: emitter, stepRunner: runner };
+      const options = {
+        projectRoot: root,
+        stateFilePath: statePath,
+        mode: 'auto' as const,
+        verifyArtifacts: false,
+        events: emitter,
+        stepRunner: runner,
+      };
       try {
         await new Conductor(options).run();
         await new Conductor(options).run();
@@ -106,7 +120,9 @@ describe('BUILD no-work-owed dispatch boundary', () => {
         .split('\n')
         .map((line) => JSON.parse(line));
       expect(events.filter((event) => event.type === 'gate_verdict' && event.step === 'build')).toHaveLength(1);
-      expect(events.filter((event) => event.type === 'step_completed' && event.step === 'build' && event.unmetered)).toHaveLength(1);
+      expect(
+        events.filter((event) => event.type === 'step_completed' && event.step === 'build' && event.unmetered),
+      ).toHaveLength(1);
     },
   );
 

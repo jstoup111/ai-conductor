@@ -97,10 +97,7 @@ describe('hard-deleted BUILD gate leaves one serial BUILD verifier', () => {
     const buildVerificationRounds: StepName[][] = [];
     const events = new ConductorEventEmitter();
     events.on('parallel_started', (event) => {
-      if (
-        event.type === 'parallel_started' &&
-        event.branches.some((branch) => branch === 'test_suite')
-      ) {
+      if (event.type === 'parallel_started' && event.branches.some((branch) => branch === 'test_suite')) {
         buildVerificationRounds.push(event.branches as StepName[]);
       }
     });
@@ -160,10 +157,7 @@ describe('hard-deleted BUILD gate leaves one serial BUILD verifier', () => {
     const buildVerificationRounds: StepName[][] = [];
     const events = new ConductorEventEmitter();
     events.on('parallel_started', (event) => {
-      if (
-        event.type === 'parallel_started' &&
-        event.branches.some((branch) => branch === 'test_suite')
-      ) {
+      if (event.type === 'parallel_started' && event.branches.some((branch) => branch === 'test_suite')) {
         buildVerificationRounds.push(event.branches as StepName[]);
       }
     });

@@ -2461,7 +2461,8 @@ export class Conductor {
         )
           continue;
         if (event.type === 'gate_verdict' && event.satisfied === true) hasVerdict = true;
-        if (event.type === 'step_completed' && event.status === 'done' && event.unmetered === true) hasCompletion = true;
+        if (event.type === 'step_completed' && event.status === 'done' && event.unmetered === true)
+          hasCompletion = true;
       }
     }
     if (!hasVerdict) await emit({ type: 'gate_verdict', step: 'build', satisfied: true, reason: verdict.reason });
