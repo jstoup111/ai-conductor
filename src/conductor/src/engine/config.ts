@@ -2866,6 +2866,39 @@ function validateProviderDeadTurnBlock(raw: unknown): ConfigError | null {
     }
   }
 
+  for (const key of ['warn_after_minutes', 'end_after_minutes'] as const) {
+    const value = obj[key];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)) {
+      return {
+        type: 'validation_error',
+        message: `provider_dead_turn.${key} must be a positive finite number`,
+      };
+    }
+  }
+
+  if (
+    obj.max_cpu_percent !== undefined &&
+    (typeof obj.max_cpu_percent !== 'number' ||
+      !Number.isFinite(obj.max_cpu_percent) ||
+      obj.max_cpu_percent <= 0 ||
+      obj.max_cpu_percent > 100)
+  ) {
+    return {
+      type: 'validation_error',
+      message: 'provider_dead_turn.max_cpu_percent must be a finite number above 0 and at most 100',
+    };
+  }
+
+  if (
+    obj.poll_seconds !== undefined &&
+    (typeof obj.poll_seconds !== 'number' || !Number.isFinite(obj.poll_seconds) || obj.poll_seconds <= 0)
+  ) {
+    return {
+      type: 'validation_error',
+      message: 'provider_dead_turn.poll_seconds must be a positive finite number',
+    };
+  }
+
   if (
     typeof obj.warn_after_minutes === 'number' &&
     typeof obj.end_after_minutes === 'number' &&
@@ -2874,6 +2907,22 @@ function validateProviderDeadTurnBlock(raw: unknown): ConfigError | null {
     return {
       type: 'validation_error',
       message: 'provider_dead_turn.warn_after_minutes must be below provider_dead_turn.end_after_minutes',
+    };
+  }
+
+  const warningMinutes = typeof obj.warn_after_minutes === 'number'
+    ? obj.warn_after_minutes
+    : typeof obj.end_after_minutes === 'number'
+      ? obj.end_after_minutes / 2
+      : undefined;
+  if (
+    typeof obj.poll_seconds === 'number' &&
+    warningMinutes !== undefined &&
+    obj.poll_seconds > warningMinutes * 60
+  ) {
+    return {
+      type: 'validation_error',
+      message: 'provider_dead_turn.poll_seconds must not exceed provider_dead_turn.warn_after_minutes',
     };
   }
 
