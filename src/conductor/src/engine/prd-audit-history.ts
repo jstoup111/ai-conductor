@@ -93,7 +93,12 @@ function finding(value: unknown): value is PrdAuditLapFinding {
   if (value.kind === 'criterion' && value.grade === 'PLAN_GAP') return keys(value, base);
   if (value.kind === 'criterion' && value.grade === 'OVER_SCOPE')
     return keys(value, [...base, 'intentRelation']) && validRelation;
-  return value.kind === 'no-owner' && value.grade === 'OVER_SCOPE' && keys(value, [...base, 'intentRelation']) && validRelation;
+  return (
+    value.kind === 'no-owner' &&
+    value.grade === 'OVER_SCOPE' &&
+    keys(value, [...base, 'intentRelation']) &&
+    validRelation
+  );
 }
 function lap(value: unknown): value is PrdAuditLap {
   return (
