@@ -7,6 +7,7 @@
 
 import { isCodeOrTestPath } from './rebase.js';
 import type { ReplayComparison } from './rebase-replay.js';
+import { compareReviewCoverage } from './review-coverage.js';
 import { isTestPath } from './test-path.js';
 import type { ConductState, StepName } from '../types/index.js';
 
@@ -199,6 +200,18 @@ export interface ReplayGateInvalidation {
 }
 
 /**
+ * The replay classifier receives the old authority and the inventory it is
+ * about to carry separately.  Keeping this at the classifier boundary is
+ * deliberate: a path miss says nothing about an engine/policy/contract
+ * change, and callers must not reconstruct that exception after the shared
+ * decision has been made.
+ */
+export type ReplayCoverageByGate = Readonly<Record<string, {
+  readonly prior: unknown;
+  readonly current: unknown;
+} | undefined>>;
+
+/**
  * The one projection shared by classification and rebase event payloads.
  * Every `GateSurfaceKind` receives its own matched delta and declared
  * dependency surface, making a new kind a type error until it is explicit.
@@ -331,6 +344,7 @@ export function classifyReplayGateInvalidation(
   ranManualTest: boolean,
   replay: ReplayComparison,
   documentInputs?: readonly string[],
+  coverageByGate?: ReplayCoverageByGate,
 ): ReplayGateInvalidation {
   const projections = projectGateSurfaces(D, F, documentInputs);
   const featureSet = new Set(F);
@@ -368,11 +382,21 @@ export function classifyReplayGateInvalidation(
     // later completion/finish reader to reject.  This includes the
     // document-input-only gates: an unproved replay has no expected tree, so
     // the transition cannot bind preservation authority for any of them.
-    const unprovedFeatureScopedReplay = replay.kind === 'unproved' && isFeatureScopedReview(surface);
-    const decision =
-      !unprovedFeatureScopedReplay && (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
-        ? 'preserve'
-        : 'invalidate';
+    const unprovedFeatureScopedReplay = replay.kind === 'unproved' &&
+      isFeatureScopedReview(surface);
+    // A path/tree replay is only one side of the proof.  A missing,
+    // legacy, incomplete, or version-incompatible coverage pair has no
+    // reusable subset, even when the replay's files are byte-identical.
+    // The optional parameter preserves the pure path classifier for callers
+    // which do not own review authority (notably restack queue previews);
+    // ordinary rebase supplies it for every active gate.
+    const coverage = coverageByGate?.[gate];
+    const compatibleCoverage = coverageByGate === undefined ||
+      (coverage !== undefined && compareReviewCoverage(coverage.prior, coverage.current).kind === 'available');
+    const decision = compatibleCoverage && !unprovedFeatureScopedReplay &&
+      (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
+      ? 'preserve'
+      : 'invalidate';
     (decision === 'preserve' ? preserved : invalidated).push(gate);
     candidates.push({
       gate,
