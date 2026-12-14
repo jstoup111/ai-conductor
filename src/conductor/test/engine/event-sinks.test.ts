@@ -487,6 +487,8 @@ const PINNED_PERSISTED_EVENT_TYPES = [
   'project_setup',
   'memory_setup',
   'plan_growth',
+  'verified_repair_granted',
+  'verified_repair_outcome',
   'kickback_budget_adjustment_authorized',
   'rebase_regrade_judged',
   'plan_review_dispatched',

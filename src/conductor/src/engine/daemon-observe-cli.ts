@@ -836,6 +836,9 @@ async function renderPlanGrowthSection(repoPath: string, out: (line: string) => 
         child,
         pendingLaps,
         gate === 'build_review' ? undefined : resolveRemediationLapAllowance(gate, budgetConfig, tier),
+        ledger.verifiedRepairGrant === undefined
+          ? undefined
+          : { grant: ledger.verifiedRepairGrant, ...(ledger.verifiedRepairOutcome === undefined ? {} : { outcome: ledger.verifiedRepairOutcome }) },
       ).replace(/\n/g, ' | ');
       const allowance = entry?.capEvidence ? `Allowance: ${entry.capEvidence.allowance}; ` : '';
       out(`  KICKBACK BUDGET [${feature.slug}]: ${allowance}${view}`);
