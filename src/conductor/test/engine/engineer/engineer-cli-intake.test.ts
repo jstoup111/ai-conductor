@@ -32,9 +32,10 @@ const execFile = promisify(execFileCb);
 function makeGh(
   issuesByRepo: Record<string, Array<{ number: number; title: string; body: string; labels?: string[] }>>,
   rejectOperation?: 'comment' | 'close',
-  assignees: Array<{ login: string }> = [{ login: 'test-owner' }],
+  assignees?: Array<{ login: string }>,
 ) {
   const calls: string[][] = [];
+  const assignment = claimAssignmentFixture(assignees ? { assignees: { assignees } } : {});
   const gh = async (args: string[], opts: { cwd: string }) => {
     calls.push(args);
     if (args[0] === 'issue' && args[1] === rejectOperation) {
@@ -55,8 +56,8 @@ function makeGh(
         ),
       };
     }
-    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-      return { stdout: JSON.stringify({ assignees }) };
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
     }
     return { stdout: '' };
   };
@@ -962,10 +963,11 @@ describe('engineer claim: priority-banded ordering (#461)', () => {
     } = {},
   ) {
     const calls: string[][] = [];
+    const assignment = claimAssignmentFixture();
     const run = async (args: string[], _opts: { cwd: string }) => {
       calls.push(args);
-      if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
+      if (assignment.matchesAssigneeRead(args)) {
+        return assignment.assigneeResponse();
       }
       const path = args.find((a) => a.startsWith('repos/'));
       if (!path) return { stdout: '[]' };

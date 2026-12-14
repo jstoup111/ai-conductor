@@ -38,6 +38,7 @@ import { dispatchEngineer } from '../../src/engine/engineer-cli.js';
 import { createFileQueue } from '../../src/engine/engineer/intake/queue.js';
 import { createLedger } from '../../src/engine/engineer/intake/ledger.js';
 import { parseEnvelope } from '../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from '../engine/engineer/intake/_acceptance-helpers.js';
 
 // ─── scratch dirs ───────────────────────────────────────────────────────────
 
@@ -58,12 +59,13 @@ type IssueState = 'OPEN' | 'CLOSED' | 'THROW' | 'GARBAGE';
 
 function createFakeGh(issueStates: Record<string, IssueState> = {}) {
   const issueViewCalls: string[][] = [];
+  const assignment = claimAssignmentFixture();
   const run = async (args: string[], _opts: { cwd: string }) => {
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
+    }
     if (args[0] === 'issue' && args[1] === 'view') {
       const number = String(args[2]);
-      if (args[args.indexOf('--json') + 1] === 'assignees') {
-        return { stdout: JSON.stringify({ assignees: [{ login: 'test-owner' }] }) };
-      }
       issueViewCalls.push(args);
       const state = issueStates[number];
       if (state === undefined || state === 'THROW') {
@@ -82,7 +84,7 @@ function createFakeGh(issueStates: Record<string, IssueState> = {}) {
     }
     return { stdout: '' };
   };
-  return { run, issueViewCalls };
+  return { run, issueViewCalls, intakeResolveActor: assignment.intakeResolveActor };
 }
 
 // ─── seed helper (mirrors Flow C2 in dependency-ordered-intake-and-dispatch) ─
@@ -110,15 +112,15 @@ async function seedInbox(
   return { queue, ledger };
 }
 
-async function claim(engineerDir: string, gh: ReturnType<typeof createFakeGh>['run']) {
+async function claim(engineerDir: string, gh: ReturnType<typeof createFakeGh>) {
   const out: string[] = [];
   const errs: string[] = [];
   const code = await dispatchEngineer(
     { kind: 'claim' },
     {
       engineerDir,
-      gh,
-      intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+      gh: gh.run,
+      intakeResolveActor: gh.intakeResolveActor,
       print: (s) => out.push(s),
       printErr: (s) => errs.push(s),
     },
@@ -137,7 +139,7 @@ describe('TR-1 — claim delivers an open github issue unchanged', () => {
     ]);
     const gh = createFakeGh({ '7': 'OPEN' });
 
-    const { code, result } = await claim(engineerDir, gh.run);
+    const { code, result } = await claim(engineerDir, gh);
 
     expect(code).toBe(0);
     expect(result).toMatchObject({ kind: 'claim', sourceRef: 'acme/app#7', text: 'an open idea' });
@@ -164,7 +166,7 @@ describe('TR-2 — claim never hands out a closed github issue', () => {
     ]);
     const gh = createFakeGh({ '1': 'CLOSED', '2': 'OPEN' });
 
-    const { code, result } = await claim(engineerDir, gh.run);
+    const { code, result } = await claim(engineerDir, gh);
 
     expect(code).toBe(0);
     expect(result.kind).toBe('claim');
@@ -186,7 +188,7 @@ describe('TR-2 — claim never hands out a closed github issue', () => {
     ]);
     const gh = createFakeGh({ '9': 'CLOSED' });
 
-    const { code, result } = await claim(engineerDir, gh.run);
+    const { code, result } = await claim(engineerDir, gh);
 
     expect(code).toBe(0);
     expect(result).toEqual({ kind: 'claim', empty: true });
@@ -205,7 +207,7 @@ describe('TR-3 — unknown issue state fails safe', () => {
     ]);
     const gh = createFakeGh({ '3': 'GARBAGE' });
 
-    const { code, result } = await claim(engineerDir, gh.run);
+    const { code, result } = await claim(engineerDir, gh);
 
     expect(code).toBe(0);
     expect(result).toMatchObject({ kind: 'claim', sourceRef: 'acme/app#3' });
@@ -225,7 +227,7 @@ describe('TR-3 — unknown issue state fails safe', () => {
     ]);
     const gh = createFakeGh({ '4': 'THROW' });
 
-    const { code, result } = await claim(engineerDir, gh.run);
+    const { code, result } = await claim(engineerDir, gh);
 
     expect(code).toBe(0);
     expect(result).toMatchObject({ kind: 'claim', sourceRef: 'acme/app#4' });
