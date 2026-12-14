@@ -454,6 +454,18 @@ export type ProviderStreamProgressEvent = ProviderStreamObservation & {
   ts: string;
 };
 
+/** A supervised provider invocation was silent and idle long enough to warn or end it. */
+export interface ProviderDeadTurnEvent {
+  type: 'provider_dead_turn';
+  step: StepName;
+  provider: string;
+  attemptId: string;
+  action: 'warn' | 'end_attempt' | 'unavailable';
+  idleMinutes: number;
+  cpuSeconds: number;
+  lastOutputAt: string;
+}
+
 /** Activity classification for an intra-step build-progress observation. */
 export type BuildActivity = 'quiet' | 'active-committing' | 'active-not-committing';
 
@@ -1243,6 +1255,7 @@ type ConductorEventBody =
   | ProviderAttemptEvent
   | ProviderAttemptStartedEvent
   | ProviderStreamProgressEvent
+  | ProviderDeadTurnEvent
   | {
       /** A provider scratch home was removed during a daemon sweep or legacy collection. */
       type: 'scratch_cleanup_reclaimed';

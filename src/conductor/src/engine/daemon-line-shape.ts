@@ -53,6 +53,7 @@ export const DAEMON_EVENT_DEPTH: DaemonEventDepthTable = {
   bot_co_author_skipped: 1,
   provider_attempt: 2,
   provider_attempt_started: 2,
+  provider_dead_turn: 1,
   scratch_cleanup_reclaimed: 1,
   scratch_cleanup_retained: 1,
   scratch_cleanup_failed: 1,

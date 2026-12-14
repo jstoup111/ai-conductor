@@ -151,6 +151,7 @@ export const EVENT_SINKS = {
   provider_suppressed: { render: false, persist: true, audit: false, otel: false },
   // Per-interval progress would flood .daemon/daemon.log; daemon status reads the ledger directly.
   provider_stream_progress: { render: false, persist: true, audit: false, otel: false },
+  provider_dead_turn: { render: true, persist: true, audit: false, otel: false },
   scratch_cleanup_reclaimed: { render: true, persist: true, audit: false, otel: false },
   scratch_cleanup_retained: { render: true, persist: true, audit: false, otel: false },
   scratch_cleanup_failed: { render: true, persist: true, audit: false, otel: false },
