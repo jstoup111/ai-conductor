@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-14T01:57:02.981Z
 Slug: manual-test-gate-commits-product-code-invalidating
 Class: needs-human
 Halting step: unknown
