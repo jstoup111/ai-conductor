@@ -45,6 +45,7 @@ async function writeApplyingOperation(
     preserved: readonly ('build_review' | 'prd_audit' | 'test_suite')[];
     invalidated: readonly ('build_review' | 'prd_audit' | 'test_suite')[];
     evidence?: readonly RebasePreservedCandidate[];
+    replay?: { preRebaseHead: string; mergeBase: string; target: string; completedHead: string; expectedTree: string };
   },
 ) {
   await writeVerdict(dir, 'rebase', {
@@ -54,7 +55,7 @@ async function writeApplyingOperation(
       id: operation.id,
       status: 'applying',
       transition: { preserved: operation.preserved, invalidated: operation.invalidated, reverified: [] },
-      replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      replay: operation.replay ?? { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
       ...(operation.evidence === undefined ? {} : { preservationEvidence: operation.evidence }),
     },
   });
@@ -356,6 +357,7 @@ describe('applyRebaseTransition', () => {
     });
   });
 
+  // Covers: task:17
   it('does not attach an older replay preservation record to a newer ordinary verdict', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
     dirs.push(dir);
@@ -394,6 +396,39 @@ describe('applyRebaseTransition', () => {
       checkedAt: 2,
       reason: 'newer ordinary judgement',
     });
+  });
+
+  // Covers: task:17
+  it('keeps publication blocked when the rebase state evidence write fails', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
+    dirs.push(dir);
+    const statePath = join(dir, '.pipeline/conduct-state.json');
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(statePath, JSON.stringify({ build_review: 'done' }));
+    await writeVerdict(dir, 'build_review', {
+      satisfied: false,
+      checkedAt: 1,
+      kickback: { from: 'rebase', evidence: 'changed replay' },
+    });
+    const stateStore = createFilesystemConductStateStore(statePath);
+    stateStore.applyBatch = async () => ({ kind: 'persistence', message: 'injected evidence write failure' });
+
+    const result = await applyRebaseTransition({
+      projectRoot: dir,
+      stateStore,
+      operationId: 'write-failure-publication-fence',
+      replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      invalidated: ['build_review'],
+      preserved: [],
+      preservedCandidates: [],
+    });
+
+    expect(result.stateResult).toBe('refused');
+    expect((await readVerdict(dir, 'rebase'))?.rebaseOperation).toMatchObject({
+      id: 'write-failure-publication-fence',
+      status: 'applying',
+    });
+    await expect(rebaseOperationPublicationBlocker(dir)).resolves.toContain('still applying');
   });
 
   it('applies when an invalidated gate retains its own ordinary failure instead of a rebase kickback', async () => {
@@ -591,6 +626,59 @@ describe('completeInterruptedRebaseOperation', () => {
 
     expect(result.operation.transition).toMatchObject({ preserved: [], invalidated: ['build_review'] });
     expect((await readVerdict(dir, 'build_review'))?.preservation).toBeUndefined();
+  });
+
+  // Covers: task:17
+  it('reconciles a second interrupted replay from its matching prior-operation stamp', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rebase-transition-'));
+    dirs.push(dir);
+    const statePath = join(dir, '.pipeline/conduct-state.json');
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(statePath, JSON.stringify({ build_review: 'done' }));
+    const firstReplay = { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' };
+    const secondReplay = { preRebaseHead: 'd', mergeBase: 'c', target: 'f', completedHead: 'g', expectedTree: 'h' };
+    const base = preservedCandidate('build_review');
+    const candidate = { ...base, links: [{ operationId: 'first-replay', replay: firstReplay }] };
+    await writeVerdict(dir, 'build_review', {
+      satisfied: true,
+      checkedAt: 2,
+      reason: 'approved',
+      preservation: {
+        gate: 'build_review',
+        original: candidate.original,
+        replay: firstReplay,
+        relevantInputIdentities: candidate.relevantInputIdentities,
+        operationId: 'first-replay',
+        links: candidate.links,
+      },
+    });
+    await writeApplyingOperation(dir, {
+      id: 'second-replay',
+      preserved: ['build_review'],
+      invalidated: [],
+      evidence: [candidate],
+      replay: secondReplay,
+    });
+
+    const result = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps: [],
+    });
+
+    expect(result).toMatchObject({ operation: { id: 'second-replay', status: 'applied' } });
+    expect((await readVerdict(dir, 'build_review'))?.preservation).toMatchObject({
+      operationId: 'second-replay',
+      links: [{ operationId: 'first-replay' }, { operationId: 'second-replay' }],
+    });
+    const retry = await completeInterruptedRebaseOperation({
+      projectRoot: dir,
+      stateStore: createFilesystemConductStateStore(statePath),
+      operation: (await readVerdict(dir, 'rebase'))!.rebaseOperation!,
+      downstreamSteps: [],
+    });
+    expect(retry).toMatchObject({ stateResult: 'already-applied', operation: { id: 'second-replay' } });
   });
 
   it('leaves a newer failed preservation candidate byte-identical and outstanding during recovery', async () => {

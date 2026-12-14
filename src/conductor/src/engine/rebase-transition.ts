@@ -36,15 +36,25 @@ function matchesCandidateVerdict(
   if (!preservation) return verdictDigest(verdict) === candidate.originalVerdictDigest;
   if (!preservation || typeof preservation !== 'object') return false;
   const stamp = preservation;
+  // A second replay can be interrupted before it replaces the first replay's
+  // stamp.  The candidate already carries that prior bounded lineage, so the
+  // old stamp is still the same original judgement -- it is not a competing
+  // operation.  Accept it only when it is an exact member of the candidate's
+  // recorded chain; a bare foreign operation remains a refusal.
+  const priorLink = candidate.links?.find(
+    (link) => link.operationId === stamp.operationId && JSON.stringify(link.replay) === JSON.stringify(stamp.replay),
+  );
+  const stampedByCurrentOperation = stamp.operationId === operation.id && JSON.stringify(stamp.replay) === JSON.stringify(operation.replay);
   if (
     stamp.gate !== candidate.gate ||
-    stamp.operationId !== operation.id ||
     JSON.stringify(stamp.original) !== JSON.stringify(candidate.original) ||
-    JSON.stringify(stamp.replay) !== JSON.stringify(operation.replay) ||
     JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities) ||
-    (stamp.links !== undefined &&
+    (!stampedByCurrentOperation && priorLink === undefined) ||
+    (stampedByCurrentOperation &&
+      stamp.links !== undefined &&
       JSON.stringify(stamp.links) !==
-        JSON.stringify([...(candidate.links ?? []), { operationId: operation.id, replay: operation.replay }]))
+        JSON.stringify([...(candidate.links ?? []), { operationId: operation.id, replay: operation.replay }])) ||
+    (priorLink !== undefined && stamp.links !== undefined && JSON.stringify(stamp.links) !== JSON.stringify(candidate.links))
   )
     return false;
   const { preservation: _preservation, ...unpreserved } = verdict;
