@@ -905,19 +905,28 @@ describe('completeInterruptedRebaseOperation', () => {
     dirs.push(dir);
     const statePath = join(dir, '.pipeline/conduct-state.json');
     const state = {
-      manual_test: 'skipped', prd_audit: 'skipped', build_review: 'done', test_suite: 'done',
-      architecture_review_as_built: 'done', finish: 'done', plan: 'done', build: 'done',
+      manual_test: 'skipped',
+      prd_audit: 'skipped',
+      build_review: 'done',
+      test_suite: 'done',
+      architecture_review_as_built: 'done',
+      finish: 'done',
+      plan: 'done',
+      build: 'done',
     } as ConductState;
     const downstreamSteps = rebaseRecoveryInvalidationSteps(state);
     expect(downstreamSteps).not.toContain('manual_test');
     expect(downstreamSteps).not.toContain('prd_audit');
     await mkdir(join(dir, '.pipeline'), { recursive: true });
     await writeFile(statePath, JSON.stringify(state));
-    for (const gate of downstreamSteps) await writeVerdict(dir, gate, { satisfied: true, checkedAt: 1, reason: 'pass' });
+    for (const gate of downstreamSteps)
+      await writeVerdict(dir, gate, { satisfied: true, checkedAt: 1, reason: 'pass' });
     await writeVerdict(dir, 'rebase', {
-      satisfied: true, checkedAt: 1,
+      satisfied: true,
+      checkedAt: 1,
       rebaseOperation: {
-        id: 'skip-preserving-provisional', status: 'applying',
+        id: 'skip-preserving-provisional',
+        status: 'applying',
         transition: { preserved: [], invalidated: [], reverified: [] },
         replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: '' },
       },

@@ -108,9 +108,7 @@ export const GATE_SURFACE: Record<string, GateSurfaceKind> = {
 export function rebaseRecoveryInvalidationSteps(state: Pick<ConductState, StepName>): StepName[] {
   return [
     ...Object.keys(GATE_SURFACE).filter(
-      (gate) =>
-        state[gate as StepName] !== 'skipped' &&
-        (gate !== 'manual_test' || state.manual_test === 'done'),
+      (gate) => state[gate as StepName] !== 'skipped' && (gate !== 'manual_test' || state.manual_test === 'done'),
     ),
     'finish',
   ].filter((step) => state[step as StepName] !== 'skipped') as StepName[];
