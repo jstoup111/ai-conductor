@@ -39,6 +39,18 @@
           "sha256": "652a79240803e52856ad042da79ac5fe8dd25e91e323bfa61b0d987915fec561"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:04:07.118Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/prd-audit-refusal-rework-halts-remediation-planner.md",
+          "sha256": "1db86e67276db05e45c55526454ef35fa037b17d8e8f3a2672569901bb2a8c0c"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/stories/prd-audit-refusal-rework-halts-remediation-planner.md",
         "sha256": "652a79240803e52856ad042da79ac5fe8dd25e91e323bfa61b0d987915fec561"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/prd-audit-refusal-rework-halts-remediation-planner.md",
+        "sha256": "1db86e67276db05e45c55526454ef35fa037b17d8e8f3a2672569901bb2a8c0c"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "One accepted story covers refusal routing, mixed rounds and invalid fields."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "One task covers all five criteria. Independent coverage and contradiction reviews passed. No overlap found."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:04:03.383Z"
+    "at": "2026-12-14T02:04:07.118Z"
   }
 }
