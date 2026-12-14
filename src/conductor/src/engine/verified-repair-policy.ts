@@ -4,8 +4,7 @@ import { resolveMainRepoRootStrict } from './park-marker.js';
 
 /** The project-authorized portion of verified-progress extension policy. */
 export type VerifiedRepairPolicy =
-  | { readonly enabled: false }
-  | { readonly enabled: true; readonly thresholdUsd?: number };
+  { readonly enabled: false } | { readonly enabled: true; readonly thresholdUsd?: number };
 
 export interface VerifiedRepairPolicyDependencies {
   resolveMainRepoRootStrict?: (worktree: string) => Promise<string | null>;

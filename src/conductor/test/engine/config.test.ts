@@ -3407,9 +3407,18 @@ steps:
     it.each([
       [{ enabled: 'yes' }, 'verified_repair_extension.enabled must be a boolean'],
       [{ enabled: true, unexpected: true }, 'Unknown key in verified_repair_extension: "unexpected"'],
-      [{ enabled: true, threshold_usd: -1 }, 'verified_repair_extension.threshold_usd must be a finite nonnegative number'],
-      [{ enabled: true, threshold_usd: '10' }, 'verified_repair_extension.threshold_usd must be a finite nonnegative number'],
-      [{ enabled: true, threshold_usd: Number.NaN }, 'verified_repair_extension.threshold_usd must be a finite nonnegative number'],
+      [
+        { enabled: true, threshold_usd: -1 },
+        'verified_repair_extension.threshold_usd must be a finite nonnegative number',
+      ],
+      [
+        { enabled: true, threshold_usd: '10' },
+        'verified_repair_extension.threshold_usd must be a finite nonnegative number',
+      ],
+      [
+        { enabled: true, threshold_usd: Number.NaN },
+        'verified_repair_extension.threshold_usd must be a finite nonnegative number',
+      ],
     ])('rejects invalid configuration %#', (verified_repair_extension, message) => {
       expect(validateConfig({ verified_repair_extension })).toEqual({
         ok: false,

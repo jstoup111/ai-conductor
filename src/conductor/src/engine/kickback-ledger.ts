@@ -145,10 +145,15 @@ export interface PreviousRepairEvidence {
   featureId: string;
   repairId: string;
   reviewedRevision: string;
-  gates: Partial<Record<VerifiedRepairGate, {
-    provenance: string;
-    findings: Array<{ reference: string; summary: string }>;
-  }>>;
+  gates: Partial<
+    Record<
+      VerifiedRepairGate,
+      {
+        provenance: string;
+        findings: Array<{ reference: string; summary: string }>;
+      }
+    >
+  >;
 }
 
 /** Immutable feature-wide authorization for the one verified repair extension. */
@@ -692,38 +697,60 @@ function isVerifiedRepairEvidence(value: unknown): value is PreviousRepairEviden
     !isNonEmptyString(evidence.featureId) ||
     !isNonEmptyString(evidence.repairId) ||
     !isNonEmptyString(evidence.reviewedRevision) ||
-    typeof evidence.gates !== 'object' || evidence.gates === null || Array.isArray(evidence.gates)
-  ) return false;
-  return Object.entries(evidence.gates).every(([gate, entry]) =>
-    (gate === 'prd_audit' || gate === 'architecture_review_as_built') &&
-    typeof entry === 'object' && entry !== null && !Array.isArray(entry) &&
-    isNonEmptyString((entry as { provenance?: unknown }).provenance) &&
-    Array.isArray((entry as { findings?: unknown }).findings) &&
-    (entry as { findings: unknown[] }).findings.every((finding) =>
-      typeof finding === 'object' && finding !== null && !Array.isArray(finding) &&
-      isNonEmptyString((finding as { reference?: unknown }).reference) &&
-      isNonEmptyString((finding as { summary?: unknown }).summary),
-    ),
+    typeof evidence.gates !== 'object' ||
+    evidence.gates === null ||
+    Array.isArray(evidence.gates)
+  )
+    return false;
+  return Object.entries(evidence.gates).every(
+    ([gate, entry]) =>
+      (gate === 'prd_audit' || gate === 'architecture_review_as_built') &&
+      typeof entry === 'object' &&
+      entry !== null &&
+      !Array.isArray(entry) &&
+      isNonEmptyString((entry as { provenance?: unknown }).provenance) &&
+      Array.isArray((entry as { findings?: unknown }).findings) &&
+      (entry as { findings: unknown[] }).findings.every(
+        (finding) =>
+          typeof finding === 'object' &&
+          finding !== null &&
+          !Array.isArray(finding) &&
+          isNonEmptyString((finding as { reference?: unknown }).reference) &&
+          isNonEmptyString((finding as { summary?: unknown }).summary),
+      ),
   );
 }
 
 function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGrant {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const grant = value as Record<string, unknown>;
-  return grant.version === 1 && isNonEmptyString(grant.featureId) && isNonEmptyString(grant.repairId) && isNonEmptyString(grant.settlementId) &&
-    (grant.gates === undefined || (Array.isArray(grant.gates) && grant.gates.every((gate) => gate === 'prd_audit' || gate === 'architecture_review_as_built'))) &&
-    (grant.closedReferences === undefined || (Array.isArray(grant.closedReferences) && grant.closedReferences.every(isNonEmptyString))) &&
-    (grant.outstandingReferences === undefined || (Array.isArray(grant.outstandingReferences) && grant.outstandingReferences.every(isNonEmptyString)));
+  return (
+    grant.version === 1 &&
+    isNonEmptyString(grant.featureId) &&
+    isNonEmptyString(grant.repairId) &&
+    isNonEmptyString(grant.settlementId) &&
+    (grant.gates === undefined ||
+      (Array.isArray(grant.gates) &&
+        grant.gates.every((gate) => gate === 'prd_audit' || gate === 'architecture_review_as_built'))) &&
+    (grant.closedReferences === undefined ||
+      (Array.isArray(grant.closedReferences) && grant.closedReferences.every(isNonEmptyString))) &&
+    (grant.outstandingReferences === undefined ||
+      (Array.isArray(grant.outstandingReferences) && grant.outstandingReferences.every(isNonEmptyString)))
+  );
 }
 
 function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const outcome = value as Record<string, unknown>;
-  return outcome.version === 1 && isNonEmptyString(outcome.featureId) && isNonEmptyString(outcome.repairId) &&
+  return (
+    outcome.version === 1 &&
+    isNonEmptyString(outcome.featureId) &&
+    isNonEmptyString(outcome.repairId) &&
     ['unverified', 'passed', 'partial', 'no_progress'].includes(outcome.status as string) &&
-    [outcome.closedReferences, outcome.outstandingReferences, outcome.blockers].every((references) =>
-      references === undefined || (Array.isArray(references) && references.every(isNonEmptyString)),
-    );
+    [outcome.closedReferences, outcome.outstandingReferences, outcome.blockers].every(
+      (references) => references === undefined || (Array.isArray(references) && references.every(isNonEmptyString)),
+    )
+  );
 }
 
 /** Atomically record one admitted round's gate charges; replay is a no-op. */
@@ -1948,11 +1975,15 @@ export async function settleVerifiedRepairGrant(
     requireReadableLedger(ledger);
     const existing = ledger.verifiedRepairGrant;
     if (existing !== undefined) {
-      if (existing.settlementId === grant.settlementId && existing.repairId === grant.repairId) return 'already-granted';
+      if (existing.settlementId === grant.settlementId && existing.repairId === grant.repairId)
+        return 'already-granted';
       return 'refused';
     }
-    if (ledger.previousRepair === undefined ||
-      ledger.previousRepair.featureId !== grant.featureId || ledger.previousRepair.repairId !== grant.repairId) {
+    if (
+      ledger.previousRepair === undefined ||
+      ledger.previousRepair.featureId !== grant.featureId ||
+      ledger.previousRepair.repairId !== grant.repairId
+    ) {
       return 'refused';
     }
     await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, verifiedRepairGrant: grant });
@@ -1970,7 +2001,8 @@ export async function recordVerifiedRepairOutcome(
     const ledger = await readKickbackLedger(projectRoot);
     requireReadableLedger(ledger);
     const grant = ledger.verifiedRepairGrant;
-    if (grant === undefined || grant.featureId !== outcome.featureId || grant.repairId !== outcome.repairId) return 'refused';
+    if (grant === undefined || grant.featureId !== outcome.featureId || grant.repairId !== outcome.repairId)
+      return 'refused';
     if (ledger.verifiedRepairOutcome !== undefined) return 'already-recorded';
     await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, verifiedRepairOutcome: outcome });
     return 'recorded';

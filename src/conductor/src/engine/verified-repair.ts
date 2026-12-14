@@ -38,7 +38,11 @@ export interface VerifiedRepairComparison {
 }
 
 export type VerifiedRepairComparisonResult =
-  | { readonly kind: 'eligible'; readonly closedReferences: readonly string[]; readonly outstandingReferences: readonly string[] }
+  | {
+      readonly kind: 'eligible';
+      readonly closedReferences: readonly string[];
+      readonly outstandingReferences: readonly string[];
+    }
   | {
       readonly kind: 'operator_review';
       readonly reason:
@@ -49,10 +53,12 @@ export type VerifiedRepairComparisonResult =
     };
 
 function sameIdentity(left: VerifiedRepairComparisonIdentity, right: VerifiedRepairComparisonIdentity): boolean {
-  return left.featureId === right.featureId &&
+  return (
+    left.featureId === right.featureId &&
     left.repairId === right.repairId &&
     left.reviewedRevision === right.reviewedRevision &&
-    left.gate === right.gate;
+    left.gate === right.gate
+  );
 }
 
 /**
@@ -138,11 +144,16 @@ export function evaluateVerifiedRepairEligibility(input: {
   if (input.refusal) return { kind: 'operator_review', reason: 'refusal' };
   if (input.noOp) return { kind: 'operator_review', reason: 'no-op' };
   if (input.blocker !== undefined) return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };
-  if (input.proposedReferences.length === 0 || new Set(input.proposedReferences).size !== input.proposedReferences.length) return { kind: 'exhausted' };
+  if (
+    input.proposedReferences.length === 0 ||
+    new Set(input.proposedReferences).size !== input.proposedReferences.length
+  )
+    return { kind: 'exhausted' };
   const exhausted = input.gates.filter((gate) => gate.laps >= gate.cap);
   if (exhausted.some((gate) => gate.laps > gate.cap + 1 || gate.closed.length === 0)) return { kind: 'exhausted' };
   const authorized = new Set(input.gates.flatMap((gate) => gate.outstanding));
-  if (input.proposedReferences.some((reference) => !authorized.has(reference))) return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };
+  if (input.proposedReferences.some((reference) => !authorized.has(reference)))
+    return { kind: 'operator_review', reason: 'new-or-reopened-blocker' };
   return { kind: 'eligible', references: input.proposedReferences };
 }
 
@@ -151,7 +162,8 @@ export async function readVerifiedRepairBaseline(projectRoot: string): Promise<V
   const ledger = await readKickbackLedger(projectRoot);
   if (isUnreadableKickbackLedger(ledger)) return { kind: 'unreadable', reason: 'verified repair ledger is unreadable' };
   if (ledger.previousRepair === undefined && ledger.verifiedRepairGrant === undefined) return { kind: 'absent' };
-  if (ledger.previousRepair === undefined) return { kind: 'unreadable', reason: 'verified repair grant has no previous repair evidence' };
+  if (ledger.previousRepair === undefined)
+    return { kind: 'unreadable', reason: 'verified repair grant has no previous repair evidence' };
   return {
     kind: 'ok',
     evidence: ledger.previousRepair,

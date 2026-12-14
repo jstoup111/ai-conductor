@@ -20,7 +20,14 @@ describe('verified repair settlement replay', () => {
       allocation: { [child]: { remTaskIds: ['rem-prd-audit-T3'], blockBodies: ['### Task rem-prd-audit-T3\n'] } },
       hosts: { [child]: 'repairing' },
       currentHostIndex: 0,
-      receipt: { laps: { prd_audit: 1 }, growth: 1, taskless: {}, echo: {}, settlementId: 'r1-repair-17', acks: { [child]: true } },
+      receipt: {
+        laps: { prd_audit: 1 },
+        growth: 1,
+        taskless: {},
+        echo: {},
+        settlementId: 'r1-repair-17',
+        acks: { [child]: true },
+      },
       outbox: [],
     };
     const initial: KickbackLedger = { version: 1, gates: {} };
