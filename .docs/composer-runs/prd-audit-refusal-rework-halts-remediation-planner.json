@@ -27,6 +27,18 @@
           "sha256": "348f127c76ae274200c997548e010fad39b35fefe389d5036e059881ac809f8f"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-14T02:04:03.383Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/prd-audit-refusal-rework-halts-remediation-planner.md",
+          "sha256": "652a79240803e52856ad042da79ac5fe8dd25e91e323bfa61b0d987915fec561"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/prd-audit-refusal-rework-halts-remediation-planner.md",
         "sha256": "348f127c76ae274200c997548e010fad39b35fefe389d5036e059881ac809f8f"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/prd-audit-refusal-rework-halts-remediation-planner.md",
+        "sha256": "652a79240803e52856ad042da79ac5fe8dd25e91e323bfa61b0d987915fec561"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "S, one internal schema correction."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "One accepted story covers refusal routing, mixed rounds and invalid fields."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-14T02:03:58.625Z"
+    "at": "2026-12-14T02:04:03.383Z"
   }
 }
