@@ -484,6 +484,9 @@ import {
   type PlanGrowth,
 } from './kickback-ledger.js';
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
+import { resolveVerifiedRepairPolicyForWorktree } from './verified-repair-policy.js';
+import { readVerifiedRepairBaseline } from './verified-repair.js';
+import { decideVerifiedRepairCost } from './verified-repair-cost.js';
 import {
   consumeOperatorGrant,
   decideEntryDisposition,
@@ -13186,6 +13189,53 @@ export class Conductor {
             growthCap = budgets[0]?.growthCap;
             settlementGrowth = budgets[0]?.growth;
             settlementAuthoredSource = budgets[0]?.authoredSource;
+            // The exception is deliberately assembled at the last possible
+            // boundary.  Planning only freezes evidence in pendingRepair;
+            // permission, cost and ownership are re-read under the dispatch
+            // path so a withdrawn main-checkout policy cannot be bypassed by
+            // an old worktree copy or a resumed process.
+            let verifiedRepairGrant:
+              | {
+                  version: 1;
+                  featureId: string;
+                  repairId: string;
+                  settlementId: string;
+                  gates: readonly ('prd_audit' | 'architecture_review_as_built')[];
+                  closedReferences: string[];
+                  outstandingReferences: string[];
+                }
+              | undefined;
+            const pendingVerifiedRepair = settlementLedger.pendingRepair?.verifiedRepair;
+            if (pendingVerifiedRepair !== undefined) {
+              const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
+              const baseline = policy.enabled ? await readVerifiedRepairBaseline(this.projectRoot) : undefined;
+              if (
+                policy.enabled &&
+                baseline?.kind === 'ok' &&
+                baseline.grant === undefined &&
+                baseline.evidence.featureId === pendingVerifiedRepair.featureId &&
+                baseline.evidence.repairId === pendingVerifiedRepair.repairId &&
+                baseline.evidence.reviewedRevision === pendingVerifiedRepair.reviewedRevision
+              ) {
+                const cost = await decideVerifiedRepairCost({
+                  worktreeRoot: this.projectRoot,
+                  thresholdUsd: policy.thresholdUsd,
+                });
+                if (cost.kind === 'not-configured' || cost.kind === 'eligible') {
+                  verifiedRepairGrant = {
+                    version: 1,
+                    featureId: pendingVerifiedRepair.featureId,
+                    repairId: pendingVerifiedRepair.repairId,
+                    settlementId: settlementLedger.pendingRepair!.receiptId,
+                    gates: Object.keys(settlementLedger.pendingRepair!.charges) as Array<
+                      'prd_audit' | 'architecture_review_as_built'
+                    >,
+                    closedReferences: pendingVerifiedRepair.closedReferences,
+                    outstandingReferences: pendingVerifiedRepair.outstandingReferences,
+                  };
+                }
+              }
+            }
             if (
               slug &&
               cursor !== undefined &&
@@ -13214,6 +13264,7 @@ export class Conductor {
             } else {
               settlement = await settlePendingRepair(this.projectRoot, budgets, {
                 events: { emit: (event) => this.events.emit(event) },
+                ...(verifiedRepairGrant === undefined ? {} : { verifiedRepairGrant }),
               });
             }
           } catch (error) {

@@ -2,6 +2,7 @@ import {
   isUnreadableKickbackLedger,
   issueVerifiedRepairGrant,
   hasValidVerifiedRepairOwnership,
+  isVerifiedRepairEvidence,
   readKickbackLedger,
   updateKickbackLedger,
   type KickbackLedger,
@@ -194,6 +195,9 @@ export async function writeVerifiedRepairBaseline(
   evidence: VerifiedRepairEvidence,
   grant?: VerifiedRepairGrant,
 ): Promise<void> {
+  if (!isVerifiedRepairEvidence(evidence)) {
+    throw new Error('verified repair baseline evidence must be well-formed');
+  }
   await updateKickbackLedger(projectRoot, (ledger) => {
     let next: KickbackLedger = { ...ledger, previousRepair: evidence };
     if (grant !== undefined) {

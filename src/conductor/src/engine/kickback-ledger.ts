@@ -135,6 +135,14 @@ export interface PendingRepair {
   taskIds: string[];
   /** Authoritative prd_audit criteria that admitted this repair. */
   prdAuditCriteria?: string[];
+  /** Frozen review evidence required before the cap exception can be spent. */
+  verifiedRepair?: {
+    featureId: string;
+    repairId: string;
+    reviewedRevision: string;
+    closedReferences: string[];
+    outstandingReferences: string[];
+  };
 }
 
 export type VerifiedRepairGate = 'prd_audit' | 'architecture_review_as_built';
@@ -657,6 +665,19 @@ function isPendingRepair(value: unknown): value is PendingRepair {
     Array.isArray(repair.charges)
   )
     return false;
+  if (repair.verifiedRepair !== undefined) {
+    const evidence = repair.verifiedRepair as Record<string, unknown>;
+    if (
+      typeof evidence !== 'object' ||
+      evidence === null ||
+      Array.isArray(evidence) ||
+      !['featureId', 'repairId', 'reviewedRevision'].every((key) => isNonEmptyString(evidence[key])) ||
+      !['closedReferences', 'outstandingReferences'].every(
+        (key) => Array.isArray(evidence[key]) && (evidence[key] as unknown[]).every(isNonEmptyString),
+      )
+    )
+      return false;
+  }
   if (
     repair.prdAuditCriteria !== undefined &&
     (!Array.isArray(repair.prdAuditCriteria) ||
@@ -689,7 +710,7 @@ function isSettlementReceipts(value: unknown): value is Record<string, { gates: 
   );
 }
 
-function isVerifiedRepairEvidence(value: unknown): value is PreviousRepairEvidence {
+export function isVerifiedRepairEvidence(value: unknown): value is PreviousRepairEvidence {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const evidence = value as Record<string, unknown>;
   if (
@@ -1925,12 +1946,12 @@ export async function discardPendingRepair(projectRoot: string): Promise<void> {
 export async function settlePendingRepair(
   projectRoot: string,
   budgets: readonly PendingRepairSettlementBudget[],
-  options: { events?: PlanGrowthEventSink } = {},
+  options: { events?: PlanGrowthEventSink; verifiedRepairGrant?: VerifiedRepairGrant } = {},
 ): Promise<PendingRepairSettlementResult> {
   const settled: { result: PendingRepairSettlementResult; growth?: PlanGrowth } = await withKickbackLedgerLease(
     projectRoot,
     async () => {
-      const ledger = await readKickbackLedger(projectRoot);
+      let ledger = await readKickbackLedger(projectRoot);
       requireReadableLedger(ledger);
       requireReadableGrowth(ledger);
       const pendingRepair = ledger.pendingRepair;
@@ -1951,6 +1972,37 @@ export async function settlePendingRepair(
       };
       const nextGates = { ...ledger.gates };
 
+      // Decide whether this settlement needs the one feature-wide exception
+      // before changing any local accounting.  The grant itself is written in
+      // the same lease as the ordinary charges, so an interruption cannot
+      // leave a spent grant beside an uncharged repair.
+      const lapExceeded = charges.filter(([gate, charge]) => {
+        const current = nextGates[gate] ?? { laps: 0 };
+        return (current.laps ?? 0) + charge.laps > budgetByGate.get(gate)!.lapCap;
+      });
+      if (lapExceeded.length > 0) {
+        const grant = options.verifiedRepairGrant;
+        if (
+          grant === undefined ||
+          lapExceeded.some(([gate, charge]) => {
+            const current = nextGates[gate] ?? { laps: 0 };
+            const budget = budgetByGate.get(gate)!;
+            return charge.laps !== 1 || (current.laps ?? 0) !== budget.lapCap;
+          })
+        ) {
+          const [gate] = lapExceeded[0]!;
+          return { result: { kind: 'exhausted', gate, allowance: 'laps' } as const };
+        }
+        const issued = issueVerifiedRepairGrant(ledger, grant);
+        if (issued.kind === 'refused') {
+          const [gate] = lapExceeded[0]!;
+          return { result: { kind: 'exhausted', gate, allowance: 'laps' } as const };
+        }
+        // Carry the immutable grant into the final write below. A replay with
+        // the same settlement id is safe; any other grant remains refused.
+        ledger = issued.ledger;
+      }
+
       for (const [gate, charge] of charges) {
         const budget = budgetByGate.get(gate);
         if (budget === undefined) throw new Error(`pending repair settlement is missing '${gate}' budget`);
@@ -1963,7 +2015,7 @@ export async function settlePendingRepair(
           priorVerdict: true,
           resolvedBefore: 0,
         };
-        if ((current.laps ?? 0) + charge.laps > budget.lapCap) {
+        if ((current.laps ?? 0) + charge.laps > budget.lapCap + (lapExceeded.some(([name]) => name === gate) ? 1 : 0)) {
           return { result: { kind: 'exhausted', gate, allowance: 'laps' } as const };
         }
         if (projection?.exceedingGate === gate) {
