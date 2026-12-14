@@ -420,14 +420,20 @@ describe('review coverage on rebase operations', () => {
       ],
     });
 
-    expect(
-      joinReviewCoverage({
-        prior,
-        current,
-        assignment: { retained: ['retained'], assigned: ['assigned'], removedForAssessment: ['retired'] },
-        retained: [{ key: 'retained', attribution: 'reviewer-original' }],
-        fresh,
-      }),
-    ).toEqual({ kind: 'incomplete' });
+    const joined = joinReviewCoverage({
+      prior,
+      current,
+      assignment: { retained: ['retained'], assigned: ['assigned'], removedForAssessment: ['retired'] },
+      retained: [{ key: 'retained', attribution: 'reviewer-original' }],
+      fresh,
+    });
+    expect(joined).toEqual({ kind: 'incomplete' });
+
+    // An incomplete join exposes no coverage that a later replay can reread
+    // as authority, so the reuse comparison must continue to require a full
+    // verification rather than accepting the otherwise current inventory.
+    expect(compareReviewCoverage(prior, joined.kind === 'complete' ? joined.coverage : undefined)).toEqual({
+      kind: 'full-verification-due',
+    });
   });
 });
