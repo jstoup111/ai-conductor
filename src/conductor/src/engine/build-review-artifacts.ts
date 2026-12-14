@@ -33,6 +33,19 @@ export interface ReviewedHunk {
   readonly contentHash: string;
 }
 
+/**
+ * A rebase operation's bounded proof that an earlier reviewed hunk denotes
+ * one current hunk.  The engine supplies the context fingerprint: a reviewer
+ * can never grant this transport merely by repeating a hunk hash.
+ */
+export interface BuildReviewReplayCarriedHunk {
+  readonly rubric: string;
+  readonly predecessorLapId: BuildReviewLapId;
+  readonly prior: ReviewedHunk;
+  readonly current: ReviewedHunk;
+  readonly contextHash: string;
+}
+
 export type BuildReviewReviewScopeReason =
   'first-lap' | 'merge-base-changed' | 'version-changed' | 'record-unreadable' | 'open-source-unmapped' | 'delta';
 
@@ -46,6 +59,8 @@ export interface BuildReviewReviewScope {
   readonly headSha: string;
   readonly policyIdentity: string;
   readonly predecessorLapId?: BuildReviewLapId;
+  /** Units carried by replay authority, distinct from hunks judged in this lap. */
+  readonly carriedHunks?: readonly ReviewedHunk[];
   readonly reviewedHunks: readonly ReviewedHunk[];
   readonly deltaHunks: readonly ReviewedHunk[];
   readonly outOfDeltaSourceIds: readonly string[];
@@ -272,6 +287,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
           'mergeBase',
           'headSha',
           'policyIdentity',
+          ...(candidate.carriedHunks === undefined ? [] : ['carriedHunks']),
           'reviewedHunks',
           'deltaHunks',
           'outOfDeltaSourceIds',
@@ -285,6 +301,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
           'headSha',
           'policyIdentity',
           'predecessorLapId',
+          ...(candidate.carriedHunks === undefined ? [] : ['carriedHunks']),
           'reviewedHunks',
           'deltaHunks',
           'outOfDeltaSourceIds',
@@ -312,12 +329,14 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
     ? candidate.unreadableLapIds.map(parseBuildReviewLapId)
     : undefined;
   const reviewedHunks = parseReviewedHunks(candidate.reviewedHunks);
+  const carriedHunks = candidate.carriedHunks === undefined ? [] : parseReviewedHunks(candidate.carriedHunks);
   const deltaHunks = parseReviewedHunks(candidate.deltaHunks);
   if (
     !unreadableLapIds ||
     unreadableLapIds.some((lapId) => lapId === undefined) ||
     new Set(unreadableLapIds).size !== unreadableLapIds.length ||
     !reviewedHunks ||
+    !carriedHunks ||
     !deltaHunks ||
     !stringArray(candidate.outOfDeltaSourceIds)
   )
@@ -333,6 +352,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
     ...(candidate.predecessorLapId === undefined
       ? {}
       : { predecessorLapId: candidate.predecessorLapId as BuildReviewLapId }),
+    ...(candidate.carriedHunks === undefined ? {} : { carriedHunks }),
     reviewedHunks,
     deltaHunks,
     outOfDeltaSourceIds: candidate.outOfDeltaSourceIds,
