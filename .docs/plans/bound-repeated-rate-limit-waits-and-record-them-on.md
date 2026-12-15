@@ -282,3 +282,11 @@ Task 7 → Task 8
 - [x] No task exceeds 5 minutes of work
 - [x] Every task has a `Done when:` block of falsifiable checks
 - [x] Dependencies are explicit and acyclic
+
+### Task rem-as-built-rem-as-built-rate-limit-observation-clock: In src/conductor/src/engine/rate-limit-observation.ts make the `now: number` parameter of observeRateLimitWait required (remove the Date.now() default), and in src/conductor/src/engine/group-core.ts pass Date.now() explicitly at the observeRateLimitWait call in the rate-limited branch. Do not add a src/conductor/test/structural/boundary-allowlist.txt entry; keep observation fields and wait behavior unchanged. Verify with the existing boundary-ratchet structural test and the rate-limit tests in src/conductor/test/engine/group-core.test.ts.
+**Gate:** as-built
+**Rationale:** Verified in source: rate-limit-observation.ts:24 defaults `now = Date.now()`, and test/structural/boundary-allowlist.txt has no `engine/rate-limit-observation.ts -> clock` entry. The approved ADR decision 4 is authoritative and unambiguous (shrink-only ratchet), so this is implementation drift, not an architecture decision. Plan Task 1 admits the repair: it owns computing the group-branch wait observation in group-core.ts; the extra module is a Scope-trailer matter, not a planning omission. The only two callers are group-core.ts:886, which omits `now`, and conductor.ts:13713, which already passes it; both files are already allowlisted for the clock. Observation fields, the suppression cap, and Task 1 and Task 4 behavior and tests must be preserved. Sibling check: the other new module, rate-limit-wait-bound.ts, has no Date.now() or new Date() call, so no sibling repair is needed.
+**Governing clause:** adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4
+**Done when:**
+- adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-rate-limit-observation-clock is committed and its targeted tests pass.
