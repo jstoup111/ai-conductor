@@ -1,6 +1,6 @@
 // Covers: task:6
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Conductor, type StepRunner } from '../../src/engine/conductor.js';
 import { publishBuildReviewWorkOrder } from '../../src/engine/build-review-work-order.js';
 import { parseChildId } from '../../src/engine/child-context.js';
+import { dispatchHaltClearCommand } from '../../src/engine/halt-clear-cli.js';
 import { kickbackLedgerPathFor } from '../../src/engine/kickback-ledger.js';
 import { readVerdict } from '../../src/engine/gate-verdicts.js';
 import type { NoWorkOwedResult } from '../../src/engine/no-work-owed.js';
@@ -108,7 +109,6 @@ async function observeSuiteNoOpRefusal(root: string, statePath: string) {
     mode: 'auto',
     daemon: true,
     resume: true,
-    fromStep: 'build',
     verifyArtifacts: false,
     events: new ConductorEventEmitter(),
     stepRunner: runner,
@@ -120,6 +120,56 @@ async function observeSuiteNoOpRefusal(root: string, statePath: string) {
       if (!(error instanceof Error) || error.message !== 'stop after BUILD dispatch') throw error;
     });
   return calls;
+}
+
+async function clearSuiteNoOpHalt(root: string): Promise<void> {
+  const slug = 'suite-no-op';
+  await mkdir(join(root, '.worktrees'), { recursive: true });
+  await symlink(root, join(root, '.worktrees', slug), 'dir');
+  await expect(
+    dispatchHaltClearCommand(
+      { kind: 'halt-clear', feature: slug, rationale: 'Retry the recorded suite refusal.' },
+      {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'operator@example.test',
+        isInteractive: () => true,
+        print: () => {},
+        supersedeRecord: async () => ({ kind: 'noop' }),
+      },
+    ),
+  ).resolves.toBe(0);
+}
+
+async function runClearedSuiteFailureCycle(root: string, statePath: string) {
+  const calls: string[] = [];
+  const ensure = vi.fn(async () => ({
+    status: 'FAILED' as const,
+    reason: 'nonzero_exit' as const,
+    message: 'suite still fails',
+  }));
+  await new Conductor({
+    projectRoot: root,
+    stateFilePath: statePath,
+    mode: 'auto',
+    daemon: true,
+    resume: true,
+    verifyArtifacts: false,
+    events: new ConductorEventEmitter(),
+    stepRunner: {
+      run: vi.fn(async (step) => {
+        calls.push(step);
+        return { success: true };
+      }),
+    },
+    fullSuiteVerifier: {
+      ensure,
+      inspect: async () => ({ status: 'STALE' as const, reason: 'fingerprint_mismatch' }),
+    },
+    config: { defaults: { model: 'test-model', effort: 'medium', max_retries: 1, escalate: false } } as never,
+    providerExecution: { modelOverride: 'test-model', effortOverride: 'medium' } as never,
+  }).run();
+  return { calls, ensure };
 }
 
 /** Stops at the dispatch seam while retaining the persisted status seen by BUILD. */
@@ -420,6 +470,61 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
     try {
       await expect(observeSuiteNoOpRefusal(root, statePath)).resolves.toEqual(['build']);
       await expect(readVerdict(root, 'build')).resolves.not.toMatchObject({ outcome: 'no-work-owed' });
+    } finally {
+      treeSpy.mockRestore();
+    }
+  });
+
+  // Covers: task:7
+  it('re-halts a cleared same-tree test_suite refusal without repeatedly dispatching BUILD', async () => {
+    const { root, statePath } = await fixture('completed');
+    const currentTree = 'cleared-suite-tree';
+    const treeSpy = vi.spyOn(projectPrelude, 'currentTreeHash').mockResolvedValue(currentTree);
+    await writeLedger(root, {
+      version: 1,
+      gates: {
+        test_suite: {
+          count: 0,
+          cumulative: 0,
+          treeHash: null,
+          lastReason: 'suite failure',
+          priorVerdict: false,
+          resolvedBefore: 0,
+        },
+      },
+    });
+    await writeFile(
+      join(root, '.pipeline', 'build-outcome.json'),
+      JSON.stringify({
+        version: 1,
+        records: [
+          {
+            outcome: 'no-movement',
+            terminalOutcome: 'done',
+            gate: 'test_suite',
+            verdict: false,
+            rung: { model: 'test-model', effort: 'medium' },
+            treeBefore: currentTree,
+            treeAfter: currentTree,
+            headBefore: null,
+            headAfter: null,
+          },
+        ],
+      }),
+    );
+
+    try {
+      await expect(observeSuiteNoOpRefusal(root, statePath)).resolves.toEqual([]);
+      await clearSuiteNoOpHalt(root);
+      await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+
+      const secondRun = await runClearedSuiteFailureCycle(root, statePath);
+      expect(secondRun.calls.filter((step) => step === 'build')).toHaveLength(1);
+      expect(secondRun.ensure).toHaveBeenCalledTimes(1);
+      await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
+        'test_suite kickback-to-build refused',
+      );
+      await expect(readFile(join(root, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
     } finally {
       treeSpy.mockRestore();
     }
