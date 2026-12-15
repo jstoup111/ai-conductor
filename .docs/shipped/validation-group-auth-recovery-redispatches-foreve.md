@@ -4,45 +4,28 @@ spec_hash: f6f06f736af07e40118904bd5fef2d5064fa594ae7cb0c727701cff1705872f5
 pr: https://github.com/jstoup111/ai-conductor/pull/3841
 shipped: 2026-12-15
 engine_version: 20261214T014106Z-144dc8c58653
-findings:
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-1
-    summary: "The plan did not call for changes to the mechanical-fault path, and its persisted lifecycle events differ from the base. The change applies Story 3's rule that only join-satisfied siblings count as finished, through one shared settlement path. It is stricter than before and does not complete unproven work, so it falls within intent."
-    accepted: false
-    authority: engine
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-2
-    summary: "The reformatting is not part of any planned task. It is confined to test source and changes no operator-visible output, CLI result or persisted state."
-    accepted: false
-    authority: engine
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-3
-    summary: "No plan task lists this file. The text documents the halt that Stories 1 and 2 introduce and the sign-in and resume procedure from Story 3, so it serves the planned outcome."
-    accepted: false
-    authority: engine
 ---
 
 ## Cost
-input: 2514221
-output: 238832
-cache_read: 40138343
+input: 2530783
+output: 238961
+cache_read: 40194274
 cache_creation: 1209909
-cost_usd: 29.5174
-dispatches: 60
+cost_usd: 29.5374
+dispatches: 61
 retries: 10
 halts: 2
 unmetered: count: 0, duration_ms: 0
 cost_unmetered: count: 0
 providers:
-  codex: input: 2514067, output: 171349, cache_read: 34731988, cache_creation: 0, cost_usd: 17.4066, dispatches: 41, cost_unmetered: 0
+  codex: input: 2530629, output: 171478, cache_read: 34787919, cache_creation: 0, cost_usd: 17.4266, dispatches: 42, cost_unmetered: 0
   claude: input: 154, output: 67483, cache_read: 5406355, cache_creation: 1209909, cost_usd: 12.1108, dispatches: 19, cost_unmetered: 0
 
 ## Time
-state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","d027bc17-a747-4344-a2c9-8f10a690dd49","lifecycle-step","finish"]
+state: measured
+active_ms: 17771550
+provider_active_ms: 7482745
+no_provider_active_ms: 10288805
 
 ## Build Review
 laps_to_pass: 3
