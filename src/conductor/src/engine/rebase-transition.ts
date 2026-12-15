@@ -12,6 +12,10 @@ import type { RestackCause } from './restack/restack-types.js';
 import { currentRelevantInputIdentity, parseRelevantInputIdentity } from './relevant-input-identity.js';
 import { captureReplayPreservationGap } from './replay-preservation-gap.js';
 
+function requiresReplayPreservationGap(gate: StepName): boolean {
+  return gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
+}
+
 function verdictDigest(verdict: unknown): string {
   // Preservation is this transition's transport envelope, not a new judge
   // result. Hash the same canonical authority before and after the envelope
@@ -55,8 +59,10 @@ function matchesCandidateVerdict(
     (!stampedByCurrentOperation && priorLink === undefined) ||
     (stampedByCurrentOperation &&
       stamp.links !== undefined &&
-      JSON.stringify(stamp.links) !==
-        JSON.stringify([...(candidate.links ?? []), { operationId: operation.id, replay: operation.replay }])) ||
+      (stamp.links.length !== (candidate.links?.length ?? 0) + 1 ||
+        JSON.stringify(stamp.links.slice(0, -1)) !== JSON.stringify(candidate.links ?? []) ||
+        stamp.links.at(-1)?.operationId !== operation.id ||
+        JSON.stringify(stamp.links.at(-1)?.replay) !== JSON.stringify(operation.replay))) ||
     (priorLink !== undefined &&
       stamp.links !== undefined &&
       JSON.stringify(stamp.links) !== JSON.stringify(candidate.links))
@@ -330,13 +336,15 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
     const candidate = preservationCandidates.get(gate);
     if (!candidate) continue;
     const priorEndpoint = candidate.links?.at(-1)?.replay.completedHead ?? candidate.original.codeStamp;
-    const gap = await captureReplayPreservationGap(
-      options.git ?? makeGitRunner(options.projectRoot),
-      priorEndpoint,
-      options.replay.preRebaseHead,
-      candidate.relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
-    );
-    if (gap === null) unprovablePreservations.add(gate);
+    if (requiresReplayPreservationGap(gate)) {
+      const gap = await captureReplayPreservationGap(
+        options.git ?? makeGitRunner(options.projectRoot),
+        priorEndpoint,
+        options.replay.preRebaseHead,
+        candidate.relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
+      );
+      if (gap === null) unprovablePreservations.add(gate);
+    }
   }
   const effective = {
     ...options,
@@ -516,13 +524,15 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
     if (!verdict?.satisfied || verdict.kickback || verdictDigest(verdict) !== original.originalVerdictDigest) continue;
     const priorLinks = original.links ?? [];
     const priorEndpoint = priorLinks.at(-1)?.replay.completedHead ?? original.original.codeStamp;
-    const gap = await captureReplayPreservationGap(
-      options.git ?? makeGitRunner(options.projectRoot),
-      priorEndpoint,
-      options.replay.preRebaseHead,
-      original.relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
-    );
-    if (!gap) continue;
+    const gap = requiresReplayPreservationGap(gate)
+      ? await captureReplayPreservationGap(
+          options.git ?? makeGitRunner(options.projectRoot),
+          priorEndpoint,
+          options.replay.preRebaseHead,
+          original.relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
+        )
+      : undefined;
+    if (gap === null) continue;
     await writeVerdict(
       options.projectRoot,
       gate,
@@ -534,7 +544,12 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
           replay: options.replay,
           relevantInputIdentities: original.relevantInputIdentities,
           operationId: operation.id,
-          links: [...priorLinks, { operationId: operation.id, replay: options.replay, gap }],
+          links: [
+            ...priorLinks,
+            ...(gap === undefined
+              ? [{ operationId: operation.id, replay: options.replay }]
+              : [{ operationId: operation.id, replay: options.replay, gap }]),
+          ],
         },
       },
       childForGate(gate, options.child),

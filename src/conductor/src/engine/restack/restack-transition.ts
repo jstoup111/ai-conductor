@@ -376,6 +376,7 @@ interface RebaseVerdictDecision {
   readonly preservedGates?: readonly StepName[];
   readonly preservedCandidates?: readonly RebasePreservedCandidate[];
   readonly replay?: ReplayEvidence;
+  readonly gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
 }
 
 function regionDecision(verdict: RebaseVerdictDecision) {
@@ -386,6 +387,9 @@ function regionDecision(verdict: RebaseVerdictDecision) {
     preserved: (verdict.preservedGates ?? []).filter(isRegion),
     preservedCandidates: (verdict.preservedCandidates ?? []).filter((candidate) => isRegion(candidate.gate)),
     replay: verdict.replay,
+    gateOutcomes: Object.fromEntries(
+      Object.entries(verdict.gateOutcomes ?? {}).filter(([gate]) => isRegion(gate as StepName)),
+    ),
   };
 }
 
@@ -433,6 +437,9 @@ function featureDecision(verdict: RebaseVerdictDecision) {
     preserved: (verdict.preservedGates ?? []).filter(isFeature),
     preservedCandidates: (verdict.preservedCandidates ?? []).filter((candidate) => isFeature(candidate.gate)),
     replay: verdict.replay,
+    gateOutcomes: Object.fromEntries(
+      Object.entries(verdict.gateOutcomes ?? {}).filter(([gate]) => isFeature(gate as StepName)),
+    ),
   };
 }
 
@@ -447,6 +454,7 @@ async function applyDecision(
     readonly preserved: readonly StepName[];
     readonly preservedCandidates: readonly RebasePreservedCandidate[];
     readonly replay?: ReplayEvidence;
+    readonly gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
   },
   events: ConductorEventEmitter | undefined,
   cause?: RestackCause,
@@ -479,6 +487,7 @@ async function applyDecision(
         reverified: transition.operation.transition.reverified,
         preservedGates: transition.preserved,
         convergenceCredit: transition.convergenceCredit,
+        gateOutcomes: decision.gateOutcomes,
       },
       child === undefined ? { kind: 'feature' } : { kind: 'child', id: String(child) },
     );

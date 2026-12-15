@@ -1001,12 +1001,19 @@ export async function buildPrdAuditProjectionCore(
       ),
     );
     const sources: { path: string; digest: string }[] = [];
-    for (const file of changedImplementation) {
-      if (!declared.has(file.path)) continue;
+    // Task declarations are the criterion's supporting implementation
+    // inventory, not merely a filter over this feature's diff.  Preserve an
+    // explicit absent identity so an addition/deletion is observable on the
+    // next projection rather than throwing before the audit can assess it.
+    for (const path of [...declared].sort()) {
       try {
-        sources.push({ path: file.path, digest: digest(await readFile(join(projectRoot, file.path), 'utf8')) });
-      } catch {
-        return { ok: false, fault: { dimension: 'implementation-dependency', detail: `${file.path} is unreadable` } };
+        sources.push({ path, digest: digest(await readFile(join(projectRoot, path), 'utf8')) });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          sources.push({ path, digest: digest(`absent:${path}`) });
+          continue;
+        }
+        return { ok: false, fault: { dimension: 'implementation-dependency', detail: `${path} is unreadable` } };
       }
     }
     implementationByTask.set(task.id, sources);

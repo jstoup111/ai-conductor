@@ -154,7 +154,9 @@ function hasSameUnits(left: readonly ReviewCoverageUnit[], right: readonly Revie
   );
 }
 
-function hasCompatibleBindings(oldCoverage: ReviewCoverage, newCoverage: ReviewCoverage): boolean {
+/** Bindings that describe the reviewer and its contract rather than a
+ * particular source snapshot. Unit identities decide what source changed. */
+function hasCompatibleUnitBindings(oldCoverage: ReviewCoverage, newCoverage: ReviewCoverage): boolean {
   const requiredBindings = [
     oldCoverage.engineContentStamp,
     oldCoverage.bundle,
@@ -172,12 +174,15 @@ function hasCompatibleBindings(oldCoverage: ReviewCoverage, newCoverage: ReviewC
     oldCoverage.scope.wholeStack === newCoverage.scope.wholeStack &&
     oldCoverage.gate === newCoverage.gate &&
     oldCoverage.policyDigest === newCoverage.policyDigest &&
-    oldCoverage.sourceDigest === newCoverage.sourceDigest &&
     oldCoverage.engineContentStamp === newCoverage.engineContentStamp &&
     oldCoverage.bundle === newCoverage.bundle &&
     oldCoverage.projectionVersion === newCoverage.projectionVersion &&
     oldCoverage.contractVersion === newCoverage.contractVersion
   );
+}
+
+function hasCompatibleBindings(oldCoverage: ReviewCoverage, newCoverage: ReviewCoverage): boolean {
+  return hasCompatibleUnitBindings(oldCoverage, newCoverage) && oldCoverage.sourceDigest === newCoverage.sourceDigest;
 }
 
 /** Compare complete per-gate authority.  Any unavailable, legacy, or changed
@@ -201,7 +206,7 @@ export function compareReviewCoverageUnits(prior: unknown, current: unknown): Re
   if (
     previous.kind !== 'available' ||
     next.kind !== 'available' ||
-    !hasCompatibleBindings(previous.coverage, next.coverage)
+    !hasCompatibleUnitBindings(previous.coverage, next.coverage)
   )
     return { kind: 'full-verification-due' };
 
@@ -281,7 +286,7 @@ export function joinReviewCoverage(input: JoinReviewCoverageInput): ReviewCovera
   const assignedAndRetained = [...assignment.assigned, ...assignment.retained];
   const frontier = compareReviewCoverageUnits(prior.coverage, current.coverage);
   if (
-    !hasCompatibleBindings(prior.coverage, current.coverage) ||
+    !hasCompatibleUnitBindings(prior.coverage, current.coverage) ||
     frontier.kind !== 'scoped' ||
     !hasExactlyKeys(assignment.assigned, frontier.reverify) ||
     !hasExactlyKeys(assignment.retained, frontier.retained) ||

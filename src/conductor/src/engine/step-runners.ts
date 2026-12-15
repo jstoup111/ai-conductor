@@ -387,7 +387,7 @@ function sha256(value: string): string {
  * directory, so hash the executing module rather than stamp the reviewed
  * feature commit as though it were engine content.
  */
-async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: string) {
+export async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: string) {
   const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
@@ -514,7 +514,7 @@ function supportingReferencesForAssignment(
 }
 
 /** Engine-owned replay authority for a complete as-built judgment. */
-async function asBuiltReviewCoverage(projection: AsBuiltProjection, feature: string, codeStamp: string | null) {
+export async function asBuiltReviewCoverage(projection: AsBuiltProjection, feature: string, codeStamp: string | null) {
   const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
@@ -531,7 +531,10 @@ async function asBuiltReviewCoverage(projection: AsBuiltProjection, feature: str
         dependencies: [],
         references:
           obligation.references.length > 0
-            ? obligation.references.map((reference) => ({ kind: 'artifact' as const, value: reference.path }))
+            ? obligation.references.map((reference) => ({
+                kind: 'artifact' as const,
+                value: `${reference.path}@${reference.digest ?? 'unbound'}`,
+              }))
             : [{ kind: 'artifact' as const, value: '<global>' }],
       })),
     },

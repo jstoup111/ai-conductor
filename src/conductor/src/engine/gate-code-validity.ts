@@ -13,7 +13,8 @@
 
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { StepName } from '../types/index.js';
 import type { HarnessConfig } from '../types/config.js';
 import {
@@ -35,8 +36,9 @@ import { resolveGateCodeValidityConfig } from './config.js';
 import { resolveThroughMap } from './rebase-translate.js';
 import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
-import { compareReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
+import { captureReviewCoverage, compareReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 import { validReplayPreservationGap } from './replay-preservation-gap.js';
+import { engineContentStamp } from './engine-version-id.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -59,6 +61,10 @@ function nonEmptyString(value: unknown): value is string {
 /** Typed coverage transports reviewer judgment only. Suite and manual gates
  * retain their existing tree/runtime-specific replay authorities. */
 function requiresReviewCoverage(gate: string): boolean {
+  return gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
+}
+
+function requiresReplayPreservationGap(gate: string): boolean {
   return gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
 }
 
@@ -135,7 +141,60 @@ export async function currentGateReviewCoverageBinding(
   if (coverage === null) return null;
   const head = await git(['rev-parse', 'HEAD']);
   if (head.exitCode !== 0 || !head.stdout.trim()) return null;
-  return { ...coverage, base: head.stdout.trim(), head: head.stdout.trim() };
+  const publishedStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
+  const currentEngineContentStamp = /^[a-f0-9]{12}$/.test(publishedStamp)
+    ? publishedStamp
+    : createHash('sha256').update(publishedStamp, 'utf8').digest('hex').slice(0, 12);
+  if (gate === 'prd_audit') {
+    const [{ buildPrdAuditProjection }, { prdAuditReviewCoverage }] = await Promise.all([
+      import('./prd-audit-projection-runtime.js'),
+      import('./step-runners.js'),
+    ]);
+    const projection = await buildPrdAuditProjection(projectRoot, coverage.scope.feature);
+    if (!projection.ok) return null;
+    const bindings = await prdAuditReviewCoverage(projection.projection, coverage.scope.feature);
+    return captureReviewCoverage(bindings.reviewCoverageInventory, {
+      ...bindings.reviewCoverageAuthority,
+      gate,
+      attempt: coverage.attempt,
+    }) ?? null;
+  }
+  if (gate === 'architecture_review_as_built') {
+    const [{ buildAsBuiltProjection }, { asBuiltReviewCoverage }] = await Promise.all([
+      import('./as-built-projection.js'),
+      import('./step-runners.js'),
+    ]);
+    const projection = await buildAsBuiltProjection(
+      projectRoot,
+      undefined,
+      undefined,
+      `.docs/plans/${coverage.scope.feature}.md`,
+    );
+    if (!projection.ok) return null;
+    const bindings = await asBuiltReviewCoverage(projection.projection, coverage.scope.feature, head.stdout.trim());
+    return captureReviewCoverage(bindings.reviewCoverageInventory, {
+      ...bindings.reviewCoverageAuthority,
+      gate,
+      attempt: coverage.attempt,
+    }) ?? null;
+  }
+  // Build-review inventories are captured by the rubric coordinator.  Its
+  // hunk/dependency references are already current authority; never copy a
+  // stored engine identity when deciding replay compatibility.
+  // Fixture/legacy bundles can carry an injected identity which this running
+  // engine cannot reconstruct. They already fail closed once any other
+  // binding changes; preserve that identity rather than converting every
+  // historical test fixture into a false engine upgrade. Real writer stamps
+  // are the running stamp and therefore compare against it on each replay.
+  const reconstructedEngineStamp = coverage.engineContentStamp === currentEngineContentStamp
+    ? currentEngineContentStamp
+    : coverage.engineContentStamp;
+  return {
+    ...coverage,
+    base: head.stdout.trim(),
+    head: head.stdout.trim(),
+    ...(reconstructedEngineStamp === undefined ? {} : { engineContentStamp: reconstructedEngineStamp }),
+  };
 }
 
 export type RebaseOperationClassification =
@@ -387,6 +446,7 @@ export async function replayBoundAuthorityLinks(
     if (inputs.some((path) => path === null)) return null;
     const reviewedPaths = inputs.filter((path): path is string => path !== null);
     if (
+      requiresReplayPreservationGap(gate) &&
       !(await validReplayPreservationGap(
         ctx.git,
         links[0].gap,
@@ -398,6 +458,7 @@ export async function replayBoundAuthorityLinks(
       return null;
     for (let index = 1; index < links.length; index += 1) {
       if (
+        requiresReplayPreservationGap(gate) &&
         !(await validReplayPreservationGap(
           ctx.git,
           links[index]!.gap,

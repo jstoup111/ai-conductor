@@ -43,6 +43,8 @@ export interface AsBuiltProjectionLimits {
 export interface AsBuiltObligationReference {
   readonly kind: 'source' | 'adr' | 'diagram';
   readonly path: string;
+  /** Content identity captured by the engine, including retained support. */
+  readonly digest?: string;
 }
 
 /** A requested check against one production component.  Display labels never identify components. */
@@ -206,30 +208,67 @@ function isProductionComponent(path: string): boolean {
   );
 }
 
-function buildAssignment(
+async function buildAssignment(
+  worktree: string,
+  git: GitRunner,
   changedFiles: readonly AsBuiltProjection['diff']['changedFiles'][number][],
   policy: AsBuiltPolicy,
   governingAdrs: readonly AsBuiltProjection['governingAdrs'][number][],
   diagrams: readonly string[],
-): AsBuiltAssignment {
+): Promise<AsBuiltAssignment> {
   const components = changedFiles.map((file) => file.path).filter(isProductionComponent);
   const fallback = components.length === 0 ? ['<global>'] : [...new Set(components)].sort();
-  const changedPaths = new Set(changedFiles.map((file) => file.path));
-  const changedAdrs = governingAdrs.filter((adr) => changedPaths.has(`.docs/decisions/${adr.stem}.md`));
-  const changedDiagrams = diagrams.filter((diagram) => changedPaths.has(diagram));
+  const digestFor = async (path: string): Promise<string> => {
+    try {
+      return `sha256:${createHash('sha256').update(await readFile(join(worktree, path), 'utf8')).digest('hex')}`;
+    } catch {
+      return `sha256:${createHash('sha256').update(`absent:${path}`).digest('hex')}`;
+    }
+  };
+  const files = await git(['ls-files', '-z']);
+  const sourceFiles = files.exitCode === 0 ? files.stdout.split('\0').filter(isProductionComponent) : [];
+  const supportFor = async (component: string): Promise<AsBuiltObligationReference[]> => {
+    if (component === '<global>') return [];
+    const relativeStem = `./${basename(component).replace(/\.[^.]+$/, '')}`;
+    const callers = await Promise.all(
+      sourceFiles
+        .filter((path) => path !== component)
+        .map(async (path) => {
+          try {
+            const source = await readFile(join(worktree, path), 'utf8');
+            return source.includes(relativeStem) ? path : undefined;
+          } catch {
+            return undefined;
+          }
+        }),
+    );
+    return Promise.all(
+      [component, ...callers.filter((path): path is string => path !== undefined)].sort().map(async (path) => ({
+        kind: 'source' as const,
+        path,
+        digest: await digestFor(path),
+      })),
+    );
+  };
+  const adrReferences = await Promise.all(
+    governingAdrs.map(async (adr) => {
+      const path = `.docs/decisions/${adr.stem}.md`;
+      return { kind: 'adr' as const, path, digest: await digestFor(path) };
+    }),
+  );
+  const diagramReferences = await Promise.all(
+    diagrams.map(async (path) => ({ kind: 'diagram' as const, path, digest: await digestFor(path) })),
+  );
   const obligations: AsBuiltObligation[] = [];
   for (const [check, checkPolicy] of Object.entries(policy) as [AsBuiltCheck, AsBuiltPolicy[AsBuiltCheck]][]) {
     if (!checkPolicy.enabled) continue;
     for (const component of fallback) {
-      const references: AsBuiltObligationReference[] =
-        component === '<global>' ? [] : [{ kind: 'source', path: component }];
+      const references: AsBuiltObligationReference[] = await supportFor(component);
       if (check === 'adrCompliance') {
-        references.push(
-          ...changedAdrs.map((adr) => ({ kind: 'adr' as const, path: `.docs/decisions/${adr.stem}.md` })),
-        );
+        references.push(...adrReferences);
       }
       if (check === 'diagramDrift') {
-        references.push(...changedDiagrams.map((path) => ({ kind: 'diagram' as const, path })));
+        references.push(...diagramReferences);
       }
       obligations.push({ key: `${check}:${component}`, check, component, references });
     }
@@ -508,7 +547,7 @@ export async function buildAsBuiltProjection(
   const changedFiles = parseNumstat(numstat.stdout);
   const diff = projectDiff(hunks.stdout, limits);
   if (!diff.ok) return { ok: false, fault: { dimension: 'diff', detail: diff.detail } };
-  const assignment = buildAssignment(changedFiles, policy, governingAdrs, diagrams);
+  const assignment = await buildAssignment(worktree, git, changedFiles, policy, governingAdrs, diagrams);
   const assignmentBytes = utf8Bytes(JSON.stringify(assignment));
   if (assignmentBytes > limits.assignmentBytes)
     return projectionLimitFault('assignment', assignmentBytes, limits.assignmentBytes);

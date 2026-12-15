@@ -1,7 +1,7 @@
 import { execa } from 'execa';
 import { createHash } from 'node:crypto';
 import { writeFile, readFile, access, lstat, mkdir, rename, unlink } from 'node:fs/promises';
-import { join, isAbsolute, relative, basename, resolve, dirname } from 'node:path';
+import { join, isAbsolute, relative, basename, resolve, dirname, posix } from 'node:path';
 import type { CiRepairDiagnosticReason, StepName } from '../types/index.js';
 import { isRegionStep, type ChildId } from './child-context.js';
 import {
@@ -1592,7 +1592,7 @@ export async function resolveReviewInputs(projectRoot: string, delta: string[], 
   }
   // Same-stem paths also cover removed documents that no longer appear in a glob.
   for (const identity of context.featureIdentities) {
-    for (const prefix of ['stories', 'specs', 'plans', 'coherence']) {
+    for (const prefix of ['stories', 'specs', 'plans', 'coherence', 'architecture']) {
       inputs.push(`.docs/${prefix}/${identity}.md`);
     }
     inputs.push(`.docs/decisions/adr-${identity}.md`);
@@ -1609,7 +1609,7 @@ export async function resolveReviewInputs(projectRoot: string, delta: string[], 
     if (doc.startsWith('.docs/decisions/')) continue;
     const text = await readFile(join(projectRoot, doc), 'utf8').catch(() => '');
     for (const stem of citedDecisionStems(text)) cited.add(`.docs/decisions/${stem}.md`);
-    for (const diagram of citedArchitecturePaths(text)) citedDiagrams.add(diagram);
+    for (const diagram of citedArchitecturePaths(text, doc)) citedDiagrams.add(diagram);
   }
   inputs.push(...cited);
   inputs.push(...citedDiagrams);
@@ -1627,10 +1627,21 @@ export function citedDecisionStems(text: string): string[] {
 }
 
 /** Diagrams follow the same explicit-citation rule as ADR records. */
-export function citedArchitecturePaths(text: string): string[] {
+export function citedArchitecturePaths(text: string, citingDocument = ''): string[] {
   const paths = new Set<string>();
+  const add = (raw: string) => {
+    const target = raw.split(/[?#]/, 1)[0] ?? '';
+    if (!target.endsWith('.md')) return;
+    const resolved = target.startsWith('.docs/')
+      ? target
+      : citingDocument
+        ? posix.normalize(posix.join(posix.dirname(citingDocument), target))
+        : target;
+    if (/^\.docs\/architecture\/[A-Za-z0-9][A-Za-z0-9._/-]*\.md$/.test(resolved)) paths.add(resolved);
+  };
+  for (const match of text.matchAll(/\[[^\]]*\]\(([^\s)]+)(?:\s+[^)]*)?\)/g)) add(match[1]!);
   for (const match of text.matchAll(/(?:\.\/)?(\.docs\/architecture\/[A-Za-z0-9][A-Za-z0-9._/-]*\.md)/g)) {
-    paths.add(match[1]!);
+    add(match[1]!);
   }
   return [...paths];
 }
