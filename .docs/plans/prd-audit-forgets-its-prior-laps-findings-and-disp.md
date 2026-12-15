@@ -365,3 +365,13 @@ announced on the event spine. Nothing the gate decides changes. 14 tasks, single
 - [ ] No task exceeds 5 minutes of work
 - [ ] Every task has a `Done when:` block of falsifiable checks
 - [ ] Dependencies are explicit and acyclic
+
+### Task rem-prd-audit-refusal-90547d00-2ee2-4bb7-a3d5-69786b93dc3a: Remove reopened task ids from the extended ledger receipt: in src/conductor/src/engine/conductor.ts (~6731-6738) keep admittedPendingRepair.taskIds appended-only while still merging prdAuditCriteria, leaving the lap-history repair's appended-plus-bound ids unchanged; in src/conductor/test/prd-audit-kickback.test.ts correct the 'extends the one appended receipt' ledger expectation to taskIds exactly ['rem-prd-audit-append-s21'], and add a settlement-level test where a 4-task plan with one appended and one reopened PRD task under default config yields growth cap 1 from pendingRepairSettlementBudgets and settlePendingRepair returns settled, not growth-exhausted
+**Gate:** prd-audit
+**Rationale:** Verified in source: src/conductor/src/engine/conductor.ts:6731-6738 extends admittedPendingRepair.taskIds with boundTaskIds, and recordPendingRepair persists the union. While growth is pending, reconcileFlatGrowth (kickback-ledger.ts:1177-1180) subtracts those ids from the authored-task count, so a 4-task plan with one append and one reopen derives a cap of 0 instead of 1. Removal-only rework: stop adding reopened ids to the ledger receipt and keep the merged prdAuditCriteria. The lap-history repair still lists appended and bound ids, as ADR decision 4 and Task 6 require, because it does not feed growth accounting. The existing-task-only receipt (growth 0) keeps its bound ids. Preserve Task 6 coverage: in test/prd-audit-kickback.test.ts 'extends the one appended receipt after successful sibling existing-task admission', correct only the ledger taskIds expectation and keep its criteria and history assertions.
+**Criterion:** NC-1
+**Governing clause:** Refused NC-1 (decision 90547d00-2ee2-4bb7-a3d5-69786b93dc3a r2)
+**Done when:**
+- [test] NC-1 is satisfied by this task.
+- Refused NC-1 (decision 90547d00-2ee2-4bb7-a3d5-69786b93dc3a r2) is satisfied by this task.
+- The repair for task rem-prd-audit-refusal-90547d00-2ee2-4bb7-a3d5-69786b93dc3a is committed and its targeted tests pass.
