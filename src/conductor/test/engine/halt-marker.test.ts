@@ -332,6 +332,35 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     );
   });
 
+  it('restores the original class when death follows the class rename before the body rename', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    await writeFile(join(pipeline, 'HALT'), 'Rebase recovery generation: original-generation\noriginal halt\n');
+    // This is the durable state left by a process which wrote its proof and
+    // renamed HALT.class, then died before it could rename HALT.
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-id'), 'original-generation\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(
+      'Rebase recovery generation: original-generation\noriginal halt\n',
+    );
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery\n');
+  });
+
+  it('does not attach a class claim to a canonical body without matching generation proof', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    await writeFile(join(pipeline, 'HALT'), 'Rebase recovery generation: replacement-generation\nreplacement halt\n');
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-id'), 'original-generation\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(false);
+    await expect(readHaltClass(root)).resolves.toBe('unclassified');
+  });
+
   it('never overwrites a newer canonical halt and leaves a classless claim unclassified', async () => {
     root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');

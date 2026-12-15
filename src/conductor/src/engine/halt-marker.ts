@@ -131,16 +131,39 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
       const pipeline = join(worktreePath, '.pipeline');
       const haltPath = join(worktreePath, HALT_MARKER);
       const classPath = join(worktreePath, HALT_CLASS_MARKER);
-      if (
-        await readFile(haltPath, 'utf8').then(
-          () => true,
-          () => false,
-        )
-      )
-        return false;
       const entries = await readdir(pipeline).catch(() => [] as string[]);
       const prefix = `HALT${VERIFIED_REBASE_CLEAR_CLAIM}`;
       const bodyClaims = entries.filter((entry) => entry.startsWith(prefix)).sort();
+      const canonicalBody = await readFile(haltPath, 'utf8').catch(() => undefined);
+      if (canonicalBody !== undefined) {
+        // A process can die after moving HALT.class aside but before moving
+        // HALT.  The canonical body is then still the original recovery halt,
+        // but it must not inherit a sidecar merely because one happens to be
+        // nearby.  Reattach only a class claim whose durable generation proof
+        // matches the canonical body; otherwise leave the halt unclassified.
+        if (await readFile(classPath, 'utf8').catch(() => undefined)) return false;
+        const canonicalGeneration = new RegExp(`^${REBASE_RECOVERY_GENERATION_PREFIX}([^\\s]+)$`, 'm').exec(
+          canonicalBody,
+        )?.[1];
+        if (!canonicalGeneration) return false;
+        for (const entry of entries.filter((candidate) => candidate.startsWith(`HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}`)).sort()) {
+          const suffix = entry.slice(`HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}`.length);
+          const [claimedClass, claimedGeneration] = await Promise.all([
+            readFile(join(pipeline, entry), 'utf8').catch(() => ''),
+            readFile(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`), 'utf8').catch(() => ''),
+          ]);
+          if (claimedClass.trim() !== 'rebase-recovery' || claimedGeneration.trim() !== canonicalGeneration) continue;
+          try {
+            await link(join(pipeline, entry), classPath);
+          } catch {
+            return false;
+          }
+          await unlink(join(pipeline, entry)).catch(() => undefined);
+          await unlink(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`)).catch(() => undefined);
+          return true;
+        }
+        return false;
+      }
       if (!bodyClaims.length) return false;
       const proofFor = async (bodyClaim: string): Promise<boolean> => {
         const suffix = bodyClaim.slice(prefix.length);

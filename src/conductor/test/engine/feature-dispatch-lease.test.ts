@@ -240,6 +240,43 @@ describe('feature dispatch lease', () => {
       await recovered?.release();
     });
 
+    it('follows successive dead reclamation claims without removing either claim in place', async () => {
+      const repositoryRoot = await createRepository();
+      const path = markerLockPath(repositoryRoot);
+      const first = {
+        host: 'local-host',
+        pid: 456,
+        processStartTime: 'first-start',
+        token: 'first-claimant',
+        purpose: 'marker mutation',
+      };
+      const second = {
+        host: 'local-host',
+        pid: 457,
+        processStartTime: 'second-start',
+        token: 'second-claimant',
+        purpose: 'marker mutation',
+      };
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, 'marker-owner.json'), 'not json');
+      await writeFile(join(path, '.reclaiming-ownerless'), JSON.stringify(first));
+      await writeFile(
+        join(path, `.reclaiming-${Buffer.from(first.token).toString('base64url')}`),
+        JSON.stringify(second),
+      );
+
+      const recovered = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        markerOptions({ 123: 'start', 456: undefined, 457: undefined }, 'replacement'),
+      );
+
+      expect(recovered).toBeDefined();
+      await expect(readFile(join(path, 'marker-owner.json'), 'utf8')).resolves.toContain('replacement');
+      await recovered?.release();
+    });
+
     it('does not displace a live reclamation claim', async () => {
       const repositoryRoot = await createRepository();
       const path = markerLockPath(repositoryRoot);

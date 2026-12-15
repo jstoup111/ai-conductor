@@ -114,8 +114,12 @@ describe('T14 — daemon-cli wires the real progress-gated re-kick predicate int
       await mkdir(join(projectRoot, '.ai-conductor'), { recursive: true });
       await writeFile(join(projectRoot, '.ai-conductor', 'config.yml'), '');
       await mkdir(pipeline, { recursive: true });
-      await writeFile(join(pipeline, 'HALT.verified-rebase-clear-crashed'), 'replacement halt\n');
-      await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-crashed'), 'needs-human\n');
+      await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-crashed'), 'rebase-recovery\n');
+      await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-crashed'), 'startup-generation\n');
+      await writeFile(
+        join(pipeline, 'HALT.verified-rebase-clear-crashed'),
+        'replacement halt\nRebase recovery generation: startup-generation\n',
+      );
 
       await runDaemonMode({
         projectRoot,
@@ -128,8 +132,10 @@ describe('T14 — daemon-cli wires the real progress-gated re-kick predicate int
         workSource: { discover: async () => [] },
         watch: false,
         runDaemon: async () => {
-          await expect(readFile(join(pipeline, 'HALT'), 'utf8')).resolves.toBe('replacement halt\n');
-          await expect(readFile(join(pipeline, 'HALT.class'), 'utf8')).resolves.toBe('needs-human\n');
+          await expect(readFile(join(pipeline, 'HALT'), 'utf8')).resolves.toBe(
+            'replacement halt\nRebase recovery generation: startup-generation\n',
+          );
+          await expect(readFile(join(pipeline, 'HALT.class'), 'utf8')).resolves.toBe('rebase-recovery\n');
           return { processed: [], stoppedReason: 'backlog_drained' };
         },
       });
