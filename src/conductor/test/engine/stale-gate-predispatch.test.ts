@@ -1,6 +1,6 @@
 // Covers: task:2, task:3
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,6 +27,7 @@ import { checkStepCompletion } from '../../src/engine/artifacts.js';
 import { Conductor, type StepRunner } from '../../src/engine/conductor.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { writeState } from '../../src/engine/state.js';
+import { kickbackLedgerPathFor, readKickbackLedger } from '../../src/engine/kickback-ledger.js';
 
 const completion = vi.mocked(checkStepCompletion);
 type SeenEvent = Extract<ConductorEvent, { type: 'verdict_freshness' | 'step_started' }>;
@@ -70,9 +71,12 @@ describe('stale judged-gate pre-dispatch preservation (#2639)', () => {
     await rm(projectRoot, { recursive: true, force: true });
   });
 
-  async function runStale(step: StepName, options: { fromStep?: StepName; verifyArtifacts?: boolean } = {}) {
+  async function runStale(step: StepName, options: { fromStep?: StepName; verifyArtifacts?: boolean; resume?: boolean } = {}) {
     const state = doneState();
     state[step] = 'stale';
+    // A pre-existing run is required to preserve a previously captured
+    // kickback ledger rather than starting a new feature session.
+    state.run_started_at = Date.now() - 1_000;
     await writeState(stateFilePath, state);
     const calls: StepName[] = [];
     const seen: SeenEvent[] = [];
@@ -85,6 +89,7 @@ describe('stale judged-gate pre-dispatch preservation (#2639)', () => {
       events,
       verifyArtifacts: options.verifyArtifacts ?? true,
       fromStep: options.fromStep,
+      resume: options.resume,
     });
     await conductor.run();
     return { calls, seen, state: JSON.parse(await readFile(stateFilePath, 'utf8')) as ConductState };
@@ -110,6 +115,36 @@ describe('stale judged-gate pre-dispatch preservation (#2639)', () => {
       expect.objectContaining({ outcome: 'preserved_surface_miss' }),
     ]);
     expect(result.seen.some((event) => event.step === step && event.type === 'step_started')).toBe(false);
+  });
+
+  it('discharges a preserved stale gate’s own pending baseline without changing its budget history', async () => {
+    const entry = {
+      count: 2,
+      cumulative: 5,
+      treeHash: 'a'.repeat(40),
+      lastReason: 'prior build review finding',
+      priorVerdict: false,
+      resolvedBefore: 3,
+    };
+    const ledgerPath = kickbackLedgerPathFor(projectRoot);
+    await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
+    await writeFile(ledgerPath, JSON.stringify({ version: 1, gates: { build_review: entry } }));
+    completion.mockResolvedValue({
+      done: true,
+      verdictFreshness: {
+        artifact: '.pipeline/build-review.md',
+        floorSource: 'attempt',
+        outcome: 'preserved_surface_miss',
+        fresh: true,
+      },
+    });
+
+    const result = await runStale('build_review', { resume: true });
+
+    expect(result.calls).not.toContain('build_review');
+    await expect(readKickbackLedger(projectRoot)).resolves.toMatchObject({
+      gates: { build_review: { ...entry, priorVerdict: true } },
+    });
   });
 
   it.each([

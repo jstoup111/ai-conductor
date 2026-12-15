@@ -75,7 +75,7 @@ import { haltMarkerExists } from '../../src/engine/task-progress.js';
 import { type RemediationGap } from '../../src/engine/artifacts.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import * as artifactModule from '../../src/engine/artifacts.js';
-import { creditKickbackGateLaps } from '../../src/engine/kickback-ledger.js';
+import { creditKickbackGateLaps, kickbackLedgerPathFor, readKickbackLedger } from '../../src/engine/kickback-ledger.js';
 import { EventPersister } from '../../src/engine/event-persister.js';
 import { computeTimingRollup } from '../../src/engine/timing-rollup.js';
 import { appendTimingSection, renderShippedRecord } from '../../src/engine/shipped-record.js';
@@ -346,7 +346,7 @@ describe('engine/conductor', () => {
     } as ConductState;
 
     it('mode=auto reaching the validation group entry point takes the group path', async () => {
-      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      await writeState(statePath, { ...VALIDATION_GROUP_PREREQS, run_started_at: Date.now() - 1_000 });
 
       const runner = createMockStepRunner();
       const conductor = new Conductor({
@@ -1073,6 +1073,38 @@ describe('engine/conductor', () => {
         value: { prd_audit: 'done', architecture_review_as_built: 'done' },
       });
       expect(completed).toEqual(['parallel_completed']);
+    });
+
+    it('discharges each passing validation member’s own pending kickback at the all-green join', async () => {
+      await writeState(statePath, { ...VALIDATION_GROUP_PREREQS, run_started_at: Date.now() - 1_000 });
+      const entry = {
+        count: 2,
+        cumulative: 4,
+        treeHash: 'a'.repeat(40),
+        lastReason: 'prior audit finding',
+        priorVerdict: false,
+        resolvedBefore: 3,
+      };
+      await mkdir(join(dir, '.pipeline'), { recursive: true });
+      await writeFile(
+        kickbackLedgerPathFor(dir),
+        JSON.stringify({ version: 1, gates: { prd_audit: entry } }),
+      );
+
+      await new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        resume: true,
+        verifyArtifacts: false,
+        stepRunner: joinRunner({}),
+      }).run();
+
+      await expect(readKickbackLedger(dir)).resolves.toMatchObject({
+        gates: { prd_audit: { ...entry, priorVerdict: true } },
+      });
     });
 
     it('preserves a peer prd_audit write after preflight adoption as a real join conflict', async () => {

@@ -491,6 +491,41 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     );
   });
 
+  it('still finds a pending build-review baseline when that gate fails again', async () => {
+    const { build } = await runBuild(
+      undefined,
+      {
+        version: 1,
+        gates: { build_review: { ...entry(), priorVerdict: false } },
+        growth: { authored: 4, added: 0, byGate: {} },
+      },
+      {
+        treeHash: 'review-tree',
+        buildOutcome: {
+          version: 1,
+          records: [
+            {
+              outcome: 'no-movement',
+              terminalOutcome: 'done',
+              gate: 'build_review',
+              verdict: false,
+              rung: { model: 'test-model', effort: 'medium' },
+              treeBefore: 'review-tree',
+              treeAfter: 'review-tree',
+              headBefore: 'head-1',
+              headAfter: 'head-1',
+            },
+          ],
+        },
+      },
+    );
+
+    expect(build).not.toHaveBeenCalled();
+    await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
+      'build_review kickback-to-build refused',
+    );
+  });
+
   // Covers: task:7
   it('still dispatches BUILD for a moved-tree test_suite kickback cycle', async () => {
     const { build } = await runBuild(

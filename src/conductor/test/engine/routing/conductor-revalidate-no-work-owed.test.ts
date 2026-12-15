@@ -1,4 +1,4 @@
-// Covers: task:10, task:rem-prd-audit-rem-s2-2-discharge-suite-kickback-on-pass
+// Covers: task:10, task:rem-prd-audit-rem-s2-2-discharge-every-gate-kickback-on-pass
 import { execFile as execFileCallback } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -214,15 +214,19 @@ describe('routed revalidation no-work settlement', () => {
     };
     await seedPendingKickback(root, activeChild, 'build_review', activeEntry);
     await seedPendingKickback(root, sibling, 'build_review', siblingEntry);
-    const initial = JSON.parse(await readFile(childStatePath, 'utf8')) as Record<string, unknown>;
-    await writeFile(childStatePath, JSON.stringify({ ...initial, test_suite: 'done', build_review: 'pending' }));
 
     const calls: string[] = [];
     const runner: StepRunner = {
       run: vi.fn(async (step) => {
         calls.push(step);
+        if (step === 'build') {
+          await writeFile(join(root, 'fixture.txt'), 'repaired build review\n');
+          await git(root, ['add', 'fixture.txt']);
+          await git(root, ['commit', '-qm', 'repair build review finding', '-m', 'Task: 1']);
+          return { success: true };
+        }
         if (step === 'build_review') return { success: true };
-        throw new Error(STOP);
+        return { success: true };
       }),
     };
     const options = {
@@ -233,17 +237,25 @@ describe('routed revalidation no-work settlement', () => {
       verifyArtifacts: false,
       events: new ConductorEventEmitter(),
       stepRunner: runner,
+      fullSuiteVerifier: {
+        ensure: vi
+          .fn()
+          .mockResolvedValueOnce({ status: 'FAILED', reason: 'nonzero_exit', message: 'suite failure' })
+          .mockResolvedValue({ status: 'REUSED', evidence: {} as never }),
+        inspect: async () => ({ status: 'CURRENT' as const, evidence: {} as never }),
+      },
       config: { kickback_escalation: { enabled: false } } as never,
     };
-    const stopAtSentinel = (error: unknown) => {
-      if (!(error instanceof Error) || error.message !== STOP) throw error;
-    };
-
-    await new Conductor({ ...options, fromStep: 'build_review' }).run().catch(stopAtSentinel);
+    // Round 1: a suite kickback enters BUILD, then the active child's
+    // build-review gate passes and consumes only its own pending baseline.
+    await new Conductor({ ...options, fromStep: 'test_suite' }).run();
+    expect(calls.slice(0, 2)).toEqual(['build', 'build_review']);
     expect((await readKickbackLedger(root, activeChild)).gates.build_review).toMatchObject({
       ...activeEntry,
       priorVerdict: true,
     });
+    expect((await readKickbackLedger(root, sibling)).gates.build_review).toMatchObject(siblingEntry);
+
     expect((await readKickbackLedger(root, sibling)).gates.build_review).toMatchObject(siblingEntry);
   });
 
