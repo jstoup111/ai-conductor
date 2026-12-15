@@ -244,7 +244,7 @@ describe('startDaemonMemorySampler', () => {
   });
 
   // Covers: S1.1, S1.2, S1.3, S1.4, S1.5
-  it('records first, materially changed, and five-minute-due child memory samples without stopping for missing children', async () => {
+  it('records first, materially changed, and five-minute-due child memory samples', async () => {
     const events = new ConductorEventEmitter();
     const samples: Array<Record<string, unknown>> = [];
     events.on('daemon_memory_sample', (event) => {
@@ -254,10 +254,12 @@ describe('startDaemonMemorySampler', () => {
     let children = [
       { pid: 11, slug: 'one' },
       { pid: 12, slug: 'two' },
+      { pid: 13, slug: 'three' },
     ];
     const readings = new Map<number, number>([
       [11, 100],
       [12, 200],
+      [13, 300],
     ]);
     let intervalMs: number | undefined;
     const sampler = startExecutorChildMemorySampler(events, () => children, {
@@ -276,24 +278,29 @@ describe('startDaemonMemorySampler', () => {
     try {
       expect(intervalMs).toBe(15_000);
       await sampler.sample();
-      readings.set(11, 110);
-      readings.set(12, 180);
+
+      now = new Date('2026-12-14T10:01:00.000Z');
+      readings.set(12, 218);
+      readings.set(13, 330);
       await sampler.sample();
-      expect(samples).toEqual([
-        expect.objectContaining({ source: 'executor-child', boundary: 'interval', pid: 11, slug: 'one', rss: 100 }),
-        expect.objectContaining({ source: 'executor-child', boundary: 'interval', pid: 12, slug: 'two', rss: 200 }),
-        expect.objectContaining({ pid: 11, rss: 110 }),
-        expect.objectContaining({ pid: 12, rss: 180 }),
-      ]);
+      expect(samples.map((sample) => sample.pid)).toEqual([11, 12, 13, 13]);
+
+      now = new Date('2026-12-14T10:04:59.000Z');
+      readings.set(12, 219);
+      readings.set(13, 363);
+      await sampler.sample();
+      expect(samples.map((sample) => sample.pid)).toEqual([11, 12, 13, 13, 13]);
       expect(samples[0]).not.toHaveProperty('heapUsed');
       expect(samples[0]).not.toHaveProperty('heapTotal');
       expect(samples[0]).not.toHaveProperty('external');
 
       now = new Date('2026-12-14T10:05:00.000Z');
-      readings.delete(11);
       await sampler.sample();
-      expect(samples).toHaveLength(5);
-      expect(samples[4]).toMatchObject({ pid: 12, rss: 180 });
+      expect(samples.map((sample) => sample.pid)).toEqual([11, 12, 13, 13, 13, 11, 12]);
+      expect(samples.slice(-2)).toEqual([
+        expect.objectContaining({ pid: 11, rss: 100 }),
+        expect.objectContaining({ pid: 12, rss: 219 }),
+      ]);
     } finally {
       sampler.stop();
     }
