@@ -1436,7 +1436,7 @@ describe('conductor auth-park: daemon-token mode', () => {
     );
   });
 
-  it('resets grouped rejected recoveries after an intermediate non-authentication retry', async () => {
+  it('resets grouped rejected recoveries after an intermediate thrown retry', async () => {
     await writeState(statePath, {
       ...READY_STATE,
       build: 'done',
@@ -1465,9 +1465,9 @@ describe('conductor auth-park: daemon-token mode', () => {
         run: vi.fn(async (step: StepName) => {
           if (step !== 'manual_test') return { success: true };
           manualCalls += 1;
-          // After two rejected recoveries, this ordinary failure is retried by
+          // After two rejected recoveries, this thrown attempt is retried by
           // group-core before its next authentication failure reaches the join.
-          if (manualCalls === 4) return { success: false, output: 'intermediate ordinary retry' };
+          if (manualCalls === 4) throw new Error('intermediate thrown retry');
           return codexCachedLoginFailure();
         }),
       },
@@ -1483,7 +1483,7 @@ describe('conductor auth-park: daemon-token mode', () => {
 
     await conductor.run();
 
-    // The internal non-authentication retry resets the source budget, so the
+    // The internal thrown retry resets the source budget, so the
     // join permits three further rejected recoveries before it halts.
     expect(manualCalls).toBe(7);
     expect(halts).toEqual([expect.stringContaining('grouped member "manual_test" was rejected three times')]);

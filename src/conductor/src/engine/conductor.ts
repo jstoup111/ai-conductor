@@ -10655,11 +10655,15 @@ export class Conductor {
                               onAttempt: async (observation) => {
                                 if (observation.result !== undefined) {
                                   memberAttemptResults.set(observation.member, observation.result);
-                                  const recoverySource = recoveredGroupMemberSources.get(observation.member);
-                                  if (recoverySource !== undefined && !observation.result.authFailure) {
-                                    rejectedGroupRecoveryCounts.delete(recoverySource);
-                                    recoveredGroupSources.delete(recoverySource);
-                                  }
+                                }
+                                const recoverySource = recoveredGroupMemberSources.get(observation.member);
+                                // A thrown branch attempt is an error-only observation;
+                                // group-core reports no StepRunResult for it. It is still
+                                // a non-authentication outcome, so it resets the same
+                                // recovered provider/source budget as a returned result.
+                                if (recoverySource !== undefined && observation.result?.authFailure !== true) {
+                                  rejectedGroupRecoveryCounts.delete(recoverySource);
+                                  recoveredGroupSources.delete(recoverySource);
                                 }
                               },
                               onRetry: async (observation) => {
