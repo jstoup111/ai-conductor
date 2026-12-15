@@ -21,7 +21,7 @@ export function observeRateLimitWait(
     usageExhausted?: boolean;
     actualProvider?: string;
   },
-  now = Date.now(),
+  now: number,
 ): RateLimitObservation {
   const requestedDeadline = result.deadline ?? now + (result.waitSeconds ?? 300) * 1000;
   const deadline = Math.min(requestedDeadline, now + MAX_PROVIDER_SUPPRESSION_MS);

@@ -883,7 +883,7 @@ async function runGroupBranchInner(
           accumulatedObservedIntervals(),
         );
       }
-      const observation = observeRateLimitWait(result);
+      const observation = observeRateLimitWait(result, Date.now());
       await deps.lifecycleObserver.onRateLimitWait?.({
         member: member.name,
         skill: member.skill,
