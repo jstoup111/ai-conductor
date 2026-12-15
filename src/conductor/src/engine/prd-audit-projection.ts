@@ -1012,6 +1012,23 @@ export async function buildPrdAuditProjectionCore(
       .join('\n');
     return digest(normalized);
   };
+  const supportingDigest = async (path: string): Promise<string | undefined> => {
+    const contribution = await contributionDigest(path);
+    if (contribution === undefined) return undefined;
+    // A task-declared support file which this feature did not edit still
+    // participates in the criterion.  Bind its current bytes so an
+    // upstream-only change reopens exactly its dependent criteria.  When the
+    // feature did contribute to the file, retain the contribution-only
+    // identity: an unrelated base-side edit in another hunk must not discard
+    // the feature's existing audit authority.
+    if (contribution !== digest('')) return contribution;
+    try {
+      return digest(`current:${await readFile(join(projectRoot, path), 'utf-8')}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return digest(`absent:${path}`);
+      return undefined;
+    }
+  };
   const implementationByTask = new Map<string, readonly { readonly path: string; readonly digest: string }[]>();
   const changedImplementation = changes.changedFiles.filter(
     (file) =>
@@ -1031,18 +1048,14 @@ export async function buildPrdAuditProjectionCore(
     // next projection rather than throwing before the audit can assess it.
     for (const path of [...declared].sort()) {
       try {
-        const contribution = await contributionDigest(path);
+        const contribution = await supportingDigest(path);
         if (contribution === undefined)
           return {
             ok: false,
             fault: { dimension: 'implementation-dependency', detail: `${path} contribution is unreadable` },
           };
         sources.push({ path, digest: contribution });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-          sources.push({ path, digest: digest(`absent:${path}`) });
-          continue;
-        }
+      } catch {
         return { ok: false, fault: { dimension: 'implementation-dependency', detail: `${path} is unreadable` } };
       }
     }

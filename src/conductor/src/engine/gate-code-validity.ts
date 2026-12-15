@@ -615,7 +615,7 @@ export async function verdictProducedByRun(
     if (stored.kind !== 'present') return { state: 'unstamped' };
     if (resolveGateCodeValidityConfig(config).enabled && stored.value.codeStamp !== null) {
       const validity = await gateVerdictStillValid(
-        { projectRoot: dir, git: makeGitRunner(dir) },
+        { projectRoot: dir, git: (await import('./rebase.js')).makeGitRunner(dir) },
         'architecture_review_as_built',
         stored.value.codeStamp,
       ).catch(() => 'rerun' as const);
@@ -653,7 +653,7 @@ export async function verdictProducedByRun(
     // to the validation join.
     if (typeof codeStamp === 'string' && codeStamp.length > 0) {
       const validity = await gateVerdictStillValid(
-        { projectRoot: dir, git: makeGitRunner(dir) },
+        { projectRoot: dir, git: (await import('./rebase.js')).makeGitRunner(dir) },
         gate,
         codeStamp,
       ).catch(() => 'rerun' as const);

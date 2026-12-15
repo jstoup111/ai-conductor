@@ -261,7 +261,12 @@ async function buildAssignment(
       [component, ...callers.filter((path): path is string => path !== undefined)].sort().map(async (path) => ({
         kind: 'source' as const,
         path,
-        digest: await sourceContributionDigest(path),
+        // A component keeps its feature-contribution identity: an unrelated
+        // upstream edit in a shared component must not reopen it.  A caller,
+        // however, is support for this component rather than its own patch;
+        // bind its current source so an upstream-only reachability change is
+        // visible even when this feature's diff for the caller is empty.
+        digest: path === component ? await sourceContributionDigest(path) : await digestFor(path),
       })),
     );
   };
@@ -556,10 +561,38 @@ export async function buildAsBuiltProjection(
     tier: policyInput?.tier,
     config: policyInput?.config,
   });
-  const diagrams = (await findArtifactFiles(worktree, 'architecture_diagram'))
+  const changedFiles = parseNumstat(numstat.stdout);
+  const allDiagrams = (await findArtifactFiles(worktree, 'architecture_diagram'))
     .map((path) => repoPath(worktree, path))
     .sort();
-  const changedFiles = parseNumstat(numstat.stdout);
+  // Diagram drift is governed by the feature's own diagrams and explicitly
+  // cited diagrams only.  Attaching the entire repository corpus makes a
+  // single unit exceed the review-coverage reference cap and also turns an
+  // unrelated documentation edit into architecture work.
+  const citedDiagramPaths = new Set<string>();
+  const noteDiagramReferences = (text: string) => {
+    for (const match of text.matchAll(/(?:\.\/)?(\.docs\/architecture\/[^\s)`\]"']+\.md)/g)) {
+      citedDiagramPaths.add(match[1]!.replace(/^\.\//, ''));
+    }
+  };
+  noteDiagramReferences(plan);
+  try {
+    noteDiagramReferences(await readFile(join(worktree, storiesRepoPath), 'utf-8'));
+  } catch {
+    return { ok: false, fault: { dimension: 'diagrams', detail: `${storiesRepoPath} is unreadable` } };
+  }
+  for (const adr of governingAdrs) {
+    try {
+      noteDiagramReferences(await readFile(join(worktree, '.docs/decisions', `${adr.stem}.md`), 'utf-8'));
+    } catch {
+      return { ok: false, fault: { dimension: 'diagrams', detail: `${adr.stem} is unreadable` } };
+    }
+  }
+  const featureDiagrams = changedFiles.map((file) => file.path).filter((path) => allDiagrams.includes(path));
+  const diagrams = [...new Set([...featureDiagrams, ...citedDiagramPaths])].sort();
+  if (diagrams.some((path) => !allDiagrams.includes(path))) {
+    return { ok: false, fault: { dimension: 'diagrams', detail: 'a cited architecture diagram is missing' } };
+  }
   const diff = projectDiff(hunks.stdout, limits);
   if (!diff.ok) return { ok: false, fault: { dimension: 'diff', detail: diff.detail } };
   const assignment = await buildAssignment(worktree, git, range, changedFiles, policy, governingAdrs, diagrams);

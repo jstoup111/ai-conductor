@@ -19,6 +19,7 @@ import {
   type ReviewCoverage,
   type ReviewCoverageAuthority,
   type ReviewCoverageInventory,
+  type ReviewCoverageJoinResult,
 } from './review-coverage.js';
 
 /** Engine-owned authority; the adjacent Markdown report is a derived view. */
@@ -43,6 +44,8 @@ export interface PersistedAsBuiltVerdict {
   readonly assignment?: AsBuiltAssignment;
   /** Complete replay evidence, present only on a successful current judgment. */
   readonly reviewCoverage?: ReviewCoverage;
+  /** Per-unit provenance survives a succession of scoped retentions. */
+  readonly reviewCoverageDispositions?: Extract<ReviewCoverageJoinResult, { readonly kind: 'complete' }>['dispositions'];
 }
 
 function validAssignment(value: unknown): value is AsBuiltAssignment {
@@ -63,6 +66,28 @@ function validAssignment(value: unknown): value is AsBuiltAssignment {
             (reference.kind === 'source' || reference.kind === 'adr' || reference.kind === 'diagram') &&
             typeof reference.path === 'string',
         ),
+    )
+  );
+}
+
+function validCoverageDispositions(
+  value: unknown,
+  coverage: ReviewCoverage | undefined,
+): value is NonNullable<PersistedAsBuiltVerdict['reviewCoverageDispositions']> {
+  return (
+    coverage !== undefined &&
+    Array.isArray(value) &&
+    value.length === coverage.units.length &&
+    new Set(value.map((entry) => (isRecord(entry) && typeof entry.key === 'string' ? entry.key : ''))).size === value.length &&
+    value.every(
+      (entry) =>
+        isRecord(entry) &&
+        typeof entry.key === 'string' &&
+        typeof entry.attribution === 'string' &&
+        entry.attribution.length > 0 &&
+        (entry.origin === 'fresh' || entry.origin === 'retained') &&
+        Array.isArray(entry.references) &&
+        coverage.units.some((unit) => unit.key === entry.key),
     )
   );
 }
@@ -267,6 +292,8 @@ export async function persistAsBuiltVerdict(
     readonly assignment?: AsBuiltAssignment;
     readonly reviewCoverageInventory?: ReviewCoverageInventory;
     readonly reviewCoverageAuthority?: Omit<ReviewCoverageAuthority, 'gate' | 'attempt'>;
+    readonly reviewCoverage?: ReviewCoverage;
+    readonly reviewCoverageDispositions?: PersistedAsBuiltVerdict['reviewCoverageDispositions'];
   },
 ): Promise<PersistedAsBuiltVerdict> {
   // Persistence is the final authority boundary. Stamp here as well as at
@@ -276,14 +303,18 @@ export async function persistAsBuiltVerdict(
   if ((input.reviewCoverageInventory === undefined) !== (input.reviewCoverageAuthority === undefined)) {
     throw new Error('as-built review coverage inventory and authority must be supplied together');
   }
+  if (input.reviewCoverage !== undefined && input.reviewCoverageInventory !== undefined) {
+    throw new Error('as-built review coverage may be supplied either as a joined result or an inventory, not both');
+  }
   const reviewCoverage =
-    input.reviewCoverageInventory === undefined
+    input.reviewCoverage ??
+    (input.reviewCoverageInventory === undefined
       ? undefined
       : captureReviewCoverage(input.reviewCoverageInventory, {
           ...input.reviewCoverageAuthority!,
           gate: 'architecture_review_as_built',
           attempt: input.attemptId,
-        });
+        }));
   const satisfiesGate = satisfiesAsBuiltGate(stampedVerdict);
   if (input.reviewCoverageInventory !== undefined && (!satisfiesGate || reviewCoverage === undefined)) {
     throw new Error('as-built review coverage requires a complete gate-satisfying judgment');
@@ -296,6 +327,9 @@ export async function persistAsBuiltVerdict(
     recordedFindings: input.recordedFindings ?? [],
     ...(input.assignment === undefined ? {} : { assignment: input.assignment }),
     ...(reviewCoverage === undefined ? {} : { reviewCoverage }),
+    ...(input.reviewCoverageDispositions === undefined
+      ? {}
+      : { reviewCoverageDispositions: input.reviewCoverageDispositions }),
   };
   await atomicWrite(join(worktree, AS_BUILT_VERDICT_PATH), `${JSON.stringify(value, null, 2)}\n`);
   await atomicWrite(join(worktree, AS_BUILT_REPORT_PATH), renderAsBuiltReport(value));
@@ -355,6 +389,12 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
     }
     reviewCoverage = parsed.coverage;
   }
+  if (
+    raw.reviewCoverageDispositions !== undefined &&
+    !validCoverageDispositions(raw.reviewCoverageDispositions, reviewCoverage)
+  ) {
+    return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has invalid review coverage dispositions` };
+  }
   return {
     kind: 'present',
     value: {
@@ -365,6 +405,9 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
       recordedFindings: raw.recordedFindings,
       ...(raw.assignment === undefined ? {} : { assignment: raw.assignment }),
       ...(reviewCoverage === undefined ? {} : { reviewCoverage }),
+      ...(raw.reviewCoverageDispositions === undefined
+        ? {}
+        : { reviewCoverageDispositions: raw.reviewCoverageDispositions as PersistedAsBuiltVerdict['reviewCoverageDispositions'] }),
     },
   };
 }

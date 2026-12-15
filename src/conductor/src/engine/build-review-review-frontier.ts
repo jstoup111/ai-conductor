@@ -127,26 +127,30 @@ function currentHunks(changedFiles: readonly ChangedFileReference[]): readonly R
   return hunks;
 }
 
-function carriesFromLatest(
-  latest: (BuildReviewReviewScopePriorLap & { readonly reviewScope: BuildReviewReviewScope }) | undefined,
+function carriesFromPriorLaps(
+  priorLaps: readonly (BuildReviewReviewScopePriorLap & { readonly reviewScope: BuildReviewReviewScope })[],
   input: Pick<DecideBuildReviewReviewScopeInput, 'replayCarriedHunks' | 'rubric'>,
-): readonly ReviewedHunk[] {
-  if (latest === undefined || !input.rubric) return [];
+): readonly BuildReviewReplayCarriedHunk[] {
+  if (!input.rubric) return [];
+  const byLap = new Map(priorLaps.map((lap) => [lap.lapId, lap]));
   const current = new Map<string, ReviewedHunk>();
+  const carries: BuildReviewReplayCarriedHunk[] = [];
   for (const carry of input.replayCarriedHunks ?? []) {
     if (
       carry.rubric !== input.rubric ||
-      carry.predecessorLapId !== latest.lapId ||
       !carry.contextHash ||
       carry.prior.path !== carry.current.path
     )
       continue;
-    if (!latest.reviewScope.reviewedHunks.some((hunk) => hunkKey(hunk) === hunkKey(carry.prior))) continue;
+    const judgingLap = byLap.get(carry.predecessorLapId);
+    if (!judgingLap || !judgingLap.reviewScope.reviewedHunks.some((hunk) => hunkKey(hunk) === hunkKey(carry.prior)))
+      continue;
     const key = hunkKey(carry.current);
     if (current.has(key)) return [];
     current.set(key, carry.current);
+    carries.push(carry);
   }
-  return [...current.values()];
+  return carries;
 }
 
 /**
@@ -182,7 +186,8 @@ export function decideBuildReviewReviewScope(
       (lap) => lap.reviewScope !== undefined && 'kind' in lap.reviewScope && !accountedUnreadableLapIds.has(lap.lapId),
     )
     .map((lap) => lap.lapId);
-  const authorizedCarries = carriesFromLatest(latestReadable, input);
+  const authorizedCarryRecords = carriesFromPriorLaps(readablePriorLaps, input);
+  const authorizedCarries = authorizedCarryRecords.map((carry) => carry.current);
   const reason =
     unreadableLapIds.length > 0
       ? 'record-unreadable'
@@ -212,6 +217,14 @@ export function decideBuildReviewReviewScope(
       policyIdentity: input.policyIdentity,
       predecessorLapId: latestReadable!.lapId,
       ...(authorizedCarries.length === 0 ? {} : { carriedHunks: authorizedCarries }),
+      ...(authorizedCarryRecords.length === 0
+        ? {}
+        : {
+            carriedHunkOrigins: authorizedCarryRecords.map((carry) => ({
+              hunk: carry.current,
+              judgingLapId: carry.predecessorLapId,
+            })),
+          }),
       // `reviewedHunks` is evidence of what this lap actually judged, not
       // the candidate frontier from which that judgment was selected.  A
       // scope-empty delta therefore contributes no settlement evidence.
@@ -378,22 +391,20 @@ export interface SettledBuildReviewHunksInput {
  */
 export function settledBuildReviewHunks(input: SettledBuildReviewHunksInput): readonly ReviewedHunk[] {
   const current = currentHunks(input.changedFiles);
-  const latest = input.laps.reduce<(typeof input.laps)[number] | undefined>(
-    (winner, lap) => (winner === undefined || lap.reviewScope.sequence > winner.reviewScope.sequence ? lap : winner),
-    undefined,
+  const namedLaps = input.laps.filter(
+    (lap): lap is BuildReviewSettledHunkLap & { readonly lapId: NonNullable<BuildReviewSettledHunkLap['lapId']> } =>
+      lap.lapId !== undefined,
   );
-  const authorizedCarries =
-    latest === undefined || latest.lapId === undefined || !input.rubric
-      ? []
-      : carriesFromLatest(
-          { lapId: latest.lapId, reviewScope: latest.reviewScope },
-          { replayCarriedHunks: input.replayCarriedHunks, rubric: input.rubric },
-        );
+  const authorizedCarryRecords = carriesFromPriorLaps(namedLaps, {
+    replayCarriedHunks: input.replayCarriedHunks,
+    rubric: input.rubric,
+  });
+  const authorizedCarries = authorizedCarryRecords.map((carry) => carry.current);
   const authorizedCarryKeys = new Set(authorizedCarries.map(hunkKey));
   const eligible = input.laps.filter((lap) => {
     if (lap.reviewScope.policyIdentity !== input.policyIdentity) return false;
     if (lap.reviewScope.mergeBase === input.mergeBase) return true;
-    return lap === latest && authorizedCarries.length > 0;
+    return authorizedCarryRecords.some((carry) => carry.predecessorLapId === lap.lapId);
   });
   const nonBlocking = input.nonBlockingSourceIds ?? new Set<string>();
   const resolvedAppliedAct = input.resolvedAppliedActSourceIds ?? new Set<string>();
@@ -408,9 +419,8 @@ export function settledBuildReviewHunks(input: SettledBuildReviewHunksInput): re
         return lap.reviewScope.reviewedHunks.some((candidate) => hunkKey(candidate) === key);
       return (
         authorizedCarryKeys.has(key) &&
-        (input.replayCarriedHunks ?? []).some(
+        authorizedCarryRecords.some(
           (carry) =>
-            carry.rubric === input.rubric &&
             carry.predecessorLapId === lap.lapId &&
             carry.contextHash.length > 0 &&
             carry.prior.path === carry.current.path &&

@@ -61,6 +61,12 @@ export interface BuildReviewReviewScope {
   readonly predecessorLapId?: BuildReviewLapId;
   /** Units carried by replay authority, distinct from hunks judged in this lap. */
   readonly carriedHunks?: readonly ReviewedHunk[];
+  /**
+   * The lap which actually judged each carried hunk.  `predecessorLapId`
+   * identifies the immediately preceding scope record; it is not sufficient
+   * provenance when a later delta lap judged only another hunk.
+   */
+  readonly carriedHunkOrigins?: readonly { readonly hunk: ReviewedHunk; readonly judgingLapId: BuildReviewLapId }[];
   /** Frozen dependency content identity for each judged hunk. */
   readonly dependencyFingerprints?: readonly {
     readonly path: string;
@@ -313,6 +319,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
           'headSha',
           'policyIdentity',
           ...(candidate.carriedHunks === undefined ? [] : ['carriedHunks']),
+          ...(candidate.carriedHunkOrigins === undefined ? [] : ['carriedHunkOrigins']),
           ...(candidate.dependencyFingerprints === undefined ? [] : ['dependencyFingerprints']),
           'reviewedHunks',
           'deltaHunks',
@@ -328,6 +335,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
           'policyIdentity',
           'predecessorLapId',
           ...(candidate.carriedHunks === undefined ? [] : ['carriedHunks']),
+          ...(candidate.carriedHunkOrigins === undefined ? [] : ['carriedHunkOrigins']),
           ...(candidate.dependencyFingerprints === undefined ? [] : ['dependencyFingerprints']),
           'reviewedHunks',
           'deltaHunks',
@@ -357,6 +365,19 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
     : undefined;
   const reviewedHunks = parseReviewedHunks(candidate.reviewedHunks);
   const carriedHunks = candidate.carriedHunks === undefined ? [] : parseReviewedHunks(candidate.carriedHunks);
+  const carriedHunkOrigins =
+    candidate.carriedHunkOrigins === undefined
+      ? []
+      : Array.isArray(candidate.carriedHunkOrigins)
+        ? candidate.carriedHunkOrigins.flatMap((value) => {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+            const origin = value as { hunk?: unknown; judgingLapId?: unknown };
+            const hunks = parseReviewedHunks([origin.hunk]);
+            return typeof origin.judgingLapId === 'string' && parseBuildReviewLapId(origin.judgingLapId) && hunks
+              ? [{ hunk: hunks[0]!, judgingLapId: origin.judgingLapId as BuildReviewLapId }]
+              : [];
+          })
+        : undefined;
   const dependencyFingerprints =
     candidate.dependencyFingerprints === undefined ? [] : parseDependencyFingerprints(candidate.dependencyFingerprints);
   const deltaHunks = parseReviewedHunks(candidate.deltaHunks);
@@ -366,6 +387,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
     new Set(unreadableLapIds).size !== unreadableLapIds.length ||
     !reviewedHunks ||
     !carriedHunks ||
+    carriedHunkOrigins === undefined ||
     !dependencyFingerprints ||
     !deltaHunks ||
     !stringArray(candidate.outOfDeltaSourceIds)
@@ -383,6 +405,7 @@ function parseBuildReviewReviewScope(value: unknown): BuildReviewReviewScope | u
       ? {}
       : { predecessorLapId: candidate.predecessorLapId as BuildReviewLapId }),
     ...(candidate.carriedHunks === undefined ? {} : { carriedHunks }),
+    ...(candidate.carriedHunkOrigins === undefined ? {} : { carriedHunkOrigins }),
     ...(candidate.dependencyFingerprints === undefined ? {} : { dependencyFingerprints }),
     reviewedHunks,
     deltaHunks,

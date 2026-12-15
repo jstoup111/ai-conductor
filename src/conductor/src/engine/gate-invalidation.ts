@@ -181,6 +181,9 @@ export interface GateSurfaceProjection {
 export interface ReplayGateCandidate {
   gate: string;
   decision: 'preserve' | 'invalidate' | 'skip';
+  /** Why a proposed preservation was rejected.  This is applied authority,
+   * not a post-hoc inference from matched paths. */
+  reason?: 'missing-or-incompatible-coverage' | 'unproved-replay' | 'changed-inputs';
   source: {
     surface: GateSurfaceKind;
     /** The complete post-rebase tree delta, retained for suite/runtime policy. */
@@ -401,6 +404,13 @@ export function classifyReplayGateInvalidation(
       coverageByGate === undefined ||
       !requiresCoverage ||
       (coverage !== undefined && compareReviewCoverage(coverage.prior, coverage.current).kind === 'available');
+    const rejectionReason = !compatibleCoverage
+      ? 'missing-or-incompatible-coverage'
+      : unprovedFeatureScopedReplay
+        ? 'unproved-replay'
+        : projection.matchedPaths.length > 0
+          ? 'changed-inputs'
+          : undefined;
     const decision =
       compatibleCoverage &&
       !unprovedFeatureScopedReplay &&
@@ -411,6 +421,8 @@ export function classifyReplayGateInvalidation(
     candidates.push({
       gate,
       decision,
+      ...(decision === 'invalidate' && rejectionReason === undefined ? { reason: 'changed-inputs' as const } : {}),
+      ...(rejectionReason === undefined ? {} : { reason: rejectionReason }),
       source: {
         surface,
         combinedDelta: [...D],

@@ -66,7 +66,11 @@ import {
   type RebaseRegradeJudge,
 } from './rebase-regrade-judgement.js';
 import type { ConductorEvent } from '../types/events.js';
-import { formatRelevantInputIdentity, unavailableRelevantInputIdentity } from './relevant-input-identity.js';
+import {
+  absentRelevantInputIdentity,
+  formatRelevantInputIdentity,
+  unavailableRelevantInputIdentity,
+} from './relevant-input-identity.js';
 
 const rebaseRecoveryAttemptFilesystem = { mkdir, readFile, rename, unlink, writeFile };
 
@@ -3109,7 +3113,15 @@ export async function applyRebaseVerdicts(
     fullReviewInputs.map(async (path) => {
       try {
         return formatRelevantInputIdentity(path, await readFile(join(projectRoot, path), 'utf8'));
-      } catch {
+      } catch (error) {
+        // Same-stem documents are optional derived inputs. Their confirmed
+        // absence is a real, stable state; an explicitly cited/declarative
+        // input remains unprovable when it cannot be read.
+        if (
+          (error as NodeJS.ErrnoException).code === 'ENOENT' &&
+          /^\.docs\/(?:stories|specs|plans|coherence|architecture)\/[^/]+\.md$|^\.docs\/decisions\/adr-[^/]+\.md$/.test(path)
+        )
+          return absentRelevantInputIdentity(path);
         // An unreadable declared input is deliberately unprovable.  Preserve
         // the path shape so downstream authority validation rejects it rather
         // than silently dropping a governing input.
@@ -3230,14 +3242,19 @@ export async function applyRebaseVerdicts(
         ? []
         : (projectGateSurfaces(delta, outcome.featureSurface, outcome.documentInputs)[GATE_SURFACE[target] ?? 'build']
             ?.matchedPaths ?? []);
-    const canSubset = target === 'build_review' || target === 'prd_audit' || target === 'architecture_review_as_built';
+    const classifiedReason = replayPartition?.candidates.find((candidate) => candidate.gate === target)?.reason;
     gateOutcomes[target] = {
-      scope: canSubset && matched.length > 0 && !unprovedPreservations.includes(target) ? 'subset' : 'full',
-      reason: unprovedPreservations.includes(target)
-        ? 'preservation evidence unavailable'
-        : matched.length > 0
-          ? 'replay changed reviewed inputs'
-          : 'feature surface uncomputable',
+      // A path match is not a dispatch assignment.  Until the gate's runner
+      // has accepted a bounded assignment, report the conservative full
+      // review that is actually being scheduled.
+      scope: 'full',
+      reason:
+        classifiedReason ??
+        (unprovedPreservations.includes(target)
+          ? 'preservation evidence unavailable'
+          : matched.length > 0
+            ? 'replay changed reviewed inputs'
+            : 'feature surface uncomputable'),
     };
   }
   // A completed changed rebase without P/B/O is still a first-class,

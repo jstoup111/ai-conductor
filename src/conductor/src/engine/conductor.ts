@@ -2034,6 +2034,9 @@ export class Conductor {
                 contractVersion: stored.value.reviewCoverage.contractVersion!,
               },
             }),
+        ...(stored.value.reviewCoverageDispositions === undefined
+          ? {}
+          : { reviewCoverageDispositions: stored.value.reviewCoverageDispositions }),
       });
     } catch (error) {
       return `as-built typed verdict could not record remediation findings: ${error instanceof Error ? error.message : String(error)}`;

@@ -352,6 +352,69 @@ describe('build-review review frontier', () => {
     });
   });
 
+  // Covers: S3.1
+  it('keeps a hunk judged before a later partial lap settled across replay', () => {
+    const files: readonly ChangedFileReference[] = [
+      {
+        path: 'src/example.ts',
+        changeKind: 'modified',
+        hunks: [
+          { oldStart: 1, oldCount: 1, newStart: 40, newCount: 1, contentHash: 'sha256:hunk-a' },
+          { oldStart: 2, oldCount: 1, newStart: 80, newCount: 1, contentHash: 'sha256:hunk-b-new' },
+        ],
+      },
+    ];
+    const first = {
+      lapId: lapId('lap-1'),
+      reviewScope: scope({
+        mergeBase: 'base-before',
+        sequence: 1,
+        reviewedHunks: [
+          { path: 'src/example.ts', contentHash: 'sha256:hunk-a' },
+          { path: 'src/example.ts', contentHash: 'sha256:hunk-b-old' },
+        ],
+      }),
+    };
+    const second = {
+      lapId: lapId('lap-2'),
+      reviewScope: scope({
+        mergeBase: 'base-before',
+        sequence: 2,
+        reviewedHunks: [{ path: 'src/example.ts', contentHash: 'sha256:hunk-b-old' }],
+      }),
+    };
+    const carry = {
+      rubric: 'implementationQuality',
+      predecessorLapId: lapId('lap-1'),
+      prior: { path: 'src/example.ts', contentHash: 'sha256:hunk-a' },
+      current: { path: 'src/example.ts', contentHash: 'sha256:hunk-a' },
+      contextHash: 'sha256:bound-context-a',
+    };
+    const settled = settledBuildReviewHunks({
+      changedFiles: files,
+      mergeBase: 'base-after',
+      policyIdentity: 'sha256:policy-a',
+      rubric: 'implementationQuality',
+      replayCarriedHunks: [carry],
+      laps: [{ ...first, findings: [] }, { ...second, findings: [] }],
+    });
+    expect(settled).toEqual([{ path: 'src/example.ts', contentHash: 'sha256:hunk-a' }]);
+    expect(
+      decide({
+        changedFiles: files,
+        mergeBase: 'base-after',
+        rubric: 'implementationQuality',
+        priorLaps: [first, second],
+        replayCarriedHunks: [carry],
+        settledHunks: settled,
+      }),
+    ).toMatchObject({
+      mode: 'delta',
+      carriedHunkOrigins: [{ hunk: { contentHash: 'sha256:hunk-a' }, judgingLapId: lapId('lap-1') }],
+      deltaHunks: [{ contentHash: 'sha256:hunk-b-new' }],
+    });
+  });
+
   // Covers: S3.2, S3.3
   it('fails closed for ambiguous replay carries and unmapped open findings', () => {
     const prior = { lapId: lapId('lap-before-replay'), reviewScope: scope({ mergeBase: 'base-before-replay' }) };

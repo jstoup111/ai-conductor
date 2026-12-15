@@ -31,6 +31,12 @@ export interface AsBuiltPositiveCoverage {
   readonly references: readonly string[];
 }
 
+/** Explicit reviewer assessment for an obligation retired from the current inventory. */
+export interface AsBuiltRemovalAssessment {
+  readonly key: string;
+  readonly disposition: 'assessed';
+}
+
 /** The small assignment view needed to bind a provider result to engine-owned evidence. */
 export interface AsBuiltCoverageAssignment {
   readonly key: string;
@@ -54,6 +60,7 @@ interface AsBuiltVerdictBase {
   readonly driftNotes: readonly AsBuiltDriftNote[];
   /** Optional for legacy full-review records; scoped dispatches require it against their assignment. */
   readonly coverage?: readonly AsBuiltPositiveCoverage[];
+  readonly removals?: readonly AsBuiltRemovalAssessment[];
 }
 
 export type AsBuiltProviderVerdict =
@@ -167,6 +174,15 @@ export const AS_BUILT_VERDICT_SCHEMA = deepFreeze({
           key: { type: 'string' },
           references: { type: 'array', items: { type: 'string' } },
         },
+      },
+    },
+    removals: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['key', 'disposition'],
+        properties: { key: { type: 'string' }, disposition: { const: 'assessed' } },
       },
     },
     outcomeDelivered: { type: 'boolean' },
@@ -306,6 +322,22 @@ function parseCoverage(value: unknown): Parsed<readonly AsBuiltPositiveCoverage[
     return rejected('coverage', 'each assigned obligation may have exactly one positive coverage entry');
   }
   return { ok: true, value: coverage };
+}
+
+function parseRemovals(value: unknown): Parsed<readonly AsBuiltRemovalAssessment[] | undefined> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (!Array.isArray(value)) return rejected('removals', 'an array of assessed retired obligations is required');
+  const removals: AsBuiltRemovalAssessment[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (!record(entry) || !exactKeys(entry, ['key', 'disposition']))
+      return rejected(`removals[${index}]`, 'exactly key and disposition are required');
+    if (!nonEmptyText(entry.key)) return rejected(`removals[${index}].key`, 'a non-empty obligation key is required');
+    if (entry.disposition !== 'assessed') return rejected(`removals[${index}].disposition`, 'must be assessed');
+    removals.push({ key: entry.key, disposition: 'assessed' });
+  }
+  if (new Set(removals.map((entry) => entry.key)).size !== removals.length)
+    return rejected('removals', 'each retired obligation may be assessed once');
+  return { ok: true, value: removals };
 }
 
 /**
@@ -458,10 +490,13 @@ export function validateAsBuiltVerdict(input: unknown): ValidateAsBuiltVerdictRe
   if (!driftNotes.ok) return driftNotes;
   const coverage = parseCoverage(value.coverage);
   if (!coverage.ok) return coverage;
+  const removals = parseRemovals(value.removals);
+  if (!removals.ok) return removals;
   const base = {
     reachability: reachability.value,
     driftNotes: driftNotes.value,
     ...(coverage.value === undefined ? {} : { coverage: coverage.value }),
+    ...(removals.value === undefined ? {} : { removals: removals.value }),
   };
 
   if (value.verdict === 'APPROVED' || value.verdict === 'APPROVED WITH DRIFT NOTES') {
@@ -473,6 +508,7 @@ export function validateAsBuiltVerdict(input: unknown): ValidateAsBuiltVerdictRe
       'reachability',
       'driftNotes',
       ...(coverage.value === undefined ? [] : ['coverage']),
+      ...(removals.value === undefined ? [] : ['removals']),
     ];
     const unexpected = unexpectedKey(value, allowed);
     if (unexpected !== undefined)
@@ -499,6 +535,7 @@ export function validateAsBuiltVerdict(input: unknown): ValidateAsBuiltVerdictRe
       'outcomeDelivered',
       'affectedOutcome',
       ...(coverage.value === undefined ? [] : ['coverage']),
+      ...(removals.value === undefined ? [] : ['removals']),
     ];
     const unexpected = unexpectedKey(value, allowed);
     if (unexpected !== undefined)
@@ -532,6 +569,7 @@ export function validateAsBuiltVerdict(input: unknown): ValidateAsBuiltVerdictRe
     'violations',
     'resolution',
     ...(coverage.value === undefined ? [] : ['coverage']),
+    ...(removals.value === undefined ? [] : ['removals']),
   ];
   if (!exactKeys(value, blockedAllowed)) {
     return rejected(
