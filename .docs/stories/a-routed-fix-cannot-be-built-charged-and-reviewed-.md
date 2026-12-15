@@ -324,7 +324,7 @@ features are unaffected.
 #### Negative Paths
 - Given a restack journal in state `moved`, when region entry, settlement or the reroute tries to write, then each is refused and `routes/r1` stays at its prior blob.
 - Given a restack journal created between a writer's read and its transaction, when the transaction runs, then it fails on the journal `verify` and nothing is written.
-- Given a fixture that writes a `routes/` ref outside the route-record store, when the structural check runs, then it fails.
+- Given a fixture that writes a `routes/` or `repairing` ref outside the route-record store, when the structural check runs, then it rejects direct writes, including single-operand `symbolic-ref -d` and `--delete` calls and assignments with helper-derived operands, while allowing read-only lookups and the existing bounded teardown.
 
 ### Done When
 - [ ] Tests assert the journal refusal for every writer this spec adds, and the in-transaction `verify` race.
