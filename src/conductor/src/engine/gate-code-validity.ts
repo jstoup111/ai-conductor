@@ -187,16 +187,10 @@ export async function currentGateReviewCoverageBinding(
       }) ?? null
     );
   }
-  // Build-review inventories are captured by the rubric coordinator.  Its
-  // hunk/dependency references are already current authority; never copy a
-  // stored engine identity when deciding replay compatibility.
-  // Fixture/legacy bundles can carry an injected identity which this running
-  // engine cannot reconstruct. They already fail closed once any other
-  // binding changes; preserve that identity rather than converting every
-  // historical test fixture into a false engine upgrade. Real writer stamps
-  // are the running stamp and therefore compare against it on each replay.
-  const reconstructedEngineStamp =
-    coverage.engineContentStamp === currentEngineContentStamp ? currentEngineContentStamp : coverage.engineContentStamp;
+  // The executing engine is the current binding.  A fixture stamp is not an
+  // authority exception: retaining it here compared a stored record with
+  // itself and allowed an engine upgrade to preserve a stale build review.
+  const reconstructedEngineStamp = currentEngineContentStamp;
   return {
     ...coverage,
     base: head.stdout.trim(),

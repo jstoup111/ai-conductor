@@ -13,8 +13,9 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, mkdir, utimes, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 import { makeGitRunner } from '../../src/engine/rebase.js';
 import {
@@ -41,6 +42,7 @@ import {
 import { PRD_AUDIT_VERDICT_PATH, persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
+import { engineContentStamp } from '../../src/engine/engine-version-id.js';
 
 const AS_BUILT_TEST_POLICY: AsBuiltPolicy = {
   reachability: { enabled: true, reason: 'test fixture' },
@@ -78,6 +80,10 @@ async function commit({ repo, git }: Scratch, files: Record<string, string>, mes
 
 async function writeBuildReviewIdentity(s: Scratch, codeStamp: string, runId = 'run-1') {
   const lapId = `lap-${codeStamp}`;
+  const published = engineContentStamp(dirname(fileURLToPath(new URL('../../src/engine/gate-code-validity.ts', import.meta.url))));
+  const currentEngineStamp = /^[a-f0-9]{12}$/.test(published)
+    ? published
+    : createHash('sha256').update(published, 'utf8').digest('hex').slice(0, 12);
   const artifact = JSON.stringify({
     codeStamp,
     lapId,
@@ -90,7 +96,7 @@ async function writeBuildReviewIdentity(s: Scratch, codeStamp: string, runId = '
       head: codeStamp,
       policyDigest: `sha256:${'a'.repeat(64)}`,
       sourceDigest: `sha256:${'b'.repeat(64)}`,
-      engineContentStamp: 'c'.repeat(12),
+      engineContentStamp: currentEngineStamp,
       bundle: 'fixture-build-review',
       projectionVersion: 'fixture-v1',
       contractVersion: 'fixture-v1',
