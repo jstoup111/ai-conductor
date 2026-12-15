@@ -7,9 +7,11 @@ import { join } from 'node:path';
 import { applyRebaseVerdicts, type GitRunner, type RebaseOutcome } from '../../src/engine/rebase.js';
 import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { parseRebaseRegradeJudgement } from '../../src/engine/rebase-regrade-judgement.js';
+import type { ReplayGateInvalidation } from '../../src/engine/gate-invalidation.js';
 import type { ConductorEvent } from '../../src/types/events.js';
 
 const replayKind = vi.hoisted(() => ({ value: 'changed' as 'changed' | 'unchanged' }));
+const mechanicalPartition = vi.hoisted(() => ({ value: undefined as ReplayGateInvalidation | undefined }));
 
 vi.mock('../../src/engine/rebase-replay.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/engine/rebase-replay.js')>();
@@ -21,6 +23,15 @@ vi.mock('../../src/engine/rebase-replay.js', async (importOriginal) => {
       expectedTree: 'e'.repeat(40),
       completedTree: 'c'.repeat(40),
     }),
+  };
+});
+
+vi.mock('../../src/engine/gate-invalidation.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/engine/gate-invalidation.js')>();
+  return {
+    ...actual,
+    classifyReplayGateInvalidation: (...args: Parameters<typeof actual.classifyReplayGateInvalidation>) =>
+      mechanicalPartition.value ?? actual.classifyReplayGateInvalidation(...args),
   };
 });
 
@@ -104,6 +115,7 @@ describe('engine/rebase — post-rebase regrade judgement', () => {
       await writeVerdict(projectRoot, gate, { satisfied: true, reason: 'prior PASS', checkedAt: 1 });
     }
     replayKind.value = 'changed';
+    mechanicalPartition.value = undefined;
     events = [];
   });
 
@@ -157,6 +169,50 @@ describe('engine/rebase — post-rebase regrade judgement', () => {
     expect(result.preservedGates).toEqual(expect.arrayContaining(['prd_audit', 'architecture_review_as_built']));
     expect(await readVerdict(projectRoot, 'prd_audit')).toMatchObject({ satisfied: true });
     expect(events[0]).toMatchObject({ outcome: 'preserve', reopened: [] });
+  });
+
+  it('keeps a mechanically mandatory audit due when the judgement declines an eligible regrade', async () => {
+    // The path/coverage classifier has already selected a full audit. The
+    // architecture review remains a separate, eligible semantic candidate;
+    // its negative recommendation must not cancel the mandatory audit.
+    mechanicalPartition.value = {
+      preserved: ['architecture_review_as_built'],
+      invalidated: ['prd_audit'],
+      candidates: [
+        {
+          gate: 'architecture_review_as_built',
+          decision: 'preserve',
+          source: {
+            surface: 'feature-coverage-inputs',
+            combinedDelta: ['src/foreign.ts'],
+            featureContribution: [],
+            activeInputs: [],
+            replay: 'changed',
+          },
+        },
+      ],
+    };
+    const judge = vi.fn(async () => ({
+      success: true,
+      output: '{"regrade": false, "gates": [], "rationale": "no additional architecture impact"}',
+    }));
+
+    const result = await run(judge);
+
+    expect(judge).toHaveBeenCalledOnce();
+    expect(result.kickedBack).toContain('prd_audit');
+    expect(result.kickedBack).not.toContain('architecture_review_as_built');
+    expect(result.preservedGates).toContain('architecture_review_as_built');
+    expect(result.gateOutcomes?.prd_audit).toMatchObject({ scope: 'full' });
+    expect(await readVerdict(projectRoot, 'prd_audit')).toMatchObject({
+      satisfied: false,
+      kickback: { from: 'rebase' },
+    });
+    expect(events[0]).toMatchObject({
+      outcome: 'preserve',
+      candidates: ['architecture_review_as_built'],
+      reopened: [],
+    });
   });
 
   it.each([
