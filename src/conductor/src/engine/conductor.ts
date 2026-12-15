@@ -5285,7 +5285,11 @@ export class Conductor {
           matched = new Map(
             eligible.map((finding) => [
               finding.criterion,
-              new Set(parsed.value.links.filter((link) => link.findingId === finding.criterion && link.relation === 'matches').map((link) => link.ruleId)),
+              new Set(
+                parsed.value.links
+                  .filter((link) => link.findingId === finding.criterion && link.relation === 'matches')
+                  .map((link) => link.ruleId),
+              ),
             ]),
           );
       }
@@ -5301,7 +5305,7 @@ export class Conductor {
             behaviors,
             scope: 'prd-audit',
             ...(numeric ? { proposed: Number(numeric[1]), unit: numeric[2]!.toLowerCase() } : {}),
-            ...( /\b(remove|removes|removed|delete|deletes)\b/i.test(finding.evidence) ? { removal: true } : {}),
+            ...(/\b(remove|removes|removed|delete|deletes)\b/i.test(finding.evidence) ? { removal: true } : {}),
           },
           rules,
         );
@@ -5325,8 +5329,12 @@ export class Conductor {
         });
         if (!appended.ok) {
           return {
-            kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
-            detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]), findings: [], undecided: [], refused: [],
+            kind: 'halt',
+            haltClass: OVER_SCOPE_HALT_CLASS,
+            detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
+            findings: [],
+            undecided: [],
+            refused: [],
           };
         }
       }
@@ -5335,7 +5343,14 @@ export class Conductor {
     // not the evaluator's transient result.
     const refreshedDecisions = await decisionStore.read();
     if (refreshedDecisions.kind !== 'absent' && refreshedDecisions.kind !== 'valid') {
-      return { kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS, detail: renderPrdWideningRecovery('persistence-failed', [...blockingFindings.keys()]), findings: [], undecided: [], refused: [] };
+      return {
+        kind: 'halt',
+        haltClass: OVER_SCOPE_HALT_CLASS,
+        detail: renderPrdWideningRecovery('persistence-failed', [...blockingFindings.keys()]),
+        findings: [],
+        undecided: [],
+        refused: [],
+      };
     }
     const route = routeTypedPrdAuditOverScope(
       typed.report,
@@ -5420,12 +5435,14 @@ export class Conductor {
     // Emit only after the derived disposition is durably projected.  The
     // identity binds criterion plus immutable evidence, so reused display
     // numbers cannot collapse independent behaviors in reporting.
+    const pendingCriteria =
+      route.kind === 'halt' ? new Set(route.undecided.map((finding) => finding.criterion)) : new Set<string>();
     for (const finding of route.kind === 'none' ? [] : route.findings) {
       const decision = finding.decision;
       // Within-intent and outside-harmless observations are recorded by the
       // router as non-blocking. They are not operator stops and therefore do
       // not participate in the policy-observation coverage denominator.
-      if (decision === undefined && finding.classification !== 'blocking-undecided') continue;
+      if (decision === undefined && !pendingCriteria.has(finding.criterion)) continue;
       await this.events.emit({
         type: 'prd_policy_finding_observed',
         findingId: createHash('sha256').update(`${finding.criterion}\u0000${finding.summary}`).digest('hex'),
