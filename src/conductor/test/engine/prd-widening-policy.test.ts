@@ -1,0 +1,22 @@
+// Covers: task:5, task:6, task:9, task:10
+import { describe, expect, it } from 'vitest';
+import { evaluatePrdWideningPolicy } from '../../src/engine/prd-widening-policy.js';
+
+describe('PRD widening policy', () => {
+  const ceiling = { id: 'grant-10', kind: 'ceiling' as const, subject: 'task allowance', scope: 'setting', passage: 'Task allowance must not exceed 10 tasks.', limit: 10, unit: 'tasks' };
+  it('refuses only a strict same-unit excess', () => {
+    expect(evaluatePrdWideningPolicy({ subject: 'task allowance', scope: 'setting', behaviors: [], proposed: 20, unit: 'tasks' }, [ceiling])).toMatchObject({ kind: 'refuse', rule: ceiling });
+    expect(evaluatePrdWideningPolicy({ subject: 'task allowance', scope: 'setting', behaviors: [], proposed: 10, unit: 'tasks' }, [ceiling])).toMatchObject({ kind: 'pending' });
+    expect(evaluatePrdWideningPolicy({ subject: 'task allowance', scope: 'setting', behaviors: [], proposed: 10, unit: 'minutes' }, [ceiling])).toMatchObject({ kind: 'pending' });
+  });
+  it('does not infer permission and exposes conflicts', () => {
+    const twenty = { ...ceiling, id: 'grant-20', limit: 20 };
+    expect(evaluatePrdWideningPolicy({ subject: 'task allowance', scope: 'setting', behaviors: [], proposed: 15, unit: 'tasks' }, [ceiling, twenty])).toEqual({ kind: 'pending', reason: 'Conflicting ceilings: 10 tasks and 20 tasks.' });
+    expect(evaluatePrdWideningPolicy({ subject: 'new notice', scope: 'terminal', behaviors: ['new notice'] }, [])).toMatchObject({ kind: 'pending' });
+  });
+  it('requires complete affirmative permission', () => {
+    const permission = { id: 'notice', kind: 'permission' as const, subject: 'local notice', scope: 'terminal', passage: 'May display local notice.' };
+    expect(evaluatePrdWideningPolicy({ subject: 'local notice', scope: 'terminal', behaviors: ['local notice'] }, [permission])).toMatchObject({ kind: 'accept', scope: 'terminal' });
+    expect(evaluatePrdWideningPolicy({ subject: 'local notice', scope: 'terminal', behaviors: ['local notice', 'external transmission'] }, [permission])).toMatchObject({ kind: 'pending' });
+  });
+});

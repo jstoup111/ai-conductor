@@ -121,6 +121,7 @@ describe('direct policy artifact approval', () => {
         content: 'exact approved content',
         operator: 'operator',
         targetRevision: 'abc123',
+        now: new Date('2026-12-14T00:00:00.000Z'),
         resolveIdentity: async () => {
           resolutions += 1;
           return { version: 'v1', repository: root, feature: answers.shift() ?? 'later' };
@@ -152,6 +153,7 @@ describe('direct policy artifact approval', () => {
               content,
               operator: 'operator',
               targetRevision: 'abc123',
+              now: new Date('2026-12-14T00:00:00.000Z'),
               resolveIdentity: async () => undefined,
             }),
           ).resolves.toBeNull();

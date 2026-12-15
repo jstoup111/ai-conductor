@@ -278,6 +278,12 @@ export interface StepRunOptions {
         readonly nativeSchema: Readonly<Record<string, unknown>>;
       }
     | {
+        /** Closed evidence-linking judgment; it carries no policy disposition. */
+        readonly mode: 'prd-policy-applicability';
+        readonly projection: string;
+        readonly nativeSchema: Readonly<Record<string, unknown>>;
+      }
+    | {
         /** Engine-owned input for a provider-native remediation disposition plan. */
         readonly mode: 'gap-plan';
         readonly projection: RemediationProjection;

@@ -291,7 +291,6 @@ engine/pr-body-region-store.ts -> filesystem
 engine/pr-labels.ts -> process
 engine/prd-audit-projection.ts -> filesystem
 engine/prd-audit-verdict-store.ts -> filesystem
-engine/prd-policy-evidence.ts -> clock
 engine/prd-widening-offers.ts -> clock
 engine/preflight.ts -> filesystem
 engine/project-prelude.ts -> clock

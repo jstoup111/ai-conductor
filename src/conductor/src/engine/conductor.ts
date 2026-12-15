@@ -585,7 +585,7 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
-import { recordDirectPolicyArtifactApproval, resolveDirectPolicyApprovalTarget } from './prd-policy-evidence.js';
+import { readDirectPolicyArtifactApprovals, recordDirectPolicyArtifactApproval, resolveDirectPolicyApprovalTarget } from './prd-policy-evidence.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -4330,6 +4330,11 @@ export class Conductor {
       return { kind: 'none' };
     }
     if (current.kind !== 'present' || !current.value.complete) return { kind: 'none' };
+    // Read only the daemon-owned receipt store at the shared audit boundary.
+    // Policy resolution supplies it to trusted-baseline evaluation; candidate
+    // worktrees never get a separate receipt channel.
+    const directPolicyApprovals = await readDirectPolicyArtifactApprovals(this.projectRoot);
+    void directPolicyApprovals;
     const { value } = current;
     const storiesPath = await resolveFeatureStoriesPath(this.projectRoot, state.feature_desc);
     const storiesText = storiesPath ? await readFile(storiesPath, 'utf8').catch(() => '') : '';
@@ -17659,6 +17664,7 @@ export class Conductor {
                       content,
                       operator: identity.id,
                       targetRevision,
+                      now: new Date(),
                       target: approvalTarget,
                     });
                   });

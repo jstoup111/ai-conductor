@@ -1,4 +1,4 @@
-import type { AcceptedWideningDecision } from './accepted-widenings.js';
+import { policyFindingIdentity, type AcceptedWideningDecision } from './accepted-widenings.js';
 import type { RemediationCasePrdWideningRecord } from './remediation-case-store.js';
 import { prdWideningSourceId } from './prd-widening-context.js';
 import { isPrdAuditNoOwnerOrdinal } from './prd-audit-contract.js';
@@ -23,14 +23,16 @@ export type PrdWideningClassification =
 export interface PrdWideningClassificationInput {
   readonly grade: 'PASS' | 'FIXABLE' | 'PLAN_GAP' | 'OVER_SCOPE';
   readonly criterion: string;
+  readonly evidence?: string;
   /** A relation is fresh only when the publisher checked its complete snapshot. */
   readonly relation?: { readonly kind: 'same-case' | 'different' | 'uncertain'; readonly caseId?: string; readonly fresh: boolean };
   readonly decisions: readonly AcceptedWideningDecision[];
 }
 
-function effectiveDecision(
+export function selectEffectivePrdWideningDecision(
   caseId: string,
   decisions: readonly AcceptedWideningDecision[],
+  finding?: { readonly criterion: string; readonly evidence: string },
 ): AcceptedWideningDecision | undefined {
   const byId = new Map(decisions.map((decision) => [decision.id, decision]));
   // A case id is not sufficient authority across criterion domains. In
@@ -39,7 +41,8 @@ function effectiveDecision(
   // same case. Only an original no-owner decision participates here.
   const candidates = decisions.filter((decision) =>
     decision.originalCaseId === caseId && isPrdAuditNoOwnerOrdinal(decision.criterion),
-  );
+  ).filter((decision) => decision.actor !== 'policy' ||
+    (finding !== undefined && decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence)));
   return candidates.filter((decision) =>
     !candidates.some((other) => other.supersedes?.id === decision.id && other.supersedes.revision === decision.revision),
   ).sort((left, right) => right.revision - left.revision)[0] ??
@@ -61,7 +64,8 @@ export function classifyPrdWidening(input: PrdWideningClassificationInput): PrdW
     return { kind: 'unresolved', reason: 'uncertain-relation' };
   }
   if (!input.relation.caseId) return { kind: 'unresolved', reason: 'missing-relation' };
-  const decision = effectiveDecision(input.relation.caseId, input.decisions);
+  const decision = selectEffectivePrdWideningDecision(input.relation.caseId, input.decisions,
+    input.evidence === undefined ? undefined : { criterion: input.criterion, evidence: input.evidence });
   if (!decision) return { kind: 'unresolved', reason: 'missing-decision' };
   return decision.authority === 'accept'
     ? { kind: 'accepted', decisionId: decision.id }
@@ -103,6 +107,7 @@ export function classifyPrdWideningProjection(input: {
       return [finding.criterion, classifyPrdWidening({
         grade: finding.grade,
         criterion: finding.criterion,
+        evidence: finding.evidence,
         decisions: input.decisions,
       })] as const;
     }
@@ -114,6 +119,7 @@ export function classifyPrdWideningProjection(input: {
     // back to a reviewer-summary comparison.
     if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) {
       const decision = input.decisions.filter((candidate) => candidate.criterion === finding.criterion)
+        .filter((candidate) => candidate.actor !== 'policy' || candidate.findingId === policyFindingIdentity(finding.criterion, finding.evidence))
         .sort((left, right) => right.revision - left.revision)[0];
       return [finding.criterion, decision === undefined
         ? { kind: 'unresolved', reason: 'missing-decision' } as const
@@ -141,6 +147,7 @@ export function classifyPrdWideningProjection(input: {
     return [finding.criterion, classifyPrdWidening({
       grade: finding.grade,
       criterion: finding.criterion,
+      evidence: finding.evidence,
       relation,
       decisions: input.decisions,
     })] as const;

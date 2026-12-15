@@ -1,0 +1,16 @@
+// Covers: task:2, task:3
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { resolveTrustedPolicyEvidence } from '../../src/engine/prd-policy-evidence.js';
+
+describe('trusted policy evidence', () => {
+  const baseline = 'The task allowance must not exceed 10 tasks.';
+  const receipt = { version: 1 as const, repository: 'repo', feature: 'feature', step: 'plan', path: 'plan.md', sha256: createHash('sha256').update(baseline).digest('hex'), targetRevision: 'base', operator: 'operator', approvedAt: '2026-01-01T00:00:00.000Z' };
+  const source = { sourceId: 'plan', path: 'plan.md', revision: 'base', subject: 'task allowance', scope: 'setting' };
+  it('uses the approved baseline rather than a rewritten candidate', async () => {
+    await expect(resolveTrustedPolicyEvidence({ projectRoot: '/candidate', repository: 'repo', feature: 'feature', targetRevision: 'head', actor: 'operator', sources: [source], approvals: [receipt], git: { read: async () => baseline, isAncestor: async () => true } })).resolves.toMatchObject([{ limit: 10, unit: 'tasks', passage: baseline, revision: 'base' }]);
+  });
+  it('rejects foreign, missing, or untrusted receipts', async () => {
+    await expect(resolveTrustedPolicyEvidence({ projectRoot: '/candidate', repository: 'repo', feature: 'feature', targetRevision: 'head', actor: 'operator', sources: [source], approvals: [{ ...receipt, feature: 'other' }], git: { read: async () => undefined, isAncestor: async () => true } })).resolves.toEqual([]);
+  });
+});
