@@ -48,7 +48,7 @@ async function attribute(
 }
 
 describe('previous daemon death attribution', () => {
-  it.each([{ boundary: 'interval' }, { boundary: 'step-start' }])(
+  it.each([{ boundary: 'interval' }, { boundary: 'started' }])(
     'attributes a kernel OOM death after the newest $boundary sample',
     async ({ boundary }) => {
       const readEvidence = vi.fn(async () => ({
@@ -84,6 +84,18 @@ describe('previous daemon death attribution', () => {
     expect(emitted).toEqual([expect.objectContaining({ cause: 'oom-kill', killer: 'systemd-oomd', pid: 71 })]);
   });
 
+  it('uses the latest predecessor control group when the newest step-boundary sample has none', async () => {
+    const evidence = vi.fn(async () => ({ kind: 'evidence' as const, killer: 'systemd-oomd' as const }));
+    const emitted = await attribute(
+      [sample(), sample({ boundary: 'completed', controlGroup: undefined, rss: 600 * 1024 * 1024 })],
+      { evidence },
+    );
+    expect(emitted).toEqual([
+      expect.objectContaining({ cause: 'oom-kill', killer: 'systemd-oomd', lastRss: 600 * 1024 * 1024 }),
+    ]);
+    expect(evidence).toHaveBeenCalledWith(expect.objectContaining({ controlGroupPath: '/daemon.scope' }), undefined);
+  });
+
   it.each([
     { code: 134, signal: undefined },
     { code: undefined, signal: 'SIGABRT' },
@@ -108,7 +120,7 @@ describe('previous daemon death attribution', () => {
     const evidence = vi.fn(async () => ({ kind: 'none' as const }));
     for (const ledger of [
       [sample({ boundary: 'shutdown' })],
-      [sample({ boundary: 'step-start' })],
+      [sample({ boundary: 'bogus-boundary' })],
       [sample({ pid: 72 })],
       [sample(), { type: 'process_death_attributed', process: 'daemon', pid: 71, cause: 'unexplained' }],
     ])

@@ -1608,6 +1608,10 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // local persistence bus plus provider runtime/session state; rate limits remain shared.
   const events = new ConductorEventEmitter();
   installDaemonProcessServices({ projectRoot, events });
+  // The predecessor attribution happens before the first dispatch. Subscribe
+  // now: TerminalSubscriber does not replay events that predate attachment.
+  const renderDaemonEventOnRootBus = (event: ConductorEvent) => renderDaemonEvent(event, log);
+  for (const type of renderedEventTypes()) events.on(type, renderDaemonEventOnRootBus);
   // Both daemon-only occurrences and forwarded feature events share one bus;
   // the sibling ledger deliberately persists only daemon-origin copies.
   const daemonEventPersistence = startDaemonEventPersistence(projectRoot, events, log);
@@ -3067,6 +3071,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   daemonMemorySampler.stop();
   daemonProcessMemorySampler.stop();
   daemonEventPersistence.stop();
+  for (const type of renderedEventTypes()) events.off(type, renderDaemonEventOnRootBus);
   // A finite daemon invocation (including test/CLI bounded runs) has no
   // remaining work for the process-level signal handler to coordinate.
   // Leaving it installed makes later SIGTERM delivery invoke stale shutdown

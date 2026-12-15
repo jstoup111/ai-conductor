@@ -243,6 +243,28 @@ describe('startDaemonMemorySampler', () => {
     }
   });
 
+  it('keeps the latest successful child reading even when it is below the recording threshold', async () => {
+    const events = new ConductorEventEmitter();
+    let now = new Date('2026-12-14T10:00:00.000Z');
+    let rss = 1_000;
+    const sampler = startDaemonProcessMemorySampler(events, () => [{ pid: 43, slug: 'feature' }], {
+      now: () => now,
+      memoryUsage: () => ({ rss: 1, heapUsed: 2, heapTotal: 3, external: 4, arrayBuffers: 0 }),
+      readProcessMemory: async (pid) => (pid === 43 ? { rss } : { rss: 1 }),
+      setInterval: () => ({}) as ReturnType<typeof setInterval>,
+      clearInterval: () => {},
+    });
+    try {
+      await sampler.sample();
+      now = new Date('2026-12-14T10:01:00.000Z');
+      rss = 1_050; // 5%, so it is not emitted but must remain attributable.
+      await sampler.sample();
+      expect(sampler.latest(43)).toEqual({ rss: 1_050, at: now });
+    } finally {
+      sampler.stop();
+    }
+  });
+
   // Covers: S1.1, S1.2, S1.3, S1.4, S1.5
   it('records first, materially changed, and five-minute-due child memory samples', async () => {
     const events = new ConductorEventEmitter();

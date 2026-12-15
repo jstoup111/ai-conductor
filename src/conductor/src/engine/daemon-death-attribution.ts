@@ -93,6 +93,12 @@ export async function attributePreviousDaemonDeath(options: PreviousDaemonAttrib
     !samples.some((sample) => sample.pid === previous.pid && sample.boundary === 'interval')
   )
     return;
+  // Step-boundary samples intentionally omit cgroup data.  Keep their RSS and
+  // timestamp as the latest observation, but recover the most recent cgroup
+  // seen for this predecessor pid so systemd-oomd evidence remains searchable.
+  const controlGroupPath = [...samples]
+    .reverse()
+    .find((sample) => sample.pid === previous.pid && sample.controlGroup !== undefined)?.controlGroup;
   const at = new Date(previous.ts!);
   if (
     all
@@ -120,7 +126,7 @@ export async function attributePreviousDaemonDeath(options: PreviousDaemonAttrib
     return;
   }
   const evidence = await (options.readEvidence ?? readOomEvidence)(
-    { pid: previous.pid, windowStart: at, controlGroupPath: previous.controlGroup },
+    { pid: previous.pid, windowStart: at, controlGroupPath },
     options.journalRunner,
   );
   await options.emit({ ...common, ...deathAttributionFromOomEvidence(evidence) });

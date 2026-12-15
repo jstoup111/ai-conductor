@@ -90,21 +90,24 @@ export function startExecutorChildMemorySampler(
   events: ConductorEventEmitter,
   children: () => readonly RunningExecutorChild[],
   options: ExecutorChildMemorySamplerOptions = {},
-): { sample: () => Promise<void>; stop: () => void } {
+): { sample: () => Promise<void>; stop: () => void; latest: (pid: number) => { rss: number; at: Date } | undefined } {
   const now = options.now ?? (() => new Date());
   const reader = options.readProcessMemory ?? readProcessMemory;
   const schedule = options.setInterval ?? ((callback, milliseconds) => setInterval(callback, milliseconds));
   const cancel = options.clearInterval ?? ((timer) => clearInterval(timer));
   const lastRecorded = new Map<number, { rss: number; at: number }>();
+  const latestObserved = new Map<number, { rss: number; at: Date }>();
 
   const sample = async (): Promise<void> => {
     const running = children();
     const pids = new Set(running.map((child) => child.pid));
     for (const pid of lastRecorded.keys()) if (!pids.has(pid)) lastRecorded.delete(pid);
+    for (const pid of latestObserved.keys()) if (!pids.has(pid)) latestObserved.delete(pid);
     const sampledAt = now();
     for (const child of running) {
       const memory = await reader(child.pid);
       if (memory === undefined) continue;
+      latestObserved.set(child.pid, { rss: memory.rss, at: sampledAt });
       if (!shouldRecordProcessSample(lastRecorded.get(child.pid), memory.rss, sampledAt.getTime())) continue;
       await events.emit({
         type: 'daemon_memory_sample',
@@ -122,7 +125,7 @@ export function startExecutorChildMemorySampler(
   const timer = schedule(() => {
     void sample();
   }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
-  return { sample, stop: () => cancel(timer) };
+  return { sample, stop: () => cancel(timer), latest: (pid: number) => latestObserved.get(pid) };
 }
 
 /** Samples the supervisor and its live executor children on the same cadence. */
@@ -147,12 +150,7 @@ export function startDaemonProcessMemorySampler(
   const pid = options.pid ?? process.pid;
   const now = options.now ?? (() => new Date());
   let last: { rss: number; at: number } | undefined;
-  const latestChildren = new Map<number, { rss: number; at: Date }>();
   const sample = async (): Promise<void> => {
-    const runningPids = new Set(children().map((child) => child.pid));
-    for (const childPid of latestChildren.keys()) {
-      if (!runningPids.has(childPid)) latestChildren.delete(childPid);
-    }
     await childSampler.sample();
     // Child events are emitted synchronously by the emitter.  Retain only the
     // most recent observation so exit attribution never has to reread a ledger.
@@ -183,12 +181,6 @@ export function startDaemonProcessMemorySampler(
   const timer = schedule(() => {
     void sample();
   }, EXECUTOR_MEMORY_SAMPLE_INTERVAL_MS);
-  const onSample = (event: ConductorEvent) => {
-    if (event.type === 'daemon_memory_sample' && event.source === 'executor-child' && event.pid !== undefined) {
-      latestChildren.set(event.pid, { rss: event.rss, at: now() });
-    }
-  };
-  events.on('daemon_memory_sample', onSample);
   const shutdown = async (): Promise<void> => {
     // Closing is the first synchronous act of recording the shutdown sample:
     // no tick, step boundary, or in-flight read can emit a daemon sample after
@@ -212,7 +204,7 @@ export function startDaemonProcessMemorySampler(
   };
   return {
     sample,
-    latest: (childPid) => latestChildren.get(childPid),
+    latest: (childPid) => childSampler.latest(childPid),
     shutdown,
     reopen: () => {
       gate.reopen();
@@ -221,7 +213,6 @@ export function startDaemonProcessMemorySampler(
       last = undefined;
     },
     stop: () => {
-      events.off('daemon_memory_sample', onSample);
       childSampler.stop();
       cancel(timer);
     },

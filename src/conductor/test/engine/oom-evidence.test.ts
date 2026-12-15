@@ -36,9 +36,11 @@ describe('readOomEvidence', () => {
       killer: 'kernel',
       memoryKb: 151936,
     });
-    expect(runner).toHaveBeenCalledWith('journalctl', expect.arrayContaining(['--output=short-iso-precise']), {
-      timeoutMs: 5_000,
-    });
+    expect(runner).toHaveBeenCalledWith(
+      'journalctl',
+      expect.arrayContaining(['--output=short-iso-precise', '-k', '+', '--unit=systemd-oomd.service']),
+      { timeoutMs: 5_000 },
+    );
   });
 
   it('keeps a kill later in the same second while rejecting one before the precise bound', async () => {
@@ -88,6 +90,7 @@ describe('readOomEvidence', () => {
     ['missing reader', Object.assign(new Error('not found'), { code: 'ENOENT' }), /missing/i],
     ['non-zero exit', Object.assign(new Error('bad exit'), { code: 2 }), /exit code 2/i],
     ['five-second timeout', Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }), /five seconds/i],
+    ['output-buffer overflow', Object.assign(new Error('maxBuffer exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }), /output buffer/i],
   ])('returns unreadable evidence when the journal reader has a %s', async (_case, failure, reason) => {
     const runner = vi.fn().mockRejectedValue(failure);
 

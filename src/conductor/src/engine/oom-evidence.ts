@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 
 export const OOM_EVIDENCE_TIMEOUT_MS = 5_000;
+/** Bounded explicitly so busy hosts cannot turn the default 1 MiB into a timeout-shaped failure. */
+export const OOM_EVIDENCE_MAX_BUFFER = 16 * 1024 * 1024;
 
 export interface OomEvidenceInput {
   readonly pid: number;
@@ -49,7 +51,7 @@ function productionJournalRunner(
       reject(Object.assign(new Error('journal reader disabled in tests'), { code: 'ENOENT' }));
       return;
     }
-    execFile(program, [...args], { timeout: options.timeoutMs }, (error, stdout) => {
+    execFile(program, [...args], { timeout: options.timeoutMs, maxBuffer: OOM_EVIDENCE_MAX_BUFFER }, (error, stdout) => {
       if (error) {
         reject(error);
         return;
@@ -90,6 +92,7 @@ function systemdOomdEvidence(line: string, controlGroupPath: string | undefined)
 function unreadableReason(error: unknown): string {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   if (code === 'ENOENT') return 'journal reader is missing';
+  if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return 'journal reader exceeded its output buffer';
   if (
     code === 'ETIMEDOUT' ||
     (typeof error === 'object' && error !== null && (error as { killed?: unknown }).killed === true)
@@ -112,7 +115,15 @@ export async function readOomEvidence(
   try {
     const { stdout } = await runner(
       'journalctl',
-      ['--no-pager', '--output=short-iso-precise', '--since', input.windowStart.toISOString()],
+      [
+        '--no-pager',
+        '--output=short-iso-precise',
+        '--since',
+        input.windowStart.toISOString(),
+        '-k',
+        '+',
+        '--unit=systemd-oomd.service',
+      ],
       { timeoutMs: OOM_EVIDENCE_TIMEOUT_MS },
     );
     for (const line of stdout.split('\n')) {

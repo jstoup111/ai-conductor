@@ -169,6 +169,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
           const unexpectedKill = signal === 'SIGKILL' && !entry.terminationRequested && outcome === undefined;
           if (heapExhaustion && outcome === undefined) {
             reason = 'executor exited from V8 heap exhaustion';
+            const latest = child.pid === undefined ? undefined : deps.latestMemory?.(child.pid);
             await deps.rootEvents.emit({
               type: 'process_death_attributed',
               process: 'executor-child',
@@ -177,6 +178,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
               signal,
               code,
               cause: 'heap-exhaustion',
+              ...(latest === undefined ? {} : { lastRss: latest.rss, lastRssAt: latest.at.toISOString() }),
             });
           } else if (unexpectedKill) {
             const evidence = await (deps.readOomEvidence ?? readOomEvidence)(
@@ -198,9 +200,9 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
             if (attribution.cause === 'oom-kill') {
               reason = `${attribution.killer} out-of-memory killer killed executor${latest ? `; last observed resident memory ${latest.rss}` : ''}`;
             } else if (attribution.cause === 'unexplained') {
-              reason = `executor exited before outcome (signal SIGKILL; no out-of-memory record was found)`;
+              reason = `executor exited before outcome (signal SIGKILL; no out-of-memory record was found)${latest ? `; last observed resident memory ${latest.rss}` : ''}`;
             } else {
-              reason = `executor exited before outcome (signal SIGKILL; ${attribution.reason})`;
+              reason = `executor exited before outcome (signal SIGKILL; ${attribution.reason})${latest ? `; last observed resident memory ${latest.rss}` : ''}`;
             }
           }
           reason ??= `executor exited before outcome (code ${code ?? 'null'}, signal ${signal ?? 'none'})`;

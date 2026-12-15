@@ -107,6 +107,8 @@ describe('executor child death attribution', () => {
         cause: 'heap-exhaustion',
         code,
         signal,
+        lastRss: 512 * 1024 * 1024,
+        lastRssAt: '2026-12-14T00:00:01.000Z',
       }),
     ]);
     expect(outcome).toEqual(
@@ -122,16 +124,20 @@ describe('executor child death attribution', () => {
     expect(deaths).toEqual([expect.objectContaining({ cause, ...(reason === undefined ? {} : { reason }) })]);
     expect(deaths[0]).not.toHaveProperty('killer');
     expect(outcome).toEqual(
-      expect.objectContaining({ status: 'error', reason: expect.stringContaining('signal SIGKILL') }),
+      expect.objectContaining({
+        status: 'error',
+        reason: expect.stringMatching(/signal SIGKILL.*last observed resident memory 536870912/),
+      }),
     );
   });
 
   it.each([{ kind: 'evidence', killer: 'kernel', memoryKb: 1 } as const, { kind: 'none' } as const])(
     'omits memory when no sample exists',
     async (evidence) => {
-      const { deaths } = await exited(null, 'SIGKILL', evidence, null);
+      const { deaths, outcome } = await exited(null, 'SIGKILL', evidence, null);
       expect(deaths[0]).not.toHaveProperty('lastRss');
       expect(deaths[0]).not.toHaveProperty('lastRssAt');
+      expect(outcome.reason).not.toContain('last observed resident memory');
     },
   );
 });
