@@ -460,11 +460,11 @@ describe('integration/rebase-loop', () => {
       const projection = await buildPrdAuditProjection(dir, 'add-foo');
       const { reviewCoverageInventory, reviewCoverageAuthority } = projection.ok
         ? await prdAuditReviewCoverage(projection.projection, 'add-foo')
-        // The no-common-ancestor fail-closed scenario deliberately cannot
-        // rebuild a scoped projection after replay. It is testing that the
-        // gates are selected again, not replay reuse, so retain a complete
-        // fixture authority for that second dispatch.
-        : {
+        : // The no-common-ancestor fail-closed scenario deliberately cannot
+          // rebuild a scoped projection after replay. It is testing that the
+          // gates are selected again, not replay reuse, so retain a complete
+          // fixture authority for that second dispatch.
+          {
             reviewCoverageInventory: {
               scope: { feature: 'add-foo' },
               base: codeStamp,
