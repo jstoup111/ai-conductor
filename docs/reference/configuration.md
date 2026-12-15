@@ -2526,8 +2526,9 @@ Only integers in `[256, ∞)` are valid. Invalid values stop `ai-conductor daemo
 
 ## Daemon heap dump threshold
 
-The daemon writes one heap snapshot per lifetime when a boundary memory sample's RSS reaches
-`daemon_heap_dump_threshold_mb` (default `3072`). Snapshots are stored under `.daemon/heap/`, and
+The daemon writes one heap snapshot per lifetime when the RSS in one of its own step-boundary
+memory samples reaches `daemon_heap_dump_threshold_mb` (default `3072`). Interval samples and
+executor-child samples never trigger a snapshot. Snapshots are stored under `.daemon/heap/`, and
 at most `daemon_heap_dump_retention` (default `3`) are kept; the oldest is removed first:
 
 ```yaml
