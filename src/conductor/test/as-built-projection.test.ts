@@ -42,6 +42,8 @@ async function fixture({
 
 **Stories:** .docs/stories/feature.md
 
+${includeDiagram ? '**Architecture:** .docs/architecture/system.md' : ''}
+
 ## Architecture Obligation Coverage
 
 | Decision | Disposition | Tasks | Evidence |

@@ -575,17 +575,19 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       ...both,
       assignment: {
         version: 1 as const,
-        obligations: [
-          {
-            ...both.assignment.obligations[0]!,
-            // The caller is current engine-owned evidence: it makes this
-            // obligation a genuine re-review rather than a bare mock subset.
-            references: [
-              { kind: 'source' as const, path: 'src/first.ts' },
-              { kind: 'source' as const, path: 'src/caller.ts' },
-            ],
-          },
-        ],
+        obligations: both.assignment.obligations.map((obligation) =>
+          obligation.key === 'reachability:src/first.ts'
+            ? {
+              ...obligation,
+              // The caller is current engine-owned evidence: it makes this
+              // obligation a genuine re-review rather than a bare mock subset.
+              references: [
+                { kind: 'source' as const, path: 'src/first.ts' },
+                { kind: 'source' as const, path: 'src/caller.ts' },
+              ],
+            }
+            : obligation,
+        ),
       },
     };
     buildProjection
