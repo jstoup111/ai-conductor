@@ -13,6 +13,7 @@ import { kickbackLedgerPathFor } from '../../src/engine/kickback-ledger.js';
 import { readVerdict } from '../../src/engine/gate-verdicts.js';
 import type { NoWorkOwedResult } from '../../src/engine/no-work-owed.js';
 import { RemediationCaseStore } from '../../src/engine/remediation-case-store.js';
+import * as projectPrelude from '../../src/engine/project-prelude.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 
@@ -62,6 +63,7 @@ async function fixture(taskStatus: 'pending' | 'completed') {
       test_suite: 'pending',
       feature_desc: 'demo',
       session_started_at: Date.now() - 1_000,
+      run_started_at: Date.now() - 1_000,
     }),
   );
   return { root, statePath };
@@ -83,6 +85,35 @@ async function observeBuild(root: string, statePath: string) {
     verifyArtifacts: false,
     events: new ConductorEventEmitter(),
     stepRunner: runner,
+  })
+    .run()
+    .catch((error: unknown) => {
+      if (!(error instanceof Error) || error.message !== 'stop after BUILD dispatch') throw error;
+    });
+  return calls;
+}
+
+async function observeSuiteNoOpRefusal(root: string, statePath: string) {
+  const calls: string[] = [];
+  const runner: StepRunner = {
+    run: vi.fn(async (step) => {
+      calls.push(step);
+      if (step === 'build') throw new Error('stop after BUILD dispatch');
+      return { success: true };
+    }),
+  };
+  await new Conductor({
+    projectRoot: root,
+    stateFilePath: statePath,
+    mode: 'auto',
+    daemon: true,
+    resume: true,
+    fromStep: 'build',
+    verifyArtifacts: false,
+    events: new ConductorEventEmitter(),
+    stepRunner: runner,
+    config: { defaults: { model: 'test-model', effort: 'medium', max_retries: 1, escalate: false } } as never,
+    providerExecution: { modelOverride: 'test-model', effortOverride: 'medium' } as never,
   })
     .run()
     .catch((error: unknown) => {
@@ -274,6 +305,124 @@ describe('BUILD no-work-owed dispatch boundary negatives', () => {
     expect(runner.run).toHaveBeenCalledWith('build', expect.anything(), expect.anything());
     expect(stalls).toContainEqual(expect.objectContaining({ type: 'build_stall', reason: 'halt_marker' }));
     await expect(readVerdict(root, 'build')).resolves.not.toMatchObject({ outcome: 'no-work-owed' });
+  });
+
+  // Covers: task:7
+  it.each([
+    [
+      'alone',
+      {
+        test_suite: {
+          count: 0,
+          cumulative: 0,
+          treeHash: null,
+          lastReason: 'suite failure',
+          priorVerdict: false,
+          resolvedBefore: 0,
+        },
+      },
+    ],
+    [
+      'beside another pending gate',
+      {
+        test_suite: {
+          count: 0,
+          cumulative: 0,
+          treeHash: null,
+          lastReason: 'suite failure',
+          priorVerdict: false,
+          resolvedBefore: 0,
+        },
+        prd_audit: {
+          count: 0,
+          cumulative: 0,
+          treeHash: null,
+          lastReason: 'audit finding',
+          priorVerdict: false,
+          resolvedBefore: 0,
+        },
+      },
+    ],
+  ])('refuses a same-tree test_suite kickback before no-work-owed settlement when it is $0', async (_case, gates) => {
+    const { root, statePath } = await fixture('completed');
+    const currentTree = 'same-suite-tree';
+    const treeSpy = vi.spyOn(projectPrelude, 'currentTreeHash').mockResolvedValue(currentTree);
+    await writeLedger(root, { version: 1, gates });
+    await writeFile(
+      join(root, '.pipeline', 'build-outcome.json'),
+      JSON.stringify({
+        version: 1,
+        records: [
+          {
+            outcome: 'no-movement',
+            terminalOutcome: 'done',
+            gate: 'test_suite',
+            verdict: false,
+            rung: { model: 'test-model', effort: 'medium' },
+            treeBefore: currentTree,
+            treeAfter: currentTree,
+            headBefore: null,
+            headAfter: null,
+          },
+        ],
+      }),
+    );
+
+    try {
+      await expect(observeSuiteNoOpRefusal(root, statePath)).resolves.toEqual([]);
+      await expect(readVerdict(root, 'build')).resolves.not.toMatchObject({ outcome: 'no-work-owed' });
+      await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
+        'test_suite kickback-to-build refused',
+      );
+      await expect(readFile(join(root, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
+    } finally {
+      treeSpy.mockRestore();
+    }
+  });
+
+  // Covers: task:7
+  it('dispatches BUILD when a test_suite no-op outcome belongs to a moved tree', async () => {
+    const { root, statePath } = await fixture('completed');
+    const treeSpy = vi.spyOn(projectPrelude, 'currentTreeHash').mockResolvedValue('current-suite-tree');
+    await writeLedger(root, {
+      version: 1,
+      gates: {
+        test_suite: {
+          count: 0,
+          cumulative: 0,
+          treeHash: null,
+          lastReason: 'suite failure',
+          priorVerdict: false,
+          resolvedBefore: 0,
+        },
+      },
+    });
+    await writeFile(
+      join(root, '.pipeline', 'build-outcome.json'),
+      JSON.stringify({
+        version: 1,
+        records: [
+          {
+            outcome: 'no-movement',
+            terminalOutcome: 'done',
+            gate: 'test_suite',
+            verdict: false,
+            rung: { model: 'test-model', effort: 'medium' },
+            treeBefore: 'previous-tree',
+            treeAfter: 'previous-tree',
+            headBefore: null,
+            headAfter: null,
+          },
+        ],
+      }),
+    );
+
+    try {
+      await expect(observeSuiteNoOpRefusal(root, statePath)).resolves.toEqual(['build']);
+      await expect(readVerdict(root, 'build')).resolves.not.toMatchObject({ outcome: 'no-work-owed' });
+    } finally {
+      treeSpy.mockRestore();
+    }
   });
 });
 
