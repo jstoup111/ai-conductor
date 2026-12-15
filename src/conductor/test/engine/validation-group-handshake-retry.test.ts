@@ -426,18 +426,26 @@ describe('validation-group dispatch handshake retries', () => {
     const calls: StepName[] = [];
     const events: ConductorEvent[] = [];
     const emitter = new ConductorEventEmitter();
-    emitter.on('kickback', (event) => events.push(event));
+    emitter.on('kickback', (event) => {
+      events.push(event);
+    });
     const runner: StepRunner = {
       run: vi.fn(async (step, _state, options) => {
         calls.push(step);
         if (step === 'manual_test') {
-          await writeFile(join(dir, '.pipeline/manual-test-results.md'), '| Story | Result |\n|--|--|\n| s1 | FAIL |\n');
-          await writeFile(join(dir, '.pipeline/manual-test-fail-evidence.json'), JSON.stringify({
-            codeStamp: baseline,
-            headSha: baseline,
-            failRows: ['| s1 | FAIL |'],
-            observedAt: Date.now(),
-          }));
+          await writeFile(
+            join(dir, '.pipeline/manual-test-results.md'),
+            '| Story | Result |\n|--|--|\n| s1 | FAIL |\n',
+          );
+          await writeFile(
+            join(dir, '.pipeline/manual-test-fail-evidence.json'),
+            JSON.stringify({
+              codeStamp: baseline,
+              headSha: baseline,
+              failRows: ['| s1 | FAIL |'],
+              observedAt: Date.now(),
+            }),
+          );
           await writeFile(
             join(dir, '.pipeline/manual-test-code-stamp.json'),
             JSON.stringify({ codeStamp: baseline, runId: options?.runId }),

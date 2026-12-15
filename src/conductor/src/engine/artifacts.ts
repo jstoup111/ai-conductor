@@ -3660,11 +3660,7 @@ export const CUSTOM_COMPLETION_PREDICATES: Partial<
         }
         await writeFile(
           markerPath,
-          JSON.stringify(
-            { ...existing, observedAt: Date.now(), headSha, failRows: failRows.slice(0, 20) },
-            null,
-            2,
-          ),
+          JSON.stringify({ ...existing, observedAt: Date.now(), headSha, failRows: failRows.slice(0, 20) }, null, 2),
           'utf-8',
         ).catch(() => {
           /* best-effort evidence — the FAIL verdict below stands regardless */

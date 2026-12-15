@@ -11691,7 +11691,8 @@ export class Conductor {
                   gateVerdicts.delete(member.name);
                   branchHandshakeFailures.set(member.name, {
                     done: false,
-                    reason: 'validator evidence was invalidated by code drift before join and its retry allowance is exhausted',
+                    reason:
+                      'validator evidence was invalidated by code drift before join and its retry allowance is exhausted',
                   });
                 }
                 if (retryIndexes.length === 0) break;
@@ -16807,10 +16808,7 @@ export class Conductor {
                 // evidence to hand BUILD and falls through to the generic gating
                 // HALT below, as does an exhausted self-heal budget.
                 if (this.daemon && step.name === 'manual_test') {
-                  const failRows = await readManualTestFailRows(
-                    this.projectRoot,
-                    await this.completionCtx(state),
-                  );
+                  const failRows = await readManualTestFailRows(this.projectRoot, await this.completionCtx(state));
                   if (failRows.length > 0) {
                     const outcome = await handleManualTestFailKickback(failRows);
                     if (outcome.action === 'return') return;
