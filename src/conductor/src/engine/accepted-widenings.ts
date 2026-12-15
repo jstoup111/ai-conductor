@@ -107,8 +107,7 @@ export interface AcceptedWideningHumanDecisionInput {
   readonly supersedes?: AcceptedWideningDecisionReference;
 }
 
-export interface AcceptedWideningPolicyDecisionInput
-  extends Omit<AcceptedWideningHumanDecisionInput, 'legacyRow'> {
+export interface AcceptedWideningPolicyDecisionInput extends Omit<AcceptedWideningHumanDecisionInput, 'legacyRow'> {
   readonly actor: 'policy';
   readonly operator: typeof POLICY_DECISION_ACTOR;
   readonly origin: 'explicit-policy';
