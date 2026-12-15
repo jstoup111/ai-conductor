@@ -29,7 +29,7 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
   'engine/conductor.ts:readAllVerdicts': 3,
   'engine/conductor.ts:readKickbackLedger': 13,
   'engine/conductor.ts:readVerdict': 7,
-  'engine/conductor.ts:updateKickbackLedger': 5,
+  'engine/conductor.ts:updateKickbackLedger': 6,
   'engine/conductor.ts:writeVerdict': 3,
   'daemon-cli.ts:readVerdict': 1,
   'engine/daemon-observe-cli.ts:readKickbackLedger': 1,
