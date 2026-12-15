@@ -335,6 +335,12 @@ async function createPrdAuditRemediationFixture(input: {
     ].join('\n'),
   );
   await writeFile(join(root, '.pipeline', 'engine-state.json'), JSON.stringify({ activePlanPath: planPath }));
+  await writeFile(
+    join(root, '.pipeline', 'task-status.json'),
+    JSON.stringify({
+      tasks: Array.from({ length: input.taskCount }, (_, index) => ({ id: String(index + 1), status: 'completed' })),
+    }),
+  );
   const malformed = input.report?.includes('| S2.1 | MAYBE |') ?? false;
   await persistPrdAuditVerdict(
     root,
@@ -416,6 +422,7 @@ async function createPrdAuditRemediationFixture(input: {
                 title: `Repair ${criterion}`,
               },
             ],
+            ...(input.existingTask ? { boundTaskIds: ['1'] } : {}),
           })),
         );
       }
@@ -3473,6 +3480,34 @@ describe('prd_audit kickback', () => {
     expect(ledger.growth?.added ?? 0).toBe(0);
     expect(ledger.pendingRepair).toMatchObject({
       charges: { prd_audit: { laps: 1, growth: 1 } },
+    });
+  });
+
+  it('records an admitted existing-task repair on the current verdict lap', async () => {
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 12,
+      criteria: ['S2.1'],
+      existingTask: true,
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const ledger = await readKickbackLedger(fixture.root);
+    await expect(readPrdAuditHistory(fixture.root)).resolves.toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            attemptId: 'fixture-remediation',
+            repairs: [
+              expect.objectContaining({
+                receiptId: ledger.pendingRepair!.receiptId,
+                criteria: ['S2.1'],
+                taskIds: ['1'],
+              }),
+            ],
+          }),
+        ],
+      },
     });
   });
 
