@@ -253,6 +253,35 @@ describe('accepted widening decision store', () => {
     });
   });
 
+  it('does not let an automatic replay displace an existing operator decision', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE, { newDecisionId: () => 'policy-replay' });
+    const human = await store.append({
+      criterion: 'S1.1',
+      authority: 'refuse' as const,
+      rationale: 'The operator declined this widening.',
+      operator: 'operator',
+    });
+    if (!human.ok) throw new Error('expected a saved operator decision');
+
+    await expect(
+      store.append({
+        criterion: 'S1.1',
+        authority: 'accept' as const,
+        rationale: 'The policy permits this widening.',
+        actor: 'policy' as const,
+        operator: POLICY_DECISION_ACTOR,
+        origin: 'explicit-policy' as const,
+        finding: 'Display an approved local notice.',
+        evidence: { sourceId: 'plan', revision: 'a1', passage: 'Allowed.', scope: 'terminal' },
+      }),
+    ).resolves.toEqual({ ok: true, decision: human.decision });
+    await expect(store.read()).resolves.toMatchObject({
+      kind: 'valid',
+      state: { decisions: [{ id: human.decision.id, authority: 'refuse' }] },
+    });
+  });
+
   it('records a policy decision bound to a different case instead of replaying the first', async () => {
     const projectRoot = await createProjectRoot();
     const identifiers = ['policy-1', 'policy-2', 'policy-3'];

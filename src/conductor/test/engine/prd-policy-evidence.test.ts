@@ -63,4 +63,24 @@ describe('trusted policy evidence', () => {
       }),
     ).resolves.toEqual([]);
   });
+
+  it('retains every explicit clause in a single approved artifact', async () => {
+    const content = 'The local notice may be displayed.\nExporting raw diagnostics is prohibited.';
+    const multiReceipt = { ...receipt, sha256: createHash('sha256').update(content).digest('hex') };
+    await expect(
+      resolveTrustedPolicyEvidence({
+        projectRoot: '/candidate',
+        repository: 'repo',
+        feature: 'feature',
+        targetRevision: 'head',
+        actor: 'operator',
+        sources: [{ ...source, subject: '' }],
+        approvals: [multiReceipt],
+        git: { read: async () => content, isAncestor: async () => true },
+      }),
+    ).resolves.toMatchObject([
+      { passage: 'The local notice may be displayed.' },
+      { passage: 'Exporting raw diagnostics is prohibited.' },
+    ]);
+  });
 });

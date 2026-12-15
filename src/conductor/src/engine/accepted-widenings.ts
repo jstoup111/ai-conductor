@@ -338,6 +338,16 @@ function sameDecisionCase(
   );
 }
 
+/** Story decisions are criterion-scoped; NC decisions are scoped to the immutable offer case. */
+function sameDecisionScope(
+  left: Pick<AcceptedWideningDecision, 'criterion' | 'originalCaseId' | 'originalSource'>,
+  right: Pick<AcceptedWideningDecision, 'criterion' | 'originalCaseId' | 'originalSource'>,
+): boolean {
+  return left.originalCaseId !== undefined || right.originalCaseId !== undefined
+    ? sameDecisionCase(left, right)
+    : left.criterion === right.criterion;
+}
+
 function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecision[]): boolean {
   const offerEntries = new Set<string>();
   for (const decision of decisions) {
@@ -651,6 +661,14 @@ export class AcceptedWideningDecisionStore {
               decisions: [] as readonly AcceptedWideningDecision[],
             }
           : loaded.state;
+      // Policy is an automatic first pass, never a revision mechanism.  Keep
+      // an operator choice effective even if a delayed policy worker replays.
+      if (parsedInput.actor === 'policy') {
+        const human = state.decisions.find(
+          (decision) => decision.actor !== 'policy' && sameDecisionScope(decision, parsedInput),
+        );
+        if (human !== undefined) return { ok: true, decision: human };
+      }
       const policyReplay =
         parsedInput.actor === 'policy'
           ? state.decisions.find(

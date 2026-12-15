@@ -83,4 +83,27 @@ describe('PRD widening policy', () => {
       ),
     ).toMatchObject({ kind: 'refuse', rule: bannerProhibition });
   });
+
+  it('lets a matched prohibition override a simultaneous permission', () => {
+    const permission = {
+      id: 'permission',
+      kind: 'permission' as const,
+      subject: 'publish report',
+      scope: 'terminal',
+      passage: 'A report may be published.',
+    };
+    const prohibition = {
+      id: 'prohibition',
+      kind: 'prohibition' as const,
+      subject: 'publish report',
+      scope: 'terminal',
+      passage: 'Publishing the report is prohibited outside the local terminal.',
+    };
+    expect(
+      evaluatePrdWideningPolicy(
+        { subject: 'publish report', scope: 'terminal', behaviors: ['publish report'] },
+        [permission, prohibition],
+      ),
+    ).toMatchObject({ kind: 'refuse', rule: prohibition });
+  });
 });
