@@ -65,7 +65,7 @@ Static-analysis configuration sits at two levels. Anything needing the TypeScrip
 | `engine/engineer/intake/` | 26 | Intake queue, ledger, GitHub issue read/write-back, label sync, closed-issue reconciliation, filing-time evidence-path overlap preflight. |
 | `engine/self-host/` | 16 | Guardrails for the harness building itself: detector, write fence, sandbox build env, build auth, version gate, release gate. |
 | `engine/halt-issues/` | 6 | Halt-monitor issue reconciliation and its CLI. |
-| `engine/otel/` | 17 | OpenTelemetry config, metrics, visualizer, shared entry-point wiring, delivery-time OTLP header provider, and the durable export spool (store, lease, drainer, delivery classifier). |
+| `engine/otel/` | 19 | OpenTelemetry config, metrics, visualizer, shared entry-point wiring, delivery-time OTLP header provider, child-executor projection (`child-otel.ts`) with its brokered meter (`brokered-meter.ts`), and the durable export spool (store, lease, drainer, delivery classifier). |
 | `engine/credentials/` | 3 | Credential references (`env`, `command`): parsing, environment and command resolution, and command-result caching. |
 | `engine/owner-gate/` | 5 | Multi-operator identity partitioning. |
 

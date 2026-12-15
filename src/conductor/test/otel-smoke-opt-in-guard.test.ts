@@ -9,24 +9,36 @@ import defaultConfig from '../vitest.config.js';
 
 const optIn = 'AI_CONDUCTOR_OTEL_' + 'SMOKE';
 const exemptions = [
+  'test/engine/executor-child.test.ts',
   'test/engine/otel/export-refusal.test.ts',
   'test/engine/otel/transport.test.ts',
 ] as const;
 
 async function offenders(root: string): Promise<string[]> {
-  const testRoot = await stat(join(root, 'test')).then(() => join(root, 'test')).catch(() => root);
+  const testRoot = await stat(join(root, 'test'))
+    .then(() => join(root, 'test'))
+    .catch(() => root);
   const all = globSync(testRoot === root ? '**/*.ts' : 'test/**/*.ts', { cwd: root });
   const smokeIncludes = smokeConfig.test?.include ?? [];
-  return (await Promise.all(all.map(async (path) => {
-    if (exemptions.includes(path as typeof exemptions[number]) || smokeIncludes.some((glob) => matchesGlob(path, glob))) return null;
-    return (await readFile(join(root, path), 'utf8')).includes(optIn) ? path : null;
-  }))).filter((path): path is string => path !== null);
+  return (
+    await Promise.all(
+      all.map(async (path) => {
+        if (
+          exemptions.includes(path as (typeof exemptions)[number]) ||
+          smokeIncludes.some((glob) => matchesGlob(path, glob))
+        )
+          return null;
+        return (await readFile(join(root, path), 'utf8')).includes(optIn) ? path : null;
+      }),
+    )
+  ).filter((path): path is string => path !== null);
 }
 
 describe('OTel smoke opt-in guard', () => {
   it('allows only the reviewed non-smoke references', async () => {
     await expect(offenders(process.cwd())).resolves.toEqual([]);
     expect(exemptions).toEqual([
+      'test/engine/executor-child.test.ts',
       'test/engine/otel/export-refusal.test.ts',
       'test/engine/otel/transport.test.ts',
     ]);

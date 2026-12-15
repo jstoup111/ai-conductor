@@ -9,7 +9,12 @@ import { readHaltSidecarClassification } from './halt-marker.js';
 import { classifyDispatchKind } from './daemon-runner.js';
 import type { FeatureExecutionOutcome, FeatureExecutor } from './feature-executor.js';
 import type { WorkOrder } from './work-order.js';
-import { EXECUTOR_PROTOCOL_VERSION, parseExecutorMessage, type ExecutorMessage } from './executor-protocol.js';
+import {
+  EXECUTOR_PROTOCOL_VERSION,
+  parseExecutorMessage,
+  type ExecutorMessage,
+  type ExecutorOtelProjectionTrace,
+} from './executor-protocol.js';
 import type { ExecutorIpcPort } from './executor-proxies.js';
 import type { ExecutorBrokerAttachment } from './executor-broker.js';
 import { removeExecutorRecord, writeExecutorRecord } from './executor-records.js';
@@ -30,6 +35,7 @@ export interface ChildFeatureExecutorDeps {
   supervisorEngineVersionId: string;
   rootEvents: ConductorEventEmitter;
   attachBroker: (slug: string, port: ExecutorIpcPort, order?: WorkOrder) => ExecutorBrokerAttachment;
+  acceptOtelProjection?: (slug: string, order: WorkOrder) => ExecutorOtelProjectionTrace | undefined;
   fork?: (modulePath: string, args: string[], options: { silent: true; execArgv?: string[] }) => ForkedExecutor;
   dispatchStartTimeoutMs?: number;
   teardownTimeoutMs?: number;
@@ -135,6 +141,7 @@ export function createChildProcessFeatureExecutor(
     let handshakeFailure: string | undefined;
     let protocolMismatchEvent: Promise<void> | undefined;
     let workOrderSent = false;
+    let childProjectionPending = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = async (result: FeatureExecutionOutcome): Promise<FeatureExecutionOutcome> => {
       if (ended) return outcome ?? result;
@@ -203,6 +210,12 @@ export function createChildProcessFeatureExecutor(
           return;
         }
         handshake = 'accepted';
+        const trace =
+          message.otelProjection && deps.acceptOtelProjection !== undefined
+            ? deps.acceptOtelProjection?.(order.slug, launchedOrder)
+            : undefined;
+        childProjectionPending = trace !== undefined;
+        if (trace === undefined) attachment.useSupervisorOtel?.();
         void recordPublished.then(() => {
           // The handshake permits work only once the live child is durably
           // pinned.  Do not send after a record failure or an early exit.
@@ -214,8 +227,15 @@ export function createChildProcessFeatureExecutor(
             ...(launchedOrder.effectiveConcurrency === undefined
               ? {}
               : { effectiveConcurrency: launchedOrder.effectiveConcurrency }),
+            ...(trace === undefined ? {} : { otelProjection: { trace } }),
           } satisfies ExecutorMessage);
         });
+        return;
+      }
+      if (message.kind === 'otel-projection') {
+        if (!childProjectionPending) return;
+        childProjectionPending = false;
+        if (!message.started || attachment.confirmOtelProjection?.() !== true) attachment.useSupervisorOtel?.();
         return;
       }
       if (message.kind === 'outcome') {

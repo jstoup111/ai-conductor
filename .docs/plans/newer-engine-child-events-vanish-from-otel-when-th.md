@@ -24,6 +24,11 @@ dispatch bookkeeping. 11 tasks, single PR, blocked by #3333.
   `{ instrumentId, name, kind, description?, unit?, advice? }`, where `kind` is the closed union
   `counter | upDownCounter | histogram | gauge`. `op: 'record'` carries
   `{ instrumentId, value, attributes }`. Everything is parsed by `parseExecutorMessage`.
+
+  > **Amended 2026-11-22 by #3646:** The create payload uses `instrumentKind` for that closed
+  > union: `{ instrumentId, name, instrumentKind, description?, unit?, advice? }`. `kind` remains
+  > the outer executor-message discriminator (`'meter'`), so this is an unambiguous wire-shape
+  > correction rather than an architectural change.
 - **Brokered meter** (new `src/conductor/src/engine/otel/brokered-meter.ts`). The child side
   provides `createBrokeredMeter(send)`, an OTel `Meter` whose synchronous instruments send
   `meter` messages fire-and-forget, and whose `createObservable*` methods throw. The supervisor
@@ -357,3 +362,81 @@ dispatch bookkeeping. 11 tasks, single PR, blocked by #3333.
 - [ ] No task exceeds 5 minutes of work
 - [ ] Every task has a `Done when:` block of falsifiable checks
 - [ ] Dependencies are explicit and acyclic
+
+### Task rem-prd-audit-4a: spool-store.ts: bound withCapLock acquisition with a deadline, reclaim a stale or orphaned .cap.lock, and reject the write on timeout so the direct-send fallback runs; surface unlock failures instead of silently suppressing them
+**Gate:** prd-audit
+**Rationale:** This is an implementation defect under approved architecture, so no architecture decision is needed. The unplanned withCapLock in spool-store.ts loops forever on EEXIST. It has no deadline and no stale-owner recovery, and it swallows unlock failures. One orphaned .cap.lock therefore stalls every later child and supervisor spool write. Task 4 (store-only writer runtime) owns the spool store path the writer uses. Task 5 already requires the behaviour a fix must restore: a failing spool write takes the direct-send fallback with one bounded renderer_error. The repair has three parts. Bound lock acquisition with a deadline. Reclaim an abandoned lock, judged by owner pid liveness or lock age. When acquisition times out, reject the write so the existing fallback runs. Add tests for the orphaned lock and the timeout. Existing cap enforcement and the Task 4 Done-when checks must survive.
+**Criterion:** S1.5
+**Parent task:** 4
+**Done when:**
+- [test] S1.5 is satisfied by this task.
+- The repair for task rem-prd-audit-4a is committed and its targeted tests pass.
+
+### Task rem-prd-audit-4b: spool-store / child-otel tests: an orphaned .cap.lock neither hangs span nor metric writes; the write rejects or reclaims within the bound, and the Task 5 fallback check (one bounded renderer_error, child bus keeps emitting) passes
+**Gate:** prd-audit
+**Rationale:** This is an implementation defect under approved architecture, so no architecture decision is needed. The unplanned withCapLock in spool-store.ts loops forever on EEXIST. It has no deadline and no stale-owner recovery, and it swallows unlock failures. One orphaned .cap.lock therefore stalls every later child and supervisor spool write. Task 4 (store-only writer runtime) owns the spool store path the writer uses. Task 5 already requires the behaviour a fix must restore: a failing spool write takes the direct-send fallback with one bounded renderer_error. The repair has three parts. Bound lock acquisition with a deadline. Reclaim an abandoned lock, judged by owner pid liveness or lock age. When acquisition times out, reject the write so the existing fallback runs. Add tests for the orphaned lock and the timeout. Existing cap enforcement and the Task 4 Done-when checks must survive.
+**Criterion:** S1.5
+**Parent task:** 4
+**Done when:**
+- [test] S1.5 is satisfied by this task.
+- The repair for task rem-prd-audit-4b is committed and its targeted tests pass.
+
+### Task rem-as-built-6a: child-otel.ts/daemon-cli.ts: move the conduct-session-id file read out of buildDispatchTraceIdentity into the daemon-cli composition site (inject the run id or a reader), removing the node:fs import from child-otel.ts
+**Gate:** as-built
+**Rationale:** ADR external-boundary D4 makes the allowlist shrink-only, and the as-built review cited it. The finding is that this branch added `engine/otel/child-otel.ts -> filesystem`. The cause is the readFileSync of conduct-session-id in buildDispatchTraceIdentity, which Task 6 extracted into child-otel.ts. Its only callers are in daemon-cli.ts, a composition site that is already permitted. Task 6 admits the repair because it governs both buildDispatchTraceIdentity and the daemon-cli wiring. Read the session id in daemon-cli.ts, or have the helper take an injected reader. Then drop the node:fs import from child-otel.ts and remove the added allowlist line. The Task 6 Done-when checks must survive: the runId comes from conduct-session-id, and a missing worktree yields a fresh id.
+**Governing clause:** adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4
+**Done when:**
+- adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4 is satisfied by this task.
+- The repair for task rem-as-built-6a is committed and its targeted tests pass.
+
+### Task rem-as-built-6b: boundary-allowlist.txt: remove the added `engine/otel/child-otel.ts -> filesystem` exception and keep the Task 6 trace-identity tests (session-id runId, fresh id without worktree) passing
+**Gate:** as-built
+**Rationale:** ADR external-boundary D4 makes the allowlist shrink-only, and the as-built review cited it. The finding is that this branch added `engine/otel/child-otel.ts -> filesystem`. The cause is the readFileSync of conduct-session-id in buildDispatchTraceIdentity, which Task 6 extracted into child-otel.ts. Its only callers are in daemon-cli.ts, a composition site that is already permitted. Task 6 admits the repair because it governs both buildDispatchTraceIdentity and the daemon-cli wiring. Read the session id in daemon-cli.ts, or have the helper take an injected reader. Then drop the node:fs import from child-otel.ts and remove the added allowlist line. The Task 6 Done-when checks must survive: the runId comes from conduct-session-id, and a missing worktree yields a fresh id.
+**Governing clause:** adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4
+**Done when:**
+- adr-2026-11-07-external-boundary-ports-registry-and-ratchet decision 4 is satisfied by this task.
+- The repair for task rem-as-built-6b is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-11a: test/engine/executor-child-lifecycle.integration.test.ts (or a new skewed-pair integration test): drive an accepted skewed pair whose child gate_verdict writes a span batch under <mainRoot>/.daemon/otel-spool/traces (mainRoot = worktree/../..); assert the supervisor's wireDaemonOtel drainer posts it to a stub OTLP endpoint, the supervisor MeterProvider exports conductor.gate.verdicts, the supervisor neither renders nor persists that event, and the child's .pipeline/events.jsonl contains it
+**Gate:** prd-audit
+**Rationale:** Verified test-coverage gap inside approved scope. No changed test drives a child-written span batch under <mainRoot>/.daemon/otel-spool/traces that the supervisor drainer (wire.ts wireDaemonOtel) then posts to a stub OTLP endpoint. The diff touches executor-child-lifecycle.integration and child-otel tests, but neither covers the end-to-end spool hand-off. Task 11's first Done-when already admits this work, so it goes to BUILD under task 11. No architecture or product decision is needed.
+**Criterion:** S1.1
+**Parent task:** 11
+**Done when:**
+- [test] S1.1 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-11a is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-7a: test/engine/executor-child.test.ts / executor-child-runtime.ts: with an accepted child holding an open run span, deliver SIGTERM and assert the child visualizer exports the root span with conductor.run.outcome 'terminated' (span batch flushed) before the child process exits within child-feature-executor's teardown timeout; fix executor-child-runtime shutdown ordering if the flush is cut off
+**Gate:** prd-audit
+**Rationale:** Verified gap: no test exercises SIGTERM inside the executor child. The only existing 'terminated' assertions are on the supervisor's feature_dispatch_ended in child-feature-executor.test.ts. The inherited OtelVisualizer SIGTERM handler must be shown to export the root span with conductor.run.outcome=terminated before the child exits. That outcome depends on executor-child-runtime abort/closeForShutdown ordering and the teardown timeout in child-feature-executor.ts. Task 7's fourth Done-when admits both the test and any ordering fix, so this goes to BUILD under task 7.
+**Criterion:** S6.5
+**Parent task:** 7
+**Done when:**
+- [test] S6.5 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-7a is committed and its targeted tests pass.
+
+### Task rem-as-built-rem-as-built-4c: spool-store.ts: make cap-lock recovery ownership-preserving — never move or remove a recovery or cap lock not proven abandoned by its own recorded owner (e.g. per-owner unique lock tokens verified before rename/rm, owner-tagged release that only unlinks its own token), so a stale observation can never rename a successor's .cap.lock and at most one writer performs eviction/publication at a time
+**Gate:** as-built
+**Rationale:** Verified in spool-store.ts. reclaimOrphanedCapRecoveryLock renames a possibly live .cap.lock.reclaim aside before checking its owner, then later re-links it. In that window a second contender can take the recovery slot while the first owner, holding a stale observation, still renames .cap.lock. That removes a fresh owner's cap lock, two writers run eviction and publication concurrently, and D16's maxBytes bound is exceeded. The same applies to the unconditional rm of recoveryPath and lockPath on release. ADR-014 D16 stays authoritative and only the implementation is wrong, so this is conforming BUILD work under the S1.5 lock-recovery scope that rem-prd-audit-4a/4b own.
+**Governing clause:** adr-014-otel-observability-exporter decision 16
+**Done when:**
+- adr-014-otel-observability-exporter decision 16 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-4c is committed and its targeted tests pass.
+
+### Task rem-as-built-rem-as-built-4d: test/engine/otel/spool-store.test.ts: deterministic interleaving tests (injected filesystem) where two reclaimers race over an abandoned cap lock and over a live recovery lock; assert a successor's .cap.lock and .cap.lock.reclaim are never removed by a stale reclaimer, writers never overlap in the cap critical section, and total spool bytes never exceed maxBytes; existing orphaned-lock bounded-acquisition tests keep passing
+**Gate:** as-built
+**Rationale:** Verified in spool-store.ts. reclaimOrphanedCapRecoveryLock renames a possibly live .cap.lock.reclaim aside before checking its owner, then later re-links it. In that window a second contender can take the recovery slot while the first owner, holding a stale observation, still renames .cap.lock. That removes a fresh owner's cap lock, two writers run eviction and publication concurrently, and D16's maxBytes bound is exceeded. The same applies to the unconditional rm of recoveryPath and lockPath on release. ADR-014 D16 stays authoritative and only the implementation is wrong, so this is conforming BUILD work under the S1.5 lock-recovery scope that rem-prd-audit-4a/4b own.
+**Governing clause:** adr-014-otel-observability-exporter decision 16
+**Done when:**
+- adr-014-otel-observability-exporter decision 16 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-4d is committed and its targeted tests pass.
+
+### Task rem-prd-audit-refusal-09b5c9a3-ae83-4a87-9900-8d724ab7ed8d: docs/reports/child-otel-build-evidence/report.html: delete the refused BUILD-time evidence report and its now-empty directory, without replacing or relocating its contents
+**Gate:** prd-audit
+**Rationale:** The operator refused this unplanned, stale BUILD-time evidence report and directed its removal from the docs tree. Verified: docs/reports/child-otel-build-evidence/report.html is the only tracked file in that directory, and no other tracked file references the path. Deleting it removes the refused content and orphans nothing. The executable coverage it described lives in the OTel and executor test files, which stay unchanged. This is removal only: do not replace, relocate or refresh the report.
+**Criterion:** NC-1
+**Governing clause:** Refused NC-1 (decision 09b5c9a3-ae83-4a87-9900-8d724ab7ed8d r1)
+**Done when:**
+- [test] NC-1 is satisfied by this task.
+- Refused NC-1 (decision 09b5c9a3-ae83-4a87-9900-8d724ab7ed8d r1) is satisfied by this task.
+- The repair for task rem-prd-audit-refusal-09b5c9a3-ae83-4a87-9900-8d724ab7ed8d is committed and its targeted tests pass.

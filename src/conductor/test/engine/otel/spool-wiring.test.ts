@@ -1,4 +1,4 @@
-// Covers: task:7, task:10, task:15, task:19
+// Covers: task:4, task:7, task:10, task:15, task:19
 import { execFile as execFileCallback } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import { access, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createSpoolRuntime,
+  createSpoolWriterRuntime,
   resolveSpoolDir,
   warnDisabledSpoolBacklog,
   warnSpoolUnavailable,
@@ -26,6 +27,41 @@ const DEFAULT_PROVENANCE = { commit: true, pr: true, issue: true, feature: true 
 // The collector is fixture-owned; bypass the ambient test marker only for
 // this direct construction, never by mutating process.env.
 const loopbackOtelEnv: NodeJS.ProcessEnv = {};
+
+describe('createSpoolWriterRuntime', () => {
+  it('owns only the store for a child writer', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'spool-writer-'));
+    temporaryDirectories.push(directory);
+    const runtime = createSpoolWriterRuntime(directory, {
+      enabled: true,
+      exporter: 'otlp',
+      spool: { enabled: true },
+    } as never);
+    await runtime.store.write('traces', Buffer.from('child-batch'));
+    expect(await readdir(join(directory, 'traces'))).toHaveLength(1);
+    expect(runtime).not.toHaveProperty('lease');
+    expect(runtime).not.toHaveProperty('drainer');
+  });
+
+  it('holds the configured cap when two child writer runtimes publish concurrently', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'spool-writer-cap-'));
+    temporaryDirectories.push(directory);
+    const config = {
+      enabled: true,
+      exporter: 'otlp',
+      spool: { enabled: true, maxBytes: 10 },
+    } as never;
+    const first = createSpoolWriterRuntime(directory, config);
+    const second = createSpoolWriterRuntime(directory, config);
+
+    await Promise.all([
+      first.store.write('traces', Buffer.from('12345678')),
+      second.store.write('metrics', Buffer.from('abcdefgh')),
+    ]);
+
+    expect(await first.store.totalBytes()).toBeLessThanOrEqual(10);
+  });
+});
 
 async function endpoint(server: Server): Promise<string> {
   servers.push(server);
@@ -54,14 +90,6 @@ function collectorArrival(deadlineMs = 5_000): { arrive(): void; arrived: Promis
     timer.unref();
   });
   return { arrive, arrived: Promise.race([signal, deadline]).finally(() => clearTimeout(timer)) };
-}
-
-async function waitFor(predicate: () => boolean | Promise<boolean>, message: string): Promise<void> {
-  for (const deadline = Date.now() + 5_000; Date.now() < deadline;) {
-    if (await predicate()) return;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
-  throw new Error(message);
 }
 
 function exportSpan(
@@ -232,12 +260,17 @@ describe('resolveSpoolDir', () => {
     const directory = await mkdtemp(join(tmpdir(), 'spool-wiring-rotated-env-'));
     temporaryDirectories.push(directory);
     const received: string[] = [];
+    let firstDelivery!: () => void;
+    const firstDeliveryComplete = new Promise<void>((resolve) => {
+      firstDelivery = resolve;
+    });
     let arrive!: () => void;
     const secondRequest = new Promise<void>((resolve) => {
       arrive = resolve;
     });
     const fetch: typeof globalThis.fetch = async (_input, init) => {
       received.push(String(new Headers(init?.headers).get('authorization')));
+      if (received.length === 1) firstDelivery();
       if (received.length === 2) arrive();
       return new Response('', { status: 200 });
     };
@@ -265,10 +298,12 @@ describe('resolveSpoolDir', () => {
       await runtime.store.write('traces', Buffer.from('first'));
       const draining = runtime.drainer.drainUntilStopped();
       try {
-        // A response flush only proves that the collector wrote the response;
-        // it can precede the drainer reading it and deleting the first batch.
-        // Rotate only after that first delivery has reached its terminal state.
-        await waitFor(async () => (await runtime.store.list('traces')).length === 0, 'first delivery did not complete');
+        await Promise.race([
+          firstDeliveryComplete,
+          new Promise<never>((_resolve, reject) =>
+            setTimeout(() => reject(new Error('first delivery did not complete')), 5_000),
+          ),
+        ]);
         environment[credentialVariable] = 'rotated';
         await runtime.store.write('traces', Buffer.from('second'));
         await Promise.race([

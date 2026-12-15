@@ -944,6 +944,17 @@ therefore does not create a new metric Resource series for the same daemon worke
 adds one `target_info` series per worker. Join `target_info` on `(job, instance)` to group metrics
 by `service_version`.
 
+A daemon dispatch's OTel is projected by the engine that runs it. A
+[child executor](#daemon-feature-executors) that advertises projection support in its handshake is
+accepted by the supervisor. The child then builds the dispatch's trace from its own pinned engine and
+writes it to the same exporters or [spool](#otel-spool) the supervisor uses. Its metrics are recorded
+through the supervisor's single meter provider, with `project`, `worker`, and `feature` stamped by the
+supervisor, so the metric Resource identity above is unchanged. Events a newer child emits are therefore
+exported even when the supervisor's build does not know them. The supervisor still records
+`feature_dispatch_started` and `feature_dispatch_ended` for an accepted child. It projects the
+dispatch itself when the child does not advertise support or reports that its projection failed to
+start.
+
 Event coverage is checked separately for the shared metrics listener and the trace visualizer.
 The sink registry's `otel` flag drives the metrics listener's complete handler table; an
 `otelTrace: false` declaration marks a metrics-only event and excludes it from the visualizer.
@@ -1203,6 +1214,11 @@ otel:
 - **Cap.** A write that would exceed `max_bytes` evicts the oldest batches first and emits
   `otel_spool_drop` with `reason: evicted`. A single batch larger than the cap is not spooled and is
 reported the same way.
+- **Concurrent writers.** Every writing process, including each daemon child executor, takes the
+  spool's `.cap.lock` before evicting and publishing a batch. A writer that cannot take it within
+  1 s sends that batch directly and emits one `otel` `renderer_error` reading
+  `[otel] spool write failed; sending directly: <reason>`. A lock left by a dead process is reclaimed
+  automatically.
 - **Health.** The first failure of each class per signal emits one `otel` `renderer_error`
   (`OTLP <signal> delivery failed: <class>`); recovery emits `OTLP <signal> delivery recovered`.
   While a backlog exists, `otel_spool_backlog` (`files`, `bytes`, `oldestAgeMs`, `lastFailureClass`)
