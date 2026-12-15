@@ -411,6 +411,101 @@ describe('validation-group dispatch handshake retries', () => {
     expect(events.filter((event) => event.type === 'kickback')).toHaveLength(0);
   });
 
+  it('does not retain a handshake-failed sibling while restaging BUILD for stale peers', async () => {
+    const { dir, statePath } = await fixture();
+    await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+    await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    await execa('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+    await mkdir(join(dir, 'src'), { recursive: true });
+    await writeFile(join(dir, 'src', 'product.ts'), 'export const value = 1;\n');
+    await execa('git', ['add', 'src/product.ts'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'fixture: baseline'], { cwd: dir });
+    const baseline = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+    await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', baseline], { cwd: dir });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
+
+    const calls: StepName[] = [];
+    let prdWritten: (() => void) | undefined;
+    const firstPrd = new Promise<void>((resolve) => {
+      prdWritten = resolve;
+    });
+    let suiteInspections = 0;
+    const fullSuiteEnsure = vi.fn(async () => ({ status: 'EXECUTED', evidence: { mode: 'aggregate' } }));
+    const conductor = new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step, _state, options) => {
+          calls.push(step);
+          if (step === 'manual_test') {
+            await writeFile(join(dir, '.pipeline/manual-test-results.md'), '| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+            await writeFile(
+              join(dir, '.pipeline/manual-test-fail-evidence.json'),
+              JSON.stringify({ codeStamp: (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim() }),
+            );
+          } else if (step === 'prd_audit') {
+            await writePrdPass(dir, options, (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim());
+            prdWritten?.();
+          } else if (step === 'architecture_review_as_built') {
+            await firstPrd;
+            if (calls.filter((candidate) => candidate === 'architecture_review_as_built').length === 1) {
+              await writeFile(join(dir, 'src', 'product.ts'), 'export const value = 2;\n');
+              await execa('git', ['add', 'src/product.ts'], { cwd: dir });
+              await execa('git', ['commit', '-qm', 'fixture: drift'], { cwd: dir });
+              await rm(join(dir, '.pipeline', 'build-review.json'), { force: true });
+            }
+            await writeAsBuiltPass(dir, options, (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim());
+          } else if (step === 'build_review') {
+            await writeFile(
+              join(dir, '.pipeline/build-review.json'),
+              JSON.stringify({
+                verdict: 'PASS',
+                rubric: { testQuality: false },
+                codeStamp: (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim(),
+              }),
+            );
+          }
+          return { success: true };
+        }),
+      },
+      events: new ConductorEventEmitter(),
+      fromStep: 'manual_test',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      config: { gate_code_validity: { enabled: true }, defaults: { max_retries: 2 } },
+      fullSuiteVerifier: {
+        inspect: vi.fn(async () => {
+          suiteInspections += 1;
+          return suiteInspections === 1 ? ({ status: 'STALE', reason: 'fixture drift' } as never) : ({ status: 'CURRENT', evidence: {} } as never);
+        }),
+        ensure: fullSuiteEnsure as never,
+      },
+    });
+    let asBuiltHandshakeFailures = 0;
+    vi.spyOn(
+      conductor as unknown as {
+        verdictDispatchHandshake: (step: StepName) => Promise<{ done: false; routeClass: 'absent'; reason: string } | undefined>;
+      },
+      'verdictDispatchHandshake',
+    ).mockImplementation(async (step) => {
+      if (step === 'architecture_review_as_built' && asBuiltHandshakeFailures++ === 0) {
+        return { done: false, routeClass: 'absent', reason: 'fixture failed as-built handshake' };
+      }
+      return undefined;
+    });
+
+    await conductor.run();
+
+    // The failed handshake may not be stamped done while stale peers restage.
+    // It must run again after BUILD, rather than being skipped by resume state.
+    expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(2);
+    expect(fullSuiteEnsure).toHaveBeenCalledOnce();
+    const state = await readState(statePath);
+    expect(state.ok && state.value).toMatchObject({ architecture_review_as_built: 'done' });
+  });
+
   it('does not route an exhausted stale manual-test FAIL row or restamp its code evidence', async () => {
     const { dir, statePath } = await fixture();
     await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
