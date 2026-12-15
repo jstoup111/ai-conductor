@@ -12,8 +12,13 @@ export interface DaemonExitRecord {
 
 export interface DaemonMemorySample {
   type: 'daemon_memory_sample';
+  source?: 'daemon' | 'executor-child';
   ts?: string;
   [field: string]: unknown;
+}
+
+export function isDaemonSourceMemorySample(sample: DaemonMemorySample): boolean {
+  return sample.source === undefined || sample.source === 'daemon';
 }
 
 /** A dispatch record is kept in the diagnostic timeline so legacy ledgers
@@ -30,9 +35,7 @@ export interface DaemonFeatureDispatch {
 
 export type DaemonTimelineRecord = DaemonExitRecord | DaemonMemorySample | DaemonFeatureDispatch;
 
-export type DaemonLedgerReadResult<T> =
-  | { event: T | null; skipped: number }
-  | { error: Error };
+export type DaemonLedgerReadResult<T> = { event: T | null; skipped: number } | { error: Error };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -69,7 +72,12 @@ async function readLastMatching<T>(
         const candidateTimestamp = Date.parse(timestamp(matched) ?? '');
         // Timestamp order is authoritative when both records carry parseable
         // timestamps. Equal or unparseable timestamps preserve append order.
-        if (event === null || Number.isNaN(candidateTimestamp) || latestTimestamp === null || candidateTimestamp >= latestTimestamp) {
+        if (
+          event === null ||
+          Number.isNaN(candidateTimestamp) ||
+          latestTimestamp === null ||
+          candidateTimestamp >= latestTimestamp
+        ) {
           event = matched;
           latestTimestamp = Number.isNaN(candidateTimestamp) ? null : candidateTimestamp;
         }
@@ -108,24 +116,24 @@ async function readTimelineLedger(path: string): Promise<DaemonLedgerReadResult<
 }
 
 function daemonExitRecord(event: Record<string, unknown>): DaemonExitRecord | undefined {
-  if (event.type === 'daemon_exited'
-    && typeof event.pid === 'number'
-    && (typeof event.code === 'number' || event.code === null)
-    && (typeof event.signal === 'string' || event.signal === null)
-    && typeof event.at === 'string') {
+  if (
+    event.type === 'daemon_exited' &&
+    typeof event.pid === 'number' &&
+    (typeof event.code === 'number' || event.code === null) &&
+    (typeof event.signal === 'string' || event.signal === null) &&
+    typeof event.at === 'string'
+  ) {
     return event as unknown as DaemonExitRecord;
   }
   return undefined;
 }
 
 function daemonMemorySample(event: Record<string, unknown>): DaemonMemorySample | undefined {
-  return event.type === 'daemon_memory_sample' ? event as DaemonMemorySample : undefined;
+  return event.type === 'daemon_memory_sample' ? (event as DaemonMemorySample) : undefined;
 }
 
 function daemonFeatureDispatch(event: Record<string, unknown>): DaemonFeatureDispatch | undefined {
-  if (event.type === 'feature_dispatch_started'
-    && typeof event.slug === 'string'
-    && typeof event.kind === 'string') {
+  if (event.type === 'feature_dispatch_started' && typeof event.slug === 'string' && typeof event.kind === 'string') {
     return event as DaemonFeatureDispatch;
   }
   return undefined;
@@ -153,7 +161,11 @@ export async function readDaemonTimeline(root: string): Promise<DaemonLedgerRead
 
   return {
     event: [...(exits.event ?? []), ...(samples.event ?? [])]
-      .map((record, index) => ({ record, index, timestamp: Date.parse(record.type === 'daemon_exited' ? record.at : record.ts ?? '') }))
+      .map((record, index) => ({
+        record,
+        index,
+        timestamp: Date.parse(record.type === 'daemon_exited' ? record.at : (record.ts ?? '')),
+      }))
       .sort((left, right) => {
         if (Number.isNaN(left.timestamp) || Number.isNaN(right.timestamp)) return left.index - right.index;
         return left.timestamp - right.timestamp || left.index - right.index;

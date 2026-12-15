@@ -43,7 +43,12 @@ import { renderStoriesRefsReport, scanStoriesRefs, type StoriesRefsScan } from '
 import { hasDurableChildState, loadSliceTopology, type SliceTopologyUnavailableCause } from './slice-topology.js';
 import { readCascadeCounts } from './restack/cascade-cap.js';
 import { renderCascadeSummary, resolveCascadeAllowanceForWorktree } from './restack/cascade-allowance.js';
-import { readDaemonTimeline, type DaemonExitRecord, type DaemonMemorySample } from './daemon-ledger-readers.js';
+import {
+  isDaemonSourceMemorySample,
+  readDaemonTimeline,
+  type DaemonExitRecord,
+  type DaemonMemorySample,
+} from './daemon-ledger-readers.js';
 import type { HarnessConfig } from '../types/config.js';
 
 /** Fallback label when a pidfile record has no `engineDir`, or its basename
@@ -966,7 +971,10 @@ export async function runDaemonStatus(deps: DaemonStatusDeps = {}): Promise<{ co
         );
         if (exit) row.lastExit = exit;
       }
-      const sample = newest.find((entry): entry is DaemonMemorySample => entry.type === 'daemon_memory_sample');
+      const sample = newest.find(
+        (entry): entry is DaemonMemorySample =>
+          entry.type === 'daemon_memory_sample' && isDaemonSourceMemorySample(entry),
+      );
       if (sample) row.lastMemorySample = sample;
       row.skippedUnparseable = timeline.skipped;
     }

@@ -92,7 +92,14 @@ import {
   withFeatureEventPersistence,
   withSessionEventTail,
 } from './engine/event-persister.js';
-import { heapDumpOptionsFromConfig, startDaemonMemorySampler } from './engine/daemon-memory.js';
+import {
+  heapDumpOptionsFromConfig,
+  startDaemonMemorySampler,
+  createDaemonSamplingGate,
+  recordShutdownAroundRestartTrigger,
+  startDaemonProcessMemorySampler,
+} from './engine/daemon-memory.js';
+import { attributePreviousDaemonDeath } from './engine/daemon-death-attribution.js';
 import {
   formatSessionOccurrence,
   renderedEventTypes,
@@ -555,6 +562,8 @@ interface DaemonOtelSignalHandlerOptions {
   activeDispatchVisualizers?: DaemonDispatchVisualizers;
   processAdapter?: DaemonProcessAdapter;
   awaitStop?: AwaitDaemonOtelStop;
+  /** Records the daemon's final memory sample before a signal is re-raised. */
+  recordShutdown?: () => Promise<void>;
 }
 
 async function stopActiveDispatchVisualizers(active: DaemonDispatchVisualizers): Promise<void> {
@@ -578,6 +587,14 @@ function installDaemonOtelFlushThenReraise(
     if (handling) return;
     handling = true;
     try {
+      // The final sample must precede every bounded flush: a wedged exporter
+      // must not erase the memory evidence for an operator-initiated stop.
+      try {
+        await options.recordShutdown?.();
+      } catch {
+        // Sampling evidence is best-effort; preserve the existing flush and
+        // signal disposition even when its recorder fails.
+      }
       await awaitStop(Promise.resolve().then(flush), DAEMON_OTEL_SIGHUP_STOP_TIMEOUT_MS);
     } catch {
       // The signal must retain its normal behavior even when the exporter
@@ -804,7 +821,7 @@ export function stripAnsi(s: string): string {
  * @param log - logging function
  * @param lock - lock object with releaseSync method
  * @param process - Node process object (injected for testability)
- * @param deps - optional dependencies: { relink, triggerSelfRestart }
+ * @param deps - optional dependencies: { relink, triggerSelfRestart, recordShutdown }
  * @returns RestartRequester function
  */
 export function createRestartRequester(
@@ -815,11 +832,20 @@ export function createRestartRequester(
   deps?: {
     relink?: () => Promise<void>;
     triggerSelfRestart?: () => Promise<void>;
+    recordShutdown?: () => Promise<void>;
   },
 ): RestartRequester {
   return async (opts: { fromIdentity: string | null; targetIdentity: string | null }) => {
     const triggerSelfRestart = deps?.triggerSelfRestart;
     const isSessionHosted = triggerSelfRestart !== undefined;
+    const recordHeadlessShutdown = async (): Promise<void> => {
+      try {
+        await deps?.recordShutdown?.();
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        log(`shutdown sample failed: ${detail}`);
+      }
+    };
 
     // Step 1: Call relink if provided (Task 5: separate error handling for relink)
     if (deps?.relink) {
@@ -834,6 +860,7 @@ export function createRestartRequester(
           return { fired: false };
         }
         // In headless mode: release lock and exit(1)
+        await recordHeadlessShutdown();
         lock.releaseSync();
         process.exit(1);
         return { fired: false }; // Never reached but clarifies intent
@@ -858,6 +885,7 @@ export function createRestartRequester(
       const detail = err instanceof Error ? err.message : String(err);
       log(`marker write failed: ${detail}`);
       if (!isSessionHosted) {
+        await recordHeadlessShutdown();
         lock.releaseSync();
         process.exit(1);
       }
@@ -884,6 +912,7 @@ export function createRestartRequester(
       return { fired: true };
     } else {
       // Headless: release lock and exit(0)
+      await recordHeadlessShutdown();
       lock.releaseSync();
       process.exit(0);
       return { fired: true };
@@ -1490,6 +1519,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // before the scheduler begins its drain and before the daemon lock releases.
   let stopChildExecutors: (() => Promise<void>) | undefined;
   let abortChildBroker: (() => void) | undefined;
+  let recordDaemonShutdown: (() => Promise<void>) | undefined;
 
   // #561 (Story 1 + Story 3): SIGTERM must drain in-flight work before the
   // lock is released — force-exiting on SIGTERM (the old behavior) let a
@@ -1526,6 +1556,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       controller.abort();
     }
     abortChildBroker?.();
+    await recordDaemonShutdown?.();
     await stopChildExecutors?.();
     // Daemon conductors intentionally have no per-conductor SIGTERM listener.
     // Close their real lifecycle ledgers before the scheduler drain can release
@@ -1611,11 +1642,33 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // local persistence bus plus provider runtime/session state; rate limits remain shared.
   const events = new ConductorEventEmitter();
   installDaemonProcessServices({ projectRoot, events });
+  // The predecessor attribution happens before the first dispatch. Subscribe
+  // now: TerminalSubscriber does not replay events that predate attachment.
+  // Feature events have already been rendered through their slug-aware proxy
+  // listener before ForwardingEventEmitter projects them onto this root bus.
+  // Keep this direct root listener consistent with TerminalSubscriber below:
+  // rendering forwarded events here would produce a second, untagged line.
+  let renderRootEventsBeforeSubscriberStarts = true;
+  const renderDaemonEventOnRootBus = (event: ConductorEvent) => {
+    if (!renderRootEventsBeforeSubscriberStarts) return;
+    if (isForwardedFromFeature(event)) return;
+    renderDaemonEvent(event, log);
+  };
+  for (const type of renderedEventTypes()) events.on(type, renderDaemonEventOnRootBus);
   // Both daemon-only occurrences and forwarded feature events share one bus;
   // the sibling ledger deliberately persists only daemon-origin copies.
   const daemonEventPersistence = startDaemonEventPersistence(projectRoot, events, log);
+  // This runs only after this daemon owns the lock and its root ledger writer
+  // is live, so a predecessor attribution is durable before any new dispatch.
+  await attributePreviousDaemonDeath({ projectRoot, currentPid: process.pid, emit: (event) => events.emit(event) });
   await emitDeprecatedConfigKeyEvents(configResult, events);
-  const daemonMemorySampler = startDaemonMemorySampler(events, heapDumpOptionsFromConfig(config));
+  // One gate for both daemon-source writers: recording the shutdown sample
+  // closes interval and step-boundary sampling together.
+  const daemonSamplingGate = createDaemonSamplingGate();
+  const daemonMemorySampler = startDaemonMemorySampler(events, {
+    ...heapDumpOptionsFromConfig(config),
+    gate: daemonSamplingGate,
+  });
   const daemonOtel = wireDaemonOtel(config ?? {}, {
     mainRoot: projectRoot,
     project: projectRoot,
@@ -1634,6 +1687,11 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   const removeDaemonOtelSighupHandler = installDaemonOtelSighupHandler({
     daemonOtel,
     activeDispatchVisualizers,
+    // This closure is deliberately late-bound: handlers are installed before
+    // the process sampler is composed below.
+    recordShutdown: async () => {
+      await recordDaemonShutdown?.();
+    },
     ...(opts.processAdapter ? { processAdapter: opts.processAdapter } : {}),
     ...(opts.awaitDaemonOtelStop ? { awaitStop: opts.awaitDaemonOtelStop } : {}),
   });
@@ -1641,6 +1699,9 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // the daemon drain); the daemon keeps the best-effort Ctrl-C flush.
   const removeDaemonOtelSigintHandler = installDaemonOtelSigintHandler({
     activeDispatchVisualizers,
+    recordShutdown: async () => {
+      await recordDaemonShutdown?.();
+    },
     ...(opts.processAdapter ? { processAdapter: opts.processAdapter } : {}),
     ...(opts.awaitDaemonOtelStop ? { awaitStop: opts.awaitDaemonOtelStop } : {}),
   });
@@ -1716,6 +1777,11 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
     async stop() {},
   };
   subscriber.start([daemonLogRenderer]);
+  // The direct root listener above covers startup occurrences that predate the
+  // subscriber. Once it is attached, TerminalSubscriber is the sole root
+  // renderer so daemon-owned events (including OTel lifecycle errors) cannot
+  // be printed twice.
+  renderRootEventsBeforeSubscriberStarts = false;
   const readOnlyReviewCapabilityProbe = opts.probeReadOnlyReviewCapability ?? probeReadOnlyReviewCapability;
   const readOnlyReviewCapabilities = Object.freeze(
     Object.fromEntries(
@@ -1935,6 +2001,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
     ...(daemonOtel ? { instrumentHost: daemonOtel.instrumentHost, acceptedChildren: daemonOtel.acceptedChildren } : {}),
     log,
   });
+  let daemonProcessMemorySampler: ReturnType<typeof startDaemonProcessMemorySampler> | undefined;
   const childExecutor = createChildProcessFeatureExecutor({
     projectRoot,
     // The order carries only a stable version id. Resolve it from the immutable
@@ -1962,6 +2029,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       return isArmed;
     },
     log,
+    latestMemory: (pid) => daemonProcessMemorySampler?.latest(pid),
     ...(opts.executorFork === undefined ? {} : { fork: opts.executorFork }),
   });
   const executor = {
@@ -1973,6 +2041,19 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
       }
     },
   };
+  const processMemorySampler = startDaemonProcessMemorySampler(events, () => childExecutor.runningChildren(), {
+    gate: daemonSamplingGate,
+  });
+  daemonProcessMemorySampler = processMemorySampler;
+  // The sampler owns idempotence: the first call closes sampling and records
+  // the one shutdown sample; later calls record nothing.
+  recordDaemonShutdown = () => processMemorySampler.shutdown();
+  // A self-restart is a deliberate stop: mark it before the trigger, and
+  // reopen sampling only when the trigger fails and the daemon stays alive.
+  const triggerSelfRestart =
+    opts.triggerSelfRestart === undefined
+      ? undefined
+      : recordShutdownAroundRestartTrigger(processMemorySampler, opts.triggerSelfRestart);
   stopChildExecutors = () => childExecutor.stopAll();
   abortChildBroker = () => executorBroker.abortAll();
   // Reap a predecessor's durable child references before the scheduler can
@@ -2262,7 +2343,10 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
         () => relinkSkillsForSelfBuild({ log }),
         (reason) => log(`[daemon] root relink deferred: ${reason}`),
       ),
-    triggerSelfRestart: opts.triggerSelfRestart,
+    triggerSelfRestart,
+    recordShutdown: async () => {
+      await recordDaemonShutdown?.();
+    },
   });
 
   // Task 11: Create the suppression check wrapper that binds projectRoot
@@ -3008,7 +3092,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
         await recordRestartPendingDrain(projectRoot, slugs);
       },
       // Task T28: trigger self-restart when marker is pending (injected from supervisor/bare-run).
-      triggerSelfRestart: opts.triggerSelfRestart,
+      triggerSelfRestart,
       // Queued supervisor restarts rebuild/relink only for the harness self-host.
       ...(isSelfHost
         ? {
@@ -3048,11 +3132,14 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   );
 
   await subscriber.stop();
+  await recordDaemonShutdown();
   await daemonOtel?.stop();
   removeDaemonOtelSighupHandler();
   removeDaemonOtelSigintHandler();
   daemonMemorySampler.stop();
+  daemonProcessMemorySampler.stop();
   daemonEventPersistence.stop();
+  for (const type of renderedEventTypes()) events.off(type, renderDaemonEventOnRootBus);
   // A finite daemon invocation (including test/CLI bounded runs) has no
   // remaining work for the process-level signal handler to coordinate.
   // Leaving it installed makes later SIGTERM delivery invoke stale shutdown
@@ -3166,6 +3253,19 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
         `${dot} executor ${event.slug} started on ${event.engineVersionId} (protocol ${event.protocolVersion}; supervisor ${event.supervisorEngineVersionId})`,
       );
       break;
+    case 'process_death_attributed': {
+      const subject = event.process === 'executor-child' && event.slug ? `executor-child ${event.slug}` : event.process;
+      const killer = event.killer ? ` by ${event.killer}` : '';
+      const lastMemory =
+        event.lastRss === undefined
+          ? ''
+          : `; last rss ${Math.round(event.lastRss / (1024 * 1024))} MB${event.lastRssAt ? ` at ${event.lastRssAt}` : ''}`;
+      const reportedMemory =
+        event.oomRss === undefined ? '' : `; reported rss ${Math.round(event.oomRss / (1024 * 1024))} MB`;
+      const reason = event.reason ? `; ${event.reason}` : '';
+      log(`${dot} ${subject} (pid ${event.pid}) died: ${event.cause}${killer}${lastMemory}${reportedMemory}${reason}`);
+      break;
+    }
     case 'test_suite_verification':
       if (event.executionSummary) {
         log(

@@ -101,12 +101,10 @@ describe('Task 14 — RestartRequester: marker → release → exit ordering', (
 
     // Spy on writeRestartMarker and make it throw
     let writeCallCount = 0;
-    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(
-      async () => {
-        writeCallCount++;
-        throw new Error('Simulated marker write failure');
-      },
-    );
+    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(async () => {
+      writeCallCount++;
+      throw new Error('Simulated marker write failure');
+    });
 
     const requester = createRestartRequester(daemonDir, mockLog, mockLock, mockProcess);
 
@@ -189,11 +187,9 @@ describe('Task 14 — RestartRequester: marker → release → exit ordering', (
     const mockLog = () => {};
 
     // Spy on writeRestartMarker to make it throw
-    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(
-      async () => {
-        throw new Error('Marker write failed');
-      },
-    );
+    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(async () => {
+      throw new Error('Marker write failed');
+    });
 
     const requester = createRestartRequester(daemonDir, mockLog, mockLock, mockProcess);
 
@@ -689,8 +685,8 @@ describe('Task 14 — RestartRequester: marker → release → exit ordering', (
 
     // Verify error was logged
     expect(logs.length).toBeGreaterThan(0);
-    const errorLogged = logs.some((msg) =>
-      msg.includes('respawn') || msg.includes('failed') || msg.includes('trigger')
+    const errorLogged = logs.some(
+      (msg) => msg.includes('respawn') || msg.includes('failed') || msg.includes('trigger'),
     );
     expect(errorLogged).toBe(true);
   });
@@ -742,11 +738,9 @@ describe('Task 14 — RestartRequester: marker → release → exit ordering', (
     };
 
     // Spy on writeRestartMarker and make it throw
-    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(
-      async () => {
-        throw new Error('Marker write failed: EACCES permission denied');
-      },
-    );
+    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(async () => {
+      throw new Error('Marker write failed: EACCES permission denied');
+    });
 
     const requester = createRestartRequester(daemonDir, mockLog, mockLock, mockProcess, {
       relink: mockRelink,
@@ -773,8 +767,8 @@ describe('Task 14 — RestartRequester: marker → release → exit ordering', (
 
     // Verify error was logged
     expect(logMessages.length).toBeGreaterThan(0);
-    const errorLogged = logMessages.some((msg) =>
-      msg.includes('marker write failed') || msg.includes('permission') || msg.includes('EACCES')
+    const errorLogged = logMessages.some(
+      (msg) => msg.includes('marker write failed') || msg.includes('permission') || msg.includes('EACCES'),
     );
     expect(errorLogged).toBe(true);
 
@@ -826,11 +820,9 @@ describe('Task 14 — RestartRequester: marker → release → exit ordering', (
     };
 
     // Spy on writeRestartMarker and make it throw
-    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(
-      async () => {
-        throw new Error('Marker write failed: fs quota exceeded');
-      },
-    );
+    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(async () => {
+      throw new Error('Marker write failed: fs quota exceeded');
+    });
 
     // Headless mode: relink provided but NO triggerSelfRestart
     const requester = createRestartRequester(daemonDir, mockLog, mockLock, mockProcess, {
@@ -854,9 +846,7 @@ describe('Task 14 — RestartRequester: marker → release → exit ordering', (
 
     // Verify error was logged
     expect(logMessages.length).toBeGreaterThan(0);
-    const errorLogged = logMessages.some((msg) =>
-      msg.includes('Marker write failed') || msg.includes('quota')
-    );
+    const errorLogged = logMessages.some((msg) => msg.includes('Marker write failed') || msg.includes('quota'));
     expect(errorLogged).toBe(true);
 
     // Verify marker was NOT created (due to the write failure)
@@ -1158,11 +1148,9 @@ describe('Task 4 (RED) — RestartRequester returns { fired: boolean }', () => {
     const mockLog = vi.fn();
 
     // Spy on writeRestartMarker and make it throw
-    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(
-      async () => {
-        throw new Error('EACCES: permission denied');
-      },
-    );
+    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(async () => {
+      throw new Error('EACCES: permission denied');
+    });
 
     const requester = createRestartRequester(daemonDir, mockLog, mockLock, mockProcess, {
       relink: mockRelink,
@@ -1217,11 +1205,9 @@ describe('Task 4 (RED) — RestartRequester returns { fired: boolean }', () => {
     const mockLog = vi.fn();
 
     // Spy on writeRestartMarker and make it throw
-    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(
-      async () => {
-        throw new Error('ENOSPC: no space left on device');
-      },
-    );
+    const writeSpy = vi.spyOn(restartIntentModule, 'writeRestartMarker').mockImplementation(async () => {
+      throw new Error('ENOSPC: no space left on device');
+    });
 
     // Headless mode: relink provided but NO triggerSelfRestart
     const requester = createRestartRequester(daemonDir, mockLog, mockLock, mockProcess, {
@@ -1245,4 +1231,39 @@ describe('Task 4 (RED) — RestartRequester returns { fired: boolean }', () => {
 
     writeSpy.mockRestore();
   });
+
+  it.each([
+    ['successful headless restart', 'success', 0, false],
+    ['headless relink failure', 'relink-failure', 1, false],
+    ['headless marker-write failure', 'marker-failure', 1, false],
+    ['headless restart with failed recorder', 'success', 0, true],
+  ] as const)(
+    '%s records shutdown before releasing its lock and exiting',
+    async (_name, branch, exitCode, recorderFails) => {
+      const { createRestartRequester } = await import('../../src/daemon-cli.js');
+      const restartIntentModule = await import('../../src/engine/restart-intent.js');
+      const callOrder: string[] = [];
+      const lock = { releaseSync: () => callOrder.push('release') };
+      const process = { exit: (code: number) => callOrder.push(`exit(${code})`) } as unknown as NodeJS.Process;
+      const recordShutdown = async () => {
+        callOrder.push('shutdown');
+        if (recorderFails) throw new Error('sampler unavailable');
+      };
+      const relink = async () => {
+        if (branch === 'relink-failure') throw new Error('relink unavailable');
+      };
+      const writeSpy =
+        branch === 'marker-failure'
+          ? vi.spyOn(restartIntentModule, 'writeRestartMarker').mockRejectedValue(new Error('marker unavailable'))
+          : undefined;
+
+      try {
+        const requester = createRestartRequester(daemonDir, () => {}, lock, process, { relink, recordShutdown });
+        await requester({ fromIdentity: 'old', targetIdentity: 'new' });
+        expect(callOrder).toEqual(['shutdown', 'release', `exit(${exitCode})`]);
+      } finally {
+        writeSpy?.mockRestore();
+      }
+    },
+  );
 });

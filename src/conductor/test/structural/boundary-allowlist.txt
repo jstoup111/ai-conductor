@@ -85,6 +85,7 @@ engine/daemon-backlog.ts -> clock
 engine/daemon-backlog.ts -> filesystem
 engine/daemon-backlog.ts -> process
 engine/daemon-dashboard.ts -> filesystem
+engine/daemon-death-attribution.ts -> filesystem
 engine/daemon-deps.ts -> clock
 engine/daemon-deps.ts -> filesystem
 engine/daemon-deps.ts -> git
@@ -251,6 +252,7 @@ engine/monitor-cli.ts -> process
 engine/monitor/deferrals.ts -> clock
 engine/monitor/deferrals.ts -> filesystem
 engine/monitor/halt-inventory.ts -> filesystem
+engine/oom-evidence.ts -> process
 engine/otel/delivery-classifier.ts -> otel
 engine/otel/metrics-listener.ts -> clock
 engine/otel/otel-visualizer.ts -> clock
@@ -293,6 +295,7 @@ engine/prd-audit-projection.ts -> filesystem
 engine/prd-audit-verdict-store.ts -> filesystem
 engine/prd-widening-offers.ts -> clock
 engine/preflight.ts -> filesystem
+engine/process-memory.ts -> filesystem
 engine/project-prelude.ts -> clock
 engine/project-prelude.ts -> filesystem
 engine/project-prelude.ts -> process

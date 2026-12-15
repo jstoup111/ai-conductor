@@ -27,6 +27,7 @@ anything.
 | `daemon status` shows `killed by …`, `exited …`, or `exit cause unknown` | [Orphaned process or session](#orphaned-process-or-session) |
 | `daemon status` shows `⏳ restart-pending` | [A restart is queued](#a-restart-is-queued) |
 | `daemon status` shows `⏸ paused (process dead)` | [A paused daemon that looks dead](#a-paused-daemon-that-looks-dead) |
+| `died: oom-kill`, `died: heap-exhaustion`, `died: unexplained`, or `died: unconfirmed` in the daemon log, or a dispatch error naming an `out-of-memory killer` | [Memory exhaustion and OOM kills](#memory-exhaustion-and-oom-kills) |
 | The same feature fails identically on every start | [Spin loops](#spin-loops) |
 | `corrupt ledger ledger=… quarantine=…` or a ledger lease timeout | [Corrupt intake ledger or stuck ledger lease](#corrupt-intake-ledger-or-stuck-ledger-lease) |
 | `[daemon] stale supervisor at idle — …`, `executor <slug> protocol mismatch`, or `(older than current)` in `daemon status` | [Stale engine](#stale-engine) |
@@ -45,7 +46,7 @@ ai-conductor daemon logs --lines 100
 `daemon status` sweeps the project registry and prints, per repo: state badge, name, path, pid,
 start time, `version:<engine-version-id>`, pause metadata, the last log line with its mtime, and
 `session:up|down`. A dead pane or stale pid also names its witnessed exit signal or code when available;
-every recorded boundary sample adds the latest RSS and timestamp. It exits 0 for the sweep itself — stale and missing entries are *reported*,
+the daemon's newest own memory sample adds its RSS and timestamp. It exits 0 for the sweep itself — stale and missing entries are *reported*,
 not treated as command failures. It exits 1 only when the registry itself cannot be read. An
 empty registry prints `No projects registered.` followed by a hint to register one.
 
@@ -209,6 +210,49 @@ ledger ledger=… quarantine=…`, and the intake loop refuses to proceed. A stu
 blocks every ledger operation, including read-only `list` and `get`. Do not delete either the
 ledger or the lease directory before diagnosing — recovery is in
 [corrupt intake ledger or stuck ledger lease](corrupt-intake-ledger.md).
+
+### Memory exhaustion and OOM kills
+
+**Symptom:** the daemon log shows a line such as
+`executor-child <slug> (pid <n>) died: oom-kill by kernel; last rss <MB> MB at <time>; reported rss <MB> MB`,
+or `daemon (pid <n>) died: …` at the start of a new daemon run. A dispatch fails with a reason
+such as `kernel out-of-memory killer killed executor; last observed resident memory <bytes>`.
+
+**Diagnosis:** each line is one `process_death_attributed` event in `.daemon/events.jsonl`. Read
+its `cause`:
+
+| `cause` | Meaning |
+| --- | --- |
+| `oom-kill` | A journal record confirms the kill. `killer` is `kernel` (matched by pid) or, for the daemon only, `systemd-oomd` (matched by control group). |
+| `heap-exhaustion` | Exit code 134 or `SIGABRT`: the process exhausted its V8 heap. The journal is not read. |
+| `unexplained` | An unrequested `SIGKILL`, and the readable journal holds no matching out-of-memory record. |
+| `unconfirmed` | The journal could not be read. `reason` is `journal reader is missing`, `journal reader exited with exit code <n>`, `journal reader exceeded five seconds`, or `journal reader exceeded its output buffer`. |
+
+An executor-child death is recorded when the child exits by a `SIGKILL` the supervisor did not
+send, or by a heap abort. The previous daemon's death is recorded at the next continuous start,
+before dispatch, when its newest own sample in the last 4 MiB of `.daemon/events.jsonl` is not a
+`shutdown` sample. Stops, signals, bounded-run completion, and self-restarts write that `shutdown`
+sample, so they record no death.
+
+To see growth before the death, read the `daemon_memory_sample` events for the pid. A continuous
+daemon samples itself and every running executor-child every 15 seconds and records a reading on
+first sight, on a change of 10 percent or more, or five minutes after the last record:
+
+```bash
+grep '"daemon_memory_sample"' .daemon/events.jsonl | grep '"pid":<pid>' | tail -20
+```
+
+`source` is `daemon` or `executor-child`; `boundary` is `interval`, `started`, `completed`, or
+`shutdown`; `controlGroup` is the cgroup path `systemd-oomd` acts on.
+
+**Recovery:**
+
+- Daemon `heap-exhaustion`: raise [`daemon_heap_limit_mb`](../reference/configuration.md#daemon_heap_limit_mb), then run `ai-conductor daemon restart`.
+- `oom-kill`: the host or its cgroup ran out of memory. Free memory or raise the cgroup limit, then let the daemon re-dispatch the failed feature.
+- `unconfirmed`: make `journalctl` readable by the daemon's user so later deaths can be confirmed.
+- Steady growth in one feature's executor-child samples is a defect: file the samples with `/intake`.
+
+**Confirm:** after the re-dispatch, the daemon log shows no new `died:` line for the feature.
 
 ### Spin loops
 

@@ -755,6 +755,39 @@ describe('engine/daemon-observe-cli', () => {
       expect(out[0]).not.toContain('exit cause');
     });
 
+    // Covers: S1.9
+    it('selects the newest daemon-source memory sample rather than a newer executor-child sample', async () => {
+      const repo = join(root, 'daemon-source-memory');
+      await mkdir(join(repo, '.daemon'), { recursive: true });
+      await writePidfile(repo, { pid: 43 });
+      await writeFile(
+        join(repo, '.daemon', 'events.jsonl'),
+        [
+          { type: 'daemon_memory_sample', source: 'daemon', rss: 128 * 1024 * 1024, ts: '2026-09-23T12:01:00.000Z' },
+          {
+            type: 'daemon_memory_sample',
+            source: 'executor-child',
+            rss: 512 * 1024 * 1024,
+            ts: '2026-09-23T12:02:00.000Z',
+          },
+        ]
+          .map((event) => JSON.stringify(event))
+          .join('\n') + '\n',
+        'utf8',
+      );
+      const out: string[] = [];
+
+      const result = await runDaemonStatus({
+        registryPath: await registry([record('daemon-source-memory', repo)]),
+        kill: ALIVE,
+        out: (line) => out.push(line),
+      });
+
+      expect(result.rows[0]?.lastMemorySample).toMatchObject({ source: 'daemon', rss: 128 * 1024 * 1024 });
+      expect(out[0]).toContain('mem 128 MB at 2026-09-23T12:01:00.000Z');
+      expect(out[0]).not.toContain('mem 512 MB');
+    });
+
     it("renders unknown rather than another pid's exit cause and reports malformed lines once", async () => {
       const repo = join(root, 'unknown-exit');
       await mkdir(join(repo, '.daemon'), { recursive: true });
