@@ -88,11 +88,19 @@ describe('direct policy artifact approval', () => {
         operator: 'operator',
         targetRevision: 'abc123',
       });
-      await expect(directPolicyApprovalStorePath(featureRoot, async () => ({ version: 'v1', repository: root, feature: 'feature' }))).resolves.toBe(
-        join(root, '.daemon', 'policy-approvals', 'feature.json'),
-      );
       await expect(
-        readDirectPolicyArtifactApprovals(featureRoot, async () => ({ version: 'v1', repository: root, feature: 'feature' })),
+        directPolicyApprovalStorePath(featureRoot, async () => ({
+          version: 'v1',
+          repository: root,
+          feature: 'feature',
+        })),
+      ).resolves.toBe(join(root, '.daemon', 'policy-approvals', 'feature.json'));
+      await expect(
+        readDirectPolicyArtifactApprovals(featureRoot, async () => ({
+          version: 'v1',
+          repository: root,
+          feature: 'feature',
+        })),
       ).resolves.toEqual([receipt]);
     } finally {
       await rm(root, { recursive: true, force: true });
