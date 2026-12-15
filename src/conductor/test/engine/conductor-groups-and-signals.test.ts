@@ -6943,20 +6943,30 @@ describe('engine/conductor', () => {
           }),
         };
 
+        // These represent independent conductor worktrees.  Share only the
+        // episode being coordinated; sharing a project root also shares
+        // .pipeline artifacts and can let one fixture short-circuit the other.
+        const conductorARoot = join(dir, 'conductor-a');
+        const conductorBRoot = join(dir, 'conductor-b');
+        await Promise.all([
+          mkdir(conductorARoot, { recursive: true }),
+          mkdir(conductorBRoot, { recursive: true }),
+        ]);
+
         const conductorA = new Conductor({
-          stateFilePath: join(dir, 'state-a.json'),
+          stateFilePath: join(conductorARoot, 'state.json'),
           stepRunner: runnerA,
           events,
-          projectRoot: dir,
+          projectRoot: conductorARoot,
           maxRetries: 2,
           rateLimitEpisode: sharedEpisode,
         });
 
         const conductorB = new Conductor({
-          stateFilePath: join(dir, 'state-b.json'),
+          stateFilePath: join(conductorBRoot, 'state.json'),
           stepRunner: runnerB,
           events,
-          projectRoot: dir,
+          projectRoot: conductorBRoot,
           maxRetries: 2,
           rateLimitEpisode: sharedEpisode,
         });
