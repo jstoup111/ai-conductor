@@ -1,5 +1,6 @@
 // Covers: task:4
 import { execFile as execFileCallback } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import { parseChildId } from '../../src/engine/child-context.js';
 import { resolveActiveChild } from '../../src/engine/child-cursor.js';
 import { EventPersister } from '../../src/engine/event-persister.js';
 import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
+import { readKickbackLedger } from '../../src/engine/kickback-ledger.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { writeSliceTopologyFixture } from './slice-topology-fixture.js';
@@ -126,6 +128,79 @@ describe('BUILD no-work-owed dispatch boundary', () => {
       ).toHaveLength(1);
     },
   );
+
+  it('publishes an interrupted settle before persisting BUILD done, so a second interruption stays recoverable', async () => {
+    const { root, statePath } = await storedFlatNoWorkVerdict();
+    const emitter = new ConductorEventEmitter();
+    const buildStatusAtCompletion: unknown[] = [];
+    emitter.on('step_completed', (event) => {
+      if (event.type === 'step_completed' && event.step === 'build')
+        buildStatusAtCompletion.push(JSON.parse(readFileSync(statePath, 'utf8')).build);
+    });
+
+    await new Conductor({
+      projectRoot: root,
+      stateFilePath: statePath,
+      mode: 'auto',
+      verifyArtifacts: false,
+      events: emitter,
+      stepRunner: {
+        run: vi.fn(async () => {
+          throw new Error('unexpected dispatch');
+        }),
+      },
+    }).run();
+
+    expect(buildStatusAtCompletion).toEqual(['in_progress']);
+    expect(JSON.parse(await readFile(statePath, 'utf8'))).toMatchObject({ build: 'done' });
+  });
+
+  it('discharges a flat feature suite kickback when the repaired suite passes', async () => {
+    const { root, statePath } = await storedFlatNoWorkVerdict();
+    const settled = JSON.parse(await readFile(statePath, 'utf8')) as Record<string, unknown>;
+    await writeFile(statePath, JSON.stringify({ ...settled, build: 'done', test_suite: 'pending' }));
+    const stop = 'stop after the suite settles';
+    const calls: string[] = [];
+    const ensure = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'FAILED', reason: 'nonzero_exit', message: 'suite failure' })
+      .mockResolvedValue({ status: 'REUSED', evidence: {} });
+
+    await new Conductor({
+      projectRoot: root,
+      stateFilePath: statePath,
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: false,
+      events: new ConductorEventEmitter(),
+      fromStep: 'test_suite',
+      stepRunner: {
+        run: vi.fn(async (step) => {
+          calls.push(step);
+          if (step !== 'build') throw new Error(stop);
+          await writeFile(join(root, 'fixture.txt'), 'repaired\n');
+          await git(root, ['add', 'fixture.txt']);
+          await git(root, ['commit', '-qm', 'repair suite failure', '-m', 'Task: 1']);
+          return { success: true };
+        }),
+      },
+      fullSuiteVerifier: { ensure, inspect: async () => ({ status: 'CURRENT' as const, evidence: {} as never }) },
+      config: { kickback_escalation: { enabled: false } } as never,
+    } as never)
+      .run()
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== stop) throw error;
+      });
+
+    expect(calls[0]).toBe('build');
+    expect(ensure).toHaveBeenCalledTimes(2);
+    expect((await readKickbackLedger(root)).gates.test_suite).toMatchObject({
+      count: 1,
+      cumulative: 1,
+      priorVerdict: true,
+      lastReason: expect.stringContaining('suite failure'),
+    });
+  });
 
   it('does not let another execution child suppress an interrupted flat settle event', async () => {
     const { root, statePath } = await storedFlatNoWorkVerdict(true, 1);

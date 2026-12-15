@@ -10,8 +10,12 @@ import { Conductor, type StepRunner } from '../../../src/engine/conductor.js';
 import { startChild } from '../../../src/engine/child-lifecycle.js';
 import { parseChildId } from '../../../src/engine/child-context.js';
 import { EventPersister } from '../../../src/engine/event-persister.js';
-import { readVerdict } from '../../../src/engine/gate-verdicts.js';
+import { readVerdict, writeVerdict } from '../../../src/engine/gate-verdicts.js';
 import { kickbackLedgerPathFor, readKickbackLedger } from '../../../src/engine/kickback-ledger.js';
+import { makeGitRunner } from '../../../src/engine/rebase.js';
+import { admitRound } from '../../../src/engine/routing/round-admission.js';
+import { createRouteRecord } from '../../../src/engine/routing/route-record-store.js';
+import { parseRoundId } from '../../../src/engine/routing/route-types.js';
 import { ALL_STEPS } from '../../../src/engine/steps.js';
 import { ConductorEventEmitter } from '../../../src/ui/events.js';
 import { writeSliceTopologyFixture } from '../slice-topology-fixture.js';
@@ -177,5 +181,72 @@ describe('routed revalidation no-work settlement', () => {
     const builds = (await persistedEvents(root)).filter((event) => event.step === 'build');
     expect(builds.filter((event) => event.type === 'step_started')).toHaveLength(1);
     expect((await readKickbackLedger(root, sibling)).gates.test_suite).toMatchObject(siblingEntry);
+  });
+
+  it('settles a restaged host afresh instead of accepting a no-work verdict stamped by an earlier round', async () => {
+    const { root, statePath, childStatePath } = await activeChildFixture();
+    const restaged = JSON.parse(await readFile(childStatePath, 'utf8')) as Record<string, unknown>;
+    await writeFile(childStatePath, JSON.stringify({ ...restaged, build: 'pending', test_suite: 'done' }));
+    await writeFile(statePath, JSON.stringify({ ...restaged, build: 'pending', test_suite: 'done' }));
+    const earlierCheckedAt = Date.now() - 500;
+    await writeVerdict(
+      root,
+      'build',
+      { satisfied: true, outcome: 'no-work-owed', origin: 'dispatch-boundary', checkedAt: earlierCheckedAt },
+      activeChild,
+      { routedRound: 'r1' },
+    );
+    const currentRound = parseRoundId('r2')!;
+    const created = await createRouteRecord(root, 'demo', {
+      roundId: currentRound,
+      kind: 'audit',
+      sealedAuthored: 0,
+      items: [],
+      allocation: { [activeChild]: { remTaskIds: [], blockBodies: [] } },
+    });
+    if (created.kind !== 'created') throw new Error(`route fixture creation failed: ${created.kind}`);
+    await expect(
+      admitRound(root, 'demo', created.record, activeChild, { git: makeGitRunner(root) }),
+    ).resolves.toMatchObject({ kind: 'admitted' });
+
+    const calls: string[] = [];
+    await new Conductor({
+      projectRoot: root,
+      stateFilePath: statePath,
+      mode: 'auto',
+      verifyArtifacts: false,
+      events: new ConductorEventEmitter(),
+      config: { stacked_prs: { enabled: true, max_slices: 2, route_whole_feature_fixes: true } },
+      // The host is already entered; entry itself is not under test.
+      childRegionLifecycle: {
+        resolveActiveChild: async () => ({
+          kind: 'repair-pending' as const,
+          child: sibling,
+          position: sibling,
+          isLeaf: true,
+          branch: 'feat/daemon-demo',
+          repairChildren: [activeChild],
+          routedRepair: { child: activeChild, roundId: currentRound },
+        }),
+        enterHostRegion: async () => ({ kind: 'resume', pinnedBase: 'a'.repeat(40) }) as never,
+        enterChildRegion: async () => ({ kind: 'completed' }) as never,
+      },
+      stepRunner: {
+        run: vi.fn(async (step) => {
+          calls.push(step);
+          throw new Error(STOP);
+        }),
+      },
+    })
+      .run()
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== STOP) throw error;
+      });
+
+    expect(calls).not.toContain('build');
+    const verdict = await readVerdict(root, 'build', activeChild);
+    expect(verdict).toMatchObject({ satisfied: true, outcome: 'no-work-owed', routedRound: 'r2' });
+    expect(verdict?.checkedAt).toBeGreaterThan(earlierCheckedAt);
+    expect(JSON.parse(await readFile(childStatePath, 'utf8'))).toMatchObject({ build: 'done' });
   });
 });

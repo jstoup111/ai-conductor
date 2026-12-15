@@ -2411,6 +2411,28 @@ export class Conductor {
     });
   }
 
+  /**
+   * Mark `gate`'s pending kickback baseline consumed in the ledger of the
+   * execution scope that recorded it (flat feature or active child), keeping
+   * its budget history. Returns the baseline as it stood, or undefined when
+   * none was pending.
+   */
+  private async consumePendingKickbackBaseline(gate: StepName) {
+    return updateKickbackLedger(
+      this.projectRoot,
+      (ledger) => {
+        const entry = ledger.gates[gate];
+        if (!entry || entry.priorVerdict) return { result: undefined };
+        return {
+          ledger: { ...ledger, gates: { ...ledger.gates, [gate]: { ...entry, priorVerdict: true } } },
+          result: entry,
+        };
+      },
+      gate,
+      this.activeRegionChild,
+    );
+  }
+
   private async settleBuildNoWorkOwed(
     state: ConductState,
     completionContext: CompletionContext,
@@ -2423,9 +2445,11 @@ export class Conductor {
       retainReplayPreservation: false,
     });
     if (!verdict.satisfied) return false;
+    // Publish before persisting `done`: a `done` BUILD skips the recovery
+    // branch, so events left unpublished after that write would be lost.
+    await this.emitMissingBuildNoWorkOwedEvents(verdict, emit);
     await this.saveConductorStepStatus(state, 'build', 'done');
     state.build = 'done';
-    await this.emitMissingBuildNoWorkOwedEvents(verdict, emit);
     return true;
   }
 
@@ -9545,22 +9569,7 @@ export class Conductor {
       // Consume the baseline before checking it, in the SAME lease transaction
       // that read it. A later, unrelated failure must not reuse this one even
       // if the current check throws or halts.
-      const ctx = await updateKickbackLedger(
-        this.projectRoot,
-        (ledger) => {
-          const entry = ledger.gates[sourceGate];
-          if (!entry || entry.priorVerdict) return { result: undefined };
-          return {
-            ledger: {
-              ...ledger,
-              gates: { ...ledger.gates, [sourceGate]: { ...entry, priorVerdict: true } },
-            },
-            result: entry,
-          };
-        },
-        sourceGate,
-        this.activeRegionChild,
-      );
+      const ctx = await this.consumePendingKickbackBaseline(sourceGate);
       if (!ctx) return { halt: false };
       const [treeAfter, resolvedAfter] = await Promise.all([
         currentTreeHash(this.projectRoot),
@@ -10049,10 +10058,18 @@ export class Conductor {
             const noWork = await this.checkBuildNoWorkOwed(state, completionContext);
             if (noWork.kind === 'no-work-owed') {
               const priorVerdict = await readVerdict(this.projectRoot, step.name, this.activeRegionChild);
-              if (priorVerdict?.satisfied && priorVerdict.outcome === 'no-work-owed') {
+              // A routed host keeps earlier rounds' verdicts when it is
+              // restaged. Only one stamped by the current round is an
+              // interrupted settle; any other is settled afresh below.
+              const routedRound = await this.routedRoundForActiveChild(state);
+              if (
+                priorVerdict?.satisfied &&
+                priorVerdict.outcome === 'no-work-owed' &&
+                (routedRound === undefined || priorVerdict.routedRound === routedRound)
+              ) {
+                await this.emitMissingBuildNoWorkOwedEvents(priorVerdict, emitTracked);
                 await this.saveConductorStepStatus(state, step.name, 'done');
                 state[step.name] = 'done';
-                await this.emitMissingBuildNoWorkOwedEvents(priorVerdict, emitTracked);
                 continue;
               }
               if (await this.settleBuildNoWorkOwed(state, completionContext, 'dispatch-boundary', emitTracked))
@@ -18093,24 +18110,7 @@ export class Conductor {
           // A passing suite consumes the no-op baseline its prior failure
           // created, while retaining its durable budget history for future
           // failures and recovery diagnostics.
-          if (step.name === 'test_suite' && this.activeRegionChild !== undefined) {
-            await updateKickbackLedger(
-              this.projectRoot,
-              (ledger) => {
-                const entry = ledger.gates.test_suite;
-                if (!entry || entry.priorVerdict) return { result: false };
-                return {
-                  ledger: {
-                    ...ledger,
-                    gates: { ...ledger.gates, test_suite: { ...entry, priorVerdict: true } },
-                  },
-                  result: true,
-                };
-              },
-              'test_suite',
-              this.activeRegionChild,
-            );
-          }
+          if (step.name === 'test_suite') await this.consumePendingKickbackBaseline('test_suite');
 
           // For complexity + worktree, 'done' (and tier / worktree fields) are
           // written atomically in their engine handlers. `rebase` is also
@@ -18177,28 +18177,30 @@ export class Conductor {
               completedBuildMadeProgress ? 'succeeded-with-progress' : 'succeeded-without-progress',
             );
           }
-          await emitTracked({
-            type: 'step_completed',
-            step: step.name,
-            status: 'done',
-            tail,
-            tokenUsage: stepResult?.tokenUsage,
-            model: stepResult?.model,
-            ...(stepResult?.effort !== undefined && { effort: stepResult.effort }),
-            ...(state.complexity_tier !== undefined && { tier: state.complexity_tier }),
-            unmetered: stepResult?.tokenUsage ? undefined : true,
-            preferredProvider: stepResult?.preferredProvider,
-            actualProvider: stepResult?.actualProvider,
-            ...(step.name === 'build' && {
-              treeBefore: treeHashBeforeBuild,
-              treeAfter: completedBuildTreeAfter,
-            }),
-            ...(stepResult?.observedIntervals ? { observedIntervals: stepResult.observedIntervals } : {}),
-            ...(stepResult?.managedGhObservationCoverage
-              ? { managedGhObservationCoverage: stepResult.managedGhObservationCoverage }
-              : {}),
-            executionContext: serialExecutionContext,
-          });
+          // A no-work-owed settle already published this BUILD's completion.
+          if (!(step.name === 'build' && buildNoWorkOwedSettled))
+            await emitTracked({
+              type: 'step_completed',
+              step: step.name,
+              status: 'done',
+              tail,
+              tokenUsage: stepResult?.tokenUsage,
+              model: stepResult?.model,
+              ...(stepResult?.effort !== undefined && { effort: stepResult.effort }),
+              ...(state.complexity_tier !== undefined && { tier: state.complexity_tier }),
+              unmetered: stepResult?.tokenUsage ? undefined : true,
+              preferredProvider: stepResult?.preferredProvider,
+              actualProvider: stepResult?.actualProvider,
+              ...(step.name === 'build' && {
+                treeBefore: treeHashBeforeBuild,
+                treeAfter: completedBuildTreeAfter,
+              }),
+              ...(stepResult?.observedIntervals ? { observedIntervals: stepResult.observedIntervals } : {}),
+              ...(stepResult?.managedGhObservationCoverage
+                ? { managedGhObservationCoverage: stepResult.managedGhObservationCoverage }
+                : {}),
+              executionContext: serialExecutionContext,
+            });
 
           // Store PR URL from finish step output. Prefer state-file write
           // (skill-authored, survives recovery/interactive fixes), fall back to
