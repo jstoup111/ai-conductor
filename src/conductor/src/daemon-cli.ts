@@ -1610,7 +1610,16 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   installDaemonProcessServices({ projectRoot, events });
   // The predecessor attribution happens before the first dispatch. Subscribe
   // now: TerminalSubscriber does not replay events that predate attachment.
-  const renderDaemonEventOnRootBus = (event: ConductorEvent) => renderDaemonEvent(event, log);
+  // Feature events have already been rendered through their slug-aware proxy
+  // listener before ForwardingEventEmitter projects them onto this root bus.
+  // Keep this direct root listener consistent with TerminalSubscriber below:
+  // rendering forwarded events here would produce a second, untagged line.
+  let renderRootEventsBeforeSubscriberStarts = true;
+  const renderDaemonEventOnRootBus = (event: ConductorEvent) => {
+    if (!renderRootEventsBeforeSubscriberStarts) return;
+    if (isForwardedFromFeature(event)) return;
+    renderDaemonEvent(event, log);
+  };
   for (const type of renderedEventTypes()) events.on(type, renderDaemonEventOnRootBus);
   // Both daemon-only occurrences and forwarded feature events share one bus;
   // the sibling ledger deliberately persists only daemon-origin copies.
@@ -1726,6 +1735,11 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
     async stop() {},
   };
   subscriber.start([daemonLogRenderer]);
+  // The direct root listener above covers startup occurrences that predate the
+  // subscriber. Once it is attached, TerminalSubscriber is the sole root
+  // renderer so daemon-owned events (including OTel lifecycle errors) cannot
+  // be printed twice.
+  renderRootEventsBeforeSubscriberStarts = false;
   const readOnlyReviewCapabilityProbe = opts.probeReadOnlyReviewCapability ?? probeReadOnlyReviewCapability;
   const readOnlyReviewCapabilities = Object.freeze(
     Object.fromEntries(
