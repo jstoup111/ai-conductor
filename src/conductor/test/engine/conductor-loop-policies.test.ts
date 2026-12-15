@@ -2679,8 +2679,8 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
     );
   });
 
-  // Covers: task:18
-  it('clears the stale-citation halt marker before a halt-clear re-kick', async () => {
+  // Covers: task:2
+  it('bounds changing stale citations across a halt-clear re-kick', async () => {
     await seedToBuildStep();
     const seededResult = await readState(statePath);
     if (!seededResult.ok) throw new Error(seededResult.error.message);
@@ -2694,7 +2694,7 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
 
     const child3 = parseChildId(3)!;
     const child4 = parseChildId(4)!;
-    const caseId = 'case-settled-by-child-4';
+    const caseIds = ['case-a-settled-by-child-4', 'case-b-settled-by-child-4'] as const;
     const feature = { version: 'v1', repository: 'acme/conductor', feature: 'stale-citation' };
     const emptyStore = {
       version: 'v4',
@@ -2709,7 +2709,7 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
       ...emptyStore,
       cases: [
         {
-          id: caseId,
+          id: caseIds[0] as string,
           domain: 'build_review',
           disposition: 'act',
           priority: 'high',
@@ -2721,6 +2721,12 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
         },
       ],
     };
+    resolvedStore.cases.push({
+      ...resolvedStore.cases[0]!,
+      id: caseIds[1],
+      sources: [{ sourceId: 'testQuality:case-b', outcome: 'acted', recordedAt: '2026-11-20T00:00:00.000Z' }],
+      effect: { id: 'effect-case-b', kind: 'action', status: 'applied', workOrderId: 'order-case-b' },
+    });
     for (const [child, store] of [
       [child3, emptyStore],
       [child4, resolvedStore],
@@ -2731,61 +2737,55 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
         JSON.stringify(store),
       );
     }
-    await writeFile(
-      join(dir, '.pipeline', 'events.jsonl'),
-      [1, 2]
-        .map((attempt) =>
-          JSON.stringify({
-            type: 'build_stall_stale_citation',
-            caseId,
-            stalledChild: child3,
-            ownerChild: child4,
-            state: 'resolved',
-            resolvedTasks: 0,
-            attempt,
+    const firstCases = [caseIds[0], caseIds[1], caseIds[0], caseIds[1], caseIds[0]];
+    const runStalledBuild = async (citationSequence: readonly string[], retryLimit: number) => {
+      const phaseEvents = new ConductorEventEmitter();
+      const phasePersister = new EventPersister(join(dir, '.pipeline', 'events.jsonl'), phaseEvents);
+      phasePersister.start();
+      let builds = 0;
+      let conductor: Conductor;
+      conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName) => {
+            if (step === 'build') {
+              const caseId = citationSequence[builds++];
+              if (!caseId) throw new Error('unexpected BUILD dispatch after stale-citation halt');
+              (conductor as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
+              await writeFile(join(dir, '.pipeline', 'halt-user-input-required'), `Do not repeat ${caseId}.`);
+              await writeFile(
+                join(dir, '.pipeline', 'children', String(child3), 'task-status.json'),
+                JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
+              );
+              await writeFile(
+                join(dir, '.pipeline', 'task-status.json'),
+                JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
+              );
+            }
+            return { success: true };
           }),
-        )
-        .join('\n') + '\n',
-    );
+        },
+        events: phaseEvents,
+        projectRoot: dir,
+        fromStep: 'build',
+        mode: 'auto',
+        daemon: true,
+        verifyArtifacts: true,
+        maxRetries: retryLimit,
+        childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
+      });
+      (conductor as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
+      try {
+        await conductor.run();
+        return builds;
+      } finally {
+        phasePersister.stop();
+      }
+    };
 
-    const firstEvents = new ConductorEventEmitter();
-    const firstPersister = new EventPersister(join(dir, '.pipeline', 'events.jsonl'), firstEvents);
-    firstPersister.start();
-    let first: Conductor;
-    first = new Conductor({
-      stateFilePath: statePath,
-      stepRunner: {
-        run: vi.fn(async (step: StepName) => {
-          if (step === 'build') {
-            (first as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-            await writeFile(join(dir, '.pipeline', 'halt-user-input-required'), `Do not repeat ${caseId}.`);
-            await writeFile(
-              join(dir, '.pipeline', 'children', String(child3), 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
-            );
-            await writeFile(
-              join(dir, '.pipeline', 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'pending' }] }),
-            );
-          }
-          return { success: true };
-        }),
-      },
-      events: firstEvents,
-      projectRoot: dir,
-      mode: 'auto',
-      daemon: true,
-      verifyArtifacts: true,
-      maxRetries: 1,
-      childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
-    });
-    (first as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-    try {
-      await first.run();
-    } finally {
-      firstPersister.stop();
-    }
+    const firstBuilds = await runStalledBuild(firstCases, 5);
 
+    expect(firstBuilds).toBe(5);
     await expect(readFile(join(dir, '.pipeline', 'halt-user-input-required'), 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     });
@@ -2793,57 +2793,17 @@ describe('stall remediation gated to daemon halt_marker only (Task 11)', () => {
     await rm(join(dir, '.pipeline', 'HALT'), { force: true });
     await rm(join(dir, '.pipeline', 'HALT.class'), { force: true });
 
-    const reKickEvents = new ConductorEventEmitter();
-    const reKickStalls: string[] = [];
-    reKickEvents.on('build_stall', (event) => {
-      if (event.type === 'build_stall') reKickStalls.push(event.reason);
-    });
-    let reKick: Conductor;
-    reKick = new Conductor({
-      stateFilePath: statePath,
-      stepRunner: {
-        run: vi.fn(async (step: StepName) => {
-          if (step === 'build') {
-            (reKick as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-            await writeFile(
-              join(dir, '.pipeline', 'children', String(child3), 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'completed' }] }),
-            );
-            await writeFile(
-              join(dir, '.pipeline', 'task-status.json'),
-              JSON.stringify({ tasks: [{ id: 1, status: 'completed' }] }),
-            );
-            await writeFile(
-              join(dir, '.pipeline', 'task-evidence.json'),
-              JSON.stringify({
-                evidenceStamps: { '1': { sha: '0000000000000000000000000000000000000001', form: 'trailer' } },
-                noEvidenceAttempts: 0,
-                migrationGrandfather: [],
-              }),
-            );
-          }
-          return { success: true };
-        }),
-      },
-      events: reKickEvents,
-      projectRoot: dir,
-      mode: 'auto',
-      daemon: true,
-      verifyArtifacts: true,
-      maxRetries: 1,
-      childRegionLifecycle: { resolveActiveChild: async () => ({ kind: 'no-child' }) },
-    });
-    (reKick as unknown as { activeRegionChild: ChildId }).activeRegionChild = child3;
-    await reKick.run();
+    const reKickBuilds = await runStalledBuild([caseIds[1]], 1);
 
-    expect(reKickStalls).not.toContain('halt_marker');
-    const staleCitationAttempts = (await readFile(join(dir, '.pipeline', 'events.jsonl'), 'utf8'))
+    expect(reKickBuilds).toBe(1);
+    expect(await readFile(join(dir, '.pipeline', 'HALT.class'), 'utf8')).toBe('needs-human');
+    const staleCitations = (await readFile(join(dir, '.pipeline', 'events.jsonl'), 'utf8'))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as { type?: string; caseId?: string; attempt?: number })
-      .filter((event) => event.type === 'build_stall_stale_citation' && event.caseId === caseId)
-      .map((event) => event.attempt);
-    expect(staleCitationAttempts).toEqual([1, 2, 3]);
+      .filter((event) => event.type === 'build_stall_stale_citation');
+    expect(staleCitations.map((event) => event.caseId)).toEqual([...firstCases, caseIds[1]]);
+    expect(staleCitations.map((event) => event.attempt)).toEqual([1, 1, 1, 1, 1, 1]);
   });
 
   it('interactive mode with halt marker → runInteractive called, remediate NOT dispatched', async () => {

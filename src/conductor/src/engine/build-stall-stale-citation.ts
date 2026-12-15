@@ -58,7 +58,7 @@ export function classifyBuildStallStaleCitation(input: BuildStallStaleCitationIn
 }
 
 export type RecordBuildStallStaleCitationResult =
-  { readonly kind: 'recorded'; readonly attempt: number } | { readonly kind: 'persist-failed' };
+  { readonly kind: 'recorded'; readonly attempt: number; readonly total: number } | { readonly kind: 'persist-failed' };
 
 /** The BUILD loop's one-time routing decision for a stale-citation record. */
 export type BuildStallStaleCitationOutcome =
@@ -78,10 +78,10 @@ export function buildStallStaleCitationOutcome(
       detail: 'Unable to record stale citation; use ai-conductor halt clear after checking the event spine.',
     };
   }
-  if (recorded.attempt >= 3) {
+  if (recorded.attempt >= 3 || recorded.total >= 5) {
     return {
       kind: 'halt',
-      haltClass: recorded.attempt >= 4 ? 'needs-human' : 'mechanical',
+      haltClass: recorded.attempt >= 4 || recorded.total >= 6 ? 'needs-human' : 'mechanical',
       detail: `Stale citation ${citation.caseId} is ${citation.state === 'resolved' ? `settled by child ${citation.ownerChild}` : `owned by child ${citation.ownerChild}`}; use ai-conductor halt clear after reviewing the stale citation.`,
     };
   }
@@ -105,6 +105,8 @@ export async function recordBuildStallStaleCitation(
   resolvedTasks: number,
 ): Promise<RecordBuildStallStaleCitationResult> {
   let attempt = 1;
+  let total = 1;
+  let consecutiveAttempt = true;
   try {
     const text = await readFile(join(projectRoot, '.pipeline/events.jsonl'), 'utf8');
     for (const line of text.trim().split('\n').reverse()) {
@@ -121,13 +123,13 @@ export async function recordBuildStallStaleCitation(
       )
         continue;
       const prior = event as Partial<Extract<ConductorEvent, { type: 'build_stall_stale_citation' }>>;
-      if (
-        prior.caseId !== citation.caseId ||
-        prior.resolvedTasks !== resolvedTasks ||
-        prior.stalledChild !== activeChild
-      )
-        break;
-      attempt++;
+      const isActiveChild = prior.stalledChild === activeChild;
+      if (isActiveChild && prior.resolvedTasks !== resolvedTasks) break;
+      if (isActiveChild) total++;
+      if (consecutiveAttempt) {
+        if (prior.caseId === citation.caseId && isActiveChild) attempt++;
+        else consecutiveAttempt = false;
+      }
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { kind: 'persist-failed' };
@@ -145,7 +147,7 @@ export async function recordBuildStallStaleCitation(
       resolvedTasks,
       attempt,
     });
-    return { kind: 'recorded', attempt };
+    return { kind: 'recorded', attempt, total };
   } catch {
     return { kind: 'persist-failed' };
   }

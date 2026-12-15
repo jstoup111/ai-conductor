@@ -538,15 +538,18 @@ also blocks the build gate directly.
 
 **Symptom:** a stacked child's BUILD halts with its stall question first in `.pipeline/HALT`,
 followed by `Stale citation <case-id> is settled by child <n>` (or `owned by child <n>`) and
-`use ai-conductor halt clear`. The class is `mechanical` on the third consecutive citation, and
-`needs-human` on the fourth or when the citation event could not be recorded.
+`use ai-conductor halt clear`. The class is `mechanical` on the third consecutive citation of the
+same case, or the fifth citation of any case since the child's last completed task. It is
+`needs-human` on the fourth consecutive or sixth total citation, or when the citation event could
+not be recorded.
 
 **Diagnosis:** the session asked about a `build_review` case that is resolved in, or belongs to,
-another child's case store. The engine answers the first two citations itself: it clears the
+another child's case store. The engine answers citations below those thresholds itself: it clears the
 stall marker and re-dispatches BUILD with a hint naming the case as not this session's work,
 spending no retry or remediation round. Each citation persists a
-[`build_stall_stale_citation`](../reference/artifacts.md#pipelineeventsjsonl) event; the count
-resets when a task completes or a different case is cited.
+[`build_stall_stale_citation`](../reference/artifacts.md#pipelineeventsjsonl) event. Citing a
+different case resets the consecutive count but not the total, so rotating case ids still halts.
+Both counts reset when a task completes.
 
 ```bash
 grep build_stall_stale_citation .worktrees/<slug>/.pipeline/events.jsonl
