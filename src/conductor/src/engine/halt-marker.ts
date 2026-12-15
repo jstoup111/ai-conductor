@@ -141,12 +141,68 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
         // but it must not inherit a sidecar merely because one happens to be
         // nearby.  Reattach only a class claim whose durable generation proof
         // matches the canonical body; otherwise leave the halt unclassified.
-        if (await readFile(classPath, 'utf8').catch(() => undefined)) return false;
         const canonicalGeneration = new RegExp(`^${REBASE_RECOVERY_GENERATION_PREFIX}([^\\s]+)$`, 'm').exec(
           canonicalBody,
         )?.[1];
         if (!canonicalGeneration) return false;
-        for (const entry of entries.filter((candidate) => candidate.startsWith(`HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}`)).sort()) {
+        const classClaims = entries
+          .filter((candidate) => candidate.startsWith(`HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}`))
+          .sort();
+        // A body claim means the canonical body may have been linked by a
+        // reconciliation that died before it could remove its claims.  In
+        // that state an existing canonical class is trustworthy only when it
+        // is the same inode as that body's proven class claim.  In particular,
+        // never leave an old writer's sidecar attached merely because the
+        // body link happened to win first.
+        let matchingBody: string | undefined;
+        for (const entry of bodyClaims) {
+          if ((await readFile(join(pipeline, entry), 'utf8').catch(() => undefined)) === canonicalBody) {
+            matchingBody = entry;
+            break;
+          }
+        }
+        const matchingSuffix = matchingBody?.slice(prefix.length);
+        const matchingClass = matchingSuffix
+          ? join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`)
+          : undefined;
+        const matchingGeneration = matchingSuffix
+          ? await readFile(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`), 'utf8').catch(() => '')
+          : '';
+        const matchingClassText = matchingClass ? await readFile(matchingClass, 'utf8').catch(() => '') : '';
+        const matchingIsProven =
+          matchingClassText.trim() === 'rebase-recovery' && matchingGeneration.trim() === canonicalGeneration;
+        if (matchingBody) {
+          const [canonicalClassStat, claimedClassStat] = await Promise.all([
+            stat(classPath).catch(() => undefined),
+            matchingClass ? stat(matchingClass).catch(() => undefined) : undefined,
+          ]);
+          const classIsOwn =
+            matchingIsProven &&
+            canonicalClassStat !== undefined &&
+            claimedClassStat !== undefined &&
+            canonicalClassStat.ino === claimedClassStat.ino &&
+            canonicalClassStat.dev === claimedClassStat.dev;
+          // A class without this exact proof is unsafe.  Removing it before
+          // reattaching the proven claim makes every interruption fail closed.
+          if (!classIsOwn) await unlink(classPath).catch(() => undefined);
+          if (matchingIsProven && !classIsOwn) {
+            try {
+              await link(matchingClass!, classPath);
+            } catch {
+              // The body remains canonical but deliberately unclassified.
+              return false;
+            }
+          }
+          if (matchingIsProven) {
+            await unlink(matchingClass!).catch(() => undefined);
+            await unlink(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`)).catch(
+              () => undefined,
+            );
+          }
+          return true;
+        }
+        if (await readFile(classPath, 'utf8').catch(() => undefined)) return false;
+        for (const entry of classClaims) {
           const suffix = entry.slice(`HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}`.length);
           const [claimedClass, claimedGeneration] = await Promise.all([
             readFile(join(pipeline, entry), 'utf8').catch(() => ''),

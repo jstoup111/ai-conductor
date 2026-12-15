@@ -388,6 +388,24 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe('claimed halt\n');
     await expect(readHaltClass(root)).resolves.toBe('unclassified');
   });
+
+  it('removes an unrelated class when a prior reconciliation restored the body before it crashed', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    const body = 'Rebase recovery generation: generation-id\nclaimed halt\n';
+    await writeFile(join(pipeline, 'HALT'), body);
+    await writeFile(join(pipeline, 'HALT.verified-rebase-clear-id'), body);
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-id'), 'generation-id\n');
+    // This is a sidecar published by a different writer between the class
+    // link and the body link.  It must not classify the restored body.
+    await writeFile(join(pipeline, 'HALT.class'), 'needs-human\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(body);
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery\n');
+  });
 });
 
 describe('readHaltClass', () => {
