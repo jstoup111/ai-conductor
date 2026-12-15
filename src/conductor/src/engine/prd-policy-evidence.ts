@@ -27,12 +27,36 @@ interface DirectPolicyApprovalDocument {
  */
 type FeatureIdentityResolver = typeof resolveBuildReviewFeatureIdentity;
 
+/**
+ * The one identity a terminal approval is recorded under: the receipt's
+ * repository and feature, and the store those fields select. Resolve it once
+ * per approval so eligibility, the store path and the receipt cannot disagree.
+ */
+export interface DirectPolicyApprovalTarget {
+  readonly repository: string;
+  readonly feature: string;
+  readonly storePath: string;
+}
+
+export async function resolveDirectPolicyApprovalTarget(
+  projectRoot: string,
+  resolveIdentity: FeatureIdentityResolver = resolveBuildReviewFeatureIdentity,
+): Promise<DirectPolicyApprovalTarget | null> {
+  const identity = await resolveIdentity(projectRoot);
+  return identity
+    ? {
+        repository: identity.repository,
+        feature: identity.feature,
+        storePath: join(identity.repository, '.daemon', 'policy-approvals', `${identity.feature}.json`),
+      }
+    : null;
+}
+
 export async function directPolicyApprovalStorePath(
   projectRoot: string,
   resolveIdentity: FeatureIdentityResolver = resolveBuildReviewFeatureIdentity,
 ): Promise<string | null> {
-  const identity = await resolveIdentity(projectRoot);
-  return identity ? join(identity.repository, '.daemon', 'policy-approvals', `${identity.feature}.json`) : null;
+  return (await resolveDirectPolicyApprovalTarget(projectRoot, resolveIdentity))?.storePath ?? null;
 }
 
 function parseDocument(value: Record<string, unknown>): DirectPolicyApprovalDocument | null {
@@ -62,18 +86,17 @@ export async function recordDirectPolicyArtifactApproval(input: {
   targetRevision: string;
   now?: Date;
   resolveIdentity?: FeatureIdentityResolver;
+  /** The identity already resolved for this approval; resolved here once when omitted. */
+  target?: DirectPolicyApprovalTarget;
 }): Promise<DirectPolicyArtifactApproval | null> {
-  const resolveIdentity = input.resolveIdentity ?? resolveBuildReviewFeatureIdentity;
-  const [storePath, identity] = await Promise.all([
-    directPolicyApprovalStorePath(input.projectRoot, resolveIdentity),
-    resolveIdentity(input.projectRoot),
-  ]);
+  const target =
+    input.target ?? (await resolveDirectPolicyApprovalTarget(input.projectRoot, input.resolveIdentity));
   const path = relative(input.projectRoot, input.file);
-  if (storePath === null || !identity || path === '' || path.startsWith('..')) return null;
+  if (target === null || path === '' || path.startsWith('..')) return null;
   const receipt: DirectPolicyArtifactApproval = {
     version: 1,
-    repository: identity.repository,
-    feature: identity.feature,
+    repository: target.repository,
+    feature: target.feature,
     step: input.step,
     path,
     sha256: createHash('sha256').update(input.content).digest('hex'),
@@ -81,7 +104,7 @@ export async function recordDirectPolicyArtifactApproval(input: {
     operator: input.operator,
     approvedAt: (input.now ?? new Date()).toISOString(),
   };
-  const store = createEngineStateStore(storePath);
+  const store = createEngineStateStore(target.storePath);
   const updated = await store.update((current) => {
     const document =
       Object.keys(current).length === 0 ? { version: 1 as const, approvals: [] } : parseDocument(current);

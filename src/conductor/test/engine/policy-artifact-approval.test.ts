@@ -107,6 +107,37 @@ describe('direct policy artifact approval', () => {
     }
   });
 
+  it('writes the receipt to the store its recorded feature selects when identity resolution is unstable', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'policy-approval-identity-'));
+    const featureRoot = join(root, '.worktrees', 'feature');
+    await mkdir(join(featureRoot, '.docs', 'plans'), { recursive: true });
+    const answers = ['first', 'second'];
+    let resolutions = 0;
+    try {
+      const receipt = await recordDirectPolicyArtifactApproval({
+        projectRoot: featureRoot,
+        step: 'plan',
+        file: join(featureRoot, '.docs', 'plans', 'approved.md'),
+        content: 'exact approved content',
+        operator: 'operator',
+        targetRevision: 'abc123',
+        resolveIdentity: async () => {
+          resolutions += 1;
+          return { version: 'v1', repository: root, feature: answers.shift() ?? 'later' };
+        },
+      });
+
+      expect(resolutions).toBe(1);
+      expect(receipt).not.toBeNull();
+      const stored = async (feature: string) =>
+        readDirectPolicyArtifactApprovals(featureRoot, async () => ({ version: 'v1', repository: root, feature }));
+      await expect(stored(receipt!.feature)).resolves.toEqual([receipt]);
+      await expect(stored('second')).resolves.toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('leaves approval successful when no feature receipt store is resolvable', async () => {
     const root = await mkdtemp(join(tmpdir(), 'policy-approval-non-worktree-'));
     const { prompt } = host([''], 'approved source text');
