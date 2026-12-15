@@ -598,6 +598,7 @@ Agent-authored, engine-validated. Alphabetized.
 | `per-task-floor.json` | Per-task commit-floor telemetry | `step-runners.ts` |
 | `prd-audit.json` | Gate authority: `{ attemptId, codeStamp, complete, judgment, diagnostics[], recordedDispositions[] }`. `judgment` is the validated reviewer result, contract `version: 'v1'`: `criterionJudgments[]` (`criterion: { storyId, ordinal }`, engine-resolved `criterionId`, `grade` `PASS`\|`FIXABLE`\|`PLAN_GAP`\|`OVER_SCOPE`, `evidence`, `rationale`, `requirementAssociations[] { path, requirementId }`, `evidenceTaskIds[]`, plus `ownerTaskId` for `FIXABLE` or `intentRelation` `within`\|`outside-harmless`\|`outside-visible` for `OVER_SCOPE`) and `noOwnerObservations[]` (`OVER_SCOPE` only, with an engine-minted `NC-N` `presentationOrdinal`). `complete: false` keeps rejected-judgment `diagnostics`. `codeStamp` is the reviewed `HEAD`; `attemptId` is the dispatch's run identity. `recordedDispositions` are engine-derived routing projections, never reviewer or operator authority. Exact keys are enforced on read; an unknown version or envelope reads as unreadable. Written atomically. | engine (`prd_audit` step) |
 | `prd-audit.md` | Human-readable rendering of `prd-audit.json`: status, attempt, code stamp, criterion judgments, no-owner observations, diagnostics, and recorded dispositions. No reader treats it as a verdict. | engine |
+| `prd-audit-history.json` | Feature-local lap history: `{ version: 1, laps[] }`. Each lap is `{ attemptId, ordinal, codeStamp, complete, passCount, findings[], repairs[] }`. A finding records `id`, `key` (criterion ID or no-owner ordinal), `kind` (`criterion`\|`no-owner`), its non-`PASS` `grade`, `evidence`, `rationale`, `ownerTaskId` or `intentRelation` as the grade requires, and `disposition` (`{ decision: 'none' }` or `{ decision: 'record'\|'accept'\|'refuse', authority, rationale }`). A repair records an admitted remediation `receiptId`, its `criteria[]`, and `taskIds[]`. The engine upserts the lap on every persisted verdict and admitted repair, and emits [`prd_audit_lap_recorded`](#pipelineeventsjsonl) only when the lap changes. The next audit's projection carries every other lap, without `evidence` and with each repair task's current status, plus the file's path and SHA-256 digest. Exact keys are enforced on read: a corrupt file or unknown version faults the projection (`history` dimension), and a failed write fails the step as `prd-audit history file .pipeline/prd-audit-history.json failed`. Deleted at the start of a fresh feature session. Written atomically. | engine (`prd_audit` step) |
 | `prd-audit-code-stamp.json` | The engine-stamped `runId` of the latest `prd_audit` dispatch. Freshness is decided from `prd-audit.json`'s `attemptId` and `codeStamp`, not this sidecar | engine |
 | `protected-artifact-seal.json` | See above | `protected-artifact-seal.ts` |
 | `rebase-recovery-attempt.json` | `{ version: 1, generation, feature, preRebaseHead, mergeBase, target, child? }` — replay inputs captured before a rebase moves HEAD; object ids are 40–64 hex characters. A `rebase-recovery` HALT binds to its `generation`. Written atomically (temp plus rename); a write failure halts before the rebase starts. Missing, partial, or malformed content reads as not recoverable, so the HALT stays for an operator | `rebase-recovery-attempt.ts` |
@@ -936,6 +937,7 @@ untracked files are moved under `.pipeline/validator-residue/`. `EventPersister`
 `remediation_disposition_rejected`,
 `verdict_freshness`, `build_review_repair_context`, `mode_skip`, `build_done_when_unverified`,
 `done_when_citation_judged`, `done_when_citation_accepted`, `remediation_closure_judged`, `build_stall`, `build_stall_stale_citation`, `build_progress`,
+`prd_audit_lap_recorded`,
 `step_in_flight`, `build_no_progress`, `build_active_stall`, `renderer_error`, `when_skip`, `parallel_started`, `parallel_completed`,
 `parallel_failure`, `gate_verdict`, `test_suite_verification`, `build_member_evidence_reused`,
 `build_member_evidence_recomputed`, `kickback`, `loop_halt`, `over_scope_decision`,
@@ -1142,6 +1144,13 @@ reached `build_progress.active_stall_minutes` without task or HEAD movement: `mi
 `resolved`, `total`, optional `lastCommitAt`/`lastActivityAt`, and the configured `action`
 (`warn` | `end_attempt`). A `build_stall` event with reason `active_stall` records an attempt the
 `end_attempt` policy ended. See [`build_progress`](configuration.md#build_progress).
+
+`prd_audit_lap_recorded` summarizes a changed lap in `.pipeline/prd-audit-history.json`
+([verdict and evidence artifacts](#verdict-and-evidence-artifacts)): `step` (`prd_audit`), `attemptId`,
+`lap` (ordinal), `cause` (`verdict` for a new lap, `disposition` for a re-recorded verdict, `repair` for
+an admitted repair), `findings`, `byGrade` (`FIXABLE`, `PLAN_GAP`, `OVER_SCOPE`), and `byDisposition`
+(`none`, `record`, `accept`, `refuse`). Finding detail stays in the history file. The daemon log
+renders it as `PRD audit lap <n> recorded (<cause>)`. It is not written to the audit trail.
 
 `build_stall_stale_citation` records a child BUILD stall question that cites only a case resolved
 in, or owned by, another child's case store: `caseId`, `stalledChild`, `ownerChild`, `state`
