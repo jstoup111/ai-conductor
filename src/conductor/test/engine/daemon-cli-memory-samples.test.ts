@@ -14,7 +14,11 @@ vi.mock('../../src/engine/daemon.js', async (importOriginal) => {
       // This is the dispatch boundary: predecessor attribution must already
       // have reached the daemon log when the first dispatch is about to emit.
       console.log('test: first feature_dispatch_started');
-      await deps.emitMaintenancePhase({ type: 'feature_dispatch_started', slug: 'first-feature', kind: 'initial' } as never);
+      await deps.emitMaintenancePhase({
+        type: 'feature_dispatch_started',
+        slug: 'first-feature',
+        kind: 'initial',
+      } as never);
       return { processed: [], stoppedReason: 'backlog_drained' as const };
     },
   };
@@ -54,7 +58,9 @@ describe('daemon predecessor death rendering', () => {
             rss: 123 * 1024 * 1024,
             ts: '2026-12-14T00:00:01.000Z',
           },
-        ].map((event) => JSON.stringify(event)).join('\n') + '\n',
+        ]
+          .map((event) => JSON.stringify(event))
+          .join('\n') + '\n',
       );
       await writeFile(
         join(daemonDir, 'exit-events.jsonl'),

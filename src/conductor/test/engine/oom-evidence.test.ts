@@ -103,7 +103,11 @@ describe('readOomEvidence', () => {
     ['missing reader', Object.assign(new Error('not found'), { code: 'ENOENT' }), /missing/i],
     ['non-zero exit', Object.assign(new Error('bad exit'), { code: 2 }), /exit code 2/i],
     ['five-second timeout', Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }), /five seconds/i],
-    ['output-buffer overflow', Object.assign(new Error('maxBuffer exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }), /output buffer/i],
+    [
+      'output-buffer overflow',
+      Object.assign(new Error('maxBuffer exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }),
+      /output buffer/i,
+    ],
   ])('returns unreadable evidence when the journal reader has a %s', async (_case, failure, reason) => {
     const runner = vi.fn().mockRejectedValue(failure);
 
