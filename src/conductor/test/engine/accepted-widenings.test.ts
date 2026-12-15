@@ -220,6 +220,39 @@ describe('accepted widening decision store', () => {
     });
   });
 
+  it('replays only the same policy finding and evidence revision', async () => {
+    const projectRoot = await createProjectRoot();
+    const identifiers = ['policy-1', 'policy-2', 'policy-3', 'policy-4'];
+    const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE, {
+      newDecisionId: () => identifiers.shift()!,
+    });
+    const policy = {
+      criterion: 'S1.1',
+      authority: 'accept' as const,
+      rationale: 'The policy allows this local behavior.',
+      actor: 'policy' as const,
+      operator: POLICY_DECISION_ACTOR,
+      origin: 'explicit-policy' as const,
+      finding: 'Display an approved local notice.',
+      evidence: { sourceId: 'plan', revision: 'a1', passage: 'Allowed.', scope: 'terminal' },
+    };
+
+    await expect(store.append(policy)).resolves.toMatchObject({ ok: true, decision: { id: 'policy-1' } });
+    await expect(store.append(policy)).resolves.toMatchObject({ ok: true, decision: { id: 'policy-1' } });
+    await expect(store.append({ ...policy, finding: 'Display a different local notice.' })).resolves.toMatchObject({
+      ok: true,
+      decision: { id: 'policy-2' },
+    });
+    await expect(store.append({ ...policy, evidence: { ...policy.evidence, revision: 'a2' } })).resolves.toMatchObject({
+      ok: true,
+      decision: { id: 'policy-3' },
+    });
+    await expect(store.append({ ...policy, authority: 'refuse' })).resolves.toMatchObject({
+      ok: true,
+      decision: { id: 'policy-4' },
+    });
+  });
+
   it('preserves legacy human rows and rejects a forged or incomplete policy identity', async () => {
     const projectRoot = await createProjectRoot();
     const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE, {
@@ -245,6 +278,19 @@ describe('accepted widening decision store', () => {
         operator: POLICY_DECISION_ACTOR,
         origin: 'explicit-policy',
         finding: 'A local notice.',
+        evidence: { sourceId: 'plan', revision: 'abc', passage: 'Allowed.', scope: 'terminal' },
+        legacyRow: { summary: 'forged legacy attribution' },
+      }),
+    ).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
+    await expect(
+      store.append({
+        criterion: 'S1.1',
+        authority: 'accept',
+        rationale: 'Approved.',
+        actor: 'policy',
+        operator: POLICY_DECISION_ACTOR,
+        origin: 'explicit-policy',
+        finding: 'A local notice.',
         evidence: { sourceId: 'plan', revision: 'abc', passage: '', scope: 'terminal' },
       }),
     ).resolves.toEqual({ ok: false, reason: 'invalid-decision' });
@@ -259,6 +305,19 @@ describe('accepted widening decision store', () => {
       finding: 'A local notice.',
       findingId: 'forged',
       evidence: { sourceId: 'plan', revision: 'abc', passage: 'Allowed.', scope: 'terminal' },
+    };
+    await writeFile(path, JSON.stringify(saved), 'utf8');
+    await expect(store.read()).resolves.toEqual({ kind: 'malformed' });
+
+    saved.decisions[0] = {
+      ...saved.decisions[0],
+      actor: 'policy',
+      operator: POLICY_DECISION_ACTOR,
+      origin: 'explicit-policy',
+      finding: 'A local notice.',
+      findingId: policyFindingIdentity('NC.1', 'A local notice.'),
+      evidence: { sourceId: 'plan', revision: 'abc', passage: 'Allowed.', scope: 'terminal' },
+      legacyRow: { summary: 'forged legacy attribution' },
     };
     await writeFile(path, JSON.stringify(saved), 'utf8');
     await expect(store.read()).resolves.toEqual({ kind: 'malformed' });

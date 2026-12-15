@@ -14,13 +14,12 @@ import {
 } from '../../src/engine/prd-widening-capture.js';
 import {
   AcceptedWideningDecisionStore,
-  policyFindingIdentity,
   renderOverScopeDecisionBlock,
   type AcceptedWideningDecision,
   type AcceptedWideningDecisionInput,
-  type AcceptedWideningPolicyDecisionInput,
 } from '../../src/engine/accepted-widenings.js';
 import type { RemediationCaseStoreState } from '../../src/engine/remediation-case-store.js';
+import { recordedPolicyAwareDecision } from './policy-decision-test-helper.js';
 
 const feature = { version: 'v1' as const, repository: 'example/repository', feature: 'wording-drift' };
 const originalSource = { id: 'NC.source.1', snapshot: 'The originally offered visible behavior.' };
@@ -79,31 +78,11 @@ function offerStore(state = offerState()): PrdWideningCaptureOfferStore {
   };
 }
 
-function isPolicyDecisionInput(input: AcceptedWideningDecisionInput): input is AcceptedWideningPolicyDecisionInput {
-  return 'actor' in input && input.actor === 'policy';
-}
-
-function recordedDecision(
-  input: AcceptedWideningDecisionInput,
-  id: string,
-  revision: number,
-): AcceptedWideningDecision {
-  if (isPolicyDecisionInput(input)) {
-    return {
-      ...input,
-      id,
-      revision,
-      findingId: policyFindingIdentity(input.criterion, input.finding),
-    };
-  }
-  return { ...input, id, revision };
-}
-
 function decisionStore(recorded: AcceptedWideningDecisionInput[] = []): PrdWideningCaptureDecisionStore {
   return {
     append: async (input) => {
       recorded.push(input);
-      return { ok: true, decision: recordedDecision(input, `decision-${recorded.length}`, recorded.length) };
+      return { ok: true, decision: recordedPolicyAwareDecision(input, `decision-${recorded.length}`, recorded.length) };
     },
   };
 }
@@ -599,7 +578,7 @@ describe('capturePrdWideningDecisions', () => {
         state: { version: 2, feature: { ...feature, version: 1 }, decisions: captured },
       }),
       append: async (input) => {
-        const decision = recordedDecision(input, `decision-${captured.length + 1}`, captured.length + 1);
+        const decision = recordedPolicyAwareDecision(input, `decision-${captured.length + 1}`, captured.length + 1);
         captured.push(decision);
         return { ok: true, decision };
       },

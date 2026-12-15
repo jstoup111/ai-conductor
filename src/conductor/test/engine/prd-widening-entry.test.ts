@@ -9,25 +9,12 @@ import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store
 import {
   ACCEPTED_WIDENINGS_PATH,
   AcceptedWideningDecisionStore,
-  policyFindingIdentity,
-  type AcceptedWideningDecision,
   type AcceptedWideningDecisionInput,
-  type AcceptedWideningPolicyDecisionInput,
 } from '../../src/engine/accepted-widenings.js';
 import { preparePrdWideningEntry } from '../../src/engine/prd-widening-entry.js';
+import { recordedPolicyAwareDecision } from './policy-decision-test-helper.js';
 
 describe('preparePrdWideningEntry', () => {
-  const isPolicyDecisionInput = (input: AcceptedWideningDecisionInput): input is AcceptedWideningPolicyDecisionInput =>
-    'actor' in input && input.actor === 'policy';
-  const recordedDecision = (
-    input: AcceptedWideningDecisionInput,
-    id: string,
-    revision: number,
-  ): AcceptedWideningDecision =>
-    isPolicyDecisionInput(input)
-      ? { ...input, id, revision, findingId: policyFindingIdentity(input.criterion, input.finding) }
-      : { ...input, id, revision };
-
   it('returns capture defects rather than hiding them before routing', async () => {
     const result = await preparePrdWideningEntry({
       projectRoot: '/not-read',
@@ -86,7 +73,7 @@ describe('preparePrdWideningEntry', () => {
       );
       const append = vi.fn(async (input: AcceptedWideningDecisionInput) => ({
         ok: true as const,
-        decision: recordedDecision(input, input.criterion, 1),
+        decision: recordedPolicyAwareDecision(input, input.criterion, 1),
       }));
       const result = await preparePrdWideningEntry({
         projectRoot,

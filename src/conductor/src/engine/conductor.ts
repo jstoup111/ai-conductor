@@ -617,7 +617,7 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
-import { recordDirectPolicyArtifactApproval } from './prd-policy-evidence.js';
+import { directPolicyApprovalStorePath, recordDirectPolicyArtifactApproval } from './prd-policy-evidence.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -18640,6 +18640,11 @@ export class Conductor {
 
                 if (shouldPrompt) {
                   reviewResult = await this.onReviewArtifacts(step.name, unapproved, async (file, content) => {
+                    // Foreground checkouts do not necessarily have a linked
+                    // worktree identity. Receipt capture is supplementary to
+                    // approval, so an ineligible store must not change the
+                    // operator's terminal decision.
+                    if ((await directPolicyApprovalStorePath(this.projectRoot)) === null) return;
                     const identity = await resolveDaemonOwner(
                       await readMachineOwnerConfig(),
                       this.gh,
@@ -18649,7 +18654,7 @@ export class Conductor {
                     if (!identity.resolved || !targetRevision) {
                       throw new Error('Direct artifact approval requires a resolved operator and target revision.');
                     }
-                    const receipt = await recordDirectPolicyArtifactApproval({
+                    await recordDirectPolicyArtifactApproval({
                       projectRoot: this.projectRoot,
                       step: step.name,
                       file,
@@ -18657,8 +18662,6 @@ export class Conductor {
                       operator: identity.id,
                       targetRevision,
                     });
-                    if (!receipt)
-                      throw new Error('Direct artifact approval is unavailable outside a feature worktree.');
                   });
                 }
 
