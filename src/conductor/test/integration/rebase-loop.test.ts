@@ -11,6 +11,9 @@ import { writeState, readState } from '../../src/engine/state.js';
 import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
+import { buildAsBuiltProjection } from '../../src/engine/as-built-projection.js';
+import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection-runtime.js';
+import { asBuiltReviewCoverage, prdAuditReviewCoverage } from '../../src/engine/step-runners.js';
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { Conductor } from '../test-conductor.js';
 import type { StepRunner, StepRunOptions, StepRunResult } from '../../src/engine/conductor.js';
@@ -283,8 +286,25 @@ describe('integration/rebase-loop', () => {
     await mkdir(join(dir, '.docs/specs'), { recursive: true });
     await mkdir(join(dir, '.docs/stories'), { recursive: true });
     await mkdir(join(dir, '.docs/plans'), { recursive: true });
-    // The prd_audit fixture below cites Plan task 1; the plan declares it.
-    await writeFile(join(dir, '.docs/plans/add-foo.md'), '### Task 1: add foo\n\n**Files:** foo.ts\n');
+    // The PRD-audit fixture uses the real projection to mint replay coverage,
+    // so its plan carries the same minimum sealed audit context as production.
+    await writeFile(
+      join(dir, '.docs/plans/add-foo.md'),
+      [
+        '# Add foo',
+        '',
+        '**Stories:** .docs/stories/add-foo.md',
+        '',
+        '### Task 1: Add foo',
+        '',
+        '**Story:** Story 1-1',
+        '',
+        '**Files:** src/feature.ts',
+        '',
+        '**Done when:**',
+        '- Given a feature, when it runs, then it succeeds.',
+      ].join('\n'),
+    );
     await writeFile(join(dir, '.docs/specs/add-foo.md'), '## Functional Requirements\n\nFR-1\n');
     await writeFile(
       join(dir, '.docs/stories/add-foo.md'),
@@ -296,6 +316,9 @@ describe('integration/rebase-loop', () => {
         '',
         '### Happy Path',
         '- Given a feature, when it runs, then it succeeds.',
+        '',
+        '### Negative Paths',
+        '- Given an invalid feature, when it runs, then it fails.',
       ].join('\n'),
     );
   });
@@ -434,20 +457,29 @@ describe('integration/rebase-loop', () => {
       );
     } else if (step === 'prd_audit') {
       const codeStamp = await git('rev-parse', 'HEAD');
-      const reviewCoverageInventory = {
-        scope: { feature: 'add-foo' },
-        base: codeStamp,
-        head: codeStamp,
-        units: [{ key: 'fixture-prd-audit', references: [{ kind: 'git-object' as const, value: codeStamp }] }],
-      };
-      const reviewCoverageAuthority = {
-        engineContentStamp: 'c'.repeat(12),
-        bundle: 'fixture-prd-audit',
-        policyDigest: `sha256:${'a'.repeat(64)}`,
-        sourceDigest: `sha256:${'b'.repeat(64)}`,
-        projectionVersion: 'fixture-v1',
-        contractVersion: 'fixture-v1',
-      };
+      const projection = await buildPrdAuditProjection(dir, 'add-foo');
+      const { reviewCoverageInventory, reviewCoverageAuthority } = projection.ok
+        ? await prdAuditReviewCoverage(projection.projection, 'add-foo')
+        // The no-common-ancestor fail-closed scenario deliberately cannot
+        // rebuild a scoped projection after replay. It is testing that the
+        // gates are selected again, not replay reuse, so retain a complete
+        // fixture authority for that second dispatch.
+        : {
+            reviewCoverageInventory: {
+              scope: { feature: 'add-foo' },
+              base: codeStamp,
+              head: codeStamp,
+              units: [{ key: 'fixture-prd-audit', references: [{ kind: 'git-object' as const, value: codeStamp }] }],
+            },
+            reviewCoverageAuthority: {
+              engineContentStamp: 'c'.repeat(12),
+              bundle: 'fixture-prd-audit',
+              policyDigest: `sha256:${'a'.repeat(64)}`,
+              sourceDigest: `sha256:${'b'.repeat(64)}`,
+              projectionVersion: 'fixture-v1',
+              contractVersion: 'fixture-v1',
+            },
+          };
       await persistPrdAuditVerdict(
         dir,
         {
@@ -479,6 +511,25 @@ describe('integration/rebase-loop', () => {
     } else if (step === 'architecture_review_as_built') {
       const codeStamp = await git('rev-parse', 'HEAD');
       await mkdir(join(dir, '.docs/decisions'), { recursive: true });
+      const projection = await buildAsBuiltProjection(dir, undefined, undefined, '.docs/plans/add-foo.md');
+      const { reviewCoverageInventory, reviewCoverageAuthority } = projection.ok
+        ? await asBuiltReviewCoverage(projection.projection, 'add-foo', codeStamp)
+        : {
+            reviewCoverageInventory: {
+              scope: { feature: 'add-foo' },
+              base: codeStamp,
+              head: codeStamp,
+              units: [{ key: 'fixture-as-built', references: [{ kind: 'git-object' as const, value: codeStamp }] }],
+            },
+            reviewCoverageAuthority: {
+              engineContentStamp: 'c'.repeat(12),
+              bundle: 'fixture-as-built',
+              policyDigest: `sha256:${'a'.repeat(64)}`,
+              sourceDigest: `sha256:${'b'.repeat(64)}`,
+              projectionVersion: 'fixture-v1',
+              contractVersion: 'fixture-v1',
+            },
+          };
       await persistAsBuiltVerdict(
         dir,
         {
@@ -491,20 +542,8 @@ describe('integration/rebase-loop', () => {
           attemptId: options?.runId ?? 'test-run',
           codeStamp,
           policy: AS_BUILT_TEST_POLICY,
-          reviewCoverageInventory: {
-            scope: { feature: 'add-foo' },
-            base: codeStamp,
-            head: codeStamp,
-            units: [{ key: 'fixture-as-built', references: [{ kind: 'git-object', value: codeStamp }] }],
-          },
-          reviewCoverageAuthority: {
-            engineContentStamp: 'c'.repeat(12),
-            bundle: 'fixture-as-built',
-            policyDigest: `sha256:${'a'.repeat(64)}`,
-            sourceDigest: `sha256:${'b'.repeat(64)}`,
-            projectionVersion: 'fixture-v1',
-            contractVersion: 'fixture-v1',
-          },
+          reviewCoverageInventory,
+          reviewCoverageAuthority,
         },
       );
     } else if (step === 'finish') {

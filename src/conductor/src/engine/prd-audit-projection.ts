@@ -988,6 +988,30 @@ export async function buildPrdAuditProjectionCore(
             : {}),
         };
 
+  // Coverage follows the feature's contribution, not an upstream edit that
+  // happens to share a declared file.  A clean replay can legitimately move
+  // the base-side hunk while retaining the feature patch byte-for-byte; the
+  // per-path diff identity makes that distinction durable for replay reuse.
+  const contributionGit = dependencies.makeGitRunner(projectRoot);
+  const contributionDigest = async (path: string): Promise<string | undefined> => {
+    const result = await contributionGit([
+      'diff',
+      '--no-color',
+      '--no-ext-diff',
+      '--binary',
+      '--unified=0',
+      `${changes.base}..${changes.head}`,
+      '--',
+      path,
+    ]);
+    if (result.exitCode !== 0) return undefined;
+    const normalized = result.stdout
+      .split('\n')
+      .filter((line) => !line.startsWith('index '))
+      .map((line) => (line.startsWith('@@') ? line.replace(/^@@[^@]*@@/, '@@') : line))
+      .join('\n');
+    return digest(normalized);
+  };
   const implementationByTask = new Map<string, readonly { readonly path: string; readonly digest: string }[]>();
   const changedImplementation = changes.changedFiles.filter(
     (file) =>
@@ -1007,7 +1031,13 @@ export async function buildPrdAuditProjectionCore(
     // next projection rather than throwing before the audit can assess it.
     for (const path of [...declared].sort()) {
       try {
-        sources.push({ path, digest: digest(await readFile(join(projectRoot, path), 'utf8')) });
+        const contribution = await contributionDigest(path);
+        if (contribution === undefined)
+          return {
+            ok: false,
+            fault: { dimension: 'implementation-dependency', detail: `${path} contribution is unreadable` },
+          };
+        sources.push({ path, digest: contribution });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           sources.push({ path, digest: digest(`absent:${path}`) });
@@ -1022,14 +1052,13 @@ export async function buildPrdAuditProjectionCore(
   const unassignableImplementation: { path: string; digest: string }[] = [];
   for (const file of changedImplementation) {
     if (assignedImplementation.has(file.path)) continue;
-    try {
-      unassignableImplementation.push({
-        path: file.path,
-        digest: digest(await readFile(join(projectRoot, file.path), 'utf8')),
-      });
-    } catch {
-      return { ok: false, fault: { dimension: 'implementation-dependency', detail: `${file.path} is unreadable` } };
-    }
+    const contribution = await contributionDigest(file.path);
+    if (contribution === undefined)
+      return {
+        ok: false,
+        fault: { dimension: 'implementation-dependency', detail: `${file.path} contribution is unreadable` },
+      };
+    unassignableImplementation.push({ path: file.path, digest: contribution });
   }
   const assignment = buildPrdAuditAssignment(
     criteria,

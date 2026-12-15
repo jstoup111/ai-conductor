@@ -212,6 +212,13 @@ Status: SUPERSEDED by adr-plan-two
     expect(result.projection).toEqual({
       ...before.projection,
       governingAdrs: before.projection.governingAdrs.filter((adr) => adr.stem !== 'adr-plan-one'),
+      assignment: {
+        version: before.projection.assignment.version,
+        obligations: before.projection.assignment.obligations.map((obligation) => ({
+          ...obligation,
+          references: obligation.references.filter((reference) => reference.path !== '.docs/decisions/adr-plan-one.md'),
+        })),
+      },
     });
     expect(renderAsBuiltProjection(result.projection)).not.toContain('adr-plan-one');
   });
@@ -633,7 +640,7 @@ Status: APPROVED
           key: 'reachability:tracked.ts',
           check: 'reachability',
           component: 'tracked.ts',
-          references: expect.arrayContaining([{ kind: 'source', path: 'tracked.ts' }]),
+          references: expect.arrayContaining([expect.objectContaining({ kind: 'source', path: 'tracked.ts' })]),
         }),
       ]),
     );

@@ -392,32 +392,36 @@ export async function prdAuditReviewCoverage(projection: PrdAuditProjection, fea
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
     : createHash('sha256').update(publishedEngineStamp, 'utf8').digest('hex').slice(0, 12);
-  const { base: _base, head: _head, ...stableChanges } = projection.changes;
+  // Replay can move an unchanged test or foreign file into the base. The
+  // criterion assignment below already carries every implementation,
+  // requirement, and task-evidence identity the audit may rely on; binding
+  // the presentation projection as well would turn that bookkeeping-only move
+  // into a full re-audit despite an identical reviewed unit inventory.
+  const units = projection.criteria.map((criterion) => {
+    const unit = projection.assignment.units.find((candidate) => candidate.criterionId === criterion.id);
+    const dependencies = unit?.dependencies ?? [];
+    const paths = dependencies.flatMap((dependency) =>
+      dependency.kind === 'implementation' || dependency.kind === 'requirement' ? [dependency.path] : [],
+    );
+    return {
+      key: `criterion:${criterion.id}`,
+      // ReviewCoverage dependencies model edges to other coverage-unit keys.
+      // PRD assignment dependencies are evidence identities, so retain them as
+      // engine-owned references instead of manufacturing unresolved unit edges.
+      dependencies: [],
+      references: [
+        ...new Set(paths),
+        ...dependencies.map((dependency) => `dependency:${sha256(prdDependencyIdentity(dependency))}`),
+      ].map((path) => ({ kind: 'artifact' as const, value: path })),
+    };
+  });
 
   return {
     reviewCoverageInventory: {
       scope: { feature },
       base: projection.changes.base,
       head: projection.changes.head,
-      units: projection.criteria.map((criterion) => {
-        const unit = projection.assignment.units.find((candidate) => candidate.criterionId === criterion.id);
-        const dependencies = unit?.dependencies ?? [];
-        const paths = dependencies.flatMap((dependency) =>
-          dependency.kind === 'implementation' || dependency.kind === 'requirement' ? [dependency.path] : [],
-        );
-        return {
-          key: `criterion:${criterion.id}`,
-          // ReviewCoverage dependencies model edges to other coverage-unit
-          // keys. PRD assignment dependencies are evidence identities, so
-          // retain them as engine-owned references instead of manufacturing
-          // unresolved unit edges.
-          dependencies: [],
-          references: [
-            ...new Set(paths),
-            ...dependencies.map((dependency) => `dependency:${sha256(prdDependencyIdentity(dependency))}`),
-          ].map((path) => ({ kind: 'artifact' as const, value: path })),
-        };
-      }),
+      units,
     },
     reviewCoverageAuthority: {
       engineContentStamp: engineStamp,
@@ -425,7 +429,7 @@ export async function prdAuditReviewCoverage(projection: PrdAuditProjection, fea
       policyDigest: sha256(
         JSON.stringify({ projection: PRD_AUDIT_PROJECTION_VERSION, contract: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION }),
       ),
-      sourceDigest: sha256(JSON.stringify({ ...projection, changes: stableChanges })),
+      sourceDigest: sha256(JSON.stringify(units)),
       projectionVersion: `v${PRD_AUDIT_PROJECTION_VERSION}`,
       contractVersion: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
     },
@@ -519,30 +523,34 @@ export async function asBuiltReviewCoverage(projection: AsBuiltProjection, featu
   const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
     ? publishedEngineStamp
     : createHash('sha256').update(publishedEngineStamp, 'utf8').digest('hex').slice(0, 12);
-  const stableProjection = { ...projection, diff: { ...projection.diff, hunks: undefined } };
+  // Obligations and their content-bound references are the architecture
+  // review's complete source inventory. Diff excerpts are reviewer context,
+  // not an independent authority input: replay can rewrite their base/head
+  // topology without changing any obligation.
+  const units = projection.assignment.obligations.map((obligation) => ({
+    key: obligation.key,
+    dependencies: [],
+    references:
+      obligation.references.length > 0
+        ? obligation.references.map((reference) => ({
+            kind: 'artifact' as const,
+            value: `${reference.path}@${reference.digest ?? 'unbound'}`,
+          }))
+        : [{ kind: 'artifact' as const, value: '<global>' }],
+  }));
   const head = codeStamp ?? 'unavailable-head';
   return {
     reviewCoverageInventory: {
       scope: { feature },
       base: head,
       head,
-      units: projection.assignment.obligations.map((obligation) => ({
-        key: obligation.key,
-        dependencies: [],
-        references:
-          obligation.references.length > 0
-            ? obligation.references.map((reference) => ({
-                kind: 'artifact' as const,
-                value: `${reference.path}@${reference.digest ?? 'unbound'}`,
-              }))
-            : [{ kind: 'artifact' as const, value: '<global>' }],
-      })),
+      units,
     },
     reviewCoverageAuthority: {
       engineContentStamp: engineStamp,
       bundle: 'architecture-review-as-built',
       policyDigest: sha256(JSON.stringify(projection.policy)),
-      sourceDigest: sha256(JSON.stringify(stableProjection)),
+      sourceDigest: sha256(JSON.stringify(units)),
       projectionVersion: `v${AS_BUILT_PROJECTION_VERSION}`,
       contractVersion: AS_BUILT_VERDICT_CONTRACT_VERSION,
     },

@@ -16,6 +16,7 @@ import { parsePlanTaskBodies, parsePlanTaskDoneWhen } from './plan-task-parse.js
 import { resolveFeatureStoriesRef } from './plan-stories-reference.js';
 import { worktreeManifestSource } from './feature-manifest-source.js';
 import { makeGitRunner, originDefaultBranch, resolveBase, type GitRunner } from './rebase.js';
+import { isTestPath } from './test-path.js';
 
 /** Incremented only when the deterministic projection contract changes. */
 export const AS_BUILT_PROJECTION_VERSION = 2;
@@ -204,6 +205,7 @@ function isProductionComponent(path: string): boolean {
   return (
     !path.startsWith('.docs/') &&
     !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(path) &&
+    !isTestPath(path) &&
     /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(path)
   );
 }
@@ -211,6 +213,7 @@ function isProductionComponent(path: string): boolean {
 async function buildAssignment(
   worktree: string,
   git: GitRunner,
+  range: string,
   changedFiles: readonly AsBuiltProjection['diff']['changedFiles'][number][],
   policy: AsBuiltPolicy,
   governingAdrs: readonly AsBuiltProjection['governingAdrs'][number][],
@@ -226,6 +229,16 @@ async function buildAssignment(
     } catch {
       return `sha256:${createHash('sha256').update(`absent:${path}`).digest('hex')}`;
     }
+  };
+  const sourceContributionDigest = async (path: string): Promise<string> => {
+    const result = await git(['diff', '--no-color', '--no-ext-diff', '--binary', '--unified=0', range, '--', path]);
+    if (result.exitCode !== 0) return `sha256:${createHash('sha256').update(`unavailable:${path}`).digest('hex')}`;
+    const normalized = result.stdout
+      .split('\n')
+      .filter((line) => !line.startsWith('index '))
+      .map((line) => (line.startsWith('@@') ? line.replace(/^@@[^@]*@@/, '@@') : line))
+      .join('\n');
+    return `sha256:${createHash('sha256').update(normalized).digest('hex')}`;
   };
   const files = await git(['ls-files', '-z']);
   const sourceFiles = files.exitCode === 0 ? files.stdout.split('\0').filter(isProductionComponent) : [];
@@ -248,7 +261,7 @@ async function buildAssignment(
       [component, ...callers.filter((path): path is string => path !== undefined)].sort().map(async (path) => ({
         kind: 'source' as const,
         path,
-        digest: await digestFor(path),
+        digest: await sourceContributionDigest(path),
       })),
     );
   };
@@ -549,7 +562,7 @@ export async function buildAsBuiltProjection(
   const changedFiles = parseNumstat(numstat.stdout);
   const diff = projectDiff(hunks.stdout, limits);
   if (!diff.ok) return { ok: false, fault: { dimension: 'diff', detail: diff.detail } };
-  const assignment = await buildAssignment(worktree, git, changedFiles, policy, governingAdrs, diagrams);
+  const assignment = await buildAssignment(worktree, git, range, changedFiles, policy, governingAdrs, diagrams);
   const assignmentBytes = utf8Bytes(JSON.stringify(assignment));
   if (assignmentBytes > limits.assignmentBytes)
     return projectionLimitFault('assignment', assignmentBytes, limits.assignmentBytes);

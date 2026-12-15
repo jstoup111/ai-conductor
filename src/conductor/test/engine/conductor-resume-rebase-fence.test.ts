@@ -243,12 +243,10 @@ describe('Conductor resume rebase-operation fence', () => {
       }),
     );
     expect(operationAtFirstDispatch).toMatchObject({ status: 'applied', appliedAt: expect.any(Number) });
-    // The interrupted legacy candidate has no verifiable gap inventory. It
-    // completes the operation by reopening the suite, rather than publishing
-    // an unverifiable preserved pass.
+    // Test-suite preservation is tree-attested by the shared pre-verifier;
+    // unlike human review gates it does not require a replay-gap inventory.
     await expect(readVerdict(projectRoot, 'test_suite')).resolves.toMatchObject({
-      satisfied: false,
-      kickback: { from: 'rebase', evidence: 'replay preservation gap is unavailable' },
+      satisfied: true,
     });
     await expect(readVerdict(projectRoot, 'build_review')).resolves.toMatchObject({ satisfied: true });
 
