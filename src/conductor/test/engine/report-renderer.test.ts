@@ -99,21 +99,62 @@ describe('report-renderer', () => {
   });
 
   it('reports distinct policy findings and every pending operator stop', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-a', criterion: 'NC.1', outcome: 'policy-accept' }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' }, ts: '2026-01-01T00:00:02.000Z' },
-      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' }, ts: '2026-01-01T00:00:03.000Z' },
-    ]), 'utf8');
-    expect(renderReport(eventsPath)).toContain('## PRD Policy Coverage\n\nAutomatic resolutions: 1/2\nOperator stops: 3');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        {
+          event: {
+            type: 'prd_policy_finding_observed',
+            findingId: 'finding-a',
+            criterion: 'NC.1',
+            outcome: 'policy-accept',
+          },
+          ts: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' },
+          ts: '2026-01-01T00:00:01.000Z',
+        },
+        {
+          event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' },
+          ts: '2026-01-01T00:00:02.000Z',
+        },
+        {
+          event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' },
+          ts: '2026-01-01T00:00:03.000Z',
+        },
+      ]),
+      'utf8',
+    );
+    expect(renderReport(eventsPath)).toContain(
+      '## PRD Policy Coverage\n\nAutomatic resolutions: 1/2\nOperator stops: 3',
+    );
   });
 
   it('counts a reused display criterion as a new finding identity', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'prd_policy_finding_observed', findingId: 'notice', criterion: 'S1.1', outcome: 'policy-accept' }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'prd_policy_finding_observed', findingId: 'export', criterion: 'S1.1', outcome: 'pending' }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'prd_policy_finding_observed', findingId: 'duration', criterion: 'S1.1', outcome: 'pending' }, ts: '2026-01-01T00:00:02.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        {
+          event: {
+            type: 'prd_policy_finding_observed',
+            findingId: 'notice',
+            criterion: 'S1.1',
+            outcome: 'policy-accept',
+          },
+          ts: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          event: { type: 'prd_policy_finding_observed', findingId: 'export', criterion: 'S1.1', outcome: 'pending' },
+          ts: '2026-01-01T00:00:01.000Z',
+        },
+        {
+          event: { type: 'prd_policy_finding_observed', findingId: 'duration', criterion: 'S1.1', outcome: 'pending' },
+          ts: '2026-01-01T00:00:02.000Z',
+        },
+      ]),
+      'utf8',
+    );
 
     expect(renderReport(eventsPath)).toContain('Automatic resolutions: 1/3\nOperator stops: 2');
   });

@@ -5289,11 +5289,16 @@ export class Conductor {
         type: 'prd_policy_finding_observed',
         findingId: createHash('sha256').update(`${finding.criterion}\u0000${finding.summary}`).digest('hex'),
         criterion: finding.criterion,
-        outcome: decision === 'accept'
-          ? finding.operator === 'ai-conductor-policy-engine' ? 'policy-accept' : 'manual-accept'
-          : decision === 'refuse'
-            ? finding.operator === 'ai-conductor-policy-engine' ? 'policy-refuse' : 'manual-refuse'
-            : 'pending',
+        outcome:
+          decision === 'accept'
+            ? finding.operator === 'ai-conductor-policy-engine'
+              ? 'policy-accept'
+              : 'manual-accept'
+            : decision === 'refuse'
+              ? finding.operator === 'ai-conductor-policy-engine'
+                ? 'policy-refuse'
+                : 'manual-refuse'
+              : 'pending',
       });
     }
     return route;

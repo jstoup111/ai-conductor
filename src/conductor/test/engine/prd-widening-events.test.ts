@@ -41,10 +41,24 @@ describe('PRD widening events', () => {
     const persister = new EventPersister(join(projectRoot, '.pipeline', 'events.jsonl'), events);
     try {
       persister.start();
-      await events.emit({ type: 'prd_policy_finding_observed', findingId: 'sha256:first', criterion: 'NC.1', outcome: 'pending' });
-      await events.emit({ type: 'prd_policy_finding_observed', findingId: 'sha256:second', criterion: 'NC.1', outcome: 'policy-refuse', decisionId: 'decision-1' });
+      await events.emit({
+        type: 'prd_policy_finding_observed',
+        findingId: 'sha256:first',
+        criterion: 'NC.1',
+        outcome: 'pending',
+      });
+      await events.emit({
+        type: 'prd_policy_finding_observed',
+        findingId: 'sha256:second',
+        criterion: 'NC.1',
+        outcome: 'policy-refuse',
+        decisionId: 'decision-1',
+      });
       persister.stop();
-      const rows = (await readFile(join(projectRoot, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+      const rows = (await readFile(join(projectRoot, '.pipeline', 'events.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
       expect(rows.map((row) => row.findingId)).toEqual(['sha256:first', 'sha256:second']);
       expect(JSON.stringify(rows)).not.toContain('governing passage');
     } finally {

@@ -9,7 +9,9 @@ describe('policy applicability', () => {
       parsePrdPolicyApplicability(
         {
           version: 'v1',
-          links: [{ findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: 'matches', evidence: 'May display notice.' }],
+          links: [
+            { findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: 'matches', evidence: 'May display notice.' },
+          ],
         },
         findings,
         rules,
@@ -50,7 +52,9 @@ describe('policy applicability', () => {
     const multi = [{ id: 'f1', behaviors: ['notice', 'export'] }];
     const partial = {
       version: 'v1',
-      links: [{ findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: 'matches', evidence: 'May display notice.' }],
+      links: [
+        { findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: 'matches', evidence: 'May display notice.' },
+      ],
     };
     expect(parsePrdPolicyApplicability(partial, multi, rules)).toMatchObject({ ok: false, reason: 'missing-finding' });
     const full = {
@@ -61,10 +65,12 @@ describe('policy applicability', () => {
       ],
     };
     expect(parsePrdPolicyApplicability(full, multi, rules)).toMatchObject({ ok: true });
-    expect(parsePrdPolicyApplicability({ ...full, links: [...full.links, full.links[0]] }, multi, rules)).toMatchObject({
-      ok: false,
-      reason: 'duplicate-finding',
-    });
+    expect(parsePrdPolicyApplicability({ ...full, links: [...full.links, full.links[0]] }, multi, rules)).toMatchObject(
+      {
+        ok: false,
+        reason: 'duplicate-finding',
+      },
+    );
   });
 
   it('binds positive matches to non-blank supplied rule evidence', () => {
@@ -73,16 +79,36 @@ describe('policy applicability', () => {
       ok: false,
       reason: 'invalid-evidence',
     });
-    expect(parsePrdPolicyApplicability({ version: 'v1', links: [{ ...link, evidence: 'unrelated citation' }] }, findings, rules)).toMatchObject({
+    expect(
+      parsePrdPolicyApplicability(
+        { version: 'v1', links: [{ ...link, evidence: 'unrelated citation' }] },
+        findings,
+        rules,
+      ),
+    ).toMatchObject({
       ok: false,
       reason: 'unbound-evidence',
     });
   });
 
   it('rejects a non-string relation before returning a typed link', () => {
-    expect(parsePrdPolicyApplicability({
-      version: 'v1',
-      links: [{ findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: ['matches'], evidence: 'May display notice.' }],
-    }, findings, rules)).toMatchObject({ ok: false, reason: 'invalid-link' });
+    expect(
+      parsePrdPolicyApplicability(
+        {
+          version: 'v1',
+          links: [
+            {
+              findingId: 'f1',
+              ruleId: 'r1',
+              behavior: 'notice',
+              relation: ['matches'],
+              evidence: 'May display notice.',
+            },
+          ],
+        },
+        findings,
+        rules,
+      ),
+    ).toMatchObject({ ok: false, reason: 'invalid-link' });
   });
 });

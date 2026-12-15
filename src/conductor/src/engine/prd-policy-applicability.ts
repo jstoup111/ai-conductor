@@ -86,7 +86,9 @@ export function parsePrdPolicyApplicability(
       evidence: item.evidence,
     });
   }
-  const expected = new Set(findings.flatMap((finding) => finding.behaviors.map((behavior) => `${finding.id}\u0000${behavior}`)));
+  const expected = new Set(
+    findings.flatMap((finding) => finding.behaviors.map((behavior) => `${finding.id}\u0000${behavior}`)),
+  );
   if (seen.size !== expected.size || [...expected].some((coverage) => !seen.has(coverage))) {
     return { ok: false, reason: 'missing-finding' };
   }
