@@ -1086,10 +1086,7 @@ describe('engine/conductor', () => {
         resolvedBefore: 3,
       };
       await mkdir(join(dir, '.pipeline'), { recursive: true });
-      await writeFile(
-        kickbackLedgerPathFor(dir),
-        JSON.stringify({ version: 1, gates: { prd_audit: entry } }),
-      );
+      await writeFile(kickbackLedgerPathFor(dir), JSON.stringify({ version: 1, gates: { prd_audit: entry } }));
 
       await new Conductor({
         projectRoot: dir,

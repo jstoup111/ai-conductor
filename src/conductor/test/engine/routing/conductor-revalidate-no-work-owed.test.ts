@@ -195,7 +195,7 @@ describe('routed revalidation no-work settlement', () => {
   });
 
   it('discharges only the active child build-review kickback on pass', async () => {
-    const { root, statePath, childStatePath } = await activeChildFixture();
+    const { root, statePath } = await activeChildFixture();
     const activeEntry = {
       count: 3,
       cumulative: 7,

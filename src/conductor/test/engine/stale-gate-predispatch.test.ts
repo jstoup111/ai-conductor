@@ -31,12 +31,7 @@ import { kickbackLedgerPathFor, readKickbackLedger } from '../../src/engine/kick
 
 const completion = vi.mocked(checkStepCompletion);
 type SeenEvent = Extract<ConductorEvent, { type: 'verdict_freshness' | 'step_started' }>;
-const preservable: StepName[] = [
-  'manual_test',
-  'prd_audit',
-  'architecture_review_as_built',
-  'build_review',
-];
+const preservable: StepName[] = ['manual_test', 'prd_audit', 'architecture_review_as_built', 'build_review'];
 
 function doneState(): ConductState {
   return Object.fromEntries([
@@ -71,7 +66,10 @@ describe('stale judged-gate pre-dispatch preservation (#2639)', () => {
     await rm(projectRoot, { recursive: true, force: true });
   });
 
-  async function runStale(step: StepName, options: { fromStep?: StepName; verifyArtifacts?: boolean; resume?: boolean } = {}) {
+  async function runStale(
+    step: StepName,
+    options: { fromStep?: StepName; verifyArtifacts?: boolean; resume?: boolean } = {},
+  ) {
     const state = doneState();
     state[step] = 'stale';
     // A pre-existing run is required to preserve a previously captured
@@ -80,8 +78,12 @@ describe('stale judged-gate pre-dispatch preservation (#2639)', () => {
     await writeState(stateFilePath, state);
     const calls: StepName[] = [];
     const seen: SeenEvent[] = [];
-    events.on('verdict_freshness', (event) => { seen.push(event as SeenEvent); });
-    events.on('step_started', (event) => { seen.push(event as SeenEvent); });
+    events.on('verdict_freshness', (event) => {
+      seen.push(event as SeenEvent);
+    });
+    events.on('step_started', (event) => {
+      seen.push(event as SeenEvent);
+    });
     const conductor = new Conductor({
       projectRoot,
       stateFilePath,
@@ -183,7 +185,10 @@ describe('stale judged-gate pre-dispatch preservation (#2639)', () => {
       resetSession: async () => undefined,
     };
     const conductor = new Conductor({
-      projectRoot, stateFilePath, stepRunner: recordingRunner, events,
+      projectRoot,
+      stateFilePath,
+      stepRunner: recordingRunner,
+      events,
       verifyArtifacts: (options as { verifyArtifacts?: boolean }).verifyArtifacts ?? true,
       fromStep: (options as { fromStep?: StepName }).fromStep,
     });
