@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-15T17:55:41.040Z
 Slug: unassigning-a-captured-intake-issue-does-not-withd
 Class: needs-human
 Halting step: unknown
