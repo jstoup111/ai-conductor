@@ -127,7 +127,7 @@ describe('as-built recorded-findings projection', () => {
 
     if (stored.kind !== 'present') throw new Error('expected persisted v2 verdict');
     const projection: AsBuiltProjection = {
-      version: 2,
+      version: 3,
       diff: { changedFiles: [], hunks: [], omittedFiles: [] },
       tasks: [],
       storyCriteria: [],

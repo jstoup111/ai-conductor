@@ -261,20 +261,18 @@ async function buildAssignment(
     // upstream edit therefore does not reopen a proven component; an edit to
     // the import or a use does.  If we cannot recover a usable local name,
     // bind the entire caller conservatively.
-    const importedLines = source
-      .split('\n')
-      .filter((line) => targets.some((target) => line.includes(target)));
+    const importedLines = source.split('\n').filter((line) => targets.some((target) => line.includes(target)));
     const bindings = importedLines.flatMap((line) => {
       const from = line.match(/import\s+(.+?)\s+from\s+['"]/);
       if (!from) return [];
-      return (from[1]!.match(/[A-Za-z_$][\w$]*/g) ?? []).filter(
-        (name) => !['type', 'as', 'default'].includes(name),
-      );
+      return (from[1]!.match(/[A-Za-z_$][\w$]*/g) ?? []).filter((name) => !['type', 'as', 'default'].includes(name));
     });
     if (importedLines.length === 0 || bindings.length === 0) return digestFor(path);
-    const supportLines = source.split('\n').filter((line) =>
-      importedLines.includes(line) || bindings.some((binding) => new RegExp(`\\b${binding}\\b`).test(line)),
-    );
+    const supportLines = source
+      .split('\n')
+      .filter(
+        (line) => importedLines.includes(line) || bindings.some((binding) => new RegExp(`\\b${binding}\\b`).test(line)),
+      );
     if (supportLines.length === 0) return digestFor(path);
     return `sha256:${createHash('sha256')
       .update(JSON.stringify({ contribution: await sourceContributionDigest(path), support: supportLines }))
@@ -299,7 +297,10 @@ async function buildAssignment(
       callers
         .filter((caller): caller is { path: string; source: string; targets: string[] } => caller !== undefined)
         .sort((left, right) => left.path.localeCompare(right.path))
-        .map(async (caller) => [caller.path, await callerSupportDigest(caller.path, caller.source, caller.targets)] as const),
+        .map(
+          async (caller) =>
+            [caller.path, await callerSupportDigest(caller.path, caller.source, caller.targets)] as const,
+        ),
     );
     const references: AsBuiltObligationReference[] = [
       { kind: 'source', path: component, digest: await sourceContributionDigest(component) },

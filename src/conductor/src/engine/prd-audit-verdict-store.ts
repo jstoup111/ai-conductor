@@ -485,7 +485,11 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
     !Array.isArray(raw.recordedDispositions) ||
     !raw.recordedDispositions.every(validRecordedDisposition) ||
     (raw.assignment !== undefined && !validAssignment(raw.assignment)) ||
-    (raw.complete && !hasCompleteAssignmentJudgment(raw.judgment as PrdAuditJudgment, raw.assignment as PrdAuditAssignment | undefined))
+    (raw.complete &&
+      !hasCompleteAssignmentJudgment(
+        raw.judgment as PrdAuditJudgment,
+        raw.assignment as PrdAuditAssignment | undefined,
+      ))
   ) {
     return { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid persisted envelope` };
   }

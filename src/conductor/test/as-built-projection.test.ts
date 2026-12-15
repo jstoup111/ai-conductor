@@ -678,7 +678,10 @@ Status: APPROVED
         ),
       ),
     );
-    await writeFile(join(root, 'src', 'false-caller.ts'), "import { other } from './other-component';\nexport const no = other;\n");
+    await writeFile(
+      join(root, 'src', 'false-caller.ts'),
+      "import { other } from './other-component';\nexport const no = other;\n",
+    );
     await commit(root, 'add component callers to base');
     await execFileAsync('git', ['-C', root, 'checkout', 'feature/projection']);
     await execFileAsync('git', ['-C', root, 'merge', '--no-edit', 'main']);

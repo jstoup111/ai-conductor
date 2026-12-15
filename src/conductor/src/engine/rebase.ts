@@ -3258,10 +3258,10 @@ export async function applyRebaseVerdicts(
         (regradeReopened
           ? 'regrade reopened reviewed contribution'
           : unprovedPreservations.includes(target)
-          ? 'preservation evidence unavailable'
-          : matched.length > 0
-            ? 'replay changed reviewed inputs'
-            : 'feature surface uncomputable'),
+            ? 'preservation evidence unavailable'
+            : matched.length > 0
+              ? 'replay changed reviewed inputs'
+              : 'feature surface uncomputable'),
     };
   }
   // A completed changed rebase without P/B/O is still a first-class,
