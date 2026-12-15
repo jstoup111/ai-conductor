@@ -1,3 +1,4 @@
+// Covers: task:13
 import { describe, expect, it } from 'vitest';
 
 import { classifyPrdWidening, classifyPrdWideningProjection } from '../../src/engine/prd-widening-classification.js';

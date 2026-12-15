@@ -1,4 +1,4 @@
-// Covers: task:18, task:19
+// Covers: task:12, task:18, task:19
 import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
