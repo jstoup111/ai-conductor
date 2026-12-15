@@ -19,6 +19,7 @@ describe('trusted policy evidence', () => {
   };
   const source = { sourceId: 'plan', path: 'plan.md', revision: 'base', subject: 'task allowance', scope: 'setting' };
   it('uses the approved baseline rather than a rewritten candidate', async () => {
+    const reads: Array<[string, string]> = [];
     await expect(
       resolveTrustedPolicyEvidence({
         projectRoot: '/candidate',
@@ -30,6 +31,7 @@ describe('trusted policy evidence', () => {
         approvals: [receipt],
         git: {
           read: async (revision, path) => {
+            reads.push([revision, path]);
             expect(path).toBe('plan.md');
             if (revision === 'base') return baseline;
             if (revision === 'head') return candidate;
@@ -48,6 +50,7 @@ describe('trusted policy evidence', () => {
         revision: 'base',
       },
     ]);
+    expect(reads).toEqual([['base', 'plan.md']]);
   });
   it('rejects foreign, missing, or untrusted receipts', async () => {
     await expect(

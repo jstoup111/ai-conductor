@@ -128,6 +128,8 @@ describe('operator park boundary contract', () => {
       /const judgement = await this\.stepRunner\.run\('remediate', state, \{\s*remediationRequest: \{\s*mode: 'prd-widening-reconciliation',\s*projection: JSON\.stringify\(context\.value\),\s*nativeSchema: PRD_WIDENING_RECONCILIATION_SCHEMA,\s*\},\s*\}\);/g;
     const buildReviewAdjudicationDispatch =
       /const dispatched = await this\.stepRunner\.run\('remediate', state, \{\s*retryReason: `Adjudicate this complete build-review context only; write \$\{requestedMode\} remediation output\.\\n\$\{JSON\.stringify\(context\)\}`,\s*\}\);/g;
+    const prdPolicyApplicabilityDispatch =
+      /const assessment = await this\.stepRunner\.run\('remediate', state \?\? \(\{\} as ConductState\), \{\s*remediationRequest: \{\s*mode: 'prd-policy-applicability',\s*projection: JSON\.stringify\(\{\s*findings: eligible\.map\(\(finding\) => \(\{ id: finding\.criterion, behaviors: \[finding\.evidence\] \}\)\),\s*rules: baseRules\.map\(\(rule\) => \(\{ id: rule\.id, passage: rule\.passage \}\)\),\s*\}\),\s*nativeSchema: PRD_POLICY_APPLICABILITY_SCHEMA,\s*\},\s*\}\);/g;
     // A string entry matches the exact statement text; a RegExp entry matches
     // the executionContext-reshaped helper dispatches whose option objects span
     // several lines. Either way the primitive must sit at the matched offset.
@@ -135,6 +137,9 @@ describe('operator park boundary contract', () => {
       "await this.stepRunner.run('remediate', state, { retryReason: dispatchContext });",
       prdWideningReconciliationDispatch,
       buildReviewAdjudicationDispatch,
+      // This is a bounded policy-routing subjudgment over a completed
+      // prd_audit verdict, not a separately schedulable lifecycle unit.
+      prdPolicyApplicabilityDispatch,
       // The bounded gap-plan retry loop. Comment lines may sit between the
       // option properties; after attempt 0 the retry reason carries the prior
       // attempt's named fault (#3759).
@@ -154,6 +159,7 @@ describe('operator park boundary contract', () => {
     ];
     expect(conductorSource).toMatch(prdWideningReconciliationDispatch);
     expect(conductorSource).toMatch(buildReviewAdjudicationDispatch);
+    expect(conductorSource).toMatch(prdPolicyApplicabilityDispatch);
     const guardedSegmentsIn = (source: string) => {
       const guardedSegments = [
         /if \(stepCfg\?\.parallel\) \{[\s\S]*?await this\.runParallelGroupViaCore\(/,
