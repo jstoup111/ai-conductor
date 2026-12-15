@@ -11644,6 +11644,72 @@ export class Conductor {
                 }
               }
 
+              // manual_test's own gate is satisfied merely by the results
+              // file existing — the PASS/FAIL verdict lives in the file's
+              // FAIL rows, which the gate predicate does not classify.
+              const hasManualTest = membership.dispatchable.some((m) => m.name === 'manual_test');
+              const manualTestFailRows = hasManualTest
+                ? await readManualTestFailRows(this.projectRoot, dispatchCtx)
+                : [];
+
+              // A runner success only settles a branch.  Every decision that
+              // retains or completes a member must use this one join predicate
+              // so an unsatisfied sibling cannot be stamped done and skipped
+              // on the resumed walk.
+              const memberSatisfiedAtJoin = (idx: number): boolean => {
+                const outcome = outcomes[idx];
+                if (outcome.kind !== 'verdict' || outcome.verdict !== 'pass') return false;
+                if (!this.verifyArtifacts) return true;
+                const member = membership.dispatchable[idx]!;
+                if (branchHandshakeFailures.has(member.name)) return false;
+                if (!gateVerdicts.get(member.name)?.satisfied) return false;
+                if (member.name === 'manual_test' && manualTestFailRows.length > 0) return false;
+                return true;
+              };
+
+              // BUILD proof is a prerequisite of a green SHIP join.  Both a
+              // stale member and a round whose validators retried internally
+              // can expose a moved HEAD, so keep this restage in one helper.
+              const restageBuildVerificationIfNeeded = async (
+                staleIndexes: readonly number[],
+              ): Promise<number | undefined> => {
+                if (!this.verifyArtifacts) return undefined;
+                const [buildCompletion, suiteCompletion, reviewCompletion] = await Promise.all([
+                  checkStepCompletion(this.projectRoot, 'build', dispatchCtx),
+                  checkStepCompletion(this.projectRoot, 'test_suite', dispatchCtx),
+                  checkStepCompletion(this.projectRoot, 'build_review', dispatchCtx),
+                ]);
+                if (suiteCompletion.done && reviewCompletion.done) return undefined;
+
+                const target: StepName = buildCompletion.done ? 'test_suite' : 'build';
+                const staleSet = new Set(staleIndexes);
+                const preservedSiblings = membership.dispatchable
+                  .filter((_member, idx) => !staleSet.has(idx) && memberSatisfiedAtJoin(idx))
+                  .map((member) => member.name as StepName);
+                await this.commitStateChanges(
+                  state,
+                  'retain current validation siblings during BUILD verification',
+                  Object.fromEntries(
+                    preservedSiblings.flatMap((name) => [
+                      [name, 'done'],
+                      [`${builtinGroup.name}__${name}`, 'done'],
+                    ]),
+                  ),
+                );
+                const navigationIndex = await this.navigateStateBack(state, target, steps, preservedSiblings);
+                const restage: Record<string, unknown> = {
+                  test_suite: 'stale',
+                  build_review: 'stale',
+                };
+                for (const idx of staleIndexes) restage[membership.dispatchable[idx]!.name] = 'stale';
+                await this.commitStateChanges(
+                  state,
+                  'restage BUILD verification after validation-group code drift',
+                  filterRestageChanges(state, restage),
+                );
+                return navigationIndex;
+              };
+
               // A branch can pass its own post-dispatch handshake and still
               // become stale while a sibling is settling. Recheck the actual
               // gate predicate before *any* reader sees its finding rows.
@@ -11702,40 +11768,8 @@ export class Conductor {
                 // members, make the existing BUILD verification route settle
                 // any proof that no longer covers this revision. Preserve
                 // siblings whose own evidence remains current.
-                const [buildCompletion, suiteCompletion, reviewCompletion] = await Promise.all([
-                  checkStepCompletion(this.projectRoot, 'build', dispatchCtx),
-                  checkStepCompletion(this.projectRoot, 'test_suite', dispatchCtx),
-                  checkStepCompletion(this.projectRoot, 'build_review', dispatchCtx),
-                ]);
-                if (!suiteCompletion.done || !reviewCompletion.done) {
-                  const target: StepName = buildCompletion.done ? 'test_suite' : 'build';
-                  const preservedSiblings = membership.dispatchable
-                    .filter((_member, idx) => !staleIndexes.includes(idx))
-                    .map((member) => member.name as StepName);
-                  // The group has not reached its normal all-green join, so
-                  // persist the accepted siblings before the BUILD rewind.
-                  // `navigateBack` only preserves recorded `done` members.
-                  await this.commitStateChanges(
-                    state,
-                    'retain current validation siblings during BUILD verification',
-                    Object.fromEntries(
-                      preservedSiblings.flatMap((name) => [
-                        [name, 'done'],
-                        [`${builtinGroup.name}__${name}`, 'done'],
-                      ]),
-                    ),
-                  );
-                  const navigationIndex = await this.navigateStateBack(state, target, steps, preservedSiblings);
-                  const restage: Record<string, unknown> = {
-                    test_suite: 'stale',
-                    build_review: 'stale',
-                  };
-                  for (const idx of staleIndexes) restage[membership.dispatchable[idx]!.name] = 'stale';
-                  await this.commitStateChanges(
-                    state,
-                    'restage BUILD verification after validation-group code drift',
-                    filterRestageChanges(state, restage),
-                  );
+                const navigationIndex = await restageBuildVerificationIfNeeded(staleIndexes);
+                if (navigationIndex !== undefined) {
                   i = navigationIndex - 1;
                   continue stepLoop;
                 }
@@ -11771,17 +11805,6 @@ export class Conductor {
                 }
               }
 
-              // manual_test's own gate is satisfied merely by the results
-              // file existing — the PASS/FAIL verdict lives in the file's
-              // FAIL rows, which the gate predicate does not classify.
-              // Checked separately here (mirrors the daemon's manual_test→
-              // build kickback FAIL-row read, #367). Only consulted by the
-              // allGreen decision below when verifyArtifacts is set.
-              const hasManualTest = membership.dispatchable.some((m) => m.name === 'manual_test');
-              const manualTestFailRows = hasManualTest
-                ? await readManualTestFailRows(this.projectRoot, dispatchCtx)
-                : [];
-
               // The runner's `success` merely settles a member; it is not its
               // terminal classification.  A member may be closed successfully
               // only after this join has accepted its own objective evidence.
@@ -11790,10 +11813,7 @@ export class Conductor {
               const closeClassifiedPassingMembers = async () => {
                 for (let index = 0; index < membership.dispatchable.length; index += 1) {
                   const member = membership.dispatchable[index]!;
-                  const outcome = outcomes[index];
-                  if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
-                  if (this.verifyArtifacts && !gateVerdicts.get(member.name)?.satisfied) continue;
-                  if (member.name === 'manual_test' && manualTestFailRows.length > 0) continue;
+                  if (!memberSatisfiedAtJoin(index)) continue;
                   await closeSuccessfulMember(member);
                 }
               };
@@ -11855,17 +11875,6 @@ export class Conductor {
                   reason: verdict.reason,
                 });
               }
-
-              const memberSatisfiedAtJoin = (idx: number): boolean => {
-                const outcome = outcomes[idx];
-                if (outcome.kind !== 'verdict' || outcome.verdict !== 'pass') return false;
-                if (!this.verifyArtifacts) return true;
-                const member = membership.dispatchable[idx]!;
-                if (branchHandshakeFailures.has(member.name)) return false;
-                if (!gateVerdicts.get(member.name)?.satisfied) return false;
-                if (member.name === 'manual_test' && manualTestFailRows.length > 0) return false;
-                return true;
-              };
 
               // One state-commit path for a green join and every early group
               // halt. It keeps member and synthetic-group state paired and
@@ -12118,6 +12127,15 @@ export class Conductor {
               };
 
               if (allGreen) {
+                // A member can retry inside its own branch after HEAD moves,
+                // leaving no stale member at this join.  Do not let that
+                // branch-local recovery join SHIP on BUILD proof for the old
+                // revision.
+                const navigationIndex = await restageBuildVerificationIfNeeded([]);
+                if (navigationIndex !== undefined) {
+                  i = navigationIndex - 1;
+                  continue stepLoop;
+                }
                 const projectionRefusal = await this.projectPendingAsBuiltRemediationFindings();
                 if (projectionRefusal !== undefined) {
                   const reason =
