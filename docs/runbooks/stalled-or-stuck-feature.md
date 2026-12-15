@@ -1072,8 +1072,8 @@ re-runs BUILD and every later step. Nothing outside the feature moves.
    task naming the omitted work), sometimes the story (when the criterion overpromises what the
    approved design can deliver). Update the feature's coherence table task and criterion rows in the
    same commit, and commit inside the worktree.
-3. Reseal the amended protected paths from the main repository checkout, not the worktree — a plan
-   or story committed after first BUILD entry leaves the seal baseline stale:
+3. A plan or story committed after first BUILD entry leaves the seal baseline stale. Reseal the
+   amended paths from the feature worktree or the main checkout. Use the amended feature's slug.
    ```bash
    ai-conductor reseal --slug <slug> --path <path> [--path <path> ...] \
      --reason "<why this amendment is approved>"
@@ -1263,8 +1263,8 @@ rotates on its own, by design, so there is no default action to take here withou
 the diff first. Do not hand-edit `.pipeline/protected-artifact-seal.json` (malformed JSON or a wrong
 fingerprint silently breaks verification for every other artifact in the seal). Instead, review the
 diff, commit the amendment, and only after approving it, run
-[`ai-conductor reseal`](../reference/cli.md#ai-conductor-reseal) from the main repository checkout so it
-recomputes real fingerprints instead of guessing at them:
+[`ai-conductor reseal`](../reference/cli.md#ai-conductor-reseal) from the main checkout or any linked
+feature worktree. The slug determines which feature's seal is updated.
 
 ```bash
 ai-conductor reseal \

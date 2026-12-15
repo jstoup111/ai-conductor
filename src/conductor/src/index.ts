@@ -993,15 +993,15 @@ async function dispatchCliCommand(): Promise<void> {
     return;
   }
 
-  const resealCmd = detectResealCommand(process.argv);
+  const resealCmd = detectResealCommand(process.argv) ?? detectMissingResealReasonCommand(process.argv);
   if (resealCmd) {
-    process.exitCode = await dispatchResealCommand(resealCmd);
-    return;
-  }
-
-  const missingResealReasonCmd = detectMissingResealReasonCommand(process.argv);
-  if (missingResealReasonCmd) {
-    process.exitCode = await dispatchResealCommand(missingResealReasonCmd);
+    const resolved = await resolveMainRepoRoot(process.cwd());
+    if ('error' in resolved) {
+      console.error(`reseal: cannot determine the project root from ${process.cwd()}.`);
+      process.exitCode = 1;
+      return;
+    }
+    process.exitCode = await dispatchResealCommand(resealCmd, { cwd: resolved.root });
     return;
   }
 

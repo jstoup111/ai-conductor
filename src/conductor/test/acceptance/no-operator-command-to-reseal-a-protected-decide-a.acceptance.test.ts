@@ -39,6 +39,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execa } from 'execa';
+import { initTestRepo } from '../fixtures/git-repo.js';
 
 import {
   createProtectedArtifactSeal,
@@ -46,11 +47,7 @@ import {
   verifyProtectedArtifactSeal,
   type ProtectedArtifactSeal,
 } from '../../src/engine/protected-artifact-seal.js';
-import {
-  HALT_CLASS_MARKER,
-  HALT_MARKER,
-  PROTECTED_ARTIFACT_HALT_CLASS,
-} from '../../src/engine/halt-marker.js';
+import { HALT_CLASS_MARKER, HALT_MARKER, PROTECTED_ARTIFACT_HALT_CLASS } from '../../src/engine/halt-marker.js';
 import { HALT_CLEARED_MARKER } from '../../src/engine/daemon-rekick.js';
 
 const execFile = promisify(execFileCb);
@@ -111,6 +108,7 @@ async function writeRepoFile(root: string, path: string, content: string): Promi
 async function makeFixture(): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'operator-reseal-acceptance-'));
   scratchRoots.push(root);
+  await initTestRepo(root);
   const worktree = join(root, '.worktrees', SLUG);
   await mkdir(worktree, { recursive: true });
   const git = async (args: string[]): Promise<string> => {
@@ -144,21 +142,20 @@ async function commitChanges(changes: Record<string, string>, message: string): 
 
 async function loadResealModule(): Promise<ResealModule> {
   const mod = (await import(RESEAL_MODULE)) as Partial<ResealModule>;
-  if (
-    typeof mod.detectResealCommand !== 'function' ||
-    typeof mod.dispatchResealCommand !== 'function'
-  ) {
+  if (typeof mod.detectResealCommand !== 'function' || typeof mod.dispatchResealCommand !== 'function') {
     throw new Error('reseal-cli.ts does not expose the planned detector and dispatcher');
   }
   return mod as ResealModule;
 }
 
-async function dispatchReseal(options: {
-  paths?: string[];
-  reason?: string;
-  clearHalt?: boolean;
-  interactive?: boolean;
-} = {}): Promise<{ code: number; stdout: string[]; stderr: string[] }> {
+async function dispatchReseal(
+  options: {
+    paths?: string[];
+    reason?: string;
+    clearHalt?: boolean;
+    interactive?: boolean;
+  } = {},
+): Promise<{ code: number; stdout: string[]; stderr: string[] }> {
   const mod = await loadResealModule();
   const argv = [
     'node',
@@ -166,7 +163,7 @@ async function dispatchReseal(options: {
     'reseal',
     '--slug',
     SLUG,
-    ...((options.paths ?? [P1]).flatMap((path) => ['--path', path])),
+    ...(options.paths ?? [P1]).flatMap((path) => ['--path', path]),
     '--reason',
     options.reason ?? 'operator approved corrected DECIDE artifact',
     ...(options.clearHalt ? ['--clear-halt'] : []),
@@ -184,9 +181,11 @@ async function dispatchReseal(options: {
   return { code, stdout, stderr };
 }
 
-async function readSeal(): Promise<ProtectedArtifactSeal & {
-  rebaselines: Array<ProtectedArtifactSeal['rebaselines'][number] & { reason?: string }>;
-}> {
+async function readSeal(): Promise<
+  ProtectedArtifactSeal & {
+    rebaselines: Array<ProtectedArtifactSeal['rebaselines'][number] & { reason?: string }>;
+  }
+> {
   return JSON.parse(
     await readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8'),
   ) as ProtectedArtifactSeal & {
@@ -199,11 +198,11 @@ function sealedFingerprint(seal: ProtectedArtifactSeal, path: string): string | 
 }
 
 async function auditRecords(): Promise<Record<string, unknown>[]> {
-  const text = await readFile(
-    join(fixture.worktree, '.pipeline/audit-trail/events.jsonl'),
-    'utf8',
-  );
-  return text.trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+  const text = await readFile(join(fixture.worktree, '.pipeline/audit-trail/events.jsonl'), 'utf8');
+  return text
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 beforeEach(async () => {
@@ -248,11 +247,13 @@ describe('operator-audited scoped reseal (#1281)', () => {
     expect(JSON.stringify(resealRecord)).toContain(targetCommit);
     expect(JSON.stringify(resealRecord)).toContain('operator');
 
-    await expect(verifyProtectedArtifactSeal({
-      projectRoot: fixture.worktree,
-      featureDesc: SLUG,
-      baseBranch: 'main',
-    })).resolves.toMatchObject({ ok: true });
+    await expect(
+      verifyProtectedArtifactSeal({
+        projectRoot: fixture.worktree,
+        featureDesc: SLUG,
+        baseBranch: 'main',
+      }),
+    ).resolves.toMatchObject({ ok: true });
   });
 
   it('Story 3: refuses all changes when an unnamed feature-authored artifact also drifted', async () => {
@@ -266,8 +267,7 @@ describe('operator-audited scoped reseal (#1281)', () => {
 
     expect(result.code).not.toBe(0);
     expect(result.stderr.join('\n')).toContain(P2);
-    await expect(readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8'))
-      .resolves.toBe(before);
+    await expect(readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8')).resolves.toBe(before);
     const audit = await auditRecords();
     expect(JSON.stringify(audit.at(-1))).toMatch(/reseal.*refus|refus.*reseal/i);
     expect(JSON.stringify(audit.at(-1))).toContain(P2);
@@ -277,19 +277,16 @@ describe('operator-audited scoped reseal (#1281)', () => {
     await commitChanges({ [P1]: 'plan v2 corrected\n' }, 'fix: correct halted plan');
     await mkdir(join(fixture.worktree, '.pipeline'), { recursive: true });
     await writeFile(join(fixture.worktree, HALT_MARKER), `Protected artifact changed: ${P1}\n`, 'utf8');
-    await writeFile(
-      join(fixture.worktree, HALT_CLASS_MARKER),
-      PROTECTED_ARTIFACT_HALT_CLASS,
-      'utf8',
-    );
+    await writeFile(join(fixture.worktree, HALT_CLASS_MARKER), PROTECTED_ARTIFACT_HALT_CLASS, 'utf8');
 
     const result = await dispatchReseal({ clearHalt: true });
 
     expect(result.code).toBe(0);
     expect(await exists(join(fixture.worktree, HALT_MARKER))).toBe(false);
     expect(await exists(join(fixture.worktree, HALT_CLASS_MARKER))).toBe(false);
-    await expect(readFile(join(fixture.worktree, HALT_CLEARED_MARKER), 'utf8'))
-      .resolves.toContain(`Protected artifact changed: ${P1}`);
+    await expect(readFile(join(fixture.worktree, HALT_CLEARED_MARKER), 'utf8')).resolves.toContain(
+      `Protected artifact changed: ${P1}`,
+    );
   });
 
   it('Stories 5 and 8: a non-interactive step subprocess cannot reseal its own violation', async () => {
@@ -300,13 +297,14 @@ describe('operator-audited scoped reseal (#1281)', () => {
 
     expect(result.code).not.toBe(0);
     expect(result.stderr.join('\n')).toMatch(/operator action|interactive terminal/i);
-    await expect(readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8'))
-      .resolves.toBe(before);
-    await expect(verifyProtectedArtifactSeal({
-      projectRoot: fixture.worktree,
-      featureDesc: 'different-feature',
-      baseBranch: 'main',
-    })).resolves.toMatchObject({ ok: false, reason: expect.stringContaining(P1) });
+    await expect(readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8')).resolves.toBe(before);
+    await expect(
+      verifyProtectedArtifactSeal({
+        projectRoot: fixture.worktree,
+        featureDesc: 'different-feature',
+        baseBranch: 'main',
+      }),
+    ).resolves.toMatchObject({ ok: false, reason: expect.stringContaining(P1) });
     expect(JSON.stringify((await auditRecords()).at(-1))).toMatch(/agent attempted bypass/i);
   });
 
@@ -325,11 +323,10 @@ describe('operator-audited scoped reseal (#1281)', () => {
   });
 
   it('Story 6: the real pre-boot binary audits a whitespace-only rationale refusal in the named worktree', async () => {
-    const result = await execa(
-      REAL_CONDUCT_TS,
-      ['reseal', '--slug', SLUG, '--path', P1, '--reason', '   '],
-      { cwd: fixture.root, reject: false },
-    );
+    const result = await execa(REAL_CONDUCT_TS, ['reseal', '--slug', SLUG, '--path', P1, '--reason', '   '], {
+      cwd: fixture.root,
+      reject: false,
+    });
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('reseal: missing rationale.');
@@ -340,23 +337,20 @@ describe('operator-audited scoped reseal (#1281)', () => {
     });
   }, 30_000);
 
+  // Covers: S4.3
   it('Stories 4–6: the real pre-boot binary refuses non-TTY invocation and audits it in the named worktree', async () => {
     await commitChanges({ [P1]: 'plan changed by build\n' }, 'build: mutate sealed plan');
     const before = await readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8');
 
     const result = await execa(
       REAL_CONDUCT_TS,
-      [
-        'reseal', '--slug', SLUG, '--path', P1,
-        '--reason', 'child process must be refused',
-      ],
+      ['reseal', '--slug', SLUG, '--path', P1, '--reason', 'child process must be refused'],
       { cwd: fixture.root, reject: false },
     );
 
     expect(result.exitCode).not.toBe(0);
     expect(`${result.stdout}\n${result.stderr}`).toMatch(/operator action|interactive terminal/i);
-    await expect(readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8'))
-      .resolves.toBe(before);
+    await expect(readFile(join(fixture.worktree, PROTECTED_ARTIFACT_SEAL_PATH), 'utf8')).resolves.toBe(before);
     expect(JSON.stringify((await auditRecords()).at(-1))).toContain('child process must be refused');
   }, 30_000);
 });

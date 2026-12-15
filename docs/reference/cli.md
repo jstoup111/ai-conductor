@@ -1845,8 +1845,10 @@ ai-conductor reseal --slug <slug> --path <path> [--path <path> ...] --reason "<r
 
 Re-fingerprints named protected DECIDE artifacts against the current commit after an operator has
 reviewed and approved an amendment committed after first BUILD entry — the audited alternative to
-hand-editing `.pipeline/protected-artifact-seal.json`. Run it from the main repository checkout, not
-from inside the feature worktree.
+hand-editing `.pipeline/protected-artifact-seal.json`. Run it from the main checkout or any linked
+feature worktree. The slug selects `.worktrees/<slug>` under the main checkout, even when you run
+the command from a different feature. If Git cannot identify the main checkout, the command reports
+the directory it searched and stops before writing an audit entry or changing a seal.
 
 | Flag | Required | Effect |
 | --- | --- | --- |
