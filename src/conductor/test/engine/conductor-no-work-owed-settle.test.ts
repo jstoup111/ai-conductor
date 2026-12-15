@@ -29,7 +29,10 @@ async function git(root: string, args: readonly string[]): Promise<void> {
 }
 
 describe('BUILD no-work-owed dispatch boundary', () => {
-  async function storedFlatNoWorkVerdict(withPersistedGateVerdict = false) {
+  async function storedFlatNoWorkVerdict(
+    withPersistedGateVerdict = false,
+    persistedGateVerdictChild?: number,
+  ) {
     const root = await mkdtemp(join(tmpdir(), 'conductor-stored-no-work-owed-'));
     roots.push(root);
     await git(root, ['init', '-q', '-b', 'feat/daemon-demo']);
@@ -80,6 +83,7 @@ describe('BUILD no-work-owed dispatch boundary', () => {
           satisfied: true,
           reason: 'BUILD is complete and owes no work',
           ts: new Date().toISOString(),
+          ...(persistedGateVerdictChild === undefined ? {} : { child: persistedGateVerdictChild }),
         }) + '\n',
       );
     }
@@ -125,6 +129,42 @@ describe('BUILD no-work-owed dispatch boundary', () => {
       ).toHaveLength(1);
     },
   );
+
+  it('does not let another execution child suppress an interrupted flat settle event', async () => {
+    const { root, statePath } = await storedFlatNoWorkVerdict(true, 1);
+    const runner: StepRunner = {
+      run: vi.fn(async () => {
+        throw new Error('unexpected dispatch');
+      }),
+    };
+    const emitter = new ConductorEventEmitter();
+    const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), emitter);
+    persister.start();
+    try {
+      await new Conductor({
+        projectRoot: root,
+        stateFilePath: statePath,
+        mode: 'auto',
+        verifyArtifacts: false,
+        events: emitter,
+        stepRunner: runner,
+      }).run();
+    } finally {
+      persister.stop();
+    }
+
+    expect(runner.run).not.toHaveBeenCalled();
+    const events = (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(events.filter((event) => event.type === 'gate_verdict' && event.step === 'build')).toHaveLength(2);
+    expect(
+      events.filter(
+        (event) => event.type === 'gate_verdict' && event.step === 'build' && event.child === undefined,
+      ),
+    ).toHaveLength(1);
+  });
 
   it('settles a completed BUILD without a provider attempt and records an unmetered verdict', async () => {
     const root = await mkdtemp(join(tmpdir(), 'conductor-no-work-owed-'));
