@@ -5,10 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Conductor } from '../../src/engine/conductor.js';
 import type { StepRunner, StepRunOptions } from '../../src/engine/conductor.js';
-import type {
-  FullSuiteFailureReason,
-  FullSuitePassEvidence,
-} from '../../src/engine/full-suite-evidence.js';
+import type { FullSuiteFailureReason, FullSuitePassEvidence } from '../../src/engine/full-suite-evidence.js';
 import type { FullSuiteVerifierResult } from '../../src/engine/full-suite-verifier.js';
 import { readState, writeState } from '../../src/engine/state.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
@@ -85,7 +82,7 @@ describe('test_suite native gate loop', () => {
       timeline.push('test_suite');
       return pendingPass;
     });
-    const inspect = vi.fn(async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE } as const));
+    const inspect = vi.fn(async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE }) as const);
     const runner: StepRunner = {
       run: async (step: StepName) => {
         timeline.push(step);
@@ -121,11 +118,7 @@ describe('test_suite native gate loop', () => {
 
     expect(timeline.slice(0, 1)).toEqual(['test_suite']);
     expect(timeline.indexOf('manual_test')).toBeGreaterThan(timeline.indexOf('test_suite'));
-    expect(timeline.slice(1).sort()).toEqual([
-      'architecture_review_as_built',
-      'manual_test',
-      'prd_audit',
-    ]);
+    expect(timeline.slice(1).sort()).toEqual(['architecture_review_as_built', 'manual_test', 'prd_audit']);
     expect(inspect).toHaveBeenCalled();
     expect(ensure).toHaveBeenCalledTimes(1);
   });
@@ -144,7 +137,7 @@ describe('test_suite native gate loop', () => {
         evidence: PASS_EVIDENCE,
       } as const;
     });
-    const inspect = vi.fn(async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE } as const));
+    const inspect = vi.fn(async () => ({ status: 'CURRENT', evidence: PASS_EVIDENCE }) as const);
     const events = new ConductorEventEmitter();
     const conductor = new Conductor({
       stateFilePath,
@@ -228,8 +221,7 @@ describe('test_suite native gate loop', () => {
     // This assertion targets the native verifier seam itself. A synthetic
     // all-success conductor run would continue into the unrelated SHIP
     // convergence loop after the verifier completes.
-    await (conductor as unknown as { runTestSuiteStep: () => Promise<unknown> })
-      .runTestSuiteStep();
+    await (conductor as unknown as { runTestSuiteStep: () => Promise<unknown> }).runTestSuiteStep();
 
     expect(observed).toEqual([
       'ensure',
@@ -242,9 +234,7 @@ describe('test_suite native gate loop', () => {
 
   it('emits preserved verification once when completion rechecks a done test_suite', async () => {
     // Covers: rem-ab4-1
-    const state = Object.fromEntries(
-      ALL_STEPS.map((step) => [step.name, 'done']),
-    ) as ConductState;
+    const state = Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])) as ConductState;
     // This test owns the test_suite completion-recheck path only. BUILD is the
     // other tree-attesting gate, so retain its prior scheduling decision rather
     // than asking this fixture to create unrelated BUILD evidence.
@@ -266,11 +256,13 @@ describe('test_suite native gate loop', () => {
     const evidence: FullSuitePassEvidence = {
       ...PASS_EVIDENCE,
       mode: 'scoped',
-      driftLedger: [{
-        at: '2026-08-29T00:00:00.000Z',
-        headSha: 'fedcba9876543210',
-        categories,
-      }],
+      driftLedger: [
+        {
+          at: '2026-08-29T00:00:00.000Z',
+          headSha: 'fedcba9876543210',
+          categories,
+        },
+      ],
     };
     const inspect = vi.fn(async () => ({
       status: 'PRESERVED_WITHIN_BUDGET' as const,
@@ -280,7 +272,9 @@ describe('test_suite native gate loop', () => {
     const recordPreservation = vi.fn(async () => undefined);
     const observed: unknown[] = [];
     const events = new ConductorEventEmitter();
-    events.on('test_suite_verification', (event) => { observed.push(event); });
+    events.on('test_suite_verification', (event) => {
+      observed.push(event);
+    });
     const run = vi.fn<StepRunner['run']>(async () => ({ success: true }));
     const runner: StepRunner = { run };
     const conductor = new Conductor({
@@ -305,12 +299,14 @@ describe('test_suite native gate loop', () => {
       ensureCalls: 0,
       recordCalls: 1,
       dispatched: [],
-      observed: [{
-        type: 'test_suite_verification',
-        freshness: { status: 'CURRENT' },
-        mode: 'scoped',
-        budgetVerdict: { outcome: 'preserved_within_budget', categories },
-      }],
+      observed: [
+        {
+          type: 'test_suite_verification',
+          freshness: { status: 'CURRENT' },
+          mode: 'scoped',
+          budgetVerdict: { outcome: 'preserved_within_budget', categories },
+        },
+      ],
     });
   });
 
