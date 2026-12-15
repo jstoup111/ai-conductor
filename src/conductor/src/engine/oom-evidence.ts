@@ -120,9 +120,9 @@ export async function readOomEvidence(
         '--output=short-iso-precise',
         '--since',
         input.windowStart.toISOString(),
-        '-k',
+        '_TRANSPORT=kernel',
         '+',
-        '--unit=systemd-oomd.service',
+        '_SYSTEMD_UNIT=systemd-oomd.service',
       ],
       { timeoutMs: OOM_EVIDENCE_TIMEOUT_MS },
     );

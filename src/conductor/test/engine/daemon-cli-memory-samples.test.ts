@@ -12,6 +12,7 @@ vi.mock('../../src/engine/daemon.js', async (importOriginal) => {
     ...original,
     runDaemon: async (deps: { emitMaintenancePhase: (event: never) => Promise<void> }) => {
       await deps.emitMaintenancePhase({ type: 'feature_dispatch_started', slug: 'first-feature', kind: 'initial' } as never);
+      console.log('test: first feature_dispatch_started');
       return { processed: [], stoppedReason: 'backlog_drained' as const };
     },
   };
@@ -35,8 +36,22 @@ describe('daemon predecessor death rendering', () => {
       await writeFile(
         join(daemonDir, 'events.jsonl'),
         [
-          { type: 'daemon_memory_sample', source: 'daemon', boundary: 'interval', pid: 71, rss: 122, ts: at },
-          { type: 'daemon_memory_sample', source: 'daemon', boundary, pid: 71, rss: 123, ts: '2026-12-14T00:00:01.000Z' },
+          {
+            type: 'daemon_memory_sample',
+            source: 'daemon',
+            boundary: 'interval',
+            pid: 71,
+            rss: 122 * 1024 * 1024,
+            ts: at,
+          },
+          {
+            type: 'daemon_memory_sample',
+            source: 'daemon',
+            boundary,
+            pid: 71,
+            rss: 123 * 1024 * 1024,
+            ts: '2026-12-14T00:00:01.000Z',
+          },
         ].map((event) => JSON.stringify(event)).join('\n') + '\n',
       );
       await writeFile(
@@ -61,13 +76,23 @@ describe('daemon predecessor death rendering', () => {
       const events = (await readFile(join(daemonDir, 'events.jsonl'), 'utf8'))
         .trim()
         .split('\n')
-        .map((line) => JSON.parse(line) as { type: string });
+        .map((line) => JSON.parse(line) as Record<string, unknown> & { type: string });
       const attributed = events.filter((event) => event.type === 'process_death_attributed');
       expect(attributed).toHaveLength(1);
+      expect(attributed[0]).toMatchObject({
+        process: 'daemon',
+        pid: 71,
+        cause: 'heap-exhaustion',
+        lastRss: 123 * 1024 * 1024,
+        lastRssAt: '2026-12-14T00:00:01.000Z',
+      });
       expect(events.findIndex((event) => event.type === 'process_death_attributed')).toBeLessThan(
         events.findIndex((event) => event.type === 'feature_dispatch_started'),
       );
-      expect(output.filter((line) => line.includes('daemon (pid 71) died: heap-exhaustion'))).toHaveLength(1);
+      const rendered = output.filter((line) => line.includes('daemon (pid 71) died: heap-exhaustion'));
+      expect(rendered).toHaveLength(1);
+      expect(rendered[0]).toContain('last rss 123 MB at 2026-12-14T00:00:01.000Z');
+      expect(output.indexOf(rendered[0]!)).toBeLessThan(output.indexOf('test: first feature_dispatch_started'));
     },
   );
 });

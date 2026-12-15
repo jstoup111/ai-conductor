@@ -38,7 +38,15 @@ describe('readOomEvidence', () => {
     });
     expect(runner).toHaveBeenCalledWith(
       'journalctl',
-      expect.arrayContaining(['--output=short-iso-precise', '-k', '+', '--unit=systemd-oomd.service']),
+      [
+        '--no-pager',
+        '--output=short-iso-precise',
+        '--since',
+        windowStart.toISOString(),
+        '_TRANSPORT=kernel',
+        '+',
+        '_SYSTEMD_UNIT=systemd-oomd.service',
+      ],
       { timeoutMs: 5_000 },
     );
   });
