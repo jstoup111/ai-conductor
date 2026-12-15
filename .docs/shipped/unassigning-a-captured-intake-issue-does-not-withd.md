@@ -4,6 +4,19 @@ spec_hash: 0eb45e38584af5ba2d23923c53f5f3c4777ab00bf89739b661f8fc4d413416da
 pr: https://github.com/jstoup111/ai-conductor/pull/3809
 shipped: 2026-12-15
 engine_version: 20261215T151900Z-42d48ef0629d
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "The plan called for extracting the assignee read and updating fixtures, not for reformatting neighbouring code. The rewrapped statements keep the same expressions and assertions, so no CLI output, operator-visible text or persisted state changes."
+    accepted: false
+    authority: engine
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-2
+    summary: "These test-only changes supply the owner and assignees answer that existing claim suites need now that claim checks assignment. They carry out the plan's Task 1 step to repair suites whose fakes lack that answer, using a shared helper instead of per-suite copies."
+    accepted: false
+    authority: engine
 ---
 
 ## Cost
