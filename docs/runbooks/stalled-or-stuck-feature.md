@@ -628,8 +628,8 @@ after `harness_self_host.auth_park_timeout_minutes` (default 60), then HALTs wit
 reason naming the credential to refresh.
 
 A readiness check can accept a credential that the next real invocation still rejects. Each such
-rejection after a recovered park counts against that provider and credential source. On the third,
-the run HALTs `needs-human` instead of parking again:
+rejection after a recovered park counts against that provider and credential source. After the third,
+the next recovered park HALTs `needs-human` instead of redispatching:
 
 ```text
 <Provider> <source> authentication recovery was rejected three times.
