@@ -34,9 +34,9 @@ export interface PrdWideningClassificationInput {
 }
 
 export function selectEffectivePrdWideningDecision(
-  caseId: string,
+  caseId: string | undefined,
   decisions: readonly AcceptedWideningDecision[],
-  finding?: { readonly criterion: string; readonly evidence: string },
+  finding: { readonly criterion: string; readonly evidence: string },
 ): AcceptedWideningDecision | undefined {
   const byId = new Map(decisions.map((decision) => [decision.id, decision]));
   // A case id is not sufficient authority across criterion domains. In
@@ -44,11 +44,15 @@ export function selectEffectivePrdWideningDecision(
   // observation merely because malformed or historical state links it to the
   // same case. Only an original no-owner decision participates here.
   const candidates = decisions
-    .filter((decision) => decision.originalCaseId === caseId && isPrdAuditNoOwnerOrdinal(decision.criterion))
+    .filter((decision) =>
+      isPrdAuditNoOwnerOrdinal(finding.criterion)
+        ? decision.originalCaseId === caseId && isPrdAuditNoOwnerOrdinal(decision.criterion)
+        : decision.criterion === finding.criterion,
+    )
     .filter(
       (decision) =>
         decision.actor !== 'policy' ||
-        (finding !== undefined && decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence)),
+        decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence),
     );
   return (
     candidates
@@ -81,7 +85,7 @@ export function classifyPrdWidening(input: PrdWideningClassificationInput): PrdW
   const decision = selectEffectivePrdWideningDecision(
     input.relation.caseId,
     input.decisions,
-    input.evidence === undefined ? undefined : { criterion: input.criterion, evidence: input.evidence },
+    { criterion: input.criterion, evidence: input.evidence ?? '' },
   );
   if (!decision) return { kind: 'unresolved', reason: 'missing-decision' };
   return decision.authority === 'accept'
@@ -143,14 +147,7 @@ export function classifyPrdWideningProjection(input: {
       // have no lap-local NC source identity to reconcile, so they never fall
       // back to a reviewer-summary comparison.
       if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) {
-        const decision = input.decisions
-          .filter((candidate) => candidate.criterion === finding.criterion)
-          .filter(
-            (candidate) =>
-              candidate.actor !== 'policy' ||
-              candidate.findingId === policyFindingIdentity(finding.criterion, finding.evidence),
-          )
-          .sort((left, right) => right.revision - left.revision)[0];
+        const decision = selectEffectivePrdWideningDecision(undefined, input.decisions, finding);
         return [
           finding.criterion,
           decision === undefined

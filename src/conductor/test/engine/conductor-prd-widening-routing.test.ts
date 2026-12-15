@@ -28,8 +28,10 @@ import {
 } from '../../src/engine/conductor.js';
 import {
   AcceptedWideningDecisionStore,
+  policyFindingIdentity,
   renderOverScopeDecisionBlock,
   type AcceptedWideningHumanDecision,
+  type AcceptedWideningPolicyDecision,
   type IntentRelation,
 } from '../../src/engine/accepted-widenings.js';
 import { capturePrdWideningDecisions } from '../../src/engine/prd-widening-capture.js';
@@ -176,6 +178,26 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     expect(route.findings).toEqual(
       expect.arrayContaining([expect.objectContaining({ criterion: 'NC.1', decision: 'accept', accepted: true })]),
     );
+  });
+
+  it('does not let a policy result authorize a different behavior under the same story criterion', () => {
+    const permitted = 'Permitted local notice.';
+    const different = 'Export raw diagnostics.';
+    const policy: AcceptedWideningPolicyDecision = {
+      id: 'policy-accept', criterion: 'S1.1', authority: 'accept', rationale: 'local notice permitted',
+      operator: 'ai-conductor-policy-engine', revision: 1, actor: 'policy', origin: 'explicit-policy',
+      finding: permitted, findingId: policyFindingIdentity('S1.1', permitted),
+      evidence: { sourceId: 'plan', revision: 'base', passage: 'May display the local notice.', scope: 'local' },
+    };
+    const pending = routeTypedPrdAuditOverScope(
+      { prd: 'present', findings: [finding('S1.1', different)], rejectedRows: [] }, relation(['S1.1']), [policy], [],
+    );
+    expect(pending.kind).toBe('halt');
+    const human = routeTypedPrdAuditOverScope(
+      { prd: 'present', findings: [finding('S1.1', different)], rejectedRows: [] },
+      relation(['S1.1']), [{ ...refuseDecision('S1.1'), authority: 'accept' }], [],
+    );
+    expect(human.kind).toBe('record');
   });
 
   it('halts with persistence-failed when a refused NC decision lacks its snapshot', () => {
