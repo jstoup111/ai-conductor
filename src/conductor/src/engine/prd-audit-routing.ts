@@ -7,7 +7,11 @@ import { isPrdAuditNoOwnerOrdinal } from './prd-audit-contract.js';
 import { offeredCaseToPersistedOffer } from './prd-widening-offers.js';
 import { prdWideningSourceId } from './prd-widening-context.js';
 import { renderPrdWideningRecovery } from './prd-widening-recovery.js';
-import { classifyPrdWideningProjection, type PrdWideningClassification } from './prd-widening-classification.js';
+import {
+  classifyPrdWideningProjection,
+  selectEffectivePrdWideningDecision,
+  type PrdWideningClassification,
+} from './prd-widening-classification.js';
 import { renderRefusalReworkContext, type RefusalReworkEvidence } from './prd-widening-refusal-rework.js';
 import type { RemediationCasePrdWideningRecord } from './remediation-case-store.js';
 import type { AcceptedWideningDecision } from './accepted-widenings.js';
@@ -164,7 +168,11 @@ export function routeTypedPrdAuditOverScope(
       return { gate: 'prd_audit' as const, grade: 'OVER_SCOPE' as const, criterion: finding.criterion, summary, relation, accepted: true, classification: 'not-blocking' as const };
     }
     if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) {
-      const decision = decisions.filter((candidate) => candidate.criterion === finding.criterion).at(-1);
+      // Story criteria retain ordinary criterion scope for human decisions,
+      // while policy decisions additionally bind to this exact finding.  Use
+      // the same selector as classification so routing cannot accidentally
+      // authorize a sibling behavior that shares an S-number.
+      const decision = selectEffectivePrdWideningDecision(undefined, decisions, finding);
       return {
         gate: 'prd_audit' as const, grade: 'OVER_SCOPE' as const, criterion: finding.criterion, summary, relation,
         accepted: decision?.authority === 'accept', classification: decision?.authority === 'accept' ? 'accepted' as const : decision?.authority === 'refuse' ? 'blocking-refused' as const : 'blocking-undecided' as const,

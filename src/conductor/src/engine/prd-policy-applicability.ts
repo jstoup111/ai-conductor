@@ -46,7 +46,7 @@ export function parsePrdPolicyApplicability(
   )
     return { ok: false, reason: 'invalid-shape' };
   const byFinding = new Map(findings.map((finding) => [finding.id, finding]));
-  const ruleIds = new Set(rules.map((rule) => rule.id));
+  const rulesById = new Map(rules.map((rule) => [rule.id, rule]));
   const seen = new Set<string>();
   const links: PolicyApplicabilityLink[] = [];
   for (const item of value.links) {
@@ -61,15 +61,29 @@ export function parsePrdPolicyApplicability(
     )
       return { ok: false, reason: 'invalid-link' };
     const finding = byFinding.get(item.findingId);
-    if (!finding || !ruleIds.has(item.ruleId) || !finding.behaviors.includes(item.behavior) || seen.has(item.findingId))
+    const rule = rulesById.get(item.ruleId);
+    // A batch is complete only when it accounts for every supplied behavior,
+    // not merely every finding.  A finding may contain several independently
+    // governed behaviors.
+    const coverage = `${item.findingId}\u0000${item.behavior}`;
+    if (!finding || !rule || !finding.behaviors.includes(item.behavior) || seen.has(coverage))
       return {
         ok: false,
-        reason: !finding || !ruleIds.has(item.ruleId) ? 'unsupplied-reference' : 'duplicate-finding',
+        reason: !finding || !rule ? 'unsupplied-reference' : 'duplicate-finding',
       };
-    seen.add(item.findingId);
+    if (item.evidence.trim().length === 0) return { ok: false, reason: 'invalid-evidence' };
+    // A positive match must point back into the supplied immutable rule text;
+    // otherwise an invented or unrelated citation could manufacture authority.
+    if (item.relation === 'matches' && !rule.passage.includes(item.evidence)) {
+      return { ok: false, reason: 'unbound-evidence' };
+    }
+    seen.add(coverage);
     links.push(item as unknown as PolicyApplicabilityLink);
   }
-  if (seen.size !== findings.length) return { ok: false, reason: 'missing-finding' };
+  const expected = new Set(findings.flatMap((finding) => finding.behaviors.map((behavior) => `${finding.id}\u0000${behavior}`)));
+  if (seen.size !== expected.size || [...expected].some((coverage) => !seen.has(coverage))) {
+    return { ok: false, reason: 'missing-finding' };
+  }
   return { ok: true, value: { version: PRD_POLICY_APPLICABILITY_VERSION, links } };
 }
 

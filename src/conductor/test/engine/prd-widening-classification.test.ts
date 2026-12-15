@@ -1,7 +1,12 @@
 // Covers: task:13
 import { describe, expect, it } from 'vitest';
 
-import { classifyPrdWidening, classifyPrdWideningProjection } from '../../src/engine/prd-widening-classification.js';
+import {
+  classifyPrdWidening,
+  classifyPrdWideningProjection,
+  selectEffectivePrdWideningDecision,
+} from '../../src/engine/prd-widening-classification.js';
+import { policyFindingIdentity } from '../../src/engine/accepted-widenings.js';
 import { prdWideningSourceId } from '../../src/engine/prd-widening-context.js';
 
 const decision = {
@@ -83,5 +88,31 @@ describe('classifyPrdWidening', () => {
       ],
     });
     expect(result.get('NC.99')).toEqual({ kind: 'accepted', decisionId: 'd1' });
+  });
+
+  it('keeps policy authority bound to its exact story finding while preserving human criterion scope', () => {
+    const acceptedPolicy = {
+      id: 'policy-1',
+      criterion: 'S1.1',
+      authority: 'accept' as const,
+      rationale: 'The exact notice is permitted.',
+      operator: 'ai-conductor-policy-engine' as const,
+      revision: 2,
+      actor: 'policy' as const,
+      origin: 'explicit-policy' as const,
+      finding: 'Permitted local notice.',
+      findingId: policyFindingIdentity('S1.1', 'Permitted local notice.'),
+      evidence: { sourceId: 'plan', revision: 'base', passage: 'May display local notice.', scope: 'local' },
+    };
+    expect(
+      selectEffectivePrdWideningDecision(undefined, [acceptedPolicy], {
+        criterion: 'S1.1', evidence: 'Different behavior under the same story criterion.',
+      }),
+    ).toBeUndefined();
+    expect(
+      selectEffectivePrdWideningDecision(undefined, [{ ...decision, criterion: 'S1.1', originalCaseId: undefined }], {
+        criterion: 'S1.1', evidence: 'Different behavior under the same story criterion.',
+      }),
+    ).toMatchObject({ id: 'd1' });
   });
 });
