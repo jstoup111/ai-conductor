@@ -1,4 +1,4 @@
-// Covers: task:1, task:2, task:3, task:4
+// Covers: task:1, task:2, task:3, task:4, task:rem-prd-audit-R1, task:rem-as-built-R2, task:rem-as-built-R3
 /**
  * Unit tests for daemon-token authFailure park-and-poll (Task 11, TR-4).
  *
