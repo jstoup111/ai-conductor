@@ -439,7 +439,10 @@ describe('validation-group dispatch handshake retries', () => {
         run: vi.fn(async (step, _state, options) => {
           calls.push(step);
           if (step === 'manual_test') {
-            await writeFile(join(dir, '.pipeline/manual-test-results.md'), '| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+            await writeFile(
+              join(dir, '.pipeline/manual-test-results.md'),
+              '| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+            );
             await writeFile(
               join(dir, '.pipeline/manual-test-fail-evidence.json'),
               JSON.stringify({ codeStamp: (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim() }),
@@ -455,7 +458,11 @@ describe('validation-group dispatch handshake retries', () => {
               await execa('git', ['commit', '-qm', 'fixture: drift'], { cwd: dir });
               await rm(join(dir, '.pipeline', 'build-review.json'), { force: true });
             }
-            await writeAsBuiltPass(dir, options, (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim());
+            await writeAsBuiltPass(
+              dir,
+              options,
+              (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim(),
+            );
           } else if (step === 'build_review') {
             await writeFile(
               join(dir, '.pipeline/build-review.json'),
@@ -478,7 +485,9 @@ describe('validation-group dispatch handshake retries', () => {
       fullSuiteVerifier: {
         inspect: vi.fn(async () => {
           suiteInspections += 1;
-          return suiteInspections === 1 ? ({ status: 'STALE', reason: 'fixture drift' } as never) : ({ status: 'CURRENT', evidence: {} } as never);
+          return suiteInspections === 1
+            ? ({ status: 'STALE', reason: 'fixture drift' } as never)
+            : ({ status: 'CURRENT', evidence: {} } as never);
         }),
         ensure: fullSuiteEnsure as never,
       },
@@ -486,7 +495,9 @@ describe('validation-group dispatch handshake retries', () => {
     let asBuiltHandshakeFailures = 0;
     vi.spyOn(
       conductor as unknown as {
-        verdictDispatchHandshake: (step: StepName) => Promise<{ done: false; routeClass: 'absent'; reason: string } | undefined>;
+        verdictDispatchHandshake: (
+          step: StepName,
+        ) => Promise<{ done: false; routeClass: 'absent'; reason: string } | undefined>;
       },
       'verdictDispatchHandshake',
     ).mockImplementation(async (step) => {
