@@ -16,6 +16,34 @@ export interface DirectPolicyArtifactApproval {
   approvedAt: string;
 }
 
+/** A clause is authority only after its immutable baseline bytes and receipt agree. */
+export interface ResolvedPolicyEvidence {
+  readonly sourceId: string;
+  readonly subject: string;
+  readonly passage: string;
+  readonly limit?: number;
+  readonly unit?: string;
+  readonly issuer: string;
+  readonly revision: string;
+  readonly conditions: readonly string[];
+  readonly scope: string;
+}
+
+export interface TrustedPolicySource {
+  readonly sourceId: string;
+  readonly path: string;
+  readonly revision: string;
+  readonly subject: string;
+  readonly scope: string;
+  readonly conditions?: readonly string[];
+}
+
+/** Local git is deliberately injected: authority resolution never reaches a network or candidate file. */
+export interface TrustedPolicyGit {
+  read(revision: string, path: string): Promise<string | undefined>;
+  isAncestor(ancestor: string, descendant: string): Promise<boolean>;
+}
+
 interface DirectPolicyApprovalDocument {
   version: 1;
   approvals: DirectPolicyArtifactApproval[];
@@ -84,7 +112,7 @@ export async function recordDirectPolicyArtifactApproval(input: {
   content: string;
   operator: string;
   targetRevision: string;
-  now?: Date;
+  now: Date;
   resolveIdentity?: FeatureIdentityResolver;
   /** The identity already resolved for this approval; resolved here once when omitted. */
   target?: DirectPolicyApprovalTarget;
@@ -101,7 +129,7 @@ export async function recordDirectPolicyArtifactApproval(input: {
     sha256: createHash('sha256').update(input.content).digest('hex'),
     targetRevision: input.targetRevision,
     operator: input.operator,
-    approvedAt: (input.now ?? new Date()).toISOString(),
+    approvedAt: input.now.toISOString(),
   };
   const store = createEngineStateStore(target.storePath);
   const updated = await store.update((current) => {
@@ -112,6 +140,60 @@ export async function recordDirectPolicyArtifactApproval(input: {
   });
   if (!updated.ok) throw new Error(`Failed to persist direct policy approval: ${updated.message}`);
   return receipt;
+}
+
+function explicitClause(content: string, subject: string): { passage: string; limit?: number; unit?: string } | undefined {
+  // A deliberately conservative line parser.  Defaults and prose without an
+  // explicit limiting/granting verb are not policy clauses.
+  const line = content.split(/\r?\n/).find((candidate) =>
+    candidate.includes(subject) && /\b(must not exceed|maximum|may|must|shall not|prohibited)\b/i.test(candidate),
+  )?.trim();
+  if (!line) return undefined;
+  const numeric = line.match(/\b(\d+)\s*(tasks?|minutes?|hours?|items?)\b/i);
+  return { passage: line, ...(numeric ? { limit: Number(numeric[1]), unit: numeric[2].toLowerCase() } : {}) };
+}
+
+/**
+ * Resolve evidence exclusively from a pre-change trusted revision.  A receipt
+ * is necessary but not sufficient: repository/feature, target ancestry,
+ * digest, actor and exact passage must all bind before a clause is returned.
+ */
+export async function resolveTrustedPolicyEvidence(input: {
+  readonly projectRoot: string;
+  readonly repository: string;
+  readonly feature: string;
+  readonly targetRevision: string;
+  readonly actor: string;
+  readonly sources: readonly TrustedPolicySource[];
+  readonly git: TrustedPolicyGit;
+  readonly approvals?: readonly DirectPolicyArtifactApproval[];
+  readonly resolveIdentity?: FeatureIdentityResolver;
+}): Promise<ResolvedPolicyEvidence[]> {
+  const approvals = input.approvals ?? await readDirectPolicyArtifactApprovals(input.projectRoot, input.resolveIdentity);
+  const evidence: ResolvedPolicyEvidence[] = [];
+  for (const source of input.sources) {
+    if (!await input.git.isAncestor(source.revision, input.targetRevision)) continue;
+    const content = await input.git.read(source.revision, source.path);
+    // Never substitute candidate content for an unavailable trusted blob.
+    if (content === undefined) continue;
+    const matching = approvals.find((approval) =>
+      approval.repository === input.repository && approval.feature === input.feature &&
+      approval.operator === input.actor && approval.path === source.path &&
+      approval.targetRevision === source.revision &&
+      approval.sha256 === createHash('sha256').update(content).digest('hex'),
+    );
+    if (!matching) continue;
+    const clause = explicitClause(content, source.subject);
+    if (!clause) continue;
+    evidence.push({
+      sourceId: source.sourceId, subject: source.subject, passage: clause.passage,
+      ...(clause.limit === undefined ? {} : { limit: clause.limit }),
+      ...(clause.unit === undefined ? {} : { unit: clause.unit }),
+      issuer: matching.operator, revision: source.revision,
+      conditions: source.conditions ?? [], scope: source.scope,
+    });
+  }
+  return evidence;
 }
 
 /** Malformed or unavailable durable approval evidence authorizes nothing. */

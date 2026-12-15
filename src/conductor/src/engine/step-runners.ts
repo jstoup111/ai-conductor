@@ -2409,6 +2409,8 @@ export class DefaultStepRunner implements StepRunner {
             const remediationRequest = opts?.remediationRequest;
             const reconciliation =
               remediationRequest?.mode === 'prd-widening-reconciliation' ? remediationRequest : undefined;
+            const applicability =
+              remediationRequest?.mode === 'prd-policy-applicability' ? remediationRequest : undefined;
             const gapPlan = remediationRequest?.mode === 'gap-plan' ? remediationRequest : undefined;
             if (gapPlan) {
               const schemaCandidates = this.configuredProviders.filter(
@@ -2425,6 +2427,9 @@ export class DefaultStepRunner implements StepRunner {
               reconciliation === undefined
                 ? undefined
                 : `PRD WIDENING RECONCILIATION INPUT (engine-owned):\n${reconciliation.projection}`;
+            const applicabilityInput = applicability === undefined
+              ? undefined
+              : `PRD POLICY APPLICABILITY INPUT (engine-owned):\n${applicability.projection}`;
             const gapPlanInput =
               gapPlan === undefined
                 ? undefined
@@ -2435,14 +2440,16 @@ export class DefaultStepRunner implements StepRunner {
                 // executeProviderAwareSkillOneShot prepends the selected
                 // provider's skill invocation for a schema request. Keep the
                 // supplied projection separate so that command appears once.
-                prompt: reconciliationInput ?? gapPlanInput ?? prompt,
-                systemPrompt: reconciliation
+                prompt: reconciliationInput ?? applicabilityInput ?? gapPlanInput ?? prompt,
+                systemPrompt: reconciliation || applicability
                   ? `${systemPrompt}\n\nJudge only semantic same/different/uncertain relations. Do not grant authority or create BUILD work.`
                   : systemPrompt,
                 cwd: this.projectDir,
                 dangerouslySkipPermissions: true,
                 ...(reconciliation
                   ? { nativeSchema: reconciliation.nativeSchema }
+                  : applicability
+                    ? { nativeSchema: applicability.nativeSchema }
                   : gapPlan
                     ? { nativeSchema: REMEDIATION_PLAN_SCHEMA }
                     : {}),
@@ -2454,6 +2461,9 @@ export class DefaultStepRunner implements StepRunner {
               this.callCount++;
               if (reconciliation && result.success && result.finalStructuredResult === undefined) {
                 return { success: false, output: 'PRD widening reconciliation returned no native structured result.' };
+              }
+              if (applicability && result.success && result.finalStructuredResult === undefined) {
+                return { success: false, output: 'PRD policy applicability returned no native structured result.' };
               }
               if (gapPlan && result.success && result.finalStructuredResult === undefined) {
                 return { ...this.toStepRunResult(step, result), success: false, output: 'structured-result-missing' };
