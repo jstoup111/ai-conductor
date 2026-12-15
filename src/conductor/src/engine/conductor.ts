@@ -6722,19 +6722,22 @@ export class Conductor {
           }
         }
         const existingPrdAuditCriteria = prdAuditCriteriaForGapIds(resolvedExistingTaskIdsByGapId.keys());
-        if (admittedPrdAuditRepair !== undefined && existingPrdAuditCriteria.length > 0) {
-          admittedPrdAuditRepair = {
-            ...admittedPrdAuditRepair,
-            criteria: [...new Set([...admittedPrdAuditRepair.criteria, ...existingPrdAuditCriteria])],
-            taskIds: prdAuditRepairTaskIds(admittedPrdAuditRepair.taskIds, boundTaskIds),
-          };
+        const boundPrdAuditTaskIds = prdAuditRepairTaskIds(
+          [],
+          [...resolvedExistingTaskIdsByGapId]
+            .filter(([gapId]) => prdAuditCriteriaForGapIds([gapId]).length > 0)
+            .flatMap(([, taskIds]) => taskIds),
+        );
+        if (existingPrdAuditCriteria.length > 0) {
           if (admittedPendingRepair !== undefined) {
+            // Receipt task ids define pending plan growth. Reopened tasks are
+            // already authored, so retain appended-only ids here; the lap
+            // history below is the record that names both kinds of repair.
             admittedPendingRepair = {
               ...admittedPendingRepair,
               prdAuditCriteria: [
                 ...new Set([...(admittedPendingRepair.prdAuditCriteria ?? []), ...existingPrdAuditCriteria]),
               ],
-              taskIds: prdAuditRepairTaskIds(admittedPendingRepair.taskIds, boundTaskIds),
             };
             try {
               await recordPendingRepair(this.projectRoot, admittedPendingRepair);
@@ -6746,6 +6749,20 @@ export class Conductor {
               return { kind: 'halt', haltClass: 'needs-human', detail };
             }
           }
+          admittedPrdAuditRepair =
+            admittedPrdAuditRepair === undefined
+              ? admittedPendingRepair === undefined
+                ? undefined
+                : {
+                    receiptId: admittedPendingRepair.receiptId,
+                    criteria: existingPrdAuditCriteria,
+                    taskIds: boundPrdAuditTaskIds,
+                  }
+              : {
+                  ...admittedPrdAuditRepair,
+                  criteria: [...new Set([...admittedPrdAuditRepair.criteria, ...existingPrdAuditCriteria])],
+                  taskIds: prdAuditRepairTaskIds(admittedPrdAuditRepair.taskIds, boundPrdAuditTaskIds),
+                };
         }
         try {
           if (admittedPrdAuditRepair !== undefined) await this.recordAdmittedPrdAuditRepair(admittedPrdAuditRepair);

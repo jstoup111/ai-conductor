@@ -60,7 +60,8 @@ import { AcceptedWideningDecisionStore, renderOverScopeDecisionBlock } from '../
 import { renderPrdAuditScopeHalt } from '../src/engine/prd-widening-recovery.js';
 import type { PrdAuditFinding, PrdAuditGrade } from '../src/engine/artifacts.js';
 import { prdWideningSourceId } from '../src/engine/prd-widening-context.js';
-import { readGrowth, readKickbackLedger } from '../src/engine/kickback-ledger.js';
+import { readGrowth, readKickbackLedger, settlePendingRepair } from '../src/engine/kickback-ledger.js';
+import { pendingRepairSettlementBudgets } from '../src/engine/remediation-caps.js';
 import { dispatchKickbackBudgetCommand } from '../src/engine/kickback-budget-cli.js';
 import { ALL_STEPS } from '../src/engine/steps.js';
 import { readState, writeState } from '../src/engine/state.js';
@@ -526,12 +527,16 @@ async function createAsBuiltRemediationCapFixture(input: {
   remediationEnabled?: boolean;
   /** Add a validated prd_audit FIXABLE finding + its evidence, for mixed rounds. */
   withPrdEvidence?: boolean;
+  /** Bind the mixed round's PRD criterion to an existing authored task. */
+  prdExistingTask?: boolean;
   /** Seed prd_audit's own lap counter, to exhaust THAT gate in a mixed round. */
   prdAuditPriorLaps?: number;
   /** Exercise a provider answer the typed contract rejects before persistence. */
   allowUnprojectedFixture?: boolean;
   /** Per-finding planner tasks, e.g. an as-built finding bound to the PRD task. */
   plannerTasks?: Record<string, Array<{ id: string; title: string }>>;
+  /** As-built findings whose repair reopens an authored task instead of appending one. */
+  plannerExistingTaskFindingIds?: string[];
   beforePlanRemediation?: (root: string) => Promise<void>;
 }) {
   const root = await mkdtemp(join(tmpdir(), 'as-built-remediation-cap-'));
@@ -656,10 +661,11 @@ async function createAsBuiltRemediationCapFixture(input: {
           ? [
               {
                 id: 'S1.1',
-                disposition: 'build',
+                disposition: input.prdExistingTask ? 'existing-task' : 'build',
                 category: null,
                 rationale: 'Satisfy the criterion.',
-                tasks: [{ id: 'prd-fix', title: 'Satisfy S1.1' }],
+                tasks: [{ id: input.prdExistingTask ? '1' : 'prd-fix', title: 'Satisfy S1.1' }],
+                ...(input.prdExistingTask ? { boundTaskIds: ['1'] } : {}),
               },
             ]
           : []),
@@ -677,9 +683,18 @@ async function createAsBuiltRemediationCapFixture(input: {
           rationale: `${id} contradicts an approved ADR; more BUILD work would keep cycling.`,
           tasks: input.plannerTasks?.[id] ?? [],
         })),
+        ...(input.plannerExistingTaskFindingIds ?? []).map((id) => ({
+          id,
+          disposition: 'existing-task',
+          category: null,
+          rationale: `Repair ${id} with its existing task.`,
+          tasks: input.plannerTasks?.[id] ?? [{ id: '2', title: `Repair ${id}.` }],
+          boundTaskIds: (input.plannerTasks?.[id] ?? [{ id: '2' }]).map((task) => task.id),
+        })),
         ...(input.plannerFindingIds ?? findings.map((finding) => finding.id))
           .filter((id) => !(input.plannerHaltFindingIds ?? []).includes(id))
           .filter((id) => !(id in (input.plannerEscalations ?? {})))
+          .filter((id) => !(input.plannerExistingTaskFindingIds ?? []).includes(id))
           .map((id) => ({
             id,
             disposition: 'build',
@@ -3682,7 +3697,7 @@ describe('prd_audit kickback', () => {
     const ledger = await readKickbackLedger(fixture.root);
     expect(ledger.pendingRepair).toMatchObject({
       prdAuditCriteria: ['S2.1', 'S2.2'],
-      taskIds: ['rem-prd-audit-append-s21', '2'],
+      taskIds: ['rem-prd-audit-append-s21'],
     });
     const history = await readPrdAuditHistory(fixture.root);
     expect(history).toMatchObject({
@@ -3695,6 +3710,55 @@ describe('prd_audit kickback', () => {
                 receiptId: ledger.pendingRepair!.receiptId,
                 criteria: ['S2.1', 'S2.2'],
                 taskIds: ['rem-prd-audit-append-s21', '2'],
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+  });
+
+  it('settles an appended receipt at the four-task default growth cap when a sibling PRD task reopens', async () => {
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 4,
+      criteria: ['S2.1', 'S2.2'],
+      plannerGaps: [
+        { id: 'S2.1', disposition: 'build', tasks: [{ id: 'append-s21', title: 'Repair S2.1' }] },
+        { id: 'S2.2', disposition: 'existing-task', tasks: [{ id: '2', title: 'Repair S2.2' }], boundTaskIds: ['2'] },
+      ],
+    });
+
+    const ledger = await readKickbackLedger(fixture.root);
+    const budgets = await pendingRepairSettlementBudgets(fixture.root, {} as never, ledger);
+    expect(budgets).toEqual(expect.arrayContaining([expect.objectContaining({ growthCap: 1 })]));
+    await expect(settlePendingRepair(fixture.root, budgets)).resolves.toEqual({ kind: 'settled' });
+  });
+
+  it('records a PRD binding on the appended as-built receipt without adding its reopened id to growth accounting', async () => {
+    const fixture = await createAsBuiltRemediationCapFixture({
+      withPrdEvidence: true,
+      prdExistingTask: true,
+      plannerFindingIds: ['AB-1'],
+      plannerExistingTaskFindingIds: ['AB-2'],
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const ledger = await readKickbackLedger(fixture.root);
+    expect(ledger.pendingRepair).toMatchObject({
+      prdAuditCriteria: ['S1.1'],
+      taskIds: ['rem-as-built-fix-ab-1'],
+    });
+    await expect(readPrdAuditHistory(fixture.root)).resolves.toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            attemptId: 'fixture-prd',
+            repairs: [
+              expect.objectContaining({
+                receiptId: ledger.pendingRepair!.receiptId,
+                criteria: ['S1.1'],
+                taskIds: ['1'],
               }),
             ],
           }),
