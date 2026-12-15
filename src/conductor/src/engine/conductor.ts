@@ -10484,6 +10484,14 @@ export class Conductor {
               const memberExecutionContexts = new Map<string, ExecutionContext>();
               const memberAttemptResults = new Map<string, StepRunResult>();
               const memberRetryCounts = new Map<string, number>();
+              const consumedRecoveryTrials = new Set<string>();
+              const rejectedGroupRecoveryCounts = new Map<string, number>();
+              const recoveredGroupSources = new Set<string>();
+              // A retrying group branch can emit several attempt observations
+              // before its final outcome reaches the join. Keep the source that
+              // authorized a recovered redispatch attached to that member so
+              // every non-authentication attempt can reset its D6 accounting.
+              const recoveredGroupMemberSources = new Map<string, string>();
               const closeSuccessfulMember = async (member: (typeof membership.dispatchable)[number]) => {
                 const executionContext = memberExecutionContexts.get(member.name);
                 if (executionContext === undefined) return;
@@ -10647,6 +10655,11 @@ export class Conductor {
                               onAttempt: async (observation) => {
                                 if (observation.result !== undefined) {
                                   memberAttemptResults.set(observation.member, observation.result);
+                                  const recoverySource = recoveredGroupMemberSources.get(observation.member);
+                                  if (recoverySource !== undefined && !observation.result.authFailure) {
+                                    rejectedGroupRecoveryCounts.delete(recoverySource);
+                                    recoveredGroupSources.delete(recoverySource);
+                                  }
                                 }
                               },
                               onRetry: async (observation) => {
@@ -10815,9 +10828,6 @@ export class Conductor {
               // auth-failed member(s) — siblings that already produced a
               // verdict are never re-run, so this never burns retry/escalation
               // budget and never spins the retry ladder.
-              const consumedRecoveryTrials = new Set<string>();
-              const rejectedGroupRecoveryCounts = new Map<string, number>();
-              const recoveredGroupSources = new Set<string>();
               let authRecoveryBound: { failedIndex: number; haltReason: string } | undefined;
               for (;;) {
                 const authFailureIdxs = outcomes
@@ -10898,6 +10908,11 @@ export class Conductor {
                   park.disposition === 'trial-required'
                     ? [membership.dispatchable[retryIdx]!]
                     : retryIdxs.map((idx) => membership.dispatchable[idx]!);
+                if (park.disposition === 'recovered' && recoverySource !== undefined) {
+                  for (const member of retryMembers) {
+                    recoveredGroupMemberSources.set(member.name, recoverySource);
+                  }
+                }
                 if (park.disposition === 'trial-required' && recoverySource) {
                   // Consume the one-shot authorization before dispatch so a
                   // successful or non-auth trial cannot authorize another
@@ -10939,6 +10954,7 @@ export class Conductor {
                     recoveredGroupSources.add(recoverySource);
                   } else {
                     rejectedGroupRecoveryCounts.delete(recoverySource);
+                    recoveredGroupSources.delete(recoverySource);
                   }
                 }
 
@@ -13745,6 +13761,13 @@ export class Conductor {
             // Task 10: Integrate episode coordinator for deadline-aware backoff.
             // Task 18: Deadline-first — use parsed timezone-aware deadline if available.
             if (result.rateLimited) {
+              // A rate limit is a non-authentication result. Reset the
+              // recovered-source accounting before retrying without budget so
+              // the next authentication failure begins a fresh D6 sequence.
+              if (recoveredRedispatchSource !== undefined) {
+                rejectedRecoveryCounts.delete(recoveredRedispatchSource);
+                recoveredRedispatchSource = undefined;
+              }
               // Capture the clock once so a fallback duration is not shortened by
               // the elapsed milliseconds between constructing and consuming its
               // synthetic deadline.
