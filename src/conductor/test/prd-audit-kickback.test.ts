@@ -48,6 +48,7 @@ import * as machineIdentity from '../src/engine/owner-gate/machine-identity.js';
 import { persistAsBuiltVerdict, readAsBuiltVerdict } from '../src/engine/as-built-verdict-store.js';
 import type { AsBuiltPolicy } from '../src/engine/as-built-policy.js';
 import { persistPrdAuditVerdict, readPrdAuditVerdict } from '../src/engine/prd-audit-verdict-store.js';
+import { readPrdAuditHistory } from '../src/engine/prd-audit-history.js';
 import type { PrdAuditJudgment } from '../src/engine/prd-audit-contract.js';
 import { persistFixtureProjectedRemediationPlan } from './engine/remediation-plan-fixtures.js';
 
@@ -3426,6 +3427,23 @@ describe('prd_audit kickback', () => {
       charges: { prd_audit: { laps: 1, growth: 1 } },
     });
     expect(ledger.pendingRepair?.taskIds).toHaveLength(1);
+    await expect(readPrdAuditHistory(fixture.root)).resolves.toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            attemptId: 'fixture-remediation',
+            repairs: [
+              expect.objectContaining({
+                receiptId: ledger.pendingRepair!.receiptId,
+                criteria: ['S2.5'],
+                taskIds: ledger.pendingRepair!.taskIds,
+              }),
+            ],
+          }),
+        ],
+      },
+    });
     expect(await readFile(fixture.planPath, 'utf8')).toContain('**Criterion:** S2.5');
     expect((await execa('git', ['log', '-1', '--format=%s'], { cwd: fixture.root })).stdout).toBe(
       'chore(plan): record appended remediation tasks',
