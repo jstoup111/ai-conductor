@@ -4092,7 +4092,7 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
         gate: 'build_review',
         matchedPaths: [],
         owner: { kind: 'feature' },
-        reason: 'feature surface uncomputable',
+        reason: 'missing-or-incompatible-coverage',
         scope: 'full',
       },
       {
@@ -4100,7 +4100,7 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
         gate: 'test_suite',
         matchedPaths: ['src/sibling.ts'],
         owner: { kind: 'feature' },
-        reason: 'replay changed reviewed inputs',
+        reason: 'changed-inputs',
         scope: 'full',
       },
       {
@@ -4108,7 +4108,7 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
         gate: 'manual_test',
         matchedPaths: ['src/sibling.ts'],
         owner: { kind: 'feature' },
-        reason: 'replay changed reviewed inputs',
+        reason: 'changed-inputs',
         scope: 'full',
       },
       {
@@ -4116,7 +4116,7 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
         gate: 'prd_audit',
         matchedPaths: [],
         owner: { kind: 'feature' },
-        reason: 'feature surface uncomputable',
+        reason: 'missing-or-incompatible-coverage',
         scope: 'full',
       },
       {
@@ -4124,7 +4124,7 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
         gate: 'architecture_review_as_built',
         matchedPaths: [],
         owner: { kind: 'feature' },
-        reason: 'feature surface uncomputable',
+        reason: 'missing-or-incompatible-coverage',
         scope: 'full',
       },
     ]);

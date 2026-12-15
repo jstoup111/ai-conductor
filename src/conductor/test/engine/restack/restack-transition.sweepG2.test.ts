@@ -13,10 +13,14 @@ import { ALL_STEPS } from '../../../src/engine/steps.js';
 import type { ConductState, StepName } from '../../../src/types/index.js';
 import { ConductorEventEmitter } from '../../../src/ui/events.js';
 import { removeAll } from './restack-sweepG2-fixture.js';
+import { runningEngineStamp } from '../../fixtures/running-engine-stamp.js';
 
 const cleanup: string[] = [];
 const passed: GateVerdict = { satisfied: true, checkedAt: 1, reason: 'passed' };
 const childTwo = parseChildId(2)!;
+const RUNNING_ENGINE_STAMP = runningEngineStamp(
+  new URL('../../../src/engine/gate-code-validity.ts', import.meta.url).href,
+);
 
 afterEach(async () => {
   await removeAll(cleanup);
@@ -57,7 +61,7 @@ async function activeChildStore(): Promise<string> {
         head: sha('a'),
         policyDigest: `sha256:${'a'.repeat(64)}`,
         sourceDigest: `sha256:${'b'.repeat(64)}`,
-        engineContentStamp: 'c'.repeat(12),
+        engineContentStamp: RUNNING_ENGINE_STAMP,
         bundle: 'fixture-build-review',
         projectionVersion: 'fixture-v1',
         contractVersion: 'fixture-v1',

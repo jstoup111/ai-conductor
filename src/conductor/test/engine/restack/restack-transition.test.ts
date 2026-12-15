@@ -10,12 +10,16 @@ import { applyRestackTransition } from '../../../src/engine/restack/restack-tran
 import { parseCommitSha, parseRefName } from '../../../src/engine/restack/restack-types.js';
 import { readState } from '../../../src/engine/state.js';
 import type { StepName } from '../../../src/types/steps.js';
+import { runningEngineStamp } from '../../fixtures/running-engine-stamp.js';
 
 // A verdict persisted under the retired coverage_binding step, as an
 // in-flight feature may still carry on disk.
 const RETIRED_COVERAGE_BINDING = 'coverage_binding' as StepName;
 
 const directories: string[] = [];
+const RUNNING_ENGINE_STAMP = runningEngineStamp(
+  new URL('../../../src/engine/gate-code-validity.ts', import.meta.url).href,
+);
 
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
@@ -172,7 +176,7 @@ describe('applyRestackTransition', () => {
           head: sha('e'),
           policyDigest: `sha256:${'a'.repeat(64)}`,
           sourceDigest: `sha256:${'b'.repeat(64)}`,
-          engineContentStamp: 'c'.repeat(12),
+          engineContentStamp: RUNNING_ENGINE_STAMP,
           bundle: 'build-review-v1',
           projectionVersion: 'projection-v1',
           contractVersion: 'contract-v1',

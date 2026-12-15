@@ -55,7 +55,7 @@ describe('gate verdict contracts around residue routing', () => {
           },
         ],
       },
-      sourceCommit: 'fac018f5b1',
+      sourceCommit: 'bebf36d53a',
       prdAudit: { version: 'v1', schemaSha256: schemaDigests.prdAudit.schemaSha256 },
       asBuilt: { version: 'v2', schemaSha256: schemaDigests.asBuilt.schemaSha256 },
     });

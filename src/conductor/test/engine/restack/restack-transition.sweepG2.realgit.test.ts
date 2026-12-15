@@ -11,9 +11,13 @@ import { applyRestackTransition } from '../../../src/engine/restack/restack-tran
 import { parseRefName } from '../../../src/engine/restack/restack-types.js';
 import { ConductorEventEmitter } from '../../../src/ui/events.js';
 import { createSweepRepository, removeAll, sealStack, type SweepRepository } from './restack-sweepG2-fixture.js';
+import { runningEngineStamp } from '../../fixtures/running-engine-stamp.js';
 
 const cleanup: string[] = [];
 const passed: GateVerdict = { satisfied: true, checkedAt: 1, reason: 'passed' };
+const RUNNING_ENGINE_STAMP = runningEngineStamp(
+  new URL('../../../src/engine/gate-code-validity.ts', import.meta.url).href,
+);
 
 afterEach(async () => {
   await removeAll(cleanup);
@@ -39,7 +43,7 @@ async function seedJudgedEvidence(repo: string, judgedHead: string, child: Child
         head: judgedHead,
         policyDigest: `sha256:${'a'.repeat(64)}`,
         sourceDigest: `sha256:${'b'.repeat(64)}`,
-        engineContentStamp: 'c'.repeat(12),
+        engineContentStamp: RUNNING_ENGINE_STAMP,
         bundle: 'fixture-build-review',
         projectionVersion: 'fixture-v1',
         contractVersion: 'fixture-v1',

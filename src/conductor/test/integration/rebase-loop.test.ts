@@ -27,6 +27,11 @@ import {
   makeGitRunner as makeRebaseGitRunner,
 } from '../../src/engine/rebase.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+import { runningEngineStamp } from '../fixtures/running-engine-stamp.js';
+
+const RUNNING_ENGINE_STAMP = runningEngineStamp(
+  new URL('../../src/engine/gate-code-validity.ts', import.meta.url).href,
+);
 
 const gitCommandSpy = vi.hoisted(() => vi.fn());
 const prospectiveMergeFixture = vi.hoisted(() => ({ forceIndeterminate: false }));
@@ -430,7 +435,7 @@ describe('integration/rebase-loop', () => {
         head: codeStamp,
         policyDigest: `sha256:${'a'.repeat(64)}`,
         sourceDigest: `sha256:${'b'.repeat(64)}`,
-        engineContentStamp: 'c'.repeat(12),
+        engineContentStamp: RUNNING_ENGINE_STAMP,
         bundle: 'fixture-build-review',
         projectionVersion: 'fixture-v1',
         contractVersion: 'fixture-v1',

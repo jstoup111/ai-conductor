@@ -20,12 +20,16 @@ import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection-r
 import { buildAsBuiltProjection } from '../../src/engine/as-built-projection.js';
 import { asBuiltReviewCoverage, prdAuditReviewCoverage } from '../../src/engine/step-runners.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+import { runningEngineStamp } from '../fixtures/running-engine-stamp.js';
 import { applyRebaseVerdicts, makeGitRunner, performRebase } from '../../src/engine/rebase.js';
 import { applyRebaseTransition } from '../../src/engine/rebase-transition.js';
 import { createFilesystemConductStateStore } from '../../src/engine/filesystem-conduct-state-store.js';
 import type { ReviewCoverageInventory } from '../../src/engine/review-coverage.js';
 
 const prospectiveMergeFixture = vi.hoisted(() => ({ forceIndeterminate: false }));
+const RUNNING_ENGINE_STAMP = runningEngineStamp(
+  new URL('../../src/engine/gate-code-validity.ts', import.meta.url).href,
+);
 
 vi.mock('execa', async (importOriginal) => {
   const actual = await importOriginal<typeof import('execa')>();
@@ -162,7 +166,7 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
   }
 
   const coverageAuthority = {
-    engineContentStamp: 'a'.repeat(12),
+    engineContentStamp: RUNNING_ENGINE_STAMP,
     bundle: 'fixture-bundle-v1',
     policyDigest: `sha256:${'b'.repeat(64)}`,
     sourceDigest: `sha256:${'c'.repeat(64)}`,
