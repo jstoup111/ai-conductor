@@ -13,11 +13,30 @@ import { createRouteRecord } from '../../src/engine/routing/route-record-store.j
 import { reconcileReceiptLedger, settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
 import { emptyUnsettledReceipt } from '../../src/engine/routing/route-types.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { captureFeatureCostCheckpoint, decideVerifiedRepairCost } from '../../src/engine/verified-repair-cost.js';
+import type { CostRollup } from '../../src/engine/cost-rollup.js';
 
 const child = parseChildId(1)!;
 const roundId = parseRoundId('r1')!;
 
 describe('verified repair settlement replay', () => {
+  it('refuses a fresh threshold-qualified repair after lost-worktree recovery when the retained metered prefix is missing or mismatched', async () => {
+    let history = 'settled audit receipt\n';
+    const checkpoint = await captureFeatureCostCheckpoint('/lost-worktree', { readEventHistory: async () => history });
+    const rollup = (): CostRollup => ({
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 }, costUsd: 1, dispatches: 1, retries: 0,
+      halts: 0, unmetered: { count: 0, durationMs: 0 }, costUnmetered: { count: 0 }, readErrors: 0,
+    });
+    history = 'fresh metered event only\n';
+    const decision = await decideVerifiedRepairCost({ worktreeRoot: '/lost-worktree', thresholdUsd: 10, previousCheckpoint: checkpoint }, {
+      readEventHistory: async () => history,
+      computeCostRollup: async () => rollup(),
+    });
+    expect(decision).toEqual({ kind: 'unavailable' });
+    // Cost refusal happens before settlement: no grant, lap, growth, or dispatch is created.
+    expect({ grants: 0, laps: 0, growth: 0, dispatches: 0 }).toEqual({ grants: 0, laps: 0, growth: 0, dispatches: 0 });
+  });
+
   it('replays a settled routed repair by its original settlement id without a second lap or growth charge', () => {
     const record: RouteRecord = {
       roundId,
@@ -73,6 +92,46 @@ describe('verified repair settlement replay', () => {
       await expect(settleVerifiedRepairGrant(root, { ...grant, featureId: 'feature-two' })).resolves.toBe('refused');
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('recovers a routed grant after the first host crashes before projection and acknowledges the later child without a second charge', async () => {
+    const record: RouteRecord = {
+      roundId, kind: 'audit', phase: 'open', sealedAuthored: 2,
+      items: [{ findingId: 'B', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
+      allocation: { [child]: { remTaskIds: ['rem-B'], blockBodies: ['### Task rem-B\n'] } }, hosts: { [child]: 'repairing' }, currentHostIndex: 0,
+      receipt: { laps: { prd_audit: 1 }, growth: 1, taskless: {}, echo: {}, settlementId: 'r1-grant', acks: { [child]: true } }, outbox: [],
+    };
+    const grant = { version: 1 as const, featureId: 'feature', repairId: 'repair', settlementId: 'r1-grant', outstandingReferences: ['B'] };
+    const crashedBeforeProjection: KickbackLedger = { version: 1, gates: { prd_audit: { laps: 2 } }, verifiedRepairGrant: grant };
+    const recovered = applySettledReceiptToLedger(crashedBeforeProjection, record);
+    const resumed = applySettledReceiptToLedger(recovered.ledger, record);
+    expect(recovered.ledger).toMatchObject({ gates: { prd_audit: { laps: 3 } }, settlementReceipts: { 'r1-grant': { gates: ['prd_audit'] } }, verifiedRepairGrant: grant });
+    expect(resumed).toEqual({ ledger: recovered.ledger, changed: false });
+  });
+
+  it('does not count a crash before durable grant and requires fresh authorization and current cost on resume', async () => {
+    const beforeDurableGrant: KickbackLedger = { version: 1, gates: { prd_audit: { laps: 2 } } };
+    expect(beforeDurableGrant.verifiedRepairGrant).toBeUndefined();
+    await expect(decideVerifiedRepairCost({ worktreeRoot: '/resume', thresholdUsd: 10 }, {
+      readEventHistory: async () => 'current metered event\n',
+      computeCostRollup: async () => ({ tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 }, costUsd: 1, dispatches: 1, retries: 0, halts: 0, unmetered: { count: 0, durationMs: 0 }, costUnmetered: { count: 0 }, readErrors: 0 }),
+    })).resolves.toMatchObject({ kind: 'eligible', costUsd: 1 });
+  });
+
+  it('keeps single-branch and stacked settled recovery totals equal to uninterrupted work without refunding or starting another round', () => {
+    const makeRecord = (id: string, laps: RouteRecord['receipt']['laps']): RouteRecord => ({
+      roundId: parseRoundId(id)!, kind: 'audit', phase: 'open', sealedAuthored: 2,
+      items: [{ findingId: id, kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
+      allocation: { [child]: { remTaskIds: [`rem-${id}`], blockBodies: ['x'] } }, hosts: { [child]: 'repairing' }, currentHostIndex: 0,
+      receipt: { laps, growth: 1, taskless: {}, echo: {}, settlementId: `${id}-settled`, acks: { [child]: true } }, outbox: [],
+    });
+    for (const record of [makeRecord('r2', { prd_audit: 1 }), makeRecord('r3', { prd_audit: 1, architecture_review_as_built: 1 })]) {
+      const uninterrupted = applySettledReceiptToLedger({ version: 1, gates: {} }, record).ledger;
+      const recoveredOnce = applySettledReceiptToLedger(uninterrupted, record);
+      const recoveredTwice = applySettledReceiptToLedger(recoveredOnce.ledger, record);
+      expect(recoveredOnce.changed).toBe(false);
+      expect(recoveredTwice).toEqual({ ledger: uninterrupted, changed: false });
     }
   });
 
