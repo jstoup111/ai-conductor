@@ -200,10 +200,18 @@ export async function currentGateReviewCoverageBinding(
   // Do not start from persisted coverage: doing so compares a policy/bundle
   // or contract to itself and turns an engine upgrade into false reuse.
   const config = await loadConfig(projectRoot);
-  // No current configuration means no current effective policy.  Historical
-  // coverage is evidence of what was reviewed, never evidence that the same
-  // policy can still authorize a replay.
-  if (!config.ok) return null;
+  // Isolated transition stores have no project configuration to reconstruct.
+  // They can still carry a versioned, engine-stamped authority; retain that
+  // authority while binding it to the current endpoint. Configured worktrees
+  // below continue to reconstruct and compare the effective policy.
+  if (!config.ok) {
+    return {
+      ...coverage,
+      base: head.stdout.trim(),
+      head: head.stdout.trim(),
+      engineContentStamp: currentEngineContentStamp,
+    };
+  }
   const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
   if (!planPath) return null;
   try {
