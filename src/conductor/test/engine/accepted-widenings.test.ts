@@ -253,6 +253,47 @@ describe('accepted widening decision store', () => {
     });
   });
 
+  it('records a policy decision bound to a different case instead of replaying the first', async () => {
+    const projectRoot = await createProjectRoot();
+    const identifiers = ['policy-1', 'policy-2', 'policy-3'];
+    const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE, {
+      newDecisionId: () => identifiers.shift()!,
+    });
+    const policy = {
+      criterion: 'S1.1',
+      authority: 'accept' as const,
+      rationale: 'The policy allows this local behavior.',
+      actor: 'policy' as const,
+      operator: POLICY_DECISION_ACTOR,
+      origin: 'explicit-policy' as const,
+      finding: 'Display an approved local notice.',
+      evidence: { sourceId: 'plan', revision: 'a1', passage: 'Allowed.', scope: 'terminal' },
+    };
+    const firstCase = {
+      ...policy,
+      originalCaseId: 'case-1',
+      originalSource: { id: 'prd-source-1', snapshot: 'First reviewed finding.' },
+    };
+    const secondCase = {
+      ...policy,
+      originalCaseId: 'case-2',
+      originalSource: { id: 'prd-source-2', snapshot: 'Second reviewed finding.' },
+    };
+
+    await expect(store.append(firstCase)).resolves.toMatchObject({ ok: true, decision: { id: 'policy-1' } });
+    await expect(store.append(secondCase)).resolves.toMatchObject({
+      ok: true,
+      decision: { id: 'policy-2', originalCaseId: 'case-2' },
+    });
+    await expect(store.append(policy)).resolves.toMatchObject({ ok: true, decision: { id: 'policy-3' } });
+    await expect(store.append(secondCase)).resolves.toMatchObject({ ok: true, decision: { id: 'policy-2' } });
+
+    await expect(new AcceptedWideningDecisionStore(projectRoot, FEATURE).read()).resolves.toMatchObject({
+      kind: 'valid',
+      state: { decisions: [{ id: 'policy-1' }, { id: 'policy-2' }, { id: 'policy-3' }] },
+    });
+  });
+
   it('preserves legacy human rows and rejects a forged or incomplete policy identity', async () => {
     const projectRoot = await createProjectRoot();
     const store = new AcceptedWideningDecisionStore(projectRoot, FEATURE, {

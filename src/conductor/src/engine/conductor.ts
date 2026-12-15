@@ -617,7 +617,7 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
-import { directPolicyApprovalStorePath, recordDirectPolicyArtifactApproval } from './prd-policy-evidence.js';
+import { recordDirectPolicyArtifactApproval, resolveDirectPolicyApprovalTarget } from './prd-policy-evidence.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -18644,7 +18644,8 @@ export class Conductor {
                     // worktree identity. Receipt capture is supplementary to
                     // approval, so an ineligible store must not change the
                     // operator's terminal decision.
-                    if ((await directPolicyApprovalStorePath(this.projectRoot)) === null) return;
+                    const approvalTarget = await resolveDirectPolicyApprovalTarget(this.projectRoot);
+                    if (approvalTarget === null) return;
                     const identity = await resolveDaemonOwner(
                       await readMachineOwnerConfig(),
                       this.gh,
@@ -18661,6 +18662,7 @@ export class Conductor {
                       content,
                       operator: identity.id,
                       targetRevision,
+                      target: approvalTarget,
                     });
                   });
                 }

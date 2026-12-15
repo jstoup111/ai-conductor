@@ -374,67 +374,95 @@ function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecis
   return true;
 }
 
-function parseDecision(value: unknown): AcceptedWideningDecision | undefined {
+type ParsedDecisionInput =
+  | Omit<AcceptedWideningHumanDecision, 'id' | 'revision'>
+  | Omit<AcceptedWideningPolicyDecision, 'id' | 'revision' | 'findingId'>;
+
+/**
+ * The one owner of decision-row validation. A stored row additionally carries
+ * its id, revision and (for policy) finding identity and is kept verbatim; an
+ * append input is normalized by trimming. The policy variant is recognized,
+ * key-checked and assembled here once for both entry points.
+ */
+function parseDecisionRow(value: unknown, options: { readonly stored: true }): AcceptedWideningDecision | undefined;
+function parseDecisionRow(value: unknown, options: { readonly stored: false }): ParsedDecisionInput | undefined;
+function parseDecisionRow(
+  value: unknown,
+  options: { readonly stored: boolean },
+): AcceptedWideningDecision | ParsedDecisionInput | undefined {
   if (!isObjectRecord(value)) return undefined;
+  const { stored } = options;
   const isPolicy = value.actor === 'policy';
   if (Object.hasOwn(value, 'actor') && !isPolicy) return undefined;
   const hasSource = Object.hasOwn(value, 'originalSource');
   const hasCase = Object.hasOwn(value, 'originalCaseId');
+  const hasOffer = Object.hasOwn(value, 'offerEntryId');
+  const hasLegacyRow = Object.hasOwn(value, 'legacyRow');
+  const hasSupersedes = Object.hasOwn(value, 'supersedes');
   if (hasSource !== hasCase) return undefined;
+  // A policy row never carries migrated operator provenance: `legacyRow` is
+  // not an allowed policy key, so the exact-key check rejects it.
   const keys = [
-    'id',
+    ...(stored ? ['id', 'revision'] : []),
     'criterion',
     'authority',
     'rationale',
     'operator',
-    'revision',
-    ...(isPolicy ? ['actor', 'origin', 'finding', 'findingId', 'evidence'] : []),
+    ...(isPolicy ? ['actor', 'origin', 'finding', 'evidence', ...(stored ? ['findingId'] : [])] : []),
     ...(hasSource ? ['originalSource', 'originalCaseId'] : []),
-    ...(Object.hasOwn(value, 'offerEntryId') ? ['offerEntryId'] : []),
-    ...(!isPolicy && Object.hasOwn(value, 'legacyRow') ? ['legacyRow'] : []),
-    ...(Object.hasOwn(value, 'supersedes') ? ['supersedes'] : []),
+    ...(hasOffer ? ['offerEntryId'] : []),
+    ...(!isPolicy && hasLegacyRow ? ['legacyRow'] : []),
+    ...(hasSupersedes ? ['supersedes'] : []),
   ];
   if (
     !hasExactKeys(value, keys) ||
-    !boundedDecisionString(value.id, MAX_DECISION_REFERENCE_LENGTH) ||
     !boundedDecisionString(value.criterion, MAX_DECISION_REFERENCE_LENGTH) ||
     (value.authority !== 'accept' && value.authority !== 'refuse') ||
     !boundedDecisionString(value.rationale) ||
     !boundedDecisionString(value.operator, MAX_DECISION_REFERENCE_LENGTH) ||
-    typeof value.revision !== 'number' ||
-    !Number.isInteger(value.revision) ||
-    value.revision < 1 ||
-    (Object.hasOwn(value, 'offerEntryId') &&
-      !boundedDecisionString(value.offerEntryId, MAX_DECISION_REFERENCE_LENGTH)) ||
+    (hasOffer && !boundedDecisionString(value.offerEntryId, MAX_DECISION_REFERENCE_LENGTH)) ||
     (!isPolicy && value.operator === POLICY_DECISION_ACTOR)
   )
     return undefined;
   const originalSource = hasSource ? parseOriginalSource(value.originalSource) : undefined;
-  const legacyRow = Object.hasOwn(value, 'legacyRow') ? parseLegacyRowEvidence(value.legacyRow) : undefined;
-  const supersedes = Object.hasOwn(value, 'supersedes') ? parseDecisionReference(value.supersedes) : undefined;
+  const legacyRow = hasLegacyRow ? parseLegacyRowEvidence(value.legacyRow) : undefined;
+  const supersedes = hasSupersedes ? parseDecisionReference(value.supersedes) : undefined;
+  const policy = isPolicy ? parsePolicyFields(value, value.criterion, { stored }) : undefined;
   if (
     (hasSource && (!originalSource || !boundedDecisionString(value.originalCaseId, MAX_DECISION_REFERENCE_LENGTH))) ||
-    (Object.hasOwn(value, 'legacyRow') && (!legacyRow || isPolicy)) ||
-    (Object.hasOwn(value, 'offerEntryId') && !hasSource) ||
-    (Object.hasOwn(value, 'supersedes') && (!supersedes || !hasSource || !Object.hasOwn(value, 'offerEntryId'))) ||
-    (isPolicy && !parsePolicyFields(value, value.criterion, { stored: true }))
+    (hasLegacyRow && !legacyRow) ||
+    (hasOffer && !hasSource) ||
+    (hasSupersedes && (!supersedes || !hasSource || !hasOffer)) ||
+    (isPolicy && !policy)
   )
     return undefined;
+  const text = (field: string): string => (stored ? field : field.trim());
   const common = {
-    id: value.id,
-    criterion: value.criterion,
+    criterion: text(value.criterion),
     authority: value.authority as 'accept' | 'refuse',
-    rationale: value.rationale,
-    operator: value.operator,
-    revision: value.revision,
-    ...(originalSource === undefined ? {} : { originalSource, originalCaseId: value.originalCaseId as string }),
-    ...(Object.hasOwn(value, 'offerEntryId') ? { offerEntryId: value.offerEntryId as string } : {}),
-    ...(!isPolicy && legacyRow !== undefined ? { legacyRow } : {}),
+    rationale: text(value.rationale),
+    operator: text(value.operator),
+    ...(originalSource === undefined
+      ? {}
+      : { originalSource, originalCaseId: text(value.originalCaseId as string) }),
+    ...(hasOffer ? { offerEntryId: text(value.offerEntryId as string) } : {}),
+    ...(legacyRow !== undefined ? { legacyRow } : {}),
     ...(supersedes === undefined ? {} : { supersedes }),
   };
-  if (!isPolicy) return common;
-  const policy = parsePolicyFields(value, value.criterion, { stored: true })!;
-  return { ...common, ...policy, findingId: policy.findingId! };
+  if (!stored) return policy === undefined ? common : { ...common, ...policy };
+  if (
+    !boundedDecisionString(value.id, MAX_DECISION_REFERENCE_LENGTH) ||
+    typeof value.revision !== 'number' ||
+    !Number.isInteger(value.revision) ||
+    value.revision < 1
+  )
+    return undefined;
+  const identified = { id: value.id, ...common, revision: value.revision };
+  return policy === undefined ? identified : { ...identified, ...policy, findingId: policy.findingId! };
+}
+
+function parseDecision(value: unknown): AcceptedWideningDecision | undefined {
+  return parseDecisionRow(value, { stored: true });
 }
 
 function parseDecisionState(
@@ -636,7 +664,16 @@ export class AcceptedWideningDecisionStore {
                 decision.evidence.sourceId === parsedInput.evidence.sourceId &&
                 decision.evidence.revision === parsedInput.evidence.revision &&
                 decision.evidence.passage === parsedInput.evidence.passage &&
-                decision.evidence.scope === parsedInput.evidence.scope,
+                decision.evidence.scope === parsedInput.evidence.scope &&
+                // The case, source, offer and supersession references are part
+                // of the reviewed outcome: a decision bound to another case is
+                // a different decision even when its evidence is identical.
+                decision.originalCaseId === parsedInput.originalCaseId &&
+                decision.originalSource?.id === parsedInput.originalSource?.id &&
+                decision.originalSource?.snapshot === parsedInput.originalSource?.snapshot &&
+                decision.offerEntryId === parsedInput.offerEntryId &&
+                decision.supersedes?.id === parsedInput.supersedes?.id &&
+                decision.supersedes?.revision === parsedInput.supersedes?.revision,
             )
           : undefined;
       if (policyReplay !== undefined) return { ok: true, decision: policyReplay };
@@ -715,65 +752,8 @@ export class AcceptedWideningDecisionStore {
   }
 }
 
-function parseDecisionInput(
-  value: unknown,
-):
-  | Omit<AcceptedWideningHumanDecision, 'id' | 'revision'>
-  | Omit<AcceptedWideningPolicyDecision, 'id' | 'revision' | 'findingId'>
-  | undefined {
-  if (!isObjectRecord(value)) return undefined;
-  const isPolicy = value.actor === 'policy';
-  if (Object.hasOwn(value, 'actor') && !isPolicy) return undefined;
-  const hasSource = Object.hasOwn(value, 'originalSource');
-  const hasCase = Object.hasOwn(value, 'originalCaseId');
-  if (hasSource !== hasCase) return undefined;
-  const keys = [
-    'criterion',
-    'authority',
-    'rationale',
-    'operator',
-    ...(isPolicy ? ['actor', 'origin', 'finding', 'evidence'] : []),
-    ...(hasSource ? ['originalSource', 'originalCaseId'] : []),
-    ...(Object.hasOwn(value, 'offerEntryId') ? ['offerEntryId'] : []),
-    ...(!isPolicy && Object.hasOwn(value, 'legacyRow') ? ['legacyRow'] : []),
-    ...(Object.hasOwn(value, 'supersedes') ? ['supersedes'] : []),
-  ];
-  if (
-    !hasExactKeys(value, keys) ||
-    !boundedDecisionString(value.criterion, MAX_DECISION_REFERENCE_LENGTH) ||
-    (value.authority !== 'accept' && value.authority !== 'refuse') ||
-    !boundedDecisionString(value.rationale) ||
-    !boundedDecisionString(value.operator, MAX_DECISION_REFERENCE_LENGTH) ||
-    (Object.hasOwn(value, 'offerEntryId') &&
-      !boundedDecisionString(value.offerEntryId, MAX_DECISION_REFERENCE_LENGTH)) ||
-    (!isPolicy && value.operator === POLICY_DECISION_ACTOR)
-  )
-    return undefined;
-  const originalSource = hasSource ? parseOriginalSource(value.originalSource) : undefined;
-  const legacyRow = Object.hasOwn(value, 'legacyRow') ? parseLegacyRowEvidence(value.legacyRow) : undefined;
-  const supersedes = Object.hasOwn(value, 'supersedes') ? parseDecisionReference(value.supersedes) : undefined;
-  if (
-    (hasSource && (!originalSource || !boundedDecisionString(value.originalCaseId, MAX_DECISION_REFERENCE_LENGTH))) ||
-    (Object.hasOwn(value, 'legacyRow') && (!legacyRow || isPolicy)) ||
-    (Object.hasOwn(value, 'offerEntryId') && !hasSource) ||
-    (Object.hasOwn(value, 'supersedes') && (!supersedes || !hasSource || !Object.hasOwn(value, 'offerEntryId'))) ||
-    (isPolicy && !parsePolicyFields(value, value.criterion, { stored: false }))
-  )
-    return undefined;
-  const common = {
-    criterion: value.criterion.trim(),
-    authority: value.authority as 'accept' | 'refuse',
-    rationale: value.rationale.trim(),
-    operator: value.operator.trim(),
-    ...(originalSource === undefined
-      ? {}
-      : { originalSource, originalCaseId: (value.originalCaseId as string).trim() }),
-    ...(Object.hasOwn(value, 'offerEntryId') ? { offerEntryId: (value.offerEntryId as string).trim() } : {}),
-    ...(!isPolicy && legacyRow !== undefined ? { legacyRow } : {}),
-    ...(supersedes === undefined ? {} : { supersedes }),
-  };
-  if (!isPolicy) return common;
-  return { ...common, ...parsePolicyFields(value, value.criterion, { stored: false })! };
+function parseDecisionInput(value: unknown): ParsedDecisionInput | undefined {
+  return parseDecisionRow(value, { stored: false });
 }
 
 export type IntentRelation = 'within' | 'outside-harmless' | 'outside-visible';
