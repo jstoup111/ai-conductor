@@ -2,11 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { ResolvedBuildReviewCatalogEntry } from './resolved-config.js';
 import { getBuildReviewRubricDescriptor } from './build-review-registry.js';
-import {
-  captureReviewCoverage,
-  type ReviewCoverage,
-  type ReviewCoverageInventory,
-} from './review-coverage.js';
+import { captureReviewCoverage, type ReviewCoverage, type ReviewCoverageInventory } from './review-coverage.js';
 
 /**
  * The aggregate is the cross-replay authority for build_review.  Keep its
@@ -20,7 +16,7 @@ function digest(value: unknown): string {
 }
 
 function completeCatalogDeclaration(catalog: readonly ResolvedBuildReviewCatalogEntry[]) {
-  return catalog.map((entry) => (
+  return catalog.map((entry) =>
     entry.kind === 'custom'
       ? {
           id: entry.id,
@@ -38,8 +34,8 @@ function completeCatalogDeclaration(catalog: readonly ResolvedBuildReviewCatalog
           policy: entry.policy,
           skill: getBuildReviewRubricDescriptor(entry.id).skillName,
           contract: getBuildReviewRubricDescriptor(entry.id).contract,
-        }
-  ));
+        },
+  );
 }
 
 /** Construct a fresh aggregate binding; never feed a persisted aggregate back into it. */

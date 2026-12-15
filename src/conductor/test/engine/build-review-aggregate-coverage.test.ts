@@ -8,7 +8,9 @@ const inventory = {
   scope: { feature: 'aggregate-binding' },
   base: 'a'.repeat(40),
   head: 'b'.repeat(40),
-  units: [{ key: 'security:src/example.ts:0:hash', references: [{ kind: 'artifact' as const, value: 'src/example.ts' }] }],
+  units: [
+    { key: 'security:src/example.ts:0:hash', references: [{ kind: 'artifact' as const, value: 'src/example.ts' }] },
+  ],
 };
 
 function binding(config: Parameters<typeof resolveBuildReviewConfig>[0], stamp = '123456789abc') {
@@ -41,9 +43,26 @@ describe('build-review aggregate coverage binding', () => {
     expect(compareReviewCoverage(written, binding(base))).toMatchObject({ kind: 'available' });
 
     for (const changed of [
-      { ...base, build_review: { custom_rubrics: { custom: { ...base.build_review.custom_rubrics.custom, question: 'Is this safe?' } } } },
-      { ...base, build_review: { custom_rubrics: { custom: { ...base.build_review.custom_rubrics.custom, source: 'global' as const } } } },
-      { ...base, build_review: { custom_rubrics: { custom: { ...base.build_review.custom_rubrics.custom, resources: ['references/other.md'] } } } },
+      {
+        ...base,
+        build_review: {
+          custom_rubrics: { custom: { ...base.build_review.custom_rubrics.custom, question: 'Is this safe?' } },
+        },
+      },
+      {
+        ...base,
+        build_review: {
+          custom_rubrics: { custom: { ...base.build_review.custom_rubrics.custom, source: 'global' as const } },
+        },
+      },
+      {
+        ...base,
+        build_review: {
+          custom_rubrics: {
+            custom: { ...base.build_review.custom_rubrics.custom, resources: ['references/other.md'] },
+          },
+        },
+      },
     ]) {
       expect(compareReviewCoverage(written, binding(changed))).toEqual({ kind: 'full-verification-due' });
     }

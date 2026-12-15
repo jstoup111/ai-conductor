@@ -280,12 +280,19 @@ export async function currentGateReviewCoverageBinding(
       ),
     );
     if (units.length === 0) return null;
-    return captureBuildReviewAggregateCoverage({
-      inventory: { scope: coverage.scope, base: inputs.sourceSnapshot.mergeBase, head: inputs.sourceSnapshot.headSha, units },
-      attempt: coverage.attempt,
-      engineContentStamp: currentEngineContentStamp,
-      catalog: effectiveCatalog,
-    }) ?? null;
+    return (
+      captureBuildReviewAggregateCoverage({
+        inventory: {
+          scope: coverage.scope,
+          base: inputs.sourceSnapshot.mergeBase,
+          head: inputs.sourceSnapshot.headSha,
+          units,
+        },
+        attempt: coverage.attempt,
+        engineContentStamp: currentEngineContentStamp,
+        catalog: effectiveCatalog,
+      }) ?? null
+    );
   } catch {
     return null;
   }
