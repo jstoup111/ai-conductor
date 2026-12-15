@@ -286,13 +286,13 @@ As an implementation worker, I want one justified consistent repair set instead 
 
 #### Happy Path
 
-- Given two custom policies identify the same admitted defect, when the aggregate judgment merges their findings, then one repair case retains both original findings and the reason for their shared disposition.
+- Given two custom policies identify the same admitted defect, when the aggregate judgment merges their findings, then the result preserves the engine-selected `case-v2` mode, includes the consistency decision and retains both original findings and the reason for their shared disposition in one repair case.
 - Given two policies propose incompatible repairs and the aggregate judgment resolves them consistently within approved scope, when that judgment is accepted, then the worker receives only the selected consistent repair set and can inspect the disposition of both proposals.
 
 #### Negative Paths
 
 - Given the conflict remains unresolved, when the aggregate reports blocked consistency, then no action from that adjudication reaches the worker and the stop identifies the implicated findings and rationale.
-- Given a decision omits consistency, has contradictory outcomes, or references nonexistent findings/cases, when it is checked, then none of its action effects is applied and the defect is reported.
+- Given a decision omits required consistency, adds consistency to a `case-v1` result, has contradictory outcomes, or references nonexistent findings/cases, when it is checked, then none of its action effects is applied and the defect is reported.
 - Given complete current findings, relevant policy/scope context, or required prior-case history cannot fit within the supported bounds or cannot be loaded, when adjudication prepares, then it stops rather than judging a truncated account or delivering partially reconciled work.
 
 ### Done When
