@@ -117,4 +117,25 @@ describe('classifyPrdWidening', () => {
       }),
     ).toMatchObject({ id: 'd1' });
   });
+
+  it('prefers the latest unsuperseded human decision over a later policy row', () => {
+    const evidence = 'Reworded but same scoped behavior.';
+    const humanAccept = { ...decision, id: 'human-accept', criterion: 'S1.1', originalCaseId: undefined, revision: 1 };
+    const humanRefuse = {
+      ...humanAccept,
+      id: 'human-refuse',
+      authority: 'refuse' as const,
+      revision: 2,
+      supersedes: { id: 'human-accept', revision: 1 },
+    };
+    const laterPolicy = {
+      id: 'policy-later', criterion: 'S1.1', authority: 'accept' as const, rationale: 'general allowance',
+      operator: 'ai-conductor-policy-engine' as const, revision: 3, actor: 'policy' as const,
+      origin: 'explicit-policy' as const, finding: evidence, findingId: policyFindingIdentity('S1.1', evidence),
+      evidence: { sourceId: 'approved-plan', revision: 'base', passage: 'May do this.', scope: 'local' },
+    };
+    expect(selectEffectivePrdWideningDecision(undefined, [humanAccept, humanRefuse, laterPolicy], {
+      criterion: 'S1.1', evidence,
+    })).toMatchObject({ id: 'human-refuse', authority: 'refuse' });
+  });
 });

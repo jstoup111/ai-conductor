@@ -404,9 +404,12 @@ import {
 } from './halt-classification.js';
 import {
   renderOverScopeDecisionBlock,
+  POLICY_DECISION_ACTOR,
   type IntentRelation,
   type OverScopeRenderableFinding,
 } from './accepted-widenings.js';
+import { evaluatePrdWideningPolicy, type PolicyRule } from './prd-widening-policy.js';
+import { parsePrdPolicyApplicability, PRD_POLICY_APPLICABILITY_SCHEMA } from './prd-policy-applicability.js';
 import { selfHealAcceptanceRed, type AcceptanceRedExec } from './acceptance-red-runner.js';
 import {
   bypassesAcceptanceDispatch,
@@ -589,6 +592,7 @@ import {
   readDirectPolicyArtifactApprovals,
   recordDirectPolicyArtifactApproval,
   resolveDirectPolicyApprovalTarget,
+  resolveTrustedPolicyEvidence,
 } from './prd-policy-evidence.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
@@ -4334,11 +4338,6 @@ export class Conductor {
       return { kind: 'none' };
     }
     if (current.kind !== 'present' || !current.value.complete) return { kind: 'none' };
-    // Read only the daemon-owned receipt store at the shared audit boundary.
-    // Policy resolution supplies it to trusted-baseline evaluation; candidate
-    // worktrees never get a separate receipt channel.
-    const directPolicyApprovals = await readDirectPolicyArtifactApprovals(this.projectRoot);
-    void directPolicyApprovals;
     const { value } = current;
     const storiesPath = await resolveFeatureStoriesPath(this.projectRoot, state.feature_desc);
     const storiesText = storiesPath ? await readFile(storiesPath, 'utf8').catch(() => '') : '';
@@ -4943,10 +4942,148 @@ export class Conductor {
         refused: [],
       };
     }
+    // Policy authority is deliberately resolved here, after reconciliation and
+    // before the common router.  The approval receipt belongs to the daemon
+    // baseline; never infer authority from the mutable candidate worktree.
+    const directPolicyApprovals = await readDirectPolicyArtifactApprovals(this.projectRoot);
+    const eligible = typed.report.findings.filter(
+      (finding) => finding.grade === 'OVER_SCOPE' && typed.relations.get(finding.criterion) === 'outside-visible',
+    );
+    if (eligible.length && directPolicyApprovals.length) {
+      const target = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
+        (result) => result.stdout.trim(),
+        () => '',
+      );
+      const evidence = target
+        ? await resolveTrustedPolicyEvidence({
+            projectRoot: this.projectRoot,
+            repository: feature.repository,
+            feature: feature.feature,
+            targetRevision: target,
+            actor: directPolicyApprovals[0]!.operator,
+            // A source is a baseline blob identified by its independently
+            // approved receipt.  The empty selector asks the conservative
+            // resolver for an explicit clause only; it never reads candidate
+            // bytes as a fallback.
+            sources: directPolicyApprovals.map((approval) => ({
+              sourceId: `${approval.path}@${approval.targetRevision}`,
+              path: approval.path,
+              revision: approval.targetRevision,
+              subject: '',
+              scope: 'prd-audit',
+            })),
+            approvals: directPolicyApprovals,
+            git: {
+              read: async (revision, path) => {
+                const result = await this.git(['show', `${revision}:${path}`], { cwd: this.projectRoot });
+                return result.exitCode === 0 ? result.stdout : undefined;
+              },
+              isAncestor: async (ancestor, descendant) => {
+                const result = await this.git(['merge-base', '--is-ancestor', ancestor, descendant], {
+                  cwd: this.projectRoot,
+                });
+                return result.exitCode === 0;
+              },
+            },
+          })
+        : [];
+      const ruleKind = (passage: string): PolicyRule['kind'] =>
+        /\b(prohibited|shall not|must not)\b/i.test(passage)
+          ? 'prohibition'
+          : /\b(must|shall)\b/i.test(passage)
+            ? 'requirement'
+            : /\b(may|permitted|allowed)\b/i.test(passage)
+              ? 'permission'
+              : 'ceiling';
+      const baseRules = evidence.map((item, index): PolicyRule => ({
+        id: `${item.sourceId}:${index}`,
+        kind: item.limit === undefined ? ruleKind(item.passage) : 'ceiling',
+        subject: item.subject,
+        scope: item.scope,
+        passage: item.passage,
+        ...(item.limit === undefined ? {} : { limit: item.limit }),
+        ...(item.unit === undefined ? {} : { unit: item.unit }),
+      }));
+      let matched = new Map<string, Set<string>>();
+      const needsApplicability = baseRules.some((rule) => rule.kind !== 'ceiling');
+      if (needsApplicability) {
+        const assessment = await this.stepRunner.run('remediate', state ?? ({} as ConductState), {
+          remediationRequest: {
+            mode: 'prd-policy-applicability',
+            projection: JSON.stringify({
+              findings: eligible.map((finding) => ({ id: finding.criterion, behaviors: [finding.evidence] })),
+              rules: baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
+            }),
+            nativeSchema: PRD_POLICY_APPLICABILITY_SCHEMA,
+          },
+        });
+        const parsed = assessment.success
+          ? parsePrdPolicyApplicability(
+              assessment.finalStructuredResult,
+              eligible.map((finding) => ({ id: finding.criterion, behaviors: [finding.evidence] })),
+              baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
+            )
+          : { ok: false as const };
+        if (parsed.ok)
+          matched = new Map(
+            eligible.map((finding) => [
+              finding.criterion,
+              new Set(parsed.value.links.filter((link) => link.findingId === finding.criterion && link.relation === 'matches').map((link) => link.ruleId)),
+            ]),
+          );
+      }
+      for (const finding of eligible) {
+        const numeric = finding.evidence.match(/\b(?:to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/i);
+        const behaviors = [finding.evidence];
+        const rules = baseRules
+          .filter((rule) => rule.kind === 'ceiling' || matched.get(finding.criterion)?.has(rule.id))
+          .map((rule) => ({ ...rule, subject: finding.evidence, scope: 'prd-audit' }));
+        const evaluation = evaluatePrdWideningPolicy(
+          {
+            subject: finding.evidence,
+            behaviors,
+            scope: 'prd-audit',
+            ...(numeric ? { proposed: Number(numeric[1]), unit: numeric[2]!.toLowerCase() } : {}),
+            ...( /\b(remove|removes|removed|delete|deletes)\b/i.test(finding.evidence) ? { removal: true } : {}),
+          },
+          rules,
+        );
+        if (evaluation.kind === 'pending') continue;
+        const resolved = evidence.find((item) => item.passage === evaluation.rule.passage);
+        if (!resolved) continue;
+        const appended = await decisionStore.append({
+          criterion: finding.criterion,
+          authority: evaluation.kind,
+          rationale: evaluation.rationale,
+          actor: 'policy',
+          operator: POLICY_DECISION_ACTOR,
+          origin: 'explicit-policy',
+          finding: finding.evidence,
+          evidence: {
+            sourceId: resolved.sourceId,
+            revision: resolved.revision,
+            passage: resolved.passage,
+            scope: resolved.scope,
+          },
+        });
+        if (!appended.ok) {
+          return {
+            kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
+            detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]), findings: [], undecided: [], refused: [],
+          };
+        }
+      }
+    }
+    // Re-read after publication: classification must consume the durable row,
+    // not the evaluator's transient result.
+    const refreshedDecisions = await decisionStore.read();
+    if (refreshedDecisions.kind !== 'absent' && refreshedDecisions.kind !== 'valid') {
+      return { kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS, detail: renderPrdWideningRecovery('persistence-failed', [...blockingFindings.keys()]), findings: [], undecided: [], refused: [] };
+    }
     const route = routeTypedPrdAuditOverScope(
       typed.report,
       typed.relations,
-      decisions.kind === 'valid' ? decisions.state.decisions : [],
+      refreshedDecisions.kind === 'valid' ? refreshedDecisions.state.decisions : [],
       prdWideningCasesForState(cases.state),
     );
     // D8: recorded decisions project into the verdict artifact whichever way
@@ -5025,6 +5162,10 @@ export class Conductor {
     // numbers cannot collapse independent behaviors in reporting.
     for (const finding of route.kind === 'none' ? [] : route.findings) {
       const decision = finding.decision;
+      // Within-intent and outside-harmless observations are recorded by the
+      // router as non-blocking. They are not operator stops and therefore do
+      // not participate in the policy-observation coverage denominator.
+      if (decision === undefined && finding.classification !== 'blocking-undecided') continue;
       await this.events.emit({
         type: 'prd_policy_finding_observed',
         findingId: createHash('sha256').update(`${finding.criterion}\u0000${finding.summary}`).digest('hex'),
