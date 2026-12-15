@@ -11267,20 +11267,11 @@ export class Conductor {
                       `${err instanceof Error ? err.message : String(err)}`,
                   );
                 }
-                const executionContext = memberExecutionContexts.get(noVerdictMember.name);
-                if (executionContext !== undefined) {
-                  const result = memberAttemptResults.get(noVerdictMember.name);
-                  await emitTracked({
-                    type: 'step_failed',
-                    step: noVerdictMember.name as StepName,
-                    error: haltReason,
-                    retryCount: attemptsSpent,
-                    ...(result?.effort !== undefined ? { effort: result.effort } : {}),
-                    ...(state.complexity_tier !== undefined ? { tier: state.complexity_tier } : {}),
-                    ...(result?.observedIntervals !== undefined ? { observedIntervals: result.observedIntervals } : {}),
-                    executionContext,
-                  });
-                }
+                // Settle every admitted branch from its own terminal outcome.
+                // In particular, a simultaneous exhaustion must retain each
+                // member's retry count and final provider exit facts instead of
+                // reporting only the first no-verdict branch as the group halt.
+                await closeSettledMembers(outcomes);
                 // A sibling that already returned a passing branch result did
                 // complete its own execution even though the group cannot join
                 // green. Close that scope without mutating the group's state or
