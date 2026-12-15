@@ -11,8 +11,10 @@ vi.mock('../../src/engine/daemon.js', async (importOriginal) => {
   return {
     ...original,
     runDaemon: async (deps: { emitMaintenancePhase: (event: never) => Promise<void> }) => {
-      await deps.emitMaintenancePhase({ type: 'feature_dispatch_started', slug: 'first-feature', kind: 'initial' } as never);
+      // This is the dispatch boundary: predecessor attribution must already
+      // have reached the daemon log when the first dispatch is about to emit.
       console.log('test: first feature_dispatch_started');
+      await deps.emitMaintenancePhase({ type: 'feature_dispatch_started', slug: 'first-feature', kind: 'initial' } as never);
       return { processed: [], stoppedReason: 'backlog_drained' as const };
     },
   };

@@ -14,7 +14,7 @@ export interface JournalRunner {
   (
     program: string,
     args: readonly string[],
-    options: { readonly timeoutMs: number },
+    options: { readonly timeoutMs: number; readonly maxBuffer: number },
   ): Promise<{ readonly stdout: string }>;
 }
 
@@ -44,14 +44,14 @@ export function deathAttributionFromOomEvidence(evidence: OomEvidence): OomDeath
 function productionJournalRunner(
   program: string,
   args: readonly string[],
-  options: { readonly timeoutMs: number },
+  options: { readonly timeoutMs: number; readonly maxBuffer: number },
 ): Promise<{ readonly stdout: string }> {
   return new Promise((resolve, reject) => {
     if (process.env.AI_CONDUCTOR_NO_REAL_EXEC === '1') {
       reject(Object.assign(new Error('journal reader disabled in tests'), { code: 'ENOENT' }));
       return;
     }
-    execFile(program, [...args], { timeout: options.timeoutMs, maxBuffer: OOM_EVIDENCE_MAX_BUFFER }, (error, stdout) => {
+    execFile(program, [...args], { timeout: options.timeoutMs, maxBuffer: options.maxBuffer }, (error, stdout) => {
       if (error) {
         reject(error);
         return;
@@ -124,7 +124,7 @@ export async function readOomEvidence(
         '+',
         '_SYSTEMD_UNIT=systemd-oomd.service',
       ],
-      { timeoutMs: OOM_EVIDENCE_TIMEOUT_MS },
+      { timeoutMs: OOM_EVIDENCE_TIMEOUT_MS, maxBuffer: OOM_EVIDENCE_MAX_BUFFER },
     );
     for (const line of stdout.split('\n')) {
       if (!datedAfterWindow(line, input.windowStart)) continue;

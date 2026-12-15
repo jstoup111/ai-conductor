@@ -1,6 +1,11 @@
 // Covers: task:4, task:rem-prd-audit-R1, S2.1
 import { describe, expect, it, vi } from 'vitest';
-import { deathAttributionFromOomEvidence, readOomEvidence } from '../../src/engine/oom-evidence.js';
+import {
+  deathAttributionFromOomEvidence,
+  OOM_EVIDENCE_MAX_BUFFER,
+  OOM_EVIDENCE_TIMEOUT_MS,
+  readOomEvidence,
+} from '../../src/engine/oom-evidence.js';
 
 const windowStart = new Date('2026-12-14T10:00:00.000Z');
 
@@ -47,7 +52,7 @@ describe('readOomEvidence', () => {
         '+',
         '_SYSTEMD_UNIT=systemd-oomd.service',
       ],
-      { timeoutMs: 5_000 },
+      { timeoutMs: OOM_EVIDENCE_TIMEOUT_MS, maxBuffer: OOM_EVIDENCE_MAX_BUFFER },
     );
   });
 
