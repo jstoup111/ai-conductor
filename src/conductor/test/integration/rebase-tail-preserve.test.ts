@@ -211,7 +211,8 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
       join(dir, '.pipeline/build-review.json'),
       JSON.stringify({ verdict: 'PASS', codeStamp: head, lapId: 'fixture-build-lap', reviewCoverage: buildCoverage }),
     );
-    if (!await currentGateReviewCoverage(dir, 'build_review')) throw new Error('fixture build review coverage is unreadable');
+    if (!(await currentGateReviewCoverage(dir, 'build_review')))
+      throw new Error('fixture build review coverage is unreadable');
     // Replace the seed with the engine's reconstructed aggregate binding.
     // This keeps the integration fixture tied to the same policy, contract,
     // and frozen input inventory that a real build-review writer persists.
@@ -219,7 +220,12 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     if (!currentBuildCoverage) throw new Error('fixture could not reconstruct build-review replay coverage');
     await writeFile(
       join(dir, '.pipeline/build-review.json'),
-      JSON.stringify({ verdict: 'PASS', codeStamp: head, lapId: 'fixture-build-lap', reviewCoverage: currentBuildCoverage }),
+      JSON.stringify({
+        verdict: 'PASS',
+        codeStamp: head,
+        lapId: 'fixture-build-lap',
+        reviewCoverage: currentBuildCoverage,
+      }),
     );
     await writeVerdict(dir, 'build_review', { satisfied: true, checkedAt: Date.now() });
 

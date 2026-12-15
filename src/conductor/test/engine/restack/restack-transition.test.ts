@@ -189,10 +189,7 @@ describe('applyRestackTransition', () => {
         units: [{ key: 'testQuality:fixture', references: [{ kind: 'git-object', value: sha('c') }] }],
       },
     });
-    await writeFile(
-      join(root, '.pipeline', 'children', '2', 'build-review.json'),
-      initialChildArtifact,
-    );
+    await writeFile(join(root, '.pipeline', 'children', '2', 'build-review.json'), initialChildArtifact);
     // A flat artifact must never be accepted as the active child review's
     // provenance. Its deliberately incomplete shape would fail identity
     // validation if the projection accidentally read it.
