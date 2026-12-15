@@ -8,8 +8,8 @@ import {
   readKickbackLedger,
   recordVerifiedRepairOutcome,
   settleVerifiedRepairGrant,
+  updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
-import { writeVerifiedRepairBaseline } from '../../src/engine/verified-repair.js';
 
 const evidence = {
   version: 1 as const,
@@ -19,13 +19,15 @@ const evidence = {
   gates: {},
 };
 const grant = { version: 1 as const, featureId: 'feature-one', repairId: 'repair-17', settlementId: 'settlement-3' };
+const writeVerifiedRepairBaseline = (root: string) =>
+  updateKickbackLedger(root, (ledger) => ({ ledger: { ...ledger, previousRepair: evidence }, result: undefined }));
 
 describe('verified repair outcomes', () => {
   let root: string;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'verified-repair-outcomes-'));
-    await writeVerifiedRepairBaseline(root, evidence);
+    await writeVerifiedRepairBaseline(root);
     await expect(settleVerifiedRepairGrant(root, grant)).resolves.toBe('granted');
   });
 

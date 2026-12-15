@@ -1,11 +1,6 @@
 import {
   isUnreadableKickbackLedger,
-  issueVerifiedRepairGrant,
-  hasValidVerifiedRepairOwnership,
-  isVerifiedRepairEvidence,
   readKickbackLedger,
-  updateKickbackLedger,
-  type KickbackLedger,
   type PreviousRepairEvidence,
   type VerifiedRepairGrant,
 } from './kickback-ledger.js';
@@ -45,7 +40,6 @@ export interface VerifiedRepairEligibilityGate {
   readonly comparison?: 'eligible' | 'missing' | 'ineligible';
   readonly blocker?: 'new' | 'reopened' | 'uncertain';
 }
-
 /** Decide a complete joined repair before spending any one gate's exception. */
 export function evaluateVerifiedRepairEligibility(input: {
   readonly gates: readonly VerifiedRepairEligibilityGate[];
@@ -96,31 +90,4 @@ export async function readVerifiedRepairBaseline(projectRoot: string): Promise<V
     evidence: ledger.previousRepair,
     ...(ledger.verifiedRepairGrant === undefined ? {} : { grant: ledger.verifiedRepairGrant }),
   };
-}
-
-/** Persist the review baseline and optional immutable grant in one feature-ledger update. */
-export async function writeVerifiedRepairBaseline(
-  projectRoot: string,
-  evidence: VerifiedRepairEvidence,
-  grant?: VerifiedRepairGrant,
-): Promise<void> {
-  if (!isVerifiedRepairEvidence(evidence)) {
-    throw new Error('verified repair baseline evidence must be well-formed');
-  }
-  await updateKickbackLedger(projectRoot, (ledger) => {
-    let next: KickbackLedger = { ...ledger, previousRepair: evidence };
-    if (grant !== undefined) {
-      if (grant.featureId !== evidence.featureId || grant.repairId !== evidence.repairId) {
-        throw new Error('verified repair grant owner must match previous repair evidence');
-      }
-      const issued = issueVerifiedRepairGrant(next, grant);
-      if (issued.kind === 'refused')
-        throw new Error('verified repair grant is already spent or does not match its baseline');
-      next = issued.ledger;
-    }
-    if (!hasValidVerifiedRepairOwnership(next)) {
-      throw new Error('verified repair baseline, grant, and outcome owners are incompatible');
-    }
-    return { ledger: next, result: undefined };
-  });
 }

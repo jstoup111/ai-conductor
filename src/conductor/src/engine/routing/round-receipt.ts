@@ -11,6 +11,7 @@ import {
   updateKickbackLedger,
   withKickbackLedgerLease,
   writeKickbackLedgerUnlocked,
+  issueVerifiedRepairGrant,
   type KickbackLedger,
   type PendingRepairSettlementBudget,
 } from '../kickback-ledger.js';
@@ -180,6 +181,7 @@ export interface SettleRoundAtDispatchInput {
   /** The already-resolved feature allowances. */
   readonly budgets: readonly PendingRepairSettlementBudget[];
   readonly routing: ReceiptRoutingScope;
+  readonly verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant;
   readonly git?: GitRunner;
 }
 
@@ -282,15 +284,19 @@ function nextLedgerForReceipt(
   ledger: KickbackLedger,
   record: RouteRecord,
   budgets: readonly PendingRepairSettlementBudget[],
+  verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant,
 ): {
   readonly ledger: KickbackLedger;
   readonly exhausted?: { gate: string; allowance: 'laps' | 'growth'; round: RefusedRoundDetail };
 } {
   const charges = receiptCharges(record);
   const budgetByGate = new Map(budgets.map((budget) => [budget.gate, budget]));
-  const projection = applySettledReceiptToLedger(ledger, record);
-  const next = projection.ledger;
-  const growthCap = next.effectiveGrowthCap ?? budgets[0]?.growthCap ?? 0;
+  const exceededGates = WHOLE_FEATURE_BUDGET_GATES.filter((gate) => {
+    const charge = charges.laps[gate] ?? 0;
+    const cap = ledger.gates[gate]?.effectiveLapCap ?? budgetByGate.get(gate)?.lapCap;
+    return cap !== undefined && (ledger.gates[gate]?.laps ?? 0) + charge > cap;
+  });
+  const growthCap = ledger.effectiveGrowthCap ?? budgets[0]?.growthCap ?? 0;
   const owner = WHOLE_FEATURE_BUDGET_GATES.find((gate) => charges.laps[gate] !== undefined) ?? 'prd_audit';
   const round = {
     roundId: record.roundId,
@@ -308,8 +314,8 @@ function nextLedgerForReceipt(
     ),
     settledAdded: ledger.growth?.added ?? 0,
     growthCap,
-    growthCapSource: next.effectiveGrowthCap === undefined ? ('config-derived' as const) : ('raised' as const),
-    growthAuthored: next.growth?.authored ?? record.sealedAuthored ?? 0,
+    growthCapSource: ledger.effectiveGrowthCap === undefined ? ('config-derived' as const) : ('raised' as const),
+    growthAuthored: ledger.growth?.authored ?? record.sealedAuthored ?? 0,
     growthAuthoredSource: budgets[0]?.authoredSource ?? 'unresolved',
     settledGrowthByGate: ledger.growth?.byGate ?? {},
   };
@@ -317,6 +323,47 @@ function nextLedgerForReceipt(
     ledger,
     exhausted: { gate, allowance, round: { ...round, capEvidence: { consumed, limit } } },
   });
+  let settledLedger = ledger;
+  let granted: import('../kickback-ledger.js').VerifiedRepairGrant | undefined;
+  if (exceededGates.length > 0) {
+    const grant = verifiedRepairGrant === undefined || record.receipt.settlementId === undefined
+      ? undefined
+      : {
+          ...verifiedRepairGrant,
+          settlementId: record.receipt.settlementId,
+          gates: Object.keys(charges.laps) as Array<'prd_audit' | 'architecture_review_as_built'>,
+        };
+    if (
+      grant === undefined ||
+      exceededGates.some((gate) =>
+        charges.laps[gate] !== 1 ||
+        (ledger.gates[gate]?.laps ?? 0) !== (ledger.gates[gate]?.effectiveLapCap ?? budgetByGate.get(gate)?.lapCap),
+      )
+    ) {
+      const gate = exceededGates[0]!;
+      return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, budgetByGate.get(gate)?.lapCap ?? 0);
+    }
+    const issued = issueVerifiedRepairGrant(ledger, grant);
+    if (issued.kind === 'refused') {
+      const gate = exceededGates[0]!;
+      return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, budgetByGate.get(gate)?.lapCap ?? 0);
+    }
+    settledLedger = issued.ledger;
+    if (issued.kind === 'granted') granted = grant;
+  }
+  const projection = applySettledReceiptToLedger(settledLedger, record);
+  const next = granted === undefined
+    ? projection.ledger
+    : {
+        ...projection.ledger,
+        verifiedRepairOutcome: {
+          version: 1 as const,
+          featureId: granted.featureId,
+          repairId: granted.repairId,
+          status: 'unverified' as const,
+          outstandingReferences: granted.outstandingReferences,
+        },
+      };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {
     const laps = charges.laps[gate];
     if (laps === undefined) continue;
@@ -324,7 +371,7 @@ function nextLedgerForReceipt(
     if (!budget) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, 0);
     const entry = next.gates[gate] ?? defaultGateEntry();
     const lapCap = entry.effectiveLapCap ?? budget.lapCap;
-    if ((entry.laps ?? 0) > lapCap) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, lapCap);
+    if ((entry.laps ?? 0) > lapCap + (exceededGates.includes(gate) ? 1 : 0)) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, lapCap);
   }
   if ((next.growth?.added ?? 0) > growthCap) {
     return exhausted(owner, 'growth', round.settledAdded, growthCap);
@@ -433,7 +480,7 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         receipt: settledReceipt,
       };
       const ledger = await readKickbackLedger(input.projectRoot);
-      const next = nextLedgerForReceipt(ledger, settledRecord, input.budgets);
+      const next = nextLedgerForReceipt(ledger, settledRecord, input.budgets, input.verifiedRepairGrant);
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const wrote = await writeRouteRecord(input.projectRoot, stored, settledRecord, { git });
       if (wrote.kind === 'restack-journal-open')

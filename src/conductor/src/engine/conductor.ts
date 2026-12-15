@@ -455,6 +455,7 @@ import {
   recordPendingRepair,
   discardPendingRepair,
   settlePendingRepair,
+  recordVerifiedRepairOutcome,
   updateKickbackLedger,
   recordKickbackCapEvidence,
   countAuthoredTaskHeadings,
@@ -470,7 +471,7 @@ import {
   readVerifiedRepairBaseline,
   type VerifiedRepairEvidence,
 } from './verified-repair.js';
-import { decideVerifiedRepairCost } from './verified-repair-cost.js';
+import { captureFeatureCostCheckpoint, decideVerifiedRepairCost } from './verified-repair-cost.js';
 import {
   consumeOperatorGrant,
   decideEntryDisposition,
@@ -6349,11 +6350,13 @@ export class Conductor {
         ]);
         const receiptId = randomUUID();
         const receiptEvidence = await verifiedRepairForPending(receiptId, charges);
+        const costCheckpoint = await captureFeatureCostCheckpoint(this.projectRoot);
         await recordPendingRepair(this.projectRoot, {
           receiptId,
           charges,
           taskIds: appendedTaskIds,
           ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
+          costCheckpoint,
           ...receiptEvidence,
         });
       }
@@ -6559,12 +6562,20 @@ export class Conductor {
                   ? routingFenceHalt(fence.detail)
                   : { kind: 'halt', haltClass: 'needs-human', detail: fence.detail };
               }
+              const routeRepairEvidence = await verifiedRepairForPending(
+                roundId,
+                receipt.laps as Record<string, { laps: number; growth: number }>,
+              );
               const created = await createRouteRecord(this.projectRoot, this.featureSlug, {
                 roundId,
                 kind: 'audit',
                 items: routed.items,
                 allocation: routed.allocation,
                 receipt,
+                costCheckpoint: await captureFeatureCostCheckpoint(this.projectRoot),
+                ...(routeRepairEvidence.verifiedRepair === undefined
+                  ? {}
+                  : { verifiedRepair: routeRepairEvidence.verifiedRepair }),
                 sealedAuthored,
                 pendingAsBuiltFindings: [...this.pendingAsBuiltRemediationFindings.values()],
               });
@@ -12619,7 +12630,14 @@ export class Conductor {
                   closureEvidence?: Record<string, string>;
                 }
               | undefined;
-            const pendingVerifiedRepair = settlementLedger.pendingRepair?.verifiedRepair;
+            const routedRoundId = execution?.source === 'routed-host' ? execution.roundId : undefined;
+            const routedRecord =
+              slug !== undefined && routedRoundId !== undefined
+                ? await readRouteRecord(this.projectRoot, slug, routedRoundId)
+                : undefined;
+            const routedVerifiedRepair = routedRecord?.kind === 'record' ? routedRecord.record.verifiedRepair : undefined;
+            const routedCheckpoint = routedRecord?.kind === 'record' ? routedRecord.record.costCheckpoint : undefined;
+            const pendingVerifiedRepair = settlementLedger.pendingRepair?.verifiedRepair ?? routedVerifiedRepair;
             if (pendingVerifiedRepair !== undefined) {
               const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
               const baseline = policy.enabled ? await readVerifiedRepairBaseline(this.projectRoot) : undefined;
@@ -12634,14 +12652,15 @@ export class Conductor {
                 const cost = await decideVerifiedRepairCost({
                   worktreeRoot: this.projectRoot,
                   thresholdUsd: policy.thresholdUsd,
+                  previousCheckpoint: settlementLedger.pendingRepair?.costCheckpoint ?? routedCheckpoint,
                 });
                 if (cost.kind === 'not-configured' || cost.kind === 'eligible') {
                   verifiedRepairGrant = {
                     version: 1,
                     featureId: pendingVerifiedRepair.featureId,
                     repairId: pendingVerifiedRepair.repairId,
-                    settlementId: settlementLedger.pendingRepair!.receiptId,
-                    gates: Object.keys(settlementLedger.pendingRepair!.charges) as Array<
+                    settlementId: settlementLedger.pendingRepair?.receiptId ?? routedRoundId ?? pendingVerifiedRepair.repairId,
+                    gates: Object.keys(settlementLedger.pendingRepair?.charges ?? {}) as Array<
                       'prd_audit' | 'architecture_review_as_built'
                     >,
                     closedReferences: pendingVerifiedRepair.closedReferences,
@@ -12664,6 +12683,7 @@ export class Conductor {
                 dispatchingChild: execution.target.child,
                 budgets,
                 routing: { cursor, config: this.config },
+                ...(verifiedRepairGrant === undefined ? {} : { verifiedRepairGrant }),
               });
               switch (routed.kind) {
                 case 'settled':
@@ -16174,6 +16194,47 @@ export class Conductor {
             process.off('SIGINT', sigintHandler);
             process.off('SIGTERM', sigterm);
             return;
+          }
+          // A granted lap remains explicitly unverified until the complete
+          // post-repair validation pair has supplied fresh comparison evidence.
+          // This is deliberately at the normal SHIP entry point, rather than a
+          // direct ledger helper test, so replayed reviews retain one result.
+          const repairLedger = await readKickbackLedger(this.projectRoot);
+          const grant = !isUnreadableKickbackLedger(repairLedger) ? repairLedger.verifiedRepairGrant : undefined;
+          if (grant !== undefined && repairLedger.verifiedRepairOutcome?.status === 'unverified') {
+            const [prd, asBuilt] = await Promise.all([
+              readPrdAuditVerdict(this.projectRoot),
+              readAsBuiltVerdict(this.projectRoot),
+            ]);
+            const comparisons = [
+              prd.kind === 'present' ? prd.value.verifiedRepairComparison : undefined,
+              asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison : undefined,
+            ].filter((comparison): comparison is NonNullable<typeof comparison> => comparison !== undefined);
+            if (comparisons.length === grant.gates?.length) {
+              const prior = new Set(grant.outstandingReferences ?? []);
+              const closed = new Set<string>();
+              const blockers = new Set<string>();
+              for (const comparison of comparisons) {
+                for (const row of comparison.dispositions) {
+                  if (row.kind === 'closed' && prior.has(row.priorReference)) closed.add(row.priorReference);
+                  if (row.kind !== 'closed' && prior.has(row.priorReference)) blockers.add(row.priorReference);
+                }
+                for (const link of comparison.currentLinks) if (link.priorReference === undefined) blockers.add(link.findingId);
+              }
+              const outstanding = [...prior].filter((reference) => !closed.has(reference));
+              const status = blockers.size > 0
+                ? closed.size === 0 ? 'no_progress' as const : 'partial' as const
+                : 'passed' as const;
+              await recordVerifiedRepairOutcome(this.projectRoot, {
+                version: 1,
+                featureId: grant.featureId,
+                repairId: grant.repairId,
+                status,
+                closedReferences: [...closed],
+                ...(outstanding.length === 0 ? {} : { outstandingReferences: outstanding }),
+                ...(blockers.size === 0 ? {} : { blockers: [...blockers] }),
+              }, { emit: (event) => this.events.emit(event) });
+            }
           }
         }
 
