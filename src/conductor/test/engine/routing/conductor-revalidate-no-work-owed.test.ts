@@ -1,4 +1,4 @@
-// Covers: task:10
+// Covers: task:10, task:rem-prd-audit-rem-s2-2-discharge-suite-kickback-on-pass
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,5 +52,16 @@ describe('routed revalidation no-work settlement', () => {
     await expect(readKickbackLedger(root, child)).resolves.toMatchObject({
       gates: { test_suite: { ...suite, priorVerdict: true } },
     });
+
+    await expect(updateKickbackLedger(
+      root,
+      (ledger) => {
+        const entry = ledger.gates.test_suite;
+        if (!entry || entry.priorVerdict) return { result: false };
+        return { ledger, result: true };
+      },
+      'test_suite',
+      child,
+    )).resolves.toBe(false);
   });
 });
