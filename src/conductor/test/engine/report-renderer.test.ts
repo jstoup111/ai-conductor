@@ -3,7 +3,17 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { renderReport, ReportError, parseEvents, aggregateDurations, aggregateTokens, aggregateHalts, aggregateKickbacks, aggregateRetryHotspots, summarizeKickbacks } from '../../src/engine/report-renderer.js';
+import {
+  renderReport,
+  ReportError,
+  parseEvents,
+  aggregateDurations,
+  aggregateTokens,
+  aggregateHalts,
+  aggregateKickbacks,
+  aggregateRetryHotspots,
+  summarizeKickbacks,
+} from '../../src/engine/report-renderer.js';
 import { computeTimingRollup } from '../../src/engine/timing-rollup.js';
 import { computeCostRollup } from '../../src/engine/cost-rollup.js';
 import { EventPersister } from '../../src/engine/event-persister.js';
@@ -19,11 +29,16 @@ function makeLines(events: Array<{ event: Record<string, unknown>; ts: string }>
 }
 
 /** Capture a feature tree's complete recursive listing and exact file bytes. */
-async function snapshotTree(directory: string, relativePath = ''): Promise<Array<{
-  path: string;
-  kind: 'directory' | 'file';
-  bytes?: Buffer;
-}>> {
+async function snapshotTree(
+  directory: string,
+  relativePath = '',
+): Promise<
+  Array<{
+    path: string;
+    kind: 'directory' | 'file';
+    bytes?: Buffer;
+  }>
+> {
   const entries = await readdir(directory, { withFileTypes: true });
   const snapshot: Array<{ path: string; kind: 'directory' | 'file'; bytes?: Buffer }> = [];
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
@@ -31,7 +46,7 @@ async function snapshotTree(directory: string, relativePath = ''): Promise<Array
     const fullPath = join(directory, entry.name);
     if (entry.isDirectory()) {
       snapshot.push({ path, kind: 'directory' });
-      snapshot.push(...await snapshotTree(fullPath, path));
+      snapshot.push(...(await snapshotTree(fullPath, path)));
     } else {
       snapshot.push({ path, kind: 'file', bytes: await readFile(fullPath) });
     }
@@ -53,14 +68,29 @@ describe('report-renderer', () => {
   });
 
   it('renders raw rubric, cache, and explicit skipped-not-pass metrics', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'build_review_rubric_result', rubric: 'scope', verdict: 'FAIL' }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'build_review_rubric_skipped', rubric: 'wiring', reason: 'missing-entry-points' }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'build_review_cache_hit', rubric: 'tautology' }, ts: '2026-01-01T00:00:02.000Z' },
-      { event: { type: 'build_review_outer_verdict', lapId: 'lap-1', effectiveVerdict: 'PASS' }, ts: '2026-01-01T00:00:03.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        {
+          event: { type: 'build_review_rubric_result', rubric: 'scope', verdict: 'FAIL' },
+          ts: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          event: { type: 'build_review_rubric_skipped', rubric: 'wiring', reason: 'missing-entry-points' },
+          ts: '2026-01-01T00:00:01.000Z',
+        },
+        { event: { type: 'build_review_cache_hit', rubric: 'tautology' }, ts: '2026-01-01T00:00:02.000Z' },
+        {
+          event: { type: 'build_review_outer_verdict', lapId: 'lap-1', effectiveVerdict: 'PASS' },
+          ts: '2026-01-01T00:00:03.000Z',
+        },
+      ]),
+      'utf8',
+    );
 
-    expect(renderReport(eventsPath)).toContain('Effective laps-to-pass: 1\nReduced coverage (skipped, not pass): 1\nSkip reasons: missing-entry-points=1\nCache hits: 1\nRaw scope: failures=1/1');
+    expect(renderReport(eventsPath)).toContain(
+      'Effective laps-to-pass: 1\nReduced coverage (skipped, not pass): 1\nSkip reasons: missing-entry-points=1\nCache hits: 1\nRaw scope: failures=1/1',
+    );
   });
 
   it('renders absent build-review data safely', async () => {
@@ -69,34 +99,58 @@ describe('report-renderer', () => {
   });
 
   it('merges compose-owned land-gate rejections by timestamp and renders their per-gate counts and latest reasons', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'step_started', step: 'build' }, ts: '2026-01-01T00:00:02.000Z' },
-      { event: { type: 'land_gate_rejected', gate: 'stories-not-approved', reason: 'latest stories reason' }, ts: '2026-01-01T00:00:04.000Z' },
-    ]), 'utf8');
-    await writeFile(join(tempDir, 'composer-events.jsonl'), makeLines([
-      { event: { type: 'land_gate_rejected', gate: 'coherence', reason: 'coherence reason' }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'land_gate_rejected', gate: 'stories-not-approved', reason: 'older stories reason' }, ts: '2026-01-01T00:00:03.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        { event: { type: 'step_started', step: 'build' }, ts: '2026-01-01T00:00:02.000Z' },
+        {
+          event: { type: 'land_gate_rejected', gate: 'stories-not-approved', reason: 'latest stories reason' },
+          ts: '2026-01-01T00:00:04.000Z',
+        },
+      ]),
+      'utf8',
+    );
+    await writeFile(
+      join(tempDir, 'composer-events.jsonl'),
+      makeLines([
+        {
+          event: { type: 'land_gate_rejected', gate: 'coherence', reason: 'coherence reason' },
+          ts: '2026-01-01T00:00:01.000Z',
+        },
+        {
+          event: { type: 'land_gate_rejected', gate: 'stories-not-approved', reason: 'older stories reason' },
+          ts: '2026-01-01T00:00:03.000Z',
+        },
+      ]),
+      'utf8',
+    );
 
     const report = renderReport(eventsPath);
 
-    expect(report).toMatch(/## Land-Gate Rejections[\s\S]*coherence\s+1\s+coherence reason[\s\S]*stories-not-approved\s+2\s+latest stories reason/);
+    expect(report).toMatch(
+      /## Land-Gate Rejections[\s\S]*coherence\s+1\s+coherence reason[\s\S]*stories-not-approved\s+2\s+latest stories reason/,
+    );
     expect(report.indexOf('coherence')).toBeLessThan(report.indexOf('stories-not-approved'));
   });
 
   it('leaves existing report sections unchanged when the sibling ledger is missing, empty, or partially malformed', async () => {
-    const primary = makeLines([
-      { event: { type: 'step_completed', step: 'build' }, ts: '2026-01-01T00:00:00.000Z' },
-    ]);
+    const primary = makeLines([{ event: { type: 'step_completed', step: 'build' }, ts: '2026-01-01T00:00:00.000Z' }]);
     await writeFile(eventsPath, primary, 'utf8');
     const withoutSibling = renderReport(eventsPath);
 
     await writeFile(join(tempDir, 'composer-events.jsonl'), 'not json\n', 'utf8');
     expect(renderReport(eventsPath)).toBe(withoutSibling);
 
-    await writeFile(join(tempDir, 'composer-events.jsonl'), `not json\n${makeLines([
-      { event: { type: 'land_gate_rejected', gate: 'coherence', reason: 'recorded' }, ts: '2026-01-01T00:00:01.000Z' },
-    ])}`, 'utf8');
+    await writeFile(
+      join(tempDir, 'composer-events.jsonl'),
+      `not json\n${makeLines([
+        {
+          event: { type: 'land_gate_rejected', gate: 'coherence', reason: 'recorded' },
+          ts: '2026-01-01T00:00:01.000Z',
+        },
+      ])}`,
+      'utf8',
+    );
     expect(renderReport(eventsPath)).toContain('coherence');
   });
 
@@ -111,26 +165,34 @@ describe('report-renderer', () => {
   });
 
   it('renders an explicit empty Kickbacks state when the ledger has no kickback events', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'step_completed', step: 'build' }, ts: '2026-01-01T00:00:00.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([{ event: { type: 'step_completed', step: 'build' }, ts: '2026-01-01T00:00:00.000Z' }]),
+      'utf8',
+    );
 
     expect(renderReport(eventsPath)).toContain('## Kickbacks\n\nNo kickbacks recorded');
   });
 
   it('retains malformed kickbacks with em-dash source and target placeholders', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'kickback', from: 42, to: null }, ts: '2026-01-01T00:00:00.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([{ event: { type: 'kickback', from: 42, to: null }, ts: '2026-01-01T00:00:00.000Z' }]),
+      'utf8',
+    );
 
     expect(renderReport(eventsPath)).toMatch(/Total occurrences:\s*1[\s\S]*—\s+—\s+1/);
   });
 
   it('renders malformed and well-formed kickback occurrences together', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'kickback', from: false, to: {} }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'kickback', from: 'build_review', to: 'build' }, ts: '2026-01-01T00:00:01.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        { event: { type: 'kickback', from: false, to: {} }, ts: '2026-01-01T00:00:00.000Z' },
+        { event: { type: 'kickback', from: 'build_review', to: 'build' }, ts: '2026-01-01T00:00:01.000Z' },
+      ]),
+      'utf8',
+    );
 
     const report = renderReport(eventsPath);
 
@@ -138,23 +200,53 @@ describe('report-renderer', () => {
   });
 
   it('renders each kickback occurrence, BUILD re-entries, and source-target attribution before build-review metrics', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'kickback', from: 'build_review', to: 'build', evidence: 'fix the report', count: 9, kickback_outcome: 'older outcome' }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'kickback', from: 'build_review', to: 'build', evidence: 'fix the report again', count: 10, kickback_outcome: 'latest outcome' }, ts: '2026-01-01T00:00:01.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        {
+          event: {
+            type: 'kickback',
+            from: 'build_review',
+            to: 'build',
+            evidence: 'fix the report',
+            count: 9,
+            kickback_outcome: 'older outcome',
+          },
+          ts: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          event: {
+            type: 'kickback',
+            from: 'build_review',
+            to: 'build',
+            evidence: 'fix the report again',
+            count: 10,
+            kickback_outcome: 'latest outcome',
+          },
+          ts: '2026-01-01T00:00:01.000Z',
+        },
+      ]),
+      'utf8',
+    );
 
     const report = renderReport(eventsPath);
 
-    expect(report).toMatch(/## Kickbacks[\s\S]*Total occurrences:\s*2[\s\S]*BUILD re-entries:\s*2[\s\S]*build_review\s+build\s+2\s+latest outcome/);
+    expect(report).toMatch(
+      /## Kickbacks[\s\S]*Total occurrences:\s*2[\s\S]*BUILD re-entries:\s*2[\s\S]*build_review\s+build\s+2\s+latest outcome/,
+    );
     expect(report.indexOf('## Kickbacks')).toBeLessThan(report.indexOf('## Build Review Metrics'));
   });
 
   it('renders a source-gate row for each distinct build target pair', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'kickback', from: 'build_review', to: 'build' }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'kickback', from: 'manual_test', to: 'build' }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'kickback', from: 'prd_audit', to: 'build' }, ts: '2026-01-01T00:00:02.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        { event: { type: 'kickback', from: 'build_review', to: 'build' }, ts: '2026-01-01T00:00:00.000Z' },
+        { event: { type: 'kickback', from: 'manual_test', to: 'build' }, ts: '2026-01-01T00:00:01.000Z' },
+        { event: { type: 'kickback', from: 'prd_audit', to: 'build' }, ts: '2026-01-01T00:00:02.000Z' },
+      ]),
+      'utf8',
+    );
 
     const report = renderReport(eventsPath);
 
@@ -162,10 +254,14 @@ describe('report-renderer', () => {
   });
 
   it('renders non-build targets without counting them as BUILD re-entries', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'kickback', from: 'build_review', to: 'build' }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'kickback', from: 'finish', to: 'manual_test' }, ts: '2026-01-01T00:00:01.000Z' },
-    ]), 'utf8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        { event: { type: 'kickback', from: 'build_review', to: 'build' }, ts: '2026-01-01T00:00:00.000Z' },
+        { event: { type: 'kickback', from: 'finish', to: 'manual_test' }, ts: '2026-01-01T00:00:01.000Z' },
+      ]),
+      'utf8',
+    );
 
     const report = renderReport(eventsPath);
 
@@ -215,13 +311,15 @@ describe('report-renderer', () => {
   });
 
   it('orders kickback summaries by descending occurrences, source, then target', () => {
-    expect(summarizeKickbacks([
-      { from: 'manual_test', to: 'build', count: 1 },
-      { from: 'prd_audit', to: 'build', count: 1 },
-      { from: 'build_review', to: 'build', count: 1 },
-      { from: 'build_review', to: 'build', count: 1 },
-      { from: 'prd_audit', to: 'acceptance_specs', count: 1 },
-    ]).pairs).toEqual([
+    expect(
+      summarizeKickbacks([
+        { from: 'manual_test', to: 'build', count: 1 },
+        { from: 'prd_audit', to: 'build', count: 1 },
+        { from: 'build_review', to: 'build', count: 1 },
+        { from: 'build_review', to: 'build', count: 1 },
+        { from: 'prd_audit', to: 'acceptance_specs', count: 1 },
+      ]).pairs,
+    ).toEqual([
       { from: 'build_review', to: 'build', occurrences: 2 },
       { from: 'manual_test', to: 'build', occurrences: 1 },
       { from: 'prd_audit', to: 'acceptance_specs', occurrences: 1 },
@@ -230,18 +328,22 @@ describe('report-renderer', () => {
   });
 
   it('retains the latest recorded kickback outcome for a source-target pair', () => {
-    expect(summarizeKickbacks([
-      { from: 'build_review', to: 'build', count: 1, kickbackOutcome: 'older outcome' },
-      { from: 'build_review', to: 'build', count: 1, kickbackOutcome: 'latest outcome' },
-    ])).toEqual({
+    expect(
+      summarizeKickbacks([
+        { from: 'build_review', to: 'build', count: 1, kickbackOutcome: 'older outcome' },
+        { from: 'build_review', to: 'build', count: 1, kickbackOutcome: 'latest outcome' },
+      ]),
+    ).toEqual({
       totalOccurrences: 2,
       buildReentries: 2,
-      pairs: [{
-      from: 'build_review',
-      to: 'build',
-      occurrences: 2,
-      kickbackOutcome: 'latest outcome',
-      }],
+      pairs: [
+        {
+          from: 'build_review',
+          to: 'build',
+          occurrences: 2,
+          kickbackOutcome: 'latest outcome',
+        },
+      ],
     });
   });
 
@@ -249,26 +351,36 @@ describe('report-renderer', () => {
     const baselineDir = join(tempDir, 'baseline');
     const kickbackDir = join(tempDir, 'with-kickback');
     const baseline = makeLines([
-      { event: { type: 'step_started', step: 'build', activeInterval: { start: 0, end: 1_000 } }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_completed', step: 'build', activeInterval: { start: 0, end: 1_000 }, tokenUsage: { input: 100, output: 50, costUsd: 0.01 } }, ts: '2026-01-01T00:00:01.000Z' },
+      {
+        event: { type: 'step_started', step: 'build', activeInterval: { start: 0, end: 1_000 } },
+        ts: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        event: {
+          type: 'step_completed',
+          step: 'build',
+          activeInterval: { start: 0, end: 1_000 },
+          tokenUsage: { input: 100, output: 50, costUsd: 0.01 },
+        },
+        ts: '2026-01-01T00:00:01.000Z',
+      },
     ]);
     const withKickback = `${baseline}${makeLines([
-      { event: { type: 'kickback', from: 'build_review', to: 'build', evidence: 'rerun build', count: 1 }, ts: '2026-01-01T00:00:02.000Z' },
+      {
+        event: { type: 'kickback', from: 'build_review', to: 'build', evidence: 'rerun build', count: 1 },
+        ts: '2026-01-01T00:00:02.000Z',
+      },
     ])}`;
 
-    await Promise.all([baselineDir, kickbackDir].map(async (dir, index) => {
-      await mkdir(join(dir, '.pipeline'), { recursive: true });
-      await writeFile(join(dir, '.pipeline', 'events.jsonl'), index === 0 ? baseline : withKickback, 'utf-8');
-    }));
+    await Promise.all(
+      [baselineDir, kickbackDir].map(async (dir, index) => {
+        await mkdir(join(dir, '.pipeline'), { recursive: true });
+        await writeFile(join(dir, '.pipeline', 'events.jsonl'), index === 0 ? baseline : withKickback, 'utf-8');
+      }),
+    );
 
-    const baselineResults = [
-      await computeTimingRollup(baselineDir),
-      await computeCostRollup(baselineDir),
-    ];
-    const kickbackResults = [
-      await computeTimingRollup(kickbackDir),
-      await computeCostRollup(kickbackDir),
-    ];
+    const baselineResults = [await computeTimingRollup(baselineDir), await computeCostRollup(baselineDir)];
+    const kickbackResults = [await computeTimingRollup(kickbackDir), await computeCostRollup(kickbackDir)];
 
     expect(kickbackResults).toEqual(baselineResults);
     expect(renderReport(join(kickbackDir, '.pipeline', 'events.jsonl'))).toMatch(
@@ -359,12 +471,40 @@ describe('report-renderer', () => {
       executionId: 'prd-audit-execution',
       subject: { kind: 'configured-member', parentGroup: 'validation', member: 'prd_audit' },
     };
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'step_started', step: 'validation', index: 0, executionContext }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_started', step: 'validation', index: 0, executionContext: slowerSiblingContext }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_completed', step: 'validation', status: 'done', executionContext: slowerSiblingContext, activeInterval: { durationMs: 4_000 } }, ts: '2026-01-01T00:00:04.000Z' },
-      { event: { type: 'step_completed', step: 'validation', status: 'done', executionContext, activeInterval: { durationMs: 1_000 } }, ts: '2026-01-01T00:00:05.000Z' },
-    ]), 'utf-8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        {
+          event: { type: 'step_started', step: 'validation', index: 0, executionContext },
+          ts: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          event: { type: 'step_started', step: 'validation', index: 0, executionContext: slowerSiblingContext },
+          ts: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          event: {
+            type: 'step_completed',
+            step: 'validation',
+            status: 'done',
+            executionContext: slowerSiblingContext,
+            activeInterval: { durationMs: 4_000 },
+          },
+          ts: '2026-01-01T00:00:04.000Z',
+        },
+        {
+          event: {
+            type: 'step_completed',
+            step: 'validation',
+            status: 'done',
+            executionContext,
+            activeInterval: { durationMs: 1_000 },
+          },
+          ts: '2026-01-01T00:00:05.000Z',
+        },
+      ]),
+      'utf-8',
+    );
 
     const report = renderReport(eventsPath);
 
@@ -373,10 +513,14 @@ describe('report-renderer', () => {
   });
 
   it('keeps legacy context-free duration rendering on timestamp fallback', async () => {
-    await writeFile(eventsPath, makeLines([
-      { event: { type: 'step_started', step: 'bootstrap', index: 0 }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_completed', step: 'bootstrap', status: 'done' }, ts: '2026-01-01T00:00:05.000Z' },
-    ]), 'utf-8');
+    await writeFile(
+      eventsPath,
+      makeLines([
+        { event: { type: 'step_started', step: 'bootstrap', index: 0 }, ts: '2026-01-01T00:00:00.000Z' },
+        { event: { type: 'step_completed', step: 'bootstrap', status: 'done' }, ts: '2026-01-01T00:00:05.000Z' },
+      ]),
+      'utf-8',
+    );
 
     const report = renderReport(eventsPath);
 
@@ -388,14 +532,68 @@ describe('report-renderer', () => {
       executionId,
       subject: { kind: 'configured-member', parentGroup: 'explore', member: name },
     });
-    const events = parseEvents(makeLines([
-      { event: { type: 'step_started', step: 'explore', index: 0, executionContext: member('manual-execution', 'manual_test') }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_started', step: 'explore', index: 0, executionContext: member('audit-execution', 'prd_audit') }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'step_retry', step: 'explore', attempt: 2, maxAttempts: 3, reason: 'manual retry', executionContext: member('manual-execution', 'manual_test') }, ts: '2026-01-01T00:00:02.000Z' },
-      { event: { type: 'step_completed', step: 'explore', status: 'done', executionContext: member('manual-execution', 'manual_test') }, ts: '2026-01-01T00:00:03.000Z' },
-      { event: { type: 'step_retry', step: 'explore', attempt: 2, maxAttempts: 3, reason: 'audit retry', executionContext: member('audit-execution', 'prd_audit') }, ts: '2026-01-01T00:00:04.000Z' },
-      { event: { type: 'step_completed', step: 'explore', status: 'done', executionContext: member('audit-execution', 'prd_audit') }, ts: '2026-01-01T00:00:06.000Z' },
-    ]));
+    const events = parseEvents(
+      makeLines([
+        {
+          event: {
+            type: 'step_started',
+            step: 'explore',
+            index: 0,
+            executionContext: member('manual-execution', 'manual_test'),
+          },
+          ts: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          event: {
+            type: 'step_started',
+            step: 'explore',
+            index: 0,
+            executionContext: member('audit-execution', 'prd_audit'),
+          },
+          ts: '2026-01-01T00:00:01.000Z',
+        },
+        {
+          event: {
+            type: 'step_retry',
+            step: 'explore',
+            attempt: 2,
+            maxAttempts: 3,
+            reason: 'manual retry',
+            executionContext: member('manual-execution', 'manual_test'),
+          },
+          ts: '2026-01-01T00:00:02.000Z',
+        },
+        {
+          event: {
+            type: 'step_completed',
+            step: 'explore',
+            status: 'done',
+            executionContext: member('manual-execution', 'manual_test'),
+          },
+          ts: '2026-01-01T00:00:03.000Z',
+        },
+        {
+          event: {
+            type: 'step_retry',
+            step: 'explore',
+            attempt: 2,
+            maxAttempts: 3,
+            reason: 'audit retry',
+            executionContext: member('audit-execution', 'prd_audit'),
+          },
+          ts: '2026-01-01T00:00:04.000Z',
+        },
+        {
+          event: {
+            type: 'step_completed',
+            step: 'explore',
+            status: 'done',
+            executionContext: member('audit-execution', 'prd_audit'),
+          },
+          ts: '2026-01-01T00:00:06.000Z',
+        },
+      ]),
+    );
 
     expect(aggregateDurations(events)).toEqual({
       'configured:explore/manual_test': 3_000,
@@ -429,9 +627,7 @@ describe('report-renderer', () => {
     const kickbacks = aggregateKickbacks(events);
 
     expect(kickbacks).toHaveLength(1);
-    expect(kickbacks[0].kickbackOutcome).toBe(
-      'did-work (commits abc1234..def5678 / resolved +1)',
-    );
+    expect(kickbacks[0].kickbackOutcome).toBe('did-work (commits abc1234..def5678 / resolved +1)');
   });
 
   it('aggregateKickbacks omits kickbackOutcome when the event carries none', () => {
@@ -465,16 +661,18 @@ describe('report-renderer', () => {
       count: 1,
     };
 
-    const kickbacks = aggregateKickbacks(parseEvents(makeLines([
-      { event: legacyKickback, ts: '2026-01-01T00:00:00.000Z' },
-    ])));
+    const kickbacks = aggregateKickbacks(
+      parseEvents(makeLines([{ event: legacyKickback, ts: '2026-01-01T00:00:00.000Z' }])),
+    );
 
-    expect(kickbacks).toEqual([{
-      from: 'conflict_check',
-      to: 'architecture_review',
-      evidence: 'missing seam',
-      count: 1,
-    }]);
+    expect(kickbacks).toEqual([
+      {
+        from: 'conflict_check',
+        to: 'architecture_review',
+        evidence: 'missing seam',
+        count: 1,
+      },
+    ]);
   });
 
   it('sorts Step Durations table descending by duration', async () => {
@@ -535,8 +733,14 @@ describe('report-renderer', () => {
   it('renders Retry Hotspots table when step_retry events present', async () => {
     const content = makeLines([
       { event: { type: 'step_started', step: 'bootstrap', index: 0 }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_retry', step: 'bootstrap', attempt: 1, maxAttempts: 3, reason: 'rate limit' }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'step_retry', step: 'bootstrap', attempt: 2, maxAttempts: 3, reason: 'rate limit' }, ts: '2026-01-01T00:00:02.000Z' },
+      {
+        event: { type: 'step_retry', step: 'bootstrap', attempt: 1, maxAttempts: 3, reason: 'rate limit' },
+        ts: '2026-01-01T00:00:01.000Z',
+      },
+      {
+        event: { type: 'step_retry', step: 'bootstrap', attempt: 2, maxAttempts: 3, reason: 'rate limit' },
+        ts: '2026-01-01T00:00:02.000Z',
+      },
       { event: { type: 'step_completed', step: 'bootstrap', status: 'done' }, ts: '2026-01-01T00:00:10.000Z' },
     ]);
     await writeFile(eventsPath, content, 'utf-8');
@@ -565,7 +769,15 @@ describe('report-renderer', () => {
     // retries. Seeding rows from retry counts alone dropped it from the report.
     const content = makeLines([
       { event: { type: 'step_started', step: 'acceptance_specs', index: 1 }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_refused', step: 'acceptance_specs', kind: 'needs-human', reason: 'operator judgement required' }, ts: '2026-01-01T00:00:02.000Z' },
+      {
+        event: {
+          type: 'step_refused',
+          step: 'acceptance_specs',
+          kind: 'needs-human',
+          reason: 'operator judgement required',
+        },
+        ts: '2026-01-01T00:00:02.000Z',
+      },
     ]);
     await writeFile(eventsPath, content, 'utf-8');
 
@@ -580,8 +792,14 @@ describe('report-renderer', () => {
   it('shows "(failed)" for step with retries but no step_completed', async () => {
     const content = makeLines([
       { event: { type: 'step_started', step: 'stories', index: 1 }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_retry', step: 'stories', attempt: 1, maxAttempts: 2, reason: 'timeout' }, ts: '2026-01-01T00:00:01.000Z' },
-      { event: { type: 'step_failed', step: 'stories', error: 'max retries exhausted', retryCount: 1 }, ts: '2026-01-01T00:00:02.000Z' },
+      {
+        event: { type: 'step_retry', step: 'stories', attempt: 1, maxAttempts: 2, reason: 'timeout' },
+        ts: '2026-01-01T00:00:01.000Z',
+      },
+      {
+        event: { type: 'step_failed', step: 'stories', error: 'max retries exhausted', retryCount: 1 },
+        ts: '2026-01-01T00:00:02.000Z',
+      },
     ]);
     await writeFile(eventsPath, content, 'utf-8');
 
@@ -595,9 +813,20 @@ describe('report-renderer', () => {
   it('renders Token Spend table from step_completed tokenUsage', async () => {
     const content = makeLines([
       { event: { type: 'step_started', step: 'bootstrap', index: 0 }, ts: '2026-01-01T00:00:00.000Z' },
-      { event: { type: 'step_completed', step: 'bootstrap', status: 'done', tokenUsage: { input: 100, output: 50 } }, ts: '2026-01-01T00:00:05.000Z' },
+      {
+        event: { type: 'step_completed', step: 'bootstrap', status: 'done', tokenUsage: { input: 100, output: 50 } },
+        ts: '2026-01-01T00:00:05.000Z',
+      },
       { event: { type: 'step_started', step: 'stories', index: 1 }, ts: '2026-01-01T00:00:10.000Z' },
-      { event: { type: 'step_completed', step: 'stories', status: 'done', tokenUsage: { input: 200, output: 75, cacheRead: 30 } }, ts: '2026-01-01T00:00:15.000Z' },
+      {
+        event: {
+          type: 'step_completed',
+          step: 'stories',
+          status: 'done',
+          tokenUsage: { input: 200, output: 75, cacheRead: 30 },
+        },
+        ts: '2026-01-01T00:00:15.000Z',
+      },
     ]);
     await writeFile(eventsPath, content, 'utf-8');
 
@@ -658,21 +887,32 @@ describe('report-renderer', () => {
     const content = makeLines([
       {
         event: {
-          type: 'provider_attempt', step: 'build', provider: 'pi', outcome: 'failure', invoked: true,
+          type: 'provider_attempt',
+          step: 'build',
+          provider: 'pi',
+          outcome: 'failure',
+          invoked: true,
           tokenUsage: { input: 9000, output: 800, costUsd: 48.5, costSource: 'provider' },
         },
         ts: '2026-01-01T00:00:01.000Z',
       },
       {
         event: {
-          type: 'provider_attempt', step: 'build', provider: 'claude', outcome: 'success', invoked: true,
+          type: 'provider_attempt',
+          step: 'build',
+          provider: 'claude',
+          outcome: 'success',
+          invoked: true,
           tokenUsage: { input: 300, output: 40, costUsd: 1.25, costSource: 'provider' },
         },
         ts: '2026-01-01T00:00:04.000Z',
       },
       {
         event: {
-          type: 'step_completed', step: 'build', status: 'done', actualProvider: 'claude',
+          type: 'step_completed',
+          step: 'build',
+          status: 'done',
+          actualProvider: 'claude',
           tokenUsage: { input: 300, output: 40, costUsd: 1.25, costSource: 'provider' },
         },
         ts: '2026-01-01T00:00:05.000Z',
@@ -761,7 +1001,9 @@ describe('report-renderer', () => {
     const report = renderReport(eventsPath);
 
     expect(report).toMatch(/serial-attempt-feature\s+attempt\s+attempt 2 for step build/);
-    expect(report).toMatch(/member-attempt-feature\s+attempt\s+attempt 3 for group step ship member architecture_review_as_built/);
+    expect(report).toMatch(
+      /member-attempt-feature\s+attempt\s+attempt 3 for group step ship member architecture_review_as_built/,
+    );
     expect(report).not.toContain('No operator park boundaries recorded');
   });
 });

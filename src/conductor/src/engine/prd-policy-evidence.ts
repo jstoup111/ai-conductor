@@ -142,12 +142,19 @@ export async function recordDirectPolicyArtifactApproval(input: {
   return receipt;
 }
 
-function explicitClause(content: string, subject: string): { passage: string; limit?: number; unit?: string } | undefined {
+function explicitClause(
+  content: string,
+  subject: string,
+): { passage: string; limit?: number; unit?: string } | undefined {
   // A deliberately conservative line parser.  Defaults and prose without an
   // explicit limiting/granting verb are not policy clauses.
-  const line = content.split(/\r?\n/).find((candidate) =>
-    candidate.includes(subject) && /\b(must not exceed|maximum|may|must|shall not|prohibited)\b/i.test(candidate),
-  )?.trim();
+  const line = content
+    .split(/\r?\n/)
+    .find(
+      (candidate) =>
+        candidate.includes(subject) && /\b(must not exceed|maximum|may|must|shall not|prohibited)\b/i.test(candidate),
+    )
+    ?.trim();
   if (!line) return undefined;
   const numeric = line.match(/\b(\d+)\s*(tasks?|minutes?|hours?|items?)\b/i);
   return { passage: line, ...(numeric ? { limit: Number(numeric[1]), unit: numeric[2].toLowerCase() } : {}) };
@@ -169,28 +176,36 @@ export async function resolveTrustedPolicyEvidence(input: {
   readonly approvals?: readonly DirectPolicyArtifactApproval[];
   readonly resolveIdentity?: FeatureIdentityResolver;
 }): Promise<ResolvedPolicyEvidence[]> {
-  const approvals = input.approvals ?? await readDirectPolicyArtifactApprovals(input.projectRoot, input.resolveIdentity);
+  const approvals =
+    input.approvals ?? (await readDirectPolicyArtifactApprovals(input.projectRoot, input.resolveIdentity));
   const evidence: ResolvedPolicyEvidence[] = [];
   for (const source of input.sources) {
-    if (!await input.git.isAncestor(source.revision, input.targetRevision)) continue;
+    if (!(await input.git.isAncestor(source.revision, input.targetRevision))) continue;
     const content = await input.git.read(source.revision, source.path);
     // Never substitute candidate content for an unavailable trusted blob.
     if (content === undefined) continue;
-    const matching = approvals.find((approval) =>
-      approval.repository === input.repository && approval.feature === input.feature &&
-      approval.operator === input.actor && approval.path === source.path &&
-      approval.targetRevision === source.revision &&
-      approval.sha256 === createHash('sha256').update(content).digest('hex'),
+    const matching = approvals.find(
+      (approval) =>
+        approval.repository === input.repository &&
+        approval.feature === input.feature &&
+        approval.operator === input.actor &&
+        approval.path === source.path &&
+        approval.targetRevision === source.revision &&
+        approval.sha256 === createHash('sha256').update(content).digest('hex'),
     );
     if (!matching) continue;
     const clause = explicitClause(content, source.subject);
     if (!clause) continue;
     evidence.push({
-      sourceId: source.sourceId, subject: source.subject, passage: clause.passage,
+      sourceId: source.sourceId,
+      subject: source.subject,
+      passage: clause.passage,
       ...(clause.limit === undefined ? {} : { limit: clause.limit }),
       ...(clause.unit === undefined ? {} : { unit: clause.unit }),
-      issuer: matching.operator, revision: source.revision,
-      conditions: source.conditions ?? [], scope: source.scope,
+      issuer: matching.operator,
+      revision: source.revision,
+      conditions: source.conditions ?? [],
+      scope: source.scope,
     });
   }
   return evidence;

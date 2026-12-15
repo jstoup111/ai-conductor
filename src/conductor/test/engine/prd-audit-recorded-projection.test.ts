@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const forceProjectionFailure = vi.hoisted(() => ({ enabled: false }));
 
 vi.mock('../../src/engine/build-review-effective.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../src/engine/build-review-effective.js')>(),
+  ...(await importOriginal<typeof import('../../src/engine/build-review-effective.js')>()),
   resolveBuildReviewFeatureIdentity: vi.fn(async () => ({
     version: 'v1' as const,
     repository: '/fixture/repository',
@@ -38,21 +38,31 @@ describe('PRD-audit recorded disposition projection', () => {
   beforeEach(async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'prd-audit-recorded-projection-'));
     await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
-    await persistPrdAuditVerdict(projectRoot, {
-      complete: true,
-      judgment: {
-        version: 'v1',
-        criterionJudgments: [{
-          criterion: { storyId: '1', ordinal: 1 }, criterionId: 'S1.1', grade: 'OVER_SCOPE',
-          evidence: 'src/unplanned.ts:1',
-          rationale: 'The reviewer found user-visible work beyond the approved plan.',
-          requirementAssociations: [], evidenceTaskIds: [], intentRelation: 'outside-visible',
-        }],
-        noOwnerObservations: [],
+    await persistPrdAuditVerdict(
+      projectRoot,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 1 },
+              criterionId: 'S1.1',
+              grade: 'OVER_SCOPE',
+              evidence: 'src/unplanned.ts:1',
+              rationale: 'The reviewer found user-visible work beyond the approved plan.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+              intentRelation: 'outside-visible',
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
       },
-      diagnostics: [],
-      recordedDispositions: [],
-    }, { attemptId: 'typed-audit', codeStamp: null });
+      { attemptId: 'typed-audit', codeStamp: null },
+    );
   });
 
   afterEach(async () => {
@@ -62,10 +72,15 @@ describe('PRD-audit recorded disposition projection', () => {
 
   it('replaces a prior recorded acceptance with the later refusal in the typed verdict and shipment handoff', async () => {
     const decisions = new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'recorded-projection',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'recorded-projection',
     });
     const first = await decisions.append({
-      criterion: 'S1.1', authority: 'accept', rationale: 'The initial operator accepted this widening.', operator: 'first@example.test',
+      criterion: 'S1.1',
+      authority: 'accept',
+      rationale: 'The initial operator accepted this widening.',
+      operator: 'first@example.test',
     });
     if (!first.ok) throw new Error(`initial decision failed: ${first.reason}`);
 
@@ -79,45 +94,69 @@ describe('PRD-audit recorded disposition projection', () => {
       routeCurrentPrdAuditOverScope(): Promise<unknown>;
     };
     await expect(route.routeCurrentPrdAuditOverScope()).resolves.toMatchObject({
-      kind: 'record', findings: [{ criterion: 'S1.1', decision: 'accept' }],
+      kind: 'record',
+      findings: [{ criterion: 'S1.1', decision: 'accept' }],
     });
 
     const reversal = await decisions.append({
-      criterion: 'S1.1', authority: 'refuse', rationale: 'The later operator revoked the widening approval.', operator: 'second@example.test',
+      criterion: 'S1.1',
+      authority: 'refuse',
+      rationale: 'The later operator revoked the widening approval.',
+      operator: 'second@example.test',
     });
     if (!reversal.ok) throw new Error(`reversal decision failed: ${reversal.reason}`);
     await expect(route.routeCurrentPrdAuditOverScope()).resolves.toMatchObject({
-      kind: 'refusal-rework', findings: [{ criterion: 'S1.1', decision: 'refuse' }],
+      kind: 'refusal-rework',
+      findings: [{ criterion: 'S1.1', decision: 'refuse' }],
     });
 
     const stored = await readPrdAuditVerdict(projectRoot);
     if (stored.kind !== 'present') throw new Error('expected typed PRD-audit verdict');
     expect(stored.value).toMatchObject({
       judgment: {
-        criterionJudgments: [{
-          criterionId: 'S1.1', grade: 'OVER_SCOPE',
-          rationale: 'The reviewer found user-visible work beyond the approved plan.',
-        }],
+        criterionJudgments: [
+          {
+            criterionId: 'S1.1',
+            grade: 'OVER_SCOPE',
+            rationale: 'The reviewer found user-visible work beyond the approved plan.',
+          },
+        ],
       },
-      recordedDispositions: [{
-        criterionId: 'S1.1', grade: 'OVER_SCOPE', decision: 'refuse',
-        rationale: 'The later operator revoked the widening approval.', authority: 'second@example.test',
-      }],
+      recordedDispositions: [
+        {
+          criterionId: 'S1.1',
+          grade: 'OVER_SCOPE',
+          decision: 'refuse',
+          rationale: 'The later operator revoked the widening approval.',
+          authority: 'second@example.test',
+        },
+      ],
     });
-    expect(recordedShipmentFindings({ prdAudit: stored.value })).toEqual([{
-      gate: 'prd_audit', grade: 'OVER_SCOPE', criterion: 'S1.1',
-      summary: 'The reviewer found user-visible work beyond the approved plan.',
-      accepted: false, decision: 'refuse',
-      rationale: 'The later operator revoked the widening approval.', authority: 'second@example.test',
-    }]);
+    expect(recordedShipmentFindings({ prdAudit: stored.value })).toEqual([
+      {
+        gate: 'prd_audit',
+        grade: 'OVER_SCOPE',
+        criterion: 'S1.1',
+        summary: 'The reviewer found user-visible work beyond the approved plan.',
+        accepted: false,
+        decision: 'refuse',
+        rationale: 'The later operator revoked the widening approval.',
+        authority: 'second@example.test',
+      },
+    ]);
   });
 
   it('keeps a failed replacement projection routing-blocking without losing the durable reversal', async () => {
     const decisions = new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'recorded-projection',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'recorded-projection',
     });
     const first = await decisions.append({
-      criterion: 'S1.1', authority: 'accept', rationale: 'The initial operator accepted this widening.', operator: 'first@example.test',
+      criterion: 'S1.1',
+      authority: 'accept',
+      rationale: 'The initial operator accepted this widening.',
+      operator: 'first@example.test',
     });
     if (!first.ok) throw new Error(`initial decision failed: ${first.reason}`);
     const conductor = new Conductor({
@@ -132,7 +171,10 @@ describe('PRD-audit recorded disposition projection', () => {
     await route.routeCurrentPrdAuditOverScope();
 
     const reversal = await decisions.append({
-      criterion: 'S1.1', authority: 'refuse', rationale: 'The later operator revoked the widening approval.', operator: 'second@example.test',
+      criterion: 'S1.1',
+      authority: 'refuse',
+      rationale: 'The later operator revoked the widening approval.',
+      operator: 'second@example.test',
     });
     if (!reversal.ok) throw new Error(`reversal decision failed: ${reversal.reason}`);
     forceProjectionFailure.enabled = true;
@@ -155,10 +197,13 @@ describe('PRD-audit recorded disposition projection', () => {
       },
     });
     await expect(decisions.read()).resolves.toMatchObject({
-      kind: 'valid', state: { decisions: [
-        { authority: 'accept', operator: 'first@example.test' },
-        { authority: 'refuse', operator: 'second@example.test' },
-      ] },
+      kind: 'valid',
+      state: {
+        decisions: [
+          { authority: 'accept', operator: 'first@example.test' },
+          { authority: 'refuse', operator: 'second@example.test' },
+        ],
+      },
     });
   });
 });
