@@ -10156,6 +10156,7 @@ export class Conductor {
                   ...completion.verdictFreshness,
                 });
               }
+              await this.consumePendingKickbackBaseline(step.name);
               await this.saveConductorStepStatus(state, step.name, 'done');
               continue;
             }
@@ -11652,6 +11653,9 @@ export class Conductor {
                 }
                 // JOIN — single writer: one consistent state snapshot,
                 // regardless of the order branches actually completed in.
+                for (const member of membership.dispatchable) {
+                  await this.consumePendingKickbackBaseline(member.name as StepName);
+                }
                 await commitGroupSettlement();
                 // The group join owns state/gate authority, but each admitted
                 // member owns its lifecycle terminal. Its settlement boundary
@@ -18107,10 +18111,10 @@ export class Conductor {
             await removeTypedRemediationPlan(this.projectRoot, {}, this.activeRegionChild).catch(() => undefined);
           }
 
-          // A passing suite consumes the no-op baseline its prior failure
-          // created, while retaining its durable budget history for future
-          // failures and recovery diagnostics.
-          if (step.name === 'test_suite') await this.consumePendingKickbackBaseline('test_suite');
+          // A passing gate consumes only its own pending BUILD-kickback
+          // baseline, retaining its durable budget history for future failures
+          // and recovery diagnostics.
+          await this.consumePendingKickbackBaseline(step.name);
 
           // For complexity + worktree, 'done' (and tier / worktree fields) are
           // written atomically in their engine handlers. `rebase` is also

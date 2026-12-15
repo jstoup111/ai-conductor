@@ -88,6 +88,17 @@ async function seedPendingSuiteKickback(root: string, child: typeof activeChild,
   await writeFile(path, JSON.stringify({ version: 1, gates: { test_suite: entry } }));
 }
 
+async function seedPendingKickback(
+  root: string,
+  child: typeof activeChild,
+  gate: 'build_review',
+  entry: object,
+): Promise<void> {
+  const path = kickbackLedgerPathFor(root, child);
+  await mkdir(join(path, '..'), { recursive: true });
+  await writeFile(path, JSON.stringify({ version: 1, gates: { [gate]: entry } }));
+}
+
 async function persistedEvents(root: string): Promise<Array<Record<string, unknown>>> {
   return (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
     .trim()
@@ -181,6 +192,59 @@ describe('routed revalidation no-work settlement', () => {
     const builds = (await persistedEvents(root)).filter((event) => event.step === 'build');
     expect(builds.filter((event) => event.type === 'step_started')).toHaveLength(1);
     expect((await readKickbackLedger(root, sibling)).gates.test_suite).toMatchObject(siblingEntry);
+  });
+
+  it('discharges only the active child build-review kickback on pass', async () => {
+    const { root, statePath, childStatePath } = await activeChildFixture();
+    const activeEntry = {
+      count: 3,
+      cumulative: 7,
+      treeHash: 'a'.repeat(40),
+      lastReason: 'active build review failure',
+      priorVerdict: false,
+      resolvedBefore: 4,
+    };
+    const siblingEntry = {
+      count: 2,
+      cumulative: 5,
+      treeHash: 'b'.repeat(40),
+      lastReason: 'sibling build review failure',
+      priorVerdict: false,
+      resolvedBefore: 3,
+    };
+    await seedPendingKickback(root, activeChild, 'build_review', activeEntry);
+    await seedPendingKickback(root, sibling, 'build_review', siblingEntry);
+    const initial = JSON.parse(await readFile(childStatePath, 'utf8')) as Record<string, unknown>;
+    await writeFile(childStatePath, JSON.stringify({ ...initial, test_suite: 'done', build_review: 'pending' }));
+
+    const calls: string[] = [];
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        calls.push(step);
+        if (step === 'build_review') return { success: true };
+        throw new Error(STOP);
+      }),
+    };
+    const options = {
+      projectRoot: root,
+      stateFilePath: statePath,
+      mode: 'auto' as const,
+      daemon: true,
+      verifyArtifacts: false,
+      events: new ConductorEventEmitter(),
+      stepRunner: runner,
+      config: { kickback_escalation: { enabled: false } } as never,
+    };
+    const stopAtSentinel = (error: unknown) => {
+      if (!(error instanceof Error) || error.message !== STOP) throw error;
+    };
+
+    await new Conductor({ ...options, fromStep: 'build_review' }).run().catch(stopAtSentinel);
+    expect((await readKickbackLedger(root, activeChild)).gates.build_review).toMatchObject({
+      ...activeEntry,
+      priorVerdict: true,
+    });
+    expect((await readKickbackLedger(root, sibling)).gates.build_review).toMatchObject(siblingEntry);
   });
 
   it('settles a restaged host afresh instead of accepting a no-work verdict stamped by an earlier round', async () => {
