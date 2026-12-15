@@ -18,6 +18,7 @@ As the build_review adjudication coordinator, I want the remediate context to ca
 - Given an open prior case-v2 action case whose act task admitted plan task 12, and no current finding's evidence path is declared by task 12, when the adjudication context is assembled, then task 12's full body is supplied.
 - Given a 140-task plan whose current findings and open cases touch 4 tasks, when the adjudication context is assembled, then assembly succeeds with 4 supplied bodies and 140 index entries rather than stopping with `field-overflow` on `admittedTaskContracts`.
 - Given any lap with prior cases, when the adjudication context is assembled, then every feature-local prior case is present in the context exactly as before this change apart from its optional source finding digests, including cases that touch none of the supplied tasks.
+- Given a selected task body within the 256 KiB aggregate budget, when the engine assembles the review context, then it preserves the full body through 16,384 UTF-8 bytes and stops on any larger body with the task ID, measured bytes and byte limit in the halt reason.
 
 #### Negative Paths
 - Given a lap whose current findings carry no evidence path that any plan task declares and no prior case is open, when the adjudication context is assembled, then the plan contract supplies zero task bodies, lists every task in the index, and the lap still dispatches the remediate judgement.

@@ -241,6 +241,7 @@ edit only the offered decision and rationale; see [scope-halt recovery](docs/run
 - [Testing](docs/contributing/testing.md)
 - [Validation](docs/contributing/validation.md)
 - [Build review directory hints](docs/explanation/gates.md#directory-hints-in-build-review)
+- [Build review task selection and size limits](docs/explanation/gates.md#post-join-build-review-adjudication)
 - [Releases](docs/contributing/releases.md)
 - [Extending](docs/contributing/extending.md)
 
