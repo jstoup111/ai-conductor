@@ -4,39 +4,28 @@ spec_hash: 0eb45e38584af5ba2d23923c53f5f3c4777ab00bf89739b661f8fc4d413416da
 pr: https://github.com/jstoup111/ai-conductor/pull/3809
 shipped: 2026-12-15
 engine_version: 20261215T151900Z-42d48ef0629d
-findings:
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-1
-    summary: "The plan called for extracting the assignee read and updating fixtures, not for reformatting neighbouring code. The rewrapped statements keep the same expressions and assertions, so no CLI output, operator-visible text or persisted state changes."
-    accepted: false
-    authority: engine
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-2
-    summary: "These test-only changes supply the owner and assignees answer that existing claim suites need now that claim checks assignment. They carry out the plan's Task 1 step to repair suites whose fakes lack that answer, using a shared helper instead of per-suite copies."
-    accepted: false
-    authority: engine
 ---
 
 ## Cost
-input: 1613697
-output: 120713
-cache_read: 19454900
+input: 1630584
+output: 120857
+cache_read: 19484624
 cache_creation: 830174
-cost_usd: 16.5025
-dispatches: 47
+cost_usd: 16.5216
+dispatches: 48
 retries: 6
 halts: 4
 unmetered: count: 0, duration_ms: 0
 cost_unmetered: count: 0
 providers:
-  codex: input: 1613565, output: 91768, cache_read: 15978914, cache_creation: 0, cost_usd: 8.5865, dispatches: 26, cost_unmetered: 0
+  codex: input: 1630452, output: 91912, cache_read: 16008638, cache_creation: 0, cost_usd: 8.6056, dispatches: 27, cost_unmetered: 0
   claude: input: 132, output: 28945, cache_read: 3475986, cache_creation: 830174, cost_usd: 7.916, dispatches: 21, cost_unmetered: 0
 
 ## Time
-state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","3b267374-d85a-44b5-8d4a-769b8556d98f","lifecycle-step","finish"]
+state: measured
+active_ms: 7760599
+provider_active_ms: 3985098
+no_provider_active_ms: 3775501
 
 ## Build Review
 laps_to_pass: 4
