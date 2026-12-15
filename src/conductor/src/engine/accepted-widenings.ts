@@ -696,10 +696,13 @@ export class AcceptedWideningDecisionStore {
       // A revision deliberately reuses the immutable offer entry.  It is not
       // an old-clear replay: supersession validation below must see it.
       const replay =
-        parsedInput.offerEntryId === undefined || parsedInput.supersedes !== undefined
+        parsedInput.actor === 'policy' || parsedInput.offerEntryId === undefined || parsedInput.supersedes !== undefined
           ? undefined
           : state.decisions.find((decision) => decision.offerEntryId === parsedInput.offerEntryId);
-      if (replay !== undefined) return { ok: true, decision: replay };
+      // Policy decisions have a content-bound finding identity and evidence.
+      // A different policy outcome for the same offer is not an old clear to
+      // replay: it must continue into supersession validation below.
+      if (replay !== undefined && parsedInput.actor !== 'policy') return { ok: true, decision: replay };
       const prior = state.decisions.filter((decision) => sameDecisionCase(decision, parsedInput)).at(-1);
       if (parsedInput.supersedes !== undefined) {
         // Re-capturing the same persisted revision (an unchanged HALT.cleared

@@ -156,7 +156,9 @@ function explicitClause(
     )
     ?.trim();
   if (!line) return undefined;
-  const numeric = line.match(/\b(\d+)\s*(tasks?|minutes?|hours?|items?)\b/i);
+  // Do not match the fractional tail of a quantity ("1.5 hours" must never
+  // become "5 hours"). Unsupported precision remains unquantified.
+  const numeric = line.match(/(?<![\d.])(\d+)(?!\.\d)\s*(tasks?|minutes?|hours?|items?)\b/i);
   return { passage: line, ...(numeric ? { limit: Number(numeric[1]), unit: numeric[2].toLowerCase() } : {}) };
 }
 

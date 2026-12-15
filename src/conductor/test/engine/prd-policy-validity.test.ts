@@ -19,4 +19,10 @@ describe('policy grant validity', () => {
       }),
     ).toMatchObject({ kind: 'expired' });
   });
+
+  it('does not treat an empty completion predicate as immediate expiry', () => {
+    expect(evaluatePolicyGrantValidity({
+      revision: 'a', now: new Date('2026-01-01'), approvalHistoryVerified: true, endsWhenAll: [],
+    })).toEqual({ kind: 'unresolved', missing: ['non-empty completion predicates'] });
+  });
 });

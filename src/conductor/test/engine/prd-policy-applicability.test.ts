@@ -78,4 +78,11 @@ describe('policy applicability', () => {
       reason: 'unbound-evidence',
     });
   });
+
+  it('rejects a non-string relation before returning a typed link', () => {
+    expect(parsePrdPolicyApplicability({
+      version: 'v1',
+      links: [{ findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: ['matches'], evidence: 'May display notice.' }],
+    }, findings, rules)).toMatchObject({ ok: false, reason: 'invalid-link' });
+  });
 });

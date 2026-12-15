@@ -27,9 +27,13 @@ export type PolicyEvaluation =
 
 /** Deterministic policy layer: absence, ambiguity, and cross-unit comparison stay with the operator. */
 export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonly PolicyRule[]): PolicyEvaluation {
+  // A finding may describe more than its headline subject.  Rules governing a
+  // named behavior are just as applicable as rules governing the headline;
+  // otherwise a secondary prohibition could be silently discarded.
+  const subjects = new Set([finding.subject, ...finding.behaviors]);
   const applicable = rules.filter(
     (rule) =>
-      rule.subject === finding.subject &&
+      subjects.has(rule.subject) &&
       rule.scope === finding.scope &&
       !rules.some((other) => other.supersedes === rule.id),
   );
@@ -64,6 +68,7 @@ export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonl
     };
   const permissions = applicable.filter((rule) => rule.kind === 'permission');
   if (
+    finding.behaviors.length > 0 &&
     permissions.length &&
     finding.behaviors.every((behavior) =>
       permissions.some((rule) => rule.subject === behavior && rule.scope === finding.scope),
