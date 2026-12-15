@@ -6948,10 +6948,7 @@ describe('engine/conductor', () => {
         // .pipeline artifacts and can let one fixture short-circuit the other.
         const conductorARoot = join(dir, 'conductor-a');
         const conductorBRoot = join(dir, 'conductor-b');
-        await Promise.all([
-          mkdir(conductorARoot, { recursive: true }),
-          mkdir(conductorBRoot, { recursive: true }),
-        ]);
+        await Promise.all([mkdir(conductorARoot, { recursive: true }), mkdir(conductorBRoot, { recursive: true })]);
 
         const conductorA = new Conductor({
           stateFilePath: join(conductorARoot, 'state.json'),
