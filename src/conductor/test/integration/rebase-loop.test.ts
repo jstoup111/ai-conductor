@@ -398,10 +398,31 @@ describe('integration/rebase-loop', () => {
       // authority correctly refuses rather than a review eligible for this
       // file's preservation assertions.
       const codeStamp = await git('rev-parse', 'HEAD');
+      const reviewCoverage = {
+        version: 1,
+        scope: { feature: 'add-foo' },
+        gate: 'build_review',
+        attempt: `lap-${codeStamp}`,
+        base: codeStamp,
+        head: codeStamp,
+        policyDigest: `sha256:${'a'.repeat(64)}`,
+        sourceDigest: `sha256:${'b'.repeat(64)}`,
+        engineContentStamp: 'c'.repeat(12),
+        bundle: 'fixture-build-review',
+        projectionVersion: 'fixture-v1',
+        contractVersion: 'fixture-v1',
+        units: [{ key: 'fixture-build-review', references: [{ kind: 'git-object', value: codeStamp }] }],
+      };
       await mkdir(join(dir, '.pipeline'), { recursive: true });
       await writeFile(
         join(dir, '.pipeline/build-review.json'),
-        JSON.stringify({ verdict: 'PASS', codeStamp, lapId: `lap-${codeStamp}`, rubric: { testQuality: false } }),
+        JSON.stringify({
+          verdict: 'PASS',
+          codeStamp,
+          lapId: `lap-${codeStamp}`,
+          rubric: { testQuality: false },
+          reviewCoverage,
+        }),
       );
     } else if (step === 'manual_test') {
       const codeStamp = await git('rev-parse', 'HEAD');
@@ -413,6 +434,20 @@ describe('integration/rebase-loop', () => {
       );
     } else if (step === 'prd_audit') {
       const codeStamp = await git('rev-parse', 'HEAD');
+      const reviewCoverageInventory = {
+        scope: { feature: 'add-foo' },
+        base: codeStamp,
+        head: codeStamp,
+        units: [{ key: 'fixture-prd-audit', references: [{ kind: 'git-object' as const, value: codeStamp }] }],
+      };
+      const reviewCoverageAuthority = {
+        engineContentStamp: 'c'.repeat(12),
+        bundle: 'fixture-prd-audit',
+        policyDigest: `sha256:${'a'.repeat(64)}`,
+        sourceDigest: `sha256:${'b'.repeat(64)}`,
+        projectionVersion: 'fixture-v1',
+        contractVersion: 'fixture-v1',
+      };
       await persistPrdAuditVerdict(
         dir,
         {
@@ -436,6 +471,8 @@ describe('integration/rebase-loop', () => {
           },
           diagnostics: [],
           recordedDispositions: [],
+          reviewCoverageInventory,
+          reviewCoverageAuthority,
         },
         { attemptId: options?.runId ?? 'test-run', codeStamp },
       );
@@ -454,6 +491,20 @@ describe('integration/rebase-loop', () => {
           attemptId: options?.runId ?? 'test-run',
           codeStamp,
           policy: AS_BUILT_TEST_POLICY,
+          reviewCoverageInventory: {
+            scope: { feature: 'add-foo' },
+            base: codeStamp,
+            head: codeStamp,
+            units: [{ key: 'fixture-as-built', references: [{ kind: 'git-object', value: codeStamp }] }],
+          },
+          reviewCoverageAuthority: {
+            engineContentStamp: 'c'.repeat(12),
+            bundle: 'fixture-as-built',
+            policyDigest: `sha256:${'a'.repeat(64)}`,
+            sourceDigest: `sha256:${'b'.repeat(64)}`,
+            projectionVersion: 'fixture-v1',
+            contractVersion: 'fixture-v1',
+          },
         },
       );
     } else if (step === 'finish') {

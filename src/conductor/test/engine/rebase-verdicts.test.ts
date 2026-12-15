@@ -1,10 +1,12 @@
+// Covers: task:19
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applyRebaseVerdicts, type RebaseOutcome } from '../../src/engine/rebase.js';
+import { applyRebaseVerdicts, emitGateInvalidationEvents, type RebaseOutcome } from '../../src/engine/rebase.js';
 import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
+import { ConductorEventEmitter } from '../../src/engine/conductor-event-emitter.js';
 
 const invalidationOverride = vi.hoisted(() => ({
   result: undefined as { preserved: string[]; invalidated: string[] } | undefined,
@@ -55,6 +57,11 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
         satisfied: true,
         kickedBack: ['build_review', 'prd_audit', 'architecture_review_as_built'],
         reverified: ['build', 'test_suite'],
+        gateOutcomes: {
+          build_review: { scope: 'full', reason: 'feature surface uncomputable' },
+          prd_audit: { scope: 'full', reason: 'feature surface uncomputable' },
+          architecture_review_as_built: { scope: 'full', reason: 'feature surface uncomputable' },
+        },
       },
       testSuite: expect.objectContaining({
         satisfied: true,
@@ -141,18 +148,13 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
       manualTest: await readVerdict(projectRoot, 'manual_test'),
     }).toEqual({
       preVerified: ['build', 'test_suite'],
-      kickedBack: ['build_review',
-        'test_suite',
-        'manual_test',
-        'prd_audit',
-        'architecture_review_as_built',
-      ],
+      kickedBack: ['build_review', 'test_suite', 'manual_test', 'prd_audit', 'architecture_review_as_built'],
       buildReview: expect.objectContaining({ satisfied: false, reason: 'invalidated by file-changing rebase' }),
       manualTest: expect.objectContaining({ satisfied: false, reason: 'invalidated by file-changing rebase' }),
     });
   });
 
-  it('uses classifyGateInvalidation\'s partition as the invalidation source', async () => {
+  it("uses classifyGateInvalidation's partition as the invalidation source", async () => {
     invalidationOverride.result = {
       preserved: ['test_suite', 'build_review'],
       invalidated: ['manual_test'],
@@ -174,22 +176,29 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
 
   it.each([
     ['a failing verdict', { satisfied: false, checkedAt: 1, reason: 'judge rejected the feature' }],
-    ['an ordinary repair kickback', {
-      satisfied: false,
-      checkedAt: 1,
-      reason: 'repair required',
-      kickback: { from: 'build' as const, evidence: 'ordinary repair' },
-    }],
+    [
+      'an ordinary repair kickback',
+      {
+        satisfied: false,
+        checkedAt: 1,
+        reason: 'repair required',
+        kickback: { from: 'build' as const, evidence: 'ordinary repair' },
+      },
+    ],
     ['a skipped verdict', { satisfied: true, checkedAt: 1, reason: 'skipped: tier policy' }],
   ])('does not turn %s into a preserved PASS', async (_caseName, original) => {
     invalidationOverride.result = { preserved: ['build_review'], invalidated: [] };
     await writeVerdict(projectRoot, 'build_review', original);
 
-    const result = await applyRebaseVerdicts(projectRoot, {
-      kind: 'changed',
-      changedCodePaths: ['src/feature-change.ts'],
-      featureSurface: ['src/feature-change.ts'],
-    }, false);
+    const result = await applyRebaseVerdicts(
+      projectRoot,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+    );
 
     if (original.reason?.startsWith('skipped: ')) {
       expect(result.kickedBack).not.toContain('build_review');
@@ -202,11 +211,15 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
   it('invalidates a preservation candidate with no original verdict evidence', async () => {
     invalidationOverride.result = { preserved: ['build_review'], invalidated: [] };
 
-    const result = await applyRebaseVerdicts(projectRoot, {
-      kind: 'changed',
-      changedCodePaths: ['src/feature-change.ts'],
-      featureSurface: ['src/feature-change.ts'],
-    }, false);
+    const result = await applyRebaseVerdicts(
+      projectRoot,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+    );
 
     expect(result.kickedBack).toContain('build_review');
     expect(await readVerdict(projectRoot, 'build_review')).toMatchObject({
@@ -218,23 +231,65 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
   it('reopens an otherwise applicable PASS when it lacks bounded original-judge authority', async () => {
     invalidationOverride.result = { preserved: ['build_review'], invalidated: [] };
     const original = { satisfied: true, checkedAt: 2, reason: 'later reviewed PASS' };
-    await writeFile(join(projectRoot, '.pipeline', 'build-review.json'), JSON.stringify({
-      verdict: 'PASS',
-      rubric: { testQuality: false },
-      findings: {},
-    }));
+    await writeFile(
+      join(projectRoot, '.pipeline', 'build-review.json'),
+      JSON.stringify({
+        verdict: 'PASS',
+        rubric: { testQuality: false },
+        findings: {},
+      }),
+    );
     await writeVerdict(projectRoot, 'build_review', original);
 
-    const result = await applyRebaseVerdicts(projectRoot, {
-      kind: 'changed',
-      changedCodePaths: ['src/feature-change.ts'],
-      featureSurface: ['src/feature-change.ts'],
-    }, false);
+    const result = await applyRebaseVerdicts(
+      projectRoot,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+    );
 
     expect(result.kickedBack).toContain('build_review');
     expect(await readVerdict(projectRoot, 'build_review')).toMatchObject({
       satisfied: false,
       kickback: { from: 'rebase' },
     });
+  });
+
+  // Covers: task:19
+  it('reports the applied replay reopening with bounded owner scope and reason', async () => {
+    const events = new ConductorEventEmitter();
+    const observed: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
+
+    await emitGateInvalidationEvents(
+      events,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+      {
+        kickedBack: ['build_review'],
+        reverified: [],
+      },
+      { kind: 'child', id: '2' },
+    );
+
+    expect(observed).toEqual([
+      expect.objectContaining({
+        type: 'rebase_gate_invalidated',
+        gate: 'build_review',
+        owner: { kind: 'child', id: '2' },
+        scope: 'full',
+        reason: 'preservation evidence unavailable',
+        matchedPaths: ['src/feature-change.ts'],
+      }),
+    ]);
   });
 });

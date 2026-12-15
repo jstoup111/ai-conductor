@@ -1,4 +1,4 @@
-// Covers: task:1, task:3, task:4, task:5, task:11
+// Covers: task:1, task:3, task:4, task:5, task:10, task:11
 // Covers: task:2
 import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,10 +8,12 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  buildPrdAuditProjection,
+  buildPrdAuditAssignment,
   PRD_AUDIT_PROJECTION_VERSION,
+  selectPrdAuditAssignment,
   type PrdAuditProjectionLimits,
 } from '../../src/engine/prd-audit-projection.js';
+import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection-runtime.js';
 
 const execFileAsync = promisify(execFile);
 const directories: string[] = [];
@@ -160,6 +162,86 @@ afterEach(async () => {
 });
 
 describe('PRD-audit feature projection', () => {
+  // Covers: S4.1, S4.2
+  it('assigns only shared dependent criteria and reopens every criterion tied to a changed requirement', () => {
+    const assignment = buildPrdAuditAssignment(
+      [
+        {
+          id: 'Salpha.1',
+          storyId: 'alpha',
+          kind: 'happy',
+          text: 'first sealed criterion',
+          requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-1' }],
+        },
+        {
+          id: 'Salpha.2',
+          storyId: 'alpha',
+          kind: 'negative',
+          text: 'second sealed criterion',
+          requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-1' }],
+        },
+        {
+          id: 'Sbeta.1',
+          storyId: 'beta',
+          kind: 'happy',
+          text: 'independent sealed criterion',
+          requirementAssociations: [{ path: 'prd.md', requirementId: 'FR-2' }],
+        },
+      ],
+      [
+        { id: 'task-alpha', storyIds: ['alpha'], doneWhen: ['shared evidence'] },
+        { id: 'task-beta', storyIds: ['beta'], doneWhen: ['independent evidence'] },
+      ],
+    );
+    const sharedTaskEvidence = assignment.units[0]!.dependencies.find(
+      (reference) => reference.kind === 'task-evidence',
+    );
+    const sharedRequirement = assignment.units[0]!.dependencies.find((reference) => reference.kind === 'requirement');
+    if (!sharedTaskEvidence || !sharedRequirement) throw new Error('fixture assignment is incomplete');
+
+    expect(selectPrdAuditAssignment(assignment, [sharedTaskEvidence])).toEqual({
+      kind: 'scoped',
+      assignedCriterionIds: ['Salpha.1', 'Salpha.2'],
+      retainedCriterionIds: ['Sbeta.1'],
+    });
+    expect(selectPrdAuditAssignment(assignment, [sharedRequirement])).toEqual({
+      kind: 'scoped',
+      assignedCriterionIds: ['Salpha.1', 'Salpha.2'],
+      retainedCriterionIds: ['Sbeta.1'],
+    });
+  });
+
+  // Covers: S4.3
+  it('widens audit scope when dependency evidence cannot be mapped to the engine inventory', () => {
+    const assignment = buildPrdAuditAssignment(
+      [{ id: 'Salpha.1', storyId: 'alpha', kind: 'happy', text: 'sealed', requirementAssociations: [] }],
+      [{ id: 'task-alpha', storyIds: ['alpha'], doneWhen: ['evidence'] }],
+    );
+    expect(
+      selectPrdAuditAssignment(assignment, [{ kind: 'requirement', path: '', requirementId: 'FR-unknown' }]),
+    ).toEqual({
+      kind: 'full',
+      reason: 'unmappable-dependency',
+    });
+    expect(selectPrdAuditAssignment({ version: 1, units: [] }, [])).toEqual({
+      kind: 'full',
+      reason: 'invalid-assignment',
+    });
+  });
+
+  // Covers: task:10
+  it('widens when a well-formed changed dependency is absent from the current inventory', () => {
+    const assignment = buildPrdAuditAssignment(
+      [{ id: 'Salpha.1', storyId: 'alpha', kind: 'happy', text: 'sealed', requirementAssociations: [] }],
+      [{ id: 'task-alpha', storyIds: ['alpha'], doneWhen: ['evidence'] }],
+    );
+    expect(
+      selectPrdAuditAssignment(assignment, [
+        { kind: 'task-evidence', taskId: 'task-removed', digest: `sha256:${'a'.repeat(64)}` },
+      ]),
+    ).toEqual({ kind: 'full', reason: 'unmappable-dependency' });
+  });
+
   it('projects only the active feature waiver requirement with its rationale', async () => {
     const root = await fixture();
     const prdPath = '.docs/specs/audit-fixture.md';
@@ -176,7 +258,7 @@ describe('PRD-audit feature projection', () => {
     const result = await buildPrdAuditProjection(root);
 
     if (!result.ok || !('sources' in result.projection.prd)) throw new Error('projection unexpectedly failed');
-    expect(result.projection.version).toBe(6);
+    expect(result.projection.version).toBe(PRD_AUDIT_PROJECTION_VERSION);
     expect(result.projection.prd.waivedRequirements).toEqual([
       { path: prdPath, requirementId: 'FR-17', rationale: 'FR-17 is documentation.' },
     ]);

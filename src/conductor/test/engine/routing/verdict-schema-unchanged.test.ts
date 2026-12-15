@@ -3,10 +3,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import schemaDigests from '../../fixtures/routing/gate-verdict-schema-digests.json';
-import {
-  AS_BUILT_VERDICT_CONTRACT_VERSION,
-  AS_BUILT_VERDICT_SCHEMA,
-} from '../../../src/engine/as-built-contract.js';
+import { AS_BUILT_VERDICT_CONTRACT_VERSION, AS_BUILT_VERDICT_SCHEMA } from '../../../src/engine/as-built-contract.js';
 import {
   PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
   PRD_AUDIT_JUDGMENT_SCHEMA,
@@ -27,7 +24,9 @@ describe('gate verdict contracts around residue routing', () => {
         success: true,
         output: JSON.stringify({
           version: RESIDUE_ROUTING_CALL_CONTRACT_VERSION,
-          items: [{ itemId: 'residue-1', child: 1, candidates: [1], rationale: 'The only declared child can repair it.' }],
+          items: [
+            { itemId: 'residue-1', child: 1, candidates: [1], rationale: 'The only declared child can repair it.' },
+          ],
         }),
       }),
     });
@@ -46,11 +45,17 @@ describe('gate verdict contracts around residue routing', () => {
     }).toEqual({
       routing: {
         kind: 'routed',
-        answers: [{
-          kind: 'valid', itemId: 'residue-1', child: 1, candidates: [1], rationale: 'The only declared child can repair it.',
-        }],
+        answers: [
+          {
+            kind: 'valid',
+            itemId: 'residue-1',
+            child: 1,
+            candidates: [1],
+            rationale: 'The only declared child can repair it.',
+          },
+        ],
       },
-      sourceCommit: '8aedc143fa',
+      sourceCommit: 'fac018f5b1',
       prdAudit: { version: 'v1', schemaSha256: schemaDigests.prdAudit.schemaSha256 },
       asBuilt: { version: 'v2', schemaSha256: schemaDigests.asBuilt.schemaSha256 },
     });

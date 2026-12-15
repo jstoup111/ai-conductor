@@ -34,10 +34,30 @@ import {
   type RestackMoveRef,
 } from './restack-move.js';
 import { planRestackRanges } from './restack-plan.js';
-import { adaptedPathsFor, checkPathOwnership, checkResolvedTipOwnership, parentOverlapPaths } from './restack-ownership.js';
+import {
+  adaptedPathsFor,
+  checkPathOwnership,
+  checkResolvedTipOwnership,
+  parentOverlapPaths,
+} from './restack-ownership.js';
 import { replayChildRange, RemBlockBodyMismatchError, type CommitterStamp } from './restack-replay.js';
-import { haltRecordedRestackConflict, replayCandidateSubjects, resolveRestackConflict, type RestackResolver } from './restack-resolver.js';
-import { conflictDeleteLines, conflictFlattenedTipRefFor, conflictParentRefFor, conflictRecordRefFor, consumeRecordedResolution, decisionDeleteLines, readConflictRecord, refusedTipRefFor, retireRecordedResolution } from './restack-conflict-record.js';
+import {
+  haltRecordedRestackConflict,
+  replayCandidateSubjects,
+  resolveRestackConflict,
+  type RestackResolver,
+} from './restack-resolver.js';
+import {
+  conflictDeleteLines,
+  conflictFlattenedTipRefFor,
+  conflictParentRefFor,
+  conflictRecordRefFor,
+  consumeRecordedResolution,
+  decisionDeleteLines,
+  readConflictRecord,
+  refusedTipRefFor,
+  retireRecordedResolution,
+} from './restack-conflict-record.js';
 import { prepareRestackDecisionDelivery, restackDecisionDetailLines } from './restack-decision-delivery.js';
 import { haltRecordPathFor } from './halt-record-bookkeeping.js';
 import { resolveRebaseResolutionAttempts } from '../resolved-config.js';
@@ -46,12 +66,14 @@ import { emitRestackRefused } from './restack-events.js';
 import { applyRestackTransition } from './restack-transition.js';
 import { cleanClearedAbortedRestackJournal } from './restack-recovery.js';
 import { resolveUnenteredLeafOwner, type ConsumedTipCorrespondence } from './restack-unentered-leaf.js';
-import {
-  cascadeUpdateLines,
-  checkCascadeCap,
-} from './cascade-cap.js';
+import { cascadeUpdateLines, checkCascadeCap } from './cascade-cap.js';
 import { formatCascadeAllowance, resolveCascadeAllowanceForWorktree } from './cascade-allowance.js';
-import { readRevalidationQueue, readRouteRecord, routedAppliedLines, routedRecordAfterExit } from '../routing/route-record-store.js';
+import {
+  readRevalidationQueue,
+  readRouteRecord,
+  routedAppliedLines,
+  routedRecordAfterExit,
+} from '../routing/route-record-store.js';
 import { repairMarkerRefFor, revalidationQueueRefFor, routeRecordRefFor } from '../routing/routing-refs.js';
 import { mergeQueueGeneration } from '../routing/revalidation-queue.js';
 import { childRevalidatedEvent } from '../routing/routing-events.js';
@@ -118,8 +140,9 @@ function transaction(lines: readonly string[]): string {
 
 /** Return the durable diagnostic rather than losing it at the routed boundary. */
 async function haltedResult(worktree: string): Promise<Extract<RunRestackResult, { readonly kind: 'halted' }>> {
-  const detail = await readFile(join(worktree, '.pipeline', 'HALT'), 'utf8')
-    .catch(() => 'restack halt marker could not be read');
+  const detail = await readFile(join(worktree, '.pipeline', 'HALT'), 'utf8').catch(
+    () => 'restack halt marker could not be read',
+  );
   return { kind: 'halted', detail };
 }
 
@@ -131,13 +154,12 @@ async function queueTrackingAtCreation(
   git: GitRunner,
 ): Promise<{ readonly queueTracked: true; readonly queueOld?: CommitSha } | undefined> {
   const config = await loadMergedConfigForRead(worktree);
-  if (!config.ok || !routingEligible({ kind: 'active' }, config.config as Parameters<typeof routingEligible>[1])) return undefined;
-  if (!await hasDurableChildState(worktree, slug, { git })) return undefined;
+  if (!config.ok || !routingEligible({ kind: 'active' }, config.config as Parameters<typeof routingEligible>[1]))
+    return undefined;
+  if (!(await hasDurableChildState(worktree, slug, { git }))) return undefined;
   const queue = await readRevalidationQueue(worktree, slug, { git });
   if (queue.kind === 'unreadable') throw new Error('cannot read revalidation queue before restack');
-  return queue.kind === 'queue'
-    ? { queueTracked: true, queueOld: queue.blob }
-    : { queueTracked: true };
+  return queue.kind === 'queue' ? { queueTracked: true, queueOld: queue.blob } : { queueTracked: true };
 }
 
 async function queueRecordAtJournalStart(
@@ -157,7 +179,8 @@ async function writeQueuePlan(
   entries: Awaited<ReturnType<typeof applyRestackTransition>>['queueInvalidation'],
   git: GitRunner,
 ): Promise<CommitSha | undefined> {
-  if (journal.journal.queueTracked !== true || (entries.length === 0 && journal.journal.routed === undefined)) return undefined;
+  if (journal.journal.queueTracked !== true || (entries.length === 0 && journal.journal.routed === undefined))
+    return undefined;
   const current = await queueRecordAtJournalStart(journal, git);
   const host = journal.journal.routed?.host;
   const acknowledged = host === undefined ? undefined : current.entries.find((entry) => entry.child === host);
@@ -166,7 +189,12 @@ async function writeQueuePlan(
     const event = childRevalidatedEvent(host!, next.generation, acknowledged.closureSha, 'fixed');
     next = { ...next, outbox: [...next.outbox, { eventId: event.eventId, occurredAt: event.occurredAt, event }] };
   }
-  if (next.entries.length === current.entries.length && next.outbox.length === current.outbox.length && entries.length === 0) return undefined;
+  if (
+    next.entries.length === current.entries.length &&
+    next.outbox.length === current.outbox.length &&
+    entries.length === 0
+  )
+    return undefined;
   const written = await runGit(git, ['hash-object', '-w', '--stdin'], JSON.stringify(next));
   const queueNew = written.exitCode === 0 ? parseCommitSha(written.stdout.trim()) : undefined;
   if (!queueNew) throw new Error('cannot write revalidation queue blob');
@@ -201,11 +229,14 @@ export async function defaultTip(git: GitRunner, supplied?: string): Promise<Com
 async function commitsInRange(git: GitRunner, range: string, context: string): Promise<CommitSha[]> {
   const result = await runGit(git, ['rev-list', '--reverse', range]);
   if (result.exitCode !== 0) throw new Error(`cannot list ${context}`);
-  return result.stdout.split('\n').filter(Boolean).map((value) => {
-    const commit = parseCommitSha(value);
-    if (!commit) throw new Error(`cannot parse ${context} commit`);
-    return commit;
-  });
+  return result.stdout
+    .split('\n')
+    .filter(Boolean)
+    .map((value) => {
+      const commit = parseCommitSha(value);
+      if (!commit) throw new Error(`cannot parse ${context} commit`);
+      return commit;
+    });
 }
 
 async function descendsFrom(git: GitRunner, ancestor: CommitSha, descendant: CommitSha): Promise<boolean> {
@@ -268,7 +299,11 @@ interface RestackCursorDivergence {
   readonly divergent: { readonly child: ChildId; readonly check: 'closed-child-rewritten' | 'range-not-ancestor' };
 }
 
-async function activeFor(worktree: string, slug: string, git: GitRunner): Promise<RestackActiveChild | RestackCursorDivergence> {
+async function activeFor(
+  worktree: string,
+  slug: string,
+  git: GitRunner,
+): Promise<RestackActiveChild | RestackCursorDivergence> {
   const cursor = await resolveActiveChild(worktree, slug, { git });
   if (cursor.kind === 'divergent') return { divergent: { child: cursor.child, check: cursor.check } };
   if (cursor.kind === 'active' || cursor.kind === 'repair-pending') {
@@ -288,7 +323,11 @@ function branchRefForRange(slug: string, range: ChildRange): RefName {
   return ref(`refs/heads/${branch.branch}`);
 }
 
-async function journalRefs(git: GitRunner, slug: string, ranges: readonly ChildRange[]): Promise<{ readonly ref: RefName; readonly oldSha: CommitSha }[]> {
+async function journalRefs(
+  git: GitRunner,
+  slug: string,
+  ranges: readonly ChildRange[],
+): Promise<{ readonly ref: RefName; readonly oldSha: CommitSha }[]> {
   const refs: { ref: RefName; oldSha: CommitSha }[] = [];
   for (const range of ranges) {
     const branchRef = branchRefForRange(slug, range);
@@ -313,10 +352,15 @@ async function transitionState(
   state: 'ready' | 'synced' | 'applied' | 'aborted',
   git: GitRunner,
 ): Promise<StoredRestackJournal> {
-  if (!isLegalJournalTransition(journal.journal.state, state)) throw new Error(`illegal restack state transition to ${state}`);
+  if (!isLegalJournalTransition(journal.journal.state, state))
+    throw new Error(`illegal restack state transition to ${state}`);
   const next = { ...journal.journal, state };
   const blob = await writeRestackJournalBlob(worktree, next, { git });
-  const updated = await runGit(git, ['update-ref', '--stdin'], transaction(journalStateUpdateLines(journal, blob, state)));
+  const updated = await runGit(
+    git,
+    ['update-ref', '--stdin'],
+    transaction(journalStateUpdateLines(journal, blob, state)),
+  );
   if (updated.exitCode !== 0) throw new Error(`cannot transition restack journal to ${state}`);
   return { slug: journal.slug, blob, journal: next };
 }
@@ -332,7 +376,8 @@ export async function appliedTransactionLines(
   journal: StoredRestackJournal,
   git: GitRunner,
 ): Promise<{ readonly journal: StoredRestackJournal; readonly lines: readonly string[] }> {
-  if (!isLegalJournalTransition(journal.journal.state, 'applied')) throw new Error('illegal restack state transition to applied');
+  if (!isLegalJournalTransition(journal.journal.state, 'applied'))
+    throw new Error('illegal restack state transition to applied');
   const next = { ...journal.journal, state: 'applied' as const };
   const blob = await writeRestackJournalBlob(worktree, next, { git });
   const lines: string[] = [];
@@ -357,8 +402,9 @@ export async function appliedTransactionLines(
       throw new Error('cannot delete flattened tip for a changed conflict record');
     }
     const refused = await git(['rev-parse', '-q', '--verify', refusedTipRefFor(journal.slug)]);
-    const refusedTip = refused.exitCode === 1 ? undefined : refused.exitCode === 0 ? parseCommitSha(refused.stdout.trim()) : undefined;
-    if (refused.exitCode !== 0 && refused.exitCode !== 1 || refused.exitCode === 0 && !refusedTip) {
+    const refusedTip =
+      refused.exitCode === 1 ? undefined : refused.exitCode === 0 ? parseCommitSha(refused.stdout.trim()) : undefined;
+    if ((refused.exitCode !== 0 && refused.exitCode !== 1) || (refused.exitCode === 0 && !refusedTip)) {
       throw new Error('cannot delete refused tip for a changed conflict record');
     }
     lines.push(...conflictDeleteLines(journal.slug, journal.journal.consumedResolution, refusedTip));
@@ -368,10 +414,12 @@ export async function appliedTransactionLines(
   }
   if (journal.journal.deliveredDecision !== undefined) {
     const decision = journal.journal.deliveredDecision;
-    lines.push(...decisionDeleteLines(journal.slug, {
-      blob: decision.blob,
-      decision: { child: decision.child },
-    }));
+    lines.push(
+      ...decisionDeleteLines(journal.slug, {
+        blob: decision.blob,
+        decision: { child: decision.child },
+      }),
+    );
     lines.push(`delete ${conflictRecordRefFor(journal.slug)} ${decision.record}`);
     lines.push(`delete ${conflictParentRefFor(journal.slug)} ${decision.parent}`);
     const conflict = await readConflictRecord(worktree, journal.slug, { git });
@@ -379,8 +427,9 @@ export async function appliedTransactionLines(
       throw new Error('cannot delete flattened tip for a changed conflict record');
     }
     const refused = await git(['rev-parse', '-q', '--verify', refusedTipRefFor(journal.slug)]);
-    const refusedTip = refused.exitCode === 1 ? undefined : refused.exitCode === 0 ? parseCommitSha(refused.stdout.trim()) : undefined;
-    if (refused.exitCode !== 0 && refused.exitCode !== 1 || refused.exitCode === 0 && !refusedTip) {
+    const refusedTip =
+      refused.exitCode === 1 ? undefined : refused.exitCode === 0 ? parseCommitSha(refused.stdout.trim()) : undefined;
+    if ((refused.exitCode !== 0 && refused.exitCode !== 1) || (refused.exitCode === 0 && !refusedTip)) {
       throw new Error('cannot delete refused tip for a changed conflict record');
     }
     if (refusedTip !== undefined) lines.push(`delete ${refusedTipRefFor(journal.slug)} ${refusedTip}`);
@@ -405,11 +454,15 @@ export async function changedRoutedAppliedRef(
 ): Promise<string | undefined> {
   const routed = journal.journal.routed;
   const expected = [
-    ...(routed === undefined ? [] : [
-      { ref: routeRecordRefFor(journal.slug, routed.roundId), old: routed.routeOld },
-      { ref: repairMarkerRefFor(journal.slug), old: routed.markerOld },
-    ]),
-    ...(journal.journal.queueTracked === true ? [{ ref: revalidationQueueRefFor(journal.slug), old: journal.journal.queueOld }] : []),
+    ...(routed === undefined
+      ? []
+      : [
+          { ref: routeRecordRefFor(journal.slug, routed.roundId), old: routed.routeOld },
+          { ref: repairMarkerRefFor(journal.slug), old: routed.markerOld },
+        ]),
+    ...(journal.journal.queueTracked === true
+      ? [{ ref: revalidationQueueRefFor(journal.slug), old: journal.journal.queueOld }]
+      : []),
   ];
   for (const entry of expected) {
     const result = await runGit(git, ['rev-parse', '-q', '--verify', entry.ref]);
@@ -461,12 +514,17 @@ export async function journalRoutedApplyPlan(
   }
   const queueNew = await writeQueuePlan(journal, transition.queueInvalidation, git);
   if (routeNew === undefined && queueNew === undefined) return journal;
-  const planned = await recordRoutedApplyPlan(worktree, journal, {
-    routeNew,
-    queueNew,
-    invalidation: transition.queueInvalidation.map(({ child, gates }) => ({ child, gates: [...gates] })),
-    queueInvalidation: transition.queueInvalidation,
-  }, { git });
+  const planned = await recordRoutedApplyPlan(
+    worktree,
+    journal,
+    {
+      routeNew,
+      queueNew,
+      invalidation: transition.queueInvalidation.map(({ child, gates }) => ({ child, gates: [...gates] })),
+      queueInvalidation: transition.queueInvalidation,
+    },
+    { git },
+  );
   if (planned.kind !== 'updated') throw new Error('cannot record routed apply plan');
   return planned.journal;
 }
@@ -480,7 +538,12 @@ async function cleanAppliedJournal(journal: StoredRestackJournal, git: GitRunner
   if (deleted.exitCode !== 0) throw new Error('cannot remove applied restack journal');
 }
 
-async function abortJournal(worktree: string, journal: StoredRestackJournal, git: GitRunner, moves: readonly RestackMoveRef[]): Promise<void> {
+async function abortJournal(
+  worktree: string,
+  journal: StoredRestackJournal,
+  git: GitRunner,
+  moves: readonly RestackMoveRef[],
+): Promise<void> {
   if (journal.journal.state === 'moved') {
     await rollbackRestackMove(worktree, journal, moves, { git });
     return;
@@ -518,8 +581,14 @@ async function replayConflict(git: GitRunner, slug: string, error: unknown): Pro
   const changed = await runGit(git, ['diff', '--no-renames', '--name-only', `${commit}^`, commit]);
   if (changed.exitCode !== 0) throw new Error(`cannot determine conflicted paths for ${commit}`);
   const haltRecordPath = haltRecordPathFor(slug);
-  const paths = [...new Set(changed.stdout.split('\n').map((path) => path.trim()).filter((path) => path && path !== haltRecordPath))]
-    .sort((left, right) => left.localeCompare(right));
+  const paths = [
+    ...new Set(
+      changed.stdout
+        .split('\n')
+        .map((path) => path.trim())
+        .filter((path) => path && path !== haltRecordPath),
+    ),
+  ].sort((left, right) => left.localeCompare(right));
   return { commit, paths };
 }
 
@@ -541,34 +610,67 @@ async function haltUnresolvedConflict(
   // Keep the journaled original tip reachable for every conflict. Ownership
   // refusals additionally retain the resolver's attempted tip in the durable
   // conflict hand-off, while no feature branch has moved.
-  if (!await pinStagingRef(worktree, slug, range.child, range.oldTip, { git })) {
+  if (!(await pinStagingRef(worktree, slug, range.child, range.oldTip, { git }))) {
     throw new Error(`cannot pin original tip for conflicted child ${range.child}`);
   }
   await abortJournal(worktree, journal, git, []);
-  await events?.emit({ type: 'restack_conflict', opId: journal.journal.opId, child: range.child, commit: conflict.commit, paths: [...conflict.paths] });
-  const refusedDetail = refusedTip === undefined ? undefined : [
-    `refused tip: ${refusedTipRefFor(slug)}`,
-    ...refusedPaths.map(({ path, cause }) => `${path} (${cause})`),
-  ].join('\n');
+  await events?.emit({
+    type: 'restack_conflict',
+    opId: journal.journal.opId,
+    child: range.child,
+    commit: conflict.commit,
+    paths: [...conflict.paths],
+  });
+  const refusedDetail =
+    refusedTip === undefined
+      ? undefined
+      : [`refused tip: ${refusedTipRefFor(slug)}`, ...refusedPaths.map(({ path, cause }) => `${path} (${cause})`)].join(
+          '\n',
+        );
   const detail = `commit ${conflict.commit}; paths: ${conflict.paths.join(', ')}${resolutionDetail === undefined ? '' : `\n${resolutionDetail}`}${refusedDetail === undefined ? '' : `\n${refusedDetail}`}`;
   if (refusedTip !== undefined) {
-    await events?.emit(emitRestackRefused({
-      reason: 'replay-mismatch', child: range.child,
-      detail: refusedPaths.map(({ path, cause }) => `${path} (${cause})`).join(', '),
-    }));
+    await events?.emit(
+      emitRestackRefused({
+        reason: 'replay-mismatch',
+        child: range.child,
+        detail: refusedPaths.map(({ path, cause }) => `${path} (${cause})`).join(', '),
+      }),
+    );
     await haltRecordedRestackConflict({
-      worktree, slug, journal, range, replayParent: newParent,
-      comparisonCommits: journal.journal.comparisonCommits, haltRecordSlug: slug,
+      worktree,
+      slug,
+      journal,
+      range,
+      replayParent: newParent,
+      comparisonCommits: journal.journal.comparisonCommits,
+      haltRecordSlug: slug,
       candidateSubjects: await replayCandidateSubjects(git, candidates),
-      commit: conflict.commit, paths: conflict.paths, detail, refusedTip, events, git, writeHalt: haltRestackConflict,
+      commit: conflict.commit,
+      paths: conflict.paths,
+      detail,
+      refusedTip,
+      events,
+      git,
+      writeHalt: haltRestackConflict,
     });
-  } else if (reason === 'replay-mismatch') await haltRestack(worktree, 'replay-mismatch', events, { child: range.child, detail });
+  } else if (reason === 'replay-mismatch')
+    await haltRestack(worktree, 'replay-mismatch', events, { child: range.child, detail });
   else {
     await haltRecordedRestackConflict({
-      worktree, slug, journal, range, replayParent: newParent,
-      comparisonCommits: journal.journal.comparisonCommits, haltRecordSlug: slug,
+      worktree,
+      slug,
+      journal,
+      range,
+      replayParent: newParent,
+      comparisonCommits: journal.journal.comparisonCommits,
+      haltRecordSlug: slug,
       candidateSubjects: await replayCandidateSubjects(git, candidates),
-      commit: conflict.commit, paths: conflict.paths, detail, events, git, writeHalt: haltRestackConflict,
+      commit: conflict.commit,
+      paths: conflict.paths,
+      detail,
+      events,
+      git,
+      writeHalt: haltRestackConflict,
     });
   }
 }
@@ -602,7 +704,8 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     // any matching authorization.  Do one narrow, terminal-only recheck here
     // so a cleared halt cannot make the next restack look outstanding.
     const staleCleanup = await cleanClearedAbortedRestackJournal(options.worktree, options.slug, { git });
-    if (staleCleanup === 'unavailable') return { kind: 'unavailable', detail: 'cannot remove cleared aborted restack journal' };
+    if (staleCleanup === 'unavailable')
+      return { kind: 'unavailable', detail: 'cannot remove cleared aborted restack journal' };
     const active = await activeFor(options.worktree, options.slug, git);
     if ('divergent' in active) {
       await haltRestack(options.worktree, active.divergent.check, options.events, { child: active.divergent.child });
@@ -613,15 +716,24 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     // planning instead of borrowing the active child's closure, which is an
     // intermediate stack tip rather than the whole feature's base.
     const planningDefault = await defaultTip(git, options.cause === 'base-refresh' ? options.newDefault : undefined);
-    const plan = await planRestackRanges(options.worktree, {
-      slug: options.slug,
-      oldDefaultTip: planningDefault,
-      cause: options.cause,
-      active,
-      ...(active.isLeaf ? {} : {
-        unenteredLeaf: { child: active.unenteredLeaf, branchRef: ref(`refs/heads/${leafBranchFor(options.slug)}`) },
-      }),
-    }, { git });
+    const plan = await planRestackRanges(
+      options.worktree,
+      {
+        slug: options.slug,
+        oldDefaultTip: planningDefault,
+        cause: options.cause,
+        active,
+        ...(active.isLeaf
+          ? {}
+          : {
+              unenteredLeaf: {
+                child: active.unenteredLeaf,
+                branchRef: ref(`refs/heads/${leafBranchFor(options.slug)}`),
+              },
+            }),
+      },
+      { git },
+    );
     if (plan.kind === 'refused') {
       await haltRestack(options.worktree, plan.reason, options.events, { child: plan.child });
       terminal = true;
@@ -633,9 +745,10 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     }
     if (plan.kind === 'unavailable') throw new Error(plan.detail);
 
-    const originating = options.originatingChildren === undefined
-      ? plan.originating
-      : [...new Set(options.originatingChildren)].sort((left, right) => left - right);
+    const originating =
+      options.originatingChildren === undefined
+        ? plan.originating
+        : [...new Set(options.originatingChildren)].sort((left, right) => left - right);
     if (options.routed !== undefined && !originating.includes(options.routed.host)) {
       await haltRestack(options.worktree, 'range-not-ancestor', options.events, {
         child: options.routed.host,
@@ -649,19 +762,26 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       const allowance = await resolveCascadeAllowanceForWorktree(options.worktree);
       const cap = await checkCascadeCap(options.worktree, options.slug, originating, allowance.limit, { git });
       if (cap.kind === 'exhausted') {
-        const entry = await recordKickbackCapEvidence(options.worktree, 'restack', {
-          consumed: cap.count,
-          limit: cap.limit,
-          latestReason: `restack cascade cap for originating child ${cap.child}`,
-          allowance: 'restacks',
-        }, active.child);
+        const entry = await recordKickbackCapEvidence(
+          options.worktree,
+          'restack',
+          {
+            consumed: cap.count,
+            limit: cap.limit,
+            latestReason: `restack cascade cap for originating child ${cap.child}`,
+            allowance: 'restacks',
+          },
+          active.child,
+        );
         const rendered = renderKickbackBudgetView(entry, 'restack', cap.limit, undefined, undefined, active.child);
-        const capDetail = cap.detail ??
+        const capDetail =
+          cap.detail ??
           `originating child ${cap.child} reached ${cap.count}/${cap.limit} cascades — ${formatCascadeAllowance(allowance)}` +
-          `${cap.raised ? `; raised to ${cap.limit}` : ''}`;
+            `${cap.raised ? `; raised to ${cap.limit}` : ''}`;
         await haltRestack(options.worktree, 'cascade-cap', options.events, {
           child: cap.child,
-          detail: capDetail +
+          detail:
+            capDetail +
             `${options.routed === undefined ? '' : '\nRunbook: Routed repair halted on the cascade cap'}` +
             `\n${rendered}\nKickback halt generation: ${entry.capEvidence!.haltGeneration}`,
         });
@@ -673,9 +793,8 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     // A repair keeps the stack on the default it already sits on: child 1's
     // old parent. The resolved default tip may be a freshly fetched
     // origin/main, which only a later base refresh may carry into the stack.
-    const stackDefault = options.cause === 'feature-repair' && plan.ranges[0] !== undefined
-      ? plan.ranges[0].oldParent
-      : planningDefault;
+    const stackDefault =
+      options.cause === 'feature-repair' && plan.ranges[0] !== undefined ? plan.ranges[0].oldParent : planningDefault;
     const comparison = await comparisonCommits(git, options.cause, plan.ranges, planningDefault);
     const queueTracking = await queueTrackingAtCreation(options.worktree, options.slug, git);
     const draft: RestackJournalDraft = {
@@ -693,9 +812,16 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       ranges: plan.ranges,
       children: plan.ranges.map((range) => ({ child: range.child, status: 'pending' as const, rewrites: [] })),
     };
-    const created = options.replacesAppliedJournal === undefined
-      ? await createRestackJournal(options.worktree, options.slug, draft, options.events, { git })
-      : await replaceAppliedJournalWithFollowOn(options.worktree, options.slug, options.replacesAppliedJournal, draft, { git });
+    const created =
+      options.replacesAppliedJournal === undefined
+        ? await createRestackJournal(options.worktree, options.slug, draft, options.events, { git })
+        : await replaceAppliedJournalWithFollowOn(
+            options.worktree,
+            options.slug,
+            options.replacesAppliedJournal,
+            draft,
+            { git },
+          );
     if (created.kind === 'refused') {
       terminal = true;
       // The journal belongs to another operation, which remains its sole
@@ -710,7 +836,12 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     }
     if (created.kind === 'unavailable') throw new Error(created.detail);
     journal = created.journal;
-    await options.events?.emit({ type: 'restack_planned', opId: draft.opId, cause: draft.cause, children: plan.ranges.map((range) => range.child) });
+    await options.events?.emit({
+      type: 'restack_planned',
+      opId: draft.opId,
+      cause: draft.cause,
+      children: plan.ranges.map((range) => range.child),
+    });
 
     const newStackCommits = comparison;
     const mergeAudit = { flattenedMerges: [] as string[], ancestryOnlyMerges: [] as string[], sideLineageCount: 0 };
@@ -724,36 +855,54 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     const consumedTipCorrespondences = new Map<ChildId, ConsumedTipCorrespondence>();
     const unenteredLeafOwners = new Map<ChildId, ChildId>();
     let parent = planningDefault;
-    const lastOriginIndex = options.cause === 'feature-repair'
-      ? Math.max(-1, ...plan.ranges.map((range, index) => originating.includes(range.child) ? index : -1))
-      : -1;
+    const lastOriginIndex =
+      options.cause === 'feature-repair'
+        ? Math.max(-1, ...plan.ranges.map((range, index) => (originating.includes(range.child) ? index : -1)))
+        : -1;
     for (const [rangeIndex, range] of plan.ranges.entries()) {
       replayParents.set(range.child, parent);
       if (range.kind === 'leaf-unentered') {
-        const resolution = await resolveUnenteredLeafOwner(
-          git, range.oldTip, exactRewrites, [...consumedTipCorrespondences.values()],
-        );
+        const resolution = await resolveUnenteredLeafOwner(git, range.oldTip, exactRewrites, [
+          ...consumedTipCorrespondences.values(),
+        ]);
         const resolvedMatches = resolution.matches;
         // A repair adopts every child through the highest origin unchanged
         // (originating or not), so a pre-region leaf contained by one of those
         // ranges has no rewritten counterpart. Its durable identity is its
         // original tip, not the adopted child's tip.
-        const identityMatches = resolvedMatches.length === 0 && options.cause === 'feature-repair'
-          ? (await Promise.all(plan.ranges.slice(0, rangeIndex).map(async (candidate, candidateIndex) => {
-            if (candidateIndex > lastOriginIndex || candidate.kind === 'leaf-unentered') return undefined;
-            return await leafIsInsideRange(git, range.oldTip, candidate)
-              ? { child: candidate.child, rewritten: range.oldTip }
-              : undefined;
-          }))).filter((match): match is { child: ChildId; rewritten: CommitSha } => match !== undefined)
-          : [];
+        const identityMatches =
+          resolvedMatches.length === 0 && options.cause === 'feature-repair'
+            ? (
+                await Promise.all(
+                  plan.ranges.slice(0, rangeIndex).map(async (candidate, candidateIndex) => {
+                    if (candidateIndex > lastOriginIndex || candidate.kind === 'leaf-unentered') return undefined;
+                    return (await leafIsInsideRange(git, range.oldTip, candidate))
+                      ? { child: candidate.child, rewritten: range.oldTip }
+                      : undefined;
+                  }),
+                )
+              ).filter((match): match is { child: ChildId; rewritten: CommitSha } => match !== undefined)
+            : [];
         const matches = resolvedMatches.length === 0 ? identityMatches : resolvedMatches;
         if (matches.length !== 1) {
           throw new Error(`cannot resolve unentered leaf ${range.child} from its owning child rewrite map`);
         }
         const { child: owner, rewritten } = matches[0]!;
         const rewrites = new Map([[range.oldTip, rewritten]]);
-        const updated = await updateRestackChildStatus(options.worktree, options.slug, journal, range.child, 'replayed', rewritten, rewrites, { git });
-        if (updated.kind !== 'updated') throw new Error(updated.kind === 'stale' ? 'restack journal changed while moving unentered leaf' : updated.detail);
+        const updated = await updateRestackChildStatus(
+          options.worktree,
+          options.slug,
+          journal,
+          range.child,
+          'replayed',
+          rewritten,
+          rewrites,
+          { git },
+        );
+        if (updated.kind !== 'updated')
+          throw new Error(
+            updated.kind === 'stale' ? 'restack journal changed while moving unentered leaf' : updated.detail,
+          );
         journal = updated.journal;
         // A leaf's move is still journaled, but a correspondence recovered
         // from a consumed duplicate-subject resolution must remain local to
@@ -771,13 +920,24 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       // lower child whose branch no longer descends from its (adopted)
       // parent, such as a second originating child above an appended one, is
       // replayed onto that parent so one repair carries both appends.
-      const adoptable = options.cause === 'feature-repair' && rangeIndex <= lastOriginIndex
-        ? await requiredSha(git, branchRefForRange(options.slug, range), `branch for child ${range.child}`)
-        : undefined;
-      if (adoptable !== undefined && (rangeIndex === 0 || await descendsFrom(git, parent, adoptable))) {
+      const adoptable =
+        options.cause === 'feature-repair' && rangeIndex <= lastOriginIndex
+          ? await requiredSha(git, branchRefForRange(options.slug, range), `branch for child ${range.child}`)
+          : undefined;
+      if (adoptable !== undefined && (rangeIndex === 0 || (await descendsFrom(git, parent, adoptable)))) {
         const adopted = adoptable;
-        const updated = await updateRestackChildStatus(options.worktree, options.slug, journal, range.child, 'replayed', adopted, new Map(), { git });
-        if (updated.kind !== 'updated') throw new Error(updated.kind === 'stale' ? 'restack journal changed while adopting child' : updated.detail);
+        const updated = await updateRestackChildStatus(
+          options.worktree,
+          options.slug,
+          journal,
+          range.child,
+          'replayed',
+          adopted,
+          new Map(),
+          { git },
+        );
+        if (updated.kind !== 'updated')
+          throw new Error(updated.kind === 'stale' ? 'restack journal changed while adopting child' : updated.detail);
         journal = updated.journal;
         overlaps.set(range.child, []);
         parent = adopted;
@@ -785,13 +945,16 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       }
       {
         const recorded = await consumeRecordedResolution({
-          slug: options.slug, range, parent, committer: journal.journal.committer, git,
-          replay: (replayRange, replayParent, replayCommitter, replayGit) => replayChildRange(
-            replayRange, replayParent, replayCommitter, replayGit, {
+          slug: options.slug,
+          range,
+          parent,
+          committer: journal.journal.committer,
+          git,
+          replay: (replayRange, replayParent, replayCommitter, replayGit) =>
+            replayChildRange(replayRange, replayParent, replayCommitter, replayGit, {
               comparisonCommits: [],
               haltRecordSlug: options.slug,
-            },
-          ),
+            }),
         });
         if (recorded.kind === 'stale') {
           // An answer can outlive either its conflict record (an orphan) or
@@ -808,17 +971,36 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
             preserveConflictRecord: recorded.field !== 'record',
           });
           if (retired.kind !== 'retired') throw new Error(`cannot retire stale restack resolution: ${retired.kind}`);
-          await options.events?.emit({ type: 'restack_resolution', opId: journal.journal.opId, child: range.child, action: 'retired', tip: retired.tip });
+          await options.events?.emit({
+            type: 'restack_resolution',
+            opId: journal.journal.opId,
+            child: range.child,
+            action: 'retired',
+            tip: retired.tip,
+          });
           if (recorded.field !== 'record') {
             if (!retired.record) throw new Error('stale restack resolution lost its matching conflict record');
-            await options.events?.emit(emitRestackRefused({ reason: 'restack-resolution-stale', child: range.child, detail: recorded.field }));
+            await options.events?.emit(
+              emitRestackRefused({ reason: 'restack-resolution-stale', child: range.child, detail: recorded.field }),
+            );
             await haltRecordedRestackConflict({
-              worktree: options.worktree, slug: options.slug, journal, range, replayParent: parent,
-              comparisonCommits: journal.journal.comparisonCommits, haltRecordSlug: options.slug,
-              candidateSubjects: await replayCandidateSubjects(git, await commitsInRange(git, `${range.oldParent}..${range.oldTip}`, `child ${range.child} range`)),
-              commit: retired.record.commit, paths: retired.record.paths,
+              worktree: options.worktree,
+              slug: options.slug,
+              journal,
+              range,
+              replayParent: parent,
+              comparisonCommits: journal.journal.comparisonCommits,
+              haltRecordSlug: options.slug,
+              candidateSubjects: await replayCandidateSubjects(
+                git,
+                await commitsInRange(git, `${range.oldParent}..${range.oldTip}`, `child ${range.child} range`),
+              ),
+              commit: retired.record.commit,
+              paths: retired.record.paths,
               detail: `restack-resolution-stale\n${recorded.field}`,
-              events: options.events, git, writeHalt: haltRestackConflict,
+              events: options.events,
+              git,
+              writeHalt: haltRestackConflict,
             });
             terminal = true;
             return haltedResult(options.worktree);
@@ -837,13 +1019,28 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
             terminal = true;
             return haltedResult(options.worktree);
           }
-          const updated = await updateRestackChildStatus(options.worktree, options.slug, journal, range.child, 'resolved', recorded.tip, recorded.rewrites, {
-            git,
-            consumedResolution: recorded.resolution,
-          });
+          const updated = await updateRestackChildStatus(
+            options.worktree,
+            options.slug,
+            journal,
+            range.child,
+            'resolved',
+            recorded.tip,
+            recorded.rewrites,
+            {
+              git,
+              consumedResolution: recorded.resolution,
+            },
+          );
           if (updated.kind !== 'updated') throw new Error('restack journal changed while consuming resolution');
           journal = updated.journal;
-          await options.events?.emit({ type: 'restack_resolution', opId: journal.journal.opId, child: range.child, action: 'consumed', tip: recorded.tip });
+          await options.events?.emit({
+            type: 'restack_resolution',
+            opId: journal.journal.opId,
+            child: range.child,
+            action: 'consumed',
+            tip: recorded.tip,
+          });
           exactRewrites.set(range.child, recorded.rewrites);
           consumedTipCorrespondences.set(range.child, {
             child: range.child,
@@ -866,16 +1063,34 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
         });
       } catch (error) {
         if (error instanceof RemBlockBodyMismatchError) {
-          await haltUnresolvedConflict(options.worktree, options.slug, journal, range, {
-            commit: error.commit, paths: [error.path],
-          }, options.events, git, parent, 'conflict', `remediation block body mismatch: ${error.remId}`, await commitsInRange(git, `${range.oldParent}..${range.oldTip}`, `child ${range.child} range`));
+          await haltUnresolvedConflict(
+            options.worktree,
+            options.slug,
+            journal,
+            range,
+            {
+              commit: error.commit,
+              paths: [error.path],
+            },
+            options.events,
+            git,
+            parent,
+            'conflict',
+            `remediation block body mismatch: ${error.remId}`,
+            await commitsInRange(git, `${range.oldParent}..${range.oldTip}`, `child ${range.child} range`),
+          );
           terminal = true;
           return haltedResult(options.worktree);
         }
         const conflict = await replayConflict(git, options.slug, error);
         if (!conflict) throw error;
         const decisionDelivery = await prepareRestackDecisionDelivery({
-          worktree: options.worktree, slug: options.slug, range, opId: journal.journal.opId, git, events: options.events,
+          worktree: options.worktree,
+          slug: options.slug,
+          range,
+          opId: journal.journal.opId,
+          git,
+          events: options.events,
         });
         if (decisionDelivery === undefined) {
           throw new Error('cannot record delivered decision conflict state');
@@ -889,32 +1104,72 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
           haltRecordSlug: options.slug,
           resolver: options.resolver ?? (async () => ({ resolved: false, reason: 'restack resolver unavailable' })),
           cap: options.resolverCap ?? resolveRebaseResolutionAttempts(),
-          ...(decisionDelivery.operatorDecision === undefined ? {} : { operatorDecision: decisionDelivery.operatorDecision }),
+          ...(decisionDelivery.operatorDecision === undefined
+            ? {}
+            : { operatorDecision: decisionDelivery.operatorDecision }),
           git,
         });
         if ((resolution.outcome.kind !== 'changed' && resolution.outcome.kind !== 'noop') || !resolution.tip) {
-          const detail = [
-            ...restackDecisionDetailLines(decisionDelivery),
-            ...('reason' in resolution.outcome ? [resolution.outcome.reason] : []),
-          ].join('\n') || undefined;
-          await haltUnresolvedConflict(options.worktree, options.slug, journal, range, conflict, options.events, git, parent, 'conflict', detail, resolution.candidates);
-          terminal = true;
-          return haltedResult(options.worktree);
-        }
-        const ownership = await checkResolvedTipOwnership(range, parent, resolution.tip, git, { normaliseInheritedRemBlocks: options.routed !== undefined });
-        if (ownership.kind === 'refused') {
+          const detail =
+            [
+              ...restackDecisionDetailLines(decisionDelivery),
+              ...('reason' in resolution.outcome ? [resolution.outcome.reason] : []),
+            ].join('\n') || undefined;
           await haltUnresolvedConflict(
-            options.worktree, options.slug, journal, range, { ...conflict, paths: ownership.paths.map(({ path }) => path) },
-            options.events, git, parent, 'replay-mismatch', undefined, resolution.candidates, resolution.tip, ownership.paths,
+            options.worktree,
+            options.slug,
+            journal,
+            range,
+            conflict,
+            options.events,
+            git,
+            parent,
+            'conflict',
+            detail,
+            resolution.candidates,
           );
           terminal = true;
           return haltedResult(options.worktree);
         }
-        const updated = await updateRestackChildStatus(options.worktree, options.slug, journal, range.child, 'resolved', resolution.tip, resolution.rewrites, {
-          git,
-          ...(decisionDelivery.deliveredDecision === undefined ? {} : { deliveredDecision: decisionDelivery.deliveredDecision }),
+        const ownership = await checkResolvedTipOwnership(range, parent, resolution.tip, git, {
+          normaliseInheritedRemBlocks: options.routed !== undefined,
         });
-        if (updated.kind !== 'updated') throw new Error(updated.kind === 'stale' ? 'restack journal changed while resolving' : updated.detail);
+        if (ownership.kind === 'refused') {
+          await haltUnresolvedConflict(
+            options.worktree,
+            options.slug,
+            journal,
+            range,
+            { ...conflict, paths: ownership.paths.map(({ path }) => path) },
+            options.events,
+            git,
+            parent,
+            'replay-mismatch',
+            undefined,
+            resolution.candidates,
+            resolution.tip,
+            ownership.paths,
+          );
+          terminal = true;
+          return haltedResult(options.worktree);
+        }
+        const updated = await updateRestackChildStatus(
+          options.worktree,
+          options.slug,
+          journal,
+          range.child,
+          'resolved',
+          resolution.tip,
+          resolution.rewrites,
+          {
+            git,
+            ...(decisionDelivery.deliveredDecision === undefined
+              ? {}
+              : { deliveredDecision: decisionDelivery.deliveredDecision }),
+          },
+        );
+        if (updated.kind !== 'updated')
+          throw new Error(updated.kind === 'stale' ? 'restack journal changed while resolving' : updated.detail);
         journal = updated.journal;
         exactRewrites.set(range.child, resolution.rewrites);
         overlaps.set(range.child, await parentOverlapPaths(range, parent, git));
@@ -926,11 +1181,23 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
         }
         continue;
       }
-      const updated = await updateRestackChildStatus(options.worktree, options.slug, journal, range.child, 'replayed', replay.tip, replay.rewrites, { git });
-      if (updated.kind !== 'updated') throw new Error(updated.kind === 'stale' ? 'restack journal changed while replaying' : updated.detail);
+      const updated = await updateRestackChildStatus(
+        options.worktree,
+        options.slug,
+        journal,
+        range.child,
+        'replayed',
+        replay.tip,
+        replay.rewrites,
+        { git },
+      );
+      if (updated.kind !== 'updated')
+        throw new Error(updated.kind === 'stale' ? 'restack journal changed while replaying' : updated.detail);
       journal = updated.journal;
       exactRewrites.set(range.child, replay.rewrites);
-      const ownership = await checkPathOwnership(range, parent, replay.tip, git, { normaliseInheritedRemBlocks: options.routed !== undefined });
+      const ownership = await checkPathOwnership(range, parent, replay.tip, git, {
+        normaliseInheritedRemBlocks: options.routed !== undefined,
+      });
       if (ownership.kind === 'refused') {
         await abortJournal(options.worktree, journal, git, moves);
         await haltRestack(options.worktree, 'replay-mismatch', options.events, {
@@ -954,18 +1221,27 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       const branchOld = readyJournal.journal.refs.find((entry) => entry.ref === branchRef)?.oldSha;
       if (!branchOld) throw new Error(`missing journaled branch ref for child ${range.child}`);
       const closureRef = ref(`refs/conductor/${options.slug}/closed/c${range.child}`);
-      const closureOld = range.kind === 'closed'
-        ? readyJournal.journal.refs.find((entry) => entry.ref === closureRef)?.oldSha
-        : undefined;
-      if (range.kind === 'closed' && !closureOld) throw new Error(`missing journaled closure ref for child ${range.child}`);
+      const closureOld =
+        range.kind === 'closed'
+          ? readyJournal.journal.refs.find((entry) => entry.ref === closureRef)?.oldSha
+          : undefined;
+      if (range.kind === 'closed' && !closureOld)
+        throw new Error(`missing journaled closure ref for child ${range.child}`);
       return [
         { ref: branchRef, oldSha: branchOld, newSha: range.oldTip, child: range.child },
-        ...(range.kind === 'closed' ? [{ ref: closureRef, oldSha: closureOld!, newSha: range.oldTip, child: range.child }] : []),
+        ...(range.kind === 'closed'
+          ? [{ ref: closureRef, oldSha: closureOld!, newSha: range.oldTip, child: range.child }]
+          : []),
       ];
     });
     // Each staged ref is the source of truth for its move; resolve it after all
     // replays so the transaction never relies on an in-memory replay result.
-    moves = await Promise.all(moves.map(async (move) => ({ ...move, newSha: await requiredSha(git, stagingRefFor(options.slug, move.child!), `staging ref for child ${move.child}`) })));
+    moves = await Promise.all(
+      moves.map(async (move) => ({
+        ...move,
+        newSha: await requiredSha(git, stagingRefFor(options.slug, move.child!), `staging ref for child ${move.child}`),
+      })),
+    );
     const checkedOut = await checkedOutRef(git);
     const preMove = await checkRestackPreMove(options.worktree, moves, checkedOut, { git });
     if (preMove.kind === 'refused') {
@@ -992,7 +1268,9 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     // plan keeps it last for translation, while move verification needs the
     // ancestry order H′ -> owner's rewritten tip.
     const verificationRanges = plan.ranges.flatMap((range) => [
-      ...plan.ranges.filter((candidate) => candidate.kind === 'leaf-unentered' && unenteredLeafOwners.get(candidate.child) === range.child),
+      ...plan.ranges.filter(
+        (candidate) => candidate.kind === 'leaf-unentered' && unenteredLeafOwners.get(candidate.child) === range.child,
+      ),
       ...(range.kind === 'leaf-unentered' ? [] : [range]),
     ]);
     const verificationJournal = { ...journal, journal: { ...journal.journal, ranges: verificationRanges } };
@@ -1018,7 +1296,7 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       // The journaled range records the old side of a base refresh; a repair
       // keeps both sides at its unchanged default.
       oldDefault: options.cause === 'feature-repair' ? stackDefault : journal.journal.ranges[0]!.oldParent,
-      newDefault: options.cause === 'feature-repair' ? stackDefault : journal.journal.newDefault ?? planningDefault,
+      newDefault: options.cause === 'feature-repair' ? stackDefault : (journal.journal.newDefault ?? planningDefault),
       activeChild: active.child,
       ranges: plan.ranges,
       moves,
@@ -1055,12 +1333,25 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       const newParent = replayParents.get(range.child);
       if (!newParent) throw new Error(`missing replay parent for child ${range.child}`);
       await options.events?.emit({
-        type: 'restack_applied', opId: draft.opId, cause: draft.cause, child: range.child,
-        oldTip: range.oldTip, newTip: move.newSha, wouldInvalidate: [...(transition.wouldInvalidate.get(range.child) ?? [])], parentOverlapPaths: overlaps.get(range.child) ?? [],
+        type: 'restack_applied',
+        opId: draft.opId,
+        cause: draft.cause,
+        child: range.child,
+        oldTip: range.oldTip,
+        newTip: move.newSha,
+        wouldInvalidate: [...(transition.wouldInvalidate.get(range.child) ?? [])],
+        parentOverlapPaths: overlaps.get(range.child) ?? [],
         adaptedPaths: await adaptedPathsFor(range, newParent, move.newSha, git),
+        owner: { kind: 'child', id: String(range.child) },
+        scope: (transition.wouldInvalidate.get(range.child) ?? []).length === 0 ? 'preserve' : 'full',
+        reason: draft.cause,
       });
     }
-    if (mergeAudit.flattenedMerges.length > 0 || mergeAudit.ancestryOnlyMerges.length > 0 || mergeAudit.sideLineageCount > 0) {
+    if (
+      mergeAudit.flattenedMerges.length > 0 ||
+      mergeAudit.ancestryOnlyMerges.length > 0 ||
+      mergeAudit.sideLineageCount > 0
+    ) {
       await options.events?.emit({ type: 'rebase_merge_audit', ...mergeAudit });
     }
     terminal = true;

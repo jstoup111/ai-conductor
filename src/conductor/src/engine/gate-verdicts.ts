@@ -9,6 +9,7 @@ import {
 } from './artifacts.js';
 import { isRegionStep, pipelinePathFor, type ChildId } from './child-context.js';
 import type { RestackCause } from './restack/restack-types.js';
+import { parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 
 /**
  * Objective completion check for a gate. Prefers the richer kickback-target
@@ -58,12 +59,35 @@ export interface PreservedJudgeIdentity {
   codeStamp: string;
 }
 
+/** One verified hop in a preserved judgement's replay lineage.  The current
+ * operation remains the durable transition fence; these links retain the
+ * earlier fences after the rebase record is replaced by the next move. */
+export interface ReplayPreservationLink {
+  operationId: string;
+  replay: ReplayEvidence;
+  /** The exact bookkeeping-only history between the preceding endpoint and this replay. */
+  gap?: ReplayPreservationGap;
+}
+
+export interface ReplayPreservationGap {
+  from: string;
+  to: string;
+  commits: readonly string[];
+}
+
+/** Keep replay provenance bounded just as other persisted review evidence is.
+ * Once the chain is full a fresh review is cheaper and safer than dropping an
+ * old hop. */
+export const MAX_REPLAY_PRESERVATION_LINKS = 8;
+
 /** Immutable authority needed to complete a preserved rebase after restart. */
 export interface RebasePreservedCandidate {
   gate: StepName;
   original: PreservedJudgeIdentity;
   originalVerdictDigest: string;
   relevantInputIdentities: readonly string[];
+  /** Ordered old-to-new replay hops, ending at the operation being applied. */
+  links?: readonly ReplayPreservationLink[];
 }
 
 /**
@@ -76,6 +100,8 @@ export interface ReplayPreservationRecord {
   replay: ReplayEvidence;
   relevantInputIdentities: readonly string[];
   operationId: string;
+  /** Ordered old-to-new replay hops, ending at `operationId`/`replay`. */
+  links?: readonly ReplayPreservationLink[];
 }
 
 /** Explicit rebase effects, retained on the rebase gate while they are applied. */
@@ -104,6 +130,8 @@ export interface RebaseOperationRecord {
    * operation. New descriptors persist every candidate before state changes.
    */
   preservationEvidence?: readonly RebasePreservedCandidate[];
+  /** Optional versioned coverage retained with the replay operation. */
+  reviewCoverage?: ReviewCoverage;
 }
 
 /** The one structural contract used by both transition writers and finish
@@ -111,36 +139,99 @@ export interface RebaseOperationRecord {
 export function validRebaseOperationRecord(operation: RebaseOperationRecord | undefined): boolean {
   if (!operation || !operation.id || !operation.transition || !operation.replay) return false;
   if (operation.status === 'applying' && operation.appliedAt !== undefined) return false;
-  if (operation.appliedAt !== undefined &&
-    (!Number.isFinite(operation.appliedAt) || operation.appliedAt <= 0)) return false;
+  if (operation.appliedAt !== undefined && (!Number.isFinite(operation.appliedAt) || operation.appliedAt <= 0))
+    return false;
   const { transition, replay } = operation;
   if (![transition.preserved, transition.invalidated, transition.reverified].every(Array.isArray)) return false;
   const named = [...transition.preserved, ...transition.invalidated, ...transition.reverified];
   if (new Set(named).size !== named.length) return false;
-  if (![replay.preRebaseHead, replay.mergeBase, replay.target, replay.completedHead]
-    .every((value) => typeof value === 'string' && value.length > 0)) return false;
+  if (
+    ![replay.preRebaseHead, replay.mergeBase, replay.target, replay.completedHead].every(
+      (value) => typeof value === 'string' && value.length > 0,
+    )
+  )
+    return false;
   if (operation.preservationEvidence !== undefined) {
     const evidence = operation.preservationEvidence as unknown;
     if (!Array.isArray(evidence)) return false;
-    if (!evidence.every((entry) => {
-      if (!entry || typeof entry !== 'object') return false;
-      const candidate = entry as Partial<RebasePreservedCandidate>;
-      return typeof candidate.gate === 'string' &&
-        typeof candidate.original?.artifactDigest === 'string' && candidate.original.artifactDigest.length > 0 &&
-        typeof candidate.original.attemptId === 'string' && candidate.original.attemptId.length > 0 &&
-        typeof candidate.original.runId === 'string' && candidate.original.runId.length > 0 &&
-        typeof candidate.original.codeStamp === 'string' && candidate.original.codeStamp.length > 0 &&
-        typeof candidate.originalVerdictDigest === 'string' && /^sha256:[a-f0-9]{64}$/.test(candidate.originalVerdictDigest) &&
-        Array.isArray(candidate.relevantInputIdentities) &&
-        candidate.relevantInputIdentities.every((identity) => typeof identity === 'string');
-    })) return false;
+    if (
+      !evidence.every((entry) => {
+        if (!entry || typeof entry !== 'object') return false;
+        const candidate = entry as Partial<RebasePreservedCandidate>;
+        return (
+          typeof candidate.gate === 'string' &&
+          typeof candidate.original?.artifactDigest === 'string' &&
+          candidate.original.artifactDigest.length > 0 &&
+          typeof candidate.original.attemptId === 'string' &&
+          candidate.original.attemptId.length > 0 &&
+          typeof candidate.original.runId === 'string' &&
+          candidate.original.runId.length > 0 &&
+          typeof candidate.original.codeStamp === 'string' &&
+          candidate.original.codeStamp.length > 0 &&
+          typeof candidate.originalVerdictDigest === 'string' &&
+          /^sha256:[a-f0-9]{64}$/.test(candidate.originalVerdictDigest) &&
+          Array.isArray(candidate.relevantInputIdentities) &&
+          candidate.relevantInputIdentities.every((identity) => typeof identity === 'string') &&
+          (candidate.links === undefined || validReplayPreservationLinks(candidate.links))
+        );
+      })
+    )
+      return false;
     const evidenceGates = evidence.map((entry) => (entry as RebasePreservedCandidate).gate);
-    if (evidenceGates.length !== transition.preserved.length ||
+    if (
+      evidenceGates.length !== transition.preserved.length ||
       new Set(evidenceGates).size !== evidenceGates.length ||
-      evidenceGates.some((gate) => !transition.preserved.includes(gate))) return false;
+      evidenceGates.some((gate) => !transition.preserved.includes(gate))
+    )
+      return false;
+  }
+  if (operation.reviewCoverage !== undefined && parseReviewCoverage(operation.reviewCoverage).kind !== 'available') {
+    return false;
   }
   if (replay.kind === 'unproved') return transition.preserved.length === 0 && replay.expectedTree === undefined;
   return typeof replay.expectedTree === 'string' && replay.expectedTree.length > 0;
+}
+
+function validReplayEvidence(replay: unknown): replay is ReplayEvidence {
+  if (!replay || typeof replay !== 'object') return false;
+  const candidate = replay as Partial<ReplayEvidence>;
+  return (
+    [candidate.preRebaseHead, candidate.mergeBase, candidate.target, candidate.completedHead].every(
+      (value) => typeof value === 'string' && value.length > 0,
+    ) &&
+    candidate.kind !== 'unproved' &&
+    typeof candidate.expectedTree === 'string' &&
+    candidate.expectedTree.length > 0
+  );
+}
+
+export function validReplayPreservationLinks(value: unknown): value is readonly ReplayPreservationLink[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_REPLAY_PRESERVATION_LINKS) return false;
+  const ids = new Set<string>();
+  let previous: ReplayPreservationLink | undefined;
+  for (const entry of value) {
+    if (
+      !entry ||
+      typeof entry !== 'object' ||
+      typeof entry.operationId !== 'string' ||
+      !entry.operationId ||
+      !validReplayEvidence(entry.replay) ||
+      ids.has(entry.operationId)
+    )
+      return false;
+    if (
+      previous !== undefined &&
+      (entry.gap === undefined ||
+        entry.gap.from !== previous.replay.completedHead ||
+        entry.gap.to !== entry.replay.preRebaseHead ||
+        !Array.isArray(entry.gap.commits) ||
+        !entry.gap.commits.every((commit: unknown) => typeof commit === 'string' && commit.length > 0))
+    )
+      return false;
+    ids.add(entry.operationId);
+    previous = entry;
+  }
+  return true;
 }
 
 export interface GateVerdict {
@@ -166,6 +257,8 @@ export interface GateVerdict {
   };
   /** Optional additive authority for a previously judged pass after one replay. */
   preservation?: ReplayPreservationRecord;
+  /** Optional versioned review coverage used only after defensive validation. */
+  reviewCoverage?: ReviewCoverage;
   /** Present only on the existing `rebase` gate record while its effects apply. */
   rebaseOperation?: RebaseOperationRecord;
 }
@@ -245,11 +338,7 @@ export async function writeVerdict(
   // Replacing each individual record atomically prevents a reader from seeing
   // truncated evidence and mistaking it for a legacy record.
   const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(
-    temporaryPath,
-    JSON.stringify(persistedVerdict, null, 2) + '\n',
-    'utf-8',
-  );
+  await writeFile(temporaryPath, JSON.stringify(persistedVerdict, null, 2) + '\n', 'utf-8');
   await rename(temporaryPath, path);
 }
 
@@ -284,11 +373,7 @@ const RETIRED_VERDICT_FILES = new Set(['coverage_binding.json']);
  * `reason` names the skip cause so a skip is never mistaken for passing
  * evidence.
  */
-export async function recordSkipVerdict(
-  dir: string,
-  step: StepName,
-  cause: string,
-): Promise<GateVerdict> {
+export async function recordSkipVerdict(dir: string, step: StepName, cause: string): Promise<GateVerdict> {
   const verdict: GateVerdict = {
     satisfied: true,
     reason: `${SKIP_VERDICT_PREFIX}${cause}`,
@@ -304,11 +389,7 @@ export function isSkipVerdict(verdict: GateVerdict | null | undefined): boolean 
 }
 
 /** Read one gate's verdict, or null if absent/unreadable/malformed. */
-export async function readVerdict(
-  dir: string,
-  step: StepName,
-  child?: ChildId,
-): Promise<GateVerdict | null> {
+export async function readVerdict(dir: string, step: StepName, child?: ChildId): Promise<GateVerdict | null> {
   try {
     const parsed = JSON.parse(await readFile(verdictPathFor(dir, step, child), 'utf-8'));
     if (!parsed || typeof parsed.satisfied !== 'boolean') return null;
@@ -319,9 +400,7 @@ export async function readVerdict(
 }
 
 /** Read every persisted gate verdict, keyed by step name. */
-export async function readAllVerdicts(
-  dir: string,
-): Promise<Partial<Record<StepName, GateVerdict>>> {
+export async function readAllVerdicts(dir: string): Promise<Partial<Record<StepName, GateVerdict>>> {
   const out: Partial<Record<StepName, GateVerdict>> = {};
   let entries: string[];
   try {

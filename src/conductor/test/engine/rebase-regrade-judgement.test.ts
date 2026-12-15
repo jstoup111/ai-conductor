@@ -15,7 +15,10 @@ vi.mock('../../src/engine/rebase-replay.js', async (importOriginal) => {
   return {
     ...actual,
     compareReplayTree: async (_git: unknown, identity: import('../../src/engine/rebase-replay.js').ReplayIdentity) => ({
-      kind: replayKind.value, identity, expectedTree: 'e'.repeat(40), completedTree: 'c'.repeat(40),
+      kind: replayKind.value,
+      identity,
+      expectedTree: 'e'.repeat(40),
+      completedTree: 'c'.repeat(40),
     }),
   };
 });
@@ -26,9 +29,48 @@ vi.mock('../../src/engine/gate-code-validity.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/engine/gate-code-validity.js')>();
   return {
     ...actual,
-    isApplicableOriginalPass: () => true,
+    // Leave absent verdicts absent. The test grants preservation authority for
+    // the two seeded PASS records, but must not turn lifecycle gates without a
+    // record into fabricated candidates.
+    isApplicableOriginalPass: (verdict: { satisfied?: unknown } | null | undefined) => verdict?.satisfied === true,
     gateVerdictStillValid: async () => 'preserve',
     currentPreservedJudgeIdentity: async () => ({ codeStamp: 'stamp' }),
+    // Coverage transport is independently verified in review-coverage tests;
+    // these cases isolate the semantic regrade seam after that authority has
+    // already admitted the candidate.
+    currentGateReviewCoverage: async (gate: string) => ({
+      version: 1,
+      scope: { feature: 'fixture' },
+      gate,
+      attempt: 'fixture-attempt',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      engineContentStamp: 'e'.repeat(12),
+      bundle: 'fixture-bundle',
+      projectionVersion: 'fixture-projection',
+      contractVersion: 'fixture-contract',
+      units: [{ key: 'fixture-unit', references: [{ kind: 'git-object', value: 'f'.repeat(40) }] }],
+    }),
+    // Replay classification compares persisted coverage with an independently
+    // reconstructed current binding. This fixture isolates the subsequent
+    // semantic-judgement seam, so provide both halves of that authority.
+    currentGateReviewCoverageBinding: async (gate: string) => ({
+      version: 1,
+      scope: { feature: 'fixture' },
+      gate,
+      attempt: 'fixture-attempt',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      engineContentStamp: 'e'.repeat(12),
+      bundle: 'fixture-bundle',
+      projectionVersion: 'fixture-projection',
+      contractVersion: 'fixture-contract',
+      units: [{ key: 'fixture-unit', references: [{ kind: 'git-object', value: 'f'.repeat(40) }] }],
+    }),
   };
 });
 
@@ -71,13 +113,16 @@ describe('engine/rebase — post-rebase regrade judgement', () => {
   const run = (judge?: (prompt: string) => Promise<{ success: boolean; output?: string }>) =>
     applyRebaseVerdicts(projectRoot, outcome, false, undefined, git, {
       ...(judge ? { judge } : {}),
-      emit: async (event) => { events.push(event); },
+      emit: async (event) => {
+        events.push(event);
+      },
     });
 
   it('reopens both document-bound gates when the judgement says regrade', async () => {
     const judge = vi.fn(async (_prompt: string) => ({
       success: true,
-      output: '{"regrade": true, "gates": ["prd_audit", "architecture_review_as_built"], "rationale": "resolution dropped a branch"}',
+      output:
+        '{"regrade": true, "gates": ["prd_audit", "architecture_review_as_built"], "rationale": "resolution dropped a branch"}',
     }));
 
     const result = await run(judge);
@@ -86,16 +131,24 @@ describe('engine/rebase — post-rebase regrade judgement', () => {
     expect(judge.mock.calls[0]![0]).toContain('+return 2;');
     expect(result.kickedBack).toEqual(expect.arrayContaining(['prd_audit', 'architecture_review_as_built']));
     expect(result.preservedGates ?? []).not.toContain('prd_audit');
-    expect(await readVerdict(projectRoot, 'prd_audit')).toMatchObject({ satisfied: false, kickback: { from: 'rebase' } });
-    expect(events).toEqual([expect.objectContaining({
-      type: 'rebase_regrade_judged', outcome: 'regrade',
-      reopened: ['prd_audit', 'architecture_review_as_built'], changedFiles: ['src/feature.ts'],
-    })]);
+    expect(await readVerdict(projectRoot, 'prd_audit')).toMatchObject({
+      satisfied: false,
+      kickback: { from: 'rebase' },
+    });
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'rebase_regrade_judged',
+        outcome: 'regrade',
+        reopened: ['prd_audit', 'architecture_review_as_built'],
+        changedFiles: ['src/feature.ts'],
+      }),
+    ]);
   });
 
   it('preserves both gates when the judgement says no regrade', async () => {
     const result = await run(async () => ({
-      success: true, output: '{"regrade": false, "gates": [], "rationale": "whitespace-only merge"}',
+      success: true,
+      output: '{"regrade": false, "gates": [], "rationale": "whitespace-only merge"}',
     }));
 
     expect(result.kickedBack).not.toContain('prd_audit');
@@ -108,12 +161,20 @@ describe('engine/rebase — post-rebase regrade judgement', () => {
   it.each([
     ['invalid output', async () => ({ success: true, output: '{"regrade": "yes"}' })],
     ['provider failure', async () => ({ success: false, output: 'provider exhausted' })],
-    ['thrown dispatch', async () => { throw new Error('boom'); }],
+    [
+      'thrown dispatch',
+      async () => {
+        throw new Error('boom');
+      },
+    ],
   ])('fails closed and reopens both gates on %s', async (_label, judge) => {
     const result = await run(judge as () => Promise<{ success: boolean; output?: string }>);
 
     expect(result.kickedBack).toEqual(expect.arrayContaining(['prd_audit', 'architecture_review_as_built']));
-    expect(events[0]).toMatchObject({ outcome: 'fail-closed', reopened: ['prd_audit', 'architecture_review_as_built'] });
+    expect(events[0]).toMatchObject({
+      outcome: 'fail-closed',
+      reopened: ['prd_audit', 'architecture_review_as_built'],
+    });
   });
 
   it('fails closed when no judge is wired at the seam', async () => {

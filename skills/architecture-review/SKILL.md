@@ -426,6 +426,10 @@ echo "verdict: APPROVED_WITH_CONDITIONS, new ADRs: 2" > .pipeline/review-require
 ### 12. As-Built Compliance Gate (`--as-built` mode)
 
 Invoked at **SHIP** as `/architecture-review --as-built`. It runs for **every feature**, including
+
+For an engine-scoped as-built dispatch, every assigned obligation MUST have a
+coverage entry in the structured verdict. A clean verdict without complete
+assigned-obligation coverage is rejected by the runner.
 Small features and features whose DECIDE-time review was skipped. It does **no** new design or
 feasibility/complexity assessment.
 

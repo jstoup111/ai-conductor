@@ -27,7 +27,10 @@ function sha(letter: string) {
 }
 
 async function exists(path: string): Promise<boolean> {
-  return access(path).then(() => true, () => false);
+  return access(path).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** Child 2 is the active child: every region gate passed and judged at P = c. */
@@ -36,8 +39,32 @@ async function activeChildStore(): Promise<string> {
   cleanup.push(root);
   const store = join(root, '.pipeline', 'children', '2');
   await mkdir(store, { recursive: true });
-  await writeFile(join(store, 'conduct-state.json'), JSON.stringify({ acceptance_specs: 'done', build: 'done', test_suite: 'done', build_review: 'done' }));
-  await writeFile(join(store, 'build-review.json'), JSON.stringify({ codeStamp: sha('a'), lapId: 'child-review' }));
+  await writeFile(
+    join(store, 'conduct-state.json'),
+    JSON.stringify({ acceptance_specs: 'done', build: 'done', test_suite: 'done', build_review: 'done' }),
+  );
+  await writeFile(
+    join(store, 'build-review.json'),
+    JSON.stringify({
+      codeStamp: sha('a'),
+      lapId: 'child-review',
+      reviewCoverage: {
+        version: 1,
+        scope: { feature: 'stack-demo', child: '2' },
+        gate: 'build_review',
+        attempt: 'child-review',
+        base: sha('a'),
+        head: sha('a'),
+        policyDigest: `sha256:${'a'.repeat(64)}`,
+        sourceDigest: `sha256:${'b'.repeat(64)}`,
+        engineContentStamp: 'c'.repeat(12),
+        bundle: 'fixture-build-review',
+        projectionVersion: 'fixture-v1',
+        contractVersion: 'fixture-v1',
+        units: [{ key: 'fixture-build-review', references: [{ kind: 'git-object', value: sha('a') }] }],
+      },
+    }),
+  );
   for (const gate of CHILD_REGION_STEPS) await writeVerdict(root, gate, passed, childTwo);
   return root;
 }
@@ -48,12 +75,14 @@ function tupleGit(delta: string): GitRunner {
     if (args[0] === 'diff') {
       const range = args.slice(2).join(' ');
       if (range === `${sha('c')} ${sha('d')}`) return { exitCode: 0, stdout: delta, stderr: '' };
-      if (range === `${sha('b')} ${sha('c')}` || range === `${sha('b')} HEAD`) return { exitCode: 0, stdout: 'src/child.ts\n', stderr: '' };
+      if (range === `${sha('b')} ${sha('c')}` || range === `${sha('b')} HEAD`)
+        return { exitCode: 0, stdout: 'src/child.ts\n', stderr: '' };
       if (range === `${sha('a')} ${sha('c')}`) return { exitCode: 0, stdout: delta, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     }
     if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${sha('b')}\n`, stderr: '' };
-    if (args[0] === 'rev-parse' || args[0] === 'merge-tree') return { exitCode: 0, stdout: `${sha('e')}\n`, stderr: '' };
+    if (args[0] === 'rev-parse' || args[0] === 'merge-tree')
+      return { exitCode: 0, stdout: `${sha('e')}\n`, stderr: '' };
     return { exitCode: 0, stdout: '', stderr: '' };
   };
 }
@@ -94,8 +123,12 @@ describe('applyRestackTransition active-child sweep', () => {
     const events = new ConductorEventEmitter();
     const preservedEvents: string[] = [];
     const invalidatedEvents: string[] = [];
-    events.on('rebase_gate_preserved', (event) => { if (event.type === 'rebase_gate_preserved') preservedEvents.push(event.gate); });
-    events.on('rebase_gate_invalidated', (event) => { if (event.type === 'rebase_gate_invalidated') invalidatedEvents.push(event.gate); });
+    events.on('rebase_gate_preserved', (event) => {
+      if (event.type === 'rebase_gate_preserved') preservedEvents.push(event.gate);
+    });
+    events.on('rebase_gate_invalidated', (event) => {
+      if (event.type === 'rebase_gate_invalidated') invalidatedEvents.push(event.gate);
+    });
 
     await transition(root, 'src/upstream.ts\n', events);
 
@@ -115,11 +148,15 @@ describe('applyRestackTransition active-child sweep', () => {
     expect([...new Set(invalidatedEvents)].sort()).toEqual(invalidated);
     expect([...new Set(preservedEvents)].sort()).toEqual(preserved);
     // The child's next selected gate is test_suite: nothing before it reruns.
-    const state = JSON.parse(await readFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), 'utf8')) as ConductState;
+    const state = JSON.parse(
+      await readFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), 'utf8'),
+    ) as ConductState;
     const regionSteps = ALL_STEPS.filter((step) => (CHILD_REGION_STEPS as readonly string[]).includes(step.name));
     const next = selectNextGate({ steps: regionSteps, state, verdicts, regionStart: 'acceptance_specs' });
     expect(next).toMatchObject({ kind: 'run', step: 'test_suite' });
     const order = regionSteps.map((step) => step.name);
-    expect(order.indexOf(next.kind === 'run' ? next.step : 'acceptance_specs')).toBeGreaterThanOrEqual(order.indexOf('test_suite'));
+    expect(order.indexOf(next.kind === 'run' ? next.step : 'acceptance_specs')).toBeGreaterThanOrEqual(
+      order.indexOf('test_suite'),
+    );
   });
 });

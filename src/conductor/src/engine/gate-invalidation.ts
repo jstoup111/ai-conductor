@@ -7,6 +7,7 @@
 
 import { isCodeOrTestPath } from './rebase.js';
 import type { ReplayComparison } from './rebase-replay.js';
+import { compareReviewCoverage } from './review-coverage.js';
 import { isTestPath } from './test-path.js';
 
 /**
@@ -59,7 +60,13 @@ export const PRD_AUDIT_DOCUMENT_INPUT_PREFIXES = ['.docs/stories/', '.docs/specs
 // feature cites is an active input to coverage/review preservation just like the plan and its
 // stories.  The classifier is the early gate for that resolver, so omitting
 // a prefix here would turn an ADR-only rebase delta into a false noop.
-export const COVERAGE_DOCUMENT_INPUT_PREFIXES = [...PRD_AUDIT_DOCUMENT_INPUT_PREFIXES, '.docs/plans/', '.docs/coherence/', '.docs/decisions/'] as const;
+export const COVERAGE_DOCUMENT_INPUT_PREFIXES = [
+  ...PRD_AUDIT_DOCUMENT_INPUT_PREFIXES,
+  '.docs/plans/',
+  '.docs/coherence/',
+  '.docs/decisions/',
+  '.docs/architecture/',
+] as const;
 
 export function isReviewDocumentPath(path: string): boolean {
   return COVERAGE_DOCUMENT_INPUT_PREFIXES.some((prefix) => path.startsWith(prefix));
@@ -176,6 +183,24 @@ export interface ReplayGateInvalidation {
 }
 
 /**
+ * The replay classifier receives the old authority and the inventory it is
+ * about to carry separately.  Keeping this at the classifier boundary is
+ * deliberate: a path miss says nothing about an engine/policy/contract
+ * change, and callers must not reconstruct that exception after the shared
+ * decision has been made.
+ */
+export type ReplayCoverageByGate = Readonly<
+  Record<
+    string,
+    | {
+        readonly prior: unknown;
+        readonly current: unknown;
+      }
+    | undefined
+  >
+>;
+
+/**
  * The one projection shared by classification and rebase event payloads.
  * Every `GateSurfaceKind` receives its own matched delta and declared
  * dependency surface, making a new kind a type error until it is explicit.
@@ -192,7 +217,10 @@ export function projectGateSurfaces(
   const documents = (prefixes: readonly string[]) => {
     const declared = documentInputs?.filter((path) => prefixes.some((prefix) => path.startsWith(prefix)));
     return {
-      matchedPaths: D.filter((path) => prefixes.some((prefix) => path.startsWith(prefix)) && (declared === undefined || declared.includes(path))),
+      matchedPaths: D.filter(
+        (path) =>
+          prefixes.some((prefix) => path.startsWith(prefix)) && (declared === undefined || declared.includes(path)),
+      ),
       // A runtime-only delta does not require resolving document inputs, so
       // callers deliberately supply an empty list in that case. It means the
       // delta named no concrete document, not that the gate has no document
@@ -281,12 +309,14 @@ export function classifyGateInvalidation(
 }
 
 function isFeatureScopedReview(surface: GateSurfaceKind): boolean {
-  return surface === 'feature-runtime' ||
+  return (
+    surface === 'feature-runtime' ||
     surface === 'feature-codetest' ||
     surface === 'feature-runtime-or-prd-inputs' ||
     surface === 'feature-runtime-or-coverage-inputs' ||
     surface === 'feature-prd-inputs' ||
-    surface === 'feature-coverage-inputs';
+    surface === 'feature-coverage-inputs'
+  );
 }
 
 /**
@@ -303,11 +333,13 @@ export function classifyReplayGateInvalidation(
   ranManualTest: boolean,
   replay: ReplayComparison,
   documentInputs?: readonly string[],
+  coverageByGate?: ReplayCoverageByGate,
 ): ReplayGateInvalidation {
   const projections = projectGateSurfaces(D, F, documentInputs);
   const featureSet = new Set(F);
-  const featureContribution = D.filter((path) => featureSet.has(path) &&
-    (isRuntimeSourcePath(path) || isTestPath(path)));
+  const featureContribution = D.filter(
+    (path) => featureSet.has(path) && (isRuntimeSourcePath(path) || isTestPath(path)),
+  );
   const preserved: string[] = [];
   const invalidated: string[] = [];
   const candidates: ReplayGateCandidate[] = [];
@@ -330,8 +362,8 @@ export function classifyReplayGateInvalidation(
       continue;
     }
 
-    const preserveUnchangedFeatureContribution = replay.kind === 'unchanged' &&
-      isFeatureScopedReview(surface) && activeInputs.length === 0;
+    const preserveUnchangedFeatureContribution =
+      replay.kind === 'unchanged' && isFeatureScopedReview(surface) && activeInputs.length === 0;
     // Path projection alone cannot prove that the feature replay itself was
     // retained. If reconstruction is unavailable, a resolution could have
     // changed any feature-scoped review input outside the observed upstream
@@ -339,12 +371,25 @@ export function classifyReplayGateInvalidation(
     // later completion/finish reader to reject.  This includes the
     // document-input-only gates: an unproved replay has no expected tree, so
     // the transition cannot bind preservation authority for any of them.
-    const unprovedFeatureScopedReplay = replay.kind === 'unproved' &&
-      isFeatureScopedReview(surface);
-    const decision = !unprovedFeatureScopedReplay &&
+    const unprovedFeatureScopedReplay = replay.kind === 'unproved' && isFeatureScopedReview(surface);
+    // A path/tree replay is only one side of the proof.  A missing,
+    // legacy, incomplete, or version-incompatible coverage pair has no
+    // reusable subset, even when the replay's files are byte-identical.
+    // The optional parameter preserves the pure path classifier for callers
+    // which do not own review authority (notably restack queue previews);
+    // ordinary rebase supplies it for every active gate.
+    const coverage = coverageByGate?.[gate];
+    const requiresCoverage = isFeatureScopedReview(surface);
+    const compatibleCoverage =
+      coverageByGate === undefined ||
+      !requiresCoverage ||
+      (coverage !== undefined && compareReviewCoverage(coverage.prior, coverage.current).kind === 'available');
+    const decision =
+      compatibleCoverage &&
+      !unprovedFeatureScopedReplay &&
       (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
-      ? 'preserve'
-      : 'invalidate';
+        ? 'preserve'
+        : 'invalidate';
     (decision === 'preserve' ? preserved : invalidated).push(gate);
     candidates.push({
       gate,
