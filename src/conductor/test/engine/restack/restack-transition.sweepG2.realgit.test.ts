@@ -227,7 +227,7 @@ describe('restack verdict transition sweep (real local Git)', () => {
   });
 
   // Covers: S11.5, S11.6, task:18
-  it('invalidates the whole-feature and leaf gates whose inputs a feature-repair commit X touches while the default is unchanged, and keeps them passed when X touches no gate input', async () => {
+  it('invalidates the whole-feature and leaf gates whose inputs a feature-repair commit X touches while the default is unchanged, and reopens unbound review coverage', async () => {
     const leaf = parseChildId(3)!;
     const outcomes: Record<string, Record<string, boolean | undefined>> = {};
     for (const [scenario, path, content] of [
@@ -254,12 +254,12 @@ describe('restack verdict transition sweep (real local Git)', () => {
       };
     }
 
-    // The path-scoped gates follow X's paths alone, with the default unmoved.
-    // (test_suite's aggregate proof is tree-exact and is not path-scoped, so
-    // only its invalidation is asserted here.)
+    // test_suite's aggregate proof is tree-exact and is not path-scoped.
+    // This fixture supplies no current project policy, so build_review's
+    // synthetic historical coverage cannot be reused for either path case.
     expect(outcomes).toEqual({
-      inputs: { build_review: true, test_suite: false },
-      outside: { build_review: true },
+      inputs: { build_review: false, test_suite: false },
+      outside: { build_review: false },
     });
   });
 

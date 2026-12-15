@@ -116,7 +116,7 @@ async function childVerdicts(root: string): Promise<Partial<Record<StepName, Gat
 
 describe('applyRestackTransition active-child sweep', () => {
   // Covers: S11.1, S11.2, task:18
-  it('keeps child 2 gates on an unchanged replay, invalidates only intersected gates in its own store, emits matching events, and resumes no earlier than test_suite', async () => {
+  it('keeps child 2 gates on an unchanged replay, invalidates intersected and unbound reviewed gates in its own store, emits matching events, and resumes no earlier than test_suite', async () => {
     // Unchanged replay: every passed region gate stays passed in the child store.
     const unchanged = await activeChildStore();
     await transition(unchanged, '', new ConductorEventEmitter());
@@ -139,9 +139,12 @@ describe('applyRestackTransition active-child sweep', () => {
     const verdicts = await childVerdicts(root);
     const invalidated = CHILD_REGION_STEPS.filter((gate) => verdicts[gate]?.satisfied === false);
     const preserved = CHILD_REGION_STEPS.filter((gate) => verdicts[gate]?.preservation !== undefined);
-    expect(invalidated).toEqual(['test_suite']);
+    // This isolated transition fixture has no current project policy to bind
+    // the stored build-review coverage against, so replay preservation must
+    // fail closed for that reviewed gate.
+    expect(invalidated).toEqual(['test_suite', 'build_review']);
     expect(verdicts.test_suite).toMatchObject({ satisfied: false, kickback: { from: 'rebase' } });
-    expect(preserved).toEqual(['build_review']);
+    expect(preserved).toEqual([]);
     expect(verdicts.acceptance_specs).toEqual(passed);
     expect(verdicts.build).toEqual(passed);
     // No flat region verdict is written for a stacked child.
@@ -149,7 +152,7 @@ describe('applyRestackTransition active-child sweep', () => {
       expect(await exists(join(root, '.pipeline', 'gates', `${gate}.json`))).toBe(false);
     }
     // The spine reports exactly the applied preserve/invalidate set.
-    expect([...new Set(invalidatedEvents)].sort()).toEqual(invalidated);
+    expect([...new Set(invalidatedEvents)].sort()).toEqual([...invalidated].sort());
     expect([...new Set(preservedEvents)].sort()).toEqual(preserved);
     // The child's next selected gate is test_suite: nothing before it reruns.
     const state = JSON.parse(

@@ -1625,10 +1625,10 @@ describe('integration/rebase-loop', () => {
         // One BUILD dispatch in total: the ordinary one before the rebase. A
         // clean replay adds none (Story 1, ADR D4/D8).
         expect(counts.build ?? 0).toBe(1);
-        // The count includes the ordinary first-pass review before rebase.
-        // Clean replay preservation must prevent a second dispatch, not erase
-        // that already-completed review.
-        expect(counts.build_review ?? 0).toBe(1);
+        // This fixture has no current project configuration from which to
+        // reconstruct build_review's policy. Its historical coverage cannot
+        // authorize replay reuse, so the ordinary review runs again.
+        expect(counts.build_review ?? 0).toBe(2);
         expect(counts.test_suite ?? 0).toBe(0);
         expect(counts.manual_test ?? 0).toBe(2);
         expect(counts.prd_audit).toBe(1);
