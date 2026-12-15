@@ -463,6 +463,7 @@ import {
   countAuthoredTaskHeadings,
   type KickbackGateEntry,
   type chargeBuildReviewEffectInLedger,
+  type PendingRepair,
   type PlanGrowth,
 } from './kickback-ledger.js';
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
@@ -6053,6 +6054,7 @@ export class Conductor {
     let admittedPrdAuditRepair:
       | { readonly receiptId: string; readonly criteria: readonly string[]; readonly taskIds: readonly string[] }
       | undefined;
+    let admittedPendingRepair: PendingRepair | undefined;
 
     let prdAuditBudget: RemediationGateAppendBudget | undefined;
     let asBuiltBudget: RemediationGateAppendBudget | undefined;
@@ -6216,7 +6218,11 @@ export class Conductor {
         // yet.  The append receipt records only the work actually admitted by
         // this transaction; successful existing-task admission extends this
         // same receipt below.
-        const prdAuditCriteria = prdAuditCriteriaForGapIds(admittedGaps.map((gap) => gap.id));
+        const prdAuditCriteria = prdAuditCriteriaForGapIds(
+          [...(appendedTaskIdsByGapId ?? new Map<string, readonly string[]>())]
+            .filter(([, taskIds]) => taskIds.length > 0)
+            .map(([gapId]) => gapId),
+        );
         const pendingRepair = {
           receiptId: randomUUID(),
           charges,
@@ -6225,6 +6231,7 @@ export class Conductor {
         };
         try {
           await recordPendingRepair(this.projectRoot, pendingRepair);
+          admittedPendingRepair = pendingRepair;
           if (pendingRepair.prdAuditCriteria !== undefined) {
             admittedPrdAuditRepair = {
               receiptId: pendingRepair.receiptId,
@@ -6698,6 +6705,7 @@ export class Conductor {
               ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
             };
             await recordPendingRepair(this.projectRoot, pendingRepair);
+            admittedPendingRepair = pendingRepair;
             if (pendingRepair.prdAuditCriteria !== undefined) {
               admittedPrdAuditRepair = {
                 receiptId: pendingRepair.receiptId,
@@ -6720,6 +6728,22 @@ export class Conductor {
             criteria: [...new Set([...admittedPrdAuditRepair.criteria, ...existingPrdAuditCriteria])],
             taskIds: prdAuditRepairTaskIds(admittedPrdAuditRepair.taskIds, boundTaskIds),
           };
+          if (admittedPendingRepair !== undefined) {
+            admittedPendingRepair = {
+              ...admittedPendingRepair,
+              prdAuditCriteria: [...new Set([...(admittedPendingRepair.prdAuditCriteria ?? []), ...existingPrdAuditCriteria])],
+              taskIds: prdAuditRepairTaskIds(admittedPendingRepair.taskIds, boundTaskIds),
+            };
+            try {
+              await recordPendingRepair(this.projectRoot, admittedPendingRepair);
+            } catch (error) {
+              const detail =
+                `existing-task remediation ${refusalContext} could not extend its pending repair ` +
+                `for ${admission.obligation.id}: ${error instanceof Error ? error.message : String(error)}`;
+              await reportRefusal(detail);
+              return { kind: 'halt', haltClass: 'needs-human', detail };
+            }
+          }
         }
         try {
           if (admittedPrdAuditRepair !== undefined) await this.recordAdmittedPrdAuditRepair(admittedPrdAuditRepair);

@@ -1698,7 +1698,25 @@ export async function recordPendingRepair(projectRoot: string, pendingRepair: Pe
     for (const gate of Object.keys(pendingRepair.charges)) requireReadableGate(ledger, gate);
     const existing = ledger.pendingRepair;
     if (existing !== undefined) {
-      if (existing.receiptId === pendingRepair.receiptId) return;
+      if (existing.receiptId === pendingRepair.receiptId) {
+        if (JSON.stringify(existing.charges) !== JSON.stringify(pendingRepair.charges)) {
+          throw new Error(`pending repair '${existing.receiptId}' cannot change its charges`);
+        }
+        const merged: PendingRepair = {
+          ...existing,
+          taskIds: [...new Set([...existing.taskIds, ...pendingRepair.taskIds])],
+          ...(existing.prdAuditCriteria === undefined && pendingRepair.prdAuditCriteria === undefined
+            ? {}
+            : {
+                prdAuditCriteria: [
+                  ...new Set([...(existing.prdAuditCriteria ?? []), ...(pendingRepair.prdAuditCriteria ?? [])]),
+                ],
+              }),
+        };
+        if (JSON.stringify(existing) === JSON.stringify(merged)) return;
+        await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, pendingRepair: merged });
+        return;
+      }
       throw new Error(`pending repair '${existing.receiptId}' is already recorded`);
     }
     await writeKickbackLedgerUnsafe(projectRoot, { ...ledger, pendingRepair });
