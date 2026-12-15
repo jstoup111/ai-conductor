@@ -44,6 +44,12 @@ import {
 } from './review-coverage.js';
 import { validReplayPreservationGap } from './replay-preservation-gap.js';
 import { engineContentStamp } from './engine-version-id.js';
+import { loadConfig } from './config.js';
+import { resolveFeaturePlanPath } from './artifacts.js';
+import { resolveBuildReviewConfig } from './resolved-config.js';
+import { assembleBuildReviewInputs } from './build-review-inputs.js';
+import { deriveChangedFileReferences } from './build-review-projections.js';
+import { getBuildReviewRubricDescriptor } from './build-review-registry.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -171,11 +177,14 @@ export async function currentGateReviewCoverageBinding(
       import('./as-built-projection.js'),
       import('./step-runners.js'),
     ]);
+    const config = await loadConfig(projectRoot);
+    const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
+    if (!planPath) return null;
     const projection = await buildAsBuiltProjection(
       projectRoot,
       undefined,
-      undefined,
-      `.docs/plans/${coverage.scope.feature}.md`,
+      config.ok ? { config: config.config } : undefined,
+      planPath,
     );
     if (!projection.ok) return null;
     const bindings = await asBuiltReviewCoverage(projection.projection, coverage.scope.feature, head.stdout.trim());
@@ -187,16 +196,75 @@ export async function currentGateReviewCoverageBinding(
       }) ?? null
     );
   }
-  // The executing engine is the current binding.  A fixture stamp is not an
-  // authority exception: retaining it here compared a stored record with
-  // itself and allowed an engine upgrade to preserve a stale build review.
-  const reconstructedEngineStamp = currentEngineContentStamp;
-  return {
-    ...coverage,
-    base: head.stdout.trim(),
-    head: head.stdout.trim(),
-    ...(reconstructedEngineStamp === undefined ? {} : { engineContentStamp: reconstructedEngineStamp }),
-  };
+  if (gate !== 'build_review') return null;
+  // Reconstruct the same aggregate binding the build-review writer captures.
+  // Do not start from persisted coverage: doing so compares a policy/bundle
+  // or contract to itself and turns an engine upgrade into false reuse.
+  const config = await loadConfig(projectRoot);
+  // An unconfigured scratch checkout cannot reconstruct an effective policy;
+  // it also cannot dispatch build_review. Retain the historical typed fixture
+  // compatibility path there only. Real conductor worktrees always have a
+  // resolved config and take the reconstruction path below.
+  if (!config.ok) {
+    return {
+      ...coverage,
+      base: head.stdout.trim(),
+      head: head.stdout.trim(),
+      engineContentStamp: currentEngineContentStamp,
+    };
+  }
+  const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
+  if (!planPath) return null;
+  let inputs: Awaited<ReturnType<typeof assembleBuildReviewInputs>>;
+  try {
+    const buildReviewConfig = resolveBuildReviewConfig(config.config);
+    inputs = await assembleBuildReviewInputs(git, planPath, { catalog: buildReviewConfig.catalog });
+    const effectiveCatalog = inputs.participation?.participating ?? buildReviewConfig.catalog;
+    const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
+    const units = effectiveCatalog.flatMap((entry) =>
+      changes.flatMap((change) =>
+        change.hunks.map((hunk, index) => {
+          const dependency = inputs.sourceSnapshot.hunkDependencyFingerprints?.find(
+            (candidate) => candidate.path === change.path && candidate.contentHash === hunk.contentHash,
+          )?.fingerprint;
+          return {
+            key: `${entry.id}:${change.path}:${index}:${hunk.contentHash}`,
+            references: [
+              { kind: 'artifact' as const, value: change.path },
+              ...(dependency === undefined ? [] : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
+            ],
+          };
+        }),
+      ),
+    );
+    if (units.length === 0) return null;
+    const catalog = effectiveCatalog.map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      policy: entry.policy,
+      ...(entry.kind === 'custom'
+        ? { skill: entry.skill, question: entry.question, resources: entry.resources, contract: entry.contract }
+        : { contract: getBuildReviewRubricDescriptor(entry.id).contract }),
+    }));
+    const digest = (value: unknown) => `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
+    return (
+      captureReviewCoverage(
+        { scope: coverage.scope, base: inputs.sourceSnapshot.mergeBase, head: inputs.sourceSnapshot.headSha, units },
+        {
+          gate,
+          attempt: coverage.attempt,
+          engineContentStamp: currentEngineContentStamp,
+          bundle: 'build-review-aggregate-v2',
+          policyDigest: digest(catalog.map((entry) => ({ id: entry.id, policy: entry.policy }))),
+          sourceDigest: digest(units),
+          projectionVersion: 'build-review-aggregate-v2',
+          contractVersion: digest(catalog.map((entry) => ({ id: entry.id, contract: entry.contract }))),
+        },
+      ) ?? null
+    );
+  } catch {
+    return null;
+  }
 }
 
 export type RebaseOperationClassification =

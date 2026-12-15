@@ -664,6 +664,49 @@ Status: APPROVED
     );
   });
 
+  it('binds real relative-import callers as one complete aggregate without basename false positives', async () => {
+    const root = await fixture();
+    await execFileAsync('git', ['-C', root, 'checkout', 'main']);
+    await mkdir(join(root, 'src'), { recursive: true });
+    await writeFile(join(root, 'src', 'component.ts'), 'export const component = 0;\n');
+    await writeFile(join(root, 'src', 'other-component.ts'), 'export const other = 1;\n');
+    await Promise.all(
+      Array.from({ length: 101 }, (_, index) =>
+        writeFile(
+          join(root, 'src', `caller-${index}.ts`),
+          `import { component } from './component';\nexport const caller${index} = component;\n`,
+        ),
+      ),
+    );
+    await writeFile(join(root, 'src', 'false-caller.ts'), "import { other } from './other-component';\nexport const no = other;\n");
+    await commit(root, 'add component callers to base');
+    await execFileAsync('git', ['-C', root, 'checkout', 'feature/projection']);
+    await execFileAsync('git', ['-C', root, 'merge', '--no-edit', 'main']);
+    await writeFile(join(root, 'src', 'component.ts'), 'export const component = 1;\n');
+    await commit(root, 'change component');
+
+    const first = await buildAsBuiltProjection(root);
+    if (!first.ok) throw new Error('expected component projection');
+    const obligation = first.projection.assignment.obligations.find(
+      (candidate) => candidate.key === 'reachability:src/component.ts',
+    );
+    const aggregate = obligation?.references.find((reference) => reference.path === 'callers:src/component.ts');
+    expect(aggregate?.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(obligation?.references.some((reference) => reference.path === 'src/false-caller.ts')).toBe(false);
+
+    await writeFile(
+      join(root, 'src', 'caller-0.ts'),
+      "import { component } from './component';\nexport const caller0 = component + 1;\n",
+    );
+    await commit(root, 'change component caller support');
+    const second = await buildAsBuiltProjection(root);
+    if (!second.ok) throw new Error('expected updated component projection');
+    const updated = second.projection.assignment.obligations
+      .find((candidate) => candidate.key === 'reachability:src/component.ts')
+      ?.references.find((reference) => reference.path === 'callers:src/component.ts');
+    expect(updated?.digest).not.toBe(aggregate?.digest);
+  });
+
   // Covers: S5.3
   it('refuses an over-limit assignment instead of omitting architecture obligations', async () => {
     const root = await fixture();

@@ -3245,6 +3245,9 @@ export async function applyRebaseVerdicts(
         : (projectGateSurfaces(delta, outcome.featureSurface, outcome.documentInputs)[GATE_SURFACE[target] ?? 'build']
             ?.matchedPaths ?? []);
     const classifiedReason = replayPartition?.candidates.find((candidate) => candidate.gate === target)?.reason;
+    const regradeReopened =
+      replayPartition?.candidates.find((candidate) => candidate.gate === target)?.decision === 'invalidate' &&
+      classifiedReplay?.preserved.includes(target);
     gateOutcomes[target] = {
       // A path match is not a dispatch assignment.  Until the gate's runner
       // has accepted a bounded assignment, report the conservative full
@@ -3252,7 +3255,9 @@ export async function applyRebaseVerdicts(
       scope: 'full',
       reason:
         classifiedReason ??
-        (unprovedPreservations.includes(target)
+        (regradeReopened
+          ? 'regrade reopened reviewed contribution'
+          : unprovedPreservations.includes(target)
           ? 'preservation evidence unavailable'
           : matched.length > 0
             ? 'replay changed reviewed inputs'

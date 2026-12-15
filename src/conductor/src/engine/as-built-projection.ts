@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { basename, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 
 import {
   findArtifactFiles,
@@ -19,7 +19,7 @@ import { makeGitRunner, originDefaultBranch, resolveBase, type GitRunner } from 
 import { isTestPath } from './test-path.js';
 
 /** Incremented only when the deterministic projection contract changes. */
-export const AS_BUILT_PROJECTION_VERSION = 2;
+export const AS_BUILT_PROJECTION_VERSION = 3;
 
 /** Explicit UTF-8 byte limits for the engine-rendered as-built input projection. */
 export const AS_BUILT_PROJECTION_LIMITS = {
@@ -242,33 +242,80 @@ async function buildAssignment(
   };
   const files = await git(['ls-files', '-z']);
   const sourceFiles = files.exitCode === 0 ? files.stdout.split('\0').filter(isProductionComponent) : [];
+  const relativeImportTargets = (source: string): readonly string[] =>
+    [...source.matchAll(/(?:from\s*|import\s*\(|require\s*\()(['"])([^'"\n]+)\1/g)]
+      .map((match) => match[2]!)
+      .filter((target) => target.startsWith('.'));
+  const resolvesTo = (importer: string, target: string, component: string): boolean => {
+    const base = normalize(resolve(worktree, importer, '..', target));
+    const candidates = [
+      base,
+      ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].map((extension) => `${base}${extension}`),
+      ...['index.ts', 'index.tsx', 'index.js', 'index.jsx', 'index.mjs', 'index.cjs'].map((entry) => join(base, entry)),
+    ];
+    return candidates.some((candidate) => relative(worktree, candidate).replaceAll('\\', '/') === component);
+  };
+  const callerSupportDigest = async (path: string, source: string, targets: readonly string[]): Promise<string> => {
+    // Keep the caller's own feature contribution and only the import/use
+    // content that establishes reachability.  A line shift or unrelated
+    // upstream edit therefore does not reopen a proven component; an edit to
+    // the import or a use does.  If we cannot recover a usable local name,
+    // bind the entire caller conservatively.
+    const importedLines = source
+      .split('\n')
+      .filter((line) => targets.some((target) => line.includes(target)));
+    const bindings = importedLines.flatMap((line) => {
+      const from = line.match(/import\s+(.+?)\s+from\s+['"]/);
+      if (!from) return [];
+      return (from[1]!.match(/[A-Za-z_$][\w$]*/g) ?? []).filter(
+        (name) => !['type', 'as', 'default'].includes(name),
+      );
+    });
+    if (importedLines.length === 0 || bindings.length === 0) return digestFor(path);
+    const supportLines = source.split('\n').filter((line) =>
+      importedLines.includes(line) || bindings.some((binding) => new RegExp(`\\b${binding}\\b`).test(line)),
+    );
+    if (supportLines.length === 0) return digestFor(path);
+    return `sha256:${createHash('sha256')
+      .update(JSON.stringify({ contribution: await sourceContributionDigest(path), support: supportLines }))
+      .digest('hex')}`;
+  };
   const supportFor = async (component: string): Promise<AsBuiltObligationReference[]> => {
     if (component === '<global>') return [];
-    const relativeStem = `./${basename(component).replace(/\.[^.]+$/, '')}`;
     const callers = await Promise.all(
       sourceFiles
         .filter((path) => path !== component)
         .map(async (path) => {
           try {
             const source = await readFile(join(worktree, path), 'utf8');
-            return source.includes(relativeStem) ? path : undefined;
+            const targets = relativeImportTargets(source).filter((target) => resolvesTo(path, target, component));
+            return targets.length === 0 ? undefined : { path, source, targets };
           } catch {
             return undefined;
           }
         }),
     );
-    return Promise.all(
-      [component, ...callers.filter((path): path is string => path !== undefined)].sort().map(async (path) => ({
-        kind: 'source' as const,
-        path,
-        // A component keeps its feature-contribution identity: an unrelated
-        // upstream edit in a shared component must not reopen it.  A caller,
-        // however, is support for this component rather than its own patch;
-        // bind its current source so an upstream-only reachability change is
-        // visible even when this feature's diff for the caller is empty.
-        digest: path === component ? await sourceContributionDigest(path) : await digestFor(path),
-      })),
+    const callerPairs = await Promise.all(
+      callers
+        .filter((caller): caller is { path: string; source: string; targets: string[] } => caller !== undefined)
+        .sort((left, right) => left.path.localeCompare(right.path))
+        .map(async (caller) => [caller.path, await callerSupportDigest(caller.path, caller.source, caller.targets)] as const),
     );
+    const references: AsBuiltObligationReference[] = [
+      { kind: 'source', path: component, digest: await sourceContributionDigest(component) },
+    ];
+    // The aggregate is complete (every caller path and support digest is
+    // represented), but keeps a legitimate high-fan-out component within the
+    // persisted-reference bound.  Do not truncate callers: that would make a
+    // changed omitted caller invisible to replay comparison.
+    if (callerPairs.length > 0) {
+      references.push({
+        kind: 'source',
+        path: `callers:${component}`,
+        digest: `sha256:${createHash('sha256').update(JSON.stringify(callerPairs)).digest('hex')}`,
+      });
+    }
+    return references;
   };
   const adrReferences = await Promise.all(
     governingAdrs.map(async (adr) => {

@@ -1344,7 +1344,13 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
         adaptedPaths: await adaptedPathsFor(range, newParent, move.newSha, git),
         owner: { kind: 'child', id: String(range.child) },
         scope: (transition.wouldInvalidate.get(range.child) ?? []).length === 0 ? 'preserve' : 'full',
-        reason: draft.cause,
+        // `cause` explains why the stack was moved; it is not the gate
+        // decision. Keep it in its dedicated event field and report the
+        // applied preservation/invalidation meaning here.
+        reason:
+          (transition.wouldInvalidate.get(range.child) ?? []).length === 0
+            ? 'replay preserved reviewed inputs'
+            : 'replay changed reviewed inputs',
       });
     }
     if (

@@ -1285,7 +1285,11 @@ export async function recoverRestackJournal(
           adaptedPaths: await adaptedPathsFor(range, replayParent, move.newSha, git),
           owner: { kind: 'child', id: String(range.child) },
           scope: (transitionResult.wouldInvalidate.get(range.child) ?? []).length === 0 ? 'preserve' : 'full',
-          reason: journal.journal.cause,
+          // Keep the operation cause separate from the applied gate decision.
+          reason:
+            (transitionResult.wouldInvalidate.get(range.child) ?? []).length === 0
+              ? 'replay preserved reviewed inputs'
+              : 'replay changed reviewed inputs',
         });
         replayParent = move.newSha;
       }

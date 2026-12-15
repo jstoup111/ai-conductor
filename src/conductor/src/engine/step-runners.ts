@@ -402,6 +402,8 @@ export async function prdAuditReviewCoverage(projection: PrdAuditProjection, fea
   // requirement, and task-evidence identity the audit may rely on; binding
   // the presentation projection as well would turn that bookkeeping-only move
   // into a full re-audit despite an identical reviewed unit inventory.
+  const unassignable = projection.assignment.unassignableImplementation ?? [];
+  const unassignableUnitKey = 'unassignable-implementation';
   const units = projection.criteria.map((criterion) => {
     const unit = projection.assignment.units.find((candidate) => candidate.criterionId === criterion.id);
     const dependencies = unit?.dependencies ?? [];
@@ -413,13 +415,35 @@ export async function prdAuditReviewCoverage(projection: PrdAuditProjection, fea
       // ReviewCoverage dependencies model edges to other coverage-unit keys.
       // PRD assignment dependencies are evidence identities, so retain them as
       // engine-owned references instead of manufacturing unresolved unit edges.
-      dependencies: [],
+      // Any changed implementation with no owning criterion invalidates the
+      // whole audit.  Model it as a common coverage unit rather than relying
+      // on a later runner widening check: replay classification can otherwise
+      // preserve the old authority before that later check runs.
+      dependencies: unassignable.length === 0 ? [] : [unassignableUnitKey],
       references: [
         ...new Set(paths),
         ...dependencies.map((dependency) => `dependency:${sha256(prdDependencyIdentity(dependency))}`),
       ].map((path) => ({ kind: 'artifact' as const, value: path })),
     };
   });
+  if (unassignable.length > 0) {
+    units.push({
+      key: unassignableUnitKey,
+      dependencies: [],
+      references: [
+        {
+          kind: 'artifact' as const,
+          value: `unassignable:${sha256(
+            JSON.stringify(
+              [...unassignable]
+                .map(({ path, digest }) => [path, digest] as const)
+                .sort(([left], [right]) => left.localeCompare(right)),
+            ),
+          )}`,
+        },
+      ],
+    });
+  }
 
   return {
     reviewCoverageInventory: {
@@ -4325,6 +4349,7 @@ export class DefaultStepRunner implements StepRunner {
         }
       }
       const carriesByCurrent = new Map<string, BuildReviewReplayCarriedHunk>();
+      const priorOccurrences = new Map<string, number>();
       for (const candidate of [...candidates].sort(
         (left, right) => left.reviewScope.sequence - right.reviewScope.sequence,
       )) {
@@ -4335,7 +4360,12 @@ export class DefaultStepRunner implements StepRunner {
         );
         for (const prior of candidate.reviewScope.reviewedHunks) {
           const matches = currentByIdentity.get(`${prior.path}\u0000${prior.contentHash}`) ?? [];
-          if (matches.length !== 1) continue;
+          // A vanished hunk is an ordinary changed/removed input and simply
+          // cannot carry. More than one identical current hunk is ambiguous:
+          // carrying any sibling would narrow a rubric whose source identity
+          // is no longer unique, so force its normal full frontier.
+          if (matches.length === 0) continue;
+          if (matches.length > 1) return [];
           const currentHunk = matches[0]!;
           const identity = `${prior.path}\u0000${prior.contentHash}`;
           if (
@@ -4344,8 +4374,19 @@ export class DefaultStepRunner implements StepRunner {
           )
             continue;
           const key = `${currentHunk.path}\u0000${currentHunk.contentHash}`;
-          // Two differently judged origins for one current hunk are ambiguous.
-          if (carriesByCurrent.has(key)) continue;
+          const occurrences = (priorOccurrences.get(key) ?? 0) + 1;
+          priorOccurrences.set(key, occurrences);
+          // The same hunk may appear in successive compatible laps; the most
+          // recent judgment is its single origin. A duplicate in one lap (or
+          // a competing origin at the same sequence) is indistinguishable and
+          // must widen the entire rubric.
+          const carried = carriesByCurrent.get(key);
+          if (carried !== undefined) {
+            const priorScope = candidate.reviewScope;
+            const carriedScope = candidates.find((item) => item.lapId === carried.predecessorLapId)?.reviewScope;
+            if (carriedScope?.sequence === priorScope.sequence) return [];
+            if (priorScope.sequence < (carriedScope?.sequence ?? -1)) continue;
+          }
           carriesByCurrent.set(key, {
             rubric,
             predecessorLapId: candidate.lapId,
@@ -8034,18 +8075,33 @@ export class DefaultStepRunner implements StepRunner {
       return undefined;
     const units = coverage.flatMap((entry) => entry.units);
     if (new Set(units.map((unit) => unit.key)).size !== units.length) return undefined;
-    const digest = (values: readonly string[]) => sha256(JSON.stringify([...values].sort()));
+    // Aggregate bindings are rebuilt from the effective catalog and the
+    // engine-owned unit inventory, never from the previous aggregate.  This
+    // keeps a policy/bundle/contract change visible to replay classification.
+    const effective = resolveBuildReviewConfig(this.config, this.modelPolicy, {
+      modelCliOverride: this.modelOverride,
+      effortCliOverride: this.effortOverride,
+    });
+    const catalog = effective.catalog.map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      policy: entry.policy,
+      ...(entry.kind === 'custom'
+        ? { skill: entry.skill, question: entry.question, resources: entry.resources, contract: entry.contract }
+        : { contract: getBuildReviewRubricDescriptor(entry.id).contract }),
+    }));
+    const digest = (value: unknown) => sha256(JSON.stringify(value));
     return captureReviewCoverage(
       { scope: first.scope, base: first.base, head: first.head, units },
       {
         gate: 'build_review',
         attempt: String(aggregate.lapId),
         engineContentStamp: first.engineContentStamp!,
-        bundle: 'build-review-aggregate-v1',
-        policyDigest: digest(coverage.map((entry) => entry.policyDigest)),
-        sourceDigest: digest(coverage.map((entry) => entry.sourceDigest)),
-        projectionVersion: 'build-review-aggregate-v1',
-        contractVersion: digest(coverage.map((entry) => entry.contractVersion ?? '')),
+        bundle: 'build-review-aggregate-v2',
+        policyDigest: digest(catalog.map((entry) => ({ id: entry.id, policy: entry.policy }))),
+        sourceDigest: digest(units),
+        projectionVersion: 'build-review-aggregate-v2',
+        contractVersion: digest(catalog.map((entry) => ({ id: entry.id, contract: entry.contract }))),
       },
     );
   }

@@ -334,12 +334,20 @@ export function hasUnappliedLiveSourceWithoutCurrentHunk(input: {
   readonly changedFiles: readonly ChangedFileReference[];
 }): boolean {
   return input.sources.some(
-    (source) =>
-      input.unappliedLiveSourceIds.has(source.sourceId) &&
-      mapBuildReviewFindingToHunks(source.finding, input.changedFiles).some(
-        (target) =>
-          target.kind === 'file' && !input.changedFiles.find((file) => file.path === target.path)?.hunks.length,
-      ),
+    (source) => {
+      if (!input.unappliedLiveSourceIds.has(source.sourceId)) return false;
+      const targets = mapBuildReviewFindingToHunks(source.finding, input.changedFiles);
+      // An unresolved source which no longer maps anywhere is not evidence
+      // that it was fixed. It must drive the rubric's full review just like a
+      // file fallback with no current hunk.
+      return (
+        targets.length === 0 ||
+        targets.some(
+          (target) =>
+            target.kind === 'file' && !input.changedFiles.find((file) => file.path === target.path)?.hunks.length,
+        )
+      );
+    },
   );
 }
 

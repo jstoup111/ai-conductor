@@ -266,10 +266,26 @@ function successfulJudgment(value: PrdAuditJudgment): boolean {
   );
 }
 
+/** A durable complete audit may not silently omit a projected criterion. */
+function hasCompleteAssignmentJudgment(value: PrdAuditJudgment, assignment: PrdAuditAssignment | undefined): boolean {
+  // Legacy typed evidence predates the assignment inventory. It cannot be
+  // replay authority, but remains readable; whenever an assignment is
+  // present it is authoritative and completeness is exact.
+  if (assignment === undefined) return true;
+  const expected = assignment.units.map((unit) => unit.criterionId.toLowerCase());
+  const actual = value.criterionJudgments.map((judgment) => judgment.criterionId.toLowerCase());
+  return (
+    expected.length === actual.length &&
+    new Set(expected).size === expected.length &&
+    new Set(actual).size === actual.length &&
+    actual.every((criterion) => expected.includes(criterion))
+  );
+}
+
 function validAssignment(value: unknown): value is PrdAuditAssignment {
   if (!isRecord(value) || value.version !== PRD_AUDIT_ASSIGNMENT_VERSION || !Array.isArray(value.units)) return false;
   const keys = new Set<string>();
-  return value.units.every((unit) => {
+  const unitsValid = value.units.every((unit) => {
     if (!isRecord(unit) || typeof unit.criterionId !== 'string' || keys.has(unit.criterionId)) return false;
     keys.add(unit.criterionId);
     return (
@@ -281,6 +297,18 @@ function validAssignment(value: unknown): value is PrdAuditAssignment {
       unit.dependencies.every(validSupportingReference)
     );
   });
+  return (
+    unitsValid &&
+    (value.unassignableImplementation === undefined ||
+      (Array.isArray(value.unassignableImplementation) &&
+        value.unassignableImplementation.every(
+          (entry) =>
+            isRecord(entry) &&
+            exactKeys(entry, ['path', 'digest']) &&
+            nonEmptyText(entry.path) &&
+            /^sha256:[a-f0-9]{64}$/.test(String(entry.digest)),
+        )))
+  );
 }
 
 /** Render a human-readable view. No machine reader may treat this text as authority. */
@@ -359,11 +387,19 @@ export async function persistPrdAuditVerdict(
         });
   if (
     evidence.reviewCoverageInventory !== undefined &&
-    (!evidence.complete || !successfulJudgment(evidence.judgment))
+    (!evidence.complete ||
+      !successfulJudgment(evidence.judgment) ||
+      !hasCompleteAssignmentJudgment(evidence.judgment, evidence.assignment))
   ) {
     throw new PrdAuditVerdictPersistenceError(
       'authority',
       new Error('review coverage requires a complete successful judgment with valid engine bindings'),
+    );
+  }
+  if (evidence.complete && !hasCompleteAssignmentJudgment(evidence.judgment, evidence.assignment)) {
+    throw new PrdAuditVerdictPersistenceError(
+      'authority',
+      new Error('complete PRD audit requires exactly one judgment for every assigned criterion'),
     );
   }
   const { reviewCoverageInventory: _inventory, reviewCoverageAuthority: _authority, ...bareEvidence } = evidence;
@@ -448,7 +484,8 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
     !raw.diagnostics.every(nonEmptyText) ||
     !Array.isArray(raw.recordedDispositions) ||
     !raw.recordedDispositions.every(validRecordedDisposition) ||
-    (raw.assignment !== undefined && !validAssignment(raw.assignment))
+    (raw.assignment !== undefined && !validAssignment(raw.assignment)) ||
+    (raw.complete && !hasCompleteAssignmentJudgment(raw.judgment as PrdAuditJudgment, raw.assignment as PrdAuditAssignment | undefined))
   ) {
     return { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid persisted envelope` };
   }
