@@ -110,6 +110,14 @@ acks the selected queue entry, advances the intake ledger to `claimed`, and pers
 so a later `worktree --source-ref` can recover the issue's Desired-outcome bullets without you
 re-typing them.
 
+Before serving an open GitHub issue, `claim` re-reads its current assignees and checks them against
+the machine owner. An issue that is no longer assigned to that owner is not claimed; it stays in the
+inbox, `claim` moves on to the next candidate, and stderr reports
+`Skipped <owner/repo#N>: not assigned to machine owner <login>`. Reassign the issue to the owner and
+the next `claim` serves it. When the owner cannot be resolved or the assignee read fails, `claim`
+skips the issue rather than guessing, reporting `assignment unknown (machine owner unresolved)` or
+`assignment unknown (assignees read failed)`.
+
 `claim` exits 1 and claims nothing when the lease wait times out (`Intake claim in progress`), the
 intake ledger is corrupt, or stranded-claim recovery cannot read or release an envelope. Fix the
 reported fault, then run `claim` again.
