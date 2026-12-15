@@ -200,18 +200,10 @@ export async function currentGateReviewCoverageBinding(
   // Do not start from persisted coverage: doing so compares a policy/bundle
   // or contract to itself and turns an engine upgrade into false reuse.
   const config = await loadConfig(projectRoot);
-  // An unconfigured scratch checkout cannot reconstruct an effective policy;
-  // it also cannot dispatch build_review. Retain the historical typed fixture
-  // compatibility path there only. Real conductor worktrees always have a
-  // resolved config and take the reconstruction path below.
-  if (!config.ok) {
-    return {
-      ...coverage,
-      base: head.stdout.trim(),
-      head: head.stdout.trim(),
-      engineContentStamp: currentEngineContentStamp,
-    };
-  }
+  // No current configuration means no current effective policy.  Historical
+  // coverage is evidence of what was reviewed, never evidence that the same
+  // policy can still authorize a replay.
+  if (!config.ok) return null;
   const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
   if (!planPath) return null;
   try {
@@ -222,9 +214,22 @@ export async function currentGateReviewCoverageBinding(
     const { assembleBuildReviewInputs } = await import('./build-review-inputs.js');
     const buildReviewConfig = resolveBuildReviewConfig(config.config);
     const inputs = await assembleBuildReviewInputs(git, planPath, { catalog: buildReviewConfig.catalog });
-    const effectiveCatalog = inputs.participation?.participating ?? buildReviewConfig.catalog;
+    // The writer binds the complete effective catalog, including a disabled
+    // or non-participating member.  Rebuild the same inventory here rather
+    // than narrowing it to this replay's participating members: changing a
+    // declared policy must invalidate authority even when this particular
+    // diff happens not to select that rubric.
+    const effectiveCatalog = buildReviewConfig.catalog;
+    const storedRubrics = new Set(
+      coverage.units.map((unit) => unit.key.split(':', 1)[0]).filter((id) => id.length > 0),
+    );
+    // The aggregate contains exactly the rubrics that produced successful
+    // branch evidence.  The full catalog still contributes to the policy
+    // binding below, while the unit inventory must not invent a judgment for
+    // a configured member that did not participate in the stored pass.
+    const catalogForUnits = effectiveCatalog.filter((entry) => storedRubrics.has(entry.id));
     const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
-    const units = effectiveCatalog.flatMap((entry) =>
+    const units = catalogForUnits.flatMap((entry) =>
       changes.flatMap((change) =>
         change.hunks.map((hunk, index) => {
           const dependency = inputs.sourceSnapshot.hunkDependencyFingerprints?.find(
@@ -232,6 +237,7 @@ export async function currentGateReviewCoverageBinding(
           )?.fingerprint;
           return {
             key: `${entry.id}:${change.path}:${index}:${hunk.contentHash}`,
+            dependencies: [],
             references: [
               { kind: 'artifact' as const, value: change.path },
               ...(dependency === undefined ? [] : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
@@ -246,7 +252,13 @@ export async function currentGateReviewCoverageBinding(
       kind: entry.kind,
       policy: entry.policy,
       ...(entry.kind === 'custom'
-        ? { skill: entry.skill, question: entry.question, resources: entry.resources, contract: entry.contract }
+        ? {
+            skill: entry.skill,
+            question: entry.question,
+            resources: entry.resources,
+            source: entry.source,
+            contract: entry.contract,
+          }
         : { contract: getBuildReviewRubricDescriptor(entry.id).contract }),
     }));
     const digest = (value: unknown) => `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;

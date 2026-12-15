@@ -8073,7 +8073,12 @@ export class DefaultStepRunner implements StepRunner {
       )
     )
       return undefined;
-    const units = coverage.flatMap((entry) => entry.units);
+    // Parsed coverage canonicalizes omitted dependencies as `[]`.  Retain
+    // that canonical form before digesting so a freshly reconstructed reader
+    // and this aggregate writer hash identical unit identities.
+    const units = coverage.flatMap((entry) =>
+      entry.units.map((unit) => ({ ...unit, dependencies: unit.dependencies ?? [] })),
+    );
     if (new Set(units.map((unit) => unit.key)).size !== units.length) return undefined;
     // Aggregate bindings are rebuilt from the effective catalog and the
     // engine-owned unit inventory, never from the previous aggregate.  This
@@ -8087,7 +8092,13 @@ export class DefaultStepRunner implements StepRunner {
       kind: entry.kind,
       policy: entry.policy,
       ...(entry.kind === 'custom'
-        ? { skill: entry.skill, question: entry.question, resources: entry.resources, contract: entry.contract }
+        ? {
+            skill: entry.skill,
+            question: entry.question,
+            resources: entry.resources,
+            source: entry.source,
+            contract: entry.contract,
+          }
         : { contract: getBuildReviewRubricDescriptor(entry.id).contract }),
     }));
     const digest = (value: unknown) => sha256(JSON.stringify(value));

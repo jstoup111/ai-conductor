@@ -674,13 +674,13 @@ Status: APPROVED
       Array.from({ length: 101 }, (_, index) =>
         writeFile(
           join(root, 'src', `caller-${index}.ts`),
-          `import { component } from './component';\nexport const caller${index} = component;\n`,
+          `import { component } from './component.js';\nexport const caller${index} = component;\n`,
         ),
       ),
     );
     await writeFile(
       join(root, 'src', 'false-caller.ts'),
-      "import { other } from './other-component';\nexport const no = other;\n",
+      "import { other } from './other-component.js';\nexport const no = other;\n",
     );
     await commit(root, 'add component callers to base');
     await execFileAsync('git', ['-C', root, 'checkout', 'feature/projection']);
@@ -699,7 +699,7 @@ Status: APPROVED
 
     await writeFile(
       join(root, 'src', 'caller-0.ts'),
-      "import { component } from './component';\nexport const caller0 = component + 1;\n",
+      "import { component } from './component.js';\nexport const caller0 = component + 1;\n",
     );
     await commit(root, 'change component caller support');
     const second = await buildAsBuiltProjection(root);

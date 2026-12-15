@@ -537,7 +537,7 @@ describe('verdictProducedByRun', () => {
 });
 
 describe('gateVerdictStillValid', () => {
-  it('preserves a fully bound applied replay despite an upstream edit in the originally reviewed file', async () => {
+  it('requires a current build-review configuration before a fully bound replay can be preserved', async () => {
     const s = await makeRepo();
     scratches.push(s.repo);
     const original = await commit(s, { 'src/shared.ts': 'original\n' }, 'original reviewed work');
@@ -574,7 +574,7 @@ describe('gateVerdictStillValid', () => {
     });
 
     await expect(gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original)).resolves.toBe(
-      'preserve',
+      'rerun',
     );
   });
 
@@ -631,7 +631,7 @@ describe('gateVerdictStillValid', () => {
     });
     await expect(
       gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, firstCompleted),
-    ).resolves.toBe('preserve');
+    ).resolves.toBe('rerun');
 
     await writeVerdict(s.repo, 'build_review', {
       satisfied: true,
@@ -657,7 +657,7 @@ describe('gateVerdictStillValid', () => {
     });
     await expect(
       gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, secondCompleted),
-    ).resolves.toBe('preserve');
+    ).resolves.toBe('rerun');
 
     await writeVerdict(s.repo, 'build_review', {
       satisfied: true,

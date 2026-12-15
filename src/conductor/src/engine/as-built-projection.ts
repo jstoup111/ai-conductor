@@ -243,15 +243,22 @@ async function buildAssignment(
   const files = await git(['ls-files', '-z']);
   const sourceFiles = files.exitCode === 0 ? files.stdout.split('\0').filter(isProductionComponent) : [];
   const relativeImportTargets = (source: string): readonly string[] =>
-    [...source.matchAll(/(?:from\s*|import\s*\(|require\s*\()(['"])([^'"\n]+)\1/g)]
+    // Capture static side-effect imports as well as `from`, dynamic import,
+    // and require forms.  TypeScript sources conventionally spell their
+    // runtime specifiers with a `.js` suffix, which is resolved below.
+    [...source.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\()(['"])([^'"\n]+)\1/g)]
       .map((match) => match[2]!)
       .filter((target) => target.startsWith('.'));
   const resolvesTo = (importer: string, target: string, component: string): boolean => {
     const base = normalize(resolve(worktree, importer, '..', target));
+    const sourceBase = /\.(?:jsx?|mjs|cjs)$/.test(base) ? base.replace(/\.(?:jsx?|mjs|cjs)$/, '') : base;
     const candidates = [
       base,
-      ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'].map((extension) => `${base}${extension}`),
-      ...['index.ts', 'index.tsx', 'index.js', 'index.jsx', 'index.mjs', 'index.cjs'].map((entry) => join(base, entry)),
+      sourceBase,
+      ...['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'].map((extension) => `${sourceBase}${extension}`),
+      ...['index.ts', 'index.tsx', 'index.mts', 'index.cts', 'index.js', 'index.jsx', 'index.mjs', 'index.cjs'].map(
+        (entry) => join(sourceBase, entry),
+      ),
     ];
     return candidates.some((candidate) => relative(worktree, candidate).replaceAll('\\', '/') === component);
   };
