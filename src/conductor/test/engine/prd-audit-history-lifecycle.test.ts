@@ -64,7 +64,9 @@ describe('PRD audit history feature-session lifecycle', () => {
     await mkdir(join(root, PRD_AUDIT_HISTORY_PATH));
     await conductor.run();
     expect(calls).toEqual([]);
-    await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain('.pipeline/prd-audit-history.json');
+    await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
+      '.pipeline/prd-audit-history.json',
+    );
   });
 
   it('starts normally when the fresh-session history file is absent', async () => {
