@@ -2813,9 +2813,16 @@ export async function stampGateRunIdentity(
       // HEAD.
       JSON.stringify(
         {
-          ...(runId === existing.runId ? existing : {}),
+          // Dispatch code is captured by the caller before the provider starts.
+          // Legacy/direct callers without that capture must retain an existing
+          // stamp: clearing it here would make otherwise-current evidence look
+          // stale at the group join.
+          ...(dispatchRevision
+            ? { codeStamp: dispatchRevision }
+            : existing.codeStamp
+              ? { codeStamp: existing.codeStamp }
+              : {}),
           runId,
-          ...(dispatchRevision ? { codeStamp: dispatchRevision } : {}),
         } satisfies GateCodeStampMarker,
         null,
         2,

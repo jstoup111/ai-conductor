@@ -8548,8 +8548,12 @@ export class Conductor {
                   }
                 },
               },
-              home.homeDir,
-              dirname(home.homeDir),
+              // ProviderHome guarantees homeDir in production. Keep the
+              // compatibility fallback for injected legacy seams, whose
+              // launch environment remains the only available child-home
+              // authority.
+              home.homeDir ?? providerHome,
+              home.homeDir ? dirname(home.homeDir) : providerHome,
             );
           }
           const sandbox = await this.guardrails.provisionSandbox({
@@ -8582,8 +8586,11 @@ export class Conductor {
                 }
               },
             },
-            sandbox.configDir,
-            dirname(sandbox.configDir),
+            // SandboxBuildEnv likewise supplies configDir in production; the
+            // fallback keeps an injected compatibility seam from changing the
+            // provider invocation solely to construct containment metadata.
+            sandbox.configDir ?? providerHome,
+            sandbox.configDir ? dirname(sandbox.configDir) : providerHome,
           );
         } finally {
           if (!ownershipTransferred) await boundaryLease?.release();
@@ -11124,6 +11131,17 @@ export class Conductor {
               const branchDispatchRevisions = new Map<string, string>();
               const dispatchGroupRound = async (members: typeof membership.dispatchable) => {
                 const validatorResidueBaseline = await captureValidationResidueBaseline();
+                // Capture once before this fan-out starts. Doing this from the
+                // per-member dispatch callback makes an otherwise concurrent
+                // scheduler await process startup for every member, and no
+                // revision is available at all for non-Git fixture roots.
+                const dispatchHead = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).catch(
+                  () => undefined,
+                );
+                const dispatchRevision =
+                  dispatchHead?.exitCode === 0 && dispatchHead.stdout.trim()
+                    ? dispatchHead.stdout.trim()
+                    : undefined;
                 // The validation join normally dispatches each member directly
                 // through group-core, bypassing the serial `prd_audit` branch
                 // below.  Capture must therefore happen before that fan-out,
@@ -11334,13 +11352,7 @@ export class Conductor {
                             onMemberEvent: async (event) => {
                               if (event.phase === 'dispatch') {
                                 branchDispatchStartedAt.set(event.member, Date.now());
-                                const head = await execa('git', ['rev-parse', 'HEAD'], {
-                                  cwd: this.projectRoot,
-                                  reject: false,
-                                });
-                                if (head.exitCode === 0 && head.stdout.trim()) {
-                                  branchDispatchRevisions.set(event.member, head.stdout.trim());
-                                }
+                                if (dispatchRevision) branchDispatchRevisions.set(event.member, dispatchRevision);
                               }
                               if (event.phase === 'result' && event.outcome !== 'verdict:pass') {
                                 // Successful attempts already stamp and handshake in
@@ -11724,6 +11736,11 @@ export class Conductor {
                   const outcome = outcomes[idx];
                   if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
                   if (branchHandshakeFailures.has(member.name)) continue;
+                  // A drift decision needs the exact revision the member
+                  // inspected. Non-Git roots and compatibility seams cannot
+                  // establish that fact, so retain their normal freshness
+                  // handling rather than inventing a code-drift retry.
+                  if (!branchDispatchRevisions.has(member.name)) continue;
                   const identity = await verdictProducedByRun(
                     this.projectRoot,
                     member.name as StepName,
