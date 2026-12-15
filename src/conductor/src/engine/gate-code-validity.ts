@@ -213,7 +213,14 @@ export async function currentGateReviewCoverageBinding(
     // the same.
     const { assembleBuildReviewInputs } = await import('./build-review-inputs.js');
     const buildReviewConfig = resolveBuildReviewConfig(config.config);
-    const inputs = await assembleBuildReviewInputs(git, planPath, { catalog: buildReviewConfig.catalog });
+    // This reads the frozen review input inventory only.  Test-suite
+    // freshness is enforced independently by the rebase transition; making
+    // this reconstruction demand a new suite artifact would make it
+    // impossible to decide whether build_review itself can be preserved.
+    const inputs = await assembleBuildReviewInputs(git, planPath, {
+      catalog: buildReviewConfig.catalog,
+      inspectTestSuite: async () => ({ status: 'CURRENT', evidence: {} as never }),
+    });
     // The writer binds the complete effective catalog, including a disabled
     // or non-participating member.  Rebuild the same inventory here rather
     // than narrowing it to this replay's participating members: changing a

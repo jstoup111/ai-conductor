@@ -25,6 +25,9 @@ import { applyRebaseVerdicts, makeGitRunner, performRebase } from '../../src/eng
 import { applyRebaseTransition } from '../../src/engine/rebase-transition.js';
 import { createFilesystemConductStateStore } from '../../src/engine/filesystem-conduct-state-store.js';
 import type { ReviewCoverageInventory } from '../../src/engine/review-coverage.js';
+import { currentGateReviewCoverage, currentGateReviewCoverageBinding } from '../../src/engine/gate-code-validity.js';
+import { loadConfig } from '../../src/engine/config.js';
+import { resolveFeaturePlanPath } from '../../src/engine/artifacts.js';
 
 const prospectiveMergeFixture = vi.hoisted(() => ({ forceIndeterminate: false }));
 const RUNNING_ENGINE_STAMP = runningEngineStamp(
@@ -101,6 +104,14 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await git('config', 'user.name', 'Test');
     await git('config', 'commit.gpgsign', 'false');
     await writeFile(join(dir, 'README.md'), '# base\n');
+    await mkdir(join(dir, '.ai-conductor'), { recursive: true });
+    // Replay preservation reconstructs the effective build-review policy; a
+    // fixture without a project config cannot prove that its old policy still
+    // applies and must therefore reopen the review.
+    await writeFile(
+      join(dir, '.ai-conductor', 'config.yml'),
+      'build_review:\n  enabled: true\n  rubrics:\n    testQuality:\n      enabled: true\n',
+    );
     await mkdir(join(dir, '.docs/specs'), { recursive: true });
     await mkdir(join(dir, '.docs/stories'), { recursive: true });
     await writeFile(
@@ -161,7 +172,16 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
       scope: { feature: 'add-foo' },
       base: head,
       head,
-      units: [{ key: `${gate}:fixture`, references: [{ kind: 'git-object', value: head }] }],
+      units: [
+        {
+          // The build-review aggregate selects its participating catalog
+          // members from persisted rubric keys.  Use a real built-in id in
+          // the provisional seed; it is immediately replaced with the
+          // production reconstruction below.
+          key: gate === 'build_review' ? 'testQuality:fixture' : `${gate}:fixture`,
+          references: [{ kind: 'git-object', value: head }],
+        },
+      ],
     };
   }
 
@@ -176,6 +196,10 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
 
   async function seedReplayPreservablePasses(): Promise<void> {
     const head = await git('rev-parse', 'HEAD');
+    const fixtureConfig = await loadConfig(dir);
+    if (!fixtureConfig.ok) throw new Error(`fixture config is invalid: ${fixtureConfig.error.message}`);
+    const fixturePlan = await resolveFeaturePlanPath(dir, 'add-foo');
+    if (!fixturePlan) throw new Error('fixture could not resolve feature plan');
     const buildCoverage = {
       version: 1,
       ...coverageInventory('build_review', head),
@@ -186,6 +210,16 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await writeFile(
       join(dir, '.pipeline/build-review.json'),
       JSON.stringify({ verdict: 'PASS', codeStamp: head, lapId: 'fixture-build-lap', reviewCoverage: buildCoverage }),
+    );
+    if (!await currentGateReviewCoverage(dir, 'build_review')) throw new Error('fixture build review coverage is unreadable');
+    // Replace the seed with the engine's reconstructed aggregate binding.
+    // This keeps the integration fixture tied to the same policy, contract,
+    // and frozen input inventory that a real build-review writer persists.
+    const currentBuildCoverage = await currentGateReviewCoverageBinding(dir, 'build_review', makeGitRunner(dir));
+    if (!currentBuildCoverage) throw new Error('fixture could not reconstruct build-review replay coverage');
+    await writeFile(
+      join(dir, '.pipeline/build-review.json'),
+      JSON.stringify({ verdict: 'PASS', codeStamp: head, lapId: 'fixture-build-lap', reviewCoverage: currentBuildCoverage }),
     );
     await writeVerdict(dir, 'build_review', { satisfied: true, checkedAt: Date.now() });
 

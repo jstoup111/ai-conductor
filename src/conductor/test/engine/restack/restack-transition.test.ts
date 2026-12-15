@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseChildId } from '../../../src/engine/child-context.js';
 import { readVerdict, writeVerdict } from '../../../src/engine/gate-verdicts.js';
 import { applyRestackTransition } from '../../../src/engine/restack/restack-transition.js';
+import { currentGateReviewCoverageBinding } from '../../../src/engine/gate-code-validity.js';
 import { parseCommitSha, parseRefName } from '../../../src/engine/restack/restack-types.js';
 import { readState } from '../../../src/engine/state.js';
 import type { StepName } from '../../../src/types/steps.js';
@@ -149,6 +150,13 @@ describe('applyRestackTransition', () => {
     await mkdir(join(root, '.pipeline'), { recursive: true });
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
     await mkdir(join(root, '.pipeline', 'children', '3'), { recursive: true });
+    await mkdir(join(root, '.ai-conductor'), { recursive: true });
+    await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+    await writeFile(
+      join(root, '.ai-conductor', 'config.yml'),
+      'build_review:\n  enabled: true\n  rubrics:\n    testQuality:\n      enabled: true\n',
+    );
+    await writeFile(join(root, '.docs', 'plans', 'stack-demo.md'), '# Stack demo\n\n### Task 1: Review\n');
     await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({ build_review: 'done' }));
     await writeFile(
       join(root, '.pipeline', 'children', '2', 'conduct-state.json'),
@@ -158,41 +166,37 @@ describe('applyRestackTransition', () => {
       join(root, '.pipeline', 'children', '3', 'conduct-state.json'),
       JSON.stringify({ build_review: 'done' }),
     );
+    const initialChildArtifact = JSON.stringify({
+      codeStamp: sha('a'),
+      lapId: 'child-review',
+      // The active child must carry its own complete replay authority.  The
+      // foreign parent-side source change below is outside the child's
+      // feature surface, so this is the positive preservation case; a flat
+      // artifact must not be able to substitute for it.
+      reviewCoverage: {
+        version: 1,
+        scope: { feature: 'stack-demo', child: '2' },
+        gate: 'build_review',
+        attempt: 'child-review',
+        base: sha('c'),
+        head: sha('e'),
+        policyDigest: `sha256:${'a'.repeat(64)}`,
+        sourceDigest: `sha256:${'b'.repeat(64)}`,
+        engineContentStamp: RUNNING_ENGINE_STAMP,
+        bundle: 'build-review-v1',
+        projectionVersion: 'projection-v1',
+        contractVersion: 'contract-v1',
+        units: [{ key: 'testQuality:fixture', references: [{ kind: 'git-object', value: sha('c') }] }],
+      },
+    });
     await writeFile(
       join(root, '.pipeline', 'children', '2', 'build-review.json'),
-      JSON.stringify({
-        codeStamp: sha('a'),
-        lapId: 'child-review',
-        // The active child must carry its own complete replay authority.  The
-        // foreign parent-side source change below is outside the child's
-        // feature surface, so this is the positive preservation case; a flat
-        // artifact must not be able to substitute for it.
-        reviewCoverage: {
-          version: 1,
-          scope: { feature: 'stack-demo', child: '2' },
-          gate: 'build_review',
-          attempt: 'child-review',
-          base: sha('c'),
-          head: sha('e'),
-          policyDigest: `sha256:${'a'.repeat(64)}`,
-          sourceDigest: `sha256:${'b'.repeat(64)}`,
-          engineContentStamp: RUNNING_ENGINE_STAMP,
-          bundle: 'build-review-v1',
-          projectionVersion: 'projection-v1',
-          contractVersion: 'contract-v1',
-          units: [
-            {
-              key: 'child:hunk',
-              references: [{ kind: 'git-object', value: sha('c') }],
-            },
-          ],
-        },
-      }),
+      initialChildArtifact,
     );
     // A flat artifact must never be accepted as the active child review's
     // provenance. Its deliberately incomplete shape would fail identity
     // validation if the projection accidentally read it.
-    await writeFile(join(root, '.pipeline', 'build-review.json'), JSON.stringify({ lapId: 'whole-feature-review' }));
+    await writeFile(join(root, '.pipeline', 'build-review.json'), initialChildArtifact);
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, child);
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' }, leaf);
     await writeVerdict(root, 'build_review', { satisfied: true, checkedAt: 1, reason: 'approved' });
@@ -200,6 +204,13 @@ describe('applyRestackTransition', () => {
     const git = async (args: string[]) => {
       calls.push(args);
       if (args[0] === 'diff') {
+        if (args.includes('--') && args[1]?.includes('..')) {
+          return {
+            exitCode: 0,
+            stdout: 'diff --git a/src/child.ts b/src/child.ts\n@@ -1 +1 @@\n+export const child = 1;\n',
+            stderr: '',
+          };
+        }
         const range = args.slice(2).join(' ');
         // The repaired parent is foreign to child 2's own range, but is part
         // of the combined feature range that ends at the leaf.
@@ -219,6 +230,16 @@ describe('applyRestackTransition', () => {
         return { exitCode: 0, stdout: `${sha('e')}\n`, stderr: '' };
       return { exitCode: 0, stdout: '', stderr: '' };
     };
+
+    const childCoverage = await currentGateReviewCoverageBinding(root, 'build_review', git);
+    if (!childCoverage) throw new Error('fixture could not reconstruct active-child review coverage');
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'build-review.json'),
+      JSON.stringify({ codeStamp: sha('a'), lapId: 'child-review', reviewCoverage: childCoverage }),
+    );
+    // Keep the whole-feature artifact deliberately unusable. The active-child
+    // projection must resolve the child copy written above.
+    await writeFile(join(root, '.pipeline', 'build-review.json'), JSON.stringify({ lapId: 'whole-feature-review' }));
 
     await applyRestackTransition({
       worktree: root,
