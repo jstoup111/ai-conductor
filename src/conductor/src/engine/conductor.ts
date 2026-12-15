@@ -3051,7 +3051,8 @@ export class Conductor {
       if (member.outcome.kind === 'skipped') continue;
       const name = member.name as StepName;
       const verdict = await computeAndWriteVerdict(this.projectRoot, name, ctx, { retainReplayPreservation: true });
-      const manualTestFailed = name === 'manual_test' && (await readManualTestFailRows(this.projectRoot)).length > 0;
+      const manualTestFailed =
+        name === 'manual_test' && (await readManualTestFailRows(this.projectRoot, ctx)).length > 0;
       if (getStepStatus(state, name) !== 'done' || !verdict.satisfied || manualTestFailed) {
         nonGreen.push({
           name,
@@ -11677,7 +11678,66 @@ export class Conductor {
                     (staleJoinReruns.get(membership.dispatchable[idx]!.name) ?? 0) + 1 <
                     memberAttemptBudgets.get(membership.dispatchable[idx]!.name)!,
                 );
+                // An invalidated verdict is never a usable passing outcome.
+                // Once its normal retry allowance is spent, convert it into
+                // the join's existing no-verdict lane before any finding
+                // reader can observe the old artifact.
+                for (const idx of staleIndexes) {
+                  if (retryIndexes.includes(idx)) continue;
+                  const member = membership.dispatchable[idx]!;
+                  outcomes[idx] = makeNoVerdictOutcome(
+                    'validator evidence was invalidated by code drift before join and its retry allowance is exhausted',
+                  );
+                  gateVerdicts.delete(member.name);
+                  branchHandshakeFailures.set(member.name, {
+                    done: false,
+                    reason: 'validator evidence was invalidated by code drift before join and its retry allowance is exhausted',
+                  });
+                }
                 if (retryIndexes.length === 0) break;
+
+                // The validator results established that HEAD changed while
+                // the group was running. Before re-running only the stale
+                // members, make the existing BUILD verification route settle
+                // any proof that no longer covers this revision. Preserve
+                // siblings whose own evidence remains current.
+                const [buildCompletion, suiteCompletion, reviewCompletion] = await Promise.all([
+                  checkStepCompletion(this.projectRoot, 'build', dispatchCtx),
+                  checkStepCompletion(this.projectRoot, 'test_suite', dispatchCtx),
+                  checkStepCompletion(this.projectRoot, 'build_review', dispatchCtx),
+                ]);
+                if (!suiteCompletion.done || !reviewCompletion.done) {
+                  const target: StepName = buildCompletion.done ? 'test_suite' : 'build';
+                  const preservedSiblings = membership.dispatchable
+                    .filter((_member, idx) => !staleIndexes.includes(idx))
+                    .map((member) => member.name as StepName);
+                  // The group has not reached its normal all-green join, so
+                  // persist the accepted siblings before the BUILD rewind.
+                  // `navigateBack` only preserves recorded `done` members.
+                  await this.commitStateChanges(
+                    state,
+                    'retain current validation siblings during BUILD verification',
+                    Object.fromEntries(
+                      preservedSiblings.flatMap((name) => [
+                        [name, 'done'],
+                        [`${builtinGroup.name}__${name}`, 'done'],
+                      ]),
+                    ),
+                  );
+                  const navigationIndex = await this.navigateStateBack(state, target, steps, preservedSiblings);
+                  const restage: Record<string, unknown> = {
+                    test_suite: 'stale',
+                    build_review: 'stale',
+                  };
+                  for (const idx of staleIndexes) restage[membership.dispatchable[idx]!.name] = 'stale';
+                  await this.commitStateChanges(
+                    state,
+                    'restage BUILD verification after validation-group code drift',
+                    filterRestageChanges(state, restage),
+                  );
+                  i = navigationIndex - 1;
+                  continue stepLoop;
+                }
                 for (const idx of retryIndexes) {
                   const member = membership.dispatchable[idx]!;
                   staleJoinReruns.set(member.name, (staleJoinReruns.get(member.name) ?? 0) + 1);
@@ -11717,7 +11777,9 @@ export class Conductor {
               // build kickback FAIL-row read, #367). Only consulted by the
               // allGreen decision below when verifyArtifacts is set.
               const hasManualTest = membership.dispatchable.some((m) => m.name === 'manual_test');
-              const manualTestFailRows = hasManualTest ? await readManualTestFailRows(this.projectRoot) : [];
+              const manualTestFailRows = hasManualTest
+                ? await readManualTestFailRows(this.projectRoot, dispatchCtx)
+                : [];
 
               // The runner's `success` merely settles a member; it is not its
               // terminal classification.  A member may be closed successfully
@@ -16745,7 +16807,10 @@ export class Conductor {
                 // evidence to hand BUILD and falls through to the generic gating
                 // HALT below, as does an exhausted self-heal budget.
                 if (this.daemon && step.name === 'manual_test') {
-                  const failRows = await readManualTestFailRows(this.projectRoot);
+                  const failRows = await readManualTestFailRows(
+                    this.projectRoot,
+                    await this.completionCtx(state),
+                  );
                   if (failRows.length > 0) {
                     const outcome = await handleManualTestFailKickback(failRows);
                     if (outcome.action === 'return') return;
