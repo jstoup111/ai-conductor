@@ -29,10 +29,7 @@ async function git(root: string, args: readonly string[]): Promise<void> {
 }
 
 describe('BUILD no-work-owed dispatch boundary', () => {
-  async function storedFlatNoWorkVerdict(
-    withPersistedGateVerdict = false,
-    persistedGateVerdictChild?: number,
-  ) {
+  async function storedFlatNoWorkVerdict(withPersistedGateVerdict = false, persistedGateVerdictChild?: number) {
     const root = await mkdtemp(join(tmpdir(), 'conductor-stored-no-work-owed-'));
     roots.push(root);
     await git(root, ['init', '-q', '-b', 'feat/daemon-demo']);
@@ -160,9 +157,7 @@ describe('BUILD no-work-owed dispatch boundary', () => {
       .map((line) => JSON.parse(line));
     expect(events.filter((event) => event.type === 'gate_verdict' && event.step === 'build')).toHaveLength(2);
     expect(
-      events.filter(
-        (event) => event.type === 'gate_verdict' && event.step === 'build' && event.child === undefined,
-      ),
+      events.filter((event) => event.type === 'gate_verdict' && event.step === 'build' && event.child === undefined),
     ).toHaveLength(1);
   });
 

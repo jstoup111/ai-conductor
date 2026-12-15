@@ -53,15 +53,17 @@ describe('routed revalidation no-work settlement', () => {
       gates: { test_suite: { ...suite, priorVerdict: true } },
     });
 
-    await expect(updateKickbackLedger(
-      root,
-      (ledger) => {
-        const entry = ledger.gates.test_suite;
-        if (!entry || entry.priorVerdict) return { result: false };
-        return { ledger, result: true };
-      },
-      'test_suite',
-      child,
-    )).resolves.toBe(false);
+    await expect(
+      updateKickbackLedger(
+        root,
+        (ledger) => {
+          const entry = ledger.gates.test_suite;
+          if (!entry || entry.priorVerdict) return { result: false };
+          return { ledger, result: true };
+        },
+        'test_suite',
+        child,
+      ),
+    ).resolves.toBe(false);
   });
 });
