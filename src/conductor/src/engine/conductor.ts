@@ -2418,6 +2418,13 @@ export class Conductor {
    * none was pending.
    */
   private async consumePendingKickbackBaseline(gate: StepName) {
+    // A completed gate may discharge its own baseline only when the durable
+    // ledger remains readable.  Do not turn a later, specialized fail-closed
+    // route (such as refused prd_audit rework) into a generic conductor error
+    // by attempting an unrelated ledger mutation first.
+    if (isUnreadableKickbackLedger(await readKickbackLedger(this.projectRoot, this.activeRegionChild))) {
+      return undefined;
+    }
     return updateKickbackLedger(
       this.projectRoot,
       (ledger) => {
