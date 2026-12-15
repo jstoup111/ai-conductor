@@ -106,12 +106,14 @@ describe('classifyPrdWidening', () => {
     };
     expect(
       selectEffectivePrdWideningDecision(undefined, [acceptedPolicy], {
-        criterion: 'S1.1', evidence: 'Different behavior under the same story criterion.',
+        criterion: 'S1.1',
+        evidence: 'Different behavior under the same story criterion.',
       }),
     ).toBeUndefined();
     expect(
       selectEffectivePrdWideningDecision(undefined, [{ ...decision, criterion: 'S1.1', originalCaseId: undefined }], {
-        criterion: 'S1.1', evidence: 'Different behavior under the same story criterion.',
+        criterion: 'S1.1',
+        evidence: 'Different behavior under the same story criterion.',
       }),
     ).toMatchObject({ id: 'd1' });
   });

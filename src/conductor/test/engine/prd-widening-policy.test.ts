@@ -70,7 +70,10 @@ describe('PRD widening policy', () => {
 
   it('applies rules to every named behavior, not only the headline subject', () => {
     const bannerProhibition = {
-      id: 'banner-prohibition', kind: 'prohibition' as const, subject: 'remote banner', scope: 'terminal',
+      id: 'banner-prohibition',
+      kind: 'prohibition' as const,
+      subject: 'remote banner',
+      scope: 'terminal',
       passage: 'Remote banners are prohibited.',
     };
     expect(

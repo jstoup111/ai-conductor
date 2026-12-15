@@ -132,6 +132,7 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   as_built_finding_reconciled: 'not-audited-by-design',
   remediation_case_refuted: 'friction-mapped',
   prd_widening_reconciled: 'not-audited-by-design',
+  prd_policy_finding_observed: 'not-audited-by-design',
   remediation_effect_reserved: 'not-audited-by-design',
   remediation_effect_applied: 'not-audited-by-design',
   remediation_effect_failed: 'not-audited-by-design',
@@ -767,6 +768,12 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     sourceId: 'source-1',
     caseId: 'case-1',
     outcome: 'same-case',
+  },
+  prd_policy_finding_observed: {
+    type: 'prd_policy_finding_observed',
+    findingId: 'finding-1',
+    criterion: 'S1.1',
+    outcome: 'pending',
   },
   remediation_effect_reserved: {
     type: 'remediation_effect_reserved',
