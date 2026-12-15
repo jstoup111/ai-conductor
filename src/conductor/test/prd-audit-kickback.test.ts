@@ -3470,12 +3470,27 @@ describe('prd_audit kickback', () => {
   });
 
   it('dispatches, appends, seeds, and records an exhausted prd_audit repair pending build', async () => {
+    let historyBeforeRemediation: Awaited<ReturnType<typeof readPrdAuditHistory>> | undefined;
     const fixture = await createPrdAuditRemediationFixture({
       taskCount: 12,
       criteria: ['S2.5'],
       priorLaps: 1,
+      beforePlanRemediation: async (root) => {
+        // Simulate a durable verdict whose lap was lost before remediation.
+        // Keep the verdict itself intact: only the history file is removed.
+        await expect(readPrdAuditVerdict(root)).resolves.toMatchObject({
+          kind: 'present',
+          value: { attemptId: 'fixture-remediation' },
+        });
+        await rm(join(root, '.pipeline', 'prd-audit-history.json'));
+        historyBeforeRemediation = await readPrdAuditHistory(root);
+      },
     });
 
+    // The current verdict is already durable, but no lap has been seeded for
+    // its attempt. The repair path must create that lap before recording its
+    // admitted repair.
+    expect(historyBeforeRemediation).toEqual({ kind: 'absent' });
     expect(fixture.remediateDispatches).toEqual(['remediate']);
     expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
     const ledger = await readKickbackLedger(fixture.root);
@@ -3486,22 +3501,35 @@ describe('prd_audit kickback', () => {
       charges: { prd_audit: { laps: 1, growth: 1 } },
     });
     expect(ledger.pendingRepair?.taskIds).toHaveLength(1);
-    await expect(readPrdAuditHistory(fixture.root)).resolves.toMatchObject({
-      kind: 'present',
-      value: {
-        laps: [
-          expect.objectContaining({
-            attemptId: 'fixture-remediation',
-            repairs: [
-              expect.objectContaining({
-                receiptId: ledger.pendingRepair!.receiptId,
-                criteria: ['S2.5'],
-                taskIds: ledger.pendingRepair!.taskIds,
-              }),
-            ],
-          }),
-        ],
-      },
+    const [verdict, history] = await Promise.all([
+      readPrdAuditVerdict(fixture.root),
+      readPrdAuditHistory(fixture.root),
+    ]);
+    expect(verdict).toMatchObject({ kind: 'present' });
+    expect(history).toMatchObject({ kind: 'present' });
+    if (verdict.kind !== 'present' || history.kind !== 'present')
+      throw new Error('fixture did not persist its verdict and lap');
+    const currentLaps = history.value.laps.filter((lap) => lap.attemptId === verdict.value.attemptId);
+    expect(currentLaps).toHaveLength(1);
+    expect(currentLaps[0]).toMatchObject({
+      findings: [
+        {
+          key: 'S2.5',
+          kind: 'criterion',
+          grade: 'FIXABLE',
+          evidence: 'Missing S2.5 behavior',
+          rationale: 'Fixture repair for S2.5.',
+          ownerTaskId: '1',
+          disposition: { decision: 'none' },
+        },
+      ],
+      repairs: [
+        {
+          receiptId: ledger.pendingRepair!.receiptId,
+          criteria: ['S2.5'],
+          taskIds: ledger.pendingRepair!.taskIds,
+        },
+      ],
     });
     expect(await readFile(fixture.planPath, 'utf8')).toContain('**Criterion:** S2.5');
     expect((await execa('git', ['log', '-1', '--format=%s'], { cwd: fixture.root })).stdout).toBe(
