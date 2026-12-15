@@ -63,5 +63,21 @@ describe('PRD widening policy', () => {
         [permission],
       ),
     ).toMatchObject({ kind: 'pending' });
+    expect(
+      evaluatePrdWideningPolicy({ subject: 'local notice', scope: 'terminal', behaviors: [] }, [permission]),
+    ).toMatchObject({ kind: 'pending' });
+  });
+
+  it('applies rules to every named behavior, not only the headline subject', () => {
+    const bannerProhibition = {
+      id: 'banner-prohibition', kind: 'prohibition' as const, subject: 'remote banner', scope: 'terminal',
+      passage: 'Remote banners are prohibited.',
+    };
+    expect(
+      evaluatePrdWideningPolicy(
+        { subject: 'local notice', scope: 'terminal', behaviors: ['local notice', 'remote banner'] },
+        [bannerProhibition],
+      ),
+    ).toMatchObject({ kind: 'refuse', rule: bannerProhibition });
   });
 });

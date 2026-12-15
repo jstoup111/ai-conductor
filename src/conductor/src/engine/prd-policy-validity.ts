@@ -22,6 +22,8 @@ export type PolicyGrantValidity =
 export function evaluatePolicyGrantValidity(input: PolicyGrantValidityInput): PolicyGrantValidity {
   const missing: string[] = [];
   if (!input.approvalHistoryVerified) missing.push('approval history');
+  if (input.endsWhenAll && input.endsWhenAll.length === 0)
+    return { kind: 'unresolved', missing: ['non-empty completion predicates'] };
   if (input.endsWhenAll)
     for (const name of input.endsWhenAll) {
       const witness = input.witnesses?.find((candidate) => candidate.name === name);

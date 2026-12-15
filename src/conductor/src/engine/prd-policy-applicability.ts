@@ -57,7 +57,7 @@ export function parsePrdPolicyApplicability(
       typeof item.ruleId !== 'string' ||
       typeof item.behavior !== 'string' ||
       typeof item.evidence !== 'string' ||
-      !['matches', 'mismatch', 'uncertain'].includes(String(item.relation))
+      (item.relation !== 'matches' && item.relation !== 'mismatch' && item.relation !== 'uncertain')
     )
       return { ok: false, reason: 'invalid-link' };
     const finding = byFinding.get(item.findingId);
@@ -78,7 +78,7 @@ export function parsePrdPolicyApplicability(
       return { ok: false, reason: 'unbound-evidence' };
     }
     seen.add(coverage);
-    links.push(item as unknown as PolicyApplicabilityLink);
+    links.push(item);
   }
   const expected = new Set(findings.flatMap((finding) => finding.behaviors.map((behavior) => `${finding.id}\u0000${behavior}`)));
   if (seen.size !== expected.size || [...expected].some((coverage) => !seen.has(coverage))) {
