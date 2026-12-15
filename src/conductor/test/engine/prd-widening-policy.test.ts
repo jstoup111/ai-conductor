@@ -100,10 +100,10 @@ describe('PRD widening policy', () => {
       passage: 'Publishing the report is prohibited outside the local terminal.',
     };
     expect(
-      evaluatePrdWideningPolicy(
-        { subject: 'publish report', scope: 'terminal', behaviors: ['publish report'] },
-        [permission, prohibition],
-      ),
+      evaluatePrdWideningPolicy({ subject: 'publish report', scope: 'terminal', behaviors: ['publish report'] }, [
+        permission,
+        prohibition,
+      ]),
     ).toMatchObject({ kind: 'refuse', rule: prohibition });
   });
 });

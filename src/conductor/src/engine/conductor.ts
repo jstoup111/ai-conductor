@@ -5251,10 +5251,10 @@ export class Conductor {
           : /\b(must not exceed|maximum)\b/i.test(passage)
             ? 'ceiling'
             : /\b(must|shall)\b/i.test(passage)
-            ? 'requirement'
-            : /\b(may|permitted|allowed)\b/i.test(passage)
-              ? 'permission'
-              : 'requirement';
+              ? 'requirement'
+              : /\b(may|permitted|allowed)\b/i.test(passage)
+                ? 'permission'
+                : 'requirement';
       const baseRules = evidence.map((item, index): PolicyRule => ({
         id: `${item.sourceId}:${index}`,
         kind: ruleKind(item.passage),
@@ -5296,9 +5296,9 @@ export class Conductor {
           );
       }
       for (const finding of eligible) {
-        const numeric = [...finding.evidence.matchAll(/\b(to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/gi)].find(
-          (match) => match[1].toLowerCase() === 'to',
-        );
+        const numeric = [
+          ...finding.evidence.matchAll(/\b(to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/gi),
+        ].find((match) => match[1].toLowerCase() === 'to');
         const behaviors = [finding.evidence];
         const rules = baseRules
           .filter((rule) => matched.get(finding.criterion)?.has(rule.id))
@@ -5320,7 +5320,9 @@ export class Conductor {
         const relationRecord = caseRows.find((candidate) =>
           candidate.relationships.some((relationship) => relationship.currentSourceId === sourceId),
         );
-        const relation = relationRecord?.relationships.filter((relationship) => relationship.currentSourceId === sourceId).at(-1);
+        const relation = relationRecord?.relationships
+          .filter((relationship) => relationship.currentSourceId === sourceId)
+          .at(-1);
         const caseRecord =
           relation?.kind === 'same-case' ? caseRows.find((candidate) => candidate.id === relation.caseId) : undefined;
         const original =
@@ -5337,14 +5339,14 @@ export class Conductor {
         // operator decision, and an NC row is meaningless without its offer.
         if (
           policyCase === undefined ||
-          decisions.kind === 'valid' &&
+          (decisions.kind === 'valid' &&
             decisions.state.decisions.some(
               (decision) =>
                 decision.actor !== 'policy' &&
                 (isPrdAuditNoOwnerOrdinal(finding.criterion)
                   ? decision.originalCaseId === policyCase.originalCaseId
                   : decision.criterion === finding.criterion),
-            )
+            ))
         )
           continue;
         const appended = await decisionStore.append({

@@ -142,10 +142,7 @@ export async function recordDirectPolicyArtifactApproval(input: {
   return receipt;
 }
 
-function explicitClauses(
-  content: string,
-  subject: string,
-): Array<{ passage: string; limit?: number; unit?: string }> {
+function explicitClauses(content: string, subject: string): Array<{ passage: string; limit?: number; unit?: string }> {
   // A deliberately conservative line parser.  Defaults and prose without an
   // explicit limiting/granting verb are not policy clauses.
   const lines = content
