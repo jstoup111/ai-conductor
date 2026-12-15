@@ -16,6 +16,9 @@ import type { GitRunner } from '../../src/engine/pr-labels.js';
 import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
+import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection-runtime.js';
+import { buildAsBuiltProjection } from '../../src/engine/as-built-projection.js';
+import { asBuiltReviewCoverage, prdAuditReviewCoverage } from '../../src/engine/step-runners.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
 import { applyRebaseVerdicts, makeGitRunner, performRebase } from '../../src/engine/rebase.js';
 import { applyRebaseTransition } from '../../src/engine/rebase-transition.js';
@@ -103,11 +106,11 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await mkdir(join(dir, '.docs/plans'), { recursive: true });
     await writeFile(
       join(dir, '.docs/plans/add-foo.md'),
-      '### Task 1: Implement foo\n\n**Criterion:** S1.1\n\n**Done when:**\n- Foo is implemented.\n',
+      '# Add foo\n\n**Stories:** .docs/stories/add-foo.md\n\n### Task 1: Implement foo\n\n**Story:** Story 1\n\n**Done when:**\n- Foo is implemented.\n',
     );
     await writeFile(
       join(dir, '.docs/stories/add-foo.md'),
-      '**Status:** Accepted\n\n## Story 1: Foo\n\n**Requirements:** FR-1\n\n### Happy Path\n- Given foo, when it runs, then it succeeds.\n',
+      '**Status:** Accepted\n\n## Story 1: Foo\n\n**Requirements:** FR-1\n\n### Happy Path\n- Given foo, when it runs, then it succeeds.\n\n### Negative Paths\n- Given invalid foo, when it runs, then it fails.\n',
     );
     await mkdir(join(dir, '.docs/coherence'), { recursive: true });
     await writeFile(
@@ -151,7 +154,7 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     head: string,
   ): ReviewCoverageInventory {
     return {
-      scope: { feature: 'feature/foo' },
+      scope: { feature: 'add-foo' },
       base: head,
       head,
       units: [{ key: `${gate}:fixture`, references: [{ kind: 'git-object', value: head }] }],
@@ -182,6 +185,9 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     );
     await writeVerdict(dir, 'build_review', { satisfied: true, checkedAt: Date.now() });
 
+    const prdProjection = await buildPrdAuditProjection(dir, 'add-foo');
+    if (!prdProjection.ok) throw new Error(`fixture could not build PRD replay coverage: ${JSON.stringify(prdProjection.fault)}`);
+    const prdCoverage = await prdAuditReviewCoverage(prdProjection.projection, 'add-foo');
     await persistPrdAuditVerdict(
       dir,
       {
@@ -203,13 +209,16 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
         },
         diagnostics: [],
         recordedDispositions: [],
-        reviewCoverageInventory: coverageInventory('prd_audit', head),
-        reviewCoverageAuthority: coverageAuthority,
+        reviewCoverageInventory: prdCoverage.reviewCoverageInventory,
+        reviewCoverageAuthority: prdCoverage.reviewCoverageAuthority,
       },
       { attemptId: 'fixture-prd-attempt', codeStamp: head },
     );
     await writeVerdict(dir, 'prd_audit', { satisfied: true, checkedAt: Date.now() });
 
+    const asBuiltProjection = await buildAsBuiltProjection(dir, undefined, undefined, '.docs/plans/add-foo.md');
+    if (!asBuiltProjection.ok) throw new Error('fixture could not build as-built replay coverage');
+    const asBuiltCoverage = await asBuiltReviewCoverage(asBuiltProjection.projection, 'add-foo', head);
     await persistAsBuiltVerdict(
       dir,
       { version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [] },
@@ -217,8 +226,8 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
         attemptId: 'fixture-as-built-attempt',
         codeStamp: head,
         policy: AS_BUILT_TEST_POLICY,
-        reviewCoverageInventory: coverageInventory('architecture_review_as_built', head),
-        reviewCoverageAuthority: coverageAuthority,
+        reviewCoverageInventory: asBuiltCoverage.reviewCoverageInventory,
+        reviewCoverageAuthority: asBuiltCoverage.reviewCoverageAuthority,
       },
     );
     await writeVerdict(dir, 'architecture_review_as_built', { satisfied: true, checkedAt: Date.now() });

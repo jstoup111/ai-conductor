@@ -571,7 +571,23 @@ describe('architecture_review_as_built native-schema dispatch', () => {
         ],
       },
     };
-    const firstOnly = { ...both, assignment: { version: 1 as const, obligations: [both.assignment.obligations[0]!] } };
+    const firstOnly = {
+      ...both,
+      assignment: {
+        version: 1 as const,
+        obligations: [
+          {
+            ...both.assignment.obligations[0]!,
+            // The caller is current engine-owned evidence: it makes this
+            // obligation a genuine re-review rather than a bare mock subset.
+            references: [
+              { kind: 'source' as const, path: 'src/first.ts' },
+              { kind: 'source' as const, path: 'src/caller.ts' },
+            ],
+          },
+        ],
+      },
+    };
     buildProjection
       .mockResolvedValueOnce({ ok: true, projection: both })
       .mockResolvedValueOnce({ ok: true, projection: firstOnly });
@@ -595,7 +611,7 @@ describe('architecture_review_as_built native-schema dispatch', () => {
         exitCode: 0,
         finalStructuredResult: {
           ...approvedVerdict(),
-          coverage: [{ key: 'reachability:src/first.ts', references: ['src/first.ts'] }],
+          coverage: [{ key: 'reachability:src/first.ts', references: ['src/first.ts', 'src/caller.ts'] }],
         },
       });
     const provider: LLMProvider = {

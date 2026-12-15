@@ -28,16 +28,40 @@ function verdictDigest(verdict: unknown): string {
 }
 
 /**
+ * One operation has one canonical preservation-link shape.  Both the writer
+ * and interrupted-operation recovery use this helper so recovery cannot
+ * accidentally accept a stamp the writer would never have produced.
+ */
+async function preservationLink(
+  gate: StepName,
+  git: (args: string[]) => Promise<{ exitCode: number; stdout: string }>,
+  from: string,
+  replay: ReplayEvidence,
+  relevantInputIdentities: readonly string[],
+  operationId: string,
+) {
+  if (!requiresReplayPreservationGap(gate)) return { operationId, replay };
+  const gap = await captureReplayPreservationGap(
+    git,
+    from,
+    replay.preRebaseHead,
+    relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
+  );
+  return gap === null ? undefined : { operationId, replay, gap };
+}
+
+/**
  * The only verdict mutation that can precede an interrupted operation's
  * `applied` marker is its own fully-bound preservation stamp. Compare that
  * shape as the original verdict, but never erase a different operation's
  * stamp or any other concurrent mutation.
  */
-function matchesCandidateVerdict(
+async function matchesCandidateVerdict(
   verdict: GateVerdict,
   candidate: RebasePreservedCandidate,
   operation: RebaseOperationRecord,
-): boolean {
+  git: (args: string[]) => Promise<{ exitCode: number; stdout: string }>,
+): Promise<boolean> {
   const preservation = verdict.preservation;
   if (!preservation) return verdictDigest(verdict) === candidate.originalVerdictDigest;
   if (!preservation || typeof preservation !== 'object') return false;
@@ -52,17 +76,27 @@ function matchesCandidateVerdict(
   );
   const stampedByCurrentOperation =
     stamp.operationId === operation.id && JSON.stringify(stamp.replay) === JSON.stringify(operation.replay);
+  const expectedCurrentLink = stampedByCurrentOperation
+    ? await preservationLink(
+        candidate.gate,
+        git,
+        candidate.links?.at(-1)?.replay.completedHead ?? candidate.original.codeStamp,
+        operation.replay,
+        candidate.relevantInputIdentities,
+        operation.id,
+      )
+    : undefined;
   if (
     stamp.gate !== candidate.gate ||
     JSON.stringify(stamp.original) !== JSON.stringify(candidate.original) ||
     JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities) ||
     (!stampedByCurrentOperation && priorLink === undefined) ||
     (stampedByCurrentOperation &&
-      stamp.links !== undefined &&
-      (stamp.links.length !== (candidate.links?.length ?? 0) + 1 ||
+      (expectedCurrentLink === undefined ||
+        stamp.links === undefined ||
+        stamp.links.length !== (candidate.links?.length ?? 0) + 1 ||
         JSON.stringify(stamp.links.slice(0, -1)) !== JSON.stringify(candidate.links ?? []) ||
-        stamp.links.at(-1)?.operationId !== operation.id ||
-        JSON.stringify(stamp.links.at(-1)?.replay) !== JSON.stringify(operation.replay))) ||
+        JSON.stringify(stamp.links.at(-1)) !== JSON.stringify(expectedCurrentLink))) ||
     (priorLink !== undefined &&
       stamp.links !== undefined &&
       JSON.stringify(stamp.links) !== JSON.stringify(candidate.links))
@@ -258,6 +292,7 @@ export async function completeInterruptedRebaseOperation(
     });
   }
   const candidates = options.operation.preservationEvidence ?? [];
+  const git = makeGitRunner(options.projectRoot);
   const preserved: StepName[] = [];
   const invalidated = [...options.operation.transition.invalidated];
   const reverified = [...options.operation.transition.reverified];
@@ -268,7 +303,7 @@ export async function completeInterruptedRebaseOperation(
     const matchesOriginal =
       verdict?.satisfied === true &&
       !verdict.kickback &&
-      matchesCandidateVerdict(verdict, candidate, options.operation);
+      (await matchesCandidateVerdict(verdict, candidate, options.operation, git));
     if (matchesOriginal && (await candidateStillCurrent(options.projectRoot, candidate, options.operation))) {
       preserved.push(candidate.gate);
       usableCandidates.push(candidate);
@@ -524,15 +559,15 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
     if (!verdict?.satisfied || verdict.kickback || verdictDigest(verdict) !== original.originalVerdictDigest) continue;
     const priorLinks = original.links ?? [];
     const priorEndpoint = priorLinks.at(-1)?.replay.completedHead ?? original.original.codeStamp;
-    const gap = requiresReplayPreservationGap(gate)
-      ? await captureReplayPreservationGap(
-          options.git ?? makeGitRunner(options.projectRoot),
-          priorEndpoint,
-          options.replay.preRebaseHead,
-          original.relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
-        )
-      : undefined;
-    if (gap === null) continue;
+    const link = await preservationLink(
+      gate,
+      options.git ?? makeGitRunner(options.projectRoot),
+      priorEndpoint,
+      options.replay,
+      original.relevantInputIdentities,
+      operation.id,
+    );
+    if (link === undefined) continue;
     await writeVerdict(
       options.projectRoot,
       gate,
@@ -544,12 +579,7 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
           replay: options.replay,
           relevantInputIdentities: original.relevantInputIdentities,
           operationId: operation.id,
-          links: [
-            ...priorLinks,
-            ...(gap === undefined
-              ? [{ operationId: operation.id, replay: options.replay }]
-              : [{ operationId: operation.id, replay: options.replay, gap }]),
-          ],
+          links: [...priorLinks, link],
         },
       },
       childForGate(gate, options.child),

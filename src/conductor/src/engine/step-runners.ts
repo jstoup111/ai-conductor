@@ -230,7 +230,7 @@ import {
   type BuildReviewBlockingLapLimit,
   type BuildReviewEffectiveVerdict,
 } from './build-review-aggregate.js';
-import { captureReviewCoverage, type ReviewCoverage } from './review-coverage.js';
+import { captureReviewCoverage, joinReviewCoverage, type ReviewCoverage } from './review-coverage.js';
 import {
   blockingBuildReviewRubrics,
   buildReviewBlockingLapLimits,
@@ -2227,14 +2227,6 @@ export class DefaultStepRunner implements StepRunner {
               output: 'scoped as-built join rejected: complete current coverage is required',
             };
           }
-          const references = await resolveAsBuiltReferences(completeVerdict, this.projectDir, featurePlanPath);
-          if (!references.ok) {
-            return {
-              ...this.toStepRunResult(step, result),
-              success: false,
-              output: `structured-result-rejected: ${references.field}: ${references.requirement}`,
-            };
-          }
           const head = await this.gitRunner(['rev-parse', 'HEAD']);
           const currentHead = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
           // A production dispatch always has a Git revision. Keep the legacy
@@ -2257,6 +2249,52 @@ export class DefaultStepRunner implements StepRunner {
                   codeStamp,
                 )
               : undefined;
+          // Coverage reconciliation is an engine decision, not a report
+          // concatenation. The provider supplies only the newly assigned
+          // positive keys; retained keys keep their original attempt identity.
+          if (canRetain && priorValue?.reviewCoverage && coverage) {
+            const currentCoverage = captureReviewCoverage(coverage.reviewCoverageInventory, {
+              ...coverage.reviewCoverageAuthority,
+              gate: 'architecture_review_as_built',
+              attempt: attemptId,
+            });
+            const joined =
+              currentCoverage === undefined
+                ? { kind: 'incomplete' as const }
+                : joinReviewCoverage({
+                    prior: priorValue.reviewCoverage,
+                    current: currentCoverage,
+                    assignment: {
+                      retained: retainedObligations.map((obligation) => obligation.key),
+                      assigned: freshAssignment.obligations.map((obligation) => obligation.key),
+                      removedForAssessment: [],
+                    },
+                    retained: retainedObligations.map((obligation) => ({
+                      key: obligation.key,
+                      attribution: priorValue.attemptId,
+                    })),
+                    fresh: {
+                      attempt: attemptId,
+                      units: (validated.verdict.coverage ?? []).map((entry) => ({ key: entry.key, attribution: attemptId })),
+                      removals: [],
+                    },
+                  });
+            if (joined.kind !== 'complete') {
+              return {
+                ...this.toStepRunResult(step, result),
+                success: false,
+                output: 'scoped as-built join rejected: replay coverage is incomplete',
+              };
+            }
+          }
+          const references = await resolveAsBuiltReferences(completeVerdict, this.projectDir, featurePlanPath);
+          if (!references.ok) {
+            return {
+              ...this.toStepRunResult(step, result),
+              success: false,
+              output: `structured-result-rejected: ${references.field}: ${references.requirement}`,
+            };
+          }
           await persistAsBuiltVerdict(this.projectDir, stampAsBuiltFindingIds(references.verdict, attemptId), {
             attemptId,
             codeStamp,

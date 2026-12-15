@@ -553,31 +553,34 @@ describe('completeInterruptedRebaseOperation', () => {
     const statePath = join(dir, '.pipeline/conduct-state.json');
     await mkdir(join(dir, '.pipeline'), { recursive: true });
     await writeFile(statePath, JSON.stringify({ build_review: 'done', test_suite: 'done' }));
-    const candidate = preservedCandidate('build_review');
+    // test_suite deliberately has no review-gap requirement; the companion
+    // build-review recovery cases exercise the gap-bound writer path.
+    const candidate = preservedCandidate('test_suite');
     const replay = { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' };
     // Model the only safe partial effect: the preservation stamp was written,
     // then the process died before it could mark the descriptor applied.
-    await writeVerdict(dir, 'build_review', {
+    await writeVerdict(dir, 'test_suite', {
       satisfied: true,
       checkedAt: 2,
       reason: 'approved',
       preservation: {
-        gate: 'build_review',
+        gate: 'test_suite',
         original: candidate.original,
         replay,
         relevantInputIdentities: candidate.relevantInputIdentities,
         operationId: 'stamped-before-applied',
+        links: [{ operationId: 'stamped-before-applied', replay }],
       },
     });
-    await writeVerdict(dir, 'test_suite', {
+    await writeVerdict(dir, 'build_review', {
       satisfied: false,
       checkedAt: 1,
       kickback: { from: 'rebase', evidence: 'changed replay' },
     });
     await writeApplyingOperation(dir, {
       id: 'stamped-before-applied',
-      preserved: ['build_review'],
-      invalidated: ['test_suite'],
+      preserved: ['test_suite'],
+      invalidated: ['build_review'],
       evidence: [candidate],
     });
 
@@ -592,7 +595,7 @@ describe('completeInterruptedRebaseOperation', () => {
       stateResult: 'applied',
       operation: { id: 'stamped-before-applied', status: 'applied' },
     });
-    expect((await readVerdict(dir, 'build_review'))?.preservation?.operationId).toBe('stamped-before-applied');
+    expect((await readVerdict(dir, 'test_suite'))?.preservation?.operationId).toBe('stamped-before-applied');
     await expect(classifyRebaseOperation(dir)).resolves.toEqual({ kind: 'clear' });
   });
 
