@@ -55,6 +55,7 @@ import {
   isApplicableOriginalPass,
   replayBoundAuthorityLinks,
 } from './gate-code-validity.js';
+import type { ReviewCoverageBindingContext } from './gate-code-validity.js';
 import { compareReviewCoverage } from './review-coverage.js';
 import type { RebasePreservedCandidate, ReplayPreservationLink } from './gate-verdicts.js';
 import type { RestackCause } from './restack/restack-types.js';
@@ -2732,6 +2733,7 @@ async function applicableOriginalPass(
   git: GitRunner | undefined,
   child?: ChildId,
   priorOperation?: RebaseOperationRecord,
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
 ): Promise<{ verdict: GateVerdict; priorLinks?: readonly ReplayPreservationLink[] } | undefined> {
   const verdict = await readVerdict(projectRoot, gate, isRegionStep(gate) ? child : undefined);
   if (!isApplicableOriginalPass(verdict)) return undefined;
@@ -2739,7 +2741,7 @@ async function applicableOriginalPass(
   if (requiresCoverage) {
     if (!git) return undefined;
     const coverage = await currentGateReviewCoverage(projectRoot, gate);
-    const currentCoverage = await currentGateReviewCoverageBinding(projectRoot, gate, git);
+    const currentCoverage = await currentGateReviewCoverageBinding(projectRoot, gate, git, effectiveCoverageContext);
     if (
       coverage === null ||
       currentCoverage === null ||
@@ -2862,6 +2864,7 @@ export async function applyRebaseVerdicts(
   },
   child?: ChildId,
   cause?: RestackCause,
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
   /** Stable recovery identity, so an interrupted provisional fence can resume. */
   operationId?: string,
 ): Promise<{
@@ -3021,7 +3024,12 @@ export async function applyRebaseVerdicts(
           await Promise.all(
             Object.keys(GATE_SURFACE).map(async (gate) => {
               const coverage = await currentGateReviewCoverage(projectRoot, gate as StepName);
-              const current = await currentGateReviewCoverageBinding(projectRoot, gate as StepName, git!);
+              const current = await currentGateReviewCoverageBinding(
+                projectRoot,
+                gate as StepName,
+                git!,
+                effectiveCoverageContext,
+              );
               return [gate, coverage === null || current === null ? undefined : { prior: coverage, current }] as const;
             }),
           ),
@@ -3146,6 +3154,7 @@ export async function applyRebaseVerdicts(
         git,
         child,
         previousRebaseOperation,
+        effectiveCoverageContext,
       );
       const classified = replayCandidates.find((candidate) => candidate.gate === gate);
       if (applicable) {

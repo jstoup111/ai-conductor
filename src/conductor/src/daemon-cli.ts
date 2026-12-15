@@ -2837,6 +2837,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
                         undefined,
                         child,
                         undefined,
+                        undefined,
                         operationId,
                       );
                       if (!verdict.replay) throw new Error('verified replay produced no transition identity');

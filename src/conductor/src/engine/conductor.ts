@@ -20939,6 +20939,13 @@ export class Conductor {
         },
       },
       this.activeRegionChild,
+      undefined,
+      {
+        config: this.config,
+        modelPolicy: this.modelPolicyForStep('build_review'),
+        modelOverride: this.providerExecution?.modelOverride,
+        effortOverride: this.providerExecution?.effortOverride,
+      },
     );
 
     // The replay decision has already written the authoritative gate verdicts.

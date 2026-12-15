@@ -146,6 +146,7 @@ import {
   resolveBuildReviewConfig,
   type ResolvedBuildReviewRubricPolicy,
 } from './resolved-config.js';
+import { captureBuildReviewAggregateCoverage } from './build-review-aggregate-coverage.js';
 import type { ResolvedBuildReviewCatalogEntry, ResolvedBuildReviewCustomCatalogEntry } from './resolved-config.js';
 import { fingerprintBuildReviewPolicyDeclaration, type InstalledReviewSkill } from './build-review-policy.js';
 import {
@@ -8073,48 +8074,19 @@ export class DefaultStepRunner implements StepRunner {
       )
     )
       return undefined;
-    // Parsed coverage canonicalizes omitted dependencies as `[]`.  Retain
-    // that canonical form before digesting so a freshly reconstructed reader
-    // and this aggregate writer hash identical unit identities.
     const units = coverage.flatMap((entry) =>
       entry.units.map((unit) => ({ ...unit, dependencies: unit.dependencies ?? [] })),
     );
-    if (new Set(units.map((unit) => unit.key)).size !== units.length) return undefined;
-    // Aggregate bindings are rebuilt from the effective catalog and the
-    // engine-owned unit inventory, never from the previous aggregate.  This
-    // keeps a policy/bundle/contract change visible to replay classification.
     const effective = resolveBuildReviewConfig(this.config, this.modelPolicy, {
       modelCliOverride: this.modelOverride,
       effortCliOverride: this.effortOverride,
     });
-    const catalog = effective.catalog.map((entry) => ({
-      id: entry.id,
-      kind: entry.kind,
-      policy: entry.policy,
-      ...(entry.kind === 'custom'
-        ? {
-            skill: entry.skill,
-            question: entry.question,
-            resources: entry.resources,
-            source: entry.source,
-            contract: entry.contract,
-          }
-        : { contract: getBuildReviewRubricDescriptor(entry.id).contract }),
-    }));
-    const digest = (value: unknown) => sha256(JSON.stringify(value));
-    return captureReviewCoverage(
-      { scope: first.scope, base: first.base, head: first.head, units },
-      {
-        gate: 'build_review',
-        attempt: String(aggregate.lapId),
-        engineContentStamp: first.engineContentStamp!,
-        bundle: 'build-review-aggregate-v2',
-        policyDigest: digest(catalog.map((entry) => ({ id: entry.id, policy: entry.policy }))),
-        sourceDigest: digest(units),
-        projectionVersion: 'build-review-aggregate-v2',
-        contractVersion: digest(catalog.map((entry) => ({ id: entry.id, contract: entry.contract }))),
-      },
-    );
+    return captureBuildReviewAggregateCoverage({
+      inventory: { scope: first.scope, base: first.base, head: first.head, units },
+      attempt: String(aggregate.lapId),
+      engineContentStamp: first.engineContentStamp!,
+      catalog: effective.catalog,
+    });
   }
 
   private buildReviewPipelineDir(child?: import('./child-context.js').ChildId): string {

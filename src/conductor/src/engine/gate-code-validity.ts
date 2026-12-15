@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StepName } from '../types/index.js';
-import type { HarnessConfig } from '../types/config.js';
+import type { EffortLevel, HarnessConfig } from '../types/config.js';
 import {
   validRebaseOperationRecord,
   type GateVerdict,
@@ -31,8 +31,9 @@ import {
   MANUAL_TEST_FAIL_EVIDENCE,
 } from './artifacts.js';
 import type { GitRunner } from './rebase.js';
+import { parseChildId } from './child-context.js';
 import { featureTestPaths, GATE_SURFACE, partitionDelta, projectGateSurfaces } from './gate-invalidation.js';
-import { resolveGateCodeValidityConfig } from './config.js';
+import { loadMergedConfig, resolveGateCodeValidityConfig } from './config.js';
 import { resolveThroughMap } from './rebase-translate.js';
 import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
@@ -44,11 +45,11 @@ import {
 } from './review-coverage.js';
 import { validReplayPreservationGap } from './replay-preservation-gap.js';
 import { engineContentStamp } from './engine-version-id.js';
-import { loadConfig } from './config.js';
 import { resolveFeaturePlanPath } from './artifacts.js';
 import { resolveBuildReviewConfig } from './resolved-config.js';
 import { deriveChangedFileReferences } from './build-review-projections.js';
-import { getBuildReviewRubricDescriptor } from './build-review-registry.js';
+import { captureBuildReviewAggregateCoverage } from './build-review-aggregate-coverage.js';
+import type { ProviderModelPolicy } from './provider-model-policy.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -57,6 +58,14 @@ import { getBuildReviewRubricDescriptor } from './build-review-registry.js';
 export interface GateCodeValidityContext {
   projectRoot: string;
   git: GitRunner;
+}
+
+/** The runner-owned resolution inputs needed to rebuild a coverage authority. */
+export interface ReviewCoverageBindingContext {
+  readonly config: HarnessConfig;
+  readonly modelPolicy: ProviderModelPolicy;
+  readonly modelOverride?: string;
+  readonly effortOverride?: EffortLevel;
 }
 
 export type GateVerdictValidity = 'preserve' | 'rerun';
@@ -146,6 +155,7 @@ export async function currentGateReviewCoverageBinding(
   projectRoot: string,
   gate: StepName,
   git: GitRunner,
+  effective?: ReviewCoverageBindingContext,
 ): Promise<ReviewCoverage | null> {
   const coverage = await currentGateReviewCoverage(projectRoot, gate);
   if (coverage === null) return null;
@@ -176,7 +186,7 @@ export async function currentGateReviewCoverageBinding(
       import('./as-built-projection.js'),
       import('./step-runners.js'),
     ]);
-    const config = await loadConfig(projectRoot);
+    const config = await loadMergedConfig(projectRoot);
     const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
     if (!planPath) return null;
     const projection = await buildAsBuiltProjection(
@@ -199,11 +209,15 @@ export async function currentGateReviewCoverageBinding(
   // Reconstruct the same aggregate binding the build-review writer captures.
   // Do not start from persisted coverage: doing so compares a policy/bundle
   // or contract to itself and turns an engine upgrade into false reuse.
-  const config = await loadConfig(projectRoot);
+  // Replay must see the same user-under-project configuration shape used by
+  // a daemon runner. A project-only read made a benign rebase reopen review
+  // whenever a user provider/model policy supplied the effective values.
+  const config = effective === undefined ? await loadMergedConfig(projectRoot) : undefined;
   // No current configuration means no current effective policy. Historical
   // coverage is evidence of what was reviewed, never evidence that the same
   // policy can still authorize a replay.
-  if (!config.ok) return null;
+  const replayConfig = effective?.config ?? (config?.ok ? config.config : undefined);
+  if (replayConfig === undefined) return null;
   const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
   if (!planPath) return null;
   try {
@@ -212,14 +226,26 @@ export async function currentGateReviewCoverageBinding(
     // module initialization stays acyclic while the runtime behavior remains
     // the same.
     const { assembleBuildReviewInputs } = await import('./build-review-inputs.js');
-    const buildReviewConfig = resolveBuildReviewConfig(config.config);
+    const buildReviewConfig =
+      effective === undefined
+        ? resolveBuildReviewConfig(replayConfig)
+        : resolveBuildReviewConfig(effective.config, effective.modelPolicy, {
+            modelCliOverride: effective.modelOverride,
+            effortCliOverride: effective.effortOverride,
+          });
     // This reads the frozen review input inventory only.  Test-suite
     // freshness is enforced independently by the rebase transition; making
     // this reconstruction demand a new suite artifact would make it
     // impossible to decide whether build_review itself can be preserved.
+    // A child verdict binds its own parent..child range.  Reconstructing it
+    // against the default branch silently imports its parent's repairs and
+    // makes a sound child pass look stale after a restack.
+    const child = coverage.scope.child === undefined ? undefined : parseChildId(coverage.scope.child);
+    if (coverage.scope.child !== undefined && child === undefined) return null;
     const inputs = await assembleBuildReviewInputs(git, planPath, {
       catalog: buildReviewConfig.catalog,
       inspectTestSuite: async () => ({ status: 'CURRENT', evidence: {} as never }),
+      ...(child === undefined ? {} : { childBase: { slug: coverage.scope.feature, child } }),
     });
     // The writer binds the complete effective catalog, including a disabled
     // or non-participating member.  Rebuild the same inventory here rather
@@ -254,36 +280,12 @@ export async function currentGateReviewCoverageBinding(
       ),
     );
     if (units.length === 0) return null;
-    const catalog = effectiveCatalog.map((entry) => ({
-      id: entry.id,
-      kind: entry.kind,
-      policy: entry.policy,
-      ...(entry.kind === 'custom'
-        ? {
-            skill: entry.skill,
-            question: entry.question,
-            resources: entry.resources,
-            source: entry.source,
-            contract: entry.contract,
-          }
-        : { contract: getBuildReviewRubricDescriptor(entry.id).contract }),
-    }));
-    const digest = (value: unknown) => `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
-    return (
-      captureReviewCoverage(
-        { scope: coverage.scope, base: inputs.sourceSnapshot.mergeBase, head: inputs.sourceSnapshot.headSha, units },
-        {
-          gate,
-          attempt: coverage.attempt,
-          engineContentStamp: currentEngineContentStamp,
-          bundle: 'build-review-aggregate-v2',
-          policyDigest: digest(catalog.map((entry) => ({ id: entry.id, policy: entry.policy }))),
-          sourceDigest: digest(units),
-          projectionVersion: 'build-review-aggregate-v2',
-          contractVersion: digest(catalog.map((entry) => ({ id: entry.id, contract: entry.contract }))),
-        },
-      ) ?? null
-    );
+    return captureBuildReviewAggregateCoverage({
+      inventory: { scope: coverage.scope, base: inputs.sourceSnapshot.mergeBase, head: inputs.sourceSnapshot.headSha, units },
+      attempt: coverage.attempt,
+      engineContentStamp: currentEngineContentStamp,
+      catalog: effectiveCatalog,
+    }) ?? null;
   } catch {
     return null;
   }
