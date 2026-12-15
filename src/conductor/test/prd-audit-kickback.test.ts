@@ -52,10 +52,10 @@ import {
   Conductor,
   readRemediationGateAppendBudget,
   remediationLapCapForGate,
-  routedPrdAuditRepairTaskIds,
   validationJoinRemediationRoundCap,
   type StepRunner,
 } from '../src/engine/conductor.js';
+import { routedPrdAuditRepairTaskIds } from '../src/engine/prd-audit-history.js';
 import { AcceptedWideningDecisionStore, renderOverScopeDecisionBlock } from '../src/engine/accepted-widenings.js';
 import { renderPrdAuditScopeHalt } from '../src/engine/prd-widening-recovery.js';
 import type { PrdAuditFinding, PrdAuditGrade } from '../src/engine/artifacts.js';

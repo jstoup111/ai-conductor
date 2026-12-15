@@ -389,7 +389,13 @@ import {
   readPrdAuditVerdict,
   type PersistedPrdAuditVerdict,
 } from './prd-audit-verdict-store.js';
-import { clearPrdAuditHistory, recordPrdAuditLap, recordPrdAuditRepair } from './prd-audit-history.js';
+import {
+  clearPrdAuditHistory,
+  prdAuditRepairTaskIds,
+  recordPrdAuditLap,
+  recordPrdAuditRepair,
+  routedPrdAuditRepairTaskIds,
+} from './prd-audit-history.js';
 import { parsePlanTaskBodies, parsePlanTaskDoneWhen, parsePlanTaskPaths } from './plan-task-parse.js';
 import { runRemediationClosurePass } from './remediation-closure-judgement.js';
 import { AS_BUILT_VERDICT_CONTRACT_VERSION } from './as-built-contract.js';
@@ -775,31 +781,6 @@ const PUBLICATION_REDISPATCH_BUDGET = 1;
 const MAX_GATE_SELECTIONS = 6;
 const DONE_MARKER = '.pipeline/DONE';
 const LOOP_HALT_MARKER = HALT_MARKER;
-
-/**
- * The task ids an admitted PRD-audit repair carries into lap history: the
- * newly appended tasks first, then the existing tasks the round reopened,
- * each once. Every admission path records through this one rule, so the next
- * audit sees the status of reopened tasks as well as appended ones.
- */
-export function prdAuditRepairTaskIds(appendedTaskIds: readonly string[], boundTaskIds: readonly string[]): string[] {
-  return [...new Set([...appendedTaskIds, ...boundTaskIds])];
-}
-
-/**
- * The repair task ids of a routed round. A round's allocation owns only its
- * new remediation tasks; existing-task bindings stay in the route items and
- * are allocated no block.
- */
-export function routedPrdAuditRepairTaskIds(round: {
-  readonly items: readonly { readonly taskIds?: readonly string[] }[];
-  readonly allocation: Readonly<Record<number, { readonly remTaskIds: readonly string[] }>>;
-}): string[] {
-  return prdAuditRepairTaskIds(
-    Object.values(round.allocation).flatMap((allocation) => allocation.remTaskIds),
-    round.items.flatMap((item) => item.taskIds ?? []),
-  );
-}
 
 /**
  * Render the operator-facing recovery for a terminal mechanical review fault.

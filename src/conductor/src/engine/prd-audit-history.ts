@@ -35,6 +35,23 @@ export interface PrdAuditLapRepair {
   readonly criteria: readonly string[];
   readonly taskIds: readonly string[];
 }
+
+/** Combine newly appended repair tasks with reopened existing tasks once. */
+export function prdAuditRepairTaskIds(appendedTaskIds: readonly string[], boundTaskIds: readonly string[]): string[] {
+  return [...new Set([...appendedTaskIds, ...boundTaskIds])];
+}
+
+/** Extract the task ids represented by one routed PRD-audit repair round. */
+export function routedPrdAuditRepairTaskIds(round: {
+  readonly items: readonly { readonly taskIds?: readonly string[] }[];
+  readonly allocation: Readonly<Record<number, { readonly remTaskIds: readonly string[] }>>;
+}): string[] {
+  return prdAuditRepairTaskIds(
+    Object.values(round.allocation).flatMap((allocation) => allocation.remTaskIds),
+    round.items.flatMap((item) => item.taskIds ?? []),
+  );
+}
+
 export interface PrdAuditLap {
   readonly attemptId: string;
   readonly ordinal: number;

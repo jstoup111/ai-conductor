@@ -27,9 +27,6 @@ import { AS_BUILT_VERDICT_CONTRACT_VERSION, stampAsBuiltFindingIds } from '../..
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { DefaultStepRunner } from '../../src/engine/step-runners.js';
 
-// Keep any native-schema scratch directory inside Vitest's run-scoped tmp root.
-const projectRoot = join(tmpdir(), 'remediation-gap-plan');
-
 const projection: RemediationProjection = {
   version: 3,
   source: 'build-stall',
@@ -58,12 +55,17 @@ const asBuiltPolicy: AsBuiltPolicy = {
   diagramDrift: { enabled: true, reason: 'fixture' },
 };
 
+// Keep any native-schema scratch directory inside Vitest's run-scoped tmp root.
+function remediationGapPlanProjectRoot(): string {
+  return join(process.env.TMPDIR ?? tmpdir(), 'remediation-gap-plan');
+}
+
 function runnerFor(
   key: 'claude' | 'codex',
   invoke: LLMProvider['invoke'],
   nativeOutputSchema = true,
   remediationPlanStoreFilesystem: RemediationPlanStoreFilesystem = memoryFilesystem(),
-  runnerRoot = projectRoot,
+  runnerRoot = remediationGapPlanProjectRoot(),
 ) {
   const policy = key === 'claude' ? CLAUDE_MODEL_POLICY : CODEX_MODEL_POLICY;
   const provider: LLMProvider = {
@@ -497,7 +499,7 @@ describe('remediate gap-plan native-schema dispatch', () => {
     );
 
     expect(result).toMatchObject({ success: true, finalStructuredResult: terminal });
-    expect(JSON.parse(files.get(`${projectRoot}/${REMEDIATION_TYPED_PLAN_PATH}`)!)).toEqual({
+    expect(JSON.parse(files.get(`${remediationGapPlanProjectRoot()}/${REMEDIATION_TYPED_PLAN_PATH}`)!)).toEqual({
       version: 'v1',
       attemptId: 'gap-plan-attempt',
       source: 'build-stall',
@@ -546,7 +548,7 @@ describe('remediate gap-plan native-schema dispatch', () => {
     expect(result.output).toContain('dispositions[0].disposition');
     expect(result.output).toContain('invented-disposition');
     expect(files.size).toBe(0);
-    expect(files.has(`${projectRoot}/${REMEDIATION_TYPED_PLAN_PATH}`)).toBe(false);
+    expect(files.has(`${remediationGapPlanProjectRoot()}/${REMEDIATION_TYPED_PLAN_PATH}`)).toBe(false);
   });
 
   // Covers: task:11
