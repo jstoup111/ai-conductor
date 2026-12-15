@@ -242,3 +242,63 @@ Every operating-system and journal read goes through an injected boundary. No te
 | adr-2026-10-15-per-dispatch-engine-pinned-executor#D8 | no-change | none | The cadence rebuild is not touched. |
 | adr-2026-10-15-per-dispatch-engine-pinned-executor#D9 | no-change | none | Per-feature engine version recording and its status display are not touched. |
 | adr-2026-10-15-per-dispatch-engine-pinned-executor#D10 | no-change | none | The delivery note of the original spec imposes nothing on this feature. |
+
+### Task rem-prd-audit-R1: oom-evidence.ts: scope the production journalctl query to kernel (-k / _TRANSPORT=kernel) and systemd-oomd unit records, set an explicit maxBuffer, and classify a maxBuffer overflow as its own `unreadable` reason distinct from the five-second timeout; add oom-evidence.test.ts cases asserting the query arguments and the overflow-vs-timeout reason mapping
+**Gate:** prd-audit
+**Rationale:** Implementation defect inside Task 4's approved scope. productionJournalRunner runs an unfiltered `journalctl --since` through execFile with the default 1 MiB maxBuffer. On a busy host the buffer overflows, the reader is killed, and the result is mislabelled as the five-second timeout. Task 4 Step 2 already requires querying kernel and systemd-oomd records and mapping every failure to `unreadable` with a correct reason, so this is conforming BUILD work and needs no architecture change.
+**Criterion:** S2.1
+**Parent task:** 4
+**Done when:**
+- [test] S2.1 is satisfied by this task.
+- The repair for task rem-prd-audit-R1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R2: daemon-cli.ts: start the daemon-log renderer subscriber (or attach a renderDaemonEvent listener) on the root bus before attributePreviousDaemonDeath runs, so the predecessor event is both persisted and rendered
+**Gate:** prd-audit
+**Rationale:** Task 8's own done-when requires the predecessor event to be persisted and rendered, and shown for both interval and step-boundary newest samples. The attribution currently emits before the daemon-log renderer subscribes, and TerminalSubscriber does not replay, so the event never reaches the log. The existing test uses the invalid boundary 'step-start', which validSample rejects, so the step-boundary variant is never exercised. The entry-point test is missing. All of this is admitted by Task 8.
+**Criterion:** S3.2
+**Parent task:** 8
+**Done when:**
+- [test] S3.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R3: daemon-death-attribution.test.ts: replace the invalid 'step-start' boundary with a real step boundary value accepted by validSample; add the daemon-cli-memory-samples.test.ts entry-point test asserting exactly one rendered and persisted process_death_attributed event before the first feature_dispatch_started, for both an interval and a step-boundary newest sample
+**Gate:** prd-audit
+**Rationale:** Task 8's own done-when requires the predecessor event to be persisted and rendered, and shown for both interval and step-boundary newest samples. The attribution currently emits before the daemon-log renderer subscribes, and TerminalSubscriber does not replay, so the event never reaches the log. The existing test uses the invalid boundary 'step-start', which validSample rejects, so the step-boundary variant is never exercised. The entry-point test is missing. All of this is admitted by Task 8.
+**Criterion:** S3.2
+**Parent task:** 8
+**Done when:**
+- [test] S3.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R3 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R4: daemon-death-attribution.ts: take controlGroupPath from the newest predecessor-pid sample that carries one, while keeping the newest sample's rss/time; add a test whose newest sample is a step-boundary sample without controlGroup preceded by an interval sample with one, asserting systemd-oomd attribution
+**Gate:** prd-audit
+**Rationale:** Task 8 Step 2 requires querying systemd-oomd for the recorded control group, and its done-when names 'the control group named in the previous daemon's samples'. Step-boundary samples carry no controlGroup, so taking the field from the newest sample alone disables oomd matching. The test hides this by seeding controlGroup on every sample. The fix is within Task 8's scope.
+**Criterion:** S3.3
+**Parent task:** 8
+**Done when:**
+- [test] S3.3 is satisfied by this task.
+- The repair for task rem-prd-audit-R4 is committed and its targeted tests pass.
+
+### Task rem-as-built-R5: daemon-memory.ts: update the per-pid latest-observation cache on every successful reading, independent of the 10%/5-minute recording rule; add a daemon-memory.test.ts case where a sub-threshold reading follows a recorded sample and the cached latest memory/time reflect the newer reading
+**Gate:** as-built
+**Rationale:** ADR decision 2 conforms. Task 2 Step 2 already requires keeping the latest reading per pid in memory. The sampler updates the child cache only from emitted samples, so readings below the recording threshold are lost. The fix is implementation drift admitted by Task 2.
+**Governing clause:** adr-2026-12-13-process-memory-samples-and-death-attribution decision 2
+**Done when:**
+- adr-2026-12-13-process-memory-samples-and-death-attribution decision 2 is satisfied by this task.
+- The repair for task rem-as-built-R5 is committed and its targeted tests pass.
+
+### Task rem-as-built-R6: child-feature-executor.ts: include the sampler's latest observed rss and time (when present) in the heap-exhaustion process_death_attributed event for code 134 / SIGABRT, leaving the outcome reason unchanged; extend child-feature-executor.test.ts heap-abort cases to assert lastRss/lastRssAt
+**Gate:** as-built
+**Rationale:** ADR decision 4 requires the event to carry the known memory. Task 5 Step 2 emits process_death_attributed with the sampler's latest reading for the pid, and its heap-exhaustion branch is part of the same step. The heap-abort path skips latestMemory, which is implementation drift admitted by Task 5. The outcome reason must keep its current text, as Task 5's done-when requires.
+**Governing clause:** adr-2026-12-13-process-memory-samples-and-death-attribution decision 4
+**Done when:**
+- adr-2026-12-13-process-memory-samples-and-death-attribution decision 4 is satisfied by this task.
+- The repair for task rem-as-built-R6 is committed and its targeted tests pass.
+
+### Task rem-as-built-R7: child-feature-executor.ts: append the last observed resident memory (when the sampler has one) to the unexplained and unconfirmed SIGKILL outcome reasons; extend child-feature-executor.test.ts to assert the memory appears in both reasons and is absent when no reading exists
+**Gate:** as-built
+**Rationale:** ADR decision 6 requires the dispatch error reason to name the cause and the last observed memory. Task 5 Step 2 builds the reason from the cause, and Task 6 owns the unexplained and unconfirmed SIGKILL paths. Only the confirmed-OOM reason includes memory today, so the remaining reasons drift from the ADR. Task 6 admits the fix, and the memory must still be omitted when the sampler has no reading, as Task 6 requires.
+**Governing clause:** adr-2026-12-13-process-memory-samples-and-death-attribution decision 6
+**Done when:**
+- adr-2026-12-13-process-memory-samples-and-death-attribution decision 6 is satisfied by this task.
+- The repair for task rem-as-built-R7 is committed and its targeted tests pass.
