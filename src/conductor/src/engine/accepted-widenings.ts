@@ -442,9 +442,7 @@ function parseDecisionRow(
     authority: value.authority as 'accept' | 'refuse',
     rationale: text(value.rationale),
     operator: text(value.operator),
-    ...(originalSource === undefined
-      ? {}
-      : { originalSource, originalCaseId: text(value.originalCaseId as string) }),
+    ...(originalSource === undefined ? {} : { originalSource, originalCaseId: text(value.originalCaseId as string) }),
     ...(hasOffer ? { offerEntryId: text(value.offerEntryId as string) } : {}),
     ...(legacyRow !== undefined ? { legacyRow } : {}),
     ...(supersedes === undefined ? {} : { supersedes }),
