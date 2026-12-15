@@ -1,4 +1,4 @@
-// Covers: task:1, task:2, task:3, task:5, task:16
+// Covers: task:1, task:2, task:3, task:5, task:16, task:18
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
 import { join } from 'path';

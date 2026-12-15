@@ -1,4 +1,4 @@
-// Covers: task:23
+// Covers: task:17, task:23
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
