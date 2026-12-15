@@ -186,8 +186,10 @@ recovery is one auditable invocation instead of hand-edited JSON.
   reports which paths were resealed.
 - Given the command is invoked, when `--help` is requested for the CLI, then the reseal command and
   its flags are listed alongside the other subcommands.
-- Given a slug, when the command runs, then it resolves that feature's worktree and operates on
-  that worktree's seal — never the primary checkout's.
+- Given a slug, when the command runs from the main checkout or any linked feature worktree,
+  then it selects the same named worktree under the main checkout, applies the same operator
+  checks, and directs seal changes and refusal audits only to that target, even if the caller
+  contains a nested worktree directory with the same slug.
 
 #### Negative Paths
 - Given `--reason` is omitted, when the command is invoked, then it is refused and nothing is
@@ -204,6 +206,9 @@ recovery is one auditable invocation instead of hand-edited JSON.
   naming the slug, and no directory is created.
 - Given the resolved worktree has no seal file, when the command is invoked, then it is refused
   stating no seal exists rather than creating one.
+- Given a directory outside Git that contains a matching `.worktrees/<slug>` directory, when
+  the operator invokes reseal, then it exits with status 1, names the directory searched for the
+  project root, and writes no audit entry or seal.
 
 ### Done When
 - [ ] Argument detection is a pure parse with no I/O, returning null for every malformed form above,
