@@ -1756,14 +1756,14 @@ export class DefaultStepRunner implements StepRunner {
             const applicability =
               remediationRequest?.mode === 'prd-policy-applicability' ? remediationRequest : undefined;
             const gapPlan = remediationRequest?.mode === 'gap-plan' ? remediationRequest : undefined;
-            if (gapPlan) {
+            if (gapPlan || applicability) {
               const schemaCandidates = this.configuredProviders.filter(
                 (provider) => this.providerRuntimes!.nativeSchemaCapabilityFor(provider)?.nativeOutputSchema === true,
               );
               if (schemaCandidates.length === 0) {
                 return {
                   success: false,
-                  output: `remediate gap-plan cannot enforce its native output schema: candidate set [${this.configuredProviders.join(', ')}] has no provider declaring nativeSchemaCapability.nativeOutputSchema. Recovery action: select or update a candidate that declares nativeSchemaCapability.nativeOutputSchema.`,
+                  output: `remediate ${gapPlan ? 'gap-plan' : 'PRD policy applicability'} cannot enforce its native output schema: candidate set [${this.configuredProviders.join(', ')}] has no provider declaring nativeSchemaCapability.nativeOutputSchema. Recovery action: select or update a candidate that declares nativeSchemaCapability.nativeOutputSchema.`,
                 };
               }
             }
