@@ -89,8 +89,7 @@ export async function recordDirectPolicyArtifactApproval(input: {
   /** The identity already resolved for this approval; resolved here once when omitted. */
   target?: DirectPolicyApprovalTarget;
 }): Promise<DirectPolicyArtifactApproval | null> {
-  const target =
-    input.target ?? (await resolveDirectPolicyApprovalTarget(input.projectRoot, input.resolveIdentity));
+  const target = input.target ?? (await resolveDirectPolicyApprovalTarget(input.projectRoot, input.resolveIdentity));
   const path = relative(input.projectRoot, input.file);
   if (target === null || path === '' || path.startsWith('..')) return null;
   const receipt: DirectPolicyArtifactApproval = {
