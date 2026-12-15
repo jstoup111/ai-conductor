@@ -2275,7 +2275,10 @@ export class DefaultStepRunner implements StepRunner {
                     })),
                     fresh: {
                       attempt: attemptId,
-                      units: (validated.verdict.coverage ?? []).map((entry) => ({ key: entry.key, attribution: attemptId })),
+                      units: (validated.verdict.coverage ?? []).map((entry) => ({
+                        key: entry.key,
+                        attribution: attemptId,
+                      })),
                       removals: [],
                     },
                   });

@@ -220,7 +220,9 @@ async function buildAssignment(
   const fallback = components.length === 0 ? ['<global>'] : [...new Set(components)].sort();
   const digestFor = async (path: string): Promise<string> => {
     try {
-      return `sha256:${createHash('sha256').update(await readFile(join(worktree, path), 'utf8')).digest('hex')}`;
+      return `sha256:${createHash('sha256')
+        .update(await readFile(join(worktree, path), 'utf8'))
+        .digest('hex')}`;
     } catch {
       return `sha256:${createHash('sha256').update(`absent:${path}`).digest('hex')}`;
     }

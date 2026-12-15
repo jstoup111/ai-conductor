@@ -186,7 +186,8 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await writeVerdict(dir, 'build_review', { satisfied: true, checkedAt: Date.now() });
 
     const prdProjection = await buildPrdAuditProjection(dir, 'add-foo');
-    if (!prdProjection.ok) throw new Error(`fixture could not build PRD replay coverage: ${JSON.stringify(prdProjection.fault)}`);
+    if (!prdProjection.ok)
+      throw new Error(`fixture could not build PRD replay coverage: ${JSON.stringify(prdProjection.fault)}`);
     const prdCoverage = await prdAuditReviewCoverage(prdProjection.projection, 'add-foo');
     await persistPrdAuditVerdict(
       dir,

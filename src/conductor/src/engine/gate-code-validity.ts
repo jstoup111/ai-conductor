@@ -36,7 +36,12 @@ import { resolveGateCodeValidityConfig } from './config.js';
 import { resolveThroughMap } from './rebase-translate.js';
 import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
-import { captureReviewCoverage, compareReviewCoverage, parseReviewCoverage, type ReviewCoverage } from './review-coverage.js';
+import {
+  captureReviewCoverage,
+  compareReviewCoverage,
+  parseReviewCoverage,
+  type ReviewCoverage,
+} from './review-coverage.js';
 import { validReplayPreservationGap } from './replay-preservation-gap.js';
 import { engineContentStamp } from './engine-version-id.js';
 
@@ -153,11 +158,13 @@ export async function currentGateReviewCoverageBinding(
     const projection = await buildPrdAuditProjection(projectRoot, coverage.scope.feature);
     if (!projection.ok) return null;
     const bindings = await prdAuditReviewCoverage(projection.projection, coverage.scope.feature);
-    return captureReviewCoverage(bindings.reviewCoverageInventory, {
-      ...bindings.reviewCoverageAuthority,
-      gate,
-      attempt: coverage.attempt,
-    }) ?? null;
+    return (
+      captureReviewCoverage(bindings.reviewCoverageInventory, {
+        ...bindings.reviewCoverageAuthority,
+        gate,
+        attempt: coverage.attempt,
+      }) ?? null
+    );
   }
   if (gate === 'architecture_review_as_built') {
     const [{ buildAsBuiltProjection }, { asBuiltReviewCoverage }] = await Promise.all([
@@ -172,11 +179,13 @@ export async function currentGateReviewCoverageBinding(
     );
     if (!projection.ok) return null;
     const bindings = await asBuiltReviewCoverage(projection.projection, coverage.scope.feature, head.stdout.trim());
-    return captureReviewCoverage(bindings.reviewCoverageInventory, {
-      ...bindings.reviewCoverageAuthority,
-      gate,
-      attempt: coverage.attempt,
-    }) ?? null;
+    return (
+      captureReviewCoverage(bindings.reviewCoverageInventory, {
+        ...bindings.reviewCoverageAuthority,
+        gate,
+        attempt: coverage.attempt,
+      }) ?? null
+    );
   }
   // Build-review inventories are captured by the rubric coordinator.  Its
   // hunk/dependency references are already current authority; never copy a
@@ -186,9 +195,8 @@ export async function currentGateReviewCoverageBinding(
   // binding changes; preserve that identity rather than converting every
   // historical test fixture into a false engine upgrade. Real writer stamps
   // are the running stamp and therefore compare against it on each replay.
-  const reconstructedEngineStamp = coverage.engineContentStamp === currentEngineContentStamp
-    ? currentEngineContentStamp
-    : coverage.engineContentStamp;
+  const reconstructedEngineStamp =
+    coverage.engineContentStamp === currentEngineContentStamp ? currentEngineContentStamp : coverage.engineContentStamp;
   return {
     ...coverage,
     base: head.stdout.trim(),
