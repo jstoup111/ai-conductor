@@ -133,6 +133,8 @@ export interface PendingRepair {
   receiptId: string;
   charges: Partial<Record<'prd_audit' | 'architecture_review_as_built', PendingRepairGateCharge>>;
   taskIds: string[];
+  /** Event-history prefix captured at ordinary repair admission. */
+  costCheckpoint?: import('./verified-repair-cost.js').FeatureCostCheckpoint;
   /** Authoritative prd_audit criteria that admitted this repair. */
   prdAuditCriteria?: string[];
   /** Frozen review evidence required before the cap exception can be spent. */
@@ -676,6 +678,14 @@ function isPendingRepair(value: unknown): value is PendingRepair {
     Array.isArray(repair.charges)
   )
     return false;
+  if (repair.costCheckpoint !== undefined) {
+    const checkpoint = repair.costCheckpoint as Record<string, unknown>;
+    if (
+      typeof checkpoint !== 'object' || checkpoint === null || Array.isArray(checkpoint) ||
+      !((checkpoint.kind === 'unavailable' && Object.keys(checkpoint).length === 1) ||
+        (checkpoint.kind === 'available' && Number.isSafeInteger(checkpoint.byteLength) && (checkpoint.byteLength as number) >= 0 && typeof checkpoint.sha256 === 'string' && /^[a-f0-9]{64}$/.test(checkpoint.sha256)))
+    ) return false;
+  }
   if (repair.verifiedRepair !== undefined) {
     const evidence = repair.verifiedRepair as Record<string, unknown>;
     if (
@@ -761,7 +771,7 @@ export function isVerifiedRepairEvidence(value: unknown): value is PreviousRepai
   );
 }
 
-function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGrant {
+export function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGrant {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const grant = value as Record<string, unknown>;
   return (

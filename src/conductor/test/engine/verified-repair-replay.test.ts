@@ -1,14 +1,13 @@
 // Covers: task:14
 import { describe, expect, it } from 'vitest';
 
-import { type KickbackLedger, settleVerifiedRepairGrant } from '../../src/engine/kickback-ledger.js';
+import { type KickbackLedger, settleVerifiedRepairGrant, updateKickbackLedger } from '../../src/engine/kickback-ledger.js';
 import { applySettledReceiptToLedger } from '../../src/engine/routing/round-receipt.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { parseRoundId, type RouteRecord } from '../../src/engine/routing/route-types.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeVerifiedRepairBaseline } from '../../src/engine/verified-repair.js';
 import { makeGitRunner } from '../../src/engine/rebase.js';
 import { createRouteRecord } from '../../src/engine/routing/route-record-store.js';
 import { reconcileReceiptLedger, settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
@@ -68,7 +67,7 @@ describe('verified repair settlement replay', () => {
         repairId: 'repair-17',
         settlementId: 'settlement-3',
       };
-      await writeVerifiedRepairBaseline(root, evidence);
+      await updateKickbackLedger(root, (ledger) => ({ ledger: { ...ledger, previousRepair: evidence }, result: undefined }));
       await expect(settleVerifiedRepairGrant(root, grant)).resolves.toBe('granted');
       await expect(settleVerifiedRepairGrant(root, grant)).resolves.toBe('already-granted');
       await expect(settleVerifiedRepairGrant(root, { ...grant, featureId: 'feature-two' })).resolves.toBe('refused');

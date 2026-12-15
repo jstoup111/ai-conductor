@@ -12,11 +12,13 @@ import {
   settlePendingRepair,
   settleVerifiedRepairGrant,
   updateKickbackLedger,
+  isVerifiedRepairEvidence,
+  isVerifiedRepairGrant,
+  issueVerifiedRepairGrant,
 } from '../../src/engine/kickback-ledger.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import {
   readVerifiedRepairBaseline,
-  writeVerifiedRepairBaseline,
   type VerifiedRepairEvidence,
   type VerifiedRepairGrant,
 } from '../../src/engine/verified-repair.js';
@@ -33,6 +35,20 @@ const evidence: VerifiedRepairEvidence = {
     },
   },
 };
+
+async function writeVerifiedRepairBaseline(root: string, baseline: VerifiedRepairEvidence, grant?: VerifiedRepairGrant): Promise<void> {
+  if (!isVerifiedRepairEvidence(baseline) || (grant !== undefined && !isVerifiedRepairGrant(grant)))
+    throw new Error('verified repair baseline evidence and grant must be well-formed');
+  await updateKickbackLedger(root, (ledger) => {
+    let next: typeof ledger = { ...ledger, previousRepair: baseline };
+    if (grant !== undefined) {
+      const issued = issueVerifiedRepairGrant(next, grant);
+      if (issued.kind === 'refused') throw new Error('verified repair grant is already spent or does not match its baseline');
+      next = issued.ledger;
+    }
+    return { ledger: next, result: undefined };
+  });
+}
 
 const grant: VerifiedRepairGrant = {
   version: 1,
