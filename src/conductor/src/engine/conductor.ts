@@ -6731,7 +6731,9 @@ export class Conductor {
           if (admittedPendingRepair !== undefined) {
             admittedPendingRepair = {
               ...admittedPendingRepair,
-              prdAuditCriteria: [...new Set([...(admittedPendingRepair.prdAuditCriteria ?? []), ...existingPrdAuditCriteria])],
+              prdAuditCriteria: [
+                ...new Set([...(admittedPendingRepair.prdAuditCriteria ?? []), ...existingPrdAuditCriteria]),
+              ],
               taskIds: prdAuditRepairTaskIds(admittedPendingRepair.taskIds, boundTaskIds),
             };
             try {

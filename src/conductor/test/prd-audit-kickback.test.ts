@@ -443,7 +443,8 @@ async function createPrdAuditRemediationFixture(input: {
         await persistFixtureProjectedRemediationPlan(
           root,
           options,
-          (input.plannerGaps ??
+          (
+            input.plannerGaps ??
             input.criteria.map((criterion) => ({
               id: criterion,
               disposition: input.existingTask ? 'existing-task' : 'build',
@@ -454,7 +455,8 @@ async function createPrdAuditRemediationFixture(input: {
                 },
               ],
               ...(input.existingTask ? { boundTaskIds: ['1'] } : {}),
-            }))).map((gap) => ({
+            }))
+          ).map((gap) => ({
             ...gap,
             category: gap.disposition === 'halt' ? 'architectural-clarity' : null,
             rationale: `Repair ${gap.id}.`,
@@ -3631,7 +3633,11 @@ describe('prd_audit kickback', () => {
     expect(history).toMatchObject({
       kind: 'present',
       value: {
-        laps: [expect.objectContaining({ repairs: [expect.objectContaining({ criteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] })] })],
+        laps: [
+          expect.objectContaining({
+            repairs: [expect.objectContaining({ criteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] })],
+          }),
+        ],
       },
     });
   });
@@ -3653,7 +3659,11 @@ describe('prd_audit kickback', () => {
     expect(history).toMatchObject({
       kind: 'present',
       value: {
-        laps: [expect.objectContaining({ repairs: [expect.objectContaining({ criteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] })] })],
+        laps: [
+          expect.objectContaining({
+            repairs: [expect.objectContaining({ criteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] })],
+          }),
+        ],
       },
     });
   });
@@ -3670,7 +3680,10 @@ describe('prd_audit kickback', () => {
 
     expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
     const ledger = await readKickbackLedger(fixture.root);
-    expect(ledger.pendingRepair).toMatchObject({ prdAuditCriteria: ['S2.1', 'S2.2'], taskIds: ['rem-prd-audit-append-s21', '2'] });
+    expect(ledger.pendingRepair).toMatchObject({
+      prdAuditCriteria: ['S2.1', 'S2.2'],
+      taskIds: ['rem-prd-audit-append-s21', '2'],
+    });
     const history = await readPrdAuditHistory(fixture.root);
     expect(history).toMatchObject({
       kind: 'present',
