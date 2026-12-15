@@ -5280,6 +5280,22 @@ export class Conductor {
         };
       }
     }
+    // Emit only after the derived disposition is durably projected.  The
+    // identity binds criterion plus immutable evidence, so reused display
+    // numbers cannot collapse independent behaviors in reporting.
+    for (const finding of route.kind === 'none' ? [] : route.findings) {
+      const decision = finding.decision;
+      await this.events.emit({
+        type: 'prd_policy_finding_observed',
+        findingId: createHash('sha256').update(`${finding.criterion}\u0000${finding.summary}`).digest('hex'),
+        criterion: finding.criterion,
+        outcome: decision === 'accept'
+          ? finding.operator === 'ai-conductor-policy-engine' ? 'policy-accept' : 'manual-accept'
+          : decision === 'refuse'
+            ? finding.operator === 'ai-conductor-policy-engine' ? 'policy-refuse' : 'manual-refuse'
+            : 'pending',
+      });
+    }
     return route;
   }
 

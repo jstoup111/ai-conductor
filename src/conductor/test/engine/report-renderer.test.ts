@@ -98,6 +98,16 @@ describe('report-renderer', () => {
     expect(renderReport(eventsPath)).toContain('## Build Review Metrics\nNo build-review metrics recorded');
   });
 
+  it('reports distinct policy findings and every pending operator stop', async () => {
+    await writeFile(eventsPath, makeLines([
+      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-a', criterion: 'NC.1', outcome: 'policy-accept' }, ts: '2026-01-01T00:00:00.000Z' },
+      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' }, ts: '2026-01-01T00:00:01.000Z' },
+      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' }, ts: '2026-01-01T00:00:02.000Z' },
+      { event: { type: 'prd_policy_finding_observed', findingId: 'finding-b', criterion: 'NC.1', outcome: 'pending' }, ts: '2026-01-01T00:00:03.000Z' },
+    ]), 'utf8');
+    expect(renderReport(eventsPath)).toContain('## PRD Policy Coverage\n\nAutomatic resolutions: 1/2\nOperator stops: 3');
+  });
+
   it('merges compose-owned land-gate rejections by timestamp and renders their per-gate counts and latest reasons', async () => {
     await writeFile(
       eventsPath,

@@ -327,8 +327,26 @@ export function renderReport(eventsJsonlPath: string): string {
   const landGateRejections = renderLandGateRejections(events);
   if (landGateRejections !== undefined) sections.push(landGateRejections);
   sections.push(renderBuildReviewMetrics(events));
+  const policyCoverage = renderPrdPolicyCoverage(events);
+  if (policyCoverage !== undefined) sections.push(policyCoverage);
 
   return sections.join('\n\n');
+}
+
+/** Policy coverage is keyed by stable finding identity, never presentation ordinal. */
+function renderPrdPolicyCoverage(events: ParsedEvent[]): string | undefined {
+  const findings = new Map<string, { automatic: boolean; stops: number }>();
+  for (const event of events) {
+    if (event.type !== 'prd_policy_finding_observed' || typeof event.findingId !== 'string') continue;
+    const row = findings.get(event.findingId) ?? { automatic: false, stops: 0 };
+    if (event.outcome === 'policy-accept' || event.outcome === 'policy-refuse') row.automatic = true;
+    if (event.outcome === 'pending') row.stops++;
+    findings.set(event.findingId, row);
+  }
+  if (findings.size === 0) return undefined;
+  const automatic = [...findings.values()].filter((finding) => finding.automatic).length;
+  const stops = [...findings.values()].reduce((total, finding) => total + finding.stops, 0);
+  return `## PRD Policy Coverage\n\nAutomatic resolutions: ${automatic}/${findings.size}\nOperator stops: ${stops}`;
 }
 
 /**

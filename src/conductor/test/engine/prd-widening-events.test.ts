@@ -35,6 +35,24 @@ describe('PRD widening events', () => {
     }).toEqual({ persisted: true, rendered: false });
   });
 
+  it('persists stable policy finding observations without grant passages', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'prd-policy-observation-'));
+    const events = new ConductorEventEmitter();
+    const persister = new EventPersister(join(projectRoot, '.pipeline', 'events.jsonl'), events);
+    try {
+      persister.start();
+      await events.emit({ type: 'prd_policy_finding_observed', findingId: 'sha256:first', criterion: 'NC.1', outcome: 'pending' });
+      await events.emit({ type: 'prd_policy_finding_observed', findingId: 'sha256:second', criterion: 'NC.1', outcome: 'policy-refuse', decisionId: 'decision-1' });
+      persister.stop();
+      const rows = (await readFile(join(projectRoot, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+      expect(rows.map((row) => row.findingId)).toEqual(['sha256:first', 'sha256:second']);
+      expect(JSON.stringify(rows)).not.toContain('governing passage');
+    } finally {
+      persister.stop();
+      await rm(projectRoot, { recursive: true, force: true });
+    }
+  });
+
   it('persists reconciliation source, case, decision, and bounded rejection reason through the registered ledger consumer', async () => {
     const projectRoot = await mkdtemp(join(tmpdir(), 'prd-widening-events-'));
     const events = new ConductorEventEmitter();
