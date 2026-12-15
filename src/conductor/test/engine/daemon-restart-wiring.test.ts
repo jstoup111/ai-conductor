@@ -510,10 +510,7 @@ describe('daemon-cli.ts wiring: createRestartRequester deps injection', () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     const shutdownSamples = ledger.filter(
-      (event) =>
-        event.type === 'daemon_memory_sample' &&
-        event.source === 'daemon' &&
-        event.boundary === 'shutdown',
+      (event) => event.type === 'daemon_memory_sample' && event.source === 'daemon' && event.boundary === 'shutdown',
     );
     expect(shutdownSamples).toHaveLength(1);
     expect(shutdownSamples[0]).toMatchObject({ pid: process.pid });
