@@ -27,9 +27,9 @@
  *       in the same run
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,8 +45,15 @@ import {
   respawnPane as realRespawnPane,
 } from '../../src/engine/daemon-tmux.js';
 import { buildDaemonModeOptions } from '../../src/index.js';
+import { runDaemonMode } from '../../src/daemon-cli.js';
 import type { DaemonCommandOptions } from '../../src/engine/daemon-command.js';
 import { listDaemonSessions } from '../tmux-leak-guard.js';
+import { allInstalledProviderDiscoveryRunner } from './boot-test-helpers.js';
+
+vi.mock('../../src/engine/install-freshness.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../src/engine/install-freshness.js')>();
+  return { ...original, relinkSkillsForSelfBuild: async () => {} };
+});
 
 let workDirs: string[] = [];
 
@@ -466,6 +473,50 @@ describe('daemon-cli.ts wiring: createRestartRequester deps injection', () => {
     // In headless mode (no triggerSelfRestart), process.exit should be called
     expect(exitCalled).toBe(true);
     expect(callOrder).toEqual(['shutdown', 'release', 'exit']);
+  });
+
+  it('persists one daemon-owned shutdown sample before the production headless stale-engine exit', async () => {
+    const projectRoot = await freshDir();
+    const exits: number[] = [];
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      exits.push(code ?? 0);
+    }) as never);
+
+    try {
+      await runDaemonMode({
+        projectRoot,
+        concurrency: 1,
+        baseBranch: 'main',
+        ensureFresh: async () => {},
+        probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
+        providerDiscoveryRunner: allInstalledProviderDiscoveryRunner(),
+        workSource: { discover: async () => [] },
+        watch: false,
+        // Drive the real composition's stale-engine callback while retaining
+        // a bounded scheduler boundary. No trigger means this is headless.
+        runDaemon: async (deps) => {
+          await deps.requestRestart?.({ fromIdentity: 'old-engine', targetIdentity: 'new-engine' });
+          return { processed: [], stoppedReason: 'backlog_drained' };
+        },
+      });
+    } finally {
+      exitSpy.mockRestore();
+    }
+
+    expect(exits).toEqual([0]);
+    const ledger = (await readFile(join(projectRoot, '.daemon', 'events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const shutdownSamples = ledger.filter(
+      (event) =>
+        event.type === 'daemon_memory_sample' &&
+        event.source === 'daemon' &&
+        event.boundary === 'shutdown',
+    );
+    expect(shutdownSamples).toHaveLength(1);
+    expect(shutdownSamples[0]).toMatchObject({ pid: process.pid });
   });
 });
 
