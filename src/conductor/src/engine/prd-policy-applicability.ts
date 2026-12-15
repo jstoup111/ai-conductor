@@ -25,7 +25,7 @@ export type PolicyApplicabilityValidation =
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
-/** Every supplied finding must occur exactly once and each link must name supplied facts. */
+/** Every supplied rule must be assessed against every supplied behavior. */
 export function parsePrdPolicyApplicability(
   raw: unknown,
   findings: readonly PolicyApplicabilityFinding[],
@@ -65,7 +65,7 @@ export function parsePrdPolicyApplicability(
     // A batch is complete only when it accounts for every supplied behavior,
     // not merely every finding.  A finding may contain several independently
     // governed behaviors.
-    const coverage = `${item.findingId}\u0000${item.behavior}`;
+    const coverage = `${item.findingId}\u0000${item.behavior}\u0000${item.ruleId}`;
     if (!finding || !rule || !finding.behaviors.includes(item.behavior) || seen.has(coverage))
       return {
         ok: false,
@@ -87,7 +87,9 @@ export function parsePrdPolicyApplicability(
     });
   }
   const expected = new Set(
-    findings.flatMap((finding) => finding.behaviors.map((behavior) => `${finding.id}\u0000${behavior}`)),
+    findings.flatMap((finding) =>
+      finding.behaviors.flatMap((behavior) => rules.map((rule) => `${finding.id}\u0000${behavior}\u0000${rule.id}`)),
+    ),
   );
   if (seen.size !== expected.size || [...expected].some((coverage) => !seen.has(coverage))) {
     return { ok: false, reason: 'missing-finding' };

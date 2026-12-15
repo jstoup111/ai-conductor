@@ -142,24 +142,25 @@ export async function recordDirectPolicyArtifactApproval(input: {
   return receipt;
 }
 
-function explicitClause(
+function explicitClauses(
   content: string,
   subject: string,
-): { passage: string; limit?: number; unit?: string } | undefined {
+): Array<{ passage: string; limit?: number; unit?: string }> {
   // A deliberately conservative line parser.  Defaults and prose without an
   // explicit limiting/granting verb are not policy clauses.
-  const line = content
+  const lines = content
     .split(/\r?\n/)
-    .find(
+    .filter(
       (candidate) =>
         candidate.includes(subject) && /\b(must not exceed|maximum|may|must|shall not|prohibited)\b/i.test(candidate),
     )
-    ?.trim();
-  if (!line) return undefined;
+    .map((candidate) => candidate.trim());
   // Do not match the fractional tail of a quantity ("1.5 hours" must never
   // become "5 hours"). Unsupported precision remains unquantified.
-  const numeric = line.match(/(?<![\d.])(\d+)(?!\.\d)\s*(tasks?|minutes?|hours?|items?)\b/i);
-  return { passage: line, ...(numeric ? { limit: Number(numeric[1]), unit: numeric[2].toLowerCase() } : {}) };
+  return lines.map((line) => {
+    const numeric = line.match(/(?<![\d.])(\d+)(?!\.\d)\s*(tasks?|minutes?|hours?|items?)\b/i);
+    return { passage: line, ...(numeric ? { limit: Number(numeric[1]), unit: numeric[2].toLowerCase() } : {}) };
+  });
 }
 
 /**
@@ -196,19 +197,19 @@ export async function resolveTrustedPolicyEvidence(input: {
         approval.sha256 === createHash('sha256').update(content).digest('hex'),
     );
     if (!matching) continue;
-    const clause = explicitClause(content, source.subject);
-    if (!clause) continue;
-    evidence.push({
-      sourceId: source.sourceId,
-      subject: source.subject,
-      passage: clause.passage,
-      ...(clause.limit === undefined ? {} : { limit: clause.limit }),
-      ...(clause.unit === undefined ? {} : { unit: clause.unit }),
-      issuer: matching.operator,
-      revision: source.revision,
-      conditions: source.conditions ?? [],
-      scope: source.scope,
-    });
+    for (const clause of explicitClauses(content, source.subject)) {
+      evidence.push({
+        sourceId: source.sourceId,
+        subject: source.subject,
+        passage: clause.passage,
+        ...(clause.limit === undefined ? {} : { limit: clause.limit }),
+        ...(clause.unit === undefined ? {} : { unit: clause.unit }),
+        issuer: matching.operator,
+        revision: source.revision,
+        conditions: source.conditions ?? [],
+        scope: source.scope,
+      });
+    }
   }
   return evidence;
 }

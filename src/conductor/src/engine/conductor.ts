@@ -5199,6 +5199,7 @@ export class Conductor {
         refused: [],
       };
     }
+    const caseRows = prdWideningCasesForState(cases.state);
     // Policy authority is deliberately resolved here, after reconciliation and
     // before the common router.  The approval receipt belongs to the daemon
     // baseline; never infer authority from the mutable candidate worktree.
@@ -5247,14 +5248,16 @@ export class Conductor {
       const ruleKind = (passage: string): PolicyRule['kind'] =>
         /\b(prohibited|shall not|must not)\b/i.test(passage)
           ? 'prohibition'
-          : /\b(must|shall)\b/i.test(passage)
+          : /\b(must not exceed|maximum)\b/i.test(passage)
+            ? 'ceiling'
+            : /\b(must|shall)\b/i.test(passage)
             ? 'requirement'
             : /\b(may|permitted|allowed)\b/i.test(passage)
               ? 'permission'
-              : 'ceiling';
+              : 'requirement';
       const baseRules = evidence.map((item, index): PolicyRule => ({
         id: `${item.sourceId}:${index}`,
-        kind: item.limit === undefined ? ruleKind(item.passage) : 'ceiling',
+        kind: ruleKind(item.passage),
         subject: item.subject,
         scope: item.scope,
         passage: item.passage,
@@ -5262,8 +5265,7 @@ export class Conductor {
         ...(item.unit === undefined ? {} : { unit: item.unit }),
       }));
       let matched = new Map<string, Set<string>>();
-      const needsApplicability = baseRules.some((rule) => rule.kind !== 'ceiling');
-      if (needsApplicability) {
+      if (baseRules.length) {
         const assessment = await this.stepRunner.run('remediate', state ?? ({} as ConductState), {
           remediationRequest: {
             mode: 'prd-policy-applicability',
@@ -5294,17 +5296,19 @@ export class Conductor {
           );
       }
       for (const finding of eligible) {
-        const numeric = finding.evidence.match(/\b(?:to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/i);
+        const numeric = [...finding.evidence.matchAll(/\b(to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/gi)].find(
+          (match) => match[1].toLowerCase() === 'to',
+        );
         const behaviors = [finding.evidence];
         const rules = baseRules
-          .filter((rule) => rule.kind === 'ceiling' || matched.get(finding.criterion)?.has(rule.id))
+          .filter((rule) => matched.get(finding.criterion)?.has(rule.id))
           .map((rule) => ({ ...rule, subject: finding.evidence, scope: 'prd-audit' }));
         const evaluation = evaluatePrdWideningPolicy(
           {
             subject: finding.evidence,
             behaviors,
             scope: 'prd-audit',
-            ...(numeric ? { proposed: Number(numeric[1]), unit: numeric[2]!.toLowerCase() } : {}),
+            ...(numeric ? { proposed: Number(numeric[2]), unit: numeric[3]!.toLowerCase() } : {}),
             ...(/\b(remove|removes|removed|delete|deletes)\b/i.test(finding.evidence) ? { removal: true } : {}),
           },
           rules,
@@ -5312,6 +5316,37 @@ export class Conductor {
         if (evaluation.kind === 'pending') continue;
         const resolved = evidence.find((item) => item.passage === evaluation.rule.passage);
         if (!resolved) continue;
+        const sourceId = prdWideningSourceId(finding);
+        const relationRecord = caseRows.find((candidate) =>
+          candidate.relationships.some((relationship) => relationship.currentSourceId === sourceId),
+        );
+        const relation = relationRecord?.relationships.filter((relationship) => relationship.currentSourceId === sourceId).at(-1);
+        const caseRecord =
+          relation?.kind === 'same-case' ? caseRows.find((candidate) => candidate.id === relation.caseId) : undefined;
+        const original =
+          caseRecord?.originalSources.find((source) => source.sourceId === sourceId) ?? caseRecord?.originalSources[0];
+        const policyCase = isPrdAuditNoOwnerOrdinal(finding.criterion)
+          ? caseRecord && original
+            ? {
+                originalCaseId: caseRecord.id,
+                originalSource: { id: original.sourceId, snapshot: original.snapshot },
+              }
+            : undefined
+          : {};
+        // An automatic result must never become a substitute for an existing
+        // operator decision, and an NC row is meaningless without its offer.
+        if (
+          policyCase === undefined ||
+          decisions.kind === 'valid' &&
+            decisions.state.decisions.some(
+              (decision) =>
+                decision.actor !== 'policy' &&
+                (isPrdAuditNoOwnerOrdinal(finding.criterion)
+                  ? decision.originalCaseId === policyCase.originalCaseId
+                  : decision.criterion === finding.criterion),
+            )
+        )
+          continue;
         const appended = await decisionStore.append({
           criterion: finding.criterion,
           authority: evaluation.kind,
@@ -5326,6 +5361,7 @@ export class Conductor {
             passage: resolved.passage,
             scope: resolved.scope,
           },
+          ...policyCase,
         });
         if (!appended.ok) {
           return {
@@ -5356,7 +5392,7 @@ export class Conductor {
       typed.report,
       typed.relations,
       refreshedDecisions.kind === 'valid' ? refreshedDecisions.state.decisions : [],
-      prdWideningCasesForState(cases.state),
+      caseRows,
     );
     // D8: recorded decisions project into the verdict artifact whichever way
     // the route went. A halted route carries the same findings — including the

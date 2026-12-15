@@ -48,24 +48,30 @@ describe('policy applicability', () => {
     ).toMatchObject({ ok: false });
   });
 
-  it('requires complete per-behavior coverage and rejects only true duplicates', () => {
+  it('requires every rule to cover every behavior and retains multiple matching rules', () => {
     const multi = [{ id: 'f1', behaviors: ['notice', 'export'] }];
+    const multipleRules = [
+      ...rules,
+      { id: 'r2', passage: 'Exporting diagnostics is prohibited.' },
+    ];
     const partial = {
       version: 'v1',
       links: [
         { findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: 'matches', evidence: 'May display notice.' },
       ],
     };
-    expect(parsePrdPolicyApplicability(partial, multi, rules)).toMatchObject({ ok: false, reason: 'missing-finding' });
+    expect(parsePrdPolicyApplicability(partial, multi, multipleRules)).toMatchObject({ ok: false, reason: 'missing-finding' });
     const full = {
       version: 'v1',
       links: [
         { findingId: 'f1', ruleId: 'r1', behavior: 'notice', relation: 'matches', evidence: 'May display notice.' },
+        { findingId: 'f1', ruleId: 'r2', behavior: 'notice', relation: 'mismatch', evidence: 'not applicable' },
         { findingId: 'f1', ruleId: 'r1', behavior: 'export', relation: 'mismatch', evidence: 'not permitted' },
+        { findingId: 'f1', ruleId: 'r2', behavior: 'export', relation: 'matches', evidence: 'Exporting diagnostics is prohibited.' },
       ],
     };
-    expect(parsePrdPolicyApplicability(full, multi, rules)).toMatchObject({ ok: true });
-    expect(parsePrdPolicyApplicability({ ...full, links: [...full.links, full.links[0]] }, multi, rules)).toMatchObject(
+    expect(parsePrdPolicyApplicability(full, multi, multipleRules)).toMatchObject({ ok: true });
+    expect(parsePrdPolicyApplicability({ ...full, links: [...full.links, full.links[0]] }, multi, multipleRules)).toMatchObject(
       {
         ok: false,
         reason: 'duplicate-finding',
