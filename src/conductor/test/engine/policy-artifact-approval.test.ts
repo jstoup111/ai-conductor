@@ -77,20 +77,47 @@ describe('direct policy artifact approval', () => {
         operator: 'operator',
         targetRevision: 'abc123',
         now: new Date('2026-12-14T00:00:00.000Z'),
+        resolveIdentity: async () => ({ version: 'v1', repository: root, feature: 'feature' }),
       });
 
       expect(receipt).toMatchObject({
-        repository: root.split('/').pop(),
+        repository: root,
         feature: 'feature',
         step: 'plan',
         path: '.docs/plans/approved.md',
         operator: 'operator',
         targetRevision: 'abc123',
       });
-      expect(directPolicyApprovalStorePath(featureRoot)).toBe(
+      await expect(directPolicyApprovalStorePath(featureRoot, async () => ({ version: 'v1', repository: root, feature: 'feature' }))).resolves.toBe(
         join(root, '.daemon', 'policy-approvals', 'feature.json'),
       );
-      await expect(readDirectPolicyArtifactApprovals(featureRoot)).resolves.toEqual([receipt]);
+      await expect(
+        readDirectPolicyArtifactApprovals(featureRoot, async () => ({ version: 'v1', repository: root, feature: 'feature' })),
+      ).resolves.toEqual([receipt]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves approval successful when no feature receipt store is resolvable', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'policy-approval-non-worktree-'));
+    const { prompt } = host([''], 'approved source text');
+    try {
+      await expect(
+        prompt.reviewArtifacts('plan', [join(root, 'approved.md')], async (file, content) => {
+          await expect(
+            recordDirectPolicyArtifactApproval({
+              projectRoot: root,
+              step: 'plan',
+              file,
+              content,
+              operator: 'operator',
+              targetRevision: 'abc123',
+              resolveIdentity: async () => undefined,
+            }),
+          ).resolves.toBeNull();
+        }),
+      ).resolves.toBe('approved');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
