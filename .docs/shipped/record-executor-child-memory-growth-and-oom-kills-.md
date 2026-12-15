@@ -4,6 +4,37 @@ spec_hash: 02640593e797d36a119bce344b2df2e79b5419bcb89450ff4443831be42c7f06
 pr: https://github.com/jstoup111/ai-conductor/pull/3849
 shipped: 2026-12-15
 engine_version: 20261214T014106Z-144dc8c58653
+findings:
+  - gate: architecture_review_as_built
+    finding: "as-built:16a17afc-3af8-456c-b088-404bfc021d8a:1"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-12-13-process-memory-samples-and-death-attribution decision 2"
+    outcome: remediated
+    summary: "Verified, 100% confidence: daemon-memory.ts:108 and :165 discard successful observations below the recording threshold. The child cache updates only from emitted samples at :186–188, so deaths report the last recorded memory/time rather than the latest observation. Retain successful observations independently of persistence throttling."
+  - gate: architecture_review_as_built
+    finding: "as-built:16a17afc-3af8-456c-b088-404bfc021d8a:2"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-12-13-process-memory-samples-and-death-attribution decision 7"
+    outcome: remediated
+    summary: "Verified, 100% confidence: src/conductor/src/engine/daemon-death-attribution.ts:123 uses only the newest sample's controlGroup. Step-boundary samples omit that field (daemon-memory.ts:294), so a newer step sample hides the preceding interval's recorded group and disables systemd-oomd matching. Recover the predecessor's recorded group while preserving its newest memory/time."
+  - gate: architecture_review_as_built
+    finding: "as-built:16a17afc-3af8-456c-b088-404bfc021d8a:3"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-12-13-process-memory-samples-and-death-attribution decision 4"
+    outcome: remediated
+    summary: "Verified, 99% confidence: src/conductor/src/daemon-cli.ts:1616 emits predecessor attribution before the rendering subscriber starts at :1724. The subscriber registers live listeners without replay (ui/subscriber.ts:33–71), so predecessor deaths persist but never reach the promised daemon log. Install rendering before attribution."
+  - gate: architecture_review_as_built
+    finding: "as-built:16a17afc-3af8-456c-b088-404bfc021d8a:4"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-12-13-process-memory-samples-and-death-attribution decision 4"
+    outcome: remediated
+    summary: "Verified, 99% confidence: src/conductor/src/engine/child-feature-executor.ts:172 emits heap-exhaustion attribution without consulting latestMemory or including known memory/time. Only the SIGKILL branch reads that cache at :186. Include available observations for heap-abort events too."
+  - gate: architecture_review_as_built
+    finding: "as-built:16a17afc-3af8-456c-b088-404bfc021d8a:5"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-12-13-process-memory-samples-and-death-attribution decision 6"
+    outcome: remediated
+    summary: "Verified, 99% confidence: src/conductor/src/engine/child-feature-executor.ts:201 and :203 omit available last-observed memory from unexplained and unconfirmed SIGKILL outcome reasons. D6 requires the dispatch error reason to name the cause and that memory; currently only confirmed OOM reasons do so."
 ---
 
 ## Cost
