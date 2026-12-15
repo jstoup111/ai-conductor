@@ -157,47 +157,41 @@ export async function acquireMarkerMutationLock(
     // Revalidate the exact owner immediately before moving the directory. A
     // replacement lock is never moved by a contender that observed stale data.
     if (serialized && (await readFile(ownerPath, 'utf8').catch(() => '')) !== serialized) return false;
-    // Claim ownership of reclamation inside the stale directory before moving
-    // it.  The mkdir is the compare-and-swap: once it succeeds, no other
-    // contender that observed this owner may move a subsequently published
-    // replacement lock.  A process that dies after this point leaves an
-    // incomplete directory, which is deliberately eligible for reclamation
-    // on a later bounded pass.
-    const claim = join(path, '.reclaiming');
-    const temporaryClaim = `${claim}.new-${token}`;
+    // Claims are immutable, and are named after the exact dead predecessor.
+    // In particular, never delete a stale claimant in place: another contender
+    // may already have observed it and be about to use it as its predecessor.
+    // The chain is quarantined with the lock after the one winner moves it.
+    const claimName = (predecessor: FeatureDispatchLeaseOwner | undefined) =>
+      `.reclaiming-${predecessor ? Buffer.from(predecessor.token).toString('base64url') : 'ownerless'}`;
     try {
-      try {
-        // Publish a complete reclamation claim with one rename.  Creating the
-        // claim directory first would leave a window where another contender
-        // could mistake our active reclaim for an abandoned one.
-        await rm(temporaryClaim, { recursive: true, force: true });
-        await mkdir(temporaryClaim);
-        await writeFile(join(temporaryClaim, MARKER_MUTATION_OWNER_FILE), serializedOwner, {
-          encoding: 'utf8',
-          flag: 'wx',
-        });
-        await rename(temporaryClaim, claim);
-      } catch (error) {
-        if (!isAlreadyExists(error)) throw error;
-        const claimant = parseOwner(await readFile(join(claim, MARKER_MUTATION_OWNER_FILE), 'utf8').catch(() => ''));
-        if (claimant && (await isLiveOwner(claimant))) return false;
-        // An interrupted reclamation is itself stale.  Removing only its
-        // private claim lets this contender claim the same old directory;
-        // it never touches the canonical lock until it owns that claim.
-        await rm(claim, { recursive: true, force: true });
-        await rm(temporaryClaim, { recursive: true, force: true });
-        await mkdir(temporaryClaim);
-        await writeFile(join(temporaryClaim, MARKER_MUTATION_OWNER_FILE), serializedOwner, {
-          encoding: 'utf8',
-          flag: 'wx',
-        });
-        await rename(temporaryClaim, claim);
+      let predecessor = existing;
+      let claim = '';
+      let wonClaim = false;
+      // A crashed claimant becomes the next predecessor.  The limit bounds a
+      // malicious/corrupt chain without a clock read or another wait budget.
+      for (let depth = 0; depth < 8; depth += 1) {
+        claim = join(path, claimName(predecessor));
+        const temporaryClaim = `${claim}.new-${token}`;
+        try {
+          await writeFile(temporaryClaim, serializedOwner, { encoding: 'utf8', flag: 'wx' });
+          await link(temporaryClaim, claim);
+          wonClaim = true;
+          break;
+        } catch (error) {
+          if (!isAlreadyExists(error)) throw error;
+          const claimant = parseOwner(await readFile(claim, 'utf8').catch(() => ''));
+          if (!claimant || (await isLiveOwner(claimant))) return false;
+          predecessor = claimant;
+        } finally {
+          await rm(temporaryClaim, { force: true }).catch(() => {});
+        }
       }
+      if (!wonClaim) return false;
       // A live or replacement owner may have appeared while we claimed the
       // directory.  Never move it unless the exact owner we inspected is
       // still present (an absent/unreadable owner is the stale value '').
       if ((await readFile(ownerPath, 'utf8').catch(() => '')) !== serialized) {
-        await rm(claim, { recursive: true, force: true }).catch(() => {});
+        if ((await readFile(claim, 'utf8').catch(() => '')) === serializedOwner) await unlink(claim).catch(() => {});
         return false;
       }
       const quarantine = `${path}.reclaim-${token}`;
@@ -205,7 +199,6 @@ export async function acquireMarkerMutationLock(
       await rm(quarantine, { recursive: true, force: true });
       return true;
     } catch {
-      await rm(temporaryClaim, { recursive: true, force: true }).catch(() => {});
       return false;
     }
   };
@@ -227,8 +220,12 @@ export async function acquireMarkerMutationLock(
       return {
         async release() {
           try {
-            if ((await readFile(ownerPath, 'utf8')) === serializedOwner)
-              await rm(path, { recursive: true, force: true });
+            if ((await readFile(ownerPath, 'utf8')) !== serializedOwner) return;
+            // Detach our exact directory before recursive deletion. A later
+            // cleanup can then never reach a new lock published at `path`.
+            const retired = `${path}.release-${token}`;
+            await rename(path, retired);
+            await rm(retired, { recursive: true, force: true });
           } catch {
             // A missing or replaced lock is no longer ours to release.
           }

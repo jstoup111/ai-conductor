@@ -314,13 +314,19 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
     const pipeline = join(root, '.pipeline');
     await actual.mkdir(pipeline, { recursive: true });
-    await actual.writeFile(join(pipeline, 'HALT.verified-rebase-clear-body-id'), 'replacement halt\n');
-    await actual.writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-body-id'), 'needs-human');
+    await actual.writeFile(
+      join(pipeline, 'HALT.verified-rebase-clear-body-id'),
+      'Rebase recovery generation: generation-id\nreplacement halt\n',
+    );
+    await actual.writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-body-id'), 'rebase-recovery');
+    await actual.writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-body-id'), 'generation-id');
     await actual.writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'mechanical');
 
     await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
-    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe('replacement halt\n');
-    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('needs-human');
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(
+      'Rebase recovery generation: generation-id\nreplacement halt\n',
+    );
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery');
     await expect(readFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'utf8')).resolves.toBe(
       'mechanical',
     );

@@ -60,6 +60,8 @@ export async function clearRebaseRecoveryHaltIfGeneration(worktreePath: string, 
   const claimId = randomUUID();
   const claim = `${haltPath}${VERIFIED_REBASE_CLEAR_CLAIM}${claimId}`;
   const classClaim = `${classPath}${VERIFIED_REBASE_CLEAR_CLAIM}${claimId}`;
+  const generationClaim = `${join(worktreePath, '.pipeline', 'HALT.generation')}${VERIFIED_REBASE_CLEAR_CLAIM}${claimId}`;
+  let bodyMoved = false;
   const restore = async (from: string, to: string): Promise<void> => {
     await link(from, to).catch(() => undefined);
     await unlink(from).catch(() => undefined);
@@ -68,7 +70,12 @@ export async function clearRebaseRecoveryHaltIfGeneration(worktreePath: string, 
   try {
     if ((await readRebaseRecoveryHaltGeneration(worktreePath)).trim() !== generation) return false;
     if ((await readFile(classPath, 'utf8')).trim() !== 'rebase-recovery') return false;
+    // Persist proof before moving either half.  The class moves first so a
+    // crash can leave only an unclassified canonical body, never a bad pair.
+    await writeFile(generationClaim, generation, { encoding: 'utf8', flag: 'wx' });
+    await rename(classPath, classClaim);
     await rename(haltPath, claim);
+    bodyMoved = true;
 
     // The claimed bytes, not a pre-rename observation, are the generation we
     // are entitled to clear.
@@ -88,24 +95,23 @@ export async function clearRebaseRecoveryHaltIfGeneration(worktreePath: string, 
       await unlink(claim).catch(() => undefined);
       return false;
     }
-    await rename(classPath, classClaim);
-    if (
-      await readFile(haltPath, 'utf8').then(
-        () => true,
-        () => false,
-      )
-    ) {
-      await restore(classClaim, classPath);
-      await unlink(claim).catch(() => undefined);
-      return false;
-    }
     await rename(claim, join(worktreePath, '.pipeline', 'HALT.cleared'));
     await unlink(classClaim).catch(() => undefined);
+    await unlink(generationClaim).catch(() => undefined);
     return true;
   } catch {
     // A concurrent writer or an ordinary filesystem failure retains the HALT.
-    await restore(classClaim, classPath);
-    await restore(claim, haltPath);
+    const claimedBody = await readFile(claim, 'utf8').catch(() => undefined);
+    if (bodyMoved) await restore(claim, haltPath);
+    // If the body move never happened, the canonical body is still the one
+    // whose class we captured. Once it did happen, restore the class only
+    // when the canonical bytes are the claimed bytes; a writer's replacement
+    // therefore remains unclassified instead of inheriting the old class.
+    if (
+      !bodyMoved ||
+      (claimedBody !== undefined && (await readFile(haltPath, 'utf8').catch(() => undefined)) === claimedBody)
+    )
+      await restore(classClaim, classPath);
     return false;
   }
 }
@@ -134,33 +140,51 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
         return false;
       const entries = await readdir(pipeline).catch(() => [] as string[]);
       const prefix = `HALT${VERIFIED_REBASE_CLEAR_CLAIM}`;
-      const bodyClaim = entries.find((entry) => entry.startsWith(prefix));
-      if (!bodyClaim) return false;
+      const bodyClaims = entries.filter((entry) => entry.startsWith(prefix)).sort();
+      if (!bodyClaims.length) return false;
+      const proofFor = async (bodyClaim: string): Promise<boolean> => {
+        const suffix = bodyClaim.slice(prefix.length);
+        const [body, claimedClass, claimedGeneration] = await Promise.all([
+          readFile(join(pipeline, bodyClaim), 'utf8').catch(() => ''),
+          readFile(join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`), 'utf8').catch(() => ''),
+          readFile(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`), 'utf8').catch(() => ''),
+        ]);
+        return (
+          claimedClass.trim() === 'rebase-recovery' &&
+          new RegExp(`^${REBASE_RECOVERY_GENERATION_PREFIX}([^\\s]+)$`, 'm').exec(body)?.[1] === claimedGeneration.trim()
+        );
+      };
+      const candidates = await Promise.all(bodyClaims.map(async (body) => ({ body, proven: await proofFor(body) })));
+      candidates.sort((left, right) => Number(left.proven) - Number(right.proven) || left.body.localeCompare(right.body));
+      const bodyClaim = candidates[0].body;
       const suffix = bodyClaim.slice(prefix.length);
       const claimedBody = join(pipeline, bodyClaim);
-      // Publish with links, rather than rename-after-an-existence-check.  A
-      // link either claims the absent canonical name or fails with EEXIST;
-      // it can never replace a newly published marker in the small window.
-      // Establish the class first, then the body, so a restored body never
-      // becomes paired with an unrelated class.
       const claimedClass = join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`);
-      let linkedClass = false;
-      let conflictingCanonicalClass = false;
+      const claimedGeneration = join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`);
+      // A canonical class is unproven while its body is absent. Remove it
+      // before linking any claim, then recheck the writer-owned body name.
       if (
-        await readFile(claimedClass, 'utf8').then(
+        await readFile(haltPath, 'utf8').then(
           () => true,
           () => false,
         )
-      ) {
+      )
+        return false;
+      await unlink(classPath).catch(() => undefined);
+      if (
+        await readFile(haltPath, 'utf8').then(
+          () => true,
+          () => false,
+        )
+      )
+        return false;
+      let linkedClass = false;
+      if (candidates[0].proven) {
         try {
           await link(claimedClass, classPath);
           linkedClass = true;
         } catch {
-          // A body cannot inherit an already-canonical class: it may belong
-          // to a different, interrupted writer.  Restore the body without a
-          // classification instead, which retains the blocker without
-          // creating a false body/class pair.
-          conflictingCanonicalClass = true;
+          // Restoring unclassified is safe when class proof cannot publish.
         }
       }
       try {
@@ -181,7 +205,7 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
       }
       await unlink(claimedBody).catch(() => undefined);
       if (linkedClass) await unlink(claimedClass).catch(() => undefined);
-      if (conflictingCanonicalClass) await unlink(classPath).catch(() => undefined);
+      await unlink(claimedGeneration).catch(() => undefined);
       return true;
     } finally {
       await lock.release();

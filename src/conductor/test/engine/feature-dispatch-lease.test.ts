@@ -159,12 +159,67 @@ describe('feature dispatch lease', () => {
       await second?.release();
     });
 
+    it.each([
+      ['a dead owner', JSON.stringify({ host: 'local-host', pid: 456, processStartTime: 'dead', token: 'dead', purpose: 'marker mutation' })],
+      ['a missing owner', undefined],
+      ['an unreadable owner', 'not json'],
+    ])('allows only one contender to reclaim %s after both observed it', async (_label, staleOwner) => {
+      const repositoryRoot = await createRepository();
+      const path = markerLockPath(repositoryRoot);
+      await mkdir(path, { recursive: true });
+      if (staleOwner !== undefined) await writeFile(join(path, 'marker-owner.json'), staleOwner);
+      let arrived = 0;
+      let markArrived!: () => void;
+      const bothArrived = new Promise<void>((resolve) => {
+        markArrived = resolve;
+      });
+      let releaseFirst!: () => void;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let releaseSecond!: () => void;
+      const secondGate = new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      });
+      const contender = (pid: number, token: string, gate: Promise<void>) =>
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 0, {
+          hostname: () => 'local-host',
+          pid,
+          newToken: () => token,
+          processStartTime: async (candidate) => {
+            const waitAt = staleOwner !== undefined && staleOwner !== 'not json' ? 456 : pid;
+            if (candidate === waitAt) {
+              arrived += 1;
+              if (arrived === 2) markArrived();
+              await gate;
+              return candidate === pid ? `${token}-start` : undefined;
+            }
+            if (candidate === 123) return 'first-start';
+            if (candidate === 124) return 'second-start';
+            return undefined;
+          },
+        });
+      const first = contender(123, 'first', firstGate);
+      const second = contender(124, 'second', secondGate);
+      await bothArrived;
+      releaseFirst();
+      const firstResult = await first;
+      releaseSecond();
+      const secondResult = await second;
+      expect([firstResult, secondResult].filter(Boolean)).toHaveLength(1);
+      const winner = firstResult ?? secondResult;
+      await expect(readFile(join(path, 'marker-owner.json'), 'utf8')).resolves.toContain(
+        firstResult ? 'first' : 'second',
+      );
+      await winner?.release();
+    });
+
     it('recovers an interrupted reclamation claim before acquiring the lock', async () => {
       const repositoryRoot = await createRepository();
       const path = markerLockPath(repositoryRoot);
-      await mkdir(join(path, '.reclaiming'), { recursive: true });
+      await mkdir(path, { recursive: true });
       await writeFile(
-        join(path, '.reclaiming', 'marker-owner.json'),
+        join(path, '.reclaiming-ownerless'),
         JSON.stringify({
           host: 'local-host',
           pid: 456,
@@ -188,7 +243,7 @@ describe('feature dispatch lease', () => {
     it('does not displace a live reclamation claim', async () => {
       const repositoryRoot = await createRepository();
       const path = markerLockPath(repositoryRoot);
-      await mkdir(join(path, '.reclaiming'), { recursive: true });
+      await mkdir(path, { recursive: true });
       await writeFile(join(path, 'marker-owner.json'), 'not json');
       const claimant = {
         host: 'local-host',
@@ -197,7 +252,7 @@ describe('feature dispatch lease', () => {
         token: 'reclaiming',
         purpose: 'marker mutation',
       };
-      await writeFile(join(path, '.reclaiming', 'marker-owner.json'), JSON.stringify(claimant));
+      await writeFile(join(path, '.reclaiming-ownerless'), JSON.stringify(claimant));
 
       await expect(
         acquireMarkerMutationLock(
@@ -207,9 +262,7 @@ describe('feature dispatch lease', () => {
           markerOptions({ 123: 'start', 456: 'live-start' }, 'other'),
         ),
       ).resolves.toBeUndefined();
-      await expect(readFile(join(path, '.reclaiming', 'marker-owner.json'), 'utf8')).resolves.toBe(
-        JSON.stringify(claimant),
-      );
+      await expect(readFile(join(path, '.reclaiming-ownerless'), 'utf8')).resolves.toBe(JSON.stringify(claimant));
     });
 
     it('acquires when a live owner releases during the bounded wait', async () => {
