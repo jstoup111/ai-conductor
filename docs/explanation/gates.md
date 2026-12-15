@@ -836,6 +836,12 @@ provider name and its bounded exit facts, suffixed `(expansion round)` or `(corr
 those rounds. The plan index is capped at 1,024 entries; a larger plan halts as an adjudication
 context `field-overflow`.
 
+Each selected task body can occupy up to 16 KiB (16,384 UTF-8 bytes). If a body exceeds that
+limit, adjudication stops before dispatch and the `field-overflow` reason names the task ID,
+the measured byte count and the limit. The engine keeps each accepted body intact. Short fields
+such as finding summaries and task titles retain their 8,000-byte limit. The entire serialized
+context must still fit in 256 KiB, including on expansion.
+
 Each prior case carries engine-computed `bindableDispositions`: the dispositions a row binding it
 through `existingCaseId` may use. A carry-eligible case accepts every non-escalation disposition. An
 `act` case accepts `act`; with an applied action it also accepts `defer`, and while still open and

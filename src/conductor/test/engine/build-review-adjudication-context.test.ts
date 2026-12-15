@@ -1247,6 +1247,46 @@ describe('build-review adjudication context', () => {
     expect(result.ok && Buffer.byteLength(JSON.stringify(result.context))).toBeGreaterThan(128 * 1024);
   });
 
+  // Covers: S1.6
+  it('preserves a 16,384-byte task contract and names the offending task one UTF-8 byte over', () => {
+    const atLimit = 'é'.repeat(8_192);
+    const assemble = (contract: string) =>
+      assembleBuildReviewAdjudicationContext({
+        aggregate: customAggregate(),
+        priorCases: [],
+        taskStatus: {
+          path: '.pipeline/task-status.json',
+          tasks: [
+            { id: '27', status: 'completed' },
+            { id: '28', status: 'in_progress' },
+            { id: '29', status: 'completed' },
+          ],
+        },
+        planContract: {
+          path: '.docs/plans/example.md',
+          pointers: [],
+          admittedTaskContracts: [
+            { id: '27', contract: 'Validate the input.' },
+            { id: '28', contract },
+            { id: '29', contract: 'Verify the output.' },
+          ],
+        },
+      });
+
+    const accepted = assemble(atLimit);
+    expect.soft(accepted.ok).toBe(true);
+    if (accepted.ok) {
+      expect(accepted.context.planContract.admittedTaskContracts).toContainEqual({ id: '28', contract: atLimit });
+    }
+
+    const rejected = assemble(`${atLimit}x`);
+    expect(rejected.ok).toBe(false);
+    if (rejected.ok) return;
+    const message = describeBuildReviewAdjudicationContextStop(rejected.stop);
+    expect.soft(message).toMatch(/\b28\b/);
+    expect(message).toContain('16385 > 16384');
+  });
+
   it('serializes the complete bounded task index independently of supplied bodies', () => {
     const result = assembleBuildReviewAdjudicationContext({
       aggregate: aggregate(finding('current')),

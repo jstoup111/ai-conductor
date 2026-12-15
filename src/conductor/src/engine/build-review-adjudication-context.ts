@@ -31,6 +31,7 @@ export const BUILD_REVIEW_ADJUDICATION_CONTEXT_LIMITS = Object.freeze({
   maxEvidenceLocations: 64,
   maxReferenceBytes: 256,
   maxTextBytes: 8_000,
+  maxTaskContractBytes: 16 * 1024,
   maxSerializedBytes: 256 * 1024,
 });
 
@@ -227,6 +228,7 @@ export type BuildReviewAdjudicationContextStop =
       readonly limit: number;
       readonly actual: number;
       readonly caseId?: string;
+      readonly taskId?: string;
     }
   | { readonly code: 'unrepresentable-prior-case'; readonly caseId: string; readonly field: string }
   | { readonly code: 'serialized-byte-overflow'; readonly limit: number; readonly actual: number };
@@ -370,7 +372,8 @@ function validateAdmissionScope(
   for (const task of planContract.admittedTaskContracts) {
     const id = boundedString(task?.id, LIMITS.maxReferenceBytes, 'admitted-task-contract', 'id');
     if (id) return id;
-    const contract = boundedString(task?.contract, LIMITS.maxTextBytes, 'admitted-task-contract', 'contract');
+    const contract = boundedString(task?.contract, LIMITS.maxTaskContractBytes, 'admitted-task-contract', 'contract');
+    if (contract?.code === 'field-overflow') return { ...contract, taskId: task.id };
     if (contract) return contract;
     if (contractIds.has(task.id)) return { code: 'missing-scope-evidence', subject: 'admitted-task-contracts' };
     contractIds.add(task.id);
@@ -776,8 +779,10 @@ export function describeBuildReviewAdjudicationContextStop(stop: BuildReviewAdju
       return stop.code;
     case 'missing-scope-evidence':
       return `${stop.code} (${stop.subject})`;
-    case 'field-overflow':
-      return `${stop.code} (${stop.subject}${stop.caseId === undefined ? '' : ` ${stop.caseId}`}.${stop.field}: ${stop.actual} > ${stop.limit})`;
+    case 'field-overflow': {
+      const id = stop.taskId ?? stop.caseId;
+      return `${stop.code} (${stop.subject}${id === undefined ? '' : ` ${id}`}.${stop.field}: ${stop.actual} > ${stop.limit})`;
+    }
     case 'unrepresentable-prior-case':
       return `${stop.code} (${stop.caseId}.${stop.field})`;
     case 'serialized-byte-overflow':
