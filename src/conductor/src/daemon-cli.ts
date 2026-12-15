@@ -561,6 +561,8 @@ interface DaemonOtelSignalHandlerOptions {
   activeDispatchVisualizers?: DaemonDispatchVisualizers;
   processAdapter?: DaemonProcessAdapter;
   awaitStop?: AwaitDaemonOtelStop;
+  /** Records the daemon's final memory sample before a signal is re-raised. */
+  recordShutdown?: () => Promise<void>;
 }
 
 async function stopActiveDispatchVisualizers(active: DaemonDispatchVisualizers): Promise<void> {
@@ -584,6 +586,14 @@ function installDaemonOtelFlushThenReraise(
     if (handling) return;
     handling = true;
     try {
+      // The final sample must precede every bounded flush: a wedged exporter
+      // must not erase the memory evidence for an operator-initiated stop.
+      try {
+        await options.recordShutdown?.();
+      } catch {
+        // Sampling evidence is best-effort; preserve the existing flush and
+        // signal disposition even when its recorder fails.
+      }
       await awaitStop(Promise.resolve().then(flush), DAEMON_OTEL_SIGHUP_STOP_TIMEOUT_MS);
     } catch {
       // The signal must retain its normal behavior even when the exporter
@@ -810,7 +820,7 @@ export function stripAnsi(s: string): string {
  * @param log - logging function
  * @param lock - lock object with releaseSync method
  * @param process - Node process object (injected for testability)
- * @param deps - optional dependencies: { relink, triggerSelfRestart }
+ * @param deps - optional dependencies: { relink, triggerSelfRestart, recordShutdown }
  * @returns RestartRequester function
  */
 export function createRestartRequester(
@@ -821,11 +831,20 @@ export function createRestartRequester(
   deps?: {
     relink?: () => Promise<void>;
     triggerSelfRestart?: () => Promise<void>;
+    recordShutdown?: () => Promise<void>;
   },
 ): RestartRequester {
   return async (opts: { fromIdentity: string | null; targetIdentity: string | null }) => {
     const triggerSelfRestart = deps?.triggerSelfRestart;
     const isSessionHosted = triggerSelfRestart !== undefined;
+    const recordHeadlessShutdown = async (): Promise<void> => {
+      try {
+        await deps?.recordShutdown?.();
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        log(`shutdown sample failed: ${detail}`);
+      }
+    };
 
     // Step 1: Call relink if provided (Task 5: separate error handling for relink)
     if (deps?.relink) {
@@ -840,6 +859,7 @@ export function createRestartRequester(
           return { fired: false };
         }
         // In headless mode: release lock and exit(1)
+        await recordHeadlessShutdown();
         lock.releaseSync();
         process.exit(1);
         return { fired: false }; // Never reached but clarifies intent
@@ -864,6 +884,7 @@ export function createRestartRequester(
       const detail = err instanceof Error ? err.message : String(err);
       log(`marker write failed: ${detail}`);
       if (!isSessionHosted) {
+        await recordHeadlessShutdown();
         lock.releaseSync();
         process.exit(1);
       }
@@ -890,6 +911,7 @@ export function createRestartRequester(
       return { fired: true };
     } else {
       // Headless: release lock and exit(0)
+      await recordHeadlessShutdown();
       lock.releaseSync();
       process.exit(0);
       return { fired: true };
@@ -1653,6 +1675,11 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   const removeDaemonOtelSighupHandler = installDaemonOtelSighupHandler({
     daemonOtel,
     activeDispatchVisualizers,
+    // This closure is deliberately late-bound: handlers are installed before
+    // the process sampler is composed below.
+    recordShutdown: async () => {
+      await recordDaemonShutdown?.();
+    },
     ...(opts.processAdapter ? { processAdapter: opts.processAdapter } : {}),
     ...(opts.awaitDaemonOtelStop ? { awaitStop: opts.awaitDaemonOtelStop } : {}),
   });
@@ -1660,6 +1687,9 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
   // the daemon drain); the daemon keeps the best-effort Ctrl-C flush.
   const removeDaemonOtelSigintHandler = installDaemonOtelSigintHandler({
     activeDispatchVisualizers,
+    recordShutdown: async () => {
+      await recordDaemonShutdown?.();
+    },
     ...(opts.processAdapter ? { processAdapter: opts.processAdapter } : {}),
     ...(opts.awaitDaemonOtelStop ? { awaitStop: opts.awaitDaemonOtelStop } : {}),
   });
@@ -2293,6 +2323,9 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
         (reason) => log(`[daemon] root relink deferred: ${reason}`),
       ),
     triggerSelfRestart,
+    recordShutdown: async () => {
+      await recordDaemonShutdown?.();
+    },
   });
 
   // Task 11: Create the suppression check wrapper that binds projectRoot

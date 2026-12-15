@@ -1245,4 +1245,36 @@ describe('Task 4 (RED) — RestartRequester returns { fired: boolean }', () => {
 
     writeSpy.mockRestore();
   });
+
+  it.each([
+    ['successful headless restart', 'success', 0, false],
+    ['headless relink failure', 'relink-failure', 1, false],
+    ['headless marker-write failure', 'marker-failure', 1, false],
+    ['headless restart with failed recorder', 'success', 0, true],
+  ] as const)('%s records shutdown before releasing its lock and exiting', async (_name, branch, exitCode, recorderFails) => {
+    const { createRestartRequester } = await import('../../src/daemon-cli.js');
+    const restartIntentModule = await import('../../src/engine/restart-intent.js');
+    const callOrder: string[] = [];
+    const lock = { releaseSync: () => callOrder.push('release') };
+    const process = { exit: (code: number) => callOrder.push(`exit(${code})`) } as unknown as NodeJS.Process;
+    const recordShutdown = async () => {
+      callOrder.push('shutdown');
+      if (recorderFails) throw new Error('sampler unavailable');
+    };
+    const relink = async () => {
+      if (branch === 'relink-failure') throw new Error('relink unavailable');
+    };
+    const writeSpy =
+      branch === 'marker-failure'
+        ? vi.spyOn(restartIntentModule, 'writeRestartMarker').mockRejectedValue(new Error('marker unavailable'))
+        : undefined;
+
+    try {
+      const requester = createRestartRequester(daemonDir, () => {}, lock, process, { relink, recordShutdown });
+      await requester({ fromIdentity: 'old', targetIdentity: 'new' });
+      expect(callOrder).toEqual(['shutdown', 'release', `exit(${exitCode})`]);
+    } finally {
+      writeSpy?.mockRestore();
+    }
+  });
 });

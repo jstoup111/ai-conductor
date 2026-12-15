@@ -303,4 +303,45 @@ describe('Task 18: daemon OTel SIGHUP wiring', () => {
     expect(awaitStop).toHaveBeenCalledOnce();
     expect(probe.calls).toEqual(['on:SIGINT', 'stop:first', 'stop:second', 'off:SIGINT', 'kill:481:SIGINT']);
   });
+
+  it.each(['SIGINT', 'SIGHUP'] as const)(
+    'records exactly one daemon shutdown sample before a hanging flush and re-raises %s',
+    async (signal) => {
+      const probe = processProbe();
+      const ledger: Array<Record<string, unknown>> = [];
+      const recordShutdown = vi.fn(async () => {
+        ledger.push({ type: 'daemon_memory_sample', source: 'daemon', boundary: 'shutdown', pid: probe.adapter.pid });
+      });
+      const awaitStop = vi.fn(async (operation: Promise<void>) => {
+        // Model the bounded timeout without waiting for the deliberately
+        // hanging OTel/visualizer flush.
+        void operation;
+        return 'timed-out' as const;
+      });
+
+      if (signal === 'SIGHUP') {
+        installDaemonOtelSighupHandler({
+          daemonOtel: { stop: () => new Promise<void>(() => {}) },
+          processAdapter: probe.adapter,
+          awaitStop,
+          recordShutdown,
+        });
+      } else {
+        installDaemonOtelSigintHandler({
+          activeDispatchVisualizers: new Set([{ stop: () => new Promise<void>(() => {}) }]),
+          processAdapter: probe.adapter,
+          awaitStop,
+          recordShutdown,
+        });
+      }
+
+      await probe.listeners.get(signal)!();
+
+      expect(recordShutdown).toHaveBeenCalledOnce();
+      expect(ledger).toEqual([
+        { type: 'daemon_memory_sample', source: 'daemon', boundary: 'shutdown', pid: probe.adapter.pid },
+      ]);
+      expect(probe.kill).toHaveBeenCalledWith(probe.adapter.pid, signal);
+    },
+  );
 });

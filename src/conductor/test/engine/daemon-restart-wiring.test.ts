@@ -435,31 +435,37 @@ describe('daemon-cli.ts wiring: createRestartRequester deps injection', () => {
     expect(callOrder).toEqual(['relink', 'trigger']);
   });
 
-  it('verifies createRestartRequester handles missing deps (headless fallback)', async () => {
+  it('wires the shutdown recorder through the headless stale-engine exit before lock release', async () => {
     const { createRestartRequester } = await import('../../src/daemon-cli.js');
 
     const logs: string[] = [];
     const log = (msg: string) => logs.push(msg);
 
-    // Create a mock lock
-    const lockMock = { releaseSync: () => {} };
+    const callOrder: string[] = [];
+    const lockMock = { releaseSync: () => callOrder.push('release') };
 
     // Track if process.exit was called
     let exitCalled = false;
     const processMock = {
       exit: (_code: number) => {
         exitCalled = true;
+        callOrder.push('exit');
       },
     } as unknown as NodeJS.Process;
+    const recordShutdown = async () => {
+      callOrder.push('shutdown');
+    };
 
-    // Create the requester WITHOUT deps (headless mode)
-    const requester = createRestartRequester('/fake/daemon/dir', log, lockMock, processMock, undefined);
+    // No restart trigger makes this the production headless branch; the
+    // sampler is separately injected by runDaemonMode at this seam.
+    const requester = createRestartRequester('/fake/daemon/dir', log, lockMock, processMock, { recordShutdown });
 
     // Trigger a restart — without deps, should write marker and exit(0)
     await requester({ fromIdentity: null, targetIdentity: null });
 
     // In headless mode (no triggerSelfRestart), process.exit should be called
     expect(exitCalled).toBe(true);
+    expect(callOrder).toEqual(['shutdown', 'release', 'exit']);
   });
 });
 
