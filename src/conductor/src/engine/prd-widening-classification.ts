@@ -54,15 +54,18 @@ export function selectEffectivePrdWideningDecision(
         decision.actor !== 'policy' ||
         decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence),
     );
+  const effective = candidates.filter(
+    (decision) =>
+      !candidates.some(
+        (other) => other.supersedes?.id === decision.id && other.supersedes.revision === decision.revision,
+      ),
+  );
+  // Human judgement is the explicit override layer.  A later policy replay
+  // must never displace the latest applicable human revision for either a
+  // story criterion or a reconciled no-owner case.
+  const human = effective.filter((decision) => decision.actor !== 'policy');
   return (
-    candidates
-      .filter(
-        (decision) =>
-          !candidates.some(
-            (other) => other.supersedes?.id === decision.id && other.supersedes.revision === decision.revision,
-          ),
-      )
-      .sort((left, right) => right.revision - left.revision)[0] ??
+    (human.length ? human : effective).sort((left, right) => right.revision - left.revision)[0] ??
     // Keeping the map read makes an invalid dangling supersedes reference inert.
     [...byId.values()].find(() => false)
   );
