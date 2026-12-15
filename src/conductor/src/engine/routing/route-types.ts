@@ -5,6 +5,8 @@ import type { StackedPrsConfig } from '../../types/config.js';
 import type { StepStatus } from '../../types/steps.js';
 import type { ChildId, CommitSha } from '../../types/restack.js';
 import type { HostState, RoundId, RouteKind } from '../../types/routing.js';
+import type { PendingRepair } from '../kickback-ledger.js';
+import type { FeatureCostCheckpoint } from '../verified-repair-cost.js';
 export type { HostState, RoundId, RouteKind };
 
 /** The explicit round bound used by routing-ref teardown. */
@@ -312,6 +314,10 @@ export interface RouteRecord {
   readonly hostReasons?: Readonly<Partial<Record<ChildId, 'derived-already-complete'>>>;
   readonly currentHostIndex: number;
   readonly receipt: RoundReceipt;
+  /** Admission evidence retained until the routed receipt is settled. */
+  readonly verifiedRepair?: NonNullable<PendingRepair['verifiedRepair']>;
+  /** Event-history prefix captured when this ordinary repair was admitted. */
+  readonly costCheckpoint?: FeatureCostCheckpoint;
   /** Required only for the `operator` route kind; rejected on every other kind. */
   readonly operator?: OperatorRouteSection;
   /** Immutable authored-task denominator captured when the route was admitted. */
@@ -674,6 +680,15 @@ function parseOutbox(value: unknown): readonly OutboxEntry[] | undefined {
   return entries.some((entry) => entry === undefined) ? undefined : entries as OutboxEntry[];
 }
 
+function parseFeatureCostCheckpoint(value: unknown): FeatureCostCheckpoint | undefined {
+  if (!isRecord(value) || (value.kind !== 'available' && value.kind !== 'unavailable')) return undefined;
+  if (value.kind === 'unavailable') return Object.keys(value).length === 1 ? { kind: 'unavailable' } : undefined;
+  return typeof value.byteLength === 'number' && Number.isSafeInteger(value.byteLength) && value.byteLength >= 0
+    && typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/.test(value.sha256)
+    ? { kind: 'available', byteLength: value.byteLength, sha256: value.sha256 }
+    : undefined;
+}
+
 function parseRoutedItem(value: unknown): RoutedItem | undefined {
   if (!isRecord(value)) return undefined;
   const findingId = nonEmptyString(value.findingId);
@@ -890,6 +905,8 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
   const hostReasons = value.hostReasons === undefined || hosts === undefined ? undefined : parseHostReasons(value.hostReasons, hosts);
   const outbox = parseOutbox(value.outbox);
   const receipt = parseReceipt(value.receipt);
+  const verifiedRepair = value.verifiedRepair === undefined ? undefined : value.verifiedRepair;
+  const costCheckpoint = value.costCheckpoint === undefined ? undefined : parseFeatureCostCheckpoint(value.costCheckpoint);
   const sealedAuthored = value.sealedAuthored === undefined ? undefined : nonNegativeInteger(value.sealedAuthored);
   const pendingAsBuiltFindings = value.pendingAsBuiltFindings === undefined
     ? undefined
@@ -907,6 +924,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     || (value.fallback !== undefined && fallback === undefined) || (value.reroute !== undefined && !reroute)
     || (value.sealedAuthored !== undefined && sealedAuthored === undefined)
     || (value.pendingAsBuiltFindings !== undefined && pendingAsBuiltFindings === undefined)
+    || (value.costCheckpoint !== undefined && costCheckpoint === undefined)
     || (value.leafReturn !== undefined && leafReturn === undefined)
     || (value.operator !== undefined && operator === undefined)
     || (value.hostReasons !== undefined && hostReasons === undefined)
@@ -927,6 +945,8 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     ...(hostReasons === undefined ? {} : { hostReasons }),
     currentHostIndex,
     receipt,
+    ...(verifiedRepair === undefined ? {} : { verifiedRepair: verifiedRepair as NonNullable<PendingRepair['verifiedRepair']> }),
+    ...(costCheckpoint === undefined ? {} : { costCheckpoint }),
     ...(operator === undefined ? {} : { operator }),
     ...(sealedAuthored === undefined ? {} : { sealedAuthored }),
     ...(pendingAsBuiltFindings === undefined ? {} : { pendingAsBuiltFindings }),

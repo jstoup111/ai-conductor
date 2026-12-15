@@ -6,10 +6,12 @@ import type { StackedPrsConfig } from '../../types/config.js';
 import type { ChildId } from '../child-context.js';
 import {
   readKickbackLedger,
+  isUnreadableKickbackLedger,
   MAX_KICKBACKS_PER_GATE,
   updateKickbackLedger,
   withKickbackLedgerLease,
   writeKickbackLedgerUnlocked,
+  issueVerifiedRepairGrant,
   type KickbackLedger,
   type PendingRepairSettlementBudget,
 } from '../kickback-ledger.js';
@@ -119,32 +121,42 @@ type GrantRoutedRepairCreditResult =
 export async function grantRoutedRepairCredit(
   input: RoutedRepairCreditInput,
 ): Promise<{ readonly kind: 'granted' | 'already-granted' | 'refused'; readonly detail?: string }> {
-  return updateKickbackLedger<GrantRoutedRepairCreditResult>(input.projectRoot, (ledger) => {
-    const existing = ledger.routedRepairCredit;
-    if (existing?.roundId === input.roundId) {
-      // Resume observes a prior spend; it must not turn a converged round
-      // into a new admission refusal or mint another allowance.
-      return { result: { kind: 'already-granted' } };
-    }
-    // Credits are scoped by round.  An unspent prior round must never deny a
-    // later admitted repair its own allowance.
-    return {
-      ledger: { ...ledger, routedRepairCredit: { roundId: input.roundId } },
-      result: { kind: 'granted' },
-    };
-  }, undefined, input.child);
+  return updateKickbackLedger<GrantRoutedRepairCreditResult>(
+    input.projectRoot,
+    (ledger) => {
+      const existing = ledger.routedRepairCredit;
+      if (existing?.roundId === input.roundId) {
+        // Resume observes a prior spend; it must not turn a converged round
+        // into a new admission refusal or mint another allowance.
+        return { result: { kind: 'already-granted' } };
+      }
+      // Credits are scoped by round.  An unspent prior round must never deny a
+      // later admitted repair its own allowance.
+      return {
+        ledger: { ...ledger, routedRepairCredit: { roundId: input.roundId } },
+        result: { kind: 'granted' },
+      };
+    },
+    undefined,
+    input.child,
+  );
 }
 
 /** Spend the routed repair's single extra cumulative build-review lap. */
 export async function consumeRoutedRepairCredit(input: RoutedRepairCreditInput): Promise<boolean> {
-  return updateKickbackLedger(input.projectRoot, (ledger) => {
-    const credit = ledger.routedRepairCredit;
-    if (credit?.roundId !== input.roundId || credit.consumed === true) return { result: false };
-    return {
-      ledger: { ...ledger, routedRepairCredit: { ...credit, consumed: true } },
-      result: true,
-    };
-  }, undefined, input.child);
+  return updateKickbackLedger(
+    input.projectRoot,
+    (ledger) => {
+      const credit = ledger.routedRepairCredit;
+      if (credit?.roundId !== input.roundId || credit.consumed === true) return { result: false };
+      return {
+        ledger: { ...ledger, routedRepairCredit: { ...credit, consumed: true } },
+        result: true,
+      };
+    },
+    undefined,
+    input.child,
+  );
 }
 
 /** Result of charging a routed round at the final BUILD dispatch boundary. */
@@ -153,7 +165,12 @@ export type RoundSettlementResult =
   /** Revalidation and operator rounds acknowledge without a receipt settlement. */
   | { readonly kind: 'acknowledged'; readonly settlementId?: string }
   | { readonly kind: 'refused'; readonly reason: 'not-current-host' }
-  | { readonly kind: 'exhausted'; readonly gate: string; readonly allowance: 'laps' | 'growth'; readonly round: RefusedRoundDetail }
+  | {
+      readonly kind: 'exhausted';
+      readonly gate: string;
+      readonly allowance: 'laps' | 'growth';
+      readonly round: RefusedRoundDetail;
+    }
   | { readonly kind: 'halted'; readonly reason: string };
 
 export interface SettleRoundAtDispatchInput {
@@ -164,29 +181,44 @@ export interface SettleRoundAtDispatchInput {
   /** The already-resolved feature allowances. */
   readonly budgets: readonly PendingRepairSettlementBudget[];
   readonly routing: ReceiptRoutingScope;
+  readonly verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant;
   readonly git?: GitRunner;
 }
 
 function receiptSettlementId(roundId: RoundId, receipt: RouteRecord['receipt']): string {
-  const stable = JSON.stringify({ laps: receipt.laps ?? {}, growth: receipt.growth ?? 0, taskless: receipt.taskless ?? {}, echo: receipt.echo ?? {} });
+  const stable = JSON.stringify({
+    laps: receipt.laps ?? {},
+    growth: receipt.growth ?? 0,
+    taskless: receipt.taskless ?? {},
+    echo: receipt.echo ?? {},
+  });
   return `${roundId}-${createHash('sha256').update(stable).digest('hex').slice(0, 16)}`;
 }
 
 function defaultGateEntry() {
-  return { count: 0, cumulative: 0, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0, adjustmentsKnown: true };
+  return {
+    count: 0,
+    cumulative: 0,
+    treeHash: null,
+    lastReason: '',
+    priorVerdict: true,
+    resolvedBefore: 0,
+    adjustmentsKnown: true,
+  };
 }
 
 function receiptCharges(record: RouteRecord): { laps: ReceiptLapCharges; growth: number } {
   // A route records its originating charges at admission. An empty receipt is
   // an existing-task/no-allocation round, never an implicit prd_audit charge.
   const laps = record.receipt.laps;
-  const allocated = Object.values(record.allocation).reduce((count, allocation) => count + allocation.remTaskIds.length, 0);
+  const allocated = Object.values(record.allocation).reduce(
+    (count, allocation) => count + allocation.remTaskIds.length,
+    0,
+  );
   // The record parser normalizes an empty receipt to `growth: 0`; that is a
   // legacy placeholder, not an authorization to make frozen rem blocks free.
   // A genuine existing-task repair has no allocation, so it still charges 0.
-  const growth = allocated > 0 && record.receipt.growth === 0
-    ? allocated
-    : record.receipt.growth;
+  const growth = allocated > 0 && record.receipt.growth === 0 ? allocated : record.receipt.growth;
   return { laps, growth };
 }
 
@@ -201,12 +233,21 @@ function withTasklessCharge(receipt: RoundReceipt, gate: TasklessReceiptGate): R
 }
 
 /** Apply the durable accounting carried by one already-settled round receipt. */
-function applySettledReceiptToLedger(ledger: KickbackLedger, record: RouteRecord): KickbackLedger {
-  if (record.receipt.settlementId === undefined) return ledger;
+/**
+ * Project a routed settlement into the feature ledger.  Keep the
+ * idempotency guard here (rather than solely in reconciliation): recovery
+ * may rebuild and then replay the same receipt after an interruption.
+ */
+export function applySettledReceiptToLedger(
+  ledger: KickbackLedger,
+  record: RouteRecord,
+): { readonly ledger: KickbackLedger; readonly changed: boolean } {
+  if (record.receipt.settlementId === undefined) return { ledger, changed: false };
   if (record.sealedAuthored === undefined) {
     throw new Error(`routing round ${record.roundId} has no sealed authored denominator`);
   }
   const settlementId = record.receipt.settlementId;
+  if (ledger.settlementReceipts?.[settlementId] !== undefined) return { ledger, changed: false };
   const charges = receiptCharges(record);
   const gates = { ...ledger.gates };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {
@@ -226,10 +267,16 @@ function applySettledReceiptToLedger(ledger: KickbackLedger, record: RouteRecord
     byGate: { ...prior.byGate, [owner]: (prior.byGate[owner] ?? 0) + charges.growth },
   };
   return {
-    ...ledger,
-    gates,
-    growth,
-    settlementReceipts: { ...(ledger.settlementReceipts ?? {}), [settlementId]: { gates: Object.keys(charges.laps) } },
+    changed: true,
+    ledger: {
+      ...ledger,
+      gates,
+      growth,
+      settlementReceipts: {
+        ...(ledger.settlementReceipts ?? {}),
+        [settlementId]: { gates: Object.keys(charges.laps) },
+      },
+    },
   };
 }
 
@@ -237,11 +284,19 @@ function nextLedgerForReceipt(
   ledger: KickbackLedger,
   record: RouteRecord,
   budgets: readonly PendingRepairSettlementBudget[],
-): { readonly ledger: KickbackLedger; readonly exhausted?: { gate: string; allowance: 'laps' | 'growth'; round: RefusedRoundDetail } } {
+  verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant,
+): {
+  readonly ledger: KickbackLedger;
+  readonly exhausted?: { gate: string; allowance: 'laps' | 'growth'; round: RefusedRoundDetail };
+} {
   const charges = receiptCharges(record);
   const budgetByGate = new Map(budgets.map((budget) => [budget.gate, budget]));
-  const next = applySettledReceiptToLedger(ledger, record);
-  const growthCap = next.effectiveGrowthCap ?? budgets[0]?.growthCap ?? 0;
+  const exceededGates = WHOLE_FEATURE_BUDGET_GATES.filter((gate) => {
+    const charge = charges.laps[gate] ?? 0;
+    const cap = ledger.gates[gate]?.effectiveLapCap ?? budgetByGate.get(gate)?.lapCap;
+    return cap !== undefined && (ledger.gates[gate]?.laps ?? 0) + charge > cap;
+  });
+  const growthCap = ledger.effectiveGrowthCap ?? budgets[0]?.growthCap ?? 0;
   const owner = WHOLE_FEATURE_BUDGET_GATES.find((gate) => charges.laps[gate] !== undefined) ?? 'prd_audit';
   const round = {
     roundId: record.roundId,
@@ -249,25 +304,66 @@ function nextLedgerForReceipt(
     remTaskIds: Object.entries(record.allocation)
       .sort(([left], [right]) => Number(left) - Number(right))
       .flatMap(([, allocation]) => allocation.remTaskIds),
-    existingTaskIds: record.items.flatMap((item) => item.existingTask ? item.taskIds : []),
+    existingTaskIds: record.items.flatMap((item) => (item.existingTask ? item.taskIds : [])),
     pendingAsBuiltFindings: record.pendingAsBuiltFindings ?? [],
-    charges: Object.fromEntries(WHOLE_FEATURE_BUDGET_GATES.flatMap((gate) => {
-      const laps = charges.laps[gate];
-      return laps === undefined ? [] : [[gate, { laps, growth: gate === owner ? charges.growth : 0 }]];
-    })),
+    charges: Object.fromEntries(
+      WHOLE_FEATURE_BUDGET_GATES.flatMap((gate) => {
+        const laps = charges.laps[gate];
+        return laps === undefined ? [] : [[gate, { laps, growth: gate === owner ? charges.growth : 0 }]];
+      }),
+    ),
     settledAdded: ledger.growth?.added ?? 0,
     growthCap,
-    growthCapSource: next.effectiveGrowthCap === undefined ? 'config-derived' as const : 'raised' as const,
-    growthAuthored: next.growth?.authored ?? record.sealedAuthored ?? 0,
+    growthCapSource: ledger.effectiveGrowthCap === undefined ? ('config-derived' as const) : ('raised' as const),
+    growthAuthored: ledger.growth?.authored ?? record.sealedAuthored ?? 0,
     growthAuthoredSource: budgets[0]?.authoredSource ?? 'unresolved',
     settledGrowthByGate: ledger.growth?.byGate ?? {},
   };
-  const exhausted = (
-    gate: string,
-    allowance: 'laps' | 'growth',
-    consumed: number,
-    limit: number,
-  ) => ({ ledger, exhausted: { gate, allowance, round: { ...round, capEvidence: { consumed, limit } } } });
+  const exhausted = (gate: string, allowance: 'laps' | 'growth', consumed: number, limit: number) => ({
+    ledger,
+    exhausted: { gate, allowance, round: { ...round, capEvidence: { consumed, limit } } },
+  });
+  let settledLedger = ledger;
+  let granted: import('../kickback-ledger.js').VerifiedRepairGrant | undefined;
+  if (exceededGates.length > 0) {
+    const grant = verifiedRepairGrant === undefined || record.receipt.settlementId === undefined
+      ? undefined
+      : {
+          ...verifiedRepairGrant,
+          settlementId: record.receipt.settlementId,
+          gates: Object.keys(charges.laps) as Array<'prd_audit' | 'architecture_review_as_built'>,
+        };
+    if (
+      grant === undefined ||
+      exceededGates.some((gate) =>
+        charges.laps[gate] !== 1 ||
+        (ledger.gates[gate]?.laps ?? 0) !== (ledger.gates[gate]?.effectiveLapCap ?? budgetByGate.get(gate)?.lapCap),
+      )
+    ) {
+      const gate = exceededGates[0]!;
+      return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, budgetByGate.get(gate)?.lapCap ?? 0);
+    }
+    const issued = issueVerifiedRepairGrant(ledger, grant);
+    if (issued.kind === 'refused') {
+      const gate = exceededGates[0]!;
+      return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, budgetByGate.get(gate)?.lapCap ?? 0);
+    }
+    settledLedger = issued.ledger;
+    if (issued.kind === 'granted') granted = grant;
+  }
+  const projection = applySettledReceiptToLedger(settledLedger, record);
+  const next = granted === undefined
+    ? projection.ledger
+    : {
+        ...projection.ledger,
+        verifiedRepairOutcome: {
+          version: 1 as const,
+          featureId: granted.featureId,
+          repairId: granted.repairId,
+          status: 'unverified' as const,
+          outstandingReferences: granted.outstandingReferences,
+        },
+      };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {
     const laps = charges.laps[gate];
     if (laps === undefined) continue;
@@ -275,7 +371,7 @@ function nextLedgerForReceipt(
     if (!budget) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, 0);
     const entry = next.gates[gate] ?? defaultGateEntry();
     const lapCap = entry.effectiveLapCap ?? budget.lapCap;
-    if ((entry.laps ?? 0) > lapCap) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, lapCap);
+    if ((entry.laps ?? 0) > lapCap + (exceededGates.includes(gate) ? 1 : 0)) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, lapCap);
   }
   if ((next.growth?.added ?? 0) > growthCap) {
     return exhausted(owner, 'growth', round.settledAdded, growthCap);
@@ -293,27 +389,32 @@ export async function reconcileReceiptLedgerUnlocked(
   slug: string,
   routing: ReceiptRoutingScope,
   git: GitRunner = makeGitRunner(projectRoot),
-): Promise<
-  | { readonly kind: 'reconciled' }
-  | { readonly kind: 'malformed' | 'unreadable'; readonly ref?: string }
-> {
+): Promise<{ readonly kind: 'reconciled' } | { readonly kind: 'malformed' | 'unreadable'; readonly ref?: string }> {
   const records = await enumerateRouteReceiptRecords({ projectRoot, slug, routing, git });
   let ledger = await readKickbackLedger(projectRoot);
+  if (isUnreadableKickbackLedger(ledger)) return { kind: 'unreadable' };
   let changed = false;
   for (const item of records) {
     if (item.kind !== 'ok') return { kind: item.kind, ref: item.ref };
-    if (item.record.receipt.settlementId === undefined || ledger.settlementReceipts?.[item.record.receipt.settlementId]) continue;
     // Reconciliation deliberately uses the receipt's durable numbers rather
     // than current caps: the admission was already settled by the ref CAS.
-    ledger = applySettledReceiptToLedger(ledger, item.record);
-    changed = true;
+    const projection = applySettledReceiptToLedger(ledger, item.record);
+    ledger = projection.ledger;
+    changed ||= projection.changed;
   }
   if (changed) await writeKickbackLedgerUnlocked(projectRoot, ledger);
   return { kind: 'reconciled' };
 }
 
-export async function reconcileReceiptLedger(projectRoot: string, slug: string, routing: ReceiptRoutingScope, git?: GitRunner): Promise<void> {
-  const result = await withKickbackLedgerLease(projectRoot, () => reconcileReceiptLedgerUnlocked(projectRoot, slug, routing, git));
+export async function reconcileReceiptLedger(
+  projectRoot: string,
+  slug: string,
+  routing: ReceiptRoutingScope,
+  git?: GitRunner,
+): Promise<void> {
+  const result = await withKickbackLedgerLease(projectRoot, () =>
+    reconcileReceiptLedgerUnlocked(projectRoot, slug, routing, git),
+  );
   if (result.kind !== 'reconciled') throw new Error(`route receipt reconciliation is ${result.kind}`);
 }
 
@@ -323,10 +424,13 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const result = await withKickbackLedgerLease(input.projectRoot, async () => {
       const stored = await readRouteRecord(input.projectRoot, input.slug, input.roundId, { git });
-      if (stored.kind !== 'record') return {
-        kind: 'halted', reason: `route record ${routeRecordRefFor(input.slug, input.roundId)} is ${stored.kind}`,
-      } as const;
-      if (currentHostOf(stored.record) !== input.dispatchingChild) return { kind: 'refused', reason: 'not-current-host' } as const;
+      if (stored.kind !== 'record')
+        return {
+          kind: 'halted',
+          reason: `route record ${routeRecordRefFor(input.slug, input.roundId)} is ${stored.kind}`,
+        } as const;
+      if (currentHostOf(stored.record) !== input.dispatchingChild)
+        return { kind: 'refused', reason: 'not-current-host' } as const;
       // Revalidation replays an already-accounted child contribution. An
       // operator round is likewise charged only through its host-local caps;
       // neither kind settles a whole-feature receipt at BUILD dispatch.
@@ -340,18 +444,30 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
       }
       if (stored.record.kind !== 'audit') return assertNever(stored.record.kind);
       const reconciled = await reconcileReceiptLedgerUnlocked(input.projectRoot, input.slug, input.routing, git);
-      if (reconciled.kind !== 'reconciled') return {
-        kind: 'halted', reason: `route record ${reconciled.ref ?? input.roundId} is ${reconciled.kind}`,
-      } as const;
+      if (reconciled.kind !== 'reconciled')
+        return {
+          kind: 'halted',
+          reason: `route record ${reconciled.ref ?? input.roundId} is ${reconciled.kind}`,
+        } as const;
       const receipt = stored.record.receipt;
       if (receipt.settlementId !== undefined) {
-        if (receipt.acks[input.dispatchingChild]) return { kind: 'acknowledged', settlementId: receipt.settlementId } as const;
+        if (receipt.acks[input.dispatchingChild])
+          return { kind: 'acknowledged', settlementId: receipt.settlementId } as const;
         const acknowledgedReceipt: SettledRoundReceipt = {
           ...receipt,
           acks: { ...receipt.acks, [input.dispatchingChild]: true },
         };
-        const wrote = await writeRouteRecord(input.projectRoot, stored, { ...stored.record, receipt: acknowledgedReceipt }, { git });
-        return wrote.kind === 'updated' ? { kind: 'acknowledged', settlementId: receipt.settlementId } as const : wrote.kind === 'restack-journal-open' ? { kind: 'halted', reason: `routing round ${input.roundId} has an open restack journal` } as const : { kind: 'retry' as const };
+        const wrote = await writeRouteRecord(
+          input.projectRoot,
+          stored,
+          { ...stored.record, receipt: acknowledgedReceipt },
+          { git },
+        );
+        return wrote.kind === 'updated'
+          ? ({ kind: 'acknowledged', settlementId: receipt.settlementId } as const)
+          : wrote.kind === 'restack-journal-open'
+            ? ({ kind: 'halted', reason: `routing round ${input.roundId} has an open restack journal` } as const)
+            : { kind: 'retry' as const };
       }
       const settlementId = receiptSettlementId(input.roundId, receipt);
       const settledReceipt: SettledRoundReceipt = {
@@ -364,10 +480,11 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         receipt: settledReceipt,
       };
       const ledger = await readKickbackLedger(input.projectRoot);
-      const next = nextLedgerForReceipt(ledger, settledRecord, input.budgets);
+      const next = nextLedgerForReceipt(ledger, settledRecord, input.budgets, input.verifiedRepairGrant);
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const wrote = await writeRouteRecord(input.projectRoot, stored, settledRecord, { git });
-      if (wrote.kind === 'restack-journal-open') return { kind: 'halted', reason: `routing round ${input.roundId} has an open restack journal` } as const;
+      if (wrote.kind === 'restack-journal-open')
+        return { kind: 'halted', reason: `routing round ${input.roundId} has an open restack journal` } as const;
       if (wrote.kind !== 'updated') return { kind: 'retry' as const };
       await writeKickbackLedgerUnlocked(input.projectRoot, next.ledger);
       return { kind: 'settled', settlementId } as const;
@@ -378,7 +495,12 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
 }
 
 /** Task ids in open, uncharged frozen allocations are not authored-plan work. */
-export async function pendingAllocationTaskIds(projectRoot: string, slug: string, routing: ReceiptRoutingScope, git: GitRunner = makeGitRunner(projectRoot)): Promise<string[]> {
+export async function pendingAllocationTaskIds(
+  projectRoot: string,
+  slug: string,
+  routing: ReceiptRoutingScope,
+  git: GitRunner = makeGitRunner(projectRoot),
+): Promise<string[]> {
   return (await readRoutedGrowthSnapshot(projectRoot, slug, routing, git)).pendingAllocationTaskIds;
 }
 
@@ -398,7 +520,9 @@ export async function readRoutedGrowthSnapshot(
   let sealedAuthored: number | undefined;
   for (const item of records) {
     if (item.kind !== 'ok') throw new Error(`route receipt ${item.kind}${item.ref ? `: ${item.ref}` : ''}`);
-    if (!item.record.receipt.settlementId) for (const allocation of Object.values(item.record.allocation)) for (const taskId of allocation.remTaskIds) ids.add(taskId);
+    if (!item.record.receipt.settlementId)
+      for (const allocation of Object.values(item.record.allocation))
+        for (const taskId of allocation.remTaskIds) ids.add(taskId);
     // A revalidate round authors no remediation tasks and has no denominator;
     // rounds written before #3389's placeholder was removed still carry 0.
     if (item.record.sealedAuthored === undefined || item.record.kind === 'revalidate') continue;
@@ -422,7 +546,11 @@ export async function chargeTasklessAtAdmission(input: {
   readonly gate: TasklessReceiptGate;
   readonly routing: ReceiptRoutingScope;
   readonly git?: GitRunner;
-}): Promise<{ readonly kind: 'charged'; readonly count: number } | { readonly kind: 'exhausted'; readonly count: number } | { readonly kind: 'halted'; readonly reason: string }> {
+}): Promise<
+  | { readonly kind: 'charged'; readonly count: number }
+  | { readonly kind: 'exhausted'; readonly count: number }
+  | { readonly kind: 'halted'; readonly reason: string }
+> {
   const git = input.git ?? makeGitRunner(input.projectRoot);
   const capacity = await tasklessAdmissionCapacity({ ...input, git });
   if (capacity.kind !== 'available') return capacity;
@@ -432,10 +560,15 @@ export async function chargeTasklessAtAdmission(input: {
   const present = current.record.receipt.taskless[input.gate] ?? 0;
   if (present > 0) return { kind: 'charged', count };
   const receipt = current.record.receipt;
-  const wrote = await writeRouteRecord(input.projectRoot, current, {
-    ...current.record,
-    receipt: withTasklessCharge(receipt, input.gate),
-  }, { git });
+  const wrote = await writeRouteRecord(
+    input.projectRoot,
+    current,
+    {
+      ...current.record,
+      receipt: withTasklessCharge(receipt, input.gate),
+    },
+    { git },
+  );
   return wrote.kind === 'updated'
     ? { kind: 'charged', count: count + 1 }
     : { kind: 'halted', reason: `taskless receipt write refused: ${wrote.kind}` };
@@ -452,7 +585,11 @@ export async function tasklessAdmissionCapacity(input: {
   readonly gate: TasklessReceiptGate;
   readonly routing: ReceiptRoutingScope;
   readonly git?: GitRunner;
-}): Promise<{ readonly kind: 'available'; readonly count: number } | { readonly kind: 'exhausted'; readonly count: number } | { readonly kind: 'halted'; readonly reason: string }> {
+}): Promise<
+  | { readonly kind: 'available'; readonly count: number }
+  | { readonly kind: 'exhausted'; readonly count: number }
+  | { readonly kind: 'halted'; readonly reason: string }
+> {
   const git = input.git ?? makeGitRunner(input.projectRoot);
   const records = await enumerateRouteReceiptRecords({ ...input, git });
   let count = 0;
@@ -472,7 +609,9 @@ export async function rebuildLedgerFromReceipts(
   routing: ReceiptRoutingScope,
   git: GitRunner = makeGitRunner(projectRoot),
 ): Promise<{ readonly kind: 'rebuilt' | 'present' | 'unreadable' }> {
-  const exists = await access(join(projectRoot, '.pipeline', 'kickback-ledger.json')).then(() => true).catch(() => false);
+  const exists = await access(join(projectRoot, '.pipeline', 'kickback-ledger.json'))
+    .then(() => true)
+    .catch(() => false);
   if (exists) return { kind: 'present' };
   return withKickbackLedgerLease(projectRoot, async () => {
     const records = await enumerateRouteReceiptRecords({ projectRoot, slug, routing, git });
@@ -489,7 +628,8 @@ export async function rebuildLedgerFromReceipts(
     for (const item of records) {
       if (item.kind !== 'ok') return { kind: 'unreadable' } as const;
       if (item.record.sealedAuthored !== undefined) {
-        if (sealedAuthored !== undefined && sealedAuthored !== item.record.sealedAuthored) return { kind: 'unreadable' } as const;
+        if (sealedAuthored !== undefined && sealedAuthored !== item.record.sealedAuthored)
+          return { kind: 'unreadable' } as const;
         sealedAuthored = item.record.sealedAuthored;
       }
       const receipt = item.record.receipt;
@@ -497,8 +637,7 @@ export async function rebuildLedgerFromReceipts(
         const entry = ledger.gates[gate] ?? defaultGateEntry();
         ledger = { ...ledger, gates: { ...ledger.gates, [gate]: { ...entry, count: entry.count + amount } } };
       }
-      if (!receipt.settlementId) continue;
-      ledger = applySettledReceiptToLedger(ledger, item.record);
+      ledger = applySettledReceiptToLedger(ledger, item.record).ledger;
     }
     // A receipt reconstruction without the sealed denominator would turn a
     // lost worktree into free growth. Refuse rather than inventing a zero.

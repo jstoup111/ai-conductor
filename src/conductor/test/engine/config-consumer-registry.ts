@@ -41,6 +41,7 @@ const HARNESS_COMMON = 'bin/lib/harness-common.sh';
 const OTEL_CONFIG = 'src/conductor/src/engine/otel/otel-config.ts';
 const MONITOR_CLI = 'src/conductor/src/engine/monitor-cli.ts';
 const ROUTE_TYPES = 'src/conductor/src/engine/routing/route-types.ts';
+const VERIFIED_REPAIR_POLICY = 'src/conductor/src/engine/verified-repair-policy.ts';
 
 /**
  * Every documented config key maps to its OWN production consumer declaration
@@ -91,6 +92,7 @@ export const configConsumerRegistry: Record<string, ConsumerDeclaration> = {
   codex_doctor_timeout_seconds: consumer('src/conductor/src/engine/plugin-loader.ts'),
   mergeable_autoresolve: consumer(AUTORESOLVE),
   stacked_prs: consumer(['src/conductor/src/engine/engineer/land-spec.ts', STEP_RUNNERS]),
+  verified_repair_extension: consumer(VERIFIED_REPAIR_POLICY),
   build_review: consumer(RESOLVED_CONFIG),
   feature_applicability: consumer(['src/conductor/src/engine/engineer/land-spec.ts', CONDUCTOR]),
   prd_audit: consumer([REMEDIATION_CAPS, PRD_AUDIT_ROUTING]),
@@ -225,6 +227,8 @@ export const configConsumerRegistry: Record<string, ConsumerDeclaration> = {
   'stacked_prs.max_slices': consumer(['src/conductor/src/engine/engineer/land-spec.ts', STEP_RUNNERS]),
   'stacked_prs.route_whole_feature_fixes': consumer(ROUTE_TYPES),
   'stacked_prs.max_restack_cascades': consumer(CASCADE_ALLOWANCE),
+  'verified_repair_extension.enabled': consumer(VERIFIED_REPAIR_POLICY),
+  'verified_repair_extension.threshold_usd': consumer(VERIFIED_REPAIR_POLICY),
 
   // ── build_review ──────────────────────────────────────────────────────────
   // `resolveBuildReviewConfig` is the only reader of the raw block and of every

@@ -816,6 +816,11 @@ export interface HarnessConfig {
    */
   stacked_prs?: StackedPrsConfig;
   /**
+   * Project-owned authorization for the one verified-progress repair extension.
+   * It is intentionally absent from user configuration authority.
+   */
+  verified_repair_extension?: VerifiedRepairExtensionConfig;
+  /**
    * Opt-in judgement gate at the build → manual_test seam. Absent → disabled
    * (legacy topology: build → manual_test directly). `enabled: true` inserts
    * the objective non-human reviewer verdict step between them. The step
@@ -859,6 +864,14 @@ export interface StackedPrsConfig {
   max_restack_cascades?: number | Partial<Record<'S' | 'M' | 'L', number>>;
   /** Opt in to routed whole-feature remediation; absent remains dark. */
   route_whole_feature_fixes?: boolean;
+}
+
+/** Configuration for the optional one-time verified-progress repair extension. */
+export interface VerifiedRepairExtensionConfig {
+  /** Explicit project opt-in; omitted and false both deny the extension. */
+  enabled?: boolean;
+  /** Optional cumulative-spend ceiling evaluated only when an extension is proposed. */
+  threshold_usd?: number;
 }
 
 /** The closed set of independently-executed build-review rubric branches. */

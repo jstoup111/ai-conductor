@@ -12,6 +12,7 @@ import {
   type AsBuiltVerdict,
 } from './as-built-contract.js';
 import { AS_BUILT_CHECKS, type AsBuiltPolicy } from './as-built-policy.js';
+import type { VerifiedRepairComparison } from './verified-repair.js';
 
 /** Engine-owned authority; the adjacent Markdown report is a derived view. */
 export const AS_BUILT_VERDICT_PATH = '.pipeline/architecture-review-as-built.json';
@@ -31,6 +32,8 @@ export interface PersistedAsBuiltVerdict {
   readonly verdict: AsBuiltVerdict;
   readonly policy: AsBuiltPolicy;
   readonly recordedFindings: readonly RecordedAsBuiltFinding[];
+  /** Optional evidence for the one-time verified-repair exception. */
+  readonly verifiedRepairComparison?: VerifiedRepairComparison;
 }
 
 export type ReadAsBuiltVerdictResult =
@@ -45,17 +48,76 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function validPolicy(value: unknown): value is AsBuiltPolicy {
-  return isRecord(value) && AS_BUILT_CHECKS.every((check) => {
-    const entry = value[check];
-    return isRecord(entry) && typeof entry.enabled === 'boolean' && typeof entry.reason === 'string';
-  });
+  return (
+    isRecord(value) &&
+    AS_BUILT_CHECKS.every((check) => {
+      const entry = value[check];
+      return isRecord(entry) && typeof entry.enabled === 'boolean' && typeof entry.reason === 'string';
+    })
+  );
 }
 
 function validRecordedFinding(value: unknown): value is RecordedAsBuiltFinding {
-  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.summary !== 'string' ||
-    typeof value.outcome !== 'string' || (value.class !== 'REMEDIABLE' && value.class !== 'DESIGN')) return false;
-  if (value.class === 'REMEDIABLE') return value.reference !== undefined && isAsBuiltGoverningReference(value.reference);
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.summary !== 'string' ||
+    typeof value.outcome !== 'string' ||
+    (value.class !== 'REMEDIABLE' && value.class !== 'DESIGN')
+  )
+    return false;
+  if (value.class === 'REMEDIABLE')
+    return value.reference !== undefined && isAsBuiltGoverningReference(value.reference);
   return value.reference === undefined || isAsBuiltGoverningReference(value.reference);
+}
+
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).length === keys.length && Object.keys(value).every((key) => keys.includes(key));
+}
+
+function nonEmptyText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/** Keep optional exception evidence typed and gate-bound; ordinary verdicts remain unchanged. */
+function validVerifiedRepairComparison(value: unknown): value is VerifiedRepairComparison {
+  if (
+    !isRecord(value) ||
+    !exactKeys(value, ['identity', 'dispositions', 'currentLinks']) ||
+    !isRecord(value.identity) ||
+    !exactKeys(value.identity, ['featureId', 'repairId', 'reviewedRevision', 'gate']) ||
+    !nonEmptyText(value.identity.featureId) ||
+    !nonEmptyText(value.identity.repairId) ||
+    !nonEmptyText(value.identity.reviewedRevision) ||
+    value.identity.gate !== 'architecture_review_as_built' ||
+    !Array.isArray(value.dispositions) ||
+    !Array.isArray(value.currentLinks)
+  )
+    return false;
+  return (
+    value.dispositions.every(
+      (row) =>
+        isRecord(row) &&
+        Object.keys(row).every((key) => ['priorReference', 'kind', 'closure', 'evidence'].includes(key)) &&
+        nonEmptyText(row.priorReference) &&
+        ['closed', 'still_open', 'reopened', 'uncertain'].includes(String(row.kind)) &&
+        (row.evidence === undefined || nonEmptyText(row.evidence)) &&
+        (row.closure === undefined ||
+          (isRecord(row.closure) &&
+            exactKeys(row.closure, ['featureId', 'repairId', 'reviewedRevision', 'gate']) &&
+            nonEmptyText(row.closure.featureId) &&
+            nonEmptyText(row.closure.repairId) &&
+            nonEmptyText(row.closure.reviewedRevision) &&
+            row.closure.gate === 'architecture_review_as_built')),
+    ) &&
+    value.currentLinks.every(
+      (link) =>
+        isRecord(link) &&
+        Object.keys(link).every((key) => ['findingId', 'priorReference'].includes(key)) &&
+        nonEmptyText(link.findingId) &&
+        (link.priorReference === undefined || nonEmptyText(link.priorReference)),
+    )
+  );
 }
 
 function isPriorAsBuiltVerdict(value: unknown): value is { readonly version: 'v1' } {
@@ -75,23 +137,37 @@ function validatePersistedAsBuiltVerdict(value: unknown, attemptId: string): Per
   }
   const providerFindings = rawFindings?.map((finding: unknown, index: number) => {
     if (!isRecord(finding) || typeof finding.id !== 'string' || finding.id.length === 0) {
-      return { error: { ok: false as const, field: `findings[${index}].id`, requirement: 'an engine-stamped finding id is required' } };
+      return {
+        error: {
+          ok: false as const,
+          field: `findings[${index}].id`,
+          requirement: 'an engine-stamped finding id is required',
+        },
+      };
     }
     const { id: _id, ...providerFinding } = finding;
     return { providerFinding };
   });
   const badFinding = providerFindings?.find((entry) => 'error' in entry);
   if (badFinding !== undefined && 'error' in badFinding) return badFinding.error!;
-  const providerValue = rawFindings === undefined
-    ? value
-    : { ...value, findings: providerFindings!.map((entry) => ('providerFinding' in entry ? entry.providerFinding : undefined)) };
+  const providerValue =
+    rawFindings === undefined
+      ? value
+      : {
+          ...value,
+          findings: providerFindings!.map((entry) => ('providerFinding' in entry ? entry.providerFinding : undefined)),
+        };
   const checked = validateAsBuiltVerdict(providerValue);
   if (!checked.ok) return checked;
   const stamped = stampAsBuiltFindingIds(checked.verdict, attemptId);
   if (stamped.verdict === 'BLOCKED' && rawFindings !== undefined) {
     for (const [index, finding] of stamped.findings.entries()) {
       if ((rawFindings[index] as Record<string, unknown>).id !== finding.id) {
-        return { ok: false, field: `findings[${index}].id`, requirement: 'the engine-stamped id must match the persisted attempt and ordinal' };
+        return {
+          ok: false,
+          field: `findings[${index}].id`,
+          requirement: 'the engine-stamped id must match the persisted attempt and ordinal',
+        };
       }
     }
   }
@@ -119,23 +195,60 @@ export function renderAsBuiltReport(value: PersistedAsBuiltVerdict): string {
     ...AS_BUILT_CHECKS.map((check) => `- ${check}: ${policy[check].enabled ? 'on' : 'off'} — ${policy[check].reason}`),
   ];
   if (verdict.reachability.length > 0) {
-    lines.push('', '## Production reachability', ...verdict.reachability.map((entry) => `- ${entry.primitive}: ${entry.callerChain.length > 0 ? entry.callerChain.join(' -> ') : 'no production caller (unreachable)'}`));
+    lines.push(
+      '',
+      '## Production reachability',
+      ...verdict.reachability.map(
+        (entry) =>
+          `- ${entry.primitive}: ${entry.callerChain.length > 0 ? entry.callerChain.join(' -> ') : 'no production caller (unreachable)'}`,
+      ),
+    );
   }
   if (verdict.driftNotes.length > 0) {
-    lines.push('', '## Drift notes', ...verdict.driftNotes.map((note) =>
-      `- ${note.note}${note.unexercised ? ` (UNEXERCISED ${note.unexercised.primitive}: ${note.unexercised.signature})` : ''}`));
+    lines.push(
+      '',
+      '## Drift notes',
+      ...verdict.driftNotes.map(
+        (note) =>
+          `- ${note.note}${note.unexercised ? ` (UNEXERCISED ${note.unexercised.primitive}: ${note.unexercised.signature})` : ''}`,
+      ),
+    );
   }
   if (verdict.verdict === 'PLAN_GAP') {
-    lines.push('', '## Plan gap', `Outcome delivered: ${verdict.outcomeDelivered ? 'yes' : 'no'}`, `Affected outcome: ${verdict.affectedOutcome}`);
+    lines.push(
+      '',
+      '## Plan gap',
+      `Outcome delivered: ${verdict.outcomeDelivered ? 'yes' : 'no'}`,
+      `Affected outcome: ${verdict.affectedOutcome}`,
+    );
   }
   if (verdict.verdict === 'BLOCKED') {
-    lines.push('', '## Blocking Findings', '| Finding | Class | Governing clause | Summary |', '| --- | --- | --- | --- |', ...verdict.findings.map((finding) =>
-      `| ${finding.id} | ${finding.class} | ${renderReference(finding.reference)} | ${finding.summary} |`),
-    '', '## Violations', verdict.violations, '', '## Resolution', verdict.resolution);
+    lines.push(
+      '',
+      '## Blocking Findings',
+      '| Finding | Class | Governing clause | Summary |',
+      '| --- | --- | --- | --- |',
+      ...verdict.findings.map(
+        (finding) =>
+          `| ${finding.id} | ${finding.class} | ${renderReference(finding.reference)} | ${finding.summary} |`,
+      ),
+      '',
+      '## Violations',
+      verdict.violations,
+      '',
+      '## Resolution',
+      verdict.resolution,
+    );
   }
   if (value.recordedFindings.length > 0) {
-    lines.push('', '## Recorded remediation findings', ...value.recordedFindings.map((finding) =>
-      `- ${finding.id} [${finding.class}] (${renderReference(finding.reference)}): ${finding.summary} — ${finding.outcome}`));
+    lines.push(
+      '',
+      '## Recorded remediation findings',
+      ...value.recordedFindings.map(
+        (finding) =>
+          `- ${finding.id} [${finding.class}] (${renderReference(finding.reference)}): ${finding.summary} — ${finding.outcome}`,
+      ),
+    );
   }
   return `${lines.join('\n')}\n`;
 }
@@ -154,7 +267,13 @@ async function atomicWrite(path: string, contents: string): Promise<void> {
 export async function persistAsBuiltVerdict(
   worktree: string,
   verdict: AsBuiltProviderVerdict | AsBuiltVerdict,
-  input: { readonly attemptId: string; readonly codeStamp: string | null; readonly policy: AsBuiltPolicy; readonly recordedFindings?: readonly RecordedAsBuiltFinding[] },
+  input: {
+    readonly attemptId: string;
+    readonly codeStamp: string | null;
+    readonly policy: AsBuiltPolicy;
+    readonly recordedFindings?: readonly RecordedAsBuiltFinding[];
+    readonly verifiedRepairComparison?: VerifiedRepairComparison;
+  },
 ): Promise<PersistedAsBuiltVerdict> {
   // Persistence is the final authority boundary. Stamp here as well as at
   // dispatch validation so every writer, including recovery paths, records
@@ -166,6 +285,9 @@ export async function persistAsBuiltVerdict(
     verdict: stampedVerdict,
     policy: input.policy,
     recordedFindings: input.recordedFindings ?? [],
+    ...(input.verifiedRepairComparison === undefined
+      ? {}
+      : { verifiedRepairComparison: input.verifiedRepairComparison }),
   };
   await atomicWrite(join(worktree, AS_BUILT_VERDICT_PATH), `${JSON.stringify(value, null, 2)}\n`);
   await atomicWrite(join(worktree, AS_BUILT_REPORT_PATH), renderAsBuiltReport(value));
@@ -182,21 +304,50 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
     const code = (error as NodeJS.ErrnoException).code;
     return code === 'ENOENT'
       ? { kind: 'absent' }
-      : { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} is unreadable: ${error instanceof Error ? error.message : String(error)}` };
+      : {
+          kind: 'unreadable',
+          reason: `${AS_BUILT_VERDICT_PATH} is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+        };
   }
-  if (!isRecord(raw) || typeof raw.attemptId !== 'string' || raw.attemptId.length === 0 ||
-    (raw.codeStamp !== null && typeof raw.codeStamp !== 'string') || !validPolicy(raw.policy) || !Array.isArray(raw.recordedFindings)) {
+  if (
+    !isRecord(raw) ||
+    !Object.keys(raw).every((key) =>
+      ['attemptId', 'codeStamp', 'verdict', 'policy', 'recordedFindings', 'verifiedRepairComparison'].includes(key),
+    ) ||
+    typeof raw.attemptId !== 'string' ||
+    raw.attemptId.length === 0 ||
+    (raw.codeStamp !== null && typeof raw.codeStamp !== 'string') ||
+    !validPolicy(raw.policy) ||
+    !Array.isArray(raw.recordedFindings)
+  ) {
     return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has an invalid persisted envelope` };
   }
   // D1.2: a prior contract is stale evidence. Reading it must be side-effect
   // free so only the next reviewer dispatch can author the replacement v2 verdict.
   if (isPriorAsBuiltVerdict(raw.verdict)) return { kind: 'prior-version', version: 'v1' };
   const checked = validatePersistedAsBuiltVerdict(raw.verdict, raw.attemptId);
-  if (!checked.ok) return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has invalid verdict field ${checked.field}: ${checked.requirement}` };
-  if (!raw.recordedFindings.every(validRecordedFinding)) {
+  if (!checked.ok)
+    return {
+      kind: 'unreadable',
+      reason: `${AS_BUILT_VERDICT_PATH} has invalid verdict field ${checked.field}: ${checked.requirement}`,
+    };
+  if (
+    !raw.recordedFindings.every(validRecordedFinding) ||
+    (raw.verifiedRepairComparison !== undefined && !validVerifiedRepairComparison(raw.verifiedRepairComparison))
+  ) {
     return { kind: 'unreadable', reason: `${AS_BUILT_VERDICT_PATH} has invalid recorded findings` };
   }
-  return { kind: 'present', value: { attemptId: raw.attemptId, codeStamp: raw.codeStamp, verdict: checked.verdict, policy: raw.policy, recordedFindings: raw.recordedFindings } };
+  return {
+    kind: 'present',
+    value: {
+      attemptId: raw.attemptId,
+      codeStamp: raw.codeStamp,
+      verdict: checked.verdict,
+      policy: raw.policy,
+      recordedFindings: raw.recordedFindings,
+      ...(raw.verifiedRepairComparison === undefined ? {} : { verifiedRepairComparison: raw.verifiedRepairComparison }),
+    },
+  };
 }
 
 /** Non-clean typed verdicts require operator review; unreadable authority fails closed. */
@@ -209,16 +360,22 @@ export async function asBuiltReviewRequired(worktree: string): Promise<boolean> 
   return stored.kind !== 'present' || asBuiltVerdictRequiresReview(stored.value.verdict);
 }
 
-export function asBuiltOutcome(verdict: AsBuiltVerdict):
-  | 'approved' | 'plan-gap-delivered' | 'plan-gap-undelivered' | 'blocked-remediable' | 'blocked-design' {
+export function asBuiltOutcome(
+  verdict: AsBuiltVerdict,
+): 'approved' | 'plan-gap-delivered' | 'plan-gap-undelivered' | 'blocked-remediable' | 'blocked-design' {
   switch (verdict.verdict) {
     case 'APPROVED':
-    case 'APPROVED WITH DRIFT NOTES': return 'approved';
-    case 'PLAN_GAP': return verdict.outcomeDelivered ? 'plan-gap-delivered' : 'plan-gap-undelivered';
-    case 'BLOCKED': return verdict.findings.some((finding) => finding.class === 'DESIGN') ? 'blocked-design' : 'blocked-remediable';
+    case 'APPROVED WITH DRIFT NOTES':
+      return 'approved';
+    case 'PLAN_GAP':
+      return verdict.outcomeDelivered ? 'plan-gap-delivered' : 'plan-gap-undelivered';
+    case 'BLOCKED':
+      return verdict.findings.some((finding) => finding.class === 'DESIGN') ? 'blocked-design' : 'blocked-remediable';
   }
 }
 
 export function asBuiltFindingDetail(findings: readonly AsBuiltFinding[]): string {
-  return findings.map((finding) => `${finding.id} (${finding.class}; ${renderReference(finding.reference)}): ${finding.summary}`).join('; ');
+  return findings
+    .map((finding) => `${finding.id} (${finding.class}; ${renderReference(finding.reference)}): ${finding.summary}`)
+    .join('; ');
 }

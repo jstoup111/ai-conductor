@@ -336,6 +336,7 @@ import {
   renderAsBuiltVerdictShape,
   resolveAsBuiltReferences,
   stampAsBuiltFindingIds,
+  validateVerifiedRepairComparison,
   validateAsBuiltVerdict,
 } from './as-built-contract.js';
 import { buildAsBuiltProjection, renderAsBuiltProjection } from './as-built-projection.js';
@@ -347,6 +348,8 @@ import {
 } from './prd-audit-contract.js';
 import { buildPrdAuditProjection } from './prd-audit-projection.js';
 import { persistPrdAuditVerdict, PrdAuditVerdictPersistenceError } from './prd-audit-verdict-store.js';
+import { resolveVerifiedRepairPolicyForWorktree } from './verified-repair-policy.js';
+import { readVerifiedRepairBaseline } from './verified-repair.js';
 
 // Autonomous steps run in Claude's `-p` (print) mode with
 // --dangerously-skip-permissions. Completion is enforced by the conductor's
@@ -1459,6 +1462,27 @@ export class DefaultStepRunner implements StepRunner {
           },
         };
       }
+      const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectDir);
+      const baseline = policy.enabled ? await readVerifiedRepairBaseline(this.projectDir) : undefined;
+      const baselineEvidence = baseline?.kind === 'ok' ? baseline.evidence : undefined;
+      const priorGate = baselineEvidence?.gates.prd_audit;
+      // A closure belongs to the checkout being reviewed, while repairId
+      // continues to identify the prior repair whose finding is being closed.
+      // Never hand the provider the old baseline revision as closure authority.
+      const reviewedRevision = (await currentCommitSha(this.projectDir).catch(() => undefined)) ?? undefined;
+      const verifiedRepairComparison =
+        priorGate === undefined || baselineEvidence === undefined || reviewedRevision === undefined
+          ? undefined
+          : {
+              priorReferences: priorGate.findings.map((finding) => finding.reference),
+              priorFindings: priorGate.findings,
+              identity: {
+                featureId: baselineEvidence.featureId,
+                repairId: baselineEvidence.repairId,
+                reviewedRevision,
+                gate: 'prd_audit' as const,
+              },
+            };
       const projection = await buildPrdAuditProjection(this.projectDir, this.featureDesc || undefined);
       if (!projection.ok) {
         const { dimension, detail, actual, limit } = projection.fault;
@@ -1476,7 +1500,7 @@ export class DefaultStepRunner implements StepRunner {
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {
-            prompt: `PRD-AUDIT EVIDENCE (engine-owned, versioned):\n${JSON.stringify(projection.projection)}\n\nTerminal judgment shape (engine-owned): ${renderPrdAuditJudgmentShape(PRD_AUDIT_JUDGMENT_SCHEMA)}`,
+            prompt: `PRD-AUDIT EVIDENCE (engine-owned, versioned):\n${JSON.stringify(projection.projection)}${verifiedRepairComparison === undefined ? '' : `\n\nVERIFIED-REPAIR COMPARISON CONTEXT (engine-owned):\n${JSON.stringify(verifiedRepairComparison)}`}\n\nTerminal judgment shape (engine-owned): ${renderPrdAuditJudgmentShape(PRD_AUDIT_JUDGMENT_SCHEMA)}`,
             systemPrompt,
             cwd: this.projectDir,
             dangerouslySkipPermissions: true,
@@ -1527,6 +1551,7 @@ export class DefaultStepRunner implements StepRunner {
             tasks: projection.projection.tasks,
             waivedRequirements:
               'waivedRequirements' in projection.projection.prd ? projection.projection.prd.waivedRequirements : [],
+            ...(verifiedRepairComparison === undefined ? {} : { verifiedRepairComparison }),
           });
           let currentHead: string | null = null;
           try {
@@ -1593,6 +1618,9 @@ export class DefaultStepRunner implements StepRunner {
                 judgment: validated.judgment,
                 diagnostics: [],
                 recordedDispositions: [],
+                ...(validated.verifiedRepairComparison === undefined
+                  ? {}
+                  : { verifiedRepairComparison: validated.verifiedRepairComparison }),
               },
               { attemptId: opts?.runId ?? this.runId, codeStamp },
             );
@@ -1637,6 +1665,28 @@ export class DefaultStepRunner implements StepRunner {
       }
       const featurePlanPath =
         this.planPathOverride ?? (await resolveFeaturePlanPath(this.projectDir, this.featureDesc || undefined));
+      const verifiedRepairPolicy = await resolveVerifiedRepairPolicyForWorktree(this.projectDir);
+      const verifiedRepairBaseline = verifiedRepairPolicy.enabled
+        ? await readVerifiedRepairBaseline(this.projectDir)
+        : undefined;
+      const asBuiltBaseline = verifiedRepairBaseline?.kind === 'ok' ? verifiedRepairBaseline.evidence : undefined;
+      const asBuiltPriorGate = asBuiltBaseline?.gates.architecture_review_as_built;
+      // As above, bind closure evidence to this as-built review's revision,
+      // not the revision that produced the prior repair baseline.
+      const asBuiltReviewedRevision = (await currentCommitSha(this.projectDir).catch(() => undefined)) ?? undefined;
+      const verifiedRepairComparison =
+        asBuiltBaseline === undefined || asBuiltPriorGate === undefined || asBuiltReviewedRevision === undefined
+          ? undefined
+          : {
+              priorReferences: asBuiltPriorGate.findings.map((finding) => finding.reference),
+              priorFindings: asBuiltPriorGate.findings,
+              identity: {
+                featureId: asBuiltBaseline.featureId,
+                repairId: asBuiltBaseline.repairId,
+                reviewedRevision: asBuiltReviewedRevision,
+                gate: 'architecture_review_as_built' as const,
+              },
+            };
       const projection = await buildAsBuiltProjection(
         this.projectDir,
         undefined,
@@ -1662,7 +1712,7 @@ export class DefaultStepRunner implements StepRunner {
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {
-            prompt: `${renderAsBuiltProjection(projection.projection)}\n${renderAsBuiltVerdictShape(AS_BUILT_VERDICT_SCHEMA)}`,
+            prompt: `${renderAsBuiltProjection(projection.projection)}${verifiedRepairComparison === undefined ? '' : `\nVERIFIED-REPAIR COMPARISON CONTEXT (engine-owned):\n${JSON.stringify(verifiedRepairComparison)}`}\n${renderAsBuiltVerdictShape(AS_BUILT_VERDICT_SCHEMA)}`,
             systemPrompt,
             cwd: this.projectDir,
             dangerouslySkipPermissions: true,
@@ -1728,10 +1778,48 @@ export class DefaultStepRunner implements StepRunner {
           const head = await this.gitRunner(['rev-parse', 'HEAD']);
           const codeStamp = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
           const attemptId = opts?.runId ?? this.runId;
-          await persistAsBuiltVerdict(this.projectDir, stampAsBuiltFindingIds(references.verdict, attemptId), {
+          const stampedVerdict = stampAsBuiltFindingIds(references.verdict, attemptId);
+          // Providers cannot know attempt-qualified ids (they are stamped only
+          // after this response is validated).  Bind their one-based local
+          // finding-row links to the canonical ids before comparison
+          // validation/persistence.
+          const providerComparison = (result.finalStructuredResult as Record<string, unknown>).verifiedRepairComparison;
+          const canonicalComparison =
+            providerComparison !== null &&
+            typeof providerComparison === 'object' &&
+            Array.isArray((providerComparison as { currentLinks?: unknown }).currentLinks)
+              ? {
+                  ...(providerComparison as Record<string, unknown>),
+                  currentLinks: (providerComparison as { currentLinks: unknown[] }).currentLinks.map((link) => {
+                    if (link === null || typeof link !== 'object') return link;
+                    const local = Number((link as { findingId?: unknown }).findingId);
+                    const canonical =
+                      Number.isInteger(local) && local > 0
+                        ? stampedVerdict.verdict === 'BLOCKED'
+                          ? stampedVerdict.findings[local - 1]?.id
+                          : undefined
+                        : undefined;
+                    return canonical === undefined
+                      ? link
+                      : { ...(link as Record<string, unknown>), findingId: canonical };
+                  }),
+                }
+              : providerComparison;
+          const comparison =
+            verifiedRepairComparison === undefined
+              ? undefined
+              : validateVerifiedRepairComparison({
+                  value: canonicalComparison,
+                  priorReferences: verifiedRepairComparison.priorReferences,
+                  currentFindingIds:
+                    stampedVerdict.verdict === 'BLOCKED' ? stampedVerdict.findings.map((finding) => finding.id) : [],
+                  identity: verifiedRepairComparison.identity,
+                });
+          await persistAsBuiltVerdict(this.projectDir, stampedVerdict, {
             attemptId,
             codeStamp,
             policy: projection.projection.policy,
+            ...(comparison === undefined ? {} : { verifiedRepairComparison: comparison }),
           });
           return this.toStepRunResult(step, result);
         }

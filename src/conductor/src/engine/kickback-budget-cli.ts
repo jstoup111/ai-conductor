@@ -336,6 +336,12 @@ export async function dispatchKickbackBudgetCommand(
         liveHaltGeneration,
         pendingLaps(gate),
         allowances[gate],
+        flatLedger.verifiedRepairGrant === undefined
+          ? undefined
+          : {
+              grant: flatLedger.verifiedRepairGrant,
+              ...(flatLedger.verifiedRepairOutcome === undefined ? {} : { outcome: flatLedger.verifiedRepairOutcome }),
+            },
       ),
     );
     const cascadeState = child === undefined ? undefined : await readCascadeCounts(worktree, command.feature);
@@ -353,6 +359,14 @@ export async function dispatchKickbackBudgetCommand(
           undefined,
           pendingLaps(view.gate),
           allowances[view.gate],
+          flatLedger.verifiedRepairGrant === undefined
+            ? undefined
+            : {
+                grant: flatLedger.verifiedRepairGrant,
+                ...(flatLedger.verifiedRepairOutcome === undefined
+                  ? {}
+                  : { outcome: flatLedger.verifiedRepairOutcome }),
+              },
         ),
       ),
       ...unavailable.map((gate) => `${gate}: budget unavailable (durable entry failed validation)`),
