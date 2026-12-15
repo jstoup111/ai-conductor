@@ -4,6 +4,25 @@ spec_hash: f6f06f736af07e40118904bd5fef2d5064fa594ae7cb0c727701cff1705872f5
 pr: https://github.com/jstoup111/ai-conductor/pull/3841
 shipped: 2026-12-15
 engine_version: 20261214T014106Z-144dc8c58653
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "The plan did not call for changes to the mechanical-fault path, and its persisted lifecycle events differ from the base. The change applies Story 3's rule that only join-satisfied siblings count as finished, through one shared settlement path. It is stricter than before and does not complete unproven work, so it falls within intent."
+    accepted: false
+    authority: engine
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-2
+    summary: "The reformatting is not part of any planned task. It is confined to test source and changes no operator-visible output, CLI result or persisted state."
+    accepted: false
+    authority: engine
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-3
+    summary: "No plan task lists this file. The text documents the halt that Stories 1 and 2 introduce and the sign-in and resume procedure from Story 3, so it serves the planned outcome."
+    accepted: false
+    authority: engine
 ---
 
 ## Cost
