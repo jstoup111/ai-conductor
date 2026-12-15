@@ -6,6 +6,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
 
+const prdAuditHistoryFailure = vi.hoisted(() => ({ failRepairWrite: false }));
+
+vi.mock('../src/engine/prd-audit-history.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/engine/prd-audit-history.js')>();
+  return {
+    ...actual,
+    recordPrdAuditRepair: async (...args: Parameters<typeof actual.recordPrdAuditRepair>) => {
+      if (prdAuditHistoryFailure.failRepairWrite)
+        throw new Error('could not write .pipeline/prd-audit-history.json: injected write failure');
+      return actual.recordPrdAuditRepair(...args);
+    },
+  };
+});
+
 vi.mock('../src/engine/build-review-effective.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/engine/build-review-effective.js')>()),
   resolveBuildReviewFeatureIdentity: vi.fn(async () => ({
@@ -48,7 +62,7 @@ import * as machineIdentity from '../src/engine/owner-gate/machine-identity.js';
 import { persistAsBuiltVerdict, readAsBuiltVerdict } from '../src/engine/as-built-verdict-store.js';
 import type { AsBuiltPolicy } from '../src/engine/as-built-policy.js';
 import { persistPrdAuditVerdict, readPrdAuditVerdict } from '../src/engine/prd-audit-verdict-store.js';
-import { readPrdAuditHistory } from '../src/engine/prd-audit-history.js';
+import { readPrdAuditHistory, recordPrdAuditLap } from '../src/engine/prd-audit-history.js';
 import type { PrdAuditJudgment } from '../src/engine/prd-audit-contract.js';
 import { persistFixtureProjectedRemediationPlan } from './engine/remediation-plan-fixtures.js';
 
@@ -431,10 +445,14 @@ async function createPrdAuditRemediationFixture(input: {
   };
   const events = new ConductorEventEmitter();
   const gateBlocks: Array<{ step: string; reason: string }> = [];
+  const historyEvents: ConductorEvent[] = [];
   events.on('gate_blocked', (event) => {
     if (event.type === 'gate_blocked') {
       gateBlocks.push({ step: event.step, reason: event.reason });
     }
+  });
+  events.on('prd_audit_lap_recorded', (event) => {
+    if (event.type === 'prd_audit_lap_recorded') historyEvents.push(event);
   });
   const conductor = new Conductor({
     stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
@@ -469,7 +487,7 @@ async function createPrdAuditRemediationFixture(input: {
     evidence: [{ gate: 'prd_audit', evidenceFile: '.pipeline/prd-audit.md' }],
   });
 
-  return { outcome, plan, planPath, root, gateBlocks, remediateDispatches };
+  return { outcome, plan, planPath, root, gateBlocks, historyEvents, remediateDispatches };
 }
 
 async function createAsBuiltRemediationCapFixture(input: {
@@ -491,6 +509,7 @@ async function createAsBuiltRemediationCapFixture(input: {
   allowUnprojectedFixture?: boolean;
   /** Per-finding planner tasks, e.g. an as-built finding bound to the PRD task. */
   plannerTasks?: Record<string, Array<{ id: string; title: string }>>;
+  beforePlanRemediation?: (root: string) => Promise<void>;
 }) {
   const root = await mkdtemp(join(tmpdir(), 'as-built-remediation-cap-'));
   dirs.push(root);
@@ -674,6 +693,7 @@ async function createAsBuiltRemediationCapFixture(input: {
       },
     } as never,
   });
+  await input.beforePlanRemediation?.(root);
   const outcome = await (
     conductor as unknown as {
       planRemediation: (
@@ -1145,6 +1165,7 @@ async function runRefusalReworkRun(input: {
 
 describe('prd_audit kickback', () => {
   afterEach(async () => {
+    prdAuditHistoryFailure.failRepairWrite = false;
     await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
@@ -3148,6 +3169,37 @@ describe('prd_audit kickback', () => {
     await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({ gates: {} });
   });
 
+  it('leaves PRD-audit history byte-identical when an as-built-only pending repair is admitted', async () => {
+    let historyBefore = '';
+    const fixture = await createAsBuiltRemediationCapFixture({
+      beforePlanRemediation: async (root) => {
+        const verdict = await persistPrdAuditVerdict(
+          root,
+          {
+            complete: true,
+            judgment: { version: 'v1', criterionJudgments: [], noOwnerObservations: [] },
+            diagnostics: [],
+            recordedDispositions: [],
+          },
+          { attemptId: 'unrelated-prd-lap', codeStamp: null },
+        );
+        await recordPrdAuditLap(root, verdict);
+        historyBefore = await readFile(join(root, '.pipeline', 'prd-audit-history.json'), 'utf8');
+      },
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const ledger = await readKickbackLedger(fixture.root);
+    expect(ledger.pendingRepair).toMatchObject({
+      charges: { architecture_review_as_built: { laps: 1, growth: 2 } },
+      taskIds: ['rem-as-built-fix-ab-1', 'rem-as-built-fix-ab-2'],
+    });
+    expect(ledger.pendingRepair).not.toHaveProperty('prdAuditCriteria');
+    await expect(readFile(join(fixture.root, '.pipeline', 'prd-audit-history.json'), 'utf8')).resolves.toBe(
+      historyBefore,
+    );
+  });
+
   it('records the bound task ids of an existing-task-only routed round as its repair tasks', () => {
     // The router allocates no rem-* block for an existing-task repair: the
     // host keeps an empty allocation and the binding lives in the route item.
@@ -3509,6 +3561,19 @@ describe('prd_audit kickback', () => {
         ],
       },
     });
+  });
+
+  it('halts an appended PRD repair when recording its lap history fails', async () => {
+    prdAuditHistoryFailure.failRepairWrite = true;
+
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 12,
+      criteria: ['S2.1'],
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'halt', haltClass: 'needs-human' });
+    expect(fixture.outcome.detail).toContain('.pipeline/prd-audit-history.json');
+    expect(fixture.historyEvents).not.toContainEqual(expect.objectContaining({ cause: 'repair' }));
   });
 
   it('records no pending charge when the admitted task cannot be appended', async () => {
