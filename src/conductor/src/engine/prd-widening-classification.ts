@@ -25,7 +25,11 @@ export interface PrdWideningClassificationInput {
   readonly criterion: string;
   readonly evidence?: string;
   /** A relation is fresh only when the publisher checked its complete snapshot. */
-  readonly relation?: { readonly kind: 'same-case' | 'different' | 'uncertain'; readonly caseId?: string; readonly fresh: boolean };
+  readonly relation?: {
+    readonly kind: 'same-case' | 'different' | 'uncertain';
+    readonly caseId?: string;
+    readonly fresh: boolean;
+  };
   readonly decisions: readonly AcceptedWideningDecision[];
 }
 
@@ -39,15 +43,25 @@ export function selectEffectivePrdWideningDecision(
   // particular, an S1.1 acceptance may never settle a no-owner OVER_SCOPE
   // observation merely because malformed or historical state links it to the
   // same case. Only an original no-owner decision participates here.
-  const candidates = decisions.filter((decision) =>
-    decision.originalCaseId === caseId && isPrdAuditNoOwnerOrdinal(decision.criterion),
-  ).filter((decision) => decision.actor !== 'policy' ||
-    (finding !== undefined && decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence)));
-  return candidates.filter((decision) =>
-    !candidates.some((other) => other.supersedes?.id === decision.id && other.supersedes.revision === decision.revision),
-  ).sort((left, right) => right.revision - left.revision)[0] ??
+  const candidates = decisions
+    .filter((decision) => decision.originalCaseId === caseId && isPrdAuditNoOwnerOrdinal(decision.criterion))
+    .filter(
+      (decision) =>
+        decision.actor !== 'policy' ||
+        (finding !== undefined && decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence)),
+    );
+  return (
+    candidates
+      .filter(
+        (decision) =>
+          !candidates.some(
+            (other) => other.supersedes?.id === decision.id && other.supersedes.revision === decision.revision,
+          ),
+      )
+      .sort((left, right) => right.revision - left.revision)[0] ??
     // Keeping the map read makes an invalid dangling supersedes reference inert.
-    [...byId.values()].find(() => false);
+    [...byId.values()].find(() => false)
+  );
 }
 
 /**
@@ -64,8 +78,11 @@ export function classifyPrdWidening(input: PrdWideningClassificationInput): PrdW
     return { kind: 'unresolved', reason: 'uncertain-relation' };
   }
   if (!input.relation.caseId) return { kind: 'unresolved', reason: 'missing-relation' };
-  const decision = selectEffectivePrdWideningDecision(input.relation.caseId, input.decisions,
-    input.evidence === undefined ? undefined : { criterion: input.criterion, evidence: input.evidence });
+  const decision = selectEffectivePrdWideningDecision(
+    input.relation.caseId,
+    input.decisions,
+    input.evidence === undefined ? undefined : { criterion: input.criterion, evidence: input.evidence },
+  );
   if (!decision) return { kind: 'unresolved', reason: 'missing-decision' };
   return decision.authority === 'accept'
     ? { kind: 'accepted', decisionId: decision.id }
@@ -96,60 +113,81 @@ export function classifyPrdWideningProjection(input: {
     .filter((finding) => finding.grade === 'OVER_SCOPE' && isPrdAuditNoOwnerOrdinal(finding.criterion))
     .map((finding) => {
       const sourceId = prdWideningSourceId(finding);
-      return input.cases.find((candidate) => candidate.currentSources.some((source) => source.sourceId === sourceId))?.reconciliationDigest;
+      return input.cases.find((candidate) => candidate.currentSources.some((source) => source.sourceId === sourceId))
+        ?.reconciliationDigest;
     });
   // A relation is a publication of one frozen reconciliation batch only when
   // every current NC subject carries the same engine-stamped identity.
-  const publishedDigest = publishedDigests.length > 0 && publishedDigests.every((value) =>
-    typeof value === 'string' && value === publishedDigests[0]) ? publishedDigests[0] : undefined;
-  return new Map(input.findings.map((finding) => {
-    if (finding.grade !== 'OVER_SCOPE') {
-      return [finding.criterion, classifyPrdWidening({
-        grade: finding.grade,
-        criterion: finding.criterion,
-        evidence: finding.evidence,
-        decisions: input.decisions,
-      })] as const;
-    }
-    if (input.evidenceFault) {
-      return [finding.criterion, { kind: 'unresolved', reason: input.evidenceFault } as const] as const;
-    }
-    // Story-criterion decisions retain their criterion-keyed authority. They
-    // have no lap-local NC source identity to reconcile, so they never fall
-    // back to a reviewer-summary comparison.
-    if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) {
-      const decision = input.decisions.filter((candidate) => candidate.criterion === finding.criterion)
-        .filter((candidate) => candidate.actor !== 'policy' || candidate.findingId === policyFindingIdentity(finding.criterion, finding.evidence))
-        .sort((left, right) => right.revision - left.revision)[0];
-      return [finding.criterion, decision === undefined
-        ? { kind: 'unresolved', reason: 'missing-decision' } as const
-        : decision.authority === 'accept'
-          ? { kind: 'accepted', decisionId: decision.id } as const
-          : { kind: 'refused', decisionId: decision.id } as const] as const;
-    }
-    const sourceId = prdWideningSourceId(finding);
-    const caseForSource = input.cases.find((candidate) =>
-      candidate.currentSources.some((source) => source.sourceId === sourceId),
-    );
-    const current = caseForSource?.currentSources.find((source) => source.sourceId === sourceId);
-    const relationship = caseForSource?.relationships.find((candidate) => candidate.currentSourceId === sourceId);
-    const relation = current?.snapshot === finding.evidence && relationship !== undefined
-      ? {
-          kind: relationship.kind,
-          ...(relationship.kind === 'same-case' ? { caseId: relationship.caseId } : {}),
-          // Equality alone is insufficient: two absent digests must never
-          // turn an un-published relation into fresh authority.
-          fresh: publishedDigest !== undefined && caseForSource?.reconciliationDigest === publishedDigest,
-        } as const
-      : current !== undefined || relationship !== undefined
-        ? { kind: 'same-case' as const, fresh: false }
-        : undefined;
-    return [finding.criterion, classifyPrdWidening({
-      grade: finding.grade,
-      criterion: finding.criterion,
-      evidence: finding.evidence,
-      relation,
-      decisions: input.decisions,
-    })] as const;
-  }));
+  const publishedDigest =
+    publishedDigests.length > 0 &&
+    publishedDigests.every((value) => typeof value === 'string' && value === publishedDigests[0])
+      ? publishedDigests[0]
+      : undefined;
+  return new Map(
+    input.findings.map((finding) => {
+      if (finding.grade !== 'OVER_SCOPE') {
+        return [
+          finding.criterion,
+          classifyPrdWidening({
+            grade: finding.grade,
+            criterion: finding.criterion,
+            evidence: finding.evidence,
+            decisions: input.decisions,
+          }),
+        ] as const;
+      }
+      if (input.evidenceFault) {
+        return [finding.criterion, { kind: 'unresolved', reason: input.evidenceFault } as const] as const;
+      }
+      // Story-criterion decisions retain their criterion-keyed authority. They
+      // have no lap-local NC source identity to reconcile, so they never fall
+      // back to a reviewer-summary comparison.
+      if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) {
+        const decision = input.decisions
+          .filter((candidate) => candidate.criterion === finding.criterion)
+          .filter(
+            (candidate) =>
+              candidate.actor !== 'policy' ||
+              candidate.findingId === policyFindingIdentity(finding.criterion, finding.evidence),
+          )
+          .sort((left, right) => right.revision - left.revision)[0];
+        return [
+          finding.criterion,
+          decision === undefined
+            ? ({ kind: 'unresolved', reason: 'missing-decision' } as const)
+            : decision.authority === 'accept'
+              ? ({ kind: 'accepted', decisionId: decision.id } as const)
+              : ({ kind: 'refused', decisionId: decision.id } as const),
+        ] as const;
+      }
+      const sourceId = prdWideningSourceId(finding);
+      const caseForSource = input.cases.find((candidate) =>
+        candidate.currentSources.some((source) => source.sourceId === sourceId),
+      );
+      const current = caseForSource?.currentSources.find((source) => source.sourceId === sourceId);
+      const relationship = caseForSource?.relationships.find((candidate) => candidate.currentSourceId === sourceId);
+      const relation =
+        current?.snapshot === finding.evidence && relationship !== undefined
+          ? ({
+              kind: relationship.kind,
+              ...(relationship.kind === 'same-case' ? { caseId: relationship.caseId } : {}),
+              // Equality alone is insufficient: two absent digests must never
+              // turn an un-published relation into fresh authority.
+              fresh: publishedDigest !== undefined && caseForSource?.reconciliationDigest === publishedDigest,
+            } as const)
+          : current !== undefined || relationship !== undefined
+            ? { kind: 'same-case' as const, fresh: false }
+            : undefined;
+      return [
+        finding.criterion,
+        classifyPrdWidening({
+          grade: finding.grade,
+          criterion: finding.criterion,
+          evidence: finding.evidence,
+          relation,
+          decisions: input.decisions,
+        }),
+      ] as const;
+    }),
+  );
 }

@@ -617,7 +617,11 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
-import { readDirectPolicyArtifactApprovals, recordDirectPolicyArtifactApproval, resolveDirectPolicyApprovalTarget } from './prd-policy-evidence.js';
+import {
+  readDirectPolicyArtifactApprovals,
+  recordDirectPolicyArtifactApproval,
+  resolveDirectPolicyApprovalTarget,
+} from './prd-policy-evidence.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';

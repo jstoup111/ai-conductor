@@ -1,5 +1,8 @@
 /** Trusted witnesses are supplied by the routing boundary, never by a candidate diff. */
-export interface PolicyValidityWitness { readonly name: string; readonly verified: boolean; }
+export interface PolicyValidityWitness {
+  readonly name: string;
+  readonly verified: boolean;
+}
 export interface PolicyGrantValidityInput {
   readonly revision: string;
   readonly now: Date;
@@ -19,10 +22,11 @@ export type PolicyGrantValidity =
 export function evaluatePolicyGrantValidity(input: PolicyGrantValidityInput): PolicyGrantValidity {
   const missing: string[] = [];
   if (!input.approvalHistoryVerified) missing.push('approval history');
-  if (input.endsWhenAll) for (const name of input.endsWhenAll) {
-    const witness = input.witnesses?.find((candidate) => candidate.name === name);
-    if (!witness) missing.push(`completion witness: ${name}`);
-  }
+  if (input.endsWhenAll)
+    for (const name of input.endsWhenAll) {
+      const witness = input.witnesses?.find((candidate) => candidate.name === name);
+      if (!witness) missing.push(`completion witness: ${name}`);
+    }
   if (missing.length) return { kind: 'unresolved', missing };
   if (input.supersededBy) return { kind: 'superseded', revision: input.supersededBy };
   if (input.expiresAt) {
@@ -30,7 +34,10 @@ export function evaluatePolicyGrantValidity(input: PolicyGrantValidityInput): Po
     if (!Number.isFinite(end)) return { kind: 'unresolved', missing: ['verifiable expiry date'] };
     if (input.now.getTime() >= end) return { kind: 'expired', reason: `expired at ${input.expiresAt}` };
   }
-  if (input.endsWhenAll && input.endsWhenAll.every((name) => input.witnesses!.some((w) => w.name === name && w.verified))) {
+  if (
+    input.endsWhenAll &&
+    input.endsWhenAll.every((name) => input.witnesses!.some((w) => w.name === name && w.verified))
+  ) {
     return { kind: 'expired', reason: `ended when ${input.endsWhenAll.join(' and ')} passed` };
   }
   return { kind: 'valid' };

@@ -2427,9 +2427,10 @@ export class DefaultStepRunner implements StepRunner {
               reconciliation === undefined
                 ? undefined
                 : `PRD WIDENING RECONCILIATION INPUT (engine-owned):\n${reconciliation.projection}`;
-            const applicabilityInput = applicability === undefined
-              ? undefined
-              : `PRD POLICY APPLICABILITY INPUT (engine-owned):\n${applicability.projection}`;
+            const applicabilityInput =
+              applicability === undefined
+                ? undefined
+                : `PRD POLICY APPLICABILITY INPUT (engine-owned):\n${applicability.projection}`;
             const gapPlanInput =
               gapPlan === undefined
                 ? undefined
@@ -2441,18 +2442,19 @@ export class DefaultStepRunner implements StepRunner {
                 // provider's skill invocation for a schema request. Keep the
                 // supplied projection separate so that command appears once.
                 prompt: reconciliationInput ?? applicabilityInput ?? gapPlanInput ?? prompt,
-                systemPrompt: reconciliation || applicability
-                  ? `${systemPrompt}\n\nJudge only semantic same/different/uncertain relations. Do not grant authority or create BUILD work.`
-                  : systemPrompt,
+                systemPrompt:
+                  reconciliation || applicability
+                    ? `${systemPrompt}\n\nJudge only semantic same/different/uncertain relations. Do not grant authority or create BUILD work.`
+                    : systemPrompt,
                 cwd: this.projectDir,
                 dangerouslySkipPermissions: true,
                 ...(reconciliation
                   ? { nativeSchema: reconciliation.nativeSchema }
                   : applicability
                     ? { nativeSchema: applicability.nativeSchema }
-                  : gapPlan
-                    ? { nativeSchema: REMEDIATION_PLAN_SCHEMA }
-                    : {}),
+                    : gapPlan
+                      ? { nativeSchema: REMEDIATION_PLAN_SCHEMA }
+                      : {}),
               },
               state.complexity_tier,
               opts,
