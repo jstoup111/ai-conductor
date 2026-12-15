@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { basename, dirname, matchesGlob, relative, posix } from 'node:path';
-import { resolveFreshBase, type GitRunner } from './rebase.js';
+import type { GitRunner } from './rebase.js';
 import { resolveChildBase } from './child-cursor.js';
 import type { ChildId } from './child-context.js';
 import {
@@ -1009,6 +1009,10 @@ export async function assembleBuildReviewInputs(
         childBase.sha,
       );
     case 'none': {
+      // The base resolver is rebase-owned. Load it only when this input
+      // assembly actually needs remote freshness, after the engine graph has
+      // initialized; a static value edge here closes the engine import cycle.
+      const { resolveFreshBase } = await import('./rebase.js');
       const resolution = await resolveFreshBase(git);
       if (resolution.kind === 'local') {
         console.warn(

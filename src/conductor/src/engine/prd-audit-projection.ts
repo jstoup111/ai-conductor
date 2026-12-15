@@ -15,6 +15,7 @@ import { parseCoherenceWaiverDeclaration } from './engineer/coherence-waiver.js'
 import { resolveFeatureStoriesRef } from './plan-stories-reference.js';
 import { resolveFeatureArtifact, worktreeManifestSource } from './feature-manifest-source.js';
 import { readSealedStoryCriteria, splitStoryBlocks } from './story-criteria.js';
+import { isTestPath } from './test-path.js';
 import type { PrdAuditRequirementAssociation } from './prd-audit-contract.js';
 import { PRD_AUDIT_HISTORY_PATH, prdAuditHistoryDigest, readPrdAuditHistory } from './prd-audit-history.js';
 
@@ -1031,8 +1032,7 @@ export async function buildPrdAuditProjectionCore(
   };
   const implementationByTask = new Map<string, readonly { readonly path: string; readonly digest: string }[]>();
   const changedImplementation = changes.changedFiles.filter(
-    (file) =>
-      /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(file.path) && !/(?:^|\/)(?:test|tests)(?:\/|$)/.test(file.path),
+    (file) => /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|cs)$/.test(file.path) && !isTestPath(file.path),
   );
   for (const task of tasks) {
     const body = taskBodies.get(task.id) ?? '';

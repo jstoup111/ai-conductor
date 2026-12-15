@@ -660,7 +660,20 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
               requirementAssociations: [],
             },
           ],
-          assignment: { version: 1, units: [] },
+          assignment: {
+            version: 1,
+            units: [
+              {
+                criterionId: 'S1.1',
+                sealedTextDigest: `sha256:${'a'.repeat(64)}`,
+                requirementAssociations: [],
+                taskEvidence: [],
+                dependencies: [
+                  { kind: 'implementation', path: 'src/example.ts', digest: `sha256:${'b'.repeat(64)}` },
+                ],
+              },
+            ],
+          },
           tasks: [],
           prd: { kind: 'absent' },
           coherence: { kind: 'absent' },

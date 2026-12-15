@@ -47,7 +47,6 @@ import { engineContentStamp } from './engine-version-id.js';
 import { loadConfig } from './config.js';
 import { resolveFeaturePlanPath } from './artifacts.js';
 import { resolveBuildReviewConfig } from './resolved-config.js';
-import { assembleBuildReviewInputs } from './build-review-inputs.js';
 import { deriveChangedFileReferences } from './build-review-projections.js';
 import { getBuildReviewRubricDescriptor } from './build-review-registry.js';
 
@@ -215,10 +214,14 @@ export async function currentGateReviewCoverageBinding(
   }
   const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
   if (!planPath) return null;
-  let inputs: Awaited<ReturnType<typeof assembleBuildReviewInputs>>;
   try {
+    // Build-review input assembly depends on the validity layer for its
+    // replay fence. Load this reconstruction seam only when it is needed so
+    // module initialization stays acyclic while the runtime behavior remains
+    // the same.
+    const { assembleBuildReviewInputs } = await import('./build-review-inputs.js');
     const buildReviewConfig = resolveBuildReviewConfig(config.config);
-    inputs = await assembleBuildReviewInputs(git, planPath, { catalog: buildReviewConfig.catalog });
+    const inputs = await assembleBuildReviewInputs(git, planPath, { catalog: buildReviewConfig.catalog });
     const effectiveCatalog = inputs.participation?.participating ?? buildReviewConfig.catalog;
     const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
     const units = effectiveCatalog.flatMap((entry) =>

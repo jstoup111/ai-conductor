@@ -86,7 +86,20 @@ function prdAuditProjectionFixture() {
           requirementAssociations: [],
         },
       ],
-      assignment: { version: 1 as const, units: [] },
+      assignment: {
+        version: 1 as const,
+        units: [
+          {
+            criterionId: 'S1.1',
+            sealedTextDigest: `sha256:${'a'.repeat(64)}`,
+            requirementAssociations: [],
+            taskEvidence: [],
+            dependencies: [
+              { kind: 'implementation' as const, path: 'src/example.ts', digest: `sha256:${'b'.repeat(64)}` },
+            ],
+          },
+        ],
+      },
       tasks: [],
       unverifiedDoneWhen: [],
       prd: { kind: 'absent' as const },
