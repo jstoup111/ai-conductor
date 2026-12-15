@@ -613,8 +613,12 @@ check the commit trailers before treating it as a stall.
 #### Rate limits
 
 A rate-limited dispatch emits `rate_limit` and waits — to the deadline parsed from the provider
-message when one is available, otherwise 300 seconds. The wait does **not** burn the retry
-budget. HALTs written while a rate-limit episode is active are stamped so they can be recovered
+message when one is available, otherwise 300 seconds, capped at six hours. Validation-group
+members emit the same event. The wait does **not** burn the retry budget, but consecutive waits
+for one step are bounded: 3 without a parsed reset time, or 30 with one. Any result that is not
+rate-limited resets both counts. Exceeding a bound HALTs `needs-human`; see
+[a step halted after repeated rate-limit waits](#a-step-halted-after-repeated-rate-limit-waits).
+HALTs written while a rate-limit episode is active are stamped so they can be recovered
 when the episode ends. A halt awaiting operator action is neither progress-re-kicked nor cleared by
 episode recovery; the daemon log names the blocking halt disposition.
 
@@ -1909,6 +1913,32 @@ one day); session and usage-limit notices retain the hourly re-probe cap. If you
 daemon during an episode, see
 [emergency stop a running feature](emergency-stop-a-running-feature.md) — and note that halts
 raised during the episode will not be auto-recovered by the replacement process.
+
+### A step halted after repeated rate-limit waits
+
+**Symptom:** `.pipeline/HALT` is classed `needs-human` and reads:
+
+```text
+Step "<step>" halted: classified as rate-limited after 3 consecutive waits without a reset time and never produced a result.
+```
+
+A validation-group member reports the same condition as `rate-limit waits exhausted: classified as
+rate-limited after <n> consecutive waits with|without a reset time`.
+
+**Diagnosis:** every retry of the step was classified as rate-limited — 3 times without a parsed
+reset time, or 30 times with one. Either the provider stayed limited past the bound, or its output
+is being misclassified as a rate limit. Compare the recorded waits with the provider's real quota
+state:
+
+```bash
+grep '"type":"rate_limit"' .worktrees/<slug>/.pipeline/events.jsonl | tail
+```
+
+**Recovery:** if the provider is still limited, wait for its reset. If it is not, file an issue
+with the misclassified provider output. Then clear the halt with
+[the resume procedure](#clear-a-halt-and-let-the-feature-resume).
+
+**Verification:** the re-dispatched step produces a result instead of halting at the bound again.
 
 ### Codex could not create a process for its shell tool calls
 
