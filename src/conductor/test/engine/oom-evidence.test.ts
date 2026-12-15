@@ -1,4 +1,4 @@
-// Covers: task:4
+// Covers: task:4, task:rem-prd-audit-R1, S2.1
 import { describe, expect, it, vi } from 'vitest';
 import { deathAttributionFromOomEvidence, readOomEvidence } from '../../src/engine/oom-evidence.js';
 

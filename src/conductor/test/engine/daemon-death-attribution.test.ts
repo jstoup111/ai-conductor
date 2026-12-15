@@ -1,4 +1,4 @@
-// Covers: task:8, task:9
+// Covers: task:8, task:9, task:rem-prd-audit-R4, S3.2, S3.3
 import { describe, expect, it, vi } from 'vitest';
 import { attributePreviousDaemonDeath, DAEMON_LEDGER_TAIL_BYTES } from '../../src/engine/daemon-death-attribution.js';
 

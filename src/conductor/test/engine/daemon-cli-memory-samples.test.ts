@@ -1,4 +1,4 @@
-// Covers: task:8
+// Covers: task:8, task:rem-prd-audit-R2, task:rem-prd-audit-R3, S3.2
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
