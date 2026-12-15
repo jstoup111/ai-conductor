@@ -80,7 +80,9 @@ async function commit({ repo, git }: Scratch, files: Record<string, string>, mes
 
 async function writeBuildReviewIdentity(s: Scratch, codeStamp: string, runId = 'run-1') {
   const lapId = `lap-${codeStamp}`;
-  const published = engineContentStamp(dirname(fileURLToPath(new URL('../../src/engine/gate-code-validity.ts', import.meta.url))));
+  const published = engineContentStamp(
+    dirname(fileURLToPath(new URL('../../src/engine/gate-code-validity.ts', import.meta.url))),
+  );
   const currentEngineStamp = /^[a-f0-9]{12}$/.test(published)
     ? published
     : createHash('sha256').update(published, 'utf8').digest('hex').slice(0, 12);

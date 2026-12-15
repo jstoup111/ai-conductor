@@ -136,12 +136,7 @@ function carriesFromPriorLaps(
   const current = new Map<string, ReviewedHunk>();
   const carries: BuildReviewReplayCarriedHunk[] = [];
   for (const carry of input.replayCarriedHunks ?? []) {
-    if (
-      carry.rubric !== input.rubric ||
-      !carry.contextHash ||
-      carry.prior.path !== carry.current.path
-    )
-      continue;
+    if (carry.rubric !== input.rubric || !carry.contextHash || carry.prior.path !== carry.current.path) continue;
     const judgingLap = byLap.get(carry.predecessorLapId);
     if (!judgingLap || !judgingLap.reviewScope.reviewedHunks.some((hunk) => hunkKey(hunk) === hunkKey(carry.prior)))
       continue;

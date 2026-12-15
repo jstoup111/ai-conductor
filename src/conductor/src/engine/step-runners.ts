@@ -2131,16 +2131,22 @@ export class DefaultStepRunner implements StepRunner {
           priorValue.verdict.coverage !== undefined &&
           currentCoverage !== undefined &&
           !completeAssignment.obligations.some((obligation) => obligation.component === '<global>');
-        const frontier = canRetain ? compareReviewCoverageUnits(priorValue!.reviewCoverage, currentCoverage) : undefined;
+        const frontier = canRetain
+          ? compareReviewCoverageUnits(priorValue!.reviewCoverage, currentCoverage)
+          : undefined;
         const scoped = frontier?.kind === 'scoped';
-        const freshKeys = new Set(scoped ? frontier.reverify : completeAssignment.obligations.map((obligation) => obligation.key));
+        const freshKeys = new Set(
+          scoped ? frontier.reverify : completeAssignment.obligations.map((obligation) => obligation.key),
+        );
         const retainedKeys = new Set(scoped ? frontier.retained : []);
         const removedForAssessment = scoped ? frontier.removedForAssessment : [];
         const freshAssignment = {
           version: 1 as const,
           obligations: completeAssignment.obligations.filter((obligation) => freshKeys.has(obligation.key)),
         };
-        const retainedObligations = completeAssignment.obligations.filter((obligation) => retainedKeys.has(obligation.key));
+        const retainedObligations = completeAssignment.obligations.filter((obligation) =>
+          retainedKeys.has(obligation.key),
+        );
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {
@@ -2285,34 +2291,33 @@ export class DefaultStepRunner implements StepRunner {
           // positive keys; retained keys keep their original attempt identity.
           let joinedDispositions: import('./review-coverage.js').ReviewCoverageJoinResult | undefined;
           if (scoped && priorValue?.reviewCoverage && coverage && currentCoverage) {
-            const joined =
-              joinReviewCoverage({
-                    prior: priorValue.reviewCoverage,
-                    current: currentCoverage,
-                    assignment: {
-                      retained: retainedObligations.map((obligation) => obligation.key),
-                      assigned: freshAssignment.obligations.map((obligation) => obligation.key),
-                      removedForAssessment,
-                    },
-                    retained: retainedObligations.map((obligation) => ({
-                      key: obligation.key,
-                      attribution:
-                        priorValue.reviewCoverageDispositions?.find((entry) => entry.key === obligation.key)
-                          ?.attribution ?? priorValue.attemptId,
-                    })),
-                    fresh: {
-                      attempt: attemptId,
-                      units: (validated.verdict.coverage ?? []).map((entry) => ({
-                        key: entry.key,
-                        attribution: attemptId,
-                      })),
-                      removals: (validated.verdict.removals ?? []).map((entry) => ({
-                        key: entry.key,
-                        attribution: attemptId,
-                        disposition: entry.disposition,
-                      })),
-                    },
-                  });
+            const joined = joinReviewCoverage({
+              prior: priorValue.reviewCoverage,
+              current: currentCoverage,
+              assignment: {
+                retained: retainedObligations.map((obligation) => obligation.key),
+                assigned: freshAssignment.obligations.map((obligation) => obligation.key),
+                removedForAssessment,
+              },
+              retained: retainedObligations.map((obligation) => ({
+                key: obligation.key,
+                attribution:
+                  priorValue.reviewCoverageDispositions?.find((entry) => entry.key === obligation.key)?.attribution ??
+                  priorValue.attemptId,
+              })),
+              fresh: {
+                attempt: attemptId,
+                units: (validated.verdict.coverage ?? []).map((entry) => ({
+                  key: entry.key,
+                  attribution: attemptId,
+                })),
+                removals: (validated.verdict.removals ?? []).map((entry) => ({
+                  key: entry.key,
+                  attribution: attemptId,
+                  disposition: entry.disposition,
+                })),
+              },
+            });
             if (joined.kind !== 'complete') {
               return {
                 ...this.toStepRunResult(step, result),
@@ -2336,8 +2341,11 @@ export class DefaultStepRunner implements StepRunner {
             policy: projection.projection.policy,
             assignment: completeAssignment,
             ...(joinedDispositions?.kind === 'complete'
-              ? { reviewCoverage: joinedDispositions.coverage, reviewCoverageDispositions: joinedDispositions.dispositions }
-              : coverage ?? {}),
+              ? {
+                  reviewCoverage: joinedDispositions.coverage,
+                  reviewCoverageDispositions: joinedDispositions.dispositions,
+                }
+              : (coverage ?? {})),
           });
           return this.toStepRunResult(step, result);
         }
@@ -4266,7 +4274,9 @@ export class DefaultStepRunner implements StepRunner {
       )
         return [];
       const replayEndpoints = artifacts.filter(
-        (artifact): artifact is BuildReviewBranchArtifact & {
+        (
+          artifact,
+        ): artifact is BuildReviewBranchArtifact & {
           readonly reviewScope: import('./build-review-artifacts.js').BuildReviewReviewScope;
         } =>
           artifact.result.kind === 'judged' &&
@@ -4275,12 +4285,18 @@ export class DefaultStepRunner implements StepRunner {
           !('kind' in artifact.reviewScope) &&
           artifact.reviewScope.headSha === replayOperation.replay.preRebaseHead,
       );
-      const replayEndpoint = replayEndpoints
-        .reduce<(BuildReviewBranchArtifact & { readonly reviewScope: import('./build-review-artifacts.js').BuildReviewReviewScope }) | undefined>(
-          (latest, artifact) =>
-            latest === undefined || artifact.reviewScope.sequence > latest.reviewScope.sequence ? (artifact as typeof latest) : latest,
-          undefined,
-        );
+      const replayEndpoint = replayEndpoints.reduce<
+        | (BuildReviewBranchArtifact & {
+            readonly reviewScope: import('./build-review-artifacts.js').BuildReviewReviewScope;
+          })
+        | undefined
+      >(
+        (latest, artifact) =>
+          latest === undefined || artifact.reviewScope.sequence > latest.reviewScope.sequence
+            ? (artifact as typeof latest)
+            : latest,
+        undefined,
+      );
       if (replayEndpoint === undefined) return [];
       const candidates = artifacts.filter(
         (artifact) =>
@@ -4309,26 +4325,28 @@ export class DefaultStepRunner implements StepRunner {
         }
       }
       const carriesByCurrent = new Map<string, BuildReviewReplayCarriedHunk>();
-      for (const candidate of [...candidates].sort((left, right) => left.reviewScope.sequence - right.reviewScope.sequence)) {
+      for (const candidate of [...candidates].sort(
+        (left, right) => left.reviewScope.sequence - right.reviewScope.sequence,
+      )) {
         const priorDependencies = new Map<string, string>(
           (candidate.reviewScope.dependencyFingerprints ?? []).map(
             (entry) => [`${entry.path}\u0000${entry.contentHash}`, entry.fingerprint] as const,
           ),
         );
         for (const prior of candidate.reviewScope.reviewedHunks) {
-        const matches = currentByIdentity.get(`${prior.path}\u0000${prior.contentHash}`) ?? [];
-        if (matches.length !== 1) continue;
-        const currentHunk = matches[0]!;
-        const identity = `${prior.path}\u0000${prior.contentHash}`;
-        if (
-          priorDependencies.get(identity) === undefined ||
-          priorDependencies.get(identity) !== currentDependencies.get(identity)
-        ) continue;
-        const key = `${currentHunk.path}\u0000${currentHunk.contentHash}`;
-        // Two differently judged origins for one current hunk are ambiguous.
-        if (carriesByCurrent.has(key)) continue;
-        carriesByCurrent.set(key,
-          {
+          const matches = currentByIdentity.get(`${prior.path}\u0000${prior.contentHash}`) ?? [];
+          if (matches.length !== 1) continue;
+          const currentHunk = matches[0]!;
+          const identity = `${prior.path}\u0000${prior.contentHash}`;
+          if (
+            priorDependencies.get(identity) === undefined ||
+            priorDependencies.get(identity) !== currentDependencies.get(identity)
+          )
+            continue;
+          const key = `${currentHunk.path}\u0000${currentHunk.contentHash}`;
+          // Two differently judged origins for one current hunk are ambiguous.
+          if (carriesByCurrent.has(key)) continue;
+          carriesByCurrent.set(key, {
             rubric,
             predecessorLapId: candidate.lapId,
             prior,

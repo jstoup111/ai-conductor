@@ -45,7 +45,10 @@ export interface PersistedAsBuiltVerdict {
   /** Complete replay evidence, present only on a successful current judgment. */
   readonly reviewCoverage?: ReviewCoverage;
   /** Per-unit provenance survives a succession of scoped retentions. */
-  readonly reviewCoverageDispositions?: Extract<ReviewCoverageJoinResult, { readonly kind: 'complete' }>['dispositions'];
+  readonly reviewCoverageDispositions?: Extract<
+    ReviewCoverageJoinResult,
+    { readonly kind: 'complete' }
+  >['dispositions'];
 }
 
 function validAssignment(value: unknown): value is AsBuiltAssignment {
@@ -78,7 +81,8 @@ function validCoverageDispositions(
     coverage !== undefined &&
     Array.isArray(value) &&
     value.length === coverage.units.length &&
-    new Set(value.map((entry) => (isRecord(entry) && typeof entry.key === 'string' ? entry.key : ''))).size === value.length &&
+    new Set(value.map((entry) => (isRecord(entry) && typeof entry.key === 'string' ? entry.key : ''))).size ===
+      value.length &&
     value.every(
       (entry) =>
         isRecord(entry) &&
@@ -407,7 +411,10 @@ export async function readAsBuiltVerdict(worktree: string): Promise<ReadAsBuiltV
       ...(reviewCoverage === undefined ? {} : { reviewCoverage }),
       ...(raw.reviewCoverageDispositions === undefined
         ? {}
-        : { reviewCoverageDispositions: raw.reviewCoverageDispositions as PersistedAsBuiltVerdict['reviewCoverageDispositions'] }),
+        : {
+            reviewCoverageDispositions:
+              raw.reviewCoverageDispositions as PersistedAsBuiltVerdict['reviewCoverageDispositions'],
+          }),
     },
   };
 }

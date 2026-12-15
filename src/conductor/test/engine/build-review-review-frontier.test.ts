@@ -396,7 +396,10 @@ describe('build-review review frontier', () => {
       policyIdentity: 'sha256:policy-a',
       rubric: 'implementationQuality',
       replayCarriedHunks: [carry],
-      laps: [{ ...first, findings: [] }, { ...second, findings: [] }],
+      laps: [
+        { ...first, findings: [] },
+        { ...second, findings: [] },
+      ],
     });
     expect(settled).toEqual([{ path: 'src/example.ts', contentHash: 'sha256:hunk-a' }]);
     expect(

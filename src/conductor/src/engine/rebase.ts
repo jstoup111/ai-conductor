@@ -3119,7 +3119,9 @@ export async function applyRebaseVerdicts(
         // input remains unprovable when it cannot be read.
         if (
           (error as NodeJS.ErrnoException).code === 'ENOENT' &&
-          /^\.docs\/(?:stories|specs|plans|coherence|architecture)\/[^/]+\.md$|^\.docs\/decisions\/adr-[^/]+\.md$/.test(path)
+          /^\.docs\/(?:stories|specs|plans|coherence|architecture)\/[^/]+\.md$|^\.docs\/decisions\/adr-[^/]+\.md$/.test(
+            path,
+          )
         )
           return absentRelevantInputIdentity(path);
         // An unreadable declared input is deliberately unprovable.  Preserve
