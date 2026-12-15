@@ -5,6 +5,7 @@ import { resolveTrustedPolicyEvidence } from '../../src/engine/prd-policy-eviden
 
 describe('trusted policy evidence', () => {
   const baseline = 'The task allowance must not exceed 10 tasks.';
+  const candidate = 'The task allowance must not exceed 20 tasks.';
   const receipt = {
     version: 1 as const,
     repository: 'repo',
@@ -27,9 +28,26 @@ describe('trusted policy evidence', () => {
         actor: 'operator',
         sources: [source],
         approvals: [receipt],
-        git: { read: async () => baseline, isAncestor: async () => true },
+        git: {
+          read: async (revision, path) => {
+            expect(path).toBe('plan.md');
+            if (revision === 'base') return baseline;
+            if (revision === 'head') return candidate;
+            throw new Error(`Unexpected policy revision: ${revision}`);
+          },
+          isAncestor: async () => true,
+        },
       }),
-    ).resolves.toMatchObject([{ limit: 10, unit: 'tasks', passage: baseline, revision: 'base' }]);
+    ).resolves.toMatchObject([
+      {
+        issuer: 'operator',
+        subject: 'task allowance',
+        limit: 10,
+        unit: 'tasks',
+        passage: baseline,
+        revision: 'base',
+      },
+    ]);
   });
   it('rejects foreign, missing, or untrusted receipts', async () => {
     await expect(
