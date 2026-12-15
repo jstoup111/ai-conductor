@@ -1,0 +1,53 @@
+---
+slug: validation-group-auth-recovery-redispatches-foreve
+spec_hash: f6f06f736af07e40118904bd5fef2d5064fa594ae7cb0c727701cff1705872f5
+pr: https://github.com/jstoup111/ai-conductor/pull/3841
+shipped: 2026-12-15
+engine_version: 20261214T014106Z-144dc8c58653
+---
+
+## Cost
+input: 2530783
+output: 238961
+cache_read: 40194274
+cache_creation: 1209909
+cost_usd: 29.5374
+dispatches: 61
+retries: 10
+halts: 2
+unmetered: count: 0, duration_ms: 0
+cost_unmetered: count: 0
+providers:
+  codex: input: 2530629, output: 171478, cache_read: 34787919, cache_creation: 0, cost_usd: 17.4266, dispatches: 42, cost_unmetered: 0
+  claude: input: 154, output: 67483, cache_read: 5406355, cache_creation: 1209909, cost_usd: 12.1108, dispatches: 19, cost_unmetered: 0
+
+## Time
+state: measured
+active_ms: 17771550
+provider_active_ms: 7482745
+no_provider_active_ms: 10288805
+
+## Build Review
+laps_to_pass: 3
+skipped: 6
+cache_hits: 4
+infrastructure_failures: 0
+rubrics:
+  eventSpine: failures: 0, judged: 6
+  implementationQuality: failures: 6, judged: 6
+  security: failures: 0, judged: 6
+  testQuality: failures: 0, judged: 6
+skip_reasons:
+  paths-unmatched: 6
+
+
+<!-- build-review-accepted-risk:start -->
+## Accepted build-review risk
+
+Accepted findings: 0
+
+
+- Operator-resolved case: `4856d0f0-8d57-442c-bb05-4a9d2bcd9e28` — source ids: `implementationQuality:sha256:1ba342e0b14d1915bc2704b9c8aa49bcf7ce089bfc3f25fdefa7a47d8a4b2819`
+
+Details are retained in the feature's local build-review disposition store.
+<!-- build-review-accepted-risk:end -->

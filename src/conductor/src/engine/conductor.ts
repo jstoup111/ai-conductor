@@ -604,6 +604,7 @@ import { runTrackerAmbientRead, runTrackerUrlRead } from './tracker-client.js';
 
 import {
   buildOutcomeRung,
+  formatRejectedAuthRecoveryHalt,
   formatProbeFailureClassification,
   graderDispatchBackoffMs,
   toSpotAuditVerifierResult,
@@ -10483,6 +10484,14 @@ export class Conductor {
               const memberExecutionContexts = new Map<string, ExecutionContext>();
               const memberAttemptResults = new Map<string, StepRunResult>();
               const memberRetryCounts = new Map<string, number>();
+              const consumedRecoveryTrials = new Set<string>();
+              const rejectedGroupRecoveryCounts = new Map<string, number>();
+              const recoveredGroupSources = new Set<string>();
+              // A retrying group branch can emit several attempt observations
+              // before its final outcome reaches the join. Keep the source that
+              // authorized a recovered redispatch attached to that member so
+              // every non-authentication attempt can reset its D6 accounting.
+              const recoveredGroupMemberSources = new Map<string, string>();
               const closeSuccessfulMember = async (member: (typeof membership.dispatchable)[number]) => {
                 const executionContext = memberExecutionContexts.get(member.name);
                 if (executionContext === undefined) return;
@@ -10646,6 +10655,15 @@ export class Conductor {
                               onAttempt: async (observation) => {
                                 if (observation.result !== undefined) {
                                   memberAttemptResults.set(observation.member, observation.result);
+                                }
+                                const recoverySource = recoveredGroupMemberSources.get(observation.member);
+                                // A thrown branch attempt is an error-only observation;
+                                // group-core reports no StepRunResult for it. It is still
+                                // a non-authentication outcome, so it resets the same
+                                // recovered provider/source budget as a returned result.
+                                if (recoverySource !== undefined && observation.result?.authFailure !== true) {
+                                  rejectedGroupRecoveryCounts.delete(recoverySource);
+                                  recoveredGroupSources.delete(recoverySource);
                                 }
                               },
                               onRetry: async (observation) => {
@@ -10814,7 +10832,7 @@ export class Conductor {
               // auth-failed member(s) — siblings that already produced a
               // verdict are never re-run, so this never burns retry/escalation
               // budget and never spins the retry ladder.
-              const consumedRecoveryTrials = new Set<string>();
+              let authRecoveryBound: { failedIndex: number; haltReason: string } | undefined;
               for (;;) {
                 const authFailureIdxs = outcomes
                   .map((o, i) => (o.kind === 'no-verdict' && o.reason === 'authFailure' ? i : -1))
@@ -10840,6 +10858,15 @@ export class Conductor {
                 const recoverySource = authentication
                   ? `${authentication.provider}:${authentication.source}`
                   : undefined;
+                if (recoverySource !== undefined && recoveredGroupSources.has(recoverySource)) {
+                  // Count only an auth rejection from a member that was
+                  // redispatched after this source's readiness recovered.
+                  rejectedGroupRecoveryCounts.set(
+                    recoverySource,
+                    (rejectedGroupRecoveryCounts.get(recoverySource) ?? 0) + retryIdxs.length,
+                  );
+                  recoveredGroupSources.delete(recoverySource);
+                }
                 if (recoverySource && consumedRecoveryTrials.has(recoverySource)) break;
                 const park = await this.parkOnAuthFailure(
                   authentication ? { actualProvider: authentication.provider, authentication } : undefined,
@@ -10857,6 +10884,25 @@ export class Conductor {
                   return;
                 }
 
+                if (
+                  park.disposition === 'recovered' &&
+                  recoverySource !== undefined &&
+                  (rejectedGroupRecoveryCounts.get(recoverySource) ?? 0) >= 3
+                ) {
+                  const failedMember = membership.dispatchable[retryIdxs[0]!]!;
+                  const haltReason = formatRejectedAuthRecoveryHalt({
+                    providerName: providerDisplayName(authentication!.provider),
+                    source: authentication!.source,
+                    memberName: failedMember.name,
+                  });
+                  // The join owns evidence evaluation and member settlement.
+                  // Defer this halt until it can apply that same path; in
+                  // particular a dispatch-successful manual_test with FAIL rows
+                  // is not a completed sibling.
+                  authRecoveryBound = { failedIndex: retryIdxs[0]!, haltReason };
+                  break;
+                }
+
                 // A failed readiness probe authorizes one real invocation, not
                 // one invocation per group member. A ready recheck, however,
                 // restores the ordinary group contract: every failed member
@@ -10866,6 +10912,11 @@ export class Conductor {
                   park.disposition === 'trial-required'
                     ? [membership.dispatchable[retryIdx]!]
                     : retryIdxs.map((idx) => membership.dispatchable[idx]!);
+                if (park.disposition === 'recovered' && recoverySource !== undefined) {
+                  for (const member of retryMembers) {
+                    recoveredGroupMemberSources.set(member.name, recoverySource);
+                  }
+                }
                 if (park.disposition === 'trial-required' && recoverySource) {
                   // Consume the one-shot authorization before dispatch so a
                   // successful or non-auth trial cannot authorize another
@@ -10893,6 +10944,22 @@ export class Conductor {
 
                 for (const [index, outcome] of retryOutcomes.entries()) {
                   outcomes[retryIdxs[index]!] = outcome;
+                }
+
+                if (park.disposition === 'recovered' && recoverySource !== undefined) {
+                  const hasAuthenticationRejection = retryOutcomes.some(
+                    (outcome) => outcome.kind === 'no-verdict' && outcome.reason === 'authFailure',
+                  );
+                  // A source recovers only when every member redispatched for
+                  // that source produced a non-authentication result. A mixed
+                  // round must retain the rejection count for its still-rejected
+                  // sibling.
+                  if (hasAuthenticationRejection) {
+                    recoveredGroupSources.add(recoverySource);
+                  } else {
+                    rejectedGroupRecoveryCounts.delete(recoverySource);
+                    recoveredGroupSources.delete(recoverySource);
+                  }
                 }
 
                 if (park.disposition === 'trial-required') {
@@ -11101,37 +11168,65 @@ export class Conductor {
                 return true;
               };
 
+              // One state-commit path for a green join and every early group
+              // halt. It keeps member and synthetic-group state paired and
+              // decides retained siblings using the fully evaluated join rule.
+              const commitGroupSettlement = async (failedIndex?: number): Promise<void> => {
+                const changes: Record<string, unknown> = {};
+                for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
+                  if (idx === failedIndex || !memberSatisfiedAtJoin(idx)) continue;
+                  const member = membership.dispatchable[idx]!;
+                  changes[member.name] = 'done';
+                  changes[`${builtinGroup.name}__${member.name}`] = 'done';
+                }
+                if (failedIndex !== undefined) {
+                  changes[membership.dispatchable[failedIndex]!.name] = 'failed';
+                  changes.last_step = step.name;
+                }
+                await this.commitStateChanges(
+                  state,
+                  failedIndex === undefined
+                    ? `join ${builtinGroup.name} verification group`
+                    : `fail ${step.name} validation group`,
+                  changes,
+                );
+              };
+
+              if (authRecoveryBound !== undefined) {
+                const { failedIndex, haltReason } = authRecoveryBound;
+                for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
+                  const member = membership.dispatchable[idx]!;
+                  if (idx !== failedIndex && memberSatisfiedAtJoin(idx)) await closeSuccessfulMember(member);
+                  else await closeMemberFailure(member, haltReason);
+                }
+                await commitGroupSettlement(failedIndex);
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                const prUrl = await this.surfaceRemediationPr(haltReason);
+                await this.emitLoopHalt(haltReason, prUrl);
+                process.off('SIGINT', sigintHandler);
+                if (!this.daemon) process.off('SIGTERM', sigterm);
+                return;
+              }
+
               const allGreen = outcomes.every((_, idx) => memberSatisfiedAtJoin(idx));
 
               const mechanicalFaultIdx = outcomes.findIndex((outcome) => outcome.kind === 'mechanical-fault');
               if (mechanicalFaultIdx !== -1) {
                 const mechanicalFault = outcomes[mechanicalFaultIdx] as MechanicalFaultOutcome;
-                const mechanicalFaultMember = membership.dispatchable[mechanicalFaultIdx]!;
-                await closeSettledMembers(outcomes);
                 // S6.11: a mechanical fault is a no-verdict branch — apply the
                 // same step-failure handling: the member is recorded failed and
                 // satisfied siblings are retained, with no synthetic gap.
                 try {
-                  await this.commitStateChanges(state, `fail ${step.name} validation group`, {
-                    ...Object.fromEntries(
-                      membership.dispatchable.flatMap((member, idx) =>
-                        idx !== mechanicalFaultIdx && memberSatisfiedAtJoin(idx)
-                          ? [
-                              [member.name, 'done'],
-                              [`${builtinGroup.name}__${member.name}`, 'done'],
-                            ]
-                          : [],
-                      ),
-                    ),
-                    [mechanicalFaultMember.name]: 'failed',
-                    last_step: step.name,
-                  });
+                  await commitGroupSettlement(mechanicalFaultIdx);
                 } catch (err) {
                   (this.log ?? console.warn)(
                     `[conductor] validation-group mechanical-fault halt could not persist member state: ` +
                       `${err instanceof Error ? err.message : String(err)}`,
                   );
                 }
+                await closeMemberFailure(membership.dispatchable[mechanicalFaultIdx]!, mechanicalFault.reason);
+                await closeClassifiedPassingMembers();
                 await this.haltForValidatorFault(state, mechanicalFault.reason);
                 process.off('SIGINT', sigintHandler);
                 process.off('SIGTERM', sigterm);
@@ -11158,49 +11253,25 @@ export class Conductor {
                 const haltReason =
                   `Validation group "${step.name}" halted: branch "${noVerdictMember.name}" produced ` +
                   `no-verdict after ${attemptsSpent} attempts (${noVerdictOutcome.reason}).`;
-                await closeSettledMembers(outcomes);
                 await this.writeHaltMarker(haltReason + '\n', 'needs-human');
                 // Story 3, negative path: a no-verdict outcome is the validator's
                 // own runner dying (thrown branch, terminal error, or exhausted
                 // retry budget) — a work failure, not a judgement awaiting a
                 // human. It keeps `failed` so the refusal lane can never mask a
                 // broken validator.
-                const retainedSiblings = Object.fromEntries(
-                  membership.dispatchable.flatMap((member, idx) =>
-                    idx !== noVerdictIdx && memberSatisfiedAtJoin(idx)
-                      ? [
-                          [member.name, 'done'],
-                          [`${builtinGroup.name}__${member.name}`, 'done'],
-                        ]
-                      : [],
-                  ),
-                );
                 try {
-                  await this.commitStateChanges(state, `fail ${step.name} validation group`, {
-                    ...retainedSiblings,
-                    [noVerdictMember.name]: 'failed',
-                    last_step: step.name,
-                  });
+                  await commitGroupSettlement(noVerdictIdx);
                 } catch (err) {
                   (this.log ?? console.warn)(
                     `[conductor] validation-group halt could not persist satisfied siblings: ` +
                       `${err instanceof Error ? err.message : String(err)}`,
                   );
                 }
-                const executionContext = memberExecutionContexts.get(noVerdictMember.name);
-                if (executionContext !== undefined) {
-                  const result = memberAttemptResults.get(noVerdictMember.name);
-                  await emitTracked({
-                    type: 'step_failed',
-                    step: noVerdictMember.name as StepName,
-                    error: haltReason,
-                    retryCount: attemptsSpent,
-                    ...(result?.effort !== undefined ? { effort: result.effort } : {}),
-                    ...(state.complexity_tier !== undefined ? { tier: state.complexity_tier } : {}),
-                    ...(result?.observedIntervals !== undefined ? { observedIntervals: result.observedIntervals } : {}),
-                    executionContext,
-                  });
-                }
+                // Settle every admitted branch from its own terminal outcome.
+                // In particular, a simultaneous exhaustion must retain each
+                // member's retry count and final provider exit facts instead of
+                // reporting only the first no-verdict branch as the group halt.
+                await closeSettledMembers(outcomes);
                 // A sibling that already returned a passing branch result did
                 // complete its own execution even though the group cannot join
                 // green. Close that scope without mutating the group's state or
@@ -11364,14 +11435,7 @@ export class Conductor {
                 }
                 // JOIN — single writer: one consistent state snapshot,
                 // regardless of the order branches actually completed in.
-                const joinChanges: Record<string, unknown> = {};
-                for (const member of membership.dispatchable) {
-                  const memberName = member.name as StepName;
-                  const syntheticKey = `${builtinGroup.name}__${member.name}`;
-                  joinChanges[syntheticKey] = 'done';
-                  joinChanges[memberName] = 'done';
-                }
-                await this.commitStateChanges(state, `join ${builtinGroup.name} verification group`, joinChanges);
+                await commitGroupSettlement();
                 // The group join owns state/gate authority, but each admitted
                 // member owns its lifecycle terminal. Its settlement boundary
                 // was emitted by group-core before the join's evidence work, so
@@ -12840,6 +12904,12 @@ export class Conductor {
         // recovery trial. The token is consumed before that dispatch starts.
         let authorizedRecoveryTrial = false;
         let authorizedRecoveryProbeFailure: CodexProbeFailure | undefined;
+        // A readiness check can accept a cached credential whose next real
+        // invocation rejects it. Count only those post-recovery contradictions;
+        // an initial auth failure is what begins recovery and never consumes this
+        // bound. The counter is intentionally per serial step dispatch.
+        const rejectedRecoveryCounts = new Map<string, number>();
+        let recoveredRedispatchSource: string | undefined;
 
         // Task 9 (acceptance-specs-halts-when-the-red-evidence-marke): before
         // spending ANY of this step's retry budget, check whether this is an
@@ -13686,6 +13756,13 @@ export class Conductor {
             // Task 10: Integrate episode coordinator for deadline-aware backoff.
             // Task 18: Deadline-first — use parsed timezone-aware deadline if available.
             if (result.rateLimited) {
+              // A rate limit is a non-authentication result. Reset the
+              // recovered-source accounting before retrying without budget so
+              // the next authentication failure begins a fresh D6 sequence.
+              if (recoveredRedispatchSource !== undefined) {
+                rejectedRecoveryCounts.delete(recoveredRedispatchSource);
+                recoveredRedispatchSource = undefined;
+              }
               // Capture the clock once so a fallback duration is not shortened by
               // the elapsed milliseconds between constructing and consuming its
               // synthetic deadline.
@@ -13754,6 +13831,10 @@ export class Conductor {
             // burning budget (TR-3: happy path is park→refresh→resume). The auth
             // branch gates the retry budget: attempt stays the same across
             // park-resume, so credentials expiry doesn't leak into the retry circuit.
+            if (!result.authFailure && recoveredRedispatchSource !== undefined) {
+              rejectedRecoveryCounts.delete(recoveredRedispatchSource);
+              recoveredRedispatchSource = undefined;
+            }
             if (result.authFailure) {
               const stampNoVerdict = async () => {
                 if (step.name !== 'build') return;
@@ -13798,6 +13879,13 @@ export class Conductor {
                 process.off('SIGTERM', sigterm);
                 return;
               }
+              const authentication = result.authentication;
+              const failedSource =
+                authentication === undefined ? undefined : `${authentication.provider}:${authentication.source}`;
+              if (failedSource !== undefined && recoveredRedispatchSource === failedSource) {
+                rejectedRecoveryCounts.set(failedSource, (rejectedRecoveryCounts.get(failedSource) ?? 0) + 1);
+              }
+              recoveredRedispatchSource = undefined;
               const park = await this.parkOnAuthFailure(result);
               if (park.disposition === 'halt') {
                 // Task 14: Auth-park timeout → credentials-specific HALT.
@@ -13815,11 +13903,32 @@ export class Conductor {
                 return;
               }
 
+              if (
+                park.disposition === 'recovered' &&
+                failedSource !== undefined &&
+                (rejectedRecoveryCounts.get(failedSource) ?? 0) >= 3
+              ) {
+                const haltReason = formatRejectedAuthRecoveryHalt({
+                  providerName: providerDisplayName(authentication!.provider),
+                  source: authentication!.source,
+                });
+                await stampNoVerdict();
+                await this.closeOpenExecutions();
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                const prUrl = await this.surfaceRemediationPr(haltReason);
+                await this.emitLoopHalt(haltReason, prUrl);
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
+
               // Park resolved (refreshed or probe-unavailable trial); loop back
               // without decrementing attempt (budget intact). The trial token
               // applies to exactly the next dispatch and is consumed at entry.
               authorizedRecoveryTrial = park.disposition === 'trial-required';
               authorizedRecoveryProbeFailure = park.disposition === 'trial-required' ? park.probeFailure : undefined;
+              recoveredRedispatchSource = park.disposition === 'recovered' ? failedSource : undefined;
               attempt--;
               continue;
             }

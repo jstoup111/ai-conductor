@@ -1,3 +1,4 @@
+// Covers: task:1, task:2, task:3, task:4, task:rem-prd-audit-R1, task:rem-as-built-R2, task:rem-as-built-R3
 /**
  * Unit tests for daemon-token authFailure park-and-poll (Task 11, TR-4).
  *
@@ -7,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, writeFile, mkdir, utimes } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, utimes, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ConductState, StepName } from '../../src/types/index.js';
@@ -17,7 +18,11 @@ import { Conductor } from '../../src/engine/conductor.js';
 import type { StepRunner, StepRunResult, StepRunOptions } from '../../src/engine/conductor.js';
 import { detectsAuthFailure } from '../../src/execution/claude-provider.js';
 import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
-import { CLAUDE_MODEL_POLICY, CODEX_MODEL_POLICY } from '../../src/engine/provider-model-policy.js';
+import {
+  BUILT_IN_PROVIDER_MODEL_POLICIES,
+  CLAUDE_MODEL_POLICY,
+  CODEX_MODEL_POLICY,
+} from '../../src/engine/provider-model-policy.js';
 import { ModelAvailability } from '../../src/engine/model-availability.js';
 import { invokeRuntime } from '../../src/engine/provider-execution.js';
 import type { InvokeResult } from '../../src/execution/llm-provider.js';
@@ -166,18 +171,24 @@ describe('conductor auth-park: daemon-token mode', () => {
     const invoke = vi.fn();
     const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
     const eventsSeen: unknown[] = [];
-    events.on('credentials_park_progress', (event) => { eventsSeen.push(event); });
+    events.on('credentials_park_progress', (event) => {
+      eventsSeen.push(event);
+    });
     const realNow = Date.now();
     let clockOffset = 0;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow + clockOffset);
-    const sleepFn = vi.fn(async (delay: number) => { clockOffset += delay; });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke, readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const sleepFn = vi.fn(async (delay: number) => {
+      clockOffset += delay;
+    });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke, readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     const conductor = new Conductor({
       stateFilePath: statePath,
       stepRunner: runner,
@@ -206,21 +217,26 @@ describe('conductor auth-park: daemon-token mode', () => {
         sleepCalls: sleepFn.mock.calls.length,
         progress: eventsSeen,
       }).toEqual({
-        park: { disposition: 'trial-required', probeFailure: { kind: 'unparseable-output', facts: { parserRejection: 'invalid-json' } } },
+        park: {
+          disposition: 'trial-required',
+          probeFailure: { kind: 'unparseable-output', facts: { parserRejection: 'invalid-json' } },
+        },
         readinessCalls: 1,
         providerInvocations: 0,
         runnerCalls: 0,
         sleepCalls: 0,
-        progress: [expect.objectContaining({
-          provider: 'codex',
-          source: 'cached-login',
-          readiness: 'probe-failed',
-          degradation: 'probe-failure',
-          probeFailureKind: 'unparseable-output',
-          parserRejection: 'invalid-json',
-          elapsedSeconds: 0,
-          nextDisposition: 'trial-required',
-        })],
+        progress: [
+          expect.objectContaining({
+            provider: 'codex',
+            source: 'cached-login',
+            readiness: 'probe-failed',
+            degradation: 'probe-failure',
+            probeFailureKind: 'unparseable-output',
+            parserRejection: 'invalid-json',
+            elapsedSeconds: 0,
+            nextDisposition: 'trial-required',
+          }),
+        ],
       });
       expect(JSON.stringify(eventsSeen)).not.toContain(rawDoctorDiagnostic);
     } finally {
@@ -242,25 +258,31 @@ describe('conductor auth-park: daemon-token mode', () => {
       state: 'ready',
     });
     const alternateReadiness = vi.fn();
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }, {
-      key: 'claude',
-      provider: { invoke: vi.fn(), readiness: alternateReadiness },
-      policy: CLAUDE_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+      {
+        key: 'claude',
+        provider: { invoke: vi.fn(), readiness: alternateReadiness },
+        policy: CLAUDE_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     const calls: StepName[] = [];
     const runner: StepRunner = {
       run: vi.fn(async (step: StepName): Promise<StepRunResult> => {
         calls.push(step);
         if (step === 'manual_test') {
-          await writeFile(join(dir, '.pipeline/manual-test-results.md'), '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+          await writeFile(
+            join(dir, '.pipeline/manual-test-results.md'),
+            '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+          );
           return { success: true };
         }
         if (step === 'prd_audit' && calls.filter((call) => call === step).length === 1) {
@@ -272,10 +294,16 @@ describe('conductor auth-park: daemon-token mode', () => {
           };
         }
         if (step === 'prd_audit') {
-          await writeFile(join(dir, '.pipeline/prd-audit.md'), '| FR | Verdict | Gap-class | Evidence | Accepted? |\n|--|--|--|--|--|\n| FR-1 | ALIGNED | | evidence.ts:1 | yes |\n');
+          await writeFile(
+            join(dir, '.pipeline/prd-audit.md'),
+            '| FR | Verdict | Gap-class | Evidence | Accepted? |\n|--|--|--|--|--|\n| FR-1 | ALIGNED | | evidence.ts:1 | yes |\n',
+          );
         }
         if (step === 'architecture_review_as_built') {
-          await writeFile(join(dir, '.pipeline/architecture-review-as-built.md'), '# As-Built Architecture Review\n\nVerdict: APPROVED\n');
+          await writeFile(
+            join(dir, '.pipeline/architecture-review-as-built.md'),
+            '# As-Built Architecture Review\n\nVerdict: APPROVED\n',
+          );
         }
         return { success: true };
       }),
@@ -295,7 +323,11 @@ describe('conductor auth-park: daemon-token mode', () => {
 
     await conductor.run();
 
-    expect({ calls, readinessCalls: readiness.mock.calls.length, alternateReadinessCalls: alternateReadiness.mock.calls.length }).toEqual({
+    expect({
+      calls,
+      readinessCalls: readiness.mock.calls.length,
+      alternateReadinessCalls: alternateReadiness.mock.calls.length,
+    }).toEqual({
       calls: ['manual_test', 'prd_audit', 'architecture_review_as_built', 'prd_audit'],
       readinessCalls: 1,
       alternateReadinessCalls: 0,
@@ -306,10 +338,14 @@ describe('conductor auth-park: daemon-token mode', () => {
     'continues parking on conclusive Codex %s evidence without probing an alternative runtime',
     async (state) => {
       const codexReadiness = vi.fn().mockResolvedValue({
-        provider: 'codex', source: 'cached-login', state,
+        provider: 'codex',
+        source: 'cached-login',
+        state,
       });
       const alternativeReadiness = vi.fn().mockResolvedValue({
-        provider: 'claude', source: 'cached-login', state: 'ready',
+        provider: 'claude',
+        source: 'cached-login',
+        state: 'ready',
       });
       const runtimes = new ProviderRuntimeSet([
         {
@@ -375,10 +411,14 @@ describe('conductor auth-park: daemon-token mode', () => {
 
   function timeoutRuntimes() {
     const selectedReadiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'unusable',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'unusable',
     });
     const alternateReadiness = vi.fn().mockResolvedValue({
-      provider: 'claude', source: 'cached-login', state: 'ready',
+      provider: 'claude',
+      source: 'cached-login',
+      state: 'ready',
     });
     return {
       selectedReadiness,
@@ -417,8 +457,14 @@ describe('conductor auth-park: daemon-token mode', () => {
       if (event.type === 'loop_halt') halts.push(event.reason);
     });
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'build', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 0 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex', 'claude'] },
     });
@@ -426,7 +472,11 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect({
-      dispatches: (runner.run as ReturnType<typeof vi.fn>).mock.calls.map(([step, , opts]) => ({ step, attempt: opts?.attempt, model: opts?.modelOverride })),
+      dispatches: (runner.run as ReturnType<typeof vi.fn>).mock.calls.map(([step, , opts]) => ({
+        step,
+        attempt: opts?.attempt,
+        model: opts?.modelOverride,
+      })),
       selectedProbes: selectedReadiness.mock.calls.length,
       alternateProviderProbes: alternateReadiness.mock.calls.length,
       halts,
@@ -438,65 +488,378 @@ describe('conductor auth-park: daemon-token mode', () => {
       alternateProviderProbes: 0,
       halts: [expect.stringMatching(/Codex cached-login authentication did not become ready[\s\S]*re-queue/i)],
     });
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+  });
+
+  it('halts a serial cached-login recovery after three rejected redispatches', async () => {
+    const readiness = vi.fn().mockResolvedValue({
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'ready',
+    });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    const runner: StepRunner = {
+      run: vi.fn(async () => ({
+        ...codexCachedLoginFailure(),
+        output: 'provider output that must not appear in the halt',
+      })),
+    };
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+
+    await conductor.run();
+
+    const buildDispatches = (runner.run as ReturnType<typeof vi.fn>).mock.calls
+      .filter(([step]) => step === 'build')
+      .map(([, , options]) => ({
+        attempt: options?.attempt,
+        model: options?.modelOverride,
+        provider: options?.providerOverride,
+      }));
+    expect(buildDispatches).toHaveLength(4);
+    // Recovery is a re-dispatch of the same selected rung, not a retry that
+    // consumes budget or silently changes the provider/model selection.
+    expect(buildDispatches).toEqual(Array.from({ length: 4 }, () => buildDispatches[0]));
+    expect(buildDispatches.map(({ attempt }) => attempt)).toEqual([1, 1, 1, 1]);
+    expect(buildDispatches.map(({ model }) => model)).toEqual(['sonnet', 'sonnet', 'sonnet', 'sonnet']);
+    expect(buildDispatches.map(({ provider }) => provider)).toEqual(
+      Array.from({ length: 4 }, () => buildDispatches[0]?.provider),
+    );
+    expect(halts).toEqual([
+      expect.stringContaining('Codex cached-login authentication recovery was rejected three times'),
+    ]);
+    expect(halts[0]).toContain('Sign in again to Codex');
+    expect(halts[0]).toContain('re-queue this feature');
+    expect(halts[0]).not.toContain('provider output that must not appear in the halt');
+  });
+
+  it('resumes a cleared serial recovery halt at the stopped step', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    const first = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async () => codexCachedLoginFailure()) },
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await first.run();
+    await unlink(join(dir, '.pipeline/HALT'));
+    const resumed: StepName[] = [];
+    const second = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          resumed.push(step);
+          return { success: true };
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await second.run();
+    expect(resumed).toContain('build');
+    expect(resumed[0]).toBe('build');
+    expect(resumed).not.toContain('worktree');
+  });
+
+  it('applies the same serial bound again after a cleared halt when the credential remains rejected', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    const first = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async () => codexCachedLoginFailure()) },
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await first.run();
+    await unlink(join(dir, '.pipeline/HALT'));
+    const secondRunner: StepRunner = { run: vi.fn(async () => codexCachedLoginFailure()) };
+    const second = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: secondRunner,
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await second.run();
+
+    expect((secondRunner.run as ReturnType<typeof vi.fn>).mock.calls.map(([step]) => step)).toEqual([
+      'build',
+      'build',
+      'build',
+      'build',
+    ]);
+    await expect((await import('node:fs/promises')).readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toContain(
+      'authentication recovery was rejected three times',
+    );
+  });
+
+  it('resets serial rejected recoveries after an ordinary result before applying the next bound', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    let calls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          if (step !== 'build') return { success: true };
+          calls += 1;
+          // Two recovered auth rejections are followed by an ordinary failure;
+          // the next auth episode must receive a fresh three-rejection budget.
+          if (calls <= 2 || calls >= 4) return codexCachedLoginFailure();
+          return { success: false, output: 'ordinary retry result' };
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 8,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+    await conductor.run();
+
+    expect(calls).toBe(7);
+    expect(halts).toEqual([expect.stringContaining('authentication recovery was rejected three times')]);
+  });
+
+  it('resets serial rejected recoveries after a rate-limited result before applying the next bound', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    let calls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          if (step !== 'build') return { success: true };
+          calls += 1;
+          // Two rejected recoveries are followed by a rate-limit retry. That
+          // non-authentication result restores the full three-rejection budget.
+          if (calls === 4) return { success: false, rateLimited: true, waitSeconds: 0 };
+          return codexCachedLoginFailure();
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 8,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+
+    await conductor.run();
+
+    expect(calls).toBe(8);
+    expect(halts).toEqual([expect.stringContaining('authentication recovery was rejected three times')]);
+  });
+
+  it('returns one recovered serial rejection to ordinary completion without a bound halt', async () => {
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    let buildCalls = 0;
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          if (step !== 'build') return { success: true };
+          buildCalls += 1;
+          return buildCalls === 1 ? codexCachedLoginFailure() : { success: true };
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      fullSuiteVerifier: fullSuiteVerifierStub(),
+    });
+
+    await conductor.run();
+
+    expect(buildCalls).toBe(2);
+    expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
   });
 
   it.each(['invalid-json', 'unsupported-schema'] as const)(
     'halts a serial recovery trial with the originating %s classification',
     async (parserRejection) => {
-    const readiness = vi.fn()
-      .mockResolvedValueOnce({
-        provider: 'codex',
-        source: 'cached-login',
-        state: 'probe-failed',
-        probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
-      })
-      .mockResolvedValueOnce({
-        provider: 'codex',
-        source: 'cached-login',
-        state: 'probe-failed',
-        probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
-      })
-      .mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'unusable' });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
-    const runner: StepRunner = { run: vi.fn(async () => codexCachedLoginFailure()) };
-    const halts: string[] = [];
-    events.on('loop_halt', (event) => {
-      if (event.type === 'loop_halt') halts.push(event.reason);
-    });
-    const realNow = Date.now();
-    let clockOffset = 0;
-    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow + clockOffset);
-    const sleepFn = vi.fn(async (delay: number) => { clockOffset += delay; });
-    const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'build', mode: 'auto', maxRetries: 3, sleepFn,
-      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
-      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
-    });
-
-    try {
-      await conductor.run();
-
-      expect({
-        buildDispatches: (runner.run as ReturnType<typeof vi.fn>).mock.calls
-          .filter(([step]) => step === 'build').length,
-        readinessCalls: readiness.mock.calls.length,
-        halts,
-      }).toEqual({
-        buildDispatches: 2,
-        readinessCalls: 1,
-        halts: [expect.stringMatching(new RegExp(`unparseable-output, parser-rejection: ${parserRejection}`))],
+      const readiness = vi
+        .fn()
+        .mockResolvedValueOnce({
+          provider: 'codex',
+          source: 'cached-login',
+          state: 'probe-failed',
+          probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
+        })
+        .mockResolvedValueOnce({
+          provider: 'codex',
+          source: 'cached-login',
+          state: 'probe-failed',
+          probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
+        })
+        .mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'unusable' });
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      const runner: StepRunner = { run: vi.fn(async () => codexCachedLoginFailure()) };
+      const halts: string[] = [];
+      events.on('loop_halt', (event) => {
+        if (event.type === 'loop_halt') halts.push(event.reason);
       });
-      expect(JSON.stringify(halts)).not.toContain('sk-live-super-secret-token');
-    } finally {
-      nowSpy.mockRestore();
-    }
+      const realNow = Date.now();
+      let clockOffset = 0;
+      const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow + clockOffset);
+      const sleepFn = vi.fn(async (delay: number) => {
+        clockOffset += delay;
+      });
+      const conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        fromStep: 'build',
+        mode: 'auto',
+        maxRetries: 3,
+        sleepFn,
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
+
+      try {
+        await conductor.run();
+
+        expect({
+          buildDispatches: (runner.run as ReturnType<typeof vi.fn>).mock.calls.filter(([step]) => step === 'build')
+            .length,
+          readinessCalls: readiness.mock.calls.length,
+          halts,
+        }).toEqual({
+          buildDispatches: 2,
+          readinessCalls: 1,
+          halts: [expect.stringMatching(new RegExp(`unparseable-output, parser-rejection: ${parserRejection}`))],
+        });
+        expect(halts.join('\n')).not.toContain('authentication recovery was rejected three times');
+        expect(JSON.stringify(halts)).not.toContain('sk-live-super-secret-token');
+      } finally {
+        nowSpy.mockRestore();
+      }
     },
   );
 
@@ -507,25 +870,31 @@ describe('conductor auth-park: daemon-token mode', () => {
       state: 'probe-failed',
       probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
     });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     let buildCalls = 0;
     const runner: StepRunner = {
       run: vi.fn(async (step) => {
         if (step === 'build') buildCalls++;
-        return step === 'build' && buildCalls === 1
-          ? codexCachedLoginFailure()
-          : { success: true };
+        return step === 'build' && buildCalls === 1 ? codexCachedLoginFailure() : { success: true };
       }),
     };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'build', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
     });
@@ -534,7 +903,8 @@ describe('conductor auth-park: daemon-token mode', () => {
 
     expect({
       buildAttempts: (runner.run as ReturnType<typeof vi.fn>).mock.calls
-        .filter(([step]) => step === 'build').map(([, , opts]) => opts?.attempt),
+        .filter(([step]) => step === 'build')
+        .map(([, , opts]) => opts?.attempt),
       readinessCalls: readiness.mock.calls.length,
     }).toEqual({ buildAttempts: [1, 1], readinessCalls: 1 });
   });
@@ -546,13 +916,15 @@ describe('conductor auth-park: daemon-token mode', () => {
       state: 'probe-failed',
       probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
     });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     let buildCalls = 0;
     const runner: StepRunner = {
       run: vi.fn(async (step) => {
@@ -566,8 +938,14 @@ describe('conductor auth-park: daemon-token mode', () => {
       }),
     };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'build', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'build',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
     });
@@ -576,7 +954,8 @@ describe('conductor auth-park: daemon-token mode', () => {
 
     expect({
       buildAttempts: (runner.run as ReturnType<typeof vi.fn>).mock.calls
-        .filter(([step]) => step === 'build').map(([, , opts]) => opts?.attempt),
+        .filter(([step]) => step === 'build')
+        .map(([, , opts]) => opts?.attempt),
       readinessCalls: readiness.mock.calls.length,
     }).toEqual({ buildAttempts: [1, 1, 2], readinessCalls: 1 });
   });
@@ -625,12 +1004,8 @@ describe('conductor auth-park: daemon-token mode', () => {
     ];
     const selectedInvoke = vi.fn(async () => selectedResponses.shift()!);
     const alternateInvoke = vi.fn();
-    const selectedAvailability = new ModelAvailability(
-      CODEX_MODEL_POLICY.modelFallbackLadder,
-    );
-    const alternateAvailability = new ModelAvailability(
-      CLAUDE_MODEL_POLICY.modelFallbackLadder,
-    );
+    const selectedAvailability = new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder);
+    const alternateAvailability = new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder);
     const runtimes = new ProviderRuntimeSet([
       {
         key: 'codex',
@@ -757,69 +1132,88 @@ describe('conductor auth-park: daemon-token mode', () => {
     {
       label: 'judged adapter',
       step: 'build_review' as const,
-      completed: { build: 'done',  test_suite: 'done' } as Partial<ConductState>,
+      completed: { build: 'done', test_suite: 'done' } as Partial<ConductState>,
     },
-  ])('keeps the selected source and actual non-auth result authoritative after a probe-failed $label', async ({ step, completed }) => {
-    await writeState(statePath, { ...READY_STATE, ...completed });
-    const selectedReadiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
-      probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
-    });
-    const fallbackReadiness = vi.fn();
-    const runtimes = new ProviderRuntimeSet([
-      {
-        key: 'codex',
-        provider: { invoke: vi.fn(), readiness: selectedReadiness },
-        policy: CODEX_MODEL_POLICY, builtIn: true,
-        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-      },
-      {
-        key: 'claude',
-        provider: { invoke: vi.fn(), readiness: fallbackReadiness },
-        policy: CLAUDE_MODEL_POLICY, builtIn: true,
-        availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
-      },
-    ]);
-    let calls = 0;
-    const runner: StepRunner = { run: vi.fn(async (currentStep): Promise<StepRunResult> => {
-      if (currentStep !== step) return { success: true };
-      calls += 1;
-      if (calls === 1) return codexCachedLoginFailure();
-      if (calls === 2) {
-        return {
-          success: false,
-          output: 'actual non-auth result',
-          actualProvider: 'codex',
-          authentication: { provider: 'codex', source: 'cached-login', state: 'ready' },
-        };
-      }
-      return { success: true, actualProvider: 'codex' };
-    }) };
-    const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: step, mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
-      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
-      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex', 'claude'] },
-      fullSuiteVerifier: fullSuiteVerifierStub(),
-    });
+  ])(
+    'keeps the selected source and actual non-auth result authoritative after a probe-failed $label',
+    async ({ step, completed }) => {
+      await writeState(statePath, { ...READY_STATE, ...completed });
+      const selectedReadiness = vi.fn().mockResolvedValue({
+        provider: 'codex',
+        source: 'cached-login',
+        state: 'probe-failed',
+        probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
+      });
+      const fallbackReadiness = vi.fn();
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness: selectedReadiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+        {
+          key: 'claude',
+          provider: { invoke: vi.fn(), readiness: fallbackReadiness },
+          policy: CLAUDE_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      let calls = 0;
+      const runner: StepRunner = {
+        run: vi.fn(async (currentStep): Promise<StepRunResult> => {
+          if (currentStep !== step) return { success: true };
+          calls += 1;
+          if (calls === 1) return codexCachedLoginFailure();
+          if (calls === 2) {
+            return {
+              success: false,
+              output: 'actual non-auth result',
+              actualProvider: 'codex',
+              authentication: { provider: 'codex', source: 'cached-login', state: 'ready' },
+            };
+          }
+          return { success: true, actualProvider: 'codex' };
+        }),
+      };
+      const conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        fromStep: step,
+        mode: 'auto',
+        maxRetries: 3,
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex', 'claude'] },
+        fullSuiteVerifier: fullSuiteVerifierStub(),
+      });
 
-    await conductor.run();
+      await conductor.run();
 
-    expect({
-      attempts: (runner.run as ReturnType<typeof vi.fn>).mock.calls
-        .filter(([currentStep]) => currentStep === step).map(([, , options]) => options?.attempt),
-      selectedReadinessCalls: selectedReadiness.mock.calls.length,
-      fallbackReadinessCalls: fallbackReadiness.mock.calls.length,
-    }).toEqual({
-      attempts: [1, 1, 2],
-      selectedReadinessCalls: 1,
-      fallbackReadinessCalls: 0,
-    });
-  });
+      expect({
+        attempts: (runner.run as ReturnType<typeof vi.fn>).mock.calls
+          .filter(([currentStep]) => currentStep === step)
+          .map(([, , options]) => options?.attempt),
+        selectedReadinessCalls: selectedReadiness.mock.calls.length,
+        fallbackReadinessCalls: fallbackReadiness.mock.calls.length,
+      }).toEqual({
+        attempts: [1, 1, 2],
+        selectedReadinessCalls: 1,
+        fallbackReadinessCalls: 0,
+      });
+    },
+  );
 
   it('grouped dispatch timeout preserves completed siblings and never redispatches or falls back', async () => {
     await writeState(statePath, {
-      ...READY_STATE, build: 'done', build_review: 'done',  test_suite: 'done',
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      test_suite: 'done',
     });
     const { runtimes, selectedReadiness, alternateReadiness } = timeoutRuntimes();
     const calls: StepName[] = [];
@@ -834,8 +1228,14 @@ describe('conductor auth-park: daemon-token mode', () => {
       if (event.type === 'loop_halt') halts.push(event.reason);
     });
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'manual_test', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 0 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex', 'claude'] },
     });
@@ -843,7 +1243,12 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect({
-      calls: Object.fromEntries(['manual_test', 'prd_audit', 'architecture_review_as_built'].map((step) => [step, calls.filter((call) => call === step).length])),
+      calls: Object.fromEntries(
+        ['manual_test', 'prd_audit', 'architecture_review_as_built'].map((step) => [
+          step,
+          calls.filter((call) => call === step).length,
+        ]),
+      ),
       selectedProbes: selectedReadiness.mock.calls.length,
       alternateProviderProbes: alternateReadiness.mock.calls.length,
       halts,
@@ -853,25 +1258,429 @@ describe('conductor auth-park: daemon-token mode', () => {
       alternateProviderProbes: 0,
       halts: [expect.stringMatching(/Codex cached-login authentication did not become ready[\s\S]*re-queue/i)],
     });
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
+  });
+
+  it('retains a same-source rejection count through a mixed recovery round', async () => {
+    await writeState(statePath, {
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'ready',
+    });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    const calls: StepName[] = [];
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          calls.push(step);
+          if (step === 'manual_test') {
+            return calls.filter((candidate) => candidate === step).length === 1
+              ? codexCachedLoginFailure()
+              : { success: true };
+          }
+          return step === 'prd_audit' ? codexCachedLoginFailure() : { success: true };
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+
+    await conductor.run();
+
+    expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(4);
+    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(2);
+    expect(halts).toEqual([expect.stringContaining('grouped member "prd_audit" was rejected three times')]);
+  });
+
+  it('applies the grouped recovery bound again after a cleared halt when the credential remains rejected', async () => {
+    await writeState(statePath, {
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    const rejectedRunner = (): StepRunner => ({
+      run: vi.fn(async (step: StepName) => (step === 'manual_test' ? codexCachedLoginFailure() : { success: true })),
+    });
+    const firstRunner = rejectedRunner();
+    const first = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: firstRunner,
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+    await first.run();
+    const firstHalt = await (await import('node:fs/promises')).readFile(join(dir, '.pipeline/HALT'), 'utf8');
+    await unlink(join(dir, '.pipeline/HALT'));
+
+    const secondRunner = rejectedRunner();
+    const second = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: secondRunner,
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+    await second.run();
+
+    expect(
+      (secondRunner.run as ReturnType<typeof vi.fn>).mock.calls.filter(([step]) => step === 'manual_test'),
+    ).toHaveLength(4);
+    await expect((await import('node:fs/promises')).readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toBe(
+      firstHalt,
+    );
+  });
+
+  it('returns a group with two rejected recoveries to its ordinary join when the next result is non-auth', async () => {
+    await writeState(statePath, {
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    const calls: StepName[] = [];
+    let manualCalls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          calls.push(step);
+          if (step !== 'manual_test') return { success: true };
+          manualCalls += 1;
+          return manualCalls <= 3 ? codexCachedLoginFailure() : { success: false, output: 'ordinary failure' };
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+    await conductor.run();
+
+    // The non-auth failure then follows the ordinary retry policy; importantly
+    // it is not mistaken for a third rejected recovery.
+    expect(calls.filter((step) => step === 'manual_test')).toHaveLength(6);
+    expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
+    expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
+  });
+
+  it('resets grouped rejected recoveries after an intermediate non-authentication retry', async () => {
+    await writeState(statePath, {
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    let manualCalls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          if (step !== 'manual_test') return { success: true };
+          manualCalls += 1;
+          // After two rejected recoveries, this ordinary failure is retried by
+          // group-core before its next authentication failure reaches the join.
+          if (manualCalls === 4) return { success: false, output: 'intermediate ordinary retry' };
+          return codexCachedLoginFailure();
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+
+    await conductor.run();
+
+    // The internal non-authentication retry resets the source budget, so the
+    // join permits three further rejected recoveries before it halts.
+    expect(manualCalls).toBe(7);
+    expect(halts).toEqual([expect.stringContaining('grouped member "manual_test" was rejected three times')]);
+  });
+
+  it('resets grouped rejected recoveries after an intermediate thrown retry', async () => {
+    await writeState(statePath, {
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    let manualCalls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          if (step !== 'manual_test') return { success: true };
+          manualCalls += 1;
+          if (manualCalls === 4) throw new Error('intermediate thrown retry');
+          return codexCachedLoginFailure();
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+
+    await conductor.run();
+
+    expect(manualCalls).toBe(7);
+    expect(halts).toEqual([expect.stringContaining('grouped member "manual_test" was rejected three times')]);
+  });
+
+  it('returns one recovered group rejection to its ordinary join when the next result passes', async () => {
+    await writeState(statePath, {
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
+    });
+    const readiness = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
+    let manualCalls = 0;
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          if (step !== 'manual_test') return { success: true };
+          manualCalls += 1;
+          return manualCalls === 1 ? codexCachedLoginFailure() : { success: true };
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+    });
+
+    await conductor.run();
+
+    expect(manualCalls).toBe(2);
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
+  });
+
+  it('keeps two provider and source pairs below the grouped rejected-recovery bound', async () => {
+    await writeState(statePath, {
+      ...READY_STATE,
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
+    });
+    const codexReady = vi.fn().mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'ready' });
+    const piReady = vi.fn().mockResolvedValue({ provider: 'pi', source: 'cached-login', state: 'ready' });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness: codexReady },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+      {
+        key: 'pi',
+        provider: { invoke: vi.fn(), readiness: piReady },
+        policy: BUILT_IN_PROVIDER_MODEL_POLICIES.pi!,
+        builtIn: true,
+        availability: new ModelAvailability(BUILT_IN_PROVIDER_MODEL_POLICIES.pi!.modelFallbackLadder),
+      },
+    ]);
+    const calls: Record<string, number> = { manual_test: 0, prd_audit: 0 };
+    const halts: string[] = [];
+    events.on('loop_halt', (event) => {
+      if (event.type === 'loop_halt') halts.push(event.reason);
+    });
+    const piFailure = (): AuthResult => ({
+      success: false,
+      authFailure: true,
+      actualProvider: 'pi',
+      authentication: { provider: 'pi', source: 'cached-login', state: 'unusable' },
+    });
+    const conductor = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: {
+        run: vi.fn(async (step: StepName) => {
+          if (step === 'manual_test' || step === 'prd_audit') {
+            calls[step] += 1;
+            if (calls[step] <= 3) return step === 'manual_test' ? codexCachedLoginFailure() : piFailure();
+          }
+          return { success: true };
+        }),
+      },
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
+      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex', 'pi'] },
+    });
+    // Source-specific readiness itself is covered above. Keep this case at the
+    // group-loop seam: it proves the two recovery keys retain independent
+    // budgets without adding a second provider's polling implementation.
+    (conductor as any).parkOnAuthFailure = vi.fn().mockResolvedValue({ disposition: 'recovered' });
+
+    await conductor.run();
+
+    expect(calls).toEqual({ manual_test: 4, prd_audit: 4 });
+    expect(halts.join('\n')).not.toMatch(
+      /authentication recovery(?: for grouped member "[^"]+")? was rejected three times/,
+    );
   });
 
   it('returns a successful grouped recovery trial while leaving completed siblings undispatched', async () => {
     await writeState(statePath, {
       ...READY_STATE,
-      build: 'done', build_review: 'done',
-      rebase: 'done', finish: 'done',
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
     });
     const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'probe-failed',
       probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
     });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     let manualTestCalls = 0;
     const calls: StepName[] = [];
     const runner: StepRunner = {
@@ -880,20 +1689,35 @@ describe('conductor auth-park: daemon-token mode', () => {
         if (step === 'manual_test') {
           manualTestCalls++;
           if (manualTestCalls === 1) return codexCachedLoginFailure();
-          await writeFile(join(dir, '.pipeline/manual-test-results.md'), '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+          await writeFile(
+            join(dir, '.pipeline/manual-test-results.md'),
+            '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+          );
         }
         if (step === 'prd_audit') {
-          await writeFile(join(dir, '.pipeline/prd-audit.md'), '| FR | Verdict | Gap-class | Evidence | Accepted? |\n|--|--|--|--|--|\n| FR-1 | ALIGNED | | evidence.ts:1 | yes |\n');
+          await writeFile(
+            join(dir, '.pipeline/prd-audit.md'),
+            '| FR | Verdict | Gap-class | Evidence | Accepted? |\n|--|--|--|--|--|\n| FR-1 | ALIGNED | | evidence.ts:1 | yes |\n',
+          );
         }
         if (step === 'architecture_review_as_built') {
-          await writeFile(join(dir, '.pipeline/architecture-review-as-built.md'), '# As-Built Architecture Review\n\nVerdict: APPROVED\n');
+          await writeFile(
+            join(dir, '.pipeline/architecture-review-as-built.md'),
+            '# As-Built Architecture Review\n\nVerdict: APPROVED\n',
+          );
         }
         return { success: true };
       }),
     };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'manual_test', mode: 'auto', maxRetries: 1, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 1,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
     });
@@ -901,8 +1725,12 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect({
-      calls: Object.fromEntries(['manual_test', 'prd_audit', 'architecture_review_as_built']
-        .map((step) => [step, calls.filter((call) => call === step).length])),
+      calls: Object.fromEntries(
+        ['manual_test', 'prd_audit', 'architecture_review_as_built'].map((step) => [
+          step,
+          calls.filter((call) => call === step).length,
+        ]),
+      ),
       readinessCalls: readiness.mock.calls.length,
     }).toEqual({
       calls: { manual_test: 2, prd_audit: 1, architecture_review_as_built: 1 },
@@ -913,20 +1741,26 @@ describe('conductor auth-park: daemon-token mode', () => {
   it('routes a non-auth failed grouped recovery trial through the ordinary group result path', async () => {
     await writeState(statePath, {
       ...READY_STATE,
-      build: 'done', build_review: 'done',
-      rebase: 'done', finish: 'done',
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
     });
     const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'probe-failed',
       probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
     });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     const calls: StepName[] = [];
     const runner: StepRunner = {
       run: vi.fn(async (step: StepName) => {
@@ -934,14 +1768,18 @@ describe('conductor auth-park: daemon-token mode', () => {
         if (step === 'manual_test' && calls.filter((call) => call === step).length === 1) {
           return codexCachedLoginFailure();
         }
-        return step === 'manual_test'
-          ? { success: false, output: 'ordinary manual-test failure' }
-          : { success: true };
+        return step === 'manual_test' ? { success: false, output: 'ordinary manual-test failure' } : { success: true };
       }),
     };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'manual_test', mode: 'auto', maxRetries: 1, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 1,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
     });
@@ -949,8 +1787,12 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect({
-      calls: Object.fromEntries(['manual_test', 'prd_audit', 'architecture_review_as_built']
-        .map((step) => [step, calls.filter((call) => call === step).length])),
+      calls: Object.fromEntries(
+        ['manual_test', 'prd_audit', 'architecture_review_as_built'].map((step) => [
+          step,
+          calls.filter((call) => call === step).length,
+        ]),
+      ),
       readinessCalls: readiness.mock.calls.length,
     }).toEqual({
       calls: { manual_test: 2, prd_audit: 1, architecture_review_as_built: 1 },
@@ -961,83 +1803,108 @@ describe('conductor auth-park: daemon-token mode', () => {
   it.each(['invalid-json', 'unsupported-schema'] as const)(
     'halts a grouped recovery trial with the originating %s classification',
     async (parserRejection) => {
-    await writeState(statePath, {
-      ...READY_STATE,
-      build: 'done', build_review: 'done',
-      rebase: 'done', finish: 'done',
-    });
-    const readiness = vi.fn()
-      .mockResolvedValueOnce({
-        provider: 'codex', source: 'cached-login', state: 'probe-failed',
-        probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
-      })
-      .mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'unusable' });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
-    const calls: StepName[] = [];
-    const runner: StepRunner = {
-      run: vi.fn(async (step: StepName) => {
-        calls.push(step);
-        return step === 'manual_test' ? codexCachedLoginFailure() : { success: true };
-      }),
-    };
-    const halts: string[] = [];
-    events.on('loop_halt', (event) => {
-      if (event.type === 'loop_halt') halts.push(event.reason);
-    });
-    const realNow = Date.now();
-    let clockOffset = 0;
-    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow + clockOffset);
-    const sleepFn = vi.fn(async (delay: number) => { clockOffset += delay; });
-    const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'manual_test', mode: 'auto', maxRetries: 1, sleepFn,
-      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
-      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
-    });
-
-    try {
-      await conductor.run();
-
-      expect({
-        calls: Object.fromEntries(['manual_test', 'prd_audit', 'architecture_review_as_built']
-          .map((step) => [step, calls.filter((call) => call === step).length])),
-        readinessCalls: readiness.mock.calls.length,
-        halts,
-      }).toEqual({
-        calls: { manual_test: 2, prd_audit: 1, architecture_review_as_built: 1 },
-        readinessCalls: 1,
-        halts: [expect.stringMatching(new RegExp(`unparseable-output, parser-rejection: ${parserRejection}`))],
+      await writeState(statePath, {
+        ...READY_STATE,
+        build: 'done',
+        build_review: 'done',
+        rebase: 'done',
+        finish: 'done',
       });
-      expect(JSON.stringify(halts)).not.toContain('sk-live-super-secret-token');
-    } finally {
-      nowSpy.mockRestore();
-    }
+      const readiness = vi
+        .fn()
+        .mockResolvedValueOnce({
+          provider: 'codex',
+          source: 'cached-login',
+          state: 'probe-failed',
+          probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
+        })
+        .mockResolvedValue({ provider: 'codex', source: 'cached-login', state: 'unusable' });
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      const calls: StepName[] = [];
+      const runner: StepRunner = {
+        run: vi.fn(async (step: StepName) => {
+          calls.push(step);
+          return step === 'manual_test' ? codexCachedLoginFailure() : { success: true };
+        }),
+      };
+      const halts: string[] = [];
+      events.on('loop_halt', (event) => {
+        if (event.type === 'loop_halt') halts.push(event.reason);
+      });
+      const realNow = Date.now();
+      let clockOffset = 0;
+      const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow + clockOffset);
+      const sleepFn = vi.fn(async (delay: number) => {
+        clockOffset += delay;
+      });
+      const conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        maxRetries: 1,
+        sleepFn,
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
+
+      try {
+        await conductor.run();
+
+        expect({
+          calls: Object.fromEntries(
+            ['manual_test', 'prd_audit', 'architecture_review_as_built'].map((step) => [
+              step,
+              calls.filter((call) => call === step).length,
+            ]),
+          ),
+          readinessCalls: readiness.mock.calls.length,
+          halts,
+        }).toEqual({
+          calls: { manual_test: 2, prd_audit: 1, architecture_review_as_built: 1 },
+          readinessCalls: 1,
+          halts: [expect.stringMatching(new RegExp(`unparseable-output, parser-rejection: ${parserRejection}`))],
+        });
+        expect(JSON.stringify(halts)).not.toContain('sk-live-super-secret-token');
+      } finally {
+        nowSpy.mockRestore();
+      }
     },
   );
 
   it('authorizes only one grouped member invocation after a shared failed readiness probe', async () => {
     await writeState(statePath, {
       ...READY_STATE,
-      build: 'done', build_review: 'done',
-      rebase: 'done', finish: 'done',
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
     });
     const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'probe-failed',
       probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
     });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     const calls: StepName[] = [];
     const runner: StepRunner = {
       run: vi.fn(async (step: StepName) => {
@@ -1046,8 +1913,14 @@ describe('conductor auth-park: daemon-token mode', () => {
       }),
     };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'manual_test', mode: 'auto', maxRetries: 1, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 1,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
     });
@@ -1055,8 +1928,12 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect({
-      calls: Object.fromEntries(['manual_test', 'prd_audit', 'architecture_review_as_built']
-        .map((step) => [step, calls.filter((call) => call === step).length])),
+      calls: Object.fromEntries(
+        ['manual_test', 'prd_audit', 'architecture_review_as_built'].map((step) => [
+          step,
+          calls.filter((call) => call === step).length,
+        ]),
+      ),
       readinessCalls: readiness.mock.calls.length,
     }).toEqual({
       calls: { manual_test: 2, prd_audit: 1, architecture_review_as_built: 1 },
@@ -1070,20 +1947,26 @@ describe('conductor auth-park: daemon-token mode', () => {
   ] as const)('consumes one grouped recovery trial when the first trial %s', async (_case, trialResult) => {
     await writeState(statePath, {
       ...READY_STATE,
-      build: 'done', build_review: 'done',
-      rebase: 'done', finish: 'done',
+      build: 'done',
+      build_review: 'done',
+      rebase: 'done',
+      finish: 'done',
     });
     const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'probe-failed',
       probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
     });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex',
-      provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY,
-      builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     let manualTestCalls = 0;
     let prdAuditCalls = 0;
     const runner: StepRunner = {
@@ -1100,8 +1983,14 @@ describe('conductor auth-park: daemon-token mode', () => {
       }),
     };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'manual_test', mode: 'auto', maxRetries: 1, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 1,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
     });
@@ -1117,29 +2006,47 @@ describe('conductor auth-park: daemon-token mode', () => {
 
   it.each([
     ['succeeds', { success: true }, [1, 1]],
-    ['returns a non-auth failure to ordinary retry handling', { success: false, output: 'ordinary judged failure' }, [1, 1, 2]],
+    [
+      'returns a non-auth failure to ordinary retry handling',
+      { success: false, output: 'ordinary judged failure' },
+      [1, 1, 2],
+    ],
   ] as const)('judged build_review recovery trial %s', async (_case, trialResult, expectedAttempts) => {
-    await writeState(statePath, { ...READY_STATE, build: 'done',  test_suite: 'done' });
+    await writeState(statePath, { ...READY_STATE, build: 'done', test_suite: 'done' });
     const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'probe-failed',
       probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
     });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex', provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY, builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'codex',
+        provider: { invoke: vi.fn(), readiness },
+        policy: CODEX_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     let buildReviewCalls = 0;
-    const runner: StepRunner = { run: vi.fn(async (step) => {
-      if (step !== 'build_review') return { success: true };
-      buildReviewCalls++;
-      if (buildReviewCalls === 1) return codexCachedLoginFailure();
-      if (buildReviewCalls === 2) return trialResult;
-      return { success: true };
-    }) };
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        if (step !== 'build_review') return { success: true };
+        buildReviewCalls++;
+        if (buildReviewCalls === 1) return codexCachedLoginFailure();
+        if (buildReviewCalls === 2) return trialResult;
+        return { success: true };
+      }),
+    };
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'build_review', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'build_review',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
     });
@@ -1148,7 +2055,8 @@ describe('conductor auth-park: daemon-token mode', () => {
 
     expect({
       attempts: (runner.run as ReturnType<typeof vi.fn>).mock.calls
-        .filter(([step]) => step === 'build_review').map(([, , opts]) => opts?.attempt),
+        .filter(([step]) => step === 'build_review')
+        .map(([, , opts]) => opts?.attempt),
       readinessCalls: readiness.mock.calls.length,
     }).toEqual({ attempts: expectedAttempts, readinessCalls: 1 });
   });
@@ -1156,62 +2064,96 @@ describe('conductor auth-park: daemon-token mode', () => {
   it.each(['invalid-json', 'unsupported-schema'] as const)(
     'halts a judged recovery trial with the originating %s classification',
     async (parserRejection) => {
-    await writeState(statePath, { ...READY_STATE, build: 'done',  test_suite: 'done' });
-    const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
-      probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
-    });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex', provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY, builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
-    const runner: StepRunner = { run: vi.fn(async () => codexCachedLoginFailure()) };
-    const halts: string[] = [];
-    events.on('loop_halt', (event) => { if (event.type === 'loop_halt') halts.push(event.reason); });
-    const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'build_review', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
-      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
-      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
-    });
+      await writeState(statePath, { ...READY_STATE, build: 'done', test_suite: 'done' });
+      const readiness = vi.fn().mockResolvedValue({
+        provider: 'codex',
+        source: 'cached-login',
+        state: 'probe-failed',
+        probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
+      });
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      const runner: StepRunner = { run: vi.fn(async () => codexCachedLoginFailure()) };
+      const halts: string[] = [];
+      events.on('loop_halt', (event) => {
+        if (event.type === 'loop_halt') halts.push(event.reason);
+      });
+      const conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        fromStep: 'build_review',
+        mode: 'auto',
+        maxRetries: 3,
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
 
-    await conductor.run();
+      await conductor.run();
 
-    expect({ calls: (runner.run as ReturnType<typeof vi.fn>).mock.calls.length, readinessCalls: readiness.mock.calls.length, halts })
-      .toEqual({ calls: 2, readinessCalls: 1, halts: [expect.stringMatching(new RegExp(`unparseable-output, parser-rejection: ${parserRejection}`))] });
-    expect(JSON.stringify(halts)).not.toContain('sk-live-super-secret-token');
+      expect({
+        calls: (runner.run as ReturnType<typeof vi.fn>).mock.calls.length,
+        readinessCalls: readiness.mock.calls.length,
+        halts,
+      }).toEqual({
+        calls: 2,
+        readinessCalls: 1,
+        halts: [expect.stringMatching(new RegExp(`unparseable-output, parser-rejection: ${parserRejection}`))],
+      });
+      expect(JSON.stringify(halts)).not.toContain('sk-live-super-secret-token');
     },
   );
 
   it.each(['invalid-json', 'unsupported-schema'] as const)(
     'preserves the originating %s classification in an auxiliary verifier recovery trial',
     async (parserRejection) => {
-    const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'probe-failed',
-      probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
-    });
-    const runtimes = new ProviderRuntimeSet([{
-      key: 'codex', provider: { invoke: vi.fn(), readiness },
-      policy: CODEX_MODEL_POLICY, builtIn: true,
-      availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-    }]);
-    const dispatchVerifier = vi.fn()
-      .mockResolvedValueOnce(codexCachedLoginFailure())
-      .mockResolvedValueOnce(codexCachedLoginFailure());
-    const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: { run: vi.fn(), dispatchVerifier }, events, projectRoot: dir,
-      mode: 'auto', sleepFn: vi.fn(async () => {}),
-      config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
-      providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
-    });
+      const readiness = vi.fn().mockResolvedValue({
+        provider: 'codex',
+        source: 'cached-login',
+        state: 'probe-failed',
+        probeFailure: { kind: 'unparseable-output', facts: { parserRejection } },
+      });
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      const dispatchVerifier = vi
+        .fn()
+        .mockResolvedValueOnce(codexCachedLoginFailure())
+        .mockResolvedValueOnce(codexCachedLoginFailure());
+      const conductor = new Conductor({
+        stateFilePath: statePath,
+        stepRunner: { run: vi.fn(), dispatchVerifier },
+        events,
+        projectRoot: dir,
+        mode: 'auto',
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
 
-    const result = await (conductor as any).dispatchSpotAuditVerifier({ residueIds: ['r1'], planPath: 'plan.md' });
+      const result = await (conductor as any).dispatchSpotAuditVerifier({ residueIds: ['r1'], planPath: 'plan.md' });
 
-    expect({ dispatches: dispatchVerifier.mock.calls.length, readinessCalls: readiness.mock.calls.length })
-      .toEqual({ dispatches: 2, readinessCalls: 1 });
-    expect(result.output).toContain(`unparseable-output, parser-rejection: ${parserRejection}`);
-    expect(result.output).not.toContain('sk-live-super-secret-token');
+      expect({ dispatches: dispatchVerifier.mock.calls.length, readinessCalls: readiness.mock.calls.length }).toEqual({
+        dispatches: 2,
+        readinessCalls: 1,
+      });
+      expect(result.output).toContain(`unparseable-output, parser-rejection: ${parserRejection}`);
+      expect(result.output).not.toContain('sk-live-super-secret-token');
     },
   );
 
@@ -1219,7 +2161,7 @@ describe('conductor auth-park: daemon-token mode', () => {
     await writeState(statePath, {
       ...READY_STATE,
       build: 'done',
-       test_suite: 'done',
+      test_suite: 'done',
     });
     const { runtimes, selectedReadiness, alternateReadiness } = timeoutRuntimes();
     const runner: StepRunner = { run: vi.fn(async () => codexCachedLoginFailure()) };
@@ -1228,8 +2170,14 @@ describe('conductor auth-park: daemon-token mode', () => {
       if (event.type === 'loop_halt') halts.push(event.reason);
     });
     const conductor = new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-      fromStep: 'build_review', mode: 'auto', maxRetries: 3, sleepFn: vi.fn(async () => {}),
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      fromStep: 'build_review',
+      mode: 'auto',
+      maxRetries: 3,
+      sleepFn: vi.fn(async () => {}),
       config: { harness_self_host: { auth_park_timeout_minutes: 0 } } as never,
       providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex', 'claude'] },
     });
@@ -1237,7 +2185,11 @@ describe('conductor auth-park: daemon-token mode', () => {
     await conductor.run();
 
     expect({
-      dispatches: (runner.run as ReturnType<typeof vi.fn>).mock.calls.map(([step, , opts]) => ({ step, attempt: opts?.attempt, model: opts?.modelOverride })),
+      dispatches: (runner.run as ReturnType<typeof vi.fn>).mock.calls.map(([step, , opts]) => ({
+        step,
+        attempt: opts?.attempt,
+        model: opts?.modelOverride,
+      })),
       selectedProbes: selectedReadiness.mock.calls.length,
       alternateProviderProbes: alternateReadiness.mock.calls.length,
       halts,
@@ -1252,10 +2204,14 @@ describe('conductor auth-park: daemon-token mode', () => {
 
   it('auxiliary verifier timeout does not redispatch, escalate, change models, or probe another provider', async () => {
     const selectedReadiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'unusable',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'unusable',
     });
     const alternateReadiness = vi.fn().mockResolvedValue({
-      provider: 'claude', source: 'cached-login', state: 'ready',
+      provider: 'claude',
+      source: 'cached-login',
+      state: 'ready',
     });
     const dispatchVerifier = vi.fn().mockResolvedValue({
       success: false,
@@ -1370,8 +2326,12 @@ describe('conductor auth-park: daemon-token mode', () => {
       clockOffset += delay;
     });
     const eventsSeen: unknown[] = [];
-    events.on('credentials_park', (event) => { eventsSeen.push(event); });
-    events.on('credentials_park_progress', (event) => { eventsSeen.push(event); });
+    events.on('credentials_park', (event) => {
+      eventsSeen.push(event);
+    });
+    events.on('credentials_park_progress', (event) => {
+      eventsSeen.push(event);
+    });
     const runtimes = new ProviderRuntimeSet([
       {
         key: 'codex',
@@ -1429,8 +2389,12 @@ describe('conductor auth-park: daemon-token mode', () => {
       token: rawFragments[1],
     });
     const eventsSeen: unknown[] = [];
-    events.on('credentials_park', (event) => { eventsSeen.push(event); });
-    events.on('credentials_park_progress', (event) => { eventsSeen.push(event); });
+    events.on('credentials_park', (event) => {
+      eventsSeen.push(event);
+    });
+    events.on('credentials_park_progress', (event) => {
+      eventsSeen.push(event);
+    });
     const runtimes = new ProviderRuntimeSet([
       {
         key: 'codex',
@@ -1441,7 +2405,8 @@ describe('conductor auth-park: daemon-token mode', () => {
       },
     ]);
     const realNow = Date.now();
-    const nowSpy = vi.spyOn(Date, 'now')
+    const nowSpy = vi
+      .spyOn(Date, 'now')
       .mockReturnValueOnce(realNow)
       .mockReturnValue(realNow + 120_000);
     const conductor = new Conductor({
@@ -1464,11 +2429,13 @@ describe('conductor auth-park: daemon-token mode', () => {
       const serialized = JSON.stringify({ eventsSeen, park });
 
       for (const fragment of rawFragments) expect(serialized).not.toContain(fragment);
-      expect(eventsSeen).toContainEqual(expect.objectContaining({
-        type: 'credentials_park_progress',
-        elapsedSeconds: expect.any(Number),
-        nextProbeDelaySeconds: expect.any(Number),
-      }));
+      expect(eventsSeen).toContainEqual(
+        expect.objectContaining({
+          type: 'credentials_park_progress',
+          elapsedSeconds: expect.any(Number),
+          nextProbeDelaySeconds: expect.any(Number),
+        }),
+      );
       const progress = eventsSeen.find((event: any) => event.type === 'credentials_park_progress') as any;
       expect(progress.elapsedSeconds).toBeLessThanOrEqual(60);
       expect(progress.nextProbeDelaySeconds).toBeLessThanOrEqual(30);
@@ -1479,7 +2446,9 @@ describe('conductor auth-park: daemon-token mode', () => {
 
   it('clamps the final cached-login sleep to the remaining auth-park deadline', async () => {
     const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'unusable',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'unusable',
     });
     const runtimes = new ProviderRuntimeSet([
       {
@@ -1555,17 +2524,16 @@ describe('conductor auth-park: daemon-token mode', () => {
       authentication: { provider: 'codex', source: 'cached-login', state: 'unusable' },
     });
 
-    expect({ readinessCalls: readiness.mock.calls.length, sleepCalls: sleepFn.mock.calls.length, park })
-      .toEqual({
-        readinessCalls: 0,
-        sleepCalls: 0,
-        park: {
-          disposition: 'halt',
-          haltReason:
-            'Codex cached-login authentication did not become ready before the auth park timed out.\n' +
-            'Refresh the Codex login, then re-queue this feature.',
-        },
-      });
+    expect({ readinessCalls: readiness.mock.calls.length, sleepCalls: sleepFn.mock.calls.length, park }).toEqual({
+      readinessCalls: 0,
+      sleepCalls: 0,
+      park: {
+        disposition: 'halt',
+        haltReason:
+          'Codex cached-login authentication did not become ready before the auth park timed out.\n' +
+          'Refresh the Codex login, then re-queue this feature.',
+      },
+    });
   });
 
   it('parks Codex API-key failures until the configured timeout without rechecking another source', async () => {
@@ -1677,7 +2645,9 @@ describe('conductor auth-park: daemon-token mode', () => {
       },
     ]);
     const parked: unknown[] = [];
-    events.on('credentials_park', (event) => { parked.push(event); });
+    events.on('credentials_park', (event) => {
+      parked.push(event);
+    });
     const conductor = new Conductor({
       stateFilePath: statePath,
       stepRunner: { run: vi.fn(async () => ({ success: true })) },
@@ -1699,9 +2669,11 @@ describe('conductor auth-park: daemon-token mode', () => {
       expect(sleepFn.mock.calls.map(([delay]) => delay)).toEqual([1_000, 1_000, 1_000]);
       expect(readiness).not.toHaveBeenCalled();
       expect(park).toMatchObject({ disposition: 'halt', haltReason: expect.stringContaining('restart the daemon') });
-      expect(parked).toEqual([expect.objectContaining({
-        reason: 'Codex API key is startup-only — waiting for daemon restart',
-      })]);
+      expect(parked).toEqual([
+        expect.objectContaining({
+          reason: 'Codex API key is startup-only — waiting for daemon restart',
+        }),
+      ]);
     } finally {
       nowSpy.mockRestore();
     }
@@ -1717,7 +2689,9 @@ describe('conductor auth-park: daemon-token mode', () => {
       await utimes(tokenPath, new Date(realNow + clockOffset), new Date(realNow + clockOffset));
     });
     const daemonParked: unknown[] = [];
-    events.on('credentials_park', (event) => { daemonParked.push(event); });
+    events.on('credentials_park', (event) => {
+      daemonParked.push(event);
+    });
     const daemonConductor = new Conductor({
       stateFilePath: statePath,
       stepRunner: { run: vi.fn(async () => ({ success: true })) },
@@ -1741,15 +2715,13 @@ describe('conductor auth-park: daemon-token mode', () => {
         JSON.stringify({ claudeAiOauth: { expiresAt: realNow + clockOffset + 10 * 60 * 1000 } }),
         'utf-8',
       );
-      await utimes(
-        operatorCredentialsPath,
-        new Date(realNow + clockOffset),
-        new Date(realNow + clockOffset),
-      );
+      await utimes(operatorCredentialsPath, new Date(realNow + clockOffset), new Date(realNow + clockOffset));
     });
     const operatorEvents = new ConductorEventEmitter();
     const operatorParked: unknown[] = [];
-    operatorEvents.on('credentials_park', (event) => { operatorParked.push(event); });
+    operatorEvents.on('credentials_park', (event) => {
+      operatorParked.push(event);
+    });
     const operatorConductor = new Conductor({
       stateFilePath: statePath,
       stepRunner: { run: vi.fn(async () => ({ success: true })) },
@@ -1767,14 +2739,18 @@ describe('conductor auth-park: daemon-token mode', () => {
 
       expect(daemonPark).toEqual({ disposition: 'recovered' });
       expect(daemonSleep.mock.calls.map(([delay]) => delay)).toEqual([1_000]);
-      expect(daemonParked).toEqual([expect.objectContaining({
-        reason: 'daemon build token expired or invalid — waiting for refresh',
-      })]);
+      expect(daemonParked).toEqual([
+        expect.objectContaining({
+          reason: 'daemon build token expired or invalid — waiting for refresh',
+        }),
+      ]);
       expect(operatorPark).toEqual({ disposition: 'recovered' });
       expect(operatorSleep.mock.calls.map(([delay]) => delay)).toEqual([1_000]);
-      expect(operatorParked).toEqual([expect.objectContaining({
-        reason: 'operator OAuth token expired or invalid — waiting for refresh',
-      })]);
+      expect(operatorParked).toEqual([
+        expect.objectContaining({
+          reason: 'operator OAuth token expired or invalid — waiting for refresh',
+        }),
+      ]);
     } finally {
       nowSpy.mockRestore();
       await rm(operatorConfigDir, { recursive: true, force: true });
@@ -1790,13 +2766,15 @@ describe('conductor auth-park: daemon-token mode', () => {
         state: 'probe-failed',
         probeFailure: { kind: 'timeout', facts: { timeoutMs: 10_000 } },
       });
-      const unavailableRuntimes = new ProviderRuntimeSet([{
-        key: 'codex',
-        provider: { invoke: vi.fn(), readiness: unavailableReadiness },
-        policy: CODEX_MODEL_POLICY,
-        builtIn: true,
-        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-      }]);
+      const unavailableRuntimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness: unavailableReadiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
       const unavailableConductor = new Conductor({
         stateFilePath: statePath,
         stepRunner: { run: vi.fn() },
@@ -1882,7 +2860,9 @@ describe('conductor auth-park: daemon-token mode', () => {
       finish: 'done',
     } as ConductState);
     const readiness = vi.fn().mockResolvedValue({
-      provider: 'codex', source: 'cached-login', state: 'ready',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'ready',
     });
     const fallbackReadiness = vi.fn();
     const runtimes = new ProviderRuntimeSet([
@@ -1921,7 +2901,9 @@ describe('conductor auth-park: daemon-token mode', () => {
       }),
     };
     const parked: unknown[] = [];
-    events.on('credentials_park', (event) => { parked.push(event); });
+    events.on('credentials_park', (event) => {
+      parked.push(event);
+    });
     const conductor = new Conductor({
       stateFilePath: statePath,
       stepRunner: runner,
@@ -1940,7 +2922,9 @@ describe('conductor auth-park: daemon-token mode', () => {
     expect(attempts).toEqual([1, 1]);
     expect(readiness).toHaveBeenCalledTimes(1);
     expect(readinessFor).toHaveBeenCalledWith('codex', {
-      provider: 'codex', source: 'cached-login', state: 'unusable',
+      provider: 'codex',
+      source: 'cached-login',
+      state: 'unusable',
     });
     expect(fallbackReadiness).not.toHaveBeenCalled();
     expect(parked).toHaveLength(1);
@@ -1948,7 +2932,9 @@ describe('conductor auth-park: daemon-token mode', () => {
 
   it('does not park an ordinary Codex completion failure', async () => {
     const parked: unknown[] = [];
-    events.on('credentials_park', (event) => { parked.push(event); });
+    events.on('credentials_park', (event) => {
+      parked.push(event);
+    });
     const runner: StepRunner = {
       run: vi.fn(async (step: StepName) =>
         step === 'build'
@@ -2646,7 +3632,7 @@ describe('conductor auth-park: daemon-token mode', () => {
 
   describe('Pi credential-file recovery', () => {
     async function piCredentials(home?: string) {
-      const resolvedHome = home ?? await mkdtemp(join(tmpdir(), 'pi-auth-park-'));
+      const resolvedHome = home ?? (await mkdtemp(join(tmpdir(), 'pi-auth-park-')));
       const path = join(resolvedHome, 'auth.json');
       await mkdir(resolvedHome, { recursive: true });
       await writeFile(path, JSON.stringify({ token: 'expired' }), 'utf8');
@@ -2667,7 +3653,9 @@ describe('conductor auth-park: daemon-token mode', () => {
       extraDirs.push(credentials.home);
       process.env.PI_CODING_AGENT_DIR = credentials.home;
       const parked: unknown[] = [];
-      events.on('credentials_park', (event) => { parked.push(event); });
+      events.on('credentials_park', (event) => {
+        parked.push(event);
+      });
       let offset = 0;
       const base = Date.now();
       const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => base + offset);
@@ -2681,8 +3669,13 @@ describe('conductor auth-park: daemon-token mode', () => {
       };
       try {
         const conductor = new Conductor({
-          stateFilePath: statePath, stepRunner: runner, events, projectRoot: dir,
-          fromStep: 'build', mode: 'auto', maxRetries: 1,
+          stateFilePath: statePath,
+          stepRunner: runner,
+          events,
+          projectRoot: dir,
+          fromStep: 'build',
+          mode: 'auto',
+          maxRetries: 1,
           config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
           sleepFn: vi.fn(async () => {
             offset += 1_000;
@@ -2692,10 +3685,12 @@ describe('conductor auth-park: daemon-token mode', () => {
         });
         await conductor.run();
         expect(attempts).toEqual([1, 1]);
-        expect(parked).toEqual([expect.objectContaining({
-          type: 'credentials_park',
-          reason: 'Pi credentials rejected or missing — waiting for the Pi credentials file to change',
-        })]);
+        expect(parked).toEqual([
+          expect.objectContaining({
+            type: 'credentials_park',
+            reason: 'Pi credentials rejected or missing — waiting for the Pi credentials file to change',
+          }),
+        ]);
       } finally {
         nowSpy.mockRestore();
       }
@@ -2712,8 +3707,12 @@ describe('conductor auth-park: daemon-token mode', () => {
       const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => base + offset);
       try {
         const conductor = new Conductor({
-          stateFilePath: statePath, stepRunner: { run: vi.fn() }, events, projectRoot: dir,
-          fromStep: 'build', mode: 'auto',
+          stateFilePath: statePath,
+          stepRunner: { run: vi.fn() },
+          events,
+          projectRoot: dir,
+          fromStep: 'build',
+          mode: 'auto',
           config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
           sleepFn: vi.fn(async () => {
             offset += 1_000;
@@ -2741,8 +3740,12 @@ describe('conductor auth-park: daemon-token mode', () => {
       let sleeps = 0;
       try {
         const conductor = new Conductor({
-          stateFilePath: statePath, stepRunner: { run: vi.fn() }, events, projectRoot: dir,
-          fromStep: 'build', mode: 'auto',
+          stateFilePath: statePath,
+          stepRunner: { run: vi.fn() },
+          events,
+          projectRoot: dir,
+          fromStep: 'build',
+          mode: 'auto',
           config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
           sleepFn: vi.fn(async () => {
             sleeps++;
@@ -2760,19 +3763,28 @@ describe('conductor auth-park: daemon-token mode', () => {
         expect(reason).toContain('Pi credentials did not change');
         expect(reason).toContain(credentials.path);
         expect(reason).toContain('re-queue this feature');
-        for (const forbidden of ['.credentials.json', 'OAuth token', 'Authentication Fails', '{"message"']) expect(reason).not.toContain(forbidden);
+        for (const forbidden of ['.credentials.json', 'OAuth token', 'Authentication Fails', '{"message"'])
+          expect(reason).not.toContain(forbidden);
       } finally {
         nowSpy.mockRestore();
       }
     });
 
     it('parks one failed Pi group member and redispatches only that member after auth.json changes', async () => {
-      await writeState(statePath, { ...READY_STATE, build: 'done', build_review: 'done', rebase: 'done', finish: 'done' });
+      await writeState(statePath, {
+        ...READY_STATE,
+        build: 'done',
+        build_review: 'done',
+        rebase: 'done',
+        finish: 'done',
+      });
       const credentials = await piCredentials();
       extraDirs.push(credentials.home);
       process.env.PI_CODING_AGENT_DIR = credentials.home;
       const parked: unknown[] = [];
-      events.on('credentials_park', (event) => { parked.push(event); });
+      events.on('credentials_park', (event) => {
+        parked.push(event);
+      });
       const calls: StepName[] = [];
       let offset = 0;
       const base = Date.now();
@@ -2784,19 +3796,32 @@ describe('conductor auth-park: daemon-token mode', () => {
             run: vi.fn(async (step: StepName) => {
               calls.push(step);
               if (step === 'manual_test') {
-                await writeFile(join(dir, '.pipeline/manual-test-results.md'), '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n');
+                await writeFile(
+                  join(dir, '.pipeline/manual-test-results.md'),
+                  '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+                );
               }
               if (step === 'prd_audit' && calls.filter((name) => name === step).length === 1) return piFailure();
               if (step === 'prd_audit') {
-                await writeFile(join(dir, '.pipeline/prd-audit.md'), '| FR | Verdict | Gap-class | Evidence | Accepted? |\n|--|--|--|--|--|\n| FR-1 | ALIGNED | | evidence.ts:1 | yes |\n');
+                await writeFile(
+                  join(dir, '.pipeline/prd-audit.md'),
+                  '| FR | Verdict | Gap-class | Evidence | Accepted? |\n|--|--|--|--|--|\n| FR-1 | ALIGNED | | evidence.ts:1 | yes |\n',
+                );
               }
               if (step === 'architecture_review_as_built') {
-                await writeFile(join(dir, '.pipeline/architecture-review-as-built.md'), '# As-Built Architecture Review\n\nVerdict: APPROVED\n');
+                await writeFile(
+                  join(dir, '.pipeline/architecture-review-as-built.md'),
+                  '# As-Built Architecture Review\n\nVerdict: APPROVED\n',
+                );
               }
               return { success: true, actualProvider: 'pi' };
             }),
           },
-          events, projectRoot: dir, fromStep: 'manual_test', mode: 'auto', maxRetries: 1,
+          events,
+          projectRoot: dir,
+          fromStep: 'manual_test',
+          mode: 'auto',
+          maxRetries: 1,
           config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
           sleepFn: vi.fn(async () => {
             offset += 1_000;
@@ -2819,14 +3844,22 @@ describe('conductor auth-park: daemon-token mode', () => {
       process.env.PI_CODING_AGENT_DIR = credentials.home;
       const calls: StepName[] = [];
       const halts: string[] = [];
-      events.on('loop_halt', (event) => { if (event.type === 'loop_halt') halts.push(event.reason); });
+      events.on('loop_halt', (event) => {
+        if (event.type === 'loop_halt') halts.push(event.reason);
+      });
       const conductor = new Conductor({
         stateFilePath: statePath,
-        stepRunner: { run: vi.fn(async (step: StepName) => {
-          calls.push(step);
-          return step === 'manual_test' ? piFailure() : { success: true };
-        }) },
-        events, projectRoot: dir, fromStep: 'manual_test', mode: 'auto', maxRetries: 1,
+        stepRunner: {
+          run: vi.fn(async (step: StepName) => {
+            calls.push(step);
+            return step === 'manual_test' ? piFailure() : { success: true };
+          }),
+        },
+        events,
+        projectRoot: dir,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        maxRetries: 1,
         config: { harness_self_host: { auth_park_timeout_minutes: 0 } } as never,
         sleepFn: vi.fn(async () => {}),
       });

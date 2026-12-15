@@ -108,3 +108,28 @@ The serial halt leaves the step in progress, which is what makes the next run en
 | adr-2026-07-29-codex-readiness-probe-failure-disposition#D4 | no-change | none | The doctor timeout configuration is not edited. |
 | adr-2026-07-29-codex-readiness-probe-failure-disposition#D5 | no-change | none | The halt uses the existing halt marker and loop-halt path and adds no event, datastore or configuration key. |
 | adr-2026-07-29-codex-readiness-probe-failure-disposition#D6 | task | task-1, task-2 | Through Conductor.run() with a serial step whose readiness check reports ready on every recovery and whose every invocation fails authentication, the step is dispatched exactly four times (the first dispatch and three recovery redispatches), a needs-human HALT marker is then written, and no fifth dispatch occurs. |
+
+### Task rem-prd-audit-R1: In src/conductor/src/engine/conductor.ts serial step loop, reset the rejected-recovery count and clear recoveredRedispatchSource when a result is rate-limited (before the rate-limit `continue`), and add a RED-first test in src/conductor/test/engine/conductor-auth-park.test.ts: two rejected recoveries, then a rate-limited result, then authentication failures, must allow three more recovery redispatches before the halt
+**Gate:** prd-audit
+**Rationale:** Implementation drift within approved Task 1: the serial rate-limit branch (conductor.ts ~13747-13809) does `attempt--; continue;` before the rejected-recovery reset at ~13816, so a rate-limited (non-authentication) result keeps the count and recoveredRedispatchSource set. S1.3 and ADR D6 require any non-authentication result to reset the count. The architecture is still authoritative, so this is conforming BUILD work that Task 1 admits.
+**Criterion:** S1.3
+**Parent task:** 1
+**Done when:**
+- [test] S1.3 is satisfied by this task.
+- The repair for task rem-prd-audit-R1 is committed and its targeted tests pass.
+
+### Task rem-as-built-R2: Verify in src/conductor/src/engine/conductor.ts that every non-authentication serial result path (success, ordinary failure, rate-limit retry) resets rejected-recovery accounting, per adr-2026-07-29-codex-readiness-probe-failure-disposition D6, with conductor-auth-park.test.ts coverage for the rate-limit path
+**Gate:** as-built
+**Rationale:** Same defect as S1.3, seen from ADR D6: the serial rate-limit path skips the count reset. D6 is unambiguous that every non-authentication result resets the count, so no architecture decision is needed. Task 1 admits the fix, and repair R1 covers both references.
+**Governing clause:** adr-2026-07-29-codex-readiness-probe-failure-disposition decision 6
+**Done when:**
+- adr-2026-07-29-codex-readiness-probe-failure-disposition decision 6 is satisfied by this task.
+- The repair for task rem-as-built-R2 is committed and its targeted tests pass.
+
+### Task rem-as-built-R3: In src/conductor/src/engine/conductor.ts, reset the grouped rejected-recovery count for a member's provider and auth source in the group attempt observer whenever an observed attempt result is not an authentication failure, so intermediate retries inside src/conductor/src/engine/group-core.ts reset accounting. Add a RED-first test in src/conductor/test/engine/conductor-auth-park.test.ts: two rejected recoveries, then an intermediate non-authentication retry inside the group, then authentication failures, must not halt before three further rejected recoveries
+**Gate:** as-built
+**Rationale:** The grouped join resets its count only on final branch outcomes (conductor.ts ~10930). Non-authentication results that group-core.ts retries internally (thrown attempts, verification failures, rate limits, ordinary failures at ~771/832/856/922) pass through the attempt observer (~10647) without resetting accounting. A later authentication failure can therefore trip the bound at ~10873 too early. Plan Task 2 step 2 already requires clearing the source's count when redispatched members return anything else, and ADR D6 is unambiguous. This is conforming BUILD work that Task 2 admits; the owner task cited in the input is Task 1, the shared bound/helper task.
+**Governing clause:** adr-2026-07-29-codex-readiness-probe-failure-disposition decision 6
+**Done when:**
+- adr-2026-07-29-codex-readiness-probe-failure-disposition decision 6 is satisfied by this task.
+- The repair for task rem-as-built-R3 is committed and its targeted tests pass.

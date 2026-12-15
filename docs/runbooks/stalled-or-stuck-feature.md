@@ -630,6 +630,20 @@ episode recovery; the daemon log names the blocking halt disposition.
 after `harness_self_host.auth_park_timeout_minutes` (default 60), then HALTs with an actionable
 reason naming the credential to refresh.
 
+A readiness check can accept a credential that the next real invocation still rejects. Each such
+rejection after a recovered park counts against that provider and credential source. After the third,
+the next recovered park HALTs `needs-human` instead of redispatching:
+
+```text
+<Provider> <source> authentication recovery was rejected three times.
+Sign in again to <Provider>, then re-queue this feature.
+```
+
+In a validation group the first line also names the member (`... recovery for grouped member
+"<member>" was rejected three times.`), and siblings that already passed keep their `done` state.
+Any non-authentication result, including a rate limit, resets the count. See
+[authentication recovery was rejected three times](#authentication-recovery-was-rejected-three-times).
+
 A Pi auth failure parks on Pi's own credentials file, `$PI_CODING_AGENT_DIR/auth.json` (default
 `~/.pi/agent/auth.json`), and resumes when that file changes to a valid JSON object. Recover with
 Pi's `/login`, or fix the upstream provider's environment key and restart the daemon.
@@ -1879,6 +1893,13 @@ on your merge.
 Refresh the credential the halt body names, then clear the halt as above. Re-check with
 `ai-conductor build-auth-status` before clearing — a halt cleared against a still-broken
 credential just re-parks and burns the timeout again.
+
+### Authentication recovery was rejected three times
+
+The readiness check keeps reporting the named source as usable, but the provider rejects it on
+use — usually a stale cached session or token. Sign in again to the named provider, confirm with
+`ai-conductor build-auth-status` where it applies, then clear the halt as above. The re-kick starts
+a fresh count.
 
 ### A rate-limit episode is in progress
 

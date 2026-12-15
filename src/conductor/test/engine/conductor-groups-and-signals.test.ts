@@ -69,7 +69,7 @@ import {
 import { Conductor } from '../test-conductor.js';
 import type { StepRunner, StepRunResult, StepRunOptions } from '../../src/engine/conductor.js';
 import type { GroupBranchLifecycleObserver, GroupMember } from '../../src/engine/group-core.js';
-import { writeFile, mkdir, readFile } from 'fs/promises';
+import { writeFile, mkdir, readFile, unlink } from 'fs/promises';
 import { createHash } from 'crypto';
 import { haltMarkerExists } from '../../src/engine/task-progress.js';
 import { type RemediationGap } from '../../src/engine/artifacts.js';
@@ -1671,6 +1671,220 @@ describe('engine/conductor', () => {
       const state = result.value as Record<string, unknown>;
       // A successful dispatch with FAIL rows is not a satisfied join member.
       expect([state.manual_test, state.validation__manual_test]).not.toContain('done');
+
+      // Removing the operator marker must not treat an unsatisfied pass as a
+      // retained sibling: it and the stopped member are both dispatched again.
+      await unlink(join(dir, '.pipeline/HALT'));
+      const resumed: StepName[] = [];
+      const resumedRunner: StepRunner = {
+        run: vi.fn(async (step: StepName, _state: ConductState, options?: StepRunOptions) => {
+          resumed.push(step);
+          if (step === 'manual_test') {
+            await writeFile(
+              join(dir, '.pipeline/manual-test-results.md'),
+              '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+            );
+          } else if (step === 'prd_audit') {
+            await writePrdAuditFixture(dir, options?.runId);
+          }
+          return { success: true };
+        }),
+      };
+      const resumedConductor = new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: resumedRunner,
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        verifyArtifacts: true,
+      });
+      await resumedConductor.run();
+      expect(resumed).toContain('manual_test');
+      expect(resumed).toContain('prd_audit');
+      expect(resumed).not.toContain('architecture_review_as_built');
+    });
+
+    it('retains satisfied siblings when the bounded auth-recovery halt is cleared, then joins after dispatching only the stopped member', async () => {
+      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      const readiness = vi.fn().mockResolvedValue({
+        provider: 'codex',
+        source: 'cached-login',
+        state: 'ready',
+      });
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      const rejectedAuth = {
+        success: false,
+        authFailure: true,
+        actualProvider: 'codex' as const,
+        authentication: { provider: 'codex' as const, source: 'cached-login' as const, state: 'unusable' as const },
+      };
+      const firstCalls: StepName[] = [];
+      const halts: string[] = [];
+      events.on('loop_halt', (event) => {
+        if (event.type === 'loop_halt') halts.push(event.reason);
+      });
+      const first = new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName) => {
+            firstCalls.push(step);
+            return step === 'manual_test' ? rejectedAuth : { success: true };
+          }),
+        },
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        maxRetries: 3,
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
+
+      await first.run();
+
+      expect(firstCalls.filter((step) => step === 'manual_test')).toHaveLength(4);
+      expect(firstCalls.filter((step) => step === 'prd_audit')).toHaveLength(1);
+      expect(firstCalls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
+      expect(halts).toEqual([expect.stringContaining('grouped member "manual_test" was rejected three times')]);
+      expect(halts[0]).toContain('Codex cached-login authentication');
+      expect(halts[0]).toContain('Sign in again to Codex');
+      expect(halts[0]).toContain('re-queue this feature');
+      const halted = await readState(statePath);
+      if (!halted.ok) throw halted.error;
+      expect(halted.value).toMatchObject({
+        manual_test: 'failed',
+        prd_audit: 'done',
+        architecture_review_as_built: 'done',
+        validation__prd_audit: 'done',
+        validation__architecture_review_as_built: 'done',
+      });
+
+      await unlink(join(dir, '.pipeline/HALT'));
+      const resumed: StepName[] = [];
+      const second = new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName) => {
+            resumed.push(step);
+            return { success: true };
+          }),
+        },
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        maxRetries: 3,
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
+
+      await second.run();
+
+      expect(resumed).toEqual(['manual_test']);
+      const completed = await readState(statePath);
+      if (!completed.ok) throw completed.error;
+      const completedState = completed.value as Record<string, unknown>;
+      expect(completedState['validation__manual_test']).toBe('done');
+      expect(completedState.manual_test).toBe('done');
+    });
+
+    it('does not complete a manual-test FAIL sibling at the bounded auth-recovery halt', async () => {
+      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      const readiness = vi.fn().mockResolvedValue({
+        provider: 'codex',
+        source: 'cached-login',
+        state: 'ready',
+      });
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: { invoke: vi.fn(), readiness },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
+      const completed: StepName[] = [];
+      events.on('step_completed', (event) => {
+        if (event.type === 'step_completed') completed.push(event.step);
+      });
+      const rejectedAuth = {
+        success: false,
+        authFailure: true,
+        actualProvider: 'codex' as const,
+        authentication: { provider: 'codex' as const, source: 'cached-login' as const, state: 'unusable' as const },
+      };
+      const first = new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName, _state: ConductState, options?: StepRunOptions) => {
+            if (step === 'manual_test') {
+              await writeFile(join(dir, '.pipeline/manual-test-results.md'), MT_FAIL);
+              return { success: true };
+            }
+            if (step === 'architecture_review_as_built') {
+              await writeAsBuiltFixture(dir, options?.runId, asBuiltApprovedFixture());
+              return { success: true };
+            }
+            return step === 'prd_audit' ? rejectedAuth : { success: true };
+          }),
+        },
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        verifyArtifacts: true,
+        maxRetries: 3,
+        sleepFn: vi.fn(async () => {}),
+        config: { harness_self_host: { auth_park_timeout_minutes: 1 } } as never,
+        providerExecution: { runtimes, sessions: {} as never, configuredProviders: ['codex'] },
+      });
+
+      await first.run();
+
+      expect(completed).not.toContain('manual_test');
+      const halted = await readState(statePath);
+      if (!halted.ok) throw halted.error;
+      const haltedState = halted.value as Record<string, unknown>;
+      expect([haltedState.manual_test, haltedState.validation__manual_test]).not.toContain('done');
+
+      await unlink(join(dir, '.pipeline/HALT'));
+      const resumed: StepName[] = [];
+      await new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: {
+          run: vi.fn(async (step: StepName, _state: ConductState, options?: StepRunOptions) => {
+            resumed.push(step);
+            if (step === 'manual_test') {
+              await writeFile(
+                join(dir, '.pipeline/manual-test-results.md'),
+                '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+              );
+            } else if (step === 'prd_audit') {
+              await writePrdAuditFixture(dir, options?.runId);
+            }
+            return { success: true };
+          }),
+        },
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        verifyArtifacts: true,
+      }).run();
+      expect(resumed).toContain('manual_test');
+      expect(resumed).toContain('prd_audit');
     });
   });
 
