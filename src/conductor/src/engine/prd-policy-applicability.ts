@@ -78,7 +78,13 @@ export function parsePrdPolicyApplicability(
       return { ok: false, reason: 'unbound-evidence' };
     }
     seen.add(coverage);
-    links.push(item);
+    links.push({
+      findingId: item.findingId,
+      ruleId: item.ruleId,
+      behavior: item.behavior,
+      relation: item.relation,
+      evidence: item.evidence,
+    });
   }
   const expected = new Set(findings.flatMap((finding) => finding.behaviors.map((behavior) => `${finding.id}\u0000${behavior}`)));
   if (seen.size !== expected.size || [...expected].some((coverage) => !seen.has(coverage))) {
