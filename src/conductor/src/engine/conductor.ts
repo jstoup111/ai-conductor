@@ -5518,6 +5518,11 @@ export class Conductor {
       refreshedDecisions.kind === 'valid' ? refreshedDecisions.state.decisions : [],
       caseRows,
       pendingPolicyReasons,
+      currentEvidence.map((item) => ({
+        sourceId: item.sourceId,
+        revision: item.revision,
+        passage: item.passage,
+      })),
     );
     // D8: recorded decisions project into the verdict artifact whichever way
     // the route went. A halted route carries the same findings — including the

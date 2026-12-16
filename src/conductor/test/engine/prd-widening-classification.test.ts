@@ -108,13 +108,13 @@ describe('classifyPrdWidening', () => {
       selectEffectivePrdWideningDecision(undefined, [acceptedPolicy], {
         criterion: 'S1.1',
         evidence: 'Different behavior under the same story criterion.',
-      }),
+      }, [acceptedPolicy.evidence]),
     ).toBeUndefined();
     expect(
       selectEffectivePrdWideningDecision(undefined, [{ ...decision, criterion: 'S1.1', originalCaseId: undefined }], {
         criterion: 'S1.1',
         evidence: 'Different behavior under the same story criterion.',
-      }),
+      }, []),
     ).toMatchObject({ id: 'd1' });
   });
 
@@ -145,7 +145,33 @@ describe('classifyPrdWidening', () => {
       selectEffectivePrdWideningDecision(undefined, [humanAccept, humanRefuse, laterPolicy], {
         criterion: 'S1.1',
         evidence,
-      }),
+      }, [laterPolicy.evidence]),
     ).toMatchObject({ id: 'human-refuse', authority: 'refuse' });
+  });
+
+  it('keeps an expired or revised policy grant in history but excludes it from effective authority', () => {
+    const evidence = 'Permitted local notice.';
+    const policy = {
+      id: 'policy-expired',
+      criterion: 'S1.1',
+      authority: 'accept' as const,
+      rationale: 'old grant',
+      operator: 'ai-conductor-policy-engine' as const,
+      revision: 1,
+      actor: 'policy' as const,
+      origin: 'explicit-policy' as const,
+      finding: evidence,
+      findingId: policyFindingIdentity('S1.1', evidence),
+      evidence: { sourceId: 'plan', revision: 'old-base', passage: 'May display local notice.', scope: 'local' },
+    };
+    expect(
+      selectEffectivePrdWideningDecision(undefined, [policy], { criterion: 'S1.1', evidence }),
+    ).toBeUndefined();
+    expect(
+      selectEffectivePrdWideningDecision(undefined, [policy], { criterion: 'S1.1', evidence }, [
+        { ...policy.evidence, revision: 'new-base' },
+      ]),
+    ).toBeUndefined();
+    expect(policy).toMatchObject({ id: 'policy-expired', authority: 'accept' });
   });
 });

@@ -31,12 +31,26 @@ export interface PrdWideningClassificationInput {
     readonly fresh: boolean;
   };
   readonly decisions: readonly AcceptedWideningDecision[];
+  /**
+   * Independently re-resolved policy passages that are still valid for this
+   * audit.  This is deliberately separate from the durable decision rows:
+   * history is inspectable, but it is not itself proof that an old grant is
+   * still in force.
+   */
+  readonly currentPolicyAuthority?: readonly PrdWideningPolicyAuthority[];
+}
+
+export interface PrdWideningPolicyAuthority {
+  readonly sourceId: string;
+  readonly revision: string;
+  readonly passage: string;
 }
 
 export function selectEffectivePrdWideningDecision(
   caseId: string | undefined,
   decisions: readonly AcceptedWideningDecision[],
   finding: { readonly criterion: string; readonly evidence: string },
+  currentPolicyAuthority?: readonly PrdWideningPolicyAuthority[],
 ): AcceptedWideningDecision | undefined {
   const byId = new Map(decisions.map((decision) => [decision.id, decision]));
   // A case id is not sufficient authority across criterion domains. In
@@ -52,7 +66,13 @@ export function selectEffectivePrdWideningDecision(
     .filter(
       (decision) =>
         decision.actor !== 'policy' ||
-        decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence),
+        (decision.findingId === policyFindingIdentity(finding.criterion, finding.evidence) &&
+          currentPolicyAuthority?.some(
+            (authority) =>
+              authority.sourceId === decision.evidence.sourceId &&
+              authority.revision === decision.evidence.revision &&
+              authority.passage === decision.evidence.passage,
+          )),
     );
   const effective = candidates.filter(
     (decision) =>
@@ -88,7 +108,7 @@ export function classifyPrdWidening(input: PrdWideningClassificationInput): PrdW
   const decision = selectEffectivePrdWideningDecision(input.relation.caseId, input.decisions, {
     criterion: input.criterion,
     evidence: input.evidence ?? '',
-  });
+  }, input.currentPolicyAuthority);
   if (!decision) return { kind: 'unresolved', reason: 'missing-decision' };
   return decision.authority === 'accept'
     ? { kind: 'accepted', decisionId: decision.id }
@@ -113,6 +133,7 @@ export function classifyPrdWideningProjection(input: {
   readonly findings: readonly PrdWideningProjectionFinding[];
   readonly decisions: readonly AcceptedWideningDecision[];
   readonly cases: readonly RemediationCasePrdWideningRecord[];
+  readonly currentPolicyAuthority?: readonly PrdWideningPolicyAuthority[];
   readonly evidenceFault?: Extract<PrdWideningClassification, { readonly kind: 'unresolved' }>['reason'];
 }): ReadonlyMap<string, PrdWideningClassification> {
   const publishedDigests = input.findings
@@ -149,7 +170,12 @@ export function classifyPrdWideningProjection(input: {
       // have no lap-local NC source identity to reconcile, so they never fall
       // back to a reviewer-summary comparison.
       if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) {
-        const decision = selectEffectivePrdWideningDecision(undefined, input.decisions, finding);
+        const decision = selectEffectivePrdWideningDecision(
+          undefined,
+          input.decisions,
+          finding,
+          input.currentPolicyAuthority,
+        );
         return [
           finding.criterion,
           decision === undefined
@@ -185,6 +211,7 @@ export function classifyPrdWideningProjection(input: {
           evidence: finding.evidence,
           relation,
           decisions: input.decisions,
+          currentPolicyAuthority: input.currentPolicyAuthority,
         }),
       ] as const;
     }),

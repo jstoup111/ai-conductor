@@ -152,6 +152,7 @@ export function routeTypedPrdAuditOverScope(
   decisions: readonly AcceptedWideningDecision[],
   cases: readonly RemediationCasePrdWideningRecord[],
   pendingReasons: ReadonlyMap<string, string> = new Map(),
+  currentPolicyAuthority: readonly import('./prd-widening-classification.js').PrdWideningPolicyAuthority[] = [],
 ): PrdAuditOverScopeRoute {
   const overScope = report.findings.filter((finding) => finding.grade === 'OVER_SCOPE');
   if (overScope.some((finding) => !relations.has(finding.criterion))) return { kind: 'none' };
@@ -163,6 +164,7 @@ export function routeTypedPrdAuditOverScope(
     findings: report.findings,
     decisions,
     cases,
+    currentPolicyAuthority,
   });
   const findings = overScope.map((finding) => {
     const relation = relations.get(finding.criterion) as IntentRelation;
@@ -184,7 +186,7 @@ export function routeTypedPrdAuditOverScope(
       // while policy decisions additionally bind to this exact finding.  Use
       // the same selector as classification so routing cannot accidentally
       // authorize a sibling behavior that shares an S-number.
-      const decision = selectEffectivePrdWideningDecision(undefined, decisions, finding);
+      const decision = selectEffectivePrdWideningDecision(undefined, decisions, finding, currentPolicyAuthority);
       return {
         gate: 'prd_audit' as const,
         grade: 'OVER_SCOPE' as const,
