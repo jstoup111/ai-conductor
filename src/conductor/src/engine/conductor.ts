@@ -11676,7 +11676,7 @@ export class Conductor {
               // file existing — the PASS/FAIL verdict lives in the file's
               // FAIL rows, which the gate predicate does not classify.
               const hasManualTest = membership.dispatchable.some((m) => m.name === 'manual_test');
-              const manualTestFailRows = hasManualTest
+              let manualTestFailRows = hasManualTest
                 ? await readManualTestFailRows(this.projectRoot, dispatchCtx)
                 : [];
 
@@ -11835,6 +11835,14 @@ export class Conductor {
                           retainReplayPreservation: false,
                         }),
                   );
+                }
+                // Finding rows are dispatch-scoped evidence just like the
+                // outcome and objective verdict above. A stale manual_test
+                // read is deliberately unusable, but a successful retry may
+                // have recorded current FAIL rows that every later join
+                // decision must see.
+                if (retryIndexes.some((idx) => membership.dispatchable[idx]!.name === 'manual_test')) {
+                  manualTestFailRows = await readManualTestFailRows(this.projectRoot, dispatchCtx);
                 }
               }
 
