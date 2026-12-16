@@ -208,7 +208,18 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
             canonicalClassStat.dev === claimedClassStat.dev;
           // A class without this exact proof is unsafe.  Removing it before
           // reattaching the proven claim makes every interruption fail closed.
-          if (!classIsOwn) await unlink(classPath).catch(() => undefined);
+          // Do not retire the body proof until the canonical class is settled:
+          // a restart can then complete precisely this same transition.
+          if (!classIsOwn) {
+            await unlink(classPath).catch(() => undefined);
+            if (
+              await readFile(classPath, 'utf8').then(
+                () => true,
+                () => false,
+              )
+            )
+              return false;
+          }
           if (matchingIsProven && !classIsOwn) {
             try {
               await link(matchingClass!, classPath);
@@ -217,12 +228,21 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
               return false;
             }
           }
-          if (matchingIsProven) {
-            await unlink(matchingClass!).catch(() => undefined);
-            await unlink(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`)).catch(
-              () => undefined,
-            );
+          // Cleanup is deliberately ordered. If unlinking the body fails, its
+          // class and generation proofs remain so a later reconciliation can
+          // finish. Once the body claim is gone, retire both proof claims even
+          // when they were unproven: otherwise a later pass could use the
+          // stale body claim to remove a class a writer published afterwards.
+          const matchingBodyPath = join(pipeline, matchingBody);
+          try {
+            await unlink(matchingBodyPath);
+          } catch {
+            return false;
           }
+          await unlink(matchingClass!).catch(() => undefined);
+          await unlink(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`)).catch(
+            () => undefined,
+          );
           return true;
         }
         // A clearer can die after moving the class aside but before moving
@@ -248,7 +268,28 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
         // existing class. It is not a restored body and this pass has no
         // authority to classify it. When there is proof, replace any
         // unproven sidecar before publishing the proven hard link.
-        if (!originalClass) return false;
+        if (!originalClass) {
+          // A crash after retiring the body and class claims leaves only the
+          // generation proof. It can no longer classify a halt, so retire it
+          // only when no same-suffix body or class remains and it names this
+          // canonical generation. This makes the final cleanup restart-safe
+          // without pairing the body with another halt's class.
+          const generationPrefix = `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}`;
+          let retiredGeneration = false;
+          for (const entry of entries.filter((candidate) => candidate.startsWith(generationPrefix))) {
+            const suffix = entry.slice(generationPrefix.length);
+            if (
+              bodyClaims.includes(`HALT${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`) ||
+              classClaims.includes(`HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`)
+            )
+              continue;
+            if ((await readFile(join(pipeline, entry), 'utf8').catch(() => '')).trim() !== canonicalGeneration)
+              continue;
+            await unlink(join(pipeline, entry)).catch(() => undefined);
+            retiredGeneration = true;
+          }
+          return retiredGeneration;
+        }
         await unlink(classPath).catch(() => undefined);
         try {
           await link(originalClass.path, classPath);

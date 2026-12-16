@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { hostname as localHostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -167,9 +167,19 @@ export async function acquireMarkerMutationLock(
       let predecessor = existing;
       let claim = '';
       let wonClaim = false;
-      // A crashed claimant becomes the next predecessor.  The limit bounds a
-      // malicious/corrupt chain without a clock read or another wait budget.
-      for (let depth = 0; depth < 8; depth += 1) {
+      // A crashed claimant becomes the next predecessor. Bound traversal by
+      // claims actually present (plus our prospective claim), rather than a
+      // fixed ceiling which could permanently strand a valid long chain.
+      // Repeated predecessors still stop corrupt cycles without a clock read
+      // or another wait budget.
+      const reclaimingClaims = (await readdir(path).catch(() => [] as string[])).filter((entry) =>
+        entry.startsWith('.reclaiming-'),
+      );
+      const visitedPredecessors = new Set<string>();
+      for (let depth = 0; depth < reclaimingClaims.length + 1; depth += 1) {
+        const predecessorKey = predecessor?.token ?? 'ownerless';
+        if (visitedPredecessors.has(predecessorKey)) return false;
+        visitedPredecessors.add(predecessorKey);
         claim = join(path, claimName(predecessor));
         const temporaryClaim = `${claim}.new-${token}`;
         try {

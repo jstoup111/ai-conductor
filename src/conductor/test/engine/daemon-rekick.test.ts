@@ -1,6 +1,6 @@
 // Covers: task:8, task:9, task:12, task:29
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, mkdir, writeFile, readFile, access, chmod } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, writeFile, readFile, access, chmod, link } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFile as execFileCb } from 'node:child_process';
@@ -31,7 +31,9 @@ import {
 import {
   clearRebaseRecoveryHaltIfGeneration,
   isOperatorActionHalt,
+  readHaltClass,
   readRebaseRecoveryHaltGeneration,
+  reconcileInterruptedRebaseRecoveryHaltClaims,
   writeHaltMarker,
   type HaltDisposition,
 } from '../../src/engine/halt-marker.js';
@@ -2427,6 +2429,62 @@ describe('admitVerifiedRebaseRecoveries', () => {
         }),
       ]);
       expect(forwardedFeatures).toEqual(['feature']);
+    } finally {
+      await rm(worktree, { recursive: true, force: true });
+    }
+  });
+
+  it('admits a restored verified halt after repeated claim reconciliation and emits one clear event', async () => {
+    const worktree = await mkdtemp(join(tmpdir(), 'verified-rebase-reconciled-admission-'));
+    const globalEvents = new ConductorEventEmitter();
+    const suffix = 'admission-restart';
+    const body = `rebase recovery\nRebase recovery generation: ${attempt.generation}\n`;
+    try {
+      const pipeline = join(worktree, '.pipeline');
+      const claimedBody = join(pipeline, `HALT.verified-rebase-clear-${suffix}`);
+      await mkdir(pipeline, { recursive: true });
+      await writeFile(claimedBody, body);
+      await link(claimedBody, join(pipeline, 'HALT'));
+      await writeFile(join(pipeline, `HALT.class.verified-rebase-clear-${suffix}`), 'rebase-recovery\n');
+      await writeFile(join(pipeline, `HALT.generation.verified-rebase-clear-${suffix}`), `${attempt.generation}\n`);
+      for (let pass = 0; pass < 3; pass += 1) await reconcileInterruptedRebaseRecoveryHaltClaims(worktree);
+
+      const admitted: string[] = [];
+      await admitVerifiedRebaseRecoveries({
+        listHaltedWorktrees: async () => ['feature'],
+        worktreePath: () => worktree,
+        readAttempt: async () => attempt,
+        verify: async () => ({
+          kind: 'verified' as const,
+          proof: { attemptGeneration: attempt.generation, completedHead: 'd'.repeat(40) },
+        }),
+        readHead: async () => 'd'.repeat(40),
+        readExecutionChild: async () => 7,
+        isOperatorParked: async () => false,
+        readHaltClass: async () => readHaltClass(worktree),
+        readHaltGeneration: async () => readRebaseRecoveryHaltGeneration(worktree),
+        acquireFeatureDispatchLease: async () => ({
+          kind: 'acquired' as const,
+          lease: { release: async () => ({ ok: true as const }) },
+        }),
+        recheckScheduler: async () => true,
+        admit: async (slug, proof) => {
+          admitted.push(slug);
+          const { publishVerifiedRebaseHaltCleared } = await import('../../src/daemon-cli.js');
+          await publishVerifiedRebaseHaltCleared({
+            worktreePath: worktree,
+            globalEvents,
+            featureSlug: slug,
+            completedHead: proof.completedHead,
+          });
+        },
+      });
+      expect(admitted).toEqual(['feature']);
+      const events = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as ConductorEvent);
+      expect(events.filter((event) => event.type === 'halt_cleared')).toHaveLength(1);
     } finally {
       await rm(worktree, { recursive: true, force: true });
     }

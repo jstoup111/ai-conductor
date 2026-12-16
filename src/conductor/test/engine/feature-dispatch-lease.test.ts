@@ -43,6 +43,22 @@ function markerOptions(processStarts: Record<number, string | undefined>, token:
   };
 }
 
+async function writeReclamationChain(path: string, length: number): Promise<Record<number, string | undefined>> {
+  const processStarts: Record<number, string | undefined> = { 123: 'current-start' };
+  let predecessor: string | undefined;
+  for (let index = 0; index < length; index += 1) {
+    const pid = 400 + index;
+    const token = `dead-${index}`;
+    processStarts[pid] = undefined;
+    await writeFile(
+      join(path, `.reclaiming-${predecessor ? Buffer.from(predecessor).toString('base64url') : 'ownerless'}`),
+      JSON.stringify({ host: 'local-host', pid, processStartTime: `dead-${index}`, token, purpose: 'marker mutation' }),
+    );
+    predecessor = token;
+  }
+  return processStarts;
+}
+
 function leaseOptions(processStarts: Record<number, string | undefined>, token: string) {
   return {
     hostname: () => 'local-host',
@@ -284,6 +300,73 @@ describe('feature dispatch lease', () => {
       expect(recovered).toBeDefined();
       await expect(readFile(join(path, 'marker-owner.json'), 'utf8')).resolves.toContain('replacement');
       await recovered?.release();
+    });
+
+    it.each([8, 12])('recovers a chain of %i dead reclamation claims', async (length) => {
+      const repositoryRoot = await createRepository();
+      const path = markerLockPath(repositoryRoot);
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, 'marker-owner.json'), 'not json');
+      const starts = await writeReclamationChain(path, length);
+
+      const recovered = await acquireMarkerMutationLock(
+        repositoryRoot,
+        'demo',
+        0,
+        markerOptions(starts, 'replacement'),
+      );
+
+      expect(recovered).toBeDefined();
+      await recovered?.release();
+    });
+
+    it('does not displace a live claimant at the end of a long reclamation chain', async () => {
+      const repositoryRoot = await createRepository();
+      const path = markerLockPath(repositoryRoot);
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, 'marker-owner.json'), 'not json');
+      const starts = await writeReclamationChain(path, 12);
+      starts[411] = 'dead-11';
+
+      await expect(
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions(starts, 'replacement')),
+      ).resolves.toBeUndefined();
+      await expect(readFile(join(path, 'marker-owner.json'), 'utf8')).resolves.toBe('not json');
+    });
+
+    it('keeps long dead-chain contenders exclusive and refuses a cyclic chain', async () => {
+      const repositoryRoot = await createRepository();
+      const path = markerLockPath(repositoryRoot);
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, 'marker-owner.json'), 'not json');
+      const starts = await writeReclamationChain(path, 12);
+      const [first, second] = await Promise.all([
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions(starts, 'first')),
+        acquireMarkerMutationLock(repositoryRoot, 'demo', 0, markerOptions(starts, 'second')),
+      ]);
+      expect([first, second].filter(Boolean)).toHaveLength(1);
+      await first?.release();
+      await second?.release();
+
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, 'marker-owner.json'), 'not json');
+      const loop = {
+        host: 'local-host',
+        pid: 456,
+        processStartTime: 'dead',
+        token: 'loop',
+        purpose: 'marker mutation',
+      };
+      await writeFile(join(path, '.reclaiming-ownerless'), JSON.stringify(loop));
+      await writeFile(join(path, `.reclaiming-${Buffer.from(loop.token).toString('base64url')}`), JSON.stringify(loop));
+      await expect(
+        acquireMarkerMutationLock(
+          repositoryRoot,
+          'demo',
+          0,
+          markerOptions({ 123: 'current-start', 456: undefined }, 'replacement'),
+        ),
+      ).resolves.toBeUndefined();
     });
 
     it('does not displace a live reclamation claim', async () => {

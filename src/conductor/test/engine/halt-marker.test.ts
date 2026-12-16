@@ -1,6 +1,6 @@
 // Covers: task:rem-as-built-rem-as-built-14
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { link, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { link, mkdtemp, readFile, readdir, rm, stat, writeFile as realWriteFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -428,6 +428,54 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
     await expect(readHaltClass(root)).resolves.toBe('rebase-recovery');
     await expect(readFile(first, 'utf8')).resolves.toBe(body);
+  });
+
+  it.each([
+    ['after publishing the body', true, true, true],
+    ['after removing the body claim', false, true, true],
+    ['after removing the class claim', false, false, true],
+    ['after removing every claim', false, false, false],
+  ])('converges after a crash %s', async (_point, bodyClaimExists, classClaimExists, generationClaimExists) => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    const suffix = 'restart-safe';
+    const body = 'Rebase recovery generation: generation-id\nclaimed halt\n';
+    const claimedBody = join(pipeline, `HALT.verified-rebase-clear-${suffix}`);
+    const claimedClass = join(pipeline, `HALT.class.verified-rebase-clear-${suffix}`);
+    const claimedGeneration = join(pipeline, `HALT.generation.verified-rebase-clear-${suffix}`);
+    await mkdir(pipeline, { recursive: true });
+    await realWriteFile(claimedBody, body, { encoding: 'utf8', flag: 'w' });
+    await link(claimedBody, join(root, HALT_MARKER));
+    if (classClaimExists) await realWriteFile(claimedClass, 'rebase-recovery\n');
+    else await realWriteFile(join(root, HALT_CLASS_MARKER), 'rebase-recovery\n');
+    if (generationClaimExists) await realWriteFile(claimedGeneration, 'generation-id\n');
+    if (!bodyClaimExists) await rm(claimedBody);
+
+    for (let pass = 0; pass < 3; pass += 1) await reconcileInterruptedRebaseRecoveryHaltClaims(root);
+
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(body);
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery\n');
+    expect((await readdir(pipeline)).filter((entry) => entry.includes(suffix))).toEqual([]);
+  });
+
+  it('retires an unproven linked body claim so a later writer class survives', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    const suffix = 'unproven';
+    const body = 'Rebase recovery generation: generation-id\nclaimed halt\n';
+    const claimedBody = join(pipeline, `HALT.verified-rebase-clear-${suffix}`);
+    await mkdir(pipeline, { recursive: true });
+    await realWriteFile(claimedBody, body, { encoding: 'utf8', flag: 'w' });
+    await link(claimedBody, join(root, HALT_MARKER));
+    await realWriteFile(join(pipeline, `HALT.class.verified-rebase-clear-${suffix}`), 'mechanical\n');
+    await realWriteFile(join(pipeline, `HALT.generation.verified-rebase-clear-${suffix}`), 'generation-id\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await realWriteFile(join(root, HALT_CLASS_MARKER), 'needs-human\n');
+    for (let pass = 0; pass < 3; pass += 1) await reconcileInterruptedRebaseRecoveryHaltClaims(root);
+
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('needs-human\n');
+    expect((await readdir(pipeline)).filter((entry) => entry.includes(suffix))).toEqual([]);
   });
 });
 
