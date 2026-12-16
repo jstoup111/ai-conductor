@@ -88,9 +88,11 @@ needs-human halt that drops the decision.
 
 ## Engine-selected build_review case-v1 mode
 
-Use this branch **only when this engine context is the engine-stamped `build_review` `case-v1` case context declaring `domain: "build_review"` and `mode: "case-v1"` or `"case-v2"`**. It is one judgement by
-the existing `remediate` skill, not a new skill or a second dispatch. Do not create a skill or dispatch another agent. For every other context, including all SHIP and stall remediation, skip this
-section and follow the legacy gap-plan instructions below unchanged.
+Use this branch **only when the engine context supplies an
+engine-stamped `build_review` mode of `case-v1` or `case-v2`**. Both modes share the graph below.
+Make one judgement in this `remediate` dispatch. Do not create a skill or dispatch another agent.
+For every other context, including all SHIP and stall remediation,
+skip this section and follow the legacy gap-plan instructions below unchanged.
 
 ### Supplied input — complete or stop
 
@@ -98,6 +100,7 @@ Judge only the frozen, byte-bounded projection supplied in the engine context. I
 are:
 
 - `domain`: `build_review`.
+- `mode`: the engine-selected case version. Copy it unchanged into the result.
 - `currentFindings`: every current operator-unresolved content finding, each with its rubric id,
   stable finding id, anchor, summary, and evidence locations.
 - `priorCases`: all feature-local prior cases, each with outcome, source links, effect status, and
@@ -125,9 +128,10 @@ case-level disposition; do not substitute a legacy gap plan or invent missing ev
 
 ### Required additive artifact
 
-Overwrite `.pipeline/remediation.json` with one JSON object using exactly these top-level keys:
-`mode`, `domain`, `sourceOutcomes`, `cases`. Set `mode` to `"case-v1"` and `domain` to
-`"build_review"`; do not add legacy `dispositions` or any other keys.
+Overwrite `.pipeline/remediation.json` with one JSON object. Copy `mode` and `domain` from the
+engine context. For `"case-v1"`, use exactly these top-level keys —
+`mode`, `domain`, `sourceOutcomes`, `cases`. For `"case-v2"`, include a fifth key, `consistency`, as specified
+below. Neither mode permits legacy `dispositions` or other top-level keys.
 
 `sourceOutcomes` contains one exact row with `sourceId`, `outcome`, `caseRef` for every and only the
 supplied `currentFindings` identifier. `outcome` is closed: `acted` | `deferred` | `rejected` | `merged` | `refuted`.
@@ -193,9 +197,8 @@ artifact.
 
 ### case-v2 consistency, admission, and decision stops
 
-When the engine stamps `mode: "case-v2"`, write exactly the v1 graph fields plus a top-level
-`consistency` object; its exact top-level keys are `mode`, `domain`, `sourceOutcomes`, `cases`, and
-`consistency`. The `consistency` object is exactly `{ "verdict": "consistent" | "blocked",
+When the engine selects `"case-v2"`, set `mode` to `"case-v2"` and include the top-level
+`consistency` object. Its exact shape is `{ "verdict": "consistent" | "blocked",
 "sourceIds": ["..."], "caseRefs": ["..."], "rationale": "..." }`. It names the implicated
 current sources and canonical case rows, and gives bounded, evidence-grounded rationale. Do not
 drop merge rows: every merged source still cites its canonical case, so the graph retains its
