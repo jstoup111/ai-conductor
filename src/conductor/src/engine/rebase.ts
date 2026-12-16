@@ -2758,10 +2758,17 @@ async function applicableOriginalPass(
       identity.codeStamp,
       preRebaseHead,
       priorOperation,
+      effectiveCoverageContext,
     );
     return priorLinks === null ? undefined : { verdict: verdict!, priorLinks };
   }
-  return (await gateVerdictStillValid({ projectRoot, git }, gate, identity.codeStamp, preRebaseHead)) === 'preserve'
+  return (await gateVerdictStillValid(
+    { projectRoot, git },
+    gate,
+    identity.codeStamp,
+    preRebaseHead,
+    effectiveCoverageContext,
+  )) === 'preserve'
     ? { verdict: verdict! }
     : undefined;
 }
@@ -3262,15 +3269,14 @@ export async function applyRebaseVerdicts(
       // has accepted a bounded assignment, report the conservative full
       // review that is actually being scheduled.
       scope: 'full',
-      reason:
-        classifiedReason ??
-        (regradeReopened
-          ? 'regrade reopened reviewed contribution'
-          : unprovedPreservations.includes(target)
-            ? 'preservation evidence unavailable'
+      reason: unprovedPreservations.includes(target)
+        ? 'preservation evidence unavailable'
+        : (classifiedReason ??
+          (regradeReopened
+            ? 'regrade reopened reviewed contribution'
             : matched.length > 0
               ? 'replay changed reviewed inputs'
-              : 'feature surface uncomputable'),
+              : 'feature surface uncomputable')),
     };
   }
   // A completed changed rebase without P/B/O is still a first-class,

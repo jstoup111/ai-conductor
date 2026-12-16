@@ -28,6 +28,7 @@ import { readState } from '../state.js';
 import { parsePlanTaskBlocks } from '../plan-task-parse.js';
 import { stripInheritedRemBlocks } from '../routing/rem-block-merge.js';
 import type { ConductorEventEmitter } from '../conductor-event-emitter.js';
+import type { ReviewCoverageBindingContext } from '../gate-code-validity.js';
 import type { RestackMoveRef } from './restack-move.js';
 import type { ChildRange, CommitSha, RestackCause } from './restack-types.js';
 
@@ -49,10 +50,17 @@ export interface ApplyRestackTransitionOptions {
   readonly isRegionGateFresh?: (gate: RegionGate, child: ChildId) => Promise<boolean>;
   readonly git: GitRunner;
   readonly events?: ConductorEventEmitter;
+  /** Effective replay policy supplied by the active conductor when available. */
+  readonly reviewCoverageContext?: ReviewCoverageBindingContext;
 }
 
 export interface RestackTransitionResult {
   readonly wouldInvalidate: ReadonlyMap<ChildId, readonly StepName[]>;
+  /** Per-gate replay decisions, retained for executor/recovery telemetry. */
+  readonly gateOutcomes: ReadonlyMap<
+    ChildId,
+    ReadonlyMap<StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }>
+  >;
   /** Closed children whose region gates cannot be safely retained. */
   readonly queueInvalidation: readonly RevalidationQueueEntry[];
 }
@@ -518,6 +526,10 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
       .map((move) => move.child),
   );
   const wouldInvalidate = new Map<ChildId, readonly StepName[]>();
+  const gateOutcomes = new Map<
+    ChildId,
+    ReadonlyMap<StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }>
+  >();
   const queuedInvalidations: RevalidationQueueEntry[] = [];
   const newParentFor = (range: ChildRange): CommitSha => {
     const index = options.ranges.indexOf(range);
@@ -583,14 +595,24 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
           undefined,
           options.activeChild,
           options.cause,
+          options.reviewCoverageContext,
         );
-        invalidated = regionDecision(verdict).invalidated;
+        const decision = regionDecision(verdict);
+        invalidated = decision.invalidated;
+        gateOutcomes.set(
+          options.activeChild,
+          new Map(
+            Object.entries(decision.gateOutcomes) as Array<
+              [StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }]
+            >,
+          ),
+        );
         await applyDecision(
           projectionRoot,
           projectedState,
           options.activeChild,
           activeOutcome,
-          regionDecision(verdict),
+          decision,
           options.events,
           options.cause,
           options.opId,
@@ -630,6 +652,18 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
       undefined,
       leaf.child,
       options.cause,
+      options.reviewCoverageContext,
+    );
+    const leafDecision = regionDecision(verdict);
+    const existing = gateOutcomes.get(leaf.child);
+    gateOutcomes.set(
+      leaf.child,
+      new Map([
+        ...(existing ?? new Map<StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }>()),
+        ...(Object.entries(leafDecision.gateOutcomes) as Array<
+          [StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }]
+        >),
+      ]),
     );
     // Whole-stack policy owns the flat gates, but its region effects belong
     // to the leaf child. Apply that child's state transition through the
@@ -643,7 +677,7 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
           pipelinePathFor(projectionRoot, 'conduct-state.json', leaf.child),
           leaf.child,
           wholeOutcome,
-          regionDecision(verdict),
+          leafDecision,
           options.events,
           options.cause,
           options.opId,
@@ -681,6 +715,7 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
     );
     if (outcome.kind !== 'changed') {
       wouldInvalidate.set(range.child, []);
+      gateOutcomes.set(range.child, new Map());
       continue;
     }
     const normalized = await normalizedReplayComparison(
@@ -712,6 +747,20 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
       )
     ).filter((gate) => gate !== undefined);
     wouldInvalidate.set(range.child, gates);
+    gateOutcomes.set(
+      range.child,
+      new Map(
+        gates.map((gate) => [
+          gate,
+          {
+            scope: 'full' as const,
+            reason:
+              projection.candidates.find((candidate) => candidate.gate === gate)?.reason ??
+              'preservation evidence unavailable',
+          },
+        ]),
+      ),
+    );
     const queued = await queueInvalidation(
       options.worktree,
       options.git,
@@ -722,5 +771,5 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
     );
     if (queued) queuedInvalidations.push(queued);
   }
-  return { wouldInvalidate, queueInvalidation: queuedInvalidations };
+  return { wouldInvalidate, gateOutcomes, queueInvalidation: queuedInvalidations };
 }

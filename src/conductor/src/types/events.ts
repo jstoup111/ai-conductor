@@ -2522,6 +2522,12 @@ type ConductorEventBody =
       owner?: { readonly kind: 'feature' | 'child'; readonly id?: string };
       scope?: 'preserve' | 'subset' | 'full';
       reason?: string;
+      /** Per-gate values when a child has more than one applied decision. */
+      gateDecisions?: readonly {
+        readonly gate: StepName;
+        readonly scope: 'subset' | 'full';
+        readonly reason: string;
+      }[];
     }
   | {
       type: 'restack_conflict';

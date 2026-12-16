@@ -2630,6 +2630,13 @@ export class Conductor {
       attemptRunId: this.currentRunId,
       featureDesc: state.feature_desc,
       config: this.config,
+      reviewCoverageContext: {
+        config: this.config,
+        modelPolicy: this.modelPolicyForStep('build_review'),
+        modelOverride: this.providerExecution?.modelOverride,
+        effortOverride: this.providerExecution?.effortOverride,
+        complexityTier: state.complexity_tier,
+      },
       getHeadSha: () => currentCommitSha(this.projectRoot),
       worktreeStatus: async () => {
         try {
@@ -9113,6 +9120,13 @@ export class Conductor {
             ? (ctx) => this.stepRunner.resolveRebaseConflict!(ctx)
             : undefined,
           resolverCap: resolveRebaseResolutionAttempts(this.config),
+          reviewCoverageContext: {
+            config: this.config,
+            modelPolicy: this.modelPolicyForStep('build_review'),
+            modelOverride: this.providerExecution?.modelOverride,
+            effortOverride: this.providerExecution?.effortOverride,
+            complexityTier: state.complexity_tier,
+          },
           prepareResume: async () => {
             if (await haltMarkerExists(this.projectRoot)) return;
             try {
@@ -20758,6 +20772,13 @@ export class Conductor {
             ? (ctx) => this.stepRunner.resolveRebaseConflict!(ctx)
             : undefined,
           resolverCap: resolveRebaseResolutionAttempts(this.config),
+          reviewCoverageContext: {
+            config: this.config,
+            modelPolicy: this.modelPolicyForStep('build_review'),
+            modelOverride: this.providerExecution?.modelOverride,
+            effortOverride: this.providerExecution?.effortOverride,
+            complexityTier: state.complexity_tier,
+          },
         });
         if (restacked.kind !== 'applied') {
           const reason =
@@ -20945,6 +20966,7 @@ export class Conductor {
         modelPolicy: this.modelPolicyForStep('build_review'),
         modelOverride: this.providerExecution?.modelOverride,
         effortOverride: this.providerExecution?.effortOverride,
+        complexityTier: state.complexity_tier,
       },
     );
 

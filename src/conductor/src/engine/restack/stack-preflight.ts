@@ -6,6 +6,7 @@ import { childBranchFor } from '../feature-branch-identity.js';
 import { makeGitRunner, type GitRunner } from '../rebase.js';
 import { HALT_MARKER, writeHaltMarker } from '../halt-marker.js';
 import { ConductorEventEmitter } from '../conductor-event-emitter.js';
+import type { ReviewCoverageBindingContext } from '../gate-code-validity.js';
 import { defaultTip, runRestack } from './restack-executor.js';
 import type { RestackResolver } from './restack-resolver.js';
 import { emitRestackRefused } from './restack-events.js';
@@ -46,6 +47,8 @@ export interface RunStackPreflightOptions {
   /** Provider-backed resolver and its configured attempt budget. */
   readonly resolver?: RestackResolver;
   readonly resolverCap?: number;
+  /** Effective policy used for any replay transition owned by preflight. */
+  readonly reviewCoverageContext?: ReviewCoverageBindingContext;
   /**
    * The dispatcher supplies the committed-halt/authorization operation.  It is
    * deliberately injectable: this restack layer does not own daemon discovery
@@ -464,6 +467,7 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     ...(options.git === undefined ? {} : { git: options.git }),
     ...(options.resolver === undefined ? {} : { resolver: options.resolver }),
     ...(options.resolverCap === undefined ? {} : { resolverCap: options.resolverCap }),
+    ...(options.reviewCoverageContext === undefined ? {} : { reviewCoverageContext: options.reviewCoverageContext }),
   });
   if (repair.kind !== 'applied') {
     if (baseRefreshDue) await deferredBaseRefresh(options.events);
@@ -510,6 +514,7 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     ...(options.git === undefined ? {} : { git: options.git }),
     ...(options.resolver === undefined ? {} : { resolver: options.resolver }),
     ...(options.resolverCap === undefined ? {} : { resolverCap: options.resolverCap }),
+    ...(options.reviewCoverageContext === undefined ? {} : { reviewCoverageContext: options.reviewCoverageContext }),
   });
   if (followOn.kind !== 'applied') {
     await deferredBaseRefresh(options.events);

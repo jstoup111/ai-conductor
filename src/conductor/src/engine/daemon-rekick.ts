@@ -50,6 +50,7 @@ import { readRebaseRecoveryAttempt, type RebaseRecoveryAttempt } from './rebase-
 import { verifyCompletedReplay } from './rebase-replay.js';
 import type { GhRunner } from './pr-labels.js';
 import type { ConductorEventEmitter } from './conductor-event-emitter.js';
+import type { ReviewCoverageBindingContext } from './gate-code-validity.js';
 import { ALL_STEPS } from './steps.js';
 import {
   consumeKickbackResumeAuthorization,
@@ -1095,6 +1096,8 @@ export async function resumeRebaseFirst(opts: {
   events: ConductorEventEmitter;
   /** Whether manual_test ran for this feature (drives the FR-5 kickback set). */
   ranManualTest: boolean;
+  /** Effective policy used by the daemon's review runners. */
+  reviewCoverageContext?: ReviewCoverageBindingContext;
   /**
    * Bounded auto-resolution cap for a rebase conflict on the play-forward path
    * (#300). Defaults to 0 (disabled) when unset, preserving the original
@@ -1219,7 +1222,17 @@ export async function resumeRebaseFirst(opts: {
     if (contained.exitCode === 0) {
       stackedOutcome = { kind: 'noop', baseSha: targetSha, allChangedPaths: [] };
       // Refresh the verdict a routed leaf return left unsatisfied (#3479).
-      await applyRebaseVerdicts(opts.worktreePath, stackedOutcome, opts.ranManualTest);
+      await applyRebaseVerdicts(
+        opts.worktreePath,
+        stackedOutcome,
+        opts.ranManualTest,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        opts.reviewCoverageContext,
+      );
     } else {
       const restacked = await runRestack({
         worktree: opts.worktreePath,
@@ -1230,6 +1243,7 @@ export async function resumeRebaseFirst(opts: {
         git,
         resolver: opts.resolveConflict,
         resolverCap: opts.resolveAttempts,
+        ...(opts.reviewCoverageContext === undefined ? {} : { reviewCoverageContext: opts.reviewCoverageContext }),
       });
       if (restacked.kind !== 'applied') {
         if (restacked.kind === 'unavailable') {
@@ -1402,7 +1416,17 @@ export async function resumeRebaseFirst(opts: {
       }
     }
   }
-  const rebaseVerdict = await applyRebaseVerdicts(opts.worktreePath, outcome, opts.ranManualTest, preVerify, git);
+  const rebaseVerdict = await applyRebaseVerdicts(
+    opts.worktreePath,
+    outcome,
+    opts.ranManualTest,
+    preVerify,
+    git,
+    undefined,
+    undefined,
+    undefined,
+    opts.reviewCoverageContext,
+  );
   const transitionReplay = rebaseVerdict.replay;
   let appliedGateDecision = rebaseVerdict;
   if (transitionReplay) {

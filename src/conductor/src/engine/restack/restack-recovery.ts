@@ -5,6 +5,7 @@ import { childBranchFor, isChildRefOf, leafBranchFor } from '../feature-branch-i
 import type { ChildId } from '../child-context.js';
 import { makeGitRunner, type GitRunner } from '../rebase.js';
 import type { ConductorEventEmitter } from '../conductor-event-emitter.js';
+import type { ReviewCoverageBindingContext } from '../gate-code-validity.js';
 import {
   isJournalOwnerAlive,
   journalRefFor,
@@ -84,6 +85,8 @@ export interface RecoverRestackJournalOptions {
   /** Provider-backed resolver and its configured attempt budget. */
   readonly resolver?: RestackResolver;
   readonly resolverCap?: number;
+  /** Effective policy used to rebuild replay authority after a crash. */
+  readonly reviewCoverageContext?: ReviewCoverageBindingContext;
   /**
    * Halt writers need the refs and worktree settled, but must not publish the
    * restack transition while composing their durable halt record.  This mode
@@ -1241,6 +1244,7 @@ export async function recoverRestackJournal(
           ),
         ),
         ...(options.events === undefined ? {} : { events: options.events }),
+        ...(options.reviewCoverageContext === undefined ? {} : { reviewCoverageContext: options.reviewCoverageContext }),
       });
       try {
         journal = await journalRoutedApplyPlan(options.worktree, journal, transitionResult, git);
@@ -1273,6 +1277,16 @@ export async function recoverRestackJournal(
       for (const range of journal.journal.ranges) {
         const move = moves.find((candidate) => candidate.child === range.child);
         if (!move) return { kind: 'unavailable', detail: `cannot find recovered move for child ${range.child}` };
+        const gateDecisions = [...(transitionResult.gateOutcomes.get(range.child) ?? new Map())].map(
+          ([gate, decision]) => ({ gate, ...decision }),
+        );
+        const scope =
+          gateDecisions.length === 0
+            ? 'preserve'
+            : gateDecisions.every((decision) => decision.scope === 'subset')
+              ? 'subset'
+              : 'full';
+        const reasons = [...new Set(gateDecisions.map((decision) => decision.reason))];
         await options.events?.emit({
           type: 'restack_applied',
           opId: journal.journal.opId,
@@ -1284,12 +1298,14 @@ export async function recoverRestackJournal(
           parentOverlapPaths: await parentOverlapPaths(range, replayParent, git),
           adaptedPaths: await adaptedPathsFor(range, replayParent, move.newSha, git),
           owner: { kind: 'child', id: String(range.child) },
-          scope: (transitionResult.wouldInvalidate.get(range.child) ?? []).length === 0 ? 'preserve' : 'full',
-          // Keep the operation cause separate from the applied gate decision.
+          scope,
           reason:
-            (transitionResult.wouldInvalidate.get(range.child) ?? []).length === 0
+            scope === 'preserve'
               ? 'replay preserved reviewed inputs'
-              : 'replay changed reviewed inputs',
+              : reasons.length === 1
+                ? reasons[0]!
+                : 'per-gate replay decisions differ',
+          ...(gateDecisions.length === 0 ? {} : { gateDecisions }),
         });
         replayParent = move.newSha;
       }

@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StepName } from '../types/index.js';
 import type { EffortLevel, HarnessConfig } from '../types/config.js';
+import type { ComplexityTier } from '../types/steps.js';
 import {
   validRebaseOperationRecord,
   type GateVerdict,
@@ -31,7 +32,7 @@ import {
   MANUAL_TEST_FAIL_EVIDENCE,
 } from './artifacts.js';
 import type { GitRunner } from './rebase.js';
-import { parseChildId } from './child-context.js';
+import { parseChildId, pipelinePathFor } from './child-context.js';
 import { featureTestPaths, GATE_SURFACE, partitionDelta, projectGateSurfaces } from './gate-invalidation.js';
 import { loadMergedConfig, resolveGateCodeValidityConfig } from './config.js';
 import { resolveThroughMap } from './rebase-translate.js';
@@ -69,6 +70,8 @@ export interface ReviewCoverageBindingContext {
   readonly modelPolicy: ProviderModelPolicy;
   readonly modelOverride?: string;
   readonly effortOverride?: EffortLevel;
+  /** The persisted feature tier used by the as-built policy projection. */
+  readonly complexityTier?: ComplexityTier;
 }
 
 export type GateVerdictValidity = 'preserve' | 'rerun';
@@ -189,13 +192,37 @@ export async function currentGateReviewCoverageBinding(
       import('./as-built-projection.js'),
       import('./step-runners.js'),
     ]);
-    const config = await loadMergedConfig(projectRoot);
+    const config = effective === undefined ? await loadMergedConfig(projectRoot) : undefined;
     const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
     if (!planPath) return null;
+    // The writer resolves tier-specific obligations from durable conduct state.
+    // A replay must rebuild against that same tier, including when it runs in
+    // an active-child projection, rather than falling back to the policy's M
+    // default and treating a valid non-M pass as stale.
+    let complexityTier = effective?.complexityTier;
+    if (complexityTier === undefined) {
+      try {
+        const child = coverage.scope.child === undefined ? undefined : parseChildId(coverage.scope.child);
+        if (coverage.scope.child !== undefined && child === undefined) return null;
+        const statePath = pipelinePathFor(projectRoot, 'conduct-state.json', child);
+        const state = JSON.parse(await readFile(statePath, 'utf8')) as { complexity_tier?: unknown };
+        if (state.complexity_tier === 'S' || state.complexity_tier === 'M' || state.complexity_tier === 'L') {
+          complexityTier = state.complexity_tier;
+        }
+      } catch {
+        // An absent tier retains the writer's established default behavior.
+      }
+    }
+    const asBuiltConfig = effective?.config ?? (config?.ok ? config.config : undefined);
     const projection = await buildAsBuiltProjection(
       projectRoot,
       undefined,
-      config.ok ? { config: config.config } : undefined,
+      asBuiltConfig === undefined
+        ? undefined
+        : {
+            config: asBuiltConfig,
+            ...(complexityTier === undefined ? {} : { tier: complexityTier }),
+          },
       planPath,
     );
     if (!projection.ok) return null;
@@ -477,6 +504,7 @@ export async function replayBoundAuthorityLinks(
   codeStamp: string,
   head = 'HEAD',
   priorOperation?: RebaseOperationRecord,
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
 ): Promise<readonly ReplayPreservationLink[] | null> {
   try {
     const preserved = await persistedVerdict(ctx.projectRoot, gate as StepName);
@@ -486,7 +514,12 @@ export async function replayBoundAuthorityLinks(
     const authority = preserved.preservation;
     if (requiresReviewCoverage(gate)) {
       const coverage = await currentGateReviewCoverage(ctx.projectRoot, gate as StepName);
-      const currentCoverage = await currentGateReviewCoverageBinding(ctx.projectRoot, gate as StepName, ctx.git);
+      const currentCoverage = await currentGateReviewCoverageBinding(
+        ctx.projectRoot,
+        gate as StepName,
+        ctx.git,
+        effectiveCoverageContext,
+      );
       if (
         coverage === null ||
         currentCoverage === null ||
@@ -631,8 +664,9 @@ async function replayBoundAuthorityStillValid(
   gate: string,
   codeStamp: string,
   head = 'HEAD',
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
 ): Promise<boolean> {
-  return (await replayBoundAuthorityLinks(ctx, gate, codeStamp, head)) !== null;
+  return (await replayBoundAuthorityLinks(ctx, gate, codeStamp, head, undefined, effectiveCoverageContext)) !== null;
 }
 
 /**
@@ -838,6 +872,7 @@ export async function gateVerdictStillValid(
   gate: string,
   codeStamp: string | null | undefined,
   head = 'HEAD',
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
 ): Promise<GateVerdictValidity> {
   if (!codeStamp) return 'rerun';
 
@@ -848,7 +883,7 @@ export async function gateVerdictStillValid(
   // contribution was reproduced byte-for-byte. It precedes the old path
   // comparison, which cannot distinguish an upstream edit in the same file
   // from a changed replay contribution.
-  if (await replayBoundAuthorityStillValid(ctx, gate, codeStamp, head)) return 'preserve';
+  if (await replayBoundAuthorityStillValid(ctx, gate, codeStamp, head, effectiveCoverageContext)) return 'preserve';
 
   const ancestry = await ctx.git(['merge-base', '--is-ancestor', codeStamp, head]);
   let diffRange = `${codeStamp}..${head}`;

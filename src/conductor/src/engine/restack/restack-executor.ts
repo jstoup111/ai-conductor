@@ -9,6 +9,7 @@ import { loadMergedConfigForRead } from '../config.js';
 import { verifyProtectedArtifactSeal } from '../protected-artifact-seal.js';
 import { makeGitRunner, type GitRunner, writeSealHalt } from '../rebase.js';
 import type { ConductorEventEmitter } from '../conductor-event-emitter.js';
+import type { ReviewCoverageBindingContext } from '../gate-code-validity.js';
 import {
   createRestackJournal,
   journalRefFor,
@@ -113,6 +114,8 @@ export interface RunRestackOptions {
   readonly followOnCause?: RestackCause;
   /** Durable route and marker CAS values for an exit restack. */
   readonly routed?: Omit<RestackJournalRouted, 'routeNew' | 'queueNew'>;
+  /** Current model/override context used to reconstruct replay authority. */
+  readonly reviewCoverageContext?: ReviewCoverageBindingContext;
 }
 
 export type RunRestackResult =
@@ -1303,6 +1306,7 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       git,
       rewritesByChild: exactRewrites,
       ...(options.events === undefined ? {} : { events: options.events }),
+      ...(options.reviewCoverageContext === undefined ? {} : { reviewCoverageContext: options.reviewCoverageContext }),
     });
     try {
       journal = await journalRoutedApplyPlan(options.worktree, journal, transition, git);
@@ -1332,6 +1336,17 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
       if (!move) throw new Error(`missing move for child ${range.child}`);
       const newParent = replayParents.get(range.child);
       if (!newParent) throw new Error(`missing replay parent for child ${range.child}`);
+      const gateDecisions = [...(transition.gateOutcomes.get(range.child) ?? new Map())].map(([gate, decision]) => ({
+        gate,
+        ...decision,
+      }));
+      const scope =
+        gateDecisions.length === 0
+          ? 'preserve'
+          : gateDecisions.every((decision) => decision.scope === 'subset')
+            ? 'subset'
+            : 'full';
+      const reasons = [...new Set(gateDecisions.map((decision) => decision.reason))];
       await options.events?.emit({
         type: 'restack_applied',
         opId: draft.opId,
@@ -1343,14 +1358,14 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
         parentOverlapPaths: overlaps.get(range.child) ?? [],
         adaptedPaths: await adaptedPathsFor(range, newParent, move.newSha, git),
         owner: { kind: 'child', id: String(range.child) },
-        scope: (transition.wouldInvalidate.get(range.child) ?? []).length === 0 ? 'preserve' : 'full',
-        // `cause` explains why the stack was moved; it is not the gate
-        // decision. Keep it in its dedicated event field and report the
-        // applied preservation/invalidation meaning here.
+        scope,
         reason:
-          (transition.wouldInvalidate.get(range.child) ?? []).length === 0
+          scope === 'preserve'
             ? 'replay preserved reviewed inputs'
-            : 'replay changed reviewed inputs',
+            : reasons.length === 1
+              ? reasons[0]!
+              : 'per-gate replay decisions differ',
+        ...(gateDecisions.length === 0 ? {} : { gateDecisions }),
       });
     }
     if (
