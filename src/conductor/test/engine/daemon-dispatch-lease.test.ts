@@ -27,6 +27,7 @@ vi.mock('../../src/engine/child-cursor.js', () => ({
 
 vi.mock('../../src/engine/park-marker.js', () => ({
   isOperatorParked: seams.parked,
+  resolveMainRepoRoot: async (root: string) => root,
 }));
 
 const ITEM: BacklogItem = { slug: 'stacked' };

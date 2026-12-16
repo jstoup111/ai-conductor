@@ -29,10 +29,14 @@ function matchesCandidateVerdict(
   const preservation = verdict.preservation;
   if (!preservation || typeof preservation !== 'object') return false;
   const stamp = preservation;
-  if (stamp.gate !== candidate.gate || stamp.operationId !== operation.id ||
+  if (
+    stamp.gate !== candidate.gate ||
+    stamp.operationId !== operation.id ||
     JSON.stringify(stamp.original) !== JSON.stringify(candidate.original) ||
     JSON.stringify(stamp.replay) !== JSON.stringify(operation.replay) ||
-    JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities)) return false;
+    JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities)
+  )
+    return false;
   const { preservation: _preservation, ...unpreserved } = verdict;
   return verdictDigest(unpreserved) === candidate.originalVerdictDigest;
 }
@@ -59,24 +63,29 @@ async function creditBuildReviewConvergence(
 ): Promise<{ gate: 'build_review' } | undefined> {
   if (cause === 'feature-repair') return undefined;
   if (!invalidated.includes('build_review')) return undefined;
-  return updateKickbackLedger(projectRoot, (ledger) => {
-    // A receipt means the refund already happened. Claiming it again would
-    // make the credit-bearing kickback event disagree with the ledger.
-    if (ledger.convergenceCreditReceipts?.[operationId]) return { result: undefined };
-    const entry = ledger.gates.build_review;
-    if (!entry) return { result: undefined };
-    return {
-      ledger: {
-        ...ledger,
-        gates: { ...ledger.gates, build_review: creditKickbackGateLaps(entry) },
-        convergenceCreditReceipts: {
-          ...ledger.convergenceCreditReceipts,
-          [operationId]: { gate: 'build_review' },
+  return updateKickbackLedger(
+    projectRoot,
+    (ledger) => {
+      // A receipt means the refund already happened. Claiming it again would
+      // make the credit-bearing kickback event disagree with the ledger.
+      if (ledger.convergenceCreditReceipts?.[operationId]) return { result: undefined };
+      const entry = ledger.gates.build_review;
+      if (!entry) return { result: undefined };
+      return {
+        ledger: {
+          ...ledger,
+          gates: { ...ledger.gates, build_review: creditKickbackGateLaps(entry) },
+          convergenceCreditReceipts: {
+            ...ledger.convergenceCreditReceipts,
+            [operationId]: { gate: 'build_review' },
+          },
         },
-      },
-      result: { gate: 'build_review' } as const,
-    };
-  }, 'build_review', child);
+        result: { gate: 'build_review' } as const,
+      };
+    },
+    'build_review',
+    child,
+  );
 }
 
 /**
@@ -132,19 +141,25 @@ function childForGate(gate: StepName, child: ChildId | undefined): ChildId | und
 export async function completeInterruptedRebaseOperation(
   options: CompleteInterruptedRebaseOperationOptions,
 ): Promise<AppliedRebaseTransition> {
-  const provisional = options.operation.id.startsWith('preparing-') &&
+  const provisional =
+    options.operation.status === 'applying' &&
     options.operation.transition.preserved.length === 0 &&
     options.operation.transition.invalidated.length === 0 &&
-    options.operation.transition.reverified.length === 0;
+    options.operation.transition.reverified.length === 0 &&
+    options.operation.preservationEvidence === undefined;
   // A descriptor from before transition construction (or from before durable
   // candidate evidence existed) cannot prove that any old PASS survived the
   // replay.  Re-open every affected gate rather than reconstructing authority
   // from the current tree.  The provisional form has no affected set yet, so
   // its caller supplies the registry's complete downstream tail.
   if (provisional || options.operation.preservationEvidence === undefined) {
-    const invalidated = [...new Set(provisional
-      ? options.downstreamSteps
-      : [...options.operation.transition.invalidated, ...options.operation.transition.preserved])];
+    const invalidated = [
+      ...new Set(
+        provisional
+          ? options.downstreamSteps
+          : [...options.operation.transition.invalidated, ...options.operation.transition.preserved],
+      ),
+    ].filter((gate) => gate !== 'rebase');
     for (const gate of invalidated) {
       await reverifyOrInvalidateRebaseGate(
         options.projectRoot,
@@ -158,11 +173,21 @@ export async function completeInterruptedRebaseOperation(
         options.operation.cause,
       );
     }
+    // Earlier provisional descriptors used an empty expectedTree as a
+    // placeholder. Normalize it while completing so both the applying record
+    // and its applied result satisfy the replay-record contract.
+    const replay =
+      options.operation.replay.expectedTree === ''
+        ? (() => {
+            const { expectedTree: _emptyExpectedTree, ...identity } = options.operation.replay;
+            return { ...identity, kind: 'unproved' as const };
+          })()
+        : options.operation.replay;
     return applyRebaseTransition({
       projectRoot: options.projectRoot,
       ...(options.stateFilePath === undefined ? {} : { stateFilePath: options.stateFilePath }),
       stateStore: options.stateStore,
-      replay: options.operation.replay,
+      replay,
       invalidated,
       preserved: [],
       preservedCandidates: [],
@@ -180,7 +205,9 @@ export async function completeInterruptedRebaseOperation(
 
   for (const candidate of candidates) {
     const verdict = await readVerdict(options.projectRoot, candidate.gate, childForGate(candidate.gate, options.child));
-    const matchesOriginal = verdict?.satisfied === true && !verdict.kickback &&
+    const matchesOriginal =
+      verdict?.satisfied === true &&
+      !verdict.kickback &&
       matchesCandidateVerdict(verdict, candidate, options.operation);
     if (matchesOriginal) {
       preserved.push(candidate.gate);
@@ -221,22 +248,29 @@ export async function completeInterruptedRebaseOperation(
  * descriptor makes an interrupted cross-file operation non-publishable until
  * this function (or its retry) has observed the exact completed result.
  */
-export async function applyRebaseTransition(
-  options: ApplyRebaseTransitionOptions,
-): Promise<AppliedRebaseTransition> {
+export async function applyRebaseTransition(options: ApplyRebaseTransitionOptions): Promise<AppliedRebaseTransition> {
+  // Rebase publishes its own operation descriptor as satisfied.  A legacy
+  // interrupted descriptor may have listed it as an invalidated lifecycle
+  // gate; never let that self-contradiction make recovery refuse forever.
+  const invalidated = options.invalidated.filter((gate) => gate !== 'rebase');
+  options = { ...options, invalidated };
   const statePath = options.stateFilePath ?? join(options.projectRoot, '.pipeline', 'conduct-state.json');
-  const preservationCandidates = new Map(
-    options.preservedCandidates.map((candidate) => [candidate.gate, candidate]),
-  );
+  const preservationCandidates = new Map(options.preservedCandidates.map((candidate) => [candidate.gate, candidate]));
   const operation: RebaseOperationRecord = {
     // The replay tuple is immutable. Its digest makes a resumed application
     // identify the same cross-file operation instead of reopening gates again.
-    id: options.operationId ?? createHash('sha256').update(JSON.stringify({
-      replay: options.replay,
-      invalidated: [...options.invalidated].sort(),
-      preserved: [...options.preserved].sort(),
-      reverified: [...(options.reverified ?? [])].sort(),
-    })).digest('hex'),
+    id:
+      options.operationId ??
+      createHash('sha256')
+        .update(
+          JSON.stringify({
+            replay: options.replay,
+            invalidated: [...options.invalidated].sort(),
+            preserved: [...options.preserved].sort(),
+            reverified: [...(options.reverified ?? [])].sort(),
+          }),
+        )
+        .digest('hex'),
     status: 'applying',
     transition: {
       preserved: [...options.preserved],
@@ -252,11 +286,28 @@ export async function applyRebaseTransition(
   };
   const priorRebase = await readVerdict(options.projectRoot, 'rebase');
   if (priorRebase?.rebaseOperation?.id === operation.id && priorRebase.rebaseOperation.status === 'applied') {
-    const complete = await Promise.all(options.preserved.map(async (gate) =>
-      (await readVerdict(options.projectRoot, gate, childForGate(gate, options.child)))?.preservation?.operationId === operation.id));
+    const complete = await Promise.all(
+      options.preserved.map(
+        async (gate) =>
+          (await readVerdict(options.projectRoot, gate, childForGate(gate, options.child)))?.preservation
+            ?.operationId === operation.id,
+      ),
+    );
     if (complete.every(Boolean)) {
-      const convergenceCredit = await creditBuildReviewConvergence(options.projectRoot, operation.id, options.invalidated, options.child, options.cause);
-      return { operation: priorRebase.rebaseOperation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'already-applied', ...(convergenceCredit ? { convergenceCredit } : {}) };
+      const convergenceCredit = await creditBuildReviewConvergence(
+        options.projectRoot,
+        operation.id,
+        options.invalidated,
+        options.child,
+        options.cause,
+      );
+      return {
+        operation: priorRebase.rebaseOperation,
+        invalidated: options.invalidated,
+        preserved: options.preserved,
+        stateResult: 'already-applied',
+        ...(convergenceCredit ? { convergenceCredit } : {}),
+      };
     }
     // A prior process exposed an applied descriptor before writing every
     // preservation effect. Re-open its fence and reconcile below; publication
@@ -276,7 +327,11 @@ export async function applyRebaseTransition(
       operation: {
         id: options.operationId ?? createHash('sha256').update(JSON.stringify(options.replay)).digest('hex'),
         status: 'applying',
-        transition: { preserved: [...options.preserved], invalidated: [...options.invalidated], reverified: [...(options.reverified ?? [])] },
+        transition: {
+          preserved: [...options.preserved],
+          invalidated: [...options.invalidated],
+          reverified: [...(options.reverified ?? [])],
+        },
         replay: options.replay,
       },
       invalidated: options.invalidated,
@@ -289,8 +344,13 @@ export async function applyRebaseTransition(
     const candidate = preservationCandidates.get(gate);
     if (!candidate) continue;
     const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
-    if (!verdict?.satisfied || verdict.kickback || !options.replay.expectedTree ||
-      verdictDigest(verdict) !== candidate.originalVerdictDigest) continue;
+    if (
+      !verdict?.satisfied ||
+      verdict.kickback ||
+      !options.replay.expectedTree ||
+      verdictDigest(verdict) !== candidate.originalVerdictDigest
+    )
+      continue;
     originalPreserved.set(gate, candidate);
   }
 
@@ -302,18 +362,23 @@ export async function applyRebaseTransition(
   });
 
   const snapshot = await readState(statePath);
-  if (!snapshot.ok) return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
-  const mutations = [...new Set(options.invalidated)]
-    .map((gate) => ({
-      field: gate,
-      expected: snapshot.value[gate],
-      next: 'pending' as const,
-      intent: `apply rebase operation ${operation.id}`,
-    }) as StateMutation<ConductState>);
-  const result = mutations.length === 0
-    ? { kind: 'idempotent' as const }
-    : await options.stateStore.applyBatch({ name: `apply rebase operation ${operation.id}`, mutations });
-  if ('message' in result) return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
+  if (!snapshot.ok)
+    return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
+  const mutations = [...new Set(options.invalidated)].map(
+    (gate) =>
+      ({
+        field: gate,
+        expected: snapshot.value[gate],
+        next: 'pending' as const,
+        intent: `apply rebase operation ${operation.id}`,
+      }) as StateMutation<ConductState>,
+  );
+  const result =
+    mutations.length === 0
+      ? { kind: 'idempotent' as const }
+      : await options.stateStore.applyBatch({ name: `apply rebase operation ${operation.id}`, mutations });
+  if ('message' in result)
+    return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
 
   // Do not turn the cross-file descriptor into publication authority until
   // both durable halves agree. A successful state-store response alone is not
@@ -326,11 +391,17 @@ export async function applyRebaseTransition(
   // FAIL that halted on its kickback cap) instead of overwriting it with a
   // rebase-origin kickback; that failure keeps the gate open just as well.
   // Only a concurrent PASS (or a vanished record) contradicts the operation.
-  const verdictsAgree = await Promise.all(effectiveInvalidated.map(async (gate) => {
-    const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
-    return verdict?.satisfied === false;
-  }));
-  if (!settled.ok || effectiveInvalidated.some((gate) => settled.value[gate] !== 'pending') || verdictsAgree.some((ok) => !ok)) {
+  const verdictsAgree = await Promise.all(
+    effectiveInvalidated.map(async (gate) => {
+      const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
+      return verdict?.satisfied === false;
+    }),
+  );
+  if (
+    !settled.ok ||
+    effectiveInvalidated.some((gate) => settled.value[gate] !== 'pending') ||
+    verdictsAgree.some((ok) => !ok)
+  ) {
     return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
   }
 
@@ -343,24 +414,33 @@ export async function applyRebaseTransition(
     const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
     // A newer ordinary verdict wins.  Do not overwrite it and do not add this
     // operation's preservation metadata to it.
-    if (!verdict?.satisfied || verdict.kickback ||
-      verdictDigest(verdict) !== original.originalVerdictDigest) continue;
-    await writeVerdict(options.projectRoot, gate, {
-      ...verdict,
-      preservation: {
-        gate,
-        original: original.original,
-        replay: options.replay,
-        relevantInputIdentities: original.relevantInputIdentities,
-        operationId: operation.id,
+    if (!verdict?.satisfied || verdict.kickback || verdictDigest(verdict) !== original.originalVerdictDigest) continue;
+    await writeVerdict(
+      options.projectRoot,
+      gate,
+      {
+        ...verdict,
+        preservation: {
+          gate,
+          original: original.original,
+          replay: options.replay,
+          relevantInputIdentities: original.relevantInputIdentities,
+          operationId: operation.id,
+        },
       },
-    }, childForGate(gate, options.child));
+      childForGate(gate, options.child),
+    );
   }
-  const preservationRecordsAgree = await Promise.all(options.preserved.map(async (gate) => {
-    const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
-    return verdict?.satisfied === true && verdict.preservation?.gate === gate &&
-      verdict.preservation.operationId === operation.id;
-  }));
+  const preservationRecordsAgree = await Promise.all(
+    options.preserved.map(async (gate) => {
+      const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
+      return (
+        verdict?.satisfied === true &&
+        verdict.preservation?.gate === gate &&
+        verdict.preservation.operationId === operation.id
+      );
+    }),
+  );
   if (preservationRecordsAgree.some((ok) => !ok)) {
     return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
   }
@@ -368,7 +448,13 @@ export async function applyRebaseTransition(
   // restart can safely distinguish a completed operation from an interrupted
   // one without publishing a half-written pair.
   const applied: RebaseOperationRecord = { ...operation, status: 'applied', appliedAt: Date.now() };
-  const convergenceCredit = await creditBuildReviewConvergence(options.projectRoot, operation.id, options.invalidated, options.child, options.cause);
+  const convergenceCredit = await creditBuildReviewConvergence(
+    options.projectRoot,
+    operation.id,
+    options.invalidated,
+    options.child,
+    options.cause,
+  );
   await writeVerdict(options.projectRoot, 'rebase', {
     satisfied: true,
     checkedAt: Date.now(),

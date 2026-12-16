@@ -140,7 +140,8 @@ export async function makeExecutorChildDispatchAdmission(
     throw error;
   }
 
-  return { kind: 'admitted', release: () => leaseResult.lease.release() };
+  const lease = leaseResult.lease;
+  return { kind: 'admitted', release: () => lease.release() };
 }
 
 /**

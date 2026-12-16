@@ -1,5 +1,6 @@
+// Covers: task:rem-as-built-rem-as-built-14
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { link, mkdtemp, readFile, readdir, rm, stat, writeFile as realWriteFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -21,11 +22,13 @@ import {
   HALT_MARKER,
   HALT_CLASS_MARKER,
   PLAN_GAP_HALT_CLASS,
+  reconcileInterruptedRebaseRecoveryHaltClaims,
 } from '../../src/engine/halt-marker';
 import type { HaltClass } from '../../src/engine/halt-marker';
 import { ConductorEventEmitter } from '../../src/ui/events';
 import { GithubBotAuthRefusalError } from '../../src/engine/github-bot-auth-refusal.js';
 import { executeRemoteGit } from '../../src/engine/remote-git-operations.js';
+import { acquireFeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
 
 // These assertions are checked by `npm run typecheck:test`. They deliberately
 // live outside Vitest cases because they describe the TypeScript API contract,
@@ -60,6 +63,20 @@ describe('writeHaltMarker', () => {
     expect(contents).toContain('needs-human');
   });
 
+  it('publishes a halt while a live dispatch owner holds the lease', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const lease = await acquireFeatureDispatchLease(root, root.split('/').at(-1)!, 'interactive conductor run');
+    expect(lease.kind).toBe('acquired');
+    if (lease.kind !== 'acquired') return;
+    try {
+      await expect(writeHaltMarker(root, 'interactive halt', 'needs-human')).resolves.toEqual({ status: 'written' });
+      await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toContain('interactive halt');
+      await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toContain('needs-human');
+    } finally {
+      await lease.lease.release();
+    }
+  });
+
   it('commits a record and emits its push-refusal outcome for a needs-human halt', async () => {
     ({ worktree: root, repositoryRoot } = await makeFeatureRepository());
     const emitter = new ConductorEventEmitter();
@@ -74,51 +91,70 @@ describe('writeHaltMarker', () => {
 
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toBe('operator decision required\n');
     await expect(readFile(join(root, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
-    await expect(readFile(join(root, '.docs', 'halted', 'operator-decision.md'), 'utf8')).resolves.toContain('Status: halted');
-    expect(emitted).toEqual([expect.objectContaining({
-      type: 'halt_record_push_failed',
-      path: '.docs/halted/operator-decision.md',
-      reason: 'could not fetch refs/heads/feat/operator-decision before force push',
-    })]);
+    await expect(readFile(join(root, '.docs', 'halted', 'operator-decision.md'), 'utf8')).resolves.toContain(
+      'Status: halted',
+    );
+    expect(emitted).toEqual([
+      expect.objectContaining({
+        type: 'halt_record_push_failed',
+        path: '.docs/halted/operator-decision.md',
+        reason: 'could not fetch refs/heads/feat/operator-decision before force push',
+      }),
+    ]);
   });
 
   it('uses the marker emitter for a halt-record push credential fallback', async () => {
     ({ worktree: root, repositoryRoot } = await makeFeatureRepository());
     const emitter = new ConductorEventEmitter();
     const emitted: unknown[] = [];
-    emitter.on('github_write_credential_fallback', (event) => { emitted.push(event); });
+    emitter.on('github_write_credential_fallback', (event) => {
+      emitted.push(event);
+    });
     const pushes: Array<string | undefined> = [];
     const remoteTip = 'a'.repeat(40);
 
-    await expect(writeHaltMarker(root, 'operator decision required\n', 'needs-human', emitter, {
-      mutation: {
-        provenance: {
-          repository: 'acme/repo', defaultBranch: 'main', specBranch: 'feat/operator-decision',
-          featureMarker: '.docs/intake/operator-decision.md', publication: 'merged',
+    await expect(
+      writeHaltMarker(root, 'operator decision required\n', 'needs-human', emitter, {
+        mutation: {
+          provenance: {
+            repository: 'acme/repo',
+            defaultBranch: 'main',
+            specBranch: 'feat/operator-decision',
+            featureMarker: '.docs/intake/operator-decision.md',
+            publication: 'merged',
+          },
+          dependencies: {
+            resolveMachineOwner: async () => ({ resolved: true, id: 'operator' }),
+            provenanceDiscovery: {
+              readCommittedRecords: async () => [
+                { path: '.docs/intake/operator-decision.md', content: 'Owner: operator\n' },
+              ],
+            },
+          },
         },
-        dependencies: {
-          resolveMachineOwner: async () => ({ resolved: true, id: 'operator' }),
-          provenanceDiscovery: { readCommittedRecords: async () => [{ path: '.docs/intake/operator-decision.md', content: 'Owner: operator\n' }] },
-        },
-      },
-      git: async (args) => ({
-        stdout: args[0] === 'rev-parse' ? `${remoteTip}\n` : '',
-        exitCode: 0,
+        git: async (args) => ({
+          stdout: args[0] === 'rev-parse' ? `${remoteTip}\n` : '',
+          exitCode: 0,
+        }),
+        remoteGit: (args, options) =>
+          executeRemoteGit(args, {
+            ...options,
+            config: async () => ({ stdout: 'https://github.com/acme/repo.git\n' }),
+            runRemoteGit: async (_args, remoteOptions) => {
+              pushes.push(remoteOptions.credential);
+              if (remoteOptions.credential === 'write') throw new GithubBotAuthRefusalError('auth-refused');
+              return { stdout: '' };
+            },
+          }),
       }),
-      remoteGit: (args, options) => executeRemoteGit(args, {
-        ...options,
-        config: async () => ({ stdout: 'https://github.com/acme/repo.git\n' }),
-        runRemoteGit: async (_args, remoteOptions) => {
-          pushes.push(remoteOptions.credential);
-          if (remoteOptions.credential === 'write') throw new GithubBotAuthRefusalError('auth-refused');
-          return { stdout: '' };
-        },
-      }),
-    })).resolves.toEqual({ status: 'written' });
+    ).resolves.toEqual({ status: 'written' });
 
-    expect(emitted).toEqual([expect.objectContaining({
-      type: 'github_write_credential_fallback', reason: 'auth-refused',
-    })]);
+    expect(emitted).toEqual([
+      expect.objectContaining({
+        type: 'github_write_credential_fallback',
+        reason: 'auth-refused',
+      }),
+    ]);
     expect(pushes).toEqual(['write', 'operator']);
   });
 
@@ -153,11 +189,13 @@ describe('writeHaltMarker', () => {
 
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toBe('operator decision required\n');
     await expect(readFile(join(root, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
-    expect(emitted).toEqual([expect.objectContaining({
-      type: 'halt_record_write_failed',
-      path: '.docs/halted/operator-decision.md',
-      reason: 'halt record disk full',
-    })]);
+    expect(emitted).toEqual([
+      expect.objectContaining({
+        type: 'halt_record_write_failed',
+        path: '.docs/halted/operator-decision.md',
+        reason: 'halt record disk full',
+      }),
+    ]);
   });
 
   it('reports a failed marker write and emits its path and reason', async () => {
@@ -178,11 +216,13 @@ describe('writeHaltMarker', () => {
       path: join(root, HALT_MARKER),
       reason: 'disk full',
     });
-    expect(emitted).toEqual([{
-      type: 'halt_marker_write_failed',
-      path: join(root, HALT_MARKER),
-      reason: 'disk full',
-    }]);
+    expect(emitted).toEqual([
+      {
+        type: 'halt_marker_write_failed',
+        path: join(root, HALT_MARKER),
+        reason: 'disk full',
+      },
+    ]);
   });
 
   it('returns the write failure even when emitting it fails', async () => {
@@ -222,7 +262,8 @@ describe('writeHaltMarker', () => {
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
     const events: string[] = [];
     vi.mocked(writeFile).mockImplementation(async (path: any, ...rest: any[]) => {
-      events.push(path === join(root, HALT_MARKER) ? 'body' : 'class-temp');
+      if (path === join(root, HALT_MARKER)) events.push('body');
+      if (path === `${join(root, HALT_CLASS_MARKER)}.tmp`) events.push('class-temp');
       return (actual.writeFile as any)(path, ...rest);
     });
     vi.mocked(rename).mockImplementation(async (from: any, to: any) => {
@@ -242,7 +283,7 @@ describe('writeHaltMarker', () => {
     await actual.writeFile(join(root, HALT_CLASS_MARKER), 'mechanical\n', 'utf-8');
     const mockedWriteFile = vi.mocked(writeFile);
     mockedWriteFile.mockImplementation(async (path: any, ...rest: any[]) => {
-      if (path !== join(root, HALT_MARKER)) {
+      if (path === `${join(root, HALT_CLASS_MARKER)}.tmp`) {
         throw new Error('interrupted class write');
       }
       return (actual.writeFile as any)(path, ...rest);
@@ -257,6 +298,184 @@ describe('writeHaltMarker', () => {
 
     await expect(readFile(join(root, HALT_MARKER), 'utf-8')).resolves.toBe('reason');
     await expect(readHaltClass(root)).resolves.toBe('unclassified');
+  });
+});
+
+describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
+  let root: string;
+
+  afterEach(async () => {
+    if (root) await rm(root, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  it('restores a body and only its matching class claim after an interrupted clear', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    const pipeline = join(root, '.pipeline');
+    await actual.mkdir(pipeline, { recursive: true });
+    await actual.writeFile(
+      join(pipeline, 'HALT.verified-rebase-clear-body-id'),
+      'Rebase recovery generation: generation-id\nreplacement halt\n',
+    );
+    await actual.writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-body-id'), 'rebase-recovery');
+    await actual.writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-body-id'), 'generation-id');
+    await actual.writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'mechanical');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(
+      'Rebase recovery generation: generation-id\nreplacement halt\n',
+    );
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery');
+    await expect(readFile(join(pipeline, 'HALT.class.verified-rebase-clear-other-id'), 'utf8')).resolves.toBe(
+      'mechanical',
+    );
+  });
+
+  it('restores the original class when death follows the class rename before the body rename', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    await writeFile(join(pipeline, 'HALT'), 'Rebase recovery generation: original-generation\noriginal halt\n');
+    // This is the durable state left by a process which wrote its proof and
+    // renamed HALT.class, then died before it could rename HALT.
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-id'), 'original-generation\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(
+      'Rebase recovery generation: original-generation\noriginal halt\n',
+    );
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery\n');
+  });
+
+  it('does not attach a class claim to a canonical body without matching generation proof', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    await writeFile(join(pipeline, 'HALT'), 'Rebase recovery generation: replacement-generation\nreplacement halt\n');
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-id'), 'original-generation\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(false);
+    await expect(readHaltClass(root)).resolves.toBe('unclassified');
+  });
+
+  it('never overwrites a newer canonical halt and leaves a classless claim unclassified', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    const pipeline = join(root, '.pipeline');
+    await actual.mkdir(pipeline, { recursive: true });
+    await actual.writeFile(join(pipeline, 'HALT.verified-rebase-clear-id'), 'claimed halt\n');
+    await actual.writeFile(join(root, HALT_MARKER), 'newer halt\n');
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(false);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe('newer halt\n');
+
+    await actual.rm(join(root, HALT_MARKER));
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readHaltClass(root)).resolves.toBe('unclassified');
+  });
+
+  it('restores a claimed body unclassified when a canonical class is unrelated', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    await writeFile(join(pipeline, 'HALT.verified-rebase-clear-id'), 'claimed halt\n');
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.class'), 'needs-human\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe('claimed halt\n');
+    await expect(readHaltClass(root)).resolves.toBe('unclassified');
+  });
+
+  it('removes an unrelated class when a prior reconciliation restored the body before it crashed', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    const body = 'Rebase recovery generation: generation-id\nclaimed halt\n';
+    await writeFile(join(pipeline, 'HALT.verified-rebase-clear-id'), body);
+    // Reconciliation publishes by hard link. Preserve that provenance in the
+    // interrupted state rather than merely copying equal bytes.
+    await link(join(pipeline, 'HALT.verified-rebase-clear-id'), join(pipeline, 'HALT'));
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-id'), 'generation-id\n');
+    // This is a sidecar published by a different writer between the class
+    // link and the body link.  It must not classify the restored body.
+    await writeFile(join(pipeline, 'HALT.class'), 'needs-human\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(body);
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery\n');
+  });
+
+  it('uses the linked body claim rather than equal body text when several claims exist', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    const body = 'Rebase recovery generation: generation-id\nidentical halt\n';
+    const first = join(pipeline, 'HALT.verified-rebase-clear-first');
+    const second = join(pipeline, 'HALT.verified-rebase-clear-second');
+    await writeFile(first, body);
+    await writeFile(second, body);
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-first'), 'mechanical\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-first'), 'generation-id\n');
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-second'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-second'), 'generation-id\n');
+    await link(second, join(pipeline, 'HALT'));
+    await writeFile(join(pipeline, 'HALT.class'), 'needs-human\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readHaltClass(root)).resolves.toBe('rebase-recovery');
+    await expect(readFile(first, 'utf8')).resolves.toBe(body);
+  });
+
+  it.each([
+    ['after publishing the body', true, true, true],
+    ['after removing the body claim', false, true, true],
+    ['after removing the class claim', false, false, true],
+    ['after removing every claim', false, false, false],
+  ])('converges after a crash %s', async (_point, bodyClaimExists, classClaimExists, generationClaimExists) => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    const suffix = 'restart-safe';
+    const body = 'Rebase recovery generation: generation-id\nclaimed halt\n';
+    const claimedBody = join(pipeline, `HALT.verified-rebase-clear-${suffix}`);
+    const claimedClass = join(pipeline, `HALT.class.verified-rebase-clear-${suffix}`);
+    const claimedGeneration = join(pipeline, `HALT.generation.verified-rebase-clear-${suffix}`);
+    await mkdir(pipeline, { recursive: true });
+    await realWriteFile(claimedBody, body, { encoding: 'utf8', flag: 'w' });
+    await link(claimedBody, join(root, HALT_MARKER));
+    if (classClaimExists) await realWriteFile(claimedClass, 'rebase-recovery\n');
+    else await realWriteFile(join(root, HALT_CLASS_MARKER), 'rebase-recovery\n');
+    if (generationClaimExists) await realWriteFile(claimedGeneration, 'generation-id\n');
+    if (!bodyClaimExists) await rm(claimedBody);
+
+    for (let pass = 0; pass < 3; pass += 1) await reconcileInterruptedRebaseRecoveryHaltClaims(root);
+
+    await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(body);
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery\n');
+    expect((await readdir(pipeline)).filter((entry) => entry.includes(suffix))).toEqual([]);
+  });
+
+  it('retires an unproven linked body claim so a later writer class survives', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    const suffix = 'unproven';
+    const body = 'Rebase recovery generation: generation-id\nclaimed halt\n';
+    const claimedBody = join(pipeline, `HALT.verified-rebase-clear-${suffix}`);
+    await mkdir(pipeline, { recursive: true });
+    await realWriteFile(claimedBody, body, { encoding: 'utf8', flag: 'w' });
+    await link(claimedBody, join(root, HALT_MARKER));
+    await realWriteFile(join(pipeline, `HALT.class.verified-rebase-clear-${suffix}`), 'mechanical\n');
+    await realWriteFile(join(pipeline, `HALT.generation.verified-rebase-clear-${suffix}`), 'generation-id\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await realWriteFile(join(root, HALT_CLASS_MARKER), 'needs-human\n');
+    for (let pass = 0; pass < 3; pass += 1) await reconcileInterruptedRebaseRecoveryHaltClaims(root);
+
+    await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('needs-human\n');
+    expect((await readdir(pipeline)).filter((entry) => entry.includes(suffix))).toEqual([]);
   });
 });
 
@@ -314,9 +533,7 @@ describe('readHaltClass', () => {
     root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
     await mkdir(join(root, '.pipeline'), { recursive: true });
 
-    await expect(readHaltClass('/nonexistent/root/that/does/not/exist')).resolves.toBe(
-      'unclassified',
-    );
+    await expect(readHaltClass('/nonexistent/root/that/does/not/exist')).resolves.toBe('unclassified');
   });
 
   it('returns unclassified for unrecognized garbage content', async () => {
@@ -365,7 +582,9 @@ async function makeFeatureRepository(): Promise<{ worktree: string; repositoryRo
   await execa('git', ['init', '-q', '-b', 'main'], { cwd: main });
   await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: main });
   await execa('git', ['config', 'user.name', 'Test User'], { cwd: main });
-  await (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')).writeFile(join(main, 'README.md'), 'test\n');
+  await (
+    await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  ).writeFile(join(main, 'README.md'), 'test\n');
   await execa('git', ['add', 'README.md'], { cwd: main });
   await execa('git', ['commit', '-q', '-m', 'initial'], { cwd: main });
   await execa('git', ['init', '--bare', '-b', 'main', '-q', remote]);

@@ -14,6 +14,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFile as execFileCb } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
+import { acquireMarkerMutationLock, withFeatureDispatchSerialization } from './feature-dispatch-lease.js';
 
 const execFile = promisify(execFileCb);
 
@@ -27,8 +28,7 @@ export type ParkToken = string & { readonly [parkTokenBrand]: 'ParkToken' };
 
 /** Result of attempting to create a temporary, caller-owned operator park. */
 export type OwnedParkCreationResult =
-  | { readonly created: true; readonly token: ParkToken }
-  | { readonly created: false };
+  { readonly created: true; readonly token: ParkToken } | { readonly created: false };
 
 const OWNED_PARK_TOKEN_PREFIX = 'owned-park-token: ';
 
@@ -50,7 +50,9 @@ const resolveMainRepoRootCache = new Map<string, Promise<string>>();
  */
 export async function resolveMainRepoRootStrict(startDir: string): Promise<string | null> {
   try {
-    const { stdout } = await execFile('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: startDir });
+    const { stdout } = await execFile('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      cwd: startDir,
+    });
     const gitCommonDir = stdout.trim();
     if (!gitCommonDir) return null;
 
@@ -251,24 +253,31 @@ async function restoreParkClaim(claimPath: string, markerPath: string): Promise<
  */
 export async function writeOperatorPark(root: string, slug: string): Promise<void> {
   const mainRoot = await resolveMainRepoRoot(root);
-  const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
-  await mkdir(dir, { recursive: true });
-  const body = `${new Date().toISOString()}\nparked by operator\n`;
-  let handle;
-  try {
-    handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-      // Already parked — writeOperatorPark is idempotent, so this is a no-op.
-      return;
+  return withFeatureDispatchSerialization(mainRoot, slug, async () => {
+    const markerLock = await acquireMarkerMutationLock(mainRoot, slug);
+    try {
+      const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
+      await mkdir(dir, { recursive: true });
+      const body = `${new Date().toISOString()}\nparked by operator\n`;
+      let handle;
+      try {
+        handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+          // Already parked — writeOperatorPark is idempotent, so this is a no-op.
+          return;
+        }
+        throw err;
+      }
+      try {
+        await handle.writeFile(body, 'utf-8');
+      } finally {
+        await handle.close();
+      }
+    } finally {
+      await markerLock?.release();
     }
-    throw err;
-  }
-  try {
-    await handle.writeFile(body, 'utf-8');
-  } finally {
-    await handle.close();
-  }
+  });
 }
 
 /**
@@ -289,7 +298,7 @@ export async function writeOperatorPark(root: string, slug: string): Promise<voi
 export async function isOperatorParked(
   root: string,
   slug: string,
-  logCallback?: (err: Error) => void
+  logCallback?: (err: Error) => void,
 ): Promise<boolean> {
   const mainRoot = await resolveMainRepoRoot(root);
   try {
@@ -361,24 +370,31 @@ export async function listOperatorParkedSlugs(root: string): Promise<string[]> {
  */
 export async function writeAutoPark(root: string, slug: string, reason: string): Promise<void> {
   const mainRoot = await resolveMainRepoRoot(root);
-  const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
-  await mkdir(dir, { recursive: true });
-  const body = `auto-parked: ${reason}\ntimestamp: ${new Date().toISOString()}\n`;
-  let handle;
-  try {
-    handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-      // Already parked — writeAutoPark is idempotent, so this is a no-op.
-      return;
+  return withFeatureDispatchSerialization(mainRoot, slug, async () => {
+    const markerLock = await acquireMarkerMutationLock(mainRoot, slug);
+    try {
+      const dir = join(mainRoot, '.daemon', OPERATOR_PARKED_SUBDIR);
+      await mkdir(dir, { recursive: true });
+      const body = `auto-parked: ${reason}\ntimestamp: ${new Date().toISOString()}\n`;
+      let handle;
+      try {
+        handle = await open(parkedMarkerPath(mainRoot, slug), 'wx');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+          // Already parked — writeAutoPark is idempotent, so this is a no-op.
+          return;
+        }
+        throw err;
+      }
+      try {
+        await handle.writeFile(body, 'utf-8');
+      } finally {
+        await handle.close();
+      }
+    } finally {
+      await markerLock?.release();
     }
-    throw err;
-  }
-  try {
-    await handle.writeFile(body, 'utf-8');
-  } finally {
-    await handle.close();
-  }
+  });
 }
 
 /**
@@ -395,10 +411,7 @@ export async function writeAutoPark(root: string, slug: string, reason: string):
  * If `root` is a linked worktree, the check is performed at the MAIN repository
  * root (resolved via git rev-parse --git-common-dir).
  */
-export async function getProvenanceType(
-  root: string,
-  slug: string
-): Promise<'auto' | 'operator' | null> {
+export async function getProvenanceType(root: string, slug: string): Promise<'auto' | 'operator' | null> {
   const mainRoot = await resolveMainRepoRoot(root);
   try {
     const content = await readFile(parkedMarkerPath(mainRoot, slug), 'utf-8');
@@ -438,19 +451,14 @@ export const readParkProvenance = getProvenanceType;
  * @param mainRoot The main repository root
  * @param log Optional callback to receive reconciliation messages
  */
-export async function reconcileStrandedParkMarkers(
-  mainRoot: string,
-  log?: (message: string) => void
-): Promise<void> {
+export async function reconcileStrandedParkMarkers(mainRoot: string, log?: (message: string) => void): Promise<void> {
   const worktreesDir = join(mainRoot, '.worktrees');
   let worktreeDirs: string[];
 
   // Scan for linked worktrees
   try {
     const entries = await readdir(worktreesDir, { withFileTypes: true });
-    worktreeDirs = entries
-      .filter((e) => e.isDirectory())
-      .map((e) => join(worktreesDir, e.name));
+    worktreeDirs = entries.filter((e) => e.isDirectory()).map((e) => join(worktreesDir, e.name));
   } catch (err) {
     // .worktrees directory doesn't exist or can't be read; no stranded markers
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -468,9 +476,7 @@ export async function reconcileStrandedParkMarkers(
 
     try {
       const entries = await readdir(worktreeParkedDir, { withFileTypes: true });
-      markerFilenames = entries
-        .filter((e) => e.isFile())
-        .map((e) => e.name);
+      markerFilenames = entries.filter((e) => e.isFile()).map((e) => e.name);
     } catch (err) {
       // No parked directory in this worktree; skip
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -504,18 +510,11 @@ export async function reconcileStrandedParkMarkers(
           try {
             await rm(strandedMarkerPath, { force: true });
             if (log) {
-              log(
-                `Cleaned up stranded marker ${slug} from ${worktreeDir} ` +
-                `(main copy already exists)`
-              );
+              log(`Cleaned up stranded marker ${slug} from ${worktreeDir} ` + `(main copy already exists)`);
             }
           } catch (err) {
             if (log) {
-              log(
-                `Failed to clean up stranded marker ${slug} from ${worktreeDir}: ${
-                  (err as Error).message
-                }`
-              );
+              log(`Failed to clean up stranded marker ${slug} from ${worktreeDir}: ${(err as Error).message}`);
             }
           }
           continue;
@@ -537,11 +536,7 @@ export async function reconcileStrandedParkMarkers(
       } catch (err) {
         // Per-marker error; log and skip
         if (log) {
-          log(
-            `Failed to reconcile marker ${slug} from ${worktreeDir}: ${
-              (err as Error).message
-            }`
-          );
+          log(`Failed to reconcile marker ${slug} from ${worktreeDir}: ${(err as Error).message}`);
         }
       }
     }

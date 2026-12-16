@@ -1,10 +1,11 @@
-import { readdir, readFile, rename, rm, writeFile, stat } from 'node:fs/promises';
+import { access, readdir, readFile, rename, rm, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   HALT_MARKER,
   HALT_CLASS_MARKER,
   PLAN_GAP_HALT_CLASS,
   STACK_TIP_DIVERGED_HALT_CLASS,
+  reconcileInterruptedRebaseRecoveryHaltClaims,
   type HaltDisposition,
 } from './halt-marker.js';
 import {
@@ -45,6 +46,8 @@ import { emitRestackRefused } from './restack/restack-events.js';
 import { publishedStackRefusal } from './stack-publication.js';
 import { FullSuiteVerifier, type FullSuiteInspectionResult } from './full-suite-verifier.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
+import { readRebaseRecoveryAttempt, type RebaseRecoveryAttempt } from './rebase-recovery-attempt.js';
+import { verifyCompletedReplay } from './rebase-replay.js';
 import type { GhRunner } from './pr-labels.js';
 import type { ConductorEventEmitter } from './conductor-event-emitter.js';
 import { ALL_STEPS } from './steps.js';
@@ -73,11 +76,198 @@ export interface HaltRetentionDecision {
  */
 export const RETAINED_HALT_CLASSES: ReadonlySet<string> = new Set([
   'needs-human',
+  'rebase-recovery',
   PLAN_GAP_HALT_CLASS,
   STACK_TIP_DIVERGED_HALT_CLASS,
   OVER_SCOPE_HALT_CLASS,
   KICKBACK_CAP_HALT_CLASS,
 ]);
+
+/**
+ * Read-only daemon-side evaluation of an evidenced rebase halt.  This helper
+ * deliberately never clears a marker or dispatches work: its caller owns the
+ * later conditional admission transaction.  Consequently a repeated blocked
+ * evaluation consumes no build attempts.
+ */
+export async function evaluateRebaseRecoveryHalt(opts: {
+  worktreePath: string;
+  feature: string;
+  child?: number;
+  git?: GitRunner;
+}): Promise<
+  | {
+      kind: 'verified';
+      replay: import('./rebase-replay.js').ReplayIdentity;
+      expectedTree: string;
+      proof: { attemptGeneration: string; completedHead: string };
+    }
+  | { kind: 'retained'; reason: string }
+> {
+  const attempt = await readRebaseRecoveryAttempt(opts.worktreePath, { readFile });
+  if (!attempt) return { kind: 'retained', reason: 'rebase recovery attempt evidence is missing or invalid' };
+  if (attempt.feature !== opts.feature)
+    return { kind: 'retained', reason: 'rebase recovery attempt feature does not match the halted feature' };
+  if (attempt.child !== opts.child)
+    return { kind: 'retained', reason: 'rebase recovery attempt execution child does not match the halted feature' };
+
+  const verified = await verifyCompletedReplay(
+    opts.git ?? makeGitRunner(opts.worktreePath),
+    opts.worktreePath,
+    attempt,
+    { access },
+  );
+  return verified.kind === 'accepted'
+    ? {
+        kind: 'verified',
+        replay: verified.identity,
+        expectedTree: verified.comparison.expectedTree,
+        proof: { attemptGeneration: attempt.generation, completedHead: verified.identity.completedHead },
+      }
+    : { kind: 'retained', reason: verified.reason };
+}
+
+/**
+ * Compare the live state immediately before recovery admission with the
+ * verified snapshot.  The recovery owner calls this while holding the
+ * feature's existing dispatch lease; it deliberately performs no mutation so
+ * a park or replacement halt always wins the race.
+ */
+export function validateRebaseRecoveryAdmission(input: {
+  expectedGeneration: string;
+  liveAttempt: RebaseRecoveryAttempt | undefined;
+  expectedHead: string;
+  liveHead: string;
+  expectedChild?: number;
+  liveChild?: number;
+  operatorParked: boolean;
+  independentBlocker: boolean;
+  liveHaltClass: string;
+  liveHaltGeneration: string;
+}): { kind: 'admitted' } | { kind: 'retained'; reason: string } {
+  if (input.operatorParked) return { kind: 'retained', reason: 'feature is operator-parked' };
+  if (input.independentBlocker) return { kind: 'retained', reason: 'an independent halt blocker is present' };
+  if (input.liveHaltClass !== 'rebase-recovery')
+    return { kind: 'retained', reason: 'rebase recovery halt was replaced' };
+  if (input.liveHaltGeneration !== input.expectedGeneration) {
+    return { kind: 'retained', reason: 'rebase recovery halt generation changed before admission' };
+  }
+  if (input.liveAttempt?.generation !== input.expectedGeneration) {
+    return { kind: 'retained', reason: 'rebase recovery attempt changed before admission' };
+  }
+  if (input.liveHead !== input.expectedHead)
+    return { kind: 'retained', reason: 'completed revision changed before admission' };
+  if (input.liveChild !== input.expectedChild)
+    return { kind: 'retained', reason: 'execution child changed before admission' };
+  return { kind: 'admitted' };
+}
+
+/**
+ * Serialize verified-rebase admission with every writer that can change a
+ * feature's dispatch eligibility. Verification intentionally happens before
+ * the lease; the complete identity is then re-read while the lease is held,
+ * so an operator park, replacement halt, revision, or execution-child change
+ * wins without being overwritten by a stale verifier.
+ *
+ * `admit` is deliberately the only mutator. The transition/clear owner wires
+ * it later; this boundary owns the conditional admission, not dispatch.
+ */
+export interface VerifiedRebaseRecoveryAdmissionDeps {
+  listHaltedWorktrees: () => Promise<string[]>;
+  worktreePath: (slug: string) => string;
+  readAttempt: (slug: string) => Promise<RebaseRecoveryAttempt | undefined>;
+  verify: (
+    slug: string,
+    attempt: RebaseRecoveryAttempt,
+    child: number | undefined,
+  ) => Promise<
+    | { kind: 'verified'; proof: { attemptGeneration: string; completedHead: string } }
+    | { kind: 'retained'; reason: string }
+  >;
+  readHead: (slug: string) => Promise<string>;
+  readExecutionChild: (slug: string) => Promise<number | undefined>;
+  isOperatorParked: (slug: string) => Promise<boolean>;
+  readHaltClass: (slug: string) => Promise<string>;
+  readHaltGeneration: (slug: string) => Promise<string>;
+  acquireFeatureDispatchLease: (slug: string) => Promise<FeatureDispatchLeaseAcquireResult>;
+  /** Test and integration seam for a race between verification and admission. */
+  beforeAdmission?: (slug: string) => Promise<void>;
+  /** Scheduler's final eligibility check; false leaves the verified halt intact. */
+  recheckScheduler: (slug: string) => Promise<boolean>;
+  /** Runs while the feature lease is held after every identity check passed. */
+  admit: (slug: string, proof: { attemptGeneration: string; completedHead: string }) => Promise<void>;
+  log?: (message: string) => void;
+}
+
+export async function admitVerifiedRebaseRecoveries(deps: VerifiedRebaseRecoveryAdmissionDeps): Promise<string[]> {
+  const admitted: string[] = [];
+  for (const slug of await deps.listHaltedWorktrees()) {
+    try {
+      if (await deps.isOperatorParked(slug)) continue;
+      if ((await deps.readHaltClass(slug)).trim() !== 'rebase-recovery') continue;
+
+      const expected = await deps.readAttempt(slug);
+      if (!expected) {
+        deps.log?.(`verified-rebase ${slug}: retained — rebase recovery attempt evidence is missing or invalid`);
+        continue;
+      }
+      const expectedHead = await deps.readHead(slug);
+      const expectedChild = await deps.readExecutionChild(slug);
+      const verification = await deps.verify(slug, expected, expectedChild);
+      if (verification.kind !== 'verified') {
+        deps.log?.(`verified-rebase ${slug}: retained — ${verification.reason}`);
+        continue;
+      }
+
+      await deps.beforeAdmission?.(slug);
+      const admitUnderLease = async (): Promise<boolean> => {
+        const acquired = await deps.acquireFeatureDispatchLease(slug);
+        if (acquired.kind !== 'acquired') {
+          deps.log?.(`verified-rebase ${slug}: retained — feature dispatch lease unavailable`);
+          return false;
+        }
+        try {
+          const liveHaltClass = (await deps.readHaltClass(slug)).trim();
+          const decision = validateRebaseRecoveryAdmission({
+            expectedGeneration: verification.proof.attemptGeneration,
+            liveAttempt: await deps.readAttempt(slug),
+            expectedHead,
+            liveHead: await deps.readHead(slug),
+            expectedChild,
+            liveChild: await deps.readExecutionChild(slug),
+            operatorParked: await deps.isOperatorParked(slug),
+            independentBlocker: liveHaltClass !== 'rebase-recovery',
+            liveHaltClass,
+            liveHaltGeneration: (await deps.readHaltGeneration(slug)).trim(),
+          });
+          if (decision.kind !== 'admitted') {
+            deps.log?.(`verified-rebase ${slug}: retained — ${decision.reason}`);
+            return false;
+          }
+          if (!(await deps.recheckScheduler(slug))) {
+            deps.log?.(`verified-rebase ${slug}: retained — scheduler ownership changed before admission`);
+            return false;
+          }
+          await deps.admit(slug, verification.proof);
+          return true;
+        } finally {
+          const released = await acquired.lease.release();
+          if (!released.ok)
+            deps.log?.(`verified-rebase ${slug}: feature dispatch lease release failed (${released.message})`);
+        }
+      };
+      // The dispatch lease covers execution ownership.  Do not share the
+      // marker writers' process-local queue here: gate verification and the
+      // transition may take arbitrarily long, while park/HALT publication must
+      // remain available.  The admit closure takes the short cross-process
+      // marker lock only for its final recheck, event publication, and clear.
+      const admittedNow = await admitUnderLease();
+      if (admittedNow) admitted.push(slug);
+    } catch (error) {
+      deps.log?.(`verified-rebase ${slug}: retained (${errMsg(error)})`);
+    }
+  }
+  return admitted;
+}
 
 /**
  * The single retention decision every automatic path shares (sealed Story 3).
@@ -678,7 +868,12 @@ export async function listHaltedWorktrees(worktreeBase: string): Promise<string[
   const out: string[] = [];
   for (const e of entries) {
     if (!e.isDirectory()) continue;
-    if (await exists(join(worktreeBase, e.name, HALT_MARKER))) out.push(e.name);
+    const worktreePath = join(worktreeBase, e.name);
+    // A crashed conditional clear can have moved a replacement HALT under a
+    // discoverable claim. Reconcile before this canonical-marker inventory so
+    // no dispatch decision can miss that blocker.
+    await reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath);
+    if (await exists(join(worktreePath, HALT_MARKER))) out.push(e.name);
   }
   return out;
 }
@@ -934,6 +1129,8 @@ export async function resumeRebaseFirst(opts: {
   verifyMergedShipment?: () => Promise<VerifiedMergedPrResult>;
   /** Test seam for the engine-owned rebase adapter. */
   performRebase?: typeof performRebase;
+  /** Test seam; production resolves the current stacked child before replay. */
+  resolveActiveChild?: typeof resolveActiveChild;
   /**
    * Post-rebase mechanical pre-verify capability for the `build` gate
    * (adr-2026-07-08-post-rebase-gate-first-mechanical-reverify). Optional
@@ -1092,8 +1289,17 @@ export async function resumeRebaseFirst(opts: {
       defaultTranslateAfterRebase(g, projectRoot, onto, origHead, head, opts.events, undefined, flatten));
   let outcome: RebaseOutcome;
   try {
+    const activeChild =
+      opts.slug === undefined
+        ? undefined
+        : await (opts.resolveActiveChild ?? resolveActiveChild)(opts.worktreePath, opts.slug).catch(() => undefined);
+    const executionChild =
+      activeChild && (activeChild.kind === 'active' || activeChild.kind === 'repair-pending')
+        ? activeChild.child
+        : undefined;
     outcome = await (opts.performRebase ?? performRebase)(git, opts.worktreePath, opts.localBase, {
       translateAfterRebase,
+      ...(executionChild === undefined ? {} : { executionChild }),
     });
   } catch (err) {
     if (err instanceof ProtectedArtifactSealRejection) {

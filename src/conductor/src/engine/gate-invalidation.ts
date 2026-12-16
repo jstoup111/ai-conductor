@@ -8,6 +8,7 @@
 import { isCodeOrTestPath } from './rebase.js';
 import type { ReplayComparison } from './rebase-replay.js';
 import { isTestPath } from './test-path.js';
+import type { ConductState, StepName } from '../types/index.js';
 
 /**
  * Test-path convention: a path is test-only if it matches
@@ -59,7 +60,12 @@ export const PRD_AUDIT_DOCUMENT_INPUT_PREFIXES = ['.docs/stories/', '.docs/specs
 // feature cites is an active input to coverage/review preservation just like the plan and its
 // stories.  The classifier is the early gate for that resolver, so omitting
 // a prefix here would turn an ADR-only rebase delta into a false noop.
-export const COVERAGE_DOCUMENT_INPUT_PREFIXES = [...PRD_AUDIT_DOCUMENT_INPUT_PREFIXES, '.docs/plans/', '.docs/coherence/', '.docs/decisions/'] as const;
+export const COVERAGE_DOCUMENT_INPUT_PREFIXES = [
+  ...PRD_AUDIT_DOCUMENT_INPUT_PREFIXES,
+  '.docs/plans/',
+  '.docs/coherence/',
+  '.docs/decisions/',
+] as const;
 
 export function isReviewDocumentPath(path: string): boolean {
   return COVERAGE_DOCUMENT_INPUT_PREFIXES.some((prefix) => path.startsWith(prefix));
@@ -91,6 +97,22 @@ export const GATE_SURFACE: Record<string, GateSurfaceKind> = {
   // architecture_review_as_built (plans, coherence, stories, specs, cited ADRs).
   architecture_review_as_built: 'feature-coverage-inputs',
 };
+
+/**
+ * The conservative tail for recovering an interrupted rebase transition.
+ * Unlike the linear lifecycle tail, this is the set a file-changing replay
+ * can invalidate.  It deliberately excludes `rebase` itself and all DECIDE
+ * and BUILD steps, and does not manufacture a manual-test obligation when
+ * that gate had not run.
+ */
+export function rebaseRecoveryInvalidationSteps(state: Pick<ConductState, StepName>): StepName[] {
+  return [
+    ...Object.keys(GATE_SURFACE).filter(
+      (gate) => state[gate as StepName] !== 'skipped' && (gate !== 'manual_test' || state.manual_test === 'done'),
+    ),
+    'finish',
+  ].filter((step) => state[step as StepName] !== 'skipped') as StepName[];
+}
 
 /**
  * Partition of a post-rebase delta `D` relative to the feature's claimed
@@ -192,7 +214,10 @@ export function projectGateSurfaces(
   const documents = (prefixes: readonly string[]) => {
     const declared = documentInputs?.filter((path) => prefixes.some((prefix) => path.startsWith(prefix)));
     return {
-      matchedPaths: D.filter((path) => prefixes.some((prefix) => path.startsWith(prefix)) && (declared === undefined || declared.includes(path))),
+      matchedPaths: D.filter(
+        (path) =>
+          prefixes.some((prefix) => path.startsWith(prefix)) && (declared === undefined || declared.includes(path)),
+      ),
       // A runtime-only delta does not require resolving document inputs, so
       // callers deliberately supply an empty list in that case. It means the
       // delta named no concrete document, not that the gate has no document
@@ -281,12 +306,14 @@ export function classifyGateInvalidation(
 }
 
 function isFeatureScopedReview(surface: GateSurfaceKind): boolean {
-  return surface === 'feature-runtime' ||
+  return (
+    surface === 'feature-runtime' ||
     surface === 'feature-codetest' ||
     surface === 'feature-runtime-or-prd-inputs' ||
     surface === 'feature-runtime-or-coverage-inputs' ||
     surface === 'feature-prd-inputs' ||
-    surface === 'feature-coverage-inputs';
+    surface === 'feature-coverage-inputs'
+  );
 }
 
 /**
@@ -306,8 +333,9 @@ export function classifyReplayGateInvalidation(
 ): ReplayGateInvalidation {
   const projections = projectGateSurfaces(D, F, documentInputs);
   const featureSet = new Set(F);
-  const featureContribution = D.filter((path) => featureSet.has(path) &&
-    (isRuntimeSourcePath(path) || isTestPath(path)));
+  const featureContribution = D.filter(
+    (path) => featureSet.has(path) && (isRuntimeSourcePath(path) || isTestPath(path)),
+  );
   const preserved: string[] = [];
   const invalidated: string[] = [];
   const candidates: ReplayGateCandidate[] = [];
@@ -330,8 +358,8 @@ export function classifyReplayGateInvalidation(
       continue;
     }
 
-    const preserveUnchangedFeatureContribution = replay.kind === 'unchanged' &&
-      isFeatureScopedReview(surface) && activeInputs.length === 0;
+    const preserveUnchangedFeatureContribution =
+      replay.kind === 'unchanged' && isFeatureScopedReview(surface) && activeInputs.length === 0;
     // Path projection alone cannot prove that the feature replay itself was
     // retained. If reconstruction is unavailable, a resolution could have
     // changed any feature-scoped review input outside the observed upstream
@@ -339,12 +367,11 @@ export function classifyReplayGateInvalidation(
     // later completion/finish reader to reject.  This includes the
     // document-input-only gates: an unproved replay has no expected tree, so
     // the transition cannot bind preservation authority for any of them.
-    const unprovedFeatureScopedReplay = replay.kind === 'unproved' &&
-      isFeatureScopedReview(surface);
-    const decision = !unprovedFeatureScopedReplay &&
-      (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
-      ? 'preserve'
-      : 'invalidate';
+    const unprovedFeatureScopedReplay = replay.kind === 'unproved' && isFeatureScopedReview(surface);
+    const decision =
+      !unprovedFeatureScopedReplay && (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
+        ? 'preserve'
+        : 'invalidate';
     (decision === 'preserve' ? preserved : invalidated).push(gate);
     candidates.push({
       gate,

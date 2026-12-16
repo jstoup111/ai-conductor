@@ -9,9 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execa } from 'execa';
 import type { FeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
 import { acquireFeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
-import {
-  prepareInteractiveConductorRunWithLease,
-} from '../../src/engine/interactive-run-lease.js';
+import { writeHaltMarker } from '../../src/engine/halt-marker.js';
+import { prepareInteractiveConductorRunWithLease } from '../../src/engine/interactive-run-lease.js';
 
 const temporaryDirectories: string[] = [];
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -79,10 +78,12 @@ async function createInteractiveFixture(
   await Promise.all([
     mkdir(bin, { recursive: true }),
     mkdir(home, { recursive: true }),
-    ...(selectedPipelineExists ? [
-      mkdir(join(activeRoot, '.pipeline', 'children', '1'), { recursive: true }),
-      mkdir(join(activeRoot, '.ai-conductor'), { recursive: true }),
-    ] : []),
+    ...(selectedPipelineExists
+      ? [
+          mkdir(join(activeRoot, '.pipeline', 'children', '1'), { recursive: true }),
+          mkdir(join(activeRoot, '.ai-conductor'), { recursive: true }),
+        ]
+      : []),
     mkdir(join(root, '.daemon', 'parked'), { recursive: true }),
     mkdir(join(root, '.ai-conductor'), { recursive: true }),
   ]);
@@ -123,7 +124,9 @@ async function createInteractiveFixture(
   }
 
   const codex = join(bin, 'codex');
-  await writeFile(codex, `#!/bin/sh
+  await writeFile(
+    codex,
+    `#!/bin/sh
 if [ "$1" = "doctor" ]; then
   printf '{"status":"ok"}\\n'
   exit 0
@@ -149,7 +152,9 @@ if [ "$count" -ge "$FAKE_PROVIDER_READY_AFTER" ]; then
   while [ ! -f "$FAKE_PROVIDER_RELEASE" ]; do sleep 0.01; done
 fi
 printf 'codex-test 1.0\\n'
-`, 'utf8');
+`,
+    'utf8',
+  );
   await chmod(codex, 0o755);
 
   return {
@@ -194,12 +199,18 @@ function startInteractiveEntry(fixture: InteractiveFixture, args: readonly strin
   });
   let stdout = '';
   let stderr = '';
-  child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-  child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-  const completed = new Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string }>((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', (exitCode) => resolve({ exitCode, stdout, stderr }));
+  child.stdout?.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString();
   });
+  child.stderr?.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  const completed = new Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string }>(
+    (resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (exitCode) => resolve({ exitCode, stdout, stderr }));
+    },
+  );
   return { child, completed };
 }
 
@@ -242,11 +253,7 @@ describe('interactive conductor run lease', () => {
     });
 
     expect(result).toMatchObject({ kind: 'acquired' });
-    expect(calls).toEqual([
-      'lease acquire',
-      'worktree preparation',
-      'conduct-state write',
-    ]);
+    expect(calls).toEqual(['lease acquire', 'worktree preparation', 'conduct-state write']);
     expect(acquire).toHaveBeenCalledWith('/main', 'demo', 'interactive conductor run');
     // The interactive entry has no park predicate/dependency: a present marker
     // cannot be consulted or stop its first dispatched step.
@@ -316,6 +323,20 @@ describe('interactive conductor run lease', () => {
       expect(`${result.stdout}${result.stderr}`).toContain(`operator stack land (pid ${process.pid})`);
       expect(existsSync(join(fixture.activeRoot, '.pipeline'))).toBe(false);
       expect(existsSync(fixture.providerDispatched)).toBe(false);
+    } finally {
+      await acquired.lease.release();
+    }
+  });
+
+  it('allows an interactive run to publish its halt while it owns the dispatch lease', async () => {
+    const fixture = await createInteractiveFixture(true, false);
+    const acquired = await acquireFeatureDispatchLease(fixture.root, 'demo', 'interactive conductor run');
+    expect(acquired.kind).toBe('acquired');
+    if (acquired.kind !== 'acquired') return;
+    try {
+      await expect(writeHaltMarker(fixture.activeRoot, 'operator decision', 'needs-human')).resolves.toEqual({
+        status: 'written',
+      });
     } finally {
       await acquired.lease.release();
     }

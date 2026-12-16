@@ -12,6 +12,7 @@ import {
 } from '../../src/engine/daemon-park-cli.js';
 import { isOperatorParked, __resetResolveCacheForTests } from '../../src/engine/park-marker.js';
 import { discoverBacklog } from '../../src/engine/daemon-backlog.js';
+import { acquireFeatureDispatchLease } from '../../src/engine/feature-dispatch-lease.js';
 
 const execFile = promisify(execFileCb);
 
@@ -97,7 +98,7 @@ describe('engine/daemon-park-cli', () => {
         const result = await resolveMainRepoRoot(outsideDir);
         expect('error' in result).toBe(true);
         if ('error' in result) {
-          expect(result.error.toLowerCase()).toContain("daemon park <slug>");
+          expect(result.error.toLowerCase()).toContain('daemon park <slug>');
           expect(result.error.toLowerCase()).not.toContain('slug not found');
         }
       } finally {
@@ -139,14 +140,18 @@ describe('engine/daemon-park-cli', () => {
         // rem-adr-003: the verb always supplies the ST-916 record-repair
         // hand-off, so the operator path reaches the same repair flow as the
         // daemon sweep instead of deferring a record-missing park forever.
-        calls: [[{
-          projectRoot: root,
-          slug: 'merged',
-          log: expect.any(Function),
-          requestRecordRepair: expect.any(Function),
-          teardownTimeoutSeconds: 120,
-          verbose: false,
-        }]],
+        calls: [
+          [
+            {
+              projectRoot: root,
+              slug: 'merged',
+              log: expect.any(Function),
+              requestRecordRepair: expect.any(Function),
+              teardownTimeoutSeconds: 120,
+              verbose: false,
+            },
+          ],
+        ],
         out: ["Reconciled 'merged': worktree-removed, branch-deleted, unparked"],
       });
     });
@@ -266,10 +271,7 @@ describe('engine/daemon-park-cli', () => {
       expect({ code, calls: removeWorktree.mock.calls, out }).toEqual({
         code: 0,
         calls: [[root, worktreePath]],
-        out: [
-          `Reclaiming retained worktree: ${worktreePath}`,
-          `Removed retained worktree '${slug}': ${worktreePath}`,
-        ],
+        out: [`Reclaiming retained worktree: ${worktreePath}`, `Removed retained worktree '${slug}': ${worktreePath}`],
       });
     });
 
@@ -366,7 +368,7 @@ describe('engine/daemon-park-cli', () => {
       });
     });
 
-    it('does not match a typo\'d sub-verb', () => {
+    it("does not match a typo'd sub-verb", () => {
       expect(detectDaemonParkCommand(argv('daemon', 'parkk', 'my-slug'))).toBeNull();
     });
 
@@ -381,34 +383,42 @@ describe('engine/daemon-park-cli', () => {
   });
 
   describe('dispatchDaemonPark', () => {
-    it.each(['running', 'preparing'] as const)('reports a %s step and attempt after writing the park marker', async (phase) => {
-      const slug = `active-${phase}`;
-      await makeWorktree(root, slug);
-      await mkdir(join(root, '.worktrees', slug, '.pipeline'), { recursive: true });
-      await writeFile(
-        join(root, '.worktrees', slug, '.pipeline', 'events.jsonl'),
-        `${JSON.stringify({
-          type: 'provider_attempt',
-          step: 'build',
-          lifecycle: { phase, attemptId: 'build-2', recoveryCount: 0 },
-        })}\n`,
-      );
-      const out: string[] = [];
+    it.each(['running', 'preparing'] as const)(
+      'reports a %s step and attempt after writing the park marker',
+      async (phase) => {
+        const slug = `active-${phase}`;
+        await makeWorktree(root, slug);
+        await mkdir(join(root, '.worktrees', slug, '.pipeline'), { recursive: true });
+        await writeFile(
+          join(root, '.worktrees', slug, '.pipeline', 'events.jsonl'),
+          `${JSON.stringify({
+            type: 'provider_attempt',
+            step: 'build',
+            lifecycle: { phase, attemptId: 'build-2', recoveryCount: 0 },
+          })}\n`,
+        );
+        const out: string[] = [];
 
-      const code = await dispatchDaemonPark(
-        { kind: 'park', slug },
-        {
-          cwd: root,
-          out: (line) => out.push(line),
-          readPidRecord: async () => ({ pid: 123, uuid: 'daemon', startedAt: '2026-09-23T00:00:00.000Z', engineDir: '/tmp' }),
-          isLive: () => true,
-        },
-      );
+        const code = await dispatchDaemonPark(
+          { kind: 'park', slug },
+          {
+            cwd: root,
+            out: (line) => out.push(line),
+            readPidRecord: async () => ({
+              pid: 123,
+              uuid: 'daemon',
+              startedAt: '2026-09-23T00:00:00.000Z',
+              engineDir: '/tmp',
+            }),
+            isLive: () => true,
+          },
+        );
 
-      expect(code).toBe(0);
-      expect(await isOperatorParked(root, slug)).toBe(true);
-      expect(out.join('\n')).toMatch(/still running.*build.*build-2/i);
-    });
+        expect(code).toBe(0);
+        expect(await isOperatorParked(root, slug)).toBe(true);
+        expect(out.join('\n')).toMatch(/still running.*build.*build-2/i);
+      },
+    );
 
     it('reports fully stopped when the daemon is not live', async () => {
       const slug = 'stopped-build';
@@ -463,7 +473,12 @@ describe('engine/daemon-park-cli', () => {
         {
           cwd: root,
           out: (line) => settledOut.push(line),
-          readPidRecord: async () => ({ pid: 123, uuid: 'daemon', startedAt: '2026-09-23T00:00:00.000Z', engineDir: '/tmp' }),
+          readPidRecord: async () => ({
+            pid: 123,
+            uuid: 'daemon',
+            startedAt: '2026-09-23T00:00:00.000Z',
+            engineDir: '/tmp',
+          }),
           isLive: () => true,
         },
       );
@@ -485,25 +500,34 @@ describe('engine/daemon-park-cli', () => {
     });
 
     it.each([
-      ['unreadable events', async (slug: string) => {
-        await mkdir(join(root, '.worktrees', slug, '.pipeline', 'events.jsonl'), { recursive: true });
-      }],
-      ['malformed provider attempts', async (slug: string) => {
-        await mkdir(join(root, '.worktrees', slug, '.pipeline'), { recursive: true });
-        await writeFile(
-          join(root, '.worktrees', slug, '.pipeline', 'events.jsonl'),
-          `${JSON.stringify({ type: 'provider_attempt', step: 'build', lifecycle: { phase: 'nonsense' } })}\n`,
-        );
-      }],
+      [
+        'unreadable events',
+        async (slug: string) => {
+          await mkdir(join(root, '.worktrees', slug, '.pipeline', 'events.jsonl'), { recursive: true });
+        },
+      ],
+      [
+        'malformed provider attempts',
+        async (slug: string) => {
+          await mkdir(join(root, '.worktrees', slug, '.pipeline'), { recursive: true });
+          await writeFile(
+            join(root, '.worktrees', slug, '.pipeline', 'events.jsonl'),
+            `${JSON.stringify({ type: 'provider_attempt', step: 'build', lifecycle: { phase: 'nonsense' } })}\n`,
+          );
+        },
+      ],
       ['liveness lookup error', async (_slug: string) => {}],
     ])('reports unknown work without changing park success for %s', async (reason, setup) => {
       const slug = `unknown-${reason.replaceAll(' ', '-')}`;
       await makeWorktree(root, slug);
       await setup(slug);
       const out: string[] = [];
-      const lookup = reason === 'liveness lookup error'
-        ? async () => { throw new Error('pidfile unreadable'); }
-        : async () => ({ pid: 123, uuid: 'daemon', startedAt: '2026-09-23T00:00:00.000Z', engineDir: '/tmp' });
+      const lookup =
+        reason === 'liveness lookup error'
+          ? async () => {
+              throw new Error('pidfile unreadable');
+            }
+          : async () => ({ pid: 123, uuid: 'daemon', startedAt: '2026-09-23T00:00:00.000Z', engineDir: '/tmp' });
 
       const code = await dispatchDaemonPark(
         { kind: 'park', slug },
@@ -543,9 +567,29 @@ describe('engine/daemon-park-cli', () => {
       expect(await isOperatorParked(root, 'feat-widgets')).toBe(true);
       const joined = out.join('\n');
       expect(joined).toContain('feat-widgets');
-      expect(joined.toLowerCase()).toContain(
-        'will not be dispatched or re-kicked until unparked',
-      );
+      expect(joined.toLowerCase()).toContain('will not be dispatched or re-kicked until unparked');
+    });
+
+    it('parks a stacked feature while its live dispatch owner holds the lease, then preserves that marker on re-park', async () => {
+      const slug = 'stacked-live-owner';
+      await initGitRepoWithWorktree(root, slug);
+      const acquired = await acquireFeatureDispatchLease(root, slug, 'live stacked dispatch');
+      expect(acquired.kind).toBe('acquired');
+      if (acquired.kind !== 'acquired') return;
+      try {
+        const first = await dispatchDaemonPark({ kind: 'park', slug }, { cwd: root, out: () => {} });
+        const markerPath = join(root, '.daemon', 'parked', slug);
+        const original = await readFile(markerPath, 'utf8');
+
+        const second = await dispatchDaemonPark({ kind: 'park', slug }, { cwd: root, out: () => {} });
+
+        expect(first).toBe(0);
+        expect(second).toBe(0);
+        expect(await isOperatorParked(root, slug)).toBe(true);
+        expect(await readFile(markerPath, 'utf8')).toBe(original);
+      } finally {
+        await acquired.lease.release();
+      }
     });
 
     it('park is idempotent — re-parking an already-parked slug does not throw', async () => {
@@ -604,83 +648,80 @@ describe('engine/daemon-park-cli', () => {
       ['protected-artifact', 'protected-artifact', 'protected-artifact', false],
       ['future class', 'future-class', 'future-class', false],
       ['unreadable sidecar', 'directory', 'unreadable', false],
-    ])('unparked parked live HALT %s prints recovery without changing HALT files', async (
-      _fixture,
-      haltClass,
-      expectedClass,
-      removesBoth,
-    ) => {
-      const slug = `halt-${expectedClass.replace(/[^a-z0-9]+/g, '-')}`;
-      const worktreeDir = join(root, '.worktrees', slug);
-      const pipelineDir = join(worktreeDir, '.pipeline');
-      await makeWorktree(root, slug);
-      await dispatchDaemonPark({ kind: 'park', slug }, { cwd: root, out: () => {} });
-      await mkdir(pipelineDir, { recursive: true });
+    ])(
+      'unparked parked live HALT %s prints recovery without changing HALT files',
+      async (_fixture, haltClass, expectedClass, removesBoth) => {
+        const slug = `halt-${expectedClass.replace(/[^a-z0-9]+/g, '-')}`;
+        const worktreeDir = join(root, '.worktrees', slug);
+        const pipelineDir = join(worktreeDir, '.pipeline');
+        await makeWorktree(root, slug);
+        await dispatchDaemonPark({ kind: 'park', slug }, { cwd: root, out: () => {} });
+        await mkdir(pipelineDir, { recursive: true });
 
-      const haltPath = join(pipelineDir, 'HALT');
-      const haltClassPath = join(pipelineDir, 'HALT.class');
-      const clearedPath = join(pipelineDir, 'HALT.cleared');
-      await writeFile(haltPath, `halt body for ${expectedClass}\n`);
-      await writeFile(clearedPath, 'previously cleared\n');
-      if (haltClass === 'directory') {
-        await mkdir(haltClassPath);
-      } else if (haltClass !== undefined) {
-        await writeFile(haltClassPath, `${haltClass}\n`);
-      }
+        const haltPath = join(pipelineDir, 'HALT');
+        const haltClassPath = join(pipelineDir, 'HALT.class');
+        const clearedPath = join(pipelineDir, 'HALT.cleared');
+        await writeFile(haltPath, `halt body for ${expectedClass}\n`);
+        await writeFile(clearedPath, 'previously cleared\n');
+        if (haltClass === 'directory') {
+          await mkdir(haltClassPath);
+        } else if (haltClass !== undefined) {
+          await writeFile(haltClassPath, `${haltClass}\n`);
+        }
 
-      const before = {
-        halt: await readFile(haltPath, 'utf8'),
-        cleared: await readFile(clearedPath, 'utf8'),
-        haltClass: haltClass === undefined || haltClass === 'directory'
-          ? haltClass
-          : await readFile(haltClassPath, 'utf8'),
-      };
-      const out: string[] = [];
-      const code = await dispatchDaemonPark({ kind: 'unpark', slug }, { cwd: root, out: (line) => out.push(line) });
-      const joined = out.join('\n');
+        const before = {
+          halt: await readFile(haltPath, 'utf8'),
+          cleared: await readFile(clearedPath, 'utf8'),
+          haltClass:
+            haltClass === undefined || haltClass === 'directory' ? haltClass : await readFile(haltClassPath, 'utf8'),
+        };
+        const out: string[] = [];
+        const code = await dispatchDaemonPark({ kind: 'unpark', slug }, { cwd: root, out: (line) => out.push(line) });
+        const joined = out.join('\n');
 
-      expect(code).toBe(0);
-      expect(await isOperatorParked(root, slug)).toBe(false);
-      expect(joined).toContain(`Unparked '${slug}' and reset no-evidence counter.`);
-      expect(joined).toContain(`class: ${expectedClass}`);
-      expect(joined).toContain('will not resume until the HALT is cleared');
-      expect(joined).not.toContain('normal dispatch and re-kick resume');
-      expect(await readFile(haltPath, 'utf8')).toBe(before.halt);
-      expect(await readFile(clearedPath, 'utf8')).toBe(before.cleared);
-      if (before.haltClass === undefined) {
-        await expect(readFile(haltClassPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
-      } else if (before.haltClass === 'directory') {
-        expect((await (await import('node:fs/promises')).stat(haltClassPath)).isDirectory()).toBe(true);
-      } else {
-        expect(await readFile(haltClassPath, 'utf8')).toBe(before.haltClass);
-      }
-      await expect(readFile(join(pipelineDir, 'REKICK'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(code).toBe(0);
+        expect(await isOperatorParked(root, slug)).toBe(false);
+        expect(joined).toContain(`Unparked '${slug}' and reset no-evidence counter.`);
+        expect(joined).toContain(`class: ${expectedClass}`);
+        expect(joined).toContain('will not resume until the HALT is cleared');
+        expect(joined).not.toContain('normal dispatch and re-kick resume');
+        expect(await readFile(haltPath, 'utf8')).toBe(before.halt);
+        expect(await readFile(clearedPath, 'utf8')).toBe(before.cleared);
+        if (before.haltClass === undefined) {
+          await expect(readFile(haltClassPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+        } else if (before.haltClass === 'directory') {
+          expect((await (await import('node:fs/promises')).stat(haltClassPath)).isDirectory()).toBe(true);
+        } else {
+          expect(await readFile(haltClassPath, 'utf8')).toBe(before.haltClass);
+        }
+        await expect(readFile(join(pipelineDir, 'REKICK'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
 
-      if (removesBoth) {
-        expect(joined).toContain(`rm ${haltPath} ${haltClassPath}`);
-      } else if (expectedClass !== 'over-scope') {
-        expect(joined).not.toContain('rm ');
-      }
-      if (expectedClass === 'over-scope') {
-        expect(joined).toContain(`record each decision in ${haltPath}`);
-        expect(joined).toContain(`ai-conductor halt clear --feature ${slug} --rationale "<why>"`);
-      }
-      if (expectedClass === 'kickback-cap') {
-        expect(joined).toContain('ai-conductor kickback-budget');
-      }
-      if (['needs-human', 'plan-gap', 'protected-artifact', 'future-class', 'unreadable'].includes(expectedClass)) {
-        expect(joined).toContain(`resolve the cause recorded in ${haltPath} before the HALT is cleared`);
-        expect(joined).toContain('docs/runbooks/stalled-or-stuck-feature.md');
-      }
-      if (['kickback-cap', 'future-class', 'unreadable'].includes(expectedClass)) {
-        const recoveryLines = out
-          .filter((line) => line.startsWith('To resume:'))
-          .map((line) => line.replaceAll(worktreeDir, '<worktree>'));
-        expect(recoveryLines).not.toEqual(expect.arrayContaining([
-          expect.stringMatching(/\b(unlink|remove|delete)\b|rm /i),
-        ]));
-      }
-    });
+        if (removesBoth) {
+          expect(joined).toContain(`rm ${haltPath} ${haltClassPath}`);
+        } else if (expectedClass !== 'over-scope') {
+          expect(joined).not.toContain('rm ');
+        }
+        if (expectedClass === 'over-scope') {
+          expect(joined).toContain(`record each decision in ${haltPath}`);
+          expect(joined).toContain(`ai-conductor halt clear --feature ${slug} --rationale "<why>"`);
+        }
+        if (expectedClass === 'kickback-cap') {
+          expect(joined).toContain('ai-conductor kickback-budget');
+        }
+        if (['needs-human', 'plan-gap', 'protected-artifact', 'future-class', 'unreadable'].includes(expectedClass)) {
+          expect(joined).toContain(`resolve the cause recorded in ${haltPath} before the HALT is cleared`);
+          expect(joined).toContain('docs/runbooks/stalled-or-stuck-feature.md');
+        }
+        if (['kickback-cap', 'future-class', 'unreadable'].includes(expectedClass)) {
+          const recoveryLines = out
+            .filter((line) => line.startsWith('To resume:'))
+            .map((line) => line.replaceAll(worktreeDir, '<worktree>'));
+          expect(recoveryLines).not.toEqual(
+            expect.arrayContaining([expect.stringMatching(/\b(unlink|remove|delete)\b|rm /i)]),
+          );
+        }
+      },
+    );
 
     it('keeps normal resume output for parked worktrees without a live HALT', async () => {
       const slug = 'parked-no-halt';
@@ -717,18 +758,21 @@ describe('engine/daemon-park-cli', () => {
       await mkdir(join(root, '.docs', 'plans'), { recursive: true });
       await mkdir(join(root, '.docs', 'stories'), { recursive: true });
       await mkdir(join(root, '.docs', 'coherence'), { recursive: true });
-      await writeFile(join(root, `.docs/plans/${slug}.md`), `# Plan\n**Stories:** .docs/stories/${slug}.md\n### Task 1\n**Dependencies:** none\n`);
+      await writeFile(
+        join(root, `.docs/plans/${slug}.md`),
+        `# Plan\n**Stories:** .docs/stories/${slug}.md\n### Task 1\n**Dependencies:** none\n`,
+      );
       await writeFile(join(root, `.docs/stories/${slug}.md`), '# Stories\n**Status:** Accepted\n');
-      await writeFile(join(root, `.docs/coherence/${slug}.md`), '| Row class | Cited id(s) | Counterpart id(s) | Verdict | Notes |\n|---|---|---|---|---|\n| story | S1 | Task 1 | covered | fixture |\n');
+      await writeFile(
+        join(root, `.docs/coherence/${slug}.md`),
+        '| Row class | Cited id(s) | Counterpart id(s) | Verdict | Notes |\n|---|---|---|---|---|\n| story | S1 | Task 1 | covered | fixture |\n',
+      );
       await execFile('git', ['add', '.docs'], { cwd: root });
       await execFile('git', ['commit', '-q', '-m', 'add eligible spec'], { cwd: root });
       const { writeAutoPark } = await import('../../src/engine/park-marker.js');
       await writeAutoPark(root, slug, 'terminal daemon failure');
 
-      const code = await dispatchDaemonPark(
-        { kind: 'unpark', slug },
-        { cwd: worktreeDir, out: () => {} },
-      );
+      const code = await dispatchDaemonPark({ kind: 'unpark', slug }, { cwd: worktreeDir, out: () => {} });
 
       const backlog = await discoverBacklog(root);
       expect({ code, parked: await isOperatorParked(root, slug), items: backlog.items }).toMatchObject({
@@ -752,10 +796,7 @@ describe('engine/daemon-park-cli', () => {
     it.each([
       ['mechanical', 'mechanical'],
       ['over-scope', 'over-scope'],
-    ])('unpark on a never-parked slug with a live %s HALT only prints its recovery', async (
-      fixture,
-      haltClass,
-    ) => {
+    ])('unpark on a never-parked slug with a live %s HALT only prints its recovery', async (fixture, haltClass) => {
       const slug = `never-parked-${fixture}`;
       const worktreeDir = join(root, '.worktrees', slug);
       const pipelineDir = join(worktreeDir, '.pipeline');
@@ -779,9 +820,10 @@ describe('engine/daemon-park-cli', () => {
       const code = await dispatchDaemonPark({ kind: 'unpark', slug }, { cwd: root, out: (line) => out.push(line) });
 
       const warning = `'${slug}' still has a live HALT (class: ${haltClass}) — it will not resume until the HALT is cleared.`;
-      const recovery = haltClass === 'mechanical'
-        ? `To resume: rm ${haltPath} ${haltClassPath}`
-        : `To resume: record each decision in ${haltPath}, then ai-conductor halt clear --feature ${slug} --rationale "<why>" (do not rm the HALT — that discards the decisions)`;
+      const recovery =
+        haltClass === 'mechanical'
+          ? `To resume: rm ${haltPath} ${haltClassPath}`
+          : `To resume: record each decision in ${haltPath}, then ai-conductor halt clear --feature ${slug} --rationale "<why>" (do not rm the HALT — that discards the decisions)`;
       expect({ code, out }).toEqual({
         code: 0,
         out: [`'${slug}' was not operator-parked — nothing to do.`, warning, recovery],
@@ -800,22 +842,21 @@ describe('engine/daemon-park-cli', () => {
     it.each([
       ['no HALT', 'never-parked-no-halt', true],
       ['no worktree', 'never-parked-worktree-missing', false],
-    ])('unpark on a never-parked slug with %s leaves the single no-op line unchanged', async (
-      _fixture,
-      slug,
-      createWorktree,
-    ) => {
-      if (createWorktree) await makeWorktree(root, slug);
-      const out: string[] = [];
+    ])(
+      'unpark on a never-parked slug with %s leaves the single no-op line unchanged',
+      async (_fixture, slug, createWorktree) => {
+        if (createWorktree) await makeWorktree(root, slug);
+        const out: string[] = [];
 
-      const code = await dispatchDaemonPark({ kind: 'unpark', slug }, { cwd: root, out: (line) => out.push(line) });
+        const code = await dispatchDaemonPark({ kind: 'unpark', slug }, { cwd: root, out: (line) => out.push(line) });
 
-      expect({ code, out, parked: await isOperatorParked(root, slug) }).toEqual({
-        code: 0,
-        out: [`'${slug}' was not operator-parked — nothing to do.`],
-        parked: false,
-      });
-    });
+        expect({ code, out, parked: await isOperatorParked(root, slug) }).toEqual({
+          code: 0,
+          out: [`'${slug}' was not operator-parked — nothing to do.`],
+          parked: false,
+        });
+      },
+    );
 
     it('unpark on an entirely unknown slug (no plan, no worktree) is still a graceful no-op', async () => {
       const out: string[] = [];
@@ -860,10 +901,7 @@ describe('engine/daemon-park-cli', () => {
 
     it('not-found message names the searched root, distinguishing it from a wrong-cwd error', async () => {
       const out: string[] = [];
-      const code = await dispatchDaemonPark(
-        { kind: 'park', slug: 'unknown' },
-        { cwd: root, out: (l) => out.push(l) },
-      );
+      const code = await dispatchDaemonPark({ kind: 'park', slug: 'unknown' }, { cwd: root, out: (l) => out.push(l) });
       expect(code).toBe(1);
       const joined = out.join('\n');
       expect(joined).toBe(
@@ -895,6 +933,24 @@ describe('engine/daemon-park-cli', () => {
       expect(await isOperatorParked(root, 'worktree-only-slug')).toBe(true);
     });
 
+    // Covers: task:rem-as-built-11
+    it('parks a live leased worktree and keeps the original marker on re-park', async () => {
+      const slug = 'leased-worktree';
+      const worktreeDir = await initGitRepoWithWorktree(root, slug);
+      const lease = await acquireFeatureDispatchLease(root, slug, 'daemon dispatch');
+      expect(lease.kind).toBe('acquired');
+      if (lease.kind !== 'acquired') return;
+      try {
+        expect(await dispatchDaemonPark({ kind: 'park', slug }, { cwd: worktreeDir, out: () => {} })).toBe(0);
+        const marker = join(root, '.daemon', 'parked', slug);
+        const first = await readFile(marker, 'utf8');
+        expect(await dispatchDaemonPark({ kind: 'park', slug }, { cwd: worktreeDir, out: () => {} })).toBe(0);
+        await expect(readFile(marker, 'utf8')).resolves.toBe(first);
+      } finally {
+        await lease.lease.release();
+      }
+    });
+
     it('parks successfully on a fresh checkout with no .daemon/ dir yet', async () => {
       await makeWorktree(root, 'fresh-checkout-slug');
       // no .daemon/ directory has been created in this repo root
@@ -913,9 +969,7 @@ describe('engine/daemon-park-cli', () => {
 
       // Simulate an auto-parked feature: seed the counter in the worktree,
       // then write an auto-park marker at the main root (resolved root).
-      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import(
-        '../../src/engine/task-evidence.js'
-      );
+      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import('../../src/engine/task-evidence.js');
       const { writeAutoPark, getProvenanceType } = await import('../../src/engine/park-marker.js');
 
       // Increment counter 3 times in the WORKTREE (where build agent runs)
@@ -964,9 +1018,7 @@ describe('engine/daemon-park-cli', () => {
       // exact root the auto-park gate uses) observes 0, not stale history.
       const worktreeDir = await initGitRepoWithWorktree(root, 'gate-root-slug');
 
-      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import(
-        '../../src/engine/task-evidence.js'
-      );
+      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import('../../src/engine/task-evidence.js');
       const { writeAutoPark } = await import('../../src/engine/park-marker.js');
 
       await incrementNoEvidenceAttempts(worktreeDir);
@@ -1057,9 +1109,7 @@ describe('engine/daemon-park-cli', () => {
       const worktreeDir = await initGitRepoWithWorktree(root, 'missing-worktree-slug');
 
       // Simulate an auto-parked feature: seed the counter in the worktree
-      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import(
-        '../../src/engine/task-evidence.js'
-      );
+      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import('../../src/engine/task-evidence.js');
       const { writeAutoPark } = await import('../../src/engine/park-marker.js');
 
       // Increment counter 2 times in the WORKTREE
@@ -1110,9 +1160,7 @@ describe('engine/daemon-park-cli', () => {
       await writeOperatorPark(root, 'operator-park-manual-slug');
 
       // Seed a counter in the worktree (simulating failed attempts)
-      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import(
-        '../../src/engine/task-evidence.js'
-      );
+      const { incrementNoEvidenceAttempts, readNoEvidenceAttempts } = await import('../../src/engine/task-evidence.js');
       await incrementNoEvidenceAttempts(worktreeDir);
       await incrementNoEvidenceAttempts(worktreeDir);
       await incrementNoEvidenceAttempts(worktreeDir);
@@ -1144,9 +1192,7 @@ describe('engine/daemon-park-cli', () => {
       const worktreeDir = await initGitRepoWithWorktree(root, 'reset-failure-slug');
 
       // Simulate an auto-parked feature
-      const { incrementNoEvidenceAttempts } = await import(
-        '../../src/engine/task-evidence.js'
-      );
+      const { incrementNoEvidenceAttempts } = await import('../../src/engine/task-evidence.js');
       const { writeAutoPark } = await import('../../src/engine/park-marker.js');
 
       // Seed counter in worktree

@@ -315,7 +315,7 @@ describe('executor child shared lifecycle', () => {
     }
   });
 
-  it('uses its admitted stacked-dispatch lease once and preserves shared-conductor expectations after in-process executor removal', async () => {
+  it('uses its admitted stacked-dispatch lease once without changing shared-conductor behavior', async () => {
     const subject = await fixture('stacked-child');
     const completions: string[] = [];
     subject.rootEvents.on('feature_complete', (event) => {

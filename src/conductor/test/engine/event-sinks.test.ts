@@ -516,6 +516,7 @@ const PINNED_PERSISTED_EVENT_TYPES = [
   'worktree_reclaim_reclaimed',
   'worktree_reclaim_retained',
   'worktree_reclaim_failed',
+  'halt_cleared',
   'halt_clear_authorized',
   'step_in_flight',
   'step_inapplicable',
