@@ -160,7 +160,16 @@ describe('feature dispatch lease', () => {
     });
 
     it.each([
-      ['a dead owner', JSON.stringify({ host: 'local-host', pid: 456, processStartTime: 'dead', token: 'dead', purpose: 'marker mutation' })],
+      [
+        'a dead owner',
+        JSON.stringify({
+          host: 'local-host',
+          pid: 456,
+          processStartTime: 'dead',
+          token: 'dead',
+          purpose: 'marker mutation',
+        }),
+      ],
       ['a missing owner', undefined],
       ['an unreadable owner', 'not json'],
     ])('allows only one contender to reclaim %s after both observed it', async (_label, staleOwner) => {

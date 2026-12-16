@@ -166,7 +166,10 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
           ? join(pipeline, `HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`)
           : undefined;
         const matchingGeneration = matchingSuffix
-          ? await readFile(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`), 'utf8').catch(() => '')
+          ? await readFile(
+              join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${matchingSuffix}`),
+              'utf8',
+            ).catch(() => '')
           : '';
         const matchingClassText = matchingClass ? await readFile(matchingClass, 'utf8').catch(() => '') : '';
         const matchingIsProven =
@@ -230,11 +233,14 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
         ]);
         return (
           claimedClass.trim() === 'rebase-recovery' &&
-          new RegExp(`^${REBASE_RECOVERY_GENERATION_PREFIX}([^\\s]+)$`, 'm').exec(body)?.[1] === claimedGeneration.trim()
+          new RegExp(`^${REBASE_RECOVERY_GENERATION_PREFIX}([^\\s]+)$`, 'm').exec(body)?.[1] ===
+            claimedGeneration.trim()
         );
       };
       const candidates = await Promise.all(bodyClaims.map(async (body) => ({ body, proven: await proofFor(body) })));
-      candidates.sort((left, right) => Number(left.proven) - Number(right.proven) || left.body.localeCompare(right.body));
+      candidates.sort(
+        (left, right) => Number(left.proven) - Number(right.proven) || left.body.localeCompare(right.body),
+      );
       const bodyClaim = candidates[0].body;
       const suffix = bodyClaim.slice(prefix.length);
       const claimedBody = join(pipeline, bodyClaim);
