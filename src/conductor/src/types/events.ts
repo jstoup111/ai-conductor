@@ -1140,7 +1140,7 @@ type ConductorEventBody =
   | {
       /** One current PRD-audit finding was observed by the shared authority route. */
       type: 'prd_policy_finding_observed';
-      /** Hash of immutable criterion and reviewer evidence, never a display ordinal alone. */
+      /** Stable case identity for NC findings, or canonical criterion evidence for story findings. */
       findingId: string;
       criterion: string;
       outcome: 'pending' | 'manual-accept' | 'manual-refuse' | 'policy-accept' | 'policy-refuse';

@@ -424,6 +424,7 @@ import {
   type OverScopeHaltClass,
 } from './halt-classification.js';
 import {
+  policyFindingIdentity,
   renderOverScopeDecisionBlock,
   POLICY_DECISION_ACTOR,
   type IntentRelation,
@@ -5639,9 +5640,10 @@ export class Conductor {
         };
       }
     }
-    // Emit only after the derived disposition is durably projected.  The
-    // identity binds criterion plus immutable evidence, so reused display
-    // numbers cannot collapse independent behaviors in reporting.
+    // Emit only after the derived disposition is durably projected.  This is
+    // an occurrence, so it extends the shared event spine rather than adding
+    // a route-local status record. NC identity follows its reconciled case;
+    // story identity follows canonical evidence, never reviewer prose.
     const pendingCriteria =
       route.kind === 'halt' ? new Set(route.undecided.map((finding) => finding.criterion)) : new Set<string>();
     for (const finding of route.kind === 'none' ? [] : route.findings) {
@@ -5650,9 +5652,20 @@ export class Conductor {
       // router as non-blocking. They are not operator stops and therefore do
       // not participate in the policy-observation coverage denominator.
       if (decision === undefined && !pendingCriteria.has(finding.criterion)) continue;
+      const reportFinding = typed.report.findings.find((candidate) => candidate.criterion === finding.criterion);
+      const evidence = reportFinding?.evidence ?? finding.summary;
+      const sourceId = reportFinding ? prdWideningSourceId(reportFinding) : undefined;
+      const caseId = sourceId === undefined ? undefined : caseRows.find(
+        (candidate) =>
+          candidate.currentSources.some((source) => source.sourceId === sourceId) ||
+          candidate.originalSources.some((source) => source.sourceId === sourceId),
+      )?.id;
+      const findingId = isPrdAuditNoOwnerOrdinal(finding.criterion) && caseId !== undefined
+        ? createHash('sha256').update(`${feature.repository}\0${feature.feature}\0${caseId}`).digest('hex')
+        : policyFindingIdentity(finding.criterion, evidence);
       await this.events.emit({
         type: 'prd_policy_finding_observed',
-        findingId: createHash('sha256').update(`${finding.criterion}\u0000${finding.summary}`).digest('hex'),
+        findingId,
         criterion: finding.criterion,
         outcome:
           decision === 'accept'
