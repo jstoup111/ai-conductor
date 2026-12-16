@@ -2444,7 +2444,7 @@ export class DefaultStepRunner implements StepRunner {
                 prompt: reconciliationInput ?? applicabilityInput ?? gapPlanInput ?? prompt,
                 systemPrompt:
                   reconciliation || applicability
-                    ? `${systemPrompt}\n\nJudge only semantic same/different/uncertain relations. Do not grant authority or create BUILD work.`
+                    ? `${systemPrompt}\n\nJudge only semantic same/different/uncertain relations. For policy applicability, assess every supplied behavior against every rule: use matches only where the rule governs that complete behavior, mismatch where it does not, and uncertain when evidence cannot decide. Do not grant authority or create BUILD work.`
                     : systemPrompt,
                 cwd: this.projectDir,
                 dangerouslySkipPermissions: true,

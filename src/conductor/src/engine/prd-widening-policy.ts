@@ -25,6 +25,15 @@ export type PolicyEvaluation =
     }
   | { readonly kind: 'pending'; readonly reason: string };
 
+/** A ceiling is a qualified negative, not a blanket prohibition. */
+export function classifyPrdPolicyClause(passage: string): PolicyRule['kind'] {
+  if (/\b(must not exceed|shall not exceed|maximum)\b/i.test(passage)) return 'ceiling';
+  if (/\b(prohibited|shall not|must not)\b/i.test(passage)) return 'prohibition';
+  if (/\b(must|shall)\b/i.test(passage)) return 'requirement';
+  if (/\b(may|permitted|allowed)\b/i.test(passage)) return 'permission';
+  return 'requirement';
+}
+
 /** Deterministic policy layer: absence, ambiguity, and cross-unit comparison stay with the operator. */
 export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonly PolicyRule[]): PolicyEvaluation {
   // A finding may describe more than its headline subject.  Rules governing a

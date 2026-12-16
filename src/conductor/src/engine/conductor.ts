@@ -428,8 +428,12 @@ import {
   type IntentRelation,
   type OverScopeRenderableFinding,
 } from './accepted-widenings.js';
-import { evaluatePrdWideningPolicy, type PolicyRule } from './prd-widening-policy.js';
-import { parsePrdPolicyApplicability, PRD_POLICY_APPLICABILITY_SCHEMA } from './prd-policy-applicability.js';
+import { classifyPrdPolicyClause, evaluatePrdWideningPolicy, type PolicyRule } from './prd-widening-policy.js';
+import {
+  parsePrdPolicyApplicability,
+  PRD_POLICY_APPLICABILITY_SCHEMA,
+  type PolicyApplicabilityLink,
+} from './prd-policy-applicability.js';
 import { selfHealAcceptanceRed, type AcceptanceRedExec } from './acceptance-red-runner.js';
 import {
   bypassesAcceptanceDispatch,
@@ -5245,32 +5249,32 @@ export class Conductor {
             },
           })
         : [];
-      const ruleKind = (passage: string): PolicyRule['kind'] =>
-        /\b(prohibited|shall not|must not)\b/i.test(passage)
-          ? 'prohibition'
-          : /\b(must not exceed|maximum)\b/i.test(passage)
-            ? 'ceiling'
-            : /\b(must|shall)\b/i.test(passage)
-              ? 'requirement'
-              : /\b(may|permitted|allowed)\b/i.test(passage)
-                ? 'permission'
-                : 'requirement';
       const baseRules = evidence.map((item, index): PolicyRule => ({
         id: `${item.sourceId}:${index}`,
-        kind: ruleKind(item.passage),
+        kind: classifyPrdPolicyClause(item.passage),
         subject: item.subject,
         scope: item.scope,
         passage: item.passage,
         ...(item.limit === undefined ? {} : { limit: item.limit }),
         ...(item.unit === undefined ? {} : { unit: item.unit }),
       }));
-      let matched = new Map<string, Set<string>>();
+      // Split only on explicit list separators.  Anything else remains one
+      // behavior and therefore cannot accidentally receive a partial grant.
+      const behaviorFragments = (evidence: string): string[] => {
+        const fragments = evidence.split(/\s*(?:;|\band\b)\s*/i).map((value) => value.trim()).filter(Boolean);
+        return fragments.length > 1 ? fragments : [evidence];
+      };
+      let applicability = new Map<string, readonly PolicyApplicabilityLink[]>();
       if (baseRules.length) {
+        const applicabilityFindings = eligible.map((finding) => ({
+          id: finding.criterion,
+          behaviors: behaviorFragments(finding.evidence),
+        }));
         const assessment = await this.stepRunner.run('remediate', state ?? ({} as ConductState), {
           remediationRequest: {
             mode: 'prd-policy-applicability',
             projection: JSON.stringify({
-              findings: eligible.map((finding) => ({ id: finding.criterion, behaviors: [finding.evidence] })),
+              findings: applicabilityFindings,
               rules: baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
             }),
             nativeSchema: PRD_POLICY_APPLICABILITY_SCHEMA,
@@ -5279,37 +5283,41 @@ export class Conductor {
         const parsed = assessment.success
           ? parsePrdPolicyApplicability(
               assessment.finalStructuredResult,
-              eligible.map((finding) => ({ id: finding.criterion, behaviors: [finding.evidence] })),
+              applicabilityFindings,
               baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
             )
           : { ok: false as const };
         if (parsed.ok)
-          matched = new Map(
-            eligible.map((finding) => [
-              finding.criterion,
-              new Set(
-                parsed.value.links
-                  .filter((link) => link.findingId === finding.criterion && link.relation === 'matches')
-                  .map((link) => link.ruleId),
-              ),
-            ]),
-          );
+          applicability = new Map(eligible.map((finding) => [
+            finding.criterion,
+            parsed.value.links.filter((link) => link.findingId === finding.criterion),
+          ]));
       }
       for (const finding of eligible) {
         const numeric = [
           ...finding.evidence.matchAll(/\b(to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/gi),
         ].find((match) => match[1].toLowerCase() === 'to');
-        const behaviors = [finding.evidence];
-        const rules = baseRules
-          .filter((rule) => matched.get(finding.criterion)?.has(rule.id))
-          .map((rule) => ({ ...rule, subject: finding.evidence, scope: 'prd-audit' }));
+        const links = applicability.get(finding.criterion) ?? [];
+        // An uncertain governing rule is not a mismatch. It remains an
+        // operator question even if another rule would otherwise permit it.
+        if (links.some((link) => link.relation === 'uncertain')) continue;
+        const behaviors = [...new Set(links.map((link) => link.behavior))];
+        const rules = links.flatMap((link) =>
+          link.relation !== 'matches'
+            ? []
+            : baseRules.filter((rule) => rule.id === link.ruleId).map((rule) => ({
+                ...rule,
+                subject: link.behavior,
+                scope: 'prd-audit',
+              })),
+        );
         const evaluation = evaluatePrdWideningPolicy(
           {
             subject: finding.evidence,
             behaviors,
             scope: 'prd-audit',
             ...(numeric ? { proposed: Number(numeric[2]), unit: numeric[3]!.toLowerCase() } : {}),
-            ...(/\b(remove|removes|removed|delete|deletes)\b/i.test(finding.evidence) ? { removal: true } : {}),
+            ...(/\b(remove|removes|removed|delete|deletes|drop|drops|dropped|omit|omits|omitted)\b/i.test(finding.evidence) ? { removal: true } : {}),
           },
           rules,
         );

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
 import { createEngineStateStore, readEngineState } from './engine-state-store.js';
 import { resolveBuildReviewFeatureIdentity } from './build-review-effective.js';
+import { parseRunRecord, type RunRecord } from './engineer/run-record.js';
 
 /** A positive, terminal-originated approval of exactly the displayed bytes. */
 export interface DirectPolicyArtifactApproval {
@@ -36,6 +37,12 @@ export interface TrustedPolicySource {
   readonly subject: string;
   readonly scope: string;
   readonly conditions?: readonly string[];
+}
+
+/** A Composer record read from an independently trusted revision. */
+export interface TrustedComposerPolicyApproval {
+  readonly revision: string;
+  readonly serialized: string;
 }
 
 /** Local git is deliberately injected: authority resolution never reaches a network or candidate file. */
@@ -174,6 +181,8 @@ export async function resolveTrustedPolicyEvidence(input: {
   readonly sources: readonly TrustedPolicySource[];
   readonly git: TrustedPolicyGit;
   readonly approvals?: readonly DirectPolicyArtifactApproval[];
+  /** Accepted Composer artifacts are an alternative durable approval source. */
+  readonly composerApprovals?: readonly TrustedComposerPolicyApproval[];
   readonly resolveIdentity?: FeatureIdentityResolver;
 }): Promise<ResolvedPolicyEvidence[]> {
   const approvals =
@@ -193,7 +202,28 @@ export async function resolveTrustedPolicyEvidence(input: {
         approval.targetRevision === source.revision &&
         approval.sha256 === createHash('sha256').update(content).digest('hex'),
     );
-    if (!matching) continue;
+    const composer = (input.composerApprovals ?? []).find((approval) => {
+      if (approval.revision !== source.revision) return false;
+      let record: RunRecord;
+      try {
+        record = parseRunRecord(approval.serialized);
+      } catch {
+        return false;
+      }
+      // A record is authority only for this feature, with a still-accepted
+      // step and an artifact digest bound to the trusted blob.  A pending
+      // reconfirmation explicitly withdraws that authority.
+      if (record.slug !== input.feature || record.needsReconfirm.length > 0) return false;
+      return Object.values(record.steps).some(
+        (step) =>
+          step?.state === 'accepted' &&
+          step.actor === input.actor &&
+          step.artifacts.some(
+            (artifact) => artifact.path === source.path && artifact.sha256 === createHash('sha256').update(content).digest('hex'),
+          ),
+      );
+    });
+    if (!matching && !composer) continue;
     for (const clause of explicitClauses(content, source.subject)) {
       evidence.push({
         sourceId: source.sourceId,
@@ -201,7 +231,7 @@ export async function resolveTrustedPolicyEvidence(input: {
         passage: clause.passage,
         ...(clause.limit === undefined ? {} : { limit: clause.limit }),
         ...(clause.unit === undefined ? {} : { unit: clause.unit }),
-        issuer: matching.operator,
+        issuer: matching?.operator ?? input.actor,
         revision: source.revision,
         conditions: source.conditions ?? [],
         scope: source.scope,

@@ -1,6 +1,6 @@
 // Covers: task:5, task:6, task:9, task:10
 import { describe, expect, it } from 'vitest';
-import { evaluatePrdWideningPolicy } from '../../src/engine/prd-widening-policy.js';
+import { classifyPrdPolicyClause, evaluatePrdWideningPolicy } from '../../src/engine/prd-widening-policy.js';
 
 describe('PRD widening policy', () => {
   const ceiling = {
@@ -12,6 +12,11 @@ describe('PRD widening policy', () => {
     limit: 10,
     unit: 'tasks',
   };
+  it('derives ceiling semantics from the controlling passage before negative forms', () => {
+    expect(classifyPrdPolicyClause('The plan must not exceed 10 tasks.')).toBe('ceiling');
+    expect(classifyPrdPolicyClause('The plan shall not exceed 10 tasks.')).toBe('ceiling');
+    expect(classifyPrdPolicyClause('Exporting raw diagnostics must not occur.')).toBe('prohibition');
+  });
   it('refuses only a strict same-unit excess', () => {
     expect(
       evaluatePrdWideningPolicy(
