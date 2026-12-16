@@ -852,7 +852,20 @@ export function extractProposedPolicyQuantity(
     .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
     .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined)
     .filter((value, index, all) => all.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index);
-  if (destinations.length === 1) return destinations[0];
+  const sources = [...scope.matchAll(
+    /\bfrom\s+(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi,
+  )]
+    .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
+    .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined);
+  if (
+    destinations.length === 1 &&
+    unique.every(
+      (value) =>
+        (value.proposed === destinations[0].proposed && value.unit === destinations[0].unit) ||
+        sources.some((source) => source.proposed === value.proposed && source.unit === value.unit),
+    )
+  )
+    return destinations[0];
   return unique.length === 1 ? unique[0] : undefined;
 }
 
