@@ -24,9 +24,17 @@ export const PRE_DISPATCH_COMMANDS = [
   { detector: 'detectVersionCommand', commandPath: ['version'], helpOwner: 'router' },
   { detector: 'detectUpdateCommand', commandPath: ['update'], helpOwner: 'passthrough' },
   { detector: 'detectBuildReviewAcceptCommand', commandPath: ['build-review', 'accept'], helpOwner: 'router' },
-  { detector: 'detectBuildReviewResolveCaseCommand', commandPath: ['build-review', 'resolve-case'], helpOwner: 'router' },
+  {
+    detector: 'detectBuildReviewResolveCaseCommand',
+    commandPath: ['build-review', 'resolve-case'],
+    helpOwner: 'router',
+  },
   { detector: 'detectDoneWhenAcceptCommand', commandPath: ['done-when', 'accept'], helpOwner: 'router' },
-  { detector: 'detectBuildReviewRecordReducedCoverageCommand', commandPath: ['build-review', 'record-reduced-coverage'], helpOwner: 'router' },
+  {
+    detector: 'detectBuildReviewRecordReducedCoverageCommand',
+    commandPath: ['build-review', 'record-reduced-coverage'],
+    helpOwner: 'router',
+  },
   { detector: 'detectBuildReviewFindingsCommand', commandPath: ['build-review', 'findings'], helpOwner: 'router' },
   { detector: 'detectBuildTailCommand', commandPath: ['build-tail'], helpOwner: 'router' },
   { detector: 'detectScopedRunCommand', commandPath: ['scoped-run'], helpOwner: 'router' },
@@ -101,9 +109,9 @@ export function routeSubcommandHelp(
     if (arg.startsWith('-')) {
       // Only a value-taking option advances the command-path cursor. Inline
       // values (for example, --event=audit) are already part of this token.
-      const consumesNextToken = command.options.some((candidate) =>
-        (candidate.short === arg || candidate.long === arg)
-        && (candidate.required || candidate.optional),
+      const consumesNextToken = command.options.some(
+        (candidate) =>
+          (candidate.short === arg || candidate.long === arg) && (candidate.required || candidate.optional),
       );
       if (consumesNextToken && !arg.includes('=')) index += 1;
       continue;

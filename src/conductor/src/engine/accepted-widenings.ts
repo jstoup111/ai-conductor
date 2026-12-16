@@ -912,9 +912,7 @@ export function renderOverScopeDecisionBlock(
   if (pending.length) {
     parts.push(`Blocking criteria awaiting a decision: ${pending.map((f) => f.criterion).join(', ')}.`);
     const explanations = pending.flatMap((finding) =>
-      !isPersistedOffer(finding) && finding.pendingReason
-        ? [`${finding.criterion}: ${finding.pendingReason}`]
-        : [],
+      !isPersistedOffer(finding) && finding.pendingReason ? [`${finding.criterion}: ${finding.pendingReason}`] : [],
     );
     if (explanations.length) parts.push(`Policy authority pending: ${explanations.join(' ')}`);
     parts.push(

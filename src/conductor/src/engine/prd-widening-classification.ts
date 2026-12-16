@@ -105,10 +105,15 @@ export function classifyPrdWidening(input: PrdWideningClassificationInput): PrdW
     return { kind: 'unresolved', reason: 'uncertain-relation' };
   }
   if (!input.relation.caseId) return { kind: 'unresolved', reason: 'missing-relation' };
-  const decision = selectEffectivePrdWideningDecision(input.relation.caseId, input.decisions, {
-    criterion: input.criterion,
-    evidence: input.evidence ?? '',
-  }, input.currentPolicyAuthority);
+  const decision = selectEffectivePrdWideningDecision(
+    input.relation.caseId,
+    input.decisions,
+    {
+      criterion: input.criterion,
+      evidence: input.evidence ?? '',
+    },
+    input.currentPolicyAuthority,
+  );
   if (!decision) return { kind: 'unresolved', reason: 'missing-decision' };
   return decision.authority === 'accept'
     ? { kind: 'accepted', decisionId: decision.id }

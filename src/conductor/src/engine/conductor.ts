@@ -846,17 +846,21 @@ export function extractProposedPolicyQuantity(
     .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
     .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined);
   const unique = values.filter(
-    (value, index) => values.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index,
+    (value, index) =>
+      values.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index,
   );
-  const destinations = [...scope.matchAll(
-    /\b(?:to|into)\s+(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi,
-  )]
+  const destinations = [
+    ...scope.matchAll(/\b(?:to|into)\s+(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi),
+  ]
     .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
     .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined)
-    .filter((value, index, all) => all.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index);
-  const sources = [...scope.matchAll(
-    /\bfrom\s+(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi,
-  )]
+    .filter(
+      (value, index, all) =>
+        all.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index,
+    );
+  const sources = [
+    ...scope.matchAll(/\bfrom\s+(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi),
+  ]
     .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
     .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined);
   if (
@@ -5270,6 +5274,7 @@ export class Conductor {
     // Reasons are presentation-only: they explain why automation stopped,
     // but never become authority or alter a finding's stable identity.
     const pendingPolicyReasons = new Map<string, string>();
+    let currentPolicyAuthority: Array<{ sourceId: string; revision: string; passage: string }> = [];
     if (eligible.length) {
       const target = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
         (result) => result.stdout.trim(),
@@ -5333,12 +5338,12 @@ export class Conductor {
       // deliberately removed from automatic consideration.
       const currentEvidence = evidence.filter((item) => {
         const validity = evaluatePolicyGrantValidity({
-            revision: item.revision,
-            now: this.now(),
-            expiresAt: item.expiresAt,
-            endsWhenAll: item.endsWhenAll,
-            approvalHistoryVerified: true,
-          });
+          revision: item.revision,
+          now: this.now(),
+          expiresAt: item.expiresAt,
+          endsWhenAll: item.endsWhenAll,
+          approvalHistoryVerified: true,
+        });
         if (validity.kind === 'valid') return true;
         const reason =
           validity.kind === 'unresolved'
@@ -5349,6 +5354,11 @@ export class Conductor {
         for (const finding of eligible) pendingPolicyReasons.set(finding.criterion, reason);
         return false;
       });
+      currentPolicyAuthority = currentEvidence.map((item) => ({
+        sourceId: item.sourceId,
+        revision: item.revision,
+        passage: item.passage,
+      }));
       const baseRules = currentEvidence.map((item, index): PolicyRule => ({
         id: `${item.sourceId}:${index}`,
         kind: classifyPrdPolicyClause(item.passage),
@@ -5451,9 +5461,10 @@ export class Conductor {
         // current relation yet.  That is sufficient provenance to evaluate a
         // deterministic policy; after saving the decision below we bind the
         // source to this case so the common projection can consume it.
-        const caseRecord = relation?.kind === 'same-case'
-          ? caseRows.find((candidate) => candidate.id === relation.caseId)
-          : caseRows.find((candidate) => candidate.originalSources.some((source) => source.sourceId === sourceId));
+        const caseRecord =
+          relation?.kind === 'same-case'
+            ? caseRows.find((candidate) => candidate.id === relation.caseId)
+            : caseRows.find((candidate) => candidate.originalSources.some((source) => source.sourceId === sourceId));
         const original =
           caseRecord?.originalSources.find((source) => source.sourceId === sourceId) ?? caseRecord?.originalSources[0];
         const policyCase = isPrdAuditNoOwnerOrdinal(finding.criterion)
@@ -5517,24 +5528,41 @@ export class Conductor {
               ],
               relationships: [
                 ...current.relationships.filter((entry) => entry.currentSourceId !== sourceId),
-                { currentSourceId: sourceId, kind: 'same-case' as const, caseId: current.id, reason: 'policy decision bound to original evidence' },
+                {
+                  currentSourceId: sourceId,
+                  kind: 'same-case' as const,
+                  caseId: current.id,
+                  reason: 'policy decision bound to original evidence',
+                },
               ],
             };
-            return { value: true, nextState: withPrdWideningCases(stored, rows.map((row) => row.id === current.id ? next : row)) };
+            return {
+              value: true,
+              nextState: withPrdWideningCases(
+                stored,
+                rows.map((row) => (row.id === current.id ? next : row)),
+              ),
+            };
           });
           if (!binding.ok || !binding.value) {
             return {
-              kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
+              kind: 'halt',
+              haltClass: OVER_SCOPE_HALT_CLASS,
               detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
-              findings: [], undecided: [], refused: [],
+              findings: [],
+              undecided: [],
+              refused: [],
             };
           }
           const refreshedCases = await caseStore.read();
           if (!refreshedCases.ok) {
             return {
-              kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
+              kind: 'halt',
+              haltClass: OVER_SCOPE_HALT_CLASS,
               detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
-              findings: [], undecided: [], refused: [],
+              findings: [],
+              undecided: [],
+              refused: [],
             };
           }
           caseRows = prdWideningCasesForState(refreshedCases.state);
@@ -5560,11 +5588,7 @@ export class Conductor {
       refreshedDecisions.kind === 'valid' ? refreshedDecisions.state.decisions : [],
       caseRows,
       pendingPolicyReasons,
-      currentEvidence.map((item) => ({
-        sourceId: item.sourceId,
-        revision: item.revision,
-        passage: item.passage,
-      })),
+      currentPolicyAuthority,
     );
     // D8: recorded decisions project into the verdict artifact whichever way
     // the route went. A halted route carries the same findings — including the
@@ -5655,14 +5679,18 @@ export class Conductor {
       const reportFinding = typed.report.findings.find((candidate) => candidate.criterion === finding.criterion);
       const evidence = reportFinding?.evidence ?? finding.summary;
       const sourceId = reportFinding ? prdWideningSourceId(reportFinding) : undefined;
-      const caseId = sourceId === undefined ? undefined : caseRows.find(
-        (candidate) =>
-          candidate.currentSources.some((source) => source.sourceId === sourceId) ||
-          candidate.originalSources.some((source) => source.sourceId === sourceId),
-      )?.id;
-      const findingId = isPrdAuditNoOwnerOrdinal(finding.criterion) && caseId !== undefined
-        ? createHash('sha256').update(`${feature.repository}\0${feature.feature}\0${caseId}`).digest('hex')
-        : policyFindingIdentity(finding.criterion, evidence);
+      const caseId =
+        sourceId === undefined
+          ? undefined
+          : caseRows.find(
+              (candidate) =>
+                candidate.currentSources.some((source) => source.sourceId === sourceId) ||
+                candidate.originalSources.some((source) => source.sourceId === sourceId),
+            )?.id;
+      const findingId =
+        isPrdAuditNoOwnerOrdinal(finding.criterion) && caseId !== undefined
+          ? createHash('sha256').update(`${feature.repository}\0${feature.feature}\0${caseId}`).digest('hex')
+          : policyFindingIdentity(finding.criterion, evidence);
       await this.events.emit({
         type: 'prd_policy_finding_observed',
         findingId,

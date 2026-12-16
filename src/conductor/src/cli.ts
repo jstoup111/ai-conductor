@@ -936,7 +936,8 @@ export function createProgram(): Command {
         '  conduct task status                Show rows for the execution child\n' +
         '  conduct task start rem-fr10-1      Start task with alphanumeric id\n',
     );
-  program.command('prd-policy-revise')
+  program
+    .command('prd-policy-revise')
     .description('Interactively supersede one recorded automatic policy decision')
     .requiredOption('--feature <slug>')
     .requiredOption('--decision <id>')

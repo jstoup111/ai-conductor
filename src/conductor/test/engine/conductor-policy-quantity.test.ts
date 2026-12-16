@@ -7,9 +7,9 @@ describe('proposed PRD policy quantities', () => {
     expect(
       extractProposedPolicyQuantity('Increase task allowance from 10 tasks to 20 tasks.', 'task allowance'),
     ).toEqual({ proposed: 20, unit: 'tasks' });
-    expect(
-      extractProposedPolicyQuantity('Increase task allowance from 10-task to 20-task.', 'task allowance'),
-    ).toEqual({ proposed: 20, unit: 'tasks' });
+    expect(extractProposedPolicyQuantity('Increase task allowance from 10-task to 20-task.', 'task allowance')).toEqual(
+      { proposed: 20, unit: 'tasks' },
+    );
   });
 
   it('does not compare a quantity from another setting or an ambiguous proposal', () => {

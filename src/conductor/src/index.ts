@@ -94,6 +94,7 @@ import {
   dispatchDecideGrantCommand,
   detectHaltClearCommand,
   detectKickbackBudgetCommand,
+  detectPrdPolicyReviseCommand,
   detectStackLandCommand,
   detectStackRoundsCommand,
   dispatchStackRoundsIfDetected,

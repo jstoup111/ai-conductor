@@ -460,8 +460,13 @@ describe('typed PRD widening routing', () => {
     if (!offered.ok) throw new Error('expected first-seen offer');
     const originalCaseId = prdWideningCasesForState(offered.state)[0]!.id;
     const saved = await decisions.append({
-      criterion: 'NC.1', authority: 'accept', rationale: 'Explicit written permission.', actor: 'policy',
-      operator: 'ai-conductor-policy-engine', origin: 'explicit-policy', finding: evidence,
+      criterion: 'NC.1',
+      authority: 'accept',
+      rationale: 'Explicit written permission.',
+      actor: 'policy',
+      operator: 'ai-conductor-policy-engine',
+      origin: 'explicit-policy',
+      finding: evidence,
       evidence: { sourceId: 'plan', revision: 'base', passage: 'Permit the local notice.', scope: 'prd-audit' },
       originalCaseId,
       originalSource: { id: source, snapshot: evidence },
@@ -473,13 +478,24 @@ describe('typed PRD widening routing', () => {
       const next = {
         ...original,
         currentSources: [{ sourceId: source, snapshot: evidence, recordedAt: '2026-12-16T00:00:00.000Z' }],
-        relationships: [{ currentSourceId: source, kind: 'same-case' as const, caseId: original.id, reason: 'policy decision bound to original evidence' }],
+        relationships: [
+          {
+            currentSourceId: source,
+            kind: 'same-case' as const,
+            caseId: original.id,
+            reason: 'policy decision bound to original evidence',
+          },
+        ],
       };
       return { value: true, nextState: withPrdWideningCases(state, [next]) };
     });
     expect(bound).toMatchObject({ ok: true, value: true });
     await expect(cases.read()).resolves.toMatchObject({
-      state: { prdWideningCases: [expect.objectContaining({ relationships: [expect.objectContaining({ kind: 'same-case' })] })] },
+      state: {
+        prdWideningCases: [
+          expect.objectContaining({ relationships: [expect.objectContaining({ kind: 'same-case' })] }),
+        ],
+      },
     });
   });
 

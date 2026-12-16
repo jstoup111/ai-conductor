@@ -5018,28 +5018,28 @@ export async function classifyPrdAuditWideningProjection(
     } else {
       // Story findings do not need an NC case before policy history exists.
       // Recover the worktree identity so completion still reads that history.
-      const feature = featureRead.feature ?? await resolveBuildReviewFeatureIdentity(dir);
+      const feature = featureRead.feature ?? (await resolveBuildReviewFeatureIdentity(dir));
       if (feature === undefined) {
         evidenceFault = 'corrupt-case-store';
       } else {
-      const caseStore = new RemediationCaseStore(dir, feature);
-      const caseRead = await caseStore.read();
-      if (!caseRead.ok) {
-        if (featureRead.feature !== undefined) evidenceFault = 'corrupt-case-store';
-      } else {
-        cases = prdWideningCasesForState(caseRead.state);
-        const decisionStore = new AcceptedWideningDecisionStore(dir, {
-          version: 1,
-          repository: feature.repository,
-          feature: feature.feature,
-        });
-        const decisionRead = await decisionStore.read();
-        if (decisionRead.kind === 'valid') {
-          decisions = decisionRead.state.decisions;
-        } else if (decisionRead.kind !== 'absent') {
-          evidenceFault = 'corrupt-decision-store';
+        const caseStore = new RemediationCaseStore(dir, feature);
+        const caseRead = await caseStore.read();
+        if (!caseRead.ok) {
+          if (featureRead.feature !== undefined) evidenceFault = 'corrupt-case-store';
+        } else {
+          cases = prdWideningCasesForState(caseRead.state);
+          const decisionStore = new AcceptedWideningDecisionStore(dir, {
+            version: 1,
+            repository: feature.repository,
+            feature: feature.feature,
+          });
+          const decisionRead = await decisionStore.read();
+          if (decisionRead.kind === 'valid') {
+            decisions = decisionRead.state.decisions;
+          } else if (decisionRead.kind !== 'absent') {
+            evidenceFault = 'corrupt-decision-store';
+          }
         }
-      }
       }
     }
   }

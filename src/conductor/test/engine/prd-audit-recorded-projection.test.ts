@@ -158,14 +158,17 @@ describe('PRD-audit recorded disposition projection', () => {
       feature: 'recorded-projection',
     });
     const saved = await decisions.append({
-      criterion: 'S1.1', authority: 'accept', rationale: 'The operator accepted this story finding.', operator: 'operator',
+      criterion: 'S1.1',
+      authority: 'accept',
+      rationale: 'The operator accepted this story finding.',
+      operator: 'operator',
     });
     if (!saved.ok) throw new Error(`decision save failed: ${saved.reason}`);
-    await expect(classifyPrdAuditWideningProjection(
-      projectRoot,
-      new Map([['S1.1', 'outside-visible']]),
-      [{ criterion: 'S1.1', grade: 'OVER_SCOPE', evidence: 'src/unplanned.ts:1', prdIds: [] }],
-    )).resolves.toEqual(new Map([['S1.1', expect.objectContaining({ kind: 'accepted' })]]));
+    await expect(
+      classifyPrdAuditWideningProjection(projectRoot, new Map([['S1.1', 'outside-visible']]), [
+        { criterion: 'S1.1', grade: 'OVER_SCOPE', evidence: 'src/unplanned.ts:1', prdIds: [] },
+      ]),
+    ).resolves.toEqual(new Map([['S1.1', expect.objectContaining({ kind: 'accepted' })]]));
   });
 
   it('keeps a failed replacement projection routing-blocking without losing the durable reversal', async () => {

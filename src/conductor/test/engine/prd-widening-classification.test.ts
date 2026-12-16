@@ -105,16 +105,26 @@ describe('classifyPrdWidening', () => {
       evidence: { sourceId: 'plan', revision: 'base', passage: 'May display local notice.', scope: 'local' },
     };
     expect(
-      selectEffectivePrdWideningDecision(undefined, [acceptedPolicy], {
-        criterion: 'S1.1',
-        evidence: 'Different behavior under the same story criterion.',
-      }, [acceptedPolicy.evidence]),
+      selectEffectivePrdWideningDecision(
+        undefined,
+        [acceptedPolicy],
+        {
+          criterion: 'S1.1',
+          evidence: 'Different behavior under the same story criterion.',
+        },
+        [acceptedPolicy.evidence],
+      ),
     ).toBeUndefined();
     expect(
-      selectEffectivePrdWideningDecision(undefined, [{ ...decision, criterion: 'S1.1', originalCaseId: undefined }], {
-        criterion: 'S1.1',
-        evidence: 'Different behavior under the same story criterion.',
-      }, []),
+      selectEffectivePrdWideningDecision(
+        undefined,
+        [{ ...decision, criterion: 'S1.1', originalCaseId: undefined }],
+        {
+          criterion: 'S1.1',
+          evidence: 'Different behavior under the same story criterion.',
+        },
+        [],
+      ),
     ).toMatchObject({ id: 'd1' });
   });
 
@@ -142,10 +152,15 @@ describe('classifyPrdWidening', () => {
       evidence: { sourceId: 'approved-plan', revision: 'base', passage: 'May do this.', scope: 'local' },
     };
     expect(
-      selectEffectivePrdWideningDecision(undefined, [humanAccept, humanRefuse, laterPolicy], {
-        criterion: 'S1.1',
-        evidence,
-      }, [laterPolicy.evidence]),
+      selectEffectivePrdWideningDecision(
+        undefined,
+        [humanAccept, humanRefuse, laterPolicy],
+        {
+          criterion: 'S1.1',
+          evidence,
+        },
+        [laterPolicy.evidence],
+      ),
     ).toMatchObject({ id: 'human-refuse', authority: 'refuse' });
   });
 
@@ -164,9 +179,7 @@ describe('classifyPrdWidening', () => {
       findingId: policyFindingIdentity('S1.1', evidence),
       evidence: { sourceId: 'plan', revision: 'old-base', passage: 'May display local notice.', scope: 'local' },
     };
-    expect(
-      selectEffectivePrdWideningDecision(undefined, [policy], { criterion: 'S1.1', evidence }),
-    ).toBeUndefined();
+    expect(selectEffectivePrdWideningDecision(undefined, [policy], { criterion: 'S1.1', evidence })).toBeUndefined();
     expect(
       selectEffectivePrdWideningDecision(undefined, [policy], { criterion: 'S1.1', evidence }, [
         { ...policy.evidence, revision: 'new-base' },

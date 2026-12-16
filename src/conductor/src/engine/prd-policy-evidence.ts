@@ -43,7 +43,9 @@ export function extractPolicyGrantLifetime(passage: string): {
   readonly expiresAt?: string;
   readonly endsWhenAll?: readonly string[];
 } {
-  const expiry = passage.match(/\b(?:expires?|ends?)\s+(?:on|at)\s+(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?)/i);
+  const expiry = passage.match(
+    /\b(?:expires?|ends?)\s+(?:on|at)\s+(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?)/i,
+  );
   const completion = passage.match(/\b(?:ends?|expires?)\s+when\s+(.+?)\s+pass(?:es|ed)?\.?$/i);
   const endsWhenAll = completion?.[1]
     ?.replace(/^both\s+/i, '')
@@ -84,8 +86,14 @@ export function normalizePolicyUnit(unit: string | undefined): string | undefine
   if (unit === undefined) return undefined;
   const value = unit.toLowerCase();
   const canonical: Record<string, string> = {
-    task: 'tasks', tasks: 'tasks', minute: 'minutes', minutes: 'minutes',
-    hour: 'hours', hours: 'hours', item: 'items', items: 'items',
+    task: 'tasks',
+    tasks: 'tasks',
+    minute: 'minutes',
+    minutes: 'minutes',
+    hour: 'hours',
+    hours: 'hours',
+    item: 'items',
+    items: 'items',
   };
   return canonical[value];
 }
@@ -99,7 +107,10 @@ export async function loadTrustedComposerPolicyEvidence(input: {
   readonly feature: string;
   readonly targetRevision: string;
   readonly git: TrustedPolicyGit;
-}): Promise<{ readonly approvals: readonly TrustedComposerPolicyApproval[]; readonly sources: readonly TrustedPolicySource[] }> {
+}): Promise<{
+  readonly approvals: readonly TrustedComposerPolicyApproval[];
+  readonly sources: readonly TrustedPolicySource[];
+}> {
   const path = `.docs/composer-runs/${input.feature}.json`;
   let serialized: string | undefined;
   try {
@@ -114,8 +125,7 @@ export async function loadTrustedComposerPolicyEvidence(input: {
   } catch {
     return { approvals: [], sources: [] };
   }
-  if (record.slug !== input.feature || record.needsReconfirm.length > 0)
-    return { approvals: [], sources: [] };
+  if (record.slug !== input.feature || record.needsReconfirm.length > 0) return { approvals: [], sources: [] };
   const sources: TrustedPolicySource[] = [];
   for (const [step, value] of Object.entries(record.steps)) {
     if (value?.state !== 'accepted') continue;
