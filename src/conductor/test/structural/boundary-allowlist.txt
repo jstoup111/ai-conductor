@@ -41,6 +41,7 @@ engine/build-progress-watcher.ts -> filesystem
 engine/build-review-adjudication-artifact-facts.ts -> filesystem
 engine/build-review-adjudication-coordinator.ts -> clock
 engine/build-review-adjudication-coordinator.ts -> filesystem
+engine/build-review-aggregate-coverage.ts -> filesystem
 engine/build-review-cli.ts -> clock
 engine/build-review-cli.ts -> filesystem
 engine/build-review-disposition.ts -> filesystem
