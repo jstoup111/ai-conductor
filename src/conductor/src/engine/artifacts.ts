@@ -66,6 +66,7 @@ import { BUILD_REVIEW_RUBRIC_IDS } from './build-review-registry.js';
 import {
   buildReviewThresholds,
   resolveEffectiveBuildReviewVerdict,
+  resolveBuildReviewFeatureIdentity,
   type BuildReviewEffectiveResolverDeps,
   type BuildReviewEffectiveResolution,
 } from './build-review-effective.js';
@@ -5014,17 +5015,23 @@ export async function classifyPrdAuditWideningProjection(
     const featureRead = await readRemediationCaseStoreFeature(dir);
     if (!featureRead.ok) {
       evidenceFault = 'corrupt-case-store';
-    } else if (featureRead.feature !== undefined) {
-      const caseStore = new RemediationCaseStore(dir, featureRead.feature);
+    } else {
+      // Story findings do not need an NC case before policy history exists.
+      // Recover the worktree identity so completion still reads that history.
+      const feature = featureRead.feature ?? await resolveBuildReviewFeatureIdentity(dir);
+      if (feature === undefined) {
+        evidenceFault = 'corrupt-case-store';
+      } else {
+      const caseStore = new RemediationCaseStore(dir, feature);
       const caseRead = await caseStore.read();
       if (!caseRead.ok) {
-        evidenceFault = 'corrupt-case-store';
+        if (featureRead.feature !== undefined) evidenceFault = 'corrupt-case-store';
       } else {
         cases = prdWideningCasesForState(caseRead.state);
         const decisionStore = new AcceptedWideningDecisionStore(dir, {
           version: 1,
-          repository: featureRead.feature.repository,
-          feature: featureRead.feature.feature,
+          repository: feature.repository,
+          feature: feature.feature,
         });
         const decisionRead = await decisionStore.read();
         if (decisionRead.kind === 'valid') {
@@ -5032,6 +5039,7 @@ export async function classifyPrdAuditWideningProjection(
         } else if (decisionRead.kind !== 'absent') {
           evidenceFault = 'corrupt-decision-store';
         }
+      }
       }
     }
   }

@@ -65,6 +65,7 @@ import {
   prdWideningCasesForState,
   readRemediationCaseStoreFeature,
   RemediationCaseStore,
+  withPrdWideningCases,
   type RemediationCaseFeatureIdentity,
 } from './remediation-case-store.js';
 import {
@@ -5257,7 +5258,7 @@ export class Conductor {
         refused: [],
       };
     }
-    const caseRows = prdWideningCasesForState(cases.state);
+    let caseRows = prdWideningCasesForState(cases.state);
     // Policy authority is deliberately resolved here, after reconciliation and
     // before the common router.  The approval receipt belongs to the daemon
     // baseline; never infer authority from the mutable candidate worktree.
@@ -5445,8 +5446,13 @@ export class Conductor {
         const relation = relationRecord?.relationships
           .filter((relationship) => relationship.currentSourceId === sourceId)
           .at(-1);
-        const caseRecord =
-          relation?.kind === 'same-case' ? caseRows.find((candidate) => candidate.id === relation.caseId) : undefined;
+        // On its first observation an NC source has an immutable offer but no
+        // current relation yet.  That is sufficient provenance to evaluate a
+        // deterministic policy; after saving the decision below we bind the
+        // source to this case so the common projection can consume it.
+        const caseRecord = relation?.kind === 'same-case'
+          ? caseRows.find((candidate) => candidate.id === relation.caseId)
+          : caseRows.find((candidate) => candidate.originalSources.some((source) => source.sourceId === sourceId));
         const original =
           caseRecord?.originalSources.find((source) => source.sourceId === sourceId) ?? caseRecord?.originalSources[0];
         const policyCase = isPrdAuditNoOwnerOrdinal(finding.criterion)
@@ -5496,6 +5502,41 @@ export class Conductor {
             undecided: [],
             refused: [],
           };
+        }
+        if (isPrdAuditNoOwnerOrdinal(finding.criterion) && caseRecord && relation?.kind !== 'same-case') {
+          const binding = await caseStore.mutate(async (stored) => {
+            const rows = prdWideningCasesForState(stored);
+            const current = rows.find((candidate) => candidate.id === caseRecord.id);
+            if (!current) return { value: false };
+            const next = {
+              ...current,
+              currentSources: [
+                ...current.currentSources.filter((entry) => entry.sourceId !== sourceId),
+                { sourceId, snapshot: finding.evidence, recordedAt: this.now().toISOString() },
+              ],
+              relationships: [
+                ...current.relationships.filter((entry) => entry.currentSourceId !== sourceId),
+                { currentSourceId: sourceId, kind: 'same-case' as const, caseId: current.id, reason: 'policy decision bound to original evidence' },
+              ],
+            };
+            return { value: true, nextState: withPrdWideningCases(stored, rows.map((row) => row.id === current.id ? next : row)) };
+          });
+          if (!binding.ok || !binding.value) {
+            return {
+              kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
+              detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
+              findings: [], undecided: [], refused: [],
+            };
+          }
+          const refreshedCases = await caseStore.read();
+          if (!refreshedCases.ok) {
+            return {
+              kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
+              detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
+              findings: [], undecided: [], refused: [],
+            };
+          }
+          caseRows = prdWideningCasesForState(refreshedCases.state);
         }
       }
     }

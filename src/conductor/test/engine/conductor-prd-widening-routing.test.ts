@@ -40,6 +40,8 @@ import { writeState } from '../../src/engine/state.js';
 import { persistPrdWideningOffers } from '../../src/engine/prd-widening-offers.js';
 import {
   RemediationCaseStore,
+  prdWideningCasesForState,
+  withPrdWideningCases,
   type RemediationCasePrdWideningRecord,
 } from '../../src/engine/remediation-case-store.js';
 import { prdWideningSourceId } from '../../src/engine/prd-widening-context.js';
@@ -447,6 +449,39 @@ describe('typed PRD widening routing', () => {
       { attemptId: `typed-${criterion}`, codeStamp: null },
     );
   }
+
+  it('binds a first-seen no-owner policy outcome to its offered evidence after saving the decision', async () => {
+    const feature = { version: 1 as const, repository: '/fixture/repository', feature: 'prd-widening-routing' };
+    const evidence = 'The original user-visible widening.';
+    const source = sourceId(evidence);
+    const decisions = new AcceptedWideningDecisionStore(projectRoot, feature);
+    const cases = new RemediationCaseStore(projectRoot, { ...feature, version: 'v1' });
+    const offered = await cases.read();
+    if (!offered.ok) throw new Error('expected first-seen offer');
+    const originalCaseId = prdWideningCasesForState(offered.state)[0]!.id;
+    const saved = await decisions.append({
+      criterion: 'NC.1', authority: 'accept', rationale: 'Explicit written permission.', actor: 'policy',
+      operator: 'ai-conductor-policy-engine', origin: 'explicit-policy', finding: evidence,
+      evidence: { sourceId: 'plan', revision: 'base', passage: 'Permit the local notice.', scope: 'prd-audit' },
+      originalCaseId,
+      originalSource: { id: source, snapshot: evidence },
+    });
+    if (!saved.ok) throw new Error(`policy save failed: ${saved.reason}`);
+    const bound = await cases.mutate(async (state) => {
+      const rows = prdWideningCasesForState(state);
+      const original = rows[0]!;
+      const next = {
+        ...original,
+        currentSources: [{ sourceId: source, snapshot: evidence, recordedAt: '2026-12-16T00:00:00.000Z' }],
+        relationships: [{ currentSourceId: source, kind: 'same-case' as const, caseId: original.id, reason: 'policy decision bound to original evidence' }],
+      };
+      return { value: true, nextState: withPrdWideningCases(state, [next]) };
+    });
+    expect(bound).toMatchObject({ ok: true, value: true });
+    await expect(cases.read()).resolves.toMatchObject({
+      state: { prdWideningCases: [expect.objectContaining({ relationships: [expect.objectContaining({ kind: 'same-case' })] })] },
+    });
+  });
 
   async function writeTypedStoryOverScope(criterionId: string, evidence: string): Promise<void> {
     const match = /^S(\d+)\.(\d+)$/.exec(criterionId);
