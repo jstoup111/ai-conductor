@@ -1,4 +1,4 @@
-// Covers: task:5, task:6, task:9, task:10
+// Covers: task:2, task:5, task:6, task:9, task:10
 import { describe, expect, it } from 'vitest';
 import { classifyPrdPolicyClause, evaluatePrdWideningPolicy } from '../../src/engine/prd-widening-policy.js';
 
@@ -118,5 +118,26 @@ describe('PRD widening policy', () => {
         prohibition,
       ]),
     ).toMatchObject({ kind: 'refuse', rule: prohibition });
+  });
+
+  it('refuses removal of a behavior the independently accepted plan requires', () => {
+    const requirement = {
+      id: 'accepted-plan:duration',
+      kind: 'requirement' as const,
+      subject: 'duration field',
+      scope: 'prd-audit',
+      passage: 'The accepted plan must retain the duration field.',
+    };
+    expect(
+      evaluatePrdWideningPolicy(
+        {
+          subject: 'remove the duration field',
+          scope: 'prd-audit',
+          behaviors: ['duration field'],
+          removal: true,
+        },
+        [requirement],
+      ),
+    ).toMatchObject({ kind: 'refuse', rule: requirement });
   });
 });
