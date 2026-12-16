@@ -259,58 +259,69 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
         availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
       },
     ]);
-    const runner = new DefaultStepRunner(provider, 'dead-turn-rubric', root, {
-      mode: 'auto',
-      config: {
-        provider_dead_turn: { warn_after_minutes: 1, end_after_minutes: 2, poll_seconds: 30 },
-      } as any,
-      providerExecution: { configuredProviders: ['codex', 'fallback'], runtimes, sessions: new ProviderSessionStore() },
-      providerDeadTurnSampler: { sample: vi.fn(async () => 0) },
-      providerDeadTurnMonitor: {
-        now: clock.now,
-        setInterval: clock.setInterval as any,
-        clearInterval: clock.clearInterval as any,
+    const run = withFeatureEventPersistence({
+      worktreePath: root,
+      globalEvents: new ConductorEventEmitter(),
+      run: (featureEvents) => {
+        const runner = new DefaultStepRunner(provider, 'dead-turn-rubric', root, {
+          mode: 'auto',
+          events: featureEvents,
+          config: {
+            provider_dead_turn: { warn_after_minutes: 1, end_after_minutes: 2, poll_seconds: 30 },
+          } as any,
+          providerExecution: {
+            configuredProviders: ['codex', 'fallback'],
+            runtimes,
+            sessions: new ProviderSessionStore(),
+          },
+          providerDeadTurnSampler: { sample: vi.fn(async () => 0) },
+          providerDeadTurnMonitor: {
+            now: clock.now,
+            setInterval: clock.setInterval as any,
+            clearInterval: clock.clearInterval as any,
+          },
+        });
+        return (
+          runner as unknown as { dispatchBuildReviewRubric: (...args: unknown[]) => Promise<unknown> }
+        ).dispatchBuildReviewRubric(
+          {
+            rubric: 'security',
+            skillName: 'build-review-security',
+            policy: {
+              enabled: true,
+              llm_provider: ['codex', 'fallback'],
+              timeout_seconds: timeoutSeconds,
+              model: 'gpt-5.6-sol',
+              effort: 'medium',
+              model_fallback_ladder: ['gpt-5.6-sol'],
+              max_retries: 1,
+              escalate: false,
+              min_confidence: 0,
+            },
+          },
+          {
+            rubric: 'security',
+            contractVersion: 'v4',
+            projectionVersion: 'v4',
+            lapId: 'lap-dead-turn',
+            snapshotDigest: 'sha256:snapshot',
+            contentDigest: 'sha256:content',
+            digest: 'sha256:projection',
+            mergeBase: 'base',
+            headSha: 'head',
+            changedFiles: [],
+            reviewScope: { mode: 'full', deltaHunks: [] },
+            repairContext: [],
+            removalContext: { deletedFiles: [], removedDeclarations: [], removedMembers: [] },
+          },
+          'S',
+          undefined,
+          undefined,
+          undefined,
+        );
       },
     });
-    const run = (
-      runner as unknown as { dispatchBuildReviewRubric: (...args: unknown[]) => Promise<unknown> }
-    ).dispatchBuildReviewRubric(
-      {
-        rubric: 'security',
-        skillName: 'build-review-security',
-        policy: {
-          enabled: true,
-          llm_provider: ['codex', 'fallback'],
-          timeout_seconds: timeoutSeconds,
-          model: 'gpt-5.6-sol',
-          effort: 'medium',
-          model_fallback_ladder: ['gpt-5.6-sol'],
-          max_retries: 1,
-          escalate: false,
-          min_confidence: 0,
-        },
-      },
-      {
-        rubric: 'security',
-        contractVersion: 'v4',
-        projectionVersion: 'v4',
-        lapId: 'lap-dead-turn',
-        snapshotDigest: 'sha256:snapshot',
-        contentDigest: 'sha256:content',
-        digest: 'sha256:projection',
-        mergeBase: 'base',
-        headSha: 'head',
-        changedFiles: [],
-        reviewScope: { mode: 'full', deltaHunks: [] },
-        repairContext: [],
-        removalContext: { deletedFiles: [], removedDeclarations: [], removedMembers: [] },
-      },
-      'S',
-      undefined,
-      undefined,
-      undefined,
-    );
-    return { clock, provider, fallbackProvider, started: await started.promise, run };
+    return { root, clock, provider, fallbackProvider, started: await started.promise, run };
   }
 
   it('ends one silent idle attempt as provider-timeout and records warn then end_attempt', async () => {
@@ -418,15 +429,31 @@ describe('provider dead-turn supervision at the DefaultStepRunner boundary', () 
     await fixture.clock.advance(2 * 60_000);
     expect(fixture.started.abortSignal?.aborted).toBe(true);
     await fixture.run;
+    expect((await deadTurnEvents(fixture.root)).map((event) => event.action)).toContain('end_attempt');
     expect(fixture.provider.invoke).toHaveBeenCalledOnce();
     expect(fixture.fallbackProvider.invoke).not.toHaveBeenCalled();
   });
 
   it('keeps a rubric deadline distinct from a provider dead-turn timeout', async () => {
-    const fixture = await rubricHarness(0.001);
-    const result = await fixture.run;
-    expect(fixture.started.abortSignal?.aborted).toBe(true);
-    expect(JSON.stringify(result)).not.toContain('provider-timeout');
+    // The rubric deadline is a wall-clock timer inside the dispatcher. Fake only
+    // that timer so it fires after the provider has started: a real deadline
+    // short enough to wait for can expire before the invocation begins, and
+    // the dispatcher then correctly never invokes the provider at all.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const fixture = await rubricHarness(60);
+      expect(fixture.started.abortSignal?.aborted).toBe(false);
+      vi.advanceTimersByTime(60_000);
+      expect(fixture.started.abortSignal?.aborted).toBe(true);
+      const result = await fixture.run;
+      expect(fixture.provider.invoke).toHaveBeenCalledOnce();
+      // The monitor's injected clock never moved, so the deadline alone ended
+      // this candidate: the dead-turn watchdog recorded nothing for it.
+      expect(await deadTurnEvents(fixture.root)).toEqual([]);
+      expect(JSON.stringify(result)).not.toContain('provider-timeout');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not end a provider whose CPU grows enough to restart every idle episode', async () => {
