@@ -15,6 +15,7 @@ import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import { INTAKE_OUTCOMES_RELATIVE_PATH } from '../../../src/engine/engineer/outcome-staging.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const execFile = promisify(execFileCb);
 
@@ -67,12 +68,17 @@ async function writeRegistry(): Promise<void> {
   await writeFile(registryPath, JSON.stringify(records, null, 2), 'utf-8');
 }
 
+const assignment = claimAssignmentFixture();
+
 async function fakeGh(args: string[]): Promise<{ stdout: string }> {
   if (args[0] === 'pr' && args[1] === 'view') {
     return { stdout: JSON.stringify({ state: 'OPEN', mergedAt: null }) };
   }
   if (args[0] === 'issue' && args[1] === 'list') {
     return { stdout: JSON.stringify([]) };
+  }
+  if (assignment.matchesAssigneeRead(args)) {
+    return assignment.assigneeResponse();
   }
   return { stdout: JSON.stringify({}) };
 }
@@ -90,6 +96,7 @@ function captureOpts(extra: Partial<DispatchEngineerOpts> = {}): {
     gh: fakeGh as DispatchEngineerOpts['gh'],
     print: (s) => out.push(s),
     printErr: (s) => err.push(s),
+    intakeResolveActor: assignment.intakeResolveActor,
     ...extra,
   };
   return { out, err, opts };

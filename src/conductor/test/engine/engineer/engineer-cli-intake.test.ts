@@ -23,6 +23,7 @@ import { computeReviewedDigest, renderPlanReviewArtifact } from '../../../src/en
 import type { HandoffDeps } from '../../../src/engine/engineer/handoff.js';
 import type { InteractiveGithubOperationConfirmation } from '../../../src/engine/github-operation-approval.js';
 import type { GithubIssueTarget } from '../../../src/engine/github-operations.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const execFile = promisify(execFileCb);
 
@@ -31,9 +32,10 @@ const execFile = promisify(execFileCb);
 function makeGh(
   issuesByRepo: Record<string, Array<{ number: number; title: string; body: string; labels?: string[] }>>,
   rejectOperation?: 'comment' | 'close',
-  assignees: Array<{ login: string }> = [{ login: 'test-owner' }],
+  assignees?: Array<{ login: string }>,
 ) {
   const calls: string[][] = [];
+  const assignment = claimAssignmentFixture(assignees ? { assignees: { assignees } } : {});
   const gh = async (args: string[], opts: { cwd: string }) => {
     calls.push(args);
     if (args[0] === 'issue' && args[1] === rejectOperation) {
@@ -54,8 +56,8 @@ function makeGh(
         ),
       };
     }
-    if (args[0] === 'issue' && args[1] === 'view' && args.includes('assignees')) {
-      return { stdout: JSON.stringify({ assignees }) };
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
     }
     return { stdout: '' };
   };
@@ -93,12 +95,13 @@ async function writeRegistry(repos: Array<{ name: string }>): Promise<void> {
 function captureOut() {
   const out: string[] = [];
   const err: string[] = [];
+  const assignment = claimAssignmentFixture();
   const opts = (extra: Partial<DispatchEngineerOpts>): DispatchEngineerOpts => ({
     registryPath,
     engineerDir,
     print: (s) => out.push(s),
     printErr: (s) => err.push(s),
-    intakeResolveActor: async () => ({ resolved: true, id: 'test-owner' }),
+    intakeResolveActor: assignment.intakeResolveActor,
     ...extra,
   });
   return { out, err, opts };
@@ -960,8 +963,12 @@ describe('engineer claim: priority-banded ordering (#461)', () => {
     } = {},
   ) {
     const calls: string[][] = [];
+    const assignment = claimAssignmentFixture();
     const run = async (args: string[], _opts: { cwd: string }) => {
       calls.push(args);
+      if (assignment.matchesAssigneeRead(args)) {
+        return assignment.assigneeResponse();
+      }
       const path = args.find((a) => a.startsWith('repos/'));
       if (!path) return { stdout: '[]' };
 

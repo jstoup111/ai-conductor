@@ -51,6 +51,7 @@ import { dispatchEngineer } from '../../src/engine/engineer-cli.js';
 import { createFileQueue } from '../../src/engine/engineer/intake/queue.js';
 import { createLedger } from '../../src/engine/engineer/intake/ledger.js';
 import { parseEnvelope } from '../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from '../engine/engineer/intake/_acceptance-helpers.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared fixture helpers
@@ -92,7 +93,8 @@ function fsTreeSource(root: string): BacklogTreeSource {
 
 const APPROVED_STORIES = '# Stories\n**Status:** Accepted\n';
 const planWithDeps = () => '# Plan\n\n### Task 1\n**Dependencies:** none\n';
-const COHERENCE_TABLE = '| Row class | Cited id(s) | Counterpart id(s) | Verdict | Notes |\n|---|---|---|---|---|\n| story | S1 | Task 1 | covered | fixture |\n';
+const COHERENCE_TABLE =
+  '| Row class | Cited id(s) | Counterpart id(s) | Verdict | Notes |\n|---|---|---|---|---|\n| story | S1 | Task 1 | covered | fixture |\n';
 
 /** Seed a fully eligible plan+stories pair, optionally carrying a Source-Ref marker. */
 async function seedSpec(dir: string, slug: string, opts: { sourceRef?: string } = {}): Promise<void> {
@@ -154,7 +156,9 @@ describe('Flow A — daemon dependency gate across scan cycles', () => {
     const dir = await freshDir();
     await seedSpec(dir, 'blocked-spec', { sourceRef: 'acme/app#10' });
     await seedSpec(dir, 'clear-spec'); // sorts after blocked-spec alphabetically? irrelevant — no marker, no gate
-    const resolver = makeFakeResolver({ 'acme/app#10': { kind: 'blocked', blockers: [{ repo: 'acme/app', number: '10' }] } });
+    const resolver = makeFakeResolver({
+      'acme/app#10': { kind: 'blocked', blockers: [{ repo: 'acme/app', number: '10' }] },
+    });
 
     for (let tick = 1; tick <= 3; tick++) {
       const result = await discoverBacklog(dir, undefined, () => {}, {
@@ -162,20 +166,27 @@ describe('Flow A — daemon dependency gate across scan cycles', () => {
         resolver,
       } as any);
       const { items, waiting } = widen(result);
-      expect(items.map((i: any) => i.slug), `tick ${tick}: unblocked spec must dispatch`).toContain('clear-spec');
-      expect(items.map((i: any) => i.slug), `tick ${tick}: blocked spec must never dispatch`).not.toContain(
-        'blocked-spec',
-      );
-      expect(waiting.map((w: any) => w.slug), `tick ${tick}: blocked spec must be visible in waiting`).toContain(
-        'blocked-spec',
-      );
+      expect(
+        items.map((i: any) => i.slug),
+        `tick ${tick}: unblocked spec must dispatch`,
+      ).toContain('clear-spec');
+      expect(
+        items.map((i: any) => i.slug),
+        `tick ${tick}: blocked spec must never dispatch`,
+      ).not.toContain('blocked-spec');
+      expect(
+        waiting.map((w: any) => w.slug),
+        `tick ${tick}: blocked spec must be visible in waiting`,
+      ).toContain('blocked-spec');
     }
   });
 
   it('blocker closes → the spec dispatches on the immediately following tick', async () => {
     const dir = await freshDir();
     await seedSpec(dir, 'was-blocked', { sourceRef: 'acme/app#11' });
-    const resolver = makeFakeResolver({ 'acme/app#11': { kind: 'blocked', blockers: [{ repo: 'acme/app', number: '11' }] } });
+    const resolver = makeFakeResolver({
+      'acme/app#11': { kind: 'blocked', blockers: [{ repo: 'acme/app', number: '11' }] },
+    });
 
     const tick1 = widen(
       await discoverBacklog(dir, undefined, () => {}, { treeSource: fsTreeSource(dir), resolver } as any),
@@ -197,9 +208,10 @@ describe('Flow A — daemon dependency gate across scan cycles', () => {
     const tick1 = widen(
       await discoverBacklog(dir, undefined, () => {}, { treeSource: fsTreeSource(dir), resolver } as any),
     );
-    expect(tick1.items.map((i: any) => i.slug), 'indeterminate spec must not dispatch').not.toContain(
-      'flaky-origin',
-    );
+    expect(
+      tick1.items.map((i: any) => i.slug),
+      'indeterminate spec must not dispatch',
+    ).not.toContain('flaky-origin');
     expect(
       tick1.waiting.find((w: any) => w.slug === 'flaky-origin')?.verdict?.kind,
       'must be visible as indeterminate',
@@ -209,9 +221,10 @@ describe('Flow A — daemon dependency gate across scan cycles', () => {
     const tick2 = widen(
       await discoverBacklog(dir, undefined, () => {}, { treeSource: fsTreeSource(dir), resolver } as any),
     );
-    expect(tick2.items.map((i: any) => i.slug), 'must dispatch once the platform recovers').toContain(
-      'flaky-origin',
-    );
+    expect(
+      tick2.items.map((i: any) => i.slug),
+      'must dispatch once the platform recovers',
+    ).toContain('flaky-origin');
   });
 
   it('a malformed (unparseable) Source-Ref marker is indeterminate, never dispatched — distinct from no marker at all', async () => {
@@ -223,9 +236,10 @@ describe('Flow A — daemon dependency gate across scan cycles', () => {
     const result = widen(
       await discoverBacklog(dir, undefined, () => {}, { treeSource: fsTreeSource(dir), resolver } as any),
     );
-    expect(result.items.map((i: any) => i.slug), 'malformed ref must never be promoted to eligible').not.toContain(
-      'garbled-origin',
-    );
+    expect(
+      result.items.map((i: any) => i.slug),
+      'malformed ref must never be promoted to eligible',
+    ).not.toContain('garbled-origin');
     expect(
       result.waiting.find((w: any) => w.slug === 'garbled-origin')?.verdict?.kind,
       'malformed ref fails closed as indeterminate',
@@ -253,9 +267,10 @@ describe('Flow A — daemon dependency gate across scan cycles', () => {
     const result = widen(
       await discoverBacklog(dir, undefined, () => {}, { treeSource: fsTreeSource(dir), resolver } as any),
     );
-    expect(result.items.map((i: any) => i.slug), 'no-origin spec is unaffected by the outage').toContain(
-      'ungated-spec',
-    );
+    expect(
+      result.items.map((i: any) => i.slug),
+      'no-origin spec is unaffected by the outage',
+    ).toContain('ungated-spec');
     expect(result.items.map((i: any) => i.slug)).not.toContain('gated-spec');
   });
 
@@ -363,12 +378,19 @@ describe('Flow A2 — live path through localWorkSource().discover()', () => {
     const gh = createFakeGh({ 'acme/app#40': [openBlocker('acme/app', 41)] });
     const logLines: string[] = [];
     const ws = localWorkSource(
-      makeDeps(dir, () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }), (m) => logLines.push(m)),
+      makeDeps(
+        dir,
+        () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }),
+        (m) => logLines.push(m),
+      ),
     );
 
     const items = await ws.discover({ refresh: false });
 
-    expect(items.map((i: any) => i.slug), 'blocked spec must not dispatch').not.toContain('gh-blocked-spec');
+    expect(
+      items.map((i: any) => i.slug),
+      'blocked spec must not dispatch',
+    ).not.toContain('gh-blocked-spec');
     const waitingLine = logLines.find((l) => l.includes('gh-blocked-spec'));
     expect(waitingLine, 'a WAITING announcement must be logged for the blocked spec').toBeDefined();
     // Same detail string renderDashboard would produce for this verdict (daemon-dashboard.ts:345-381).
@@ -381,19 +403,27 @@ describe('Flow A2 — live path through localWorkSource().discover()', () => {
     const gh = createFakeGh({ 'acme/app#42': [openBlocker('acme/app', 43)] });
     const logLines: string[] = [];
     const ws = localWorkSource(
-      makeDeps(dir, () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }), (m) => logLines.push(m)),
+      makeDeps(
+        dir,
+        () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }),
+        (m) => logLines.push(m),
+      ),
     );
 
     const tick1 = await ws.discover({ refresh: false });
-    expect(tick1.map((i: any) => i.slug), 'tick 1: still blocked, must not dispatch').not.toContain(
-      'gh-reeval-spec',
-    );
+    expect(
+      tick1.map((i: any) => i.slug),
+      'tick 1: still blocked, must not dispatch',
+    ).not.toContain('gh-reeval-spec');
     expect(logLines.some((l) => l.includes('gh-reeval-spec') && l.includes('blocked by'))).toBe(true);
 
     // Blocker closes on the platform between scans.
     gh.setBlockedBy('acme/app#42', []);
     const tick2 = await ws.discover({ refresh: false });
-    expect(tick2.map((i: any) => i.slug), 'tick 2: blocker closed, must dispatch').toContain('gh-reeval-spec');
+    expect(
+      tick2.map((i: any) => i.slug),
+      'tick 2: blocker closed, must dispatch',
+    ).toContain('gh-reeval-spec');
   });
 
   it('indeterminate (gh runner throws, modeling a GitHub outage) fails closed to waiting with a visible indeterminate reason', async () => {
@@ -403,14 +433,19 @@ describe('Flow A2 — live path through localWorkSource().discover()', () => {
     gh.throwFor.add('acme/app#44');
     const logLines: string[] = [];
     const ws = localWorkSource(
-      makeDeps(dir, () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }), (m) => logLines.push(m)),
+      makeDeps(
+        dir,
+        () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }),
+        (m) => logLines.push(m),
+      ),
     );
 
     const items = await ws.discover({ refresh: false });
 
-    expect(items.map((i: any) => i.slug), 'indeterminate must fail closed — never dispatch').not.toContain(
-      'gh-outage-spec',
-    );
+    expect(
+      items.map((i: any) => i.slug),
+      'indeterminate must fail closed — never dispatch',
+    ).not.toContain('gh-outage-spec');
     const waitingLine = logLines.find((l) => l.includes('gh-outage-spec'));
     expect(waitingLine, 'the indeterminate reason must be visible in the WAITING announcement').toBeDefined();
     expect(waitingLine).toContain('indeterminate:');
@@ -426,16 +461,24 @@ describe('Flow A2 — live path through localWorkSource().discover()', () => {
     });
     const logLines: string[] = [];
     const ws = localWorkSource(
-      makeDeps(dir, () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }), (m) => logLines.push(m)),
+      makeDeps(
+        dir,
+        () => createBlockerResolver({ source: createOrderingSource({ run: gh.run, cwd: dir }) }),
+        (m) => logLines.push(m),
+      ),
     );
 
     const items = await ws.discover({ refresh: false });
 
-    expect(items.map((i: any) => i.slug), 'a cyclic spec must never silently dispatch').not.toContain(
-      'gh-cycle-spec',
-    );
+    expect(
+      items.map((i: any) => i.slug),
+      'a cyclic spec must never silently dispatch',
+    ).not.toContain('gh-cycle-spec');
     const waitingLine = logLines.find((l) => l.includes('gh-cycle-spec'));
-    expect(waitingLine, 'the cycle must be surfaced as a distinct waiting reason, not silently swallowed').toBeDefined();
+    expect(
+      waitingLine,
+      'the cycle must be surfaced as a distinct waiting reason, not silently swallowed',
+    ).toBeDefined();
     expect(waitingLine).toContain('cycle:');
     expect(waitingLine).toContain('acme/app#50');
     expect(waitingLine).toContain('acme/app#51');
@@ -548,10 +591,7 @@ describe('Flow B — WAITING visibility parity + one-bucket invariant + warn-onc
     // Blocker set changes (different open blocker) → exactly one MORE announcement.
     resolver.set('acme/app#14', { kind: 'blocked', blockers: [{ repo: 'acme/app', number: '15' }] });
     await discoverBacklog(dir, undefined, log, { treeSource: fsTreeSource(dir), resolver } as any);
-    expect(
-      logLines.filter(isAnnouncement),
-      'a blocker-set change must re-announce exactly once more',
-    ).toHaveLength(2);
+    expect(logLines.filter(isAnnouncement), 'a blocker-set change must re-announce exactly once more').toHaveLength(2);
   });
 });
 
@@ -732,10 +772,7 @@ describe('Flow C — engineer claim defers blocked intake entries', () => {
 
     const outcome = await claimUnblocked({ queue, resolveDependency });
     expect(outcome.kind).toBe('all-blocked');
-    expect(outcome.entries.map((e: any) => e.envelope.sourceRef).sort()).toEqual([
-      'acme/app#1',
-      'acme/app#2',
-    ]);
+    expect(outcome.entries.map((e: any) => e.envelope.sourceRef).sort()).toEqual(['acme/app#1', 'acme/app#2']);
     for (const entry of outcome.entries) {
       expect(entry.verdict.kind).toBe('blocked');
     }
@@ -811,14 +848,19 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
   /** Fake `gh` runner keyed by `owner/repo#N`, mirroring Flow A2's createFakeGh. */
   function createFakeGh(blockedByTable: Record<string, unknown[]> = {}) {
     const calls: string[][] = [];
+    const assignment = claimAssignmentFixture();
     const run = async (args: string[], _opts: { cwd: string }) => {
       calls.push(args);
+      if (assignment.matchesAssigneeRead(args)) {
+        return assignment.assigneeResponse();
+      }
+      if (args[0] === 'api' && args[1] === 'user') return { stdout: 'unrelated-fake-login\n' };
       const target = args.find((a) => a.includes('/dependencies/blocked_by'));
       const m = target?.match(/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/dependencies\/blocked_by/);
       const key = m ? `${m[1]}#${m[2]}` : '';
       return { stdout: JSON.stringify(blockedByTable[key] ?? []) };
     };
-    return { run, calls };
+    return { run, calls, intakeResolveActor: assignment.intakeResolveActor };
   }
 
   async function seedInbox(
@@ -855,7 +897,13 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const out: string[] = [];
     const code = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir, gh: gh.run, print: (s) => out.push(s), printErr: () => {} },
+      {
+        engineerDir,
+        gh: gh.run,
+        intakeResolveActor: gh.intakeResolveActor,
+        print: (s) => out.push(s),
+        printErr: () => {},
+      },
     );
 
     expect(code).toBe(0);
@@ -901,7 +949,13 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const out: string[] = [];
     const code = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir, gh: gh.run, print: (s) => out.push(s), printErr: () => {} },
+      {
+        engineerDir,
+        gh: gh.run,
+        intakeResolveActor: gh.intakeResolveActor,
+        print: (s) => out.push(s),
+        printErr: () => {},
+      },
     );
 
     expect(code).toBe(0);
@@ -925,7 +979,13 @@ describe('Flow C2 — live path through the engineer CLI claim command', () => {
     const emptyOut: string[] = [];
     const emptyCode = await dispatchEngineer(
       { kind: 'claim' },
-      { engineerDir: emptyDir, gh: gh.run, print: (s) => emptyOut.push(s), printErr: () => {} },
+      {
+        engineerDir: emptyDir,
+        gh: gh.run,
+        intakeResolveActor: gh.intakeResolveActor,
+        print: (s) => emptyOut.push(s),
+        printErr: () => {},
+      },
     );
     expect(emptyCode).toBe(0);
     const emptyResult = JSON.parse(emptyOut.join(''));
@@ -962,8 +1022,7 @@ const FIXTURE_ISSUES = [
   { ref: 'acme/app#234', body: 'Related work tracked at owner/other#5 (cross-repo).' },
   {
     ref: 'acme/app#228',
-    body:
-      'Umbrella task list:\n- [ ] Phase A: #217 implementation\n- [ ] Phase B: #218 testing\n- [ ] Phase C: #219 rollout\n',
+    body: 'Umbrella task list:\n- [ ] Phase A: #217 implementation\n- [ ] Phase B: #218 testing\n- [ ] Phase C: #219 rollout\n',
   },
   { ref: 'acme/app#236', body: 'Blocked by #999 (that issue happens to be closed).' },
 ];
@@ -1006,7 +1065,7 @@ function makeFakePlatform(opts: { failing?: Set<string> } = {}) {
     }
 
     if (!isWrite) {
-      const set = issueKey ? links.get(issueKey) ?? new Set<string>() : new Set<string>();
+      const set = issueKey ? (links.get(issueKey) ?? new Set<string>()) : new Set<string>();
       return {
         stdout: JSON.stringify(
           [...set].map((ref) => {
@@ -1023,7 +1082,7 @@ function makeFakePlatform(opts: { failing?: Set<string> } = {}) {
     const fIdx = args.indexOf('-F');
     const idArg = fIdx >= 0 ? args[fIdx + 1] : null;
     const idValue = idArg?.startsWith('issue_id=') ? Number(idArg.split('=')[1]) : null;
-    const targetRef = idValue !== null ? idToRef.get(idValue) ?? null : null;
+    const targetRef = idValue !== null ? (idToRef.get(idValue) ?? null) : null;
 
     // Track the link if we have both the source issue and target dependency
     if (issueKey && targetRef) {
@@ -1119,9 +1178,7 @@ describe('Flow D — prose-to-link migration end-to-end', () => {
     const summary = await runMigration(migrationInput(platform, false));
 
     expect(summary.manualReview.map((m: any) => m.issue)).toContain('acme/app#233');
-    expect(
-      summary.proposed.some((e: any) => e.issue === 'acme/app#233' && e.blockedBy === 'acme/app#226'),
-    ).toBe(false);
+    expect(summary.proposed.some((e: any) => e.issue === 'acme/app#233' && e.blockedBy === 'acme/app#226')).toBe(false);
   });
 
   it('cross-repository prose lands in manual-review and is never auto-written', async () => {
@@ -1150,9 +1207,7 @@ describe('Flow D — prose-to-link migration end-to-end', () => {
     const platform = makeFakePlatform();
     const summary = await runMigration(migrationInput(platform, false));
 
-    expect(
-      summary.proposed.some((e: any) => e.issue === 'acme/app#236' && e.blockedBy === 'acme/app#999'),
-    ).toBe(true);
+    expect(summary.proposed.some((e: any) => e.issue === 'acme/app#236' && e.blockedBy === 'acme/app#999')).toBe(true);
   });
 
   it('a completed migration re-run performs ZERO new writes; previously-created links are reported already-present', async () => {
@@ -1176,9 +1231,7 @@ describe('Flow D — prose-to-link migration end-to-end', () => {
     expect(summary.alreadyPresent.map((e: any) => `${e.issue}->${e.blockedBy}`)).toContain(
       'acme/app#230->acme/app#217',
     );
-    expect(summary.created.map((e: any) => `${e.issue}->${e.blockedBy}`)).not.toContain(
-      'acme/app#230->acme/app#217',
-    );
+    expect(summary.created.map((e: any) => `${e.issue}->${e.blockedBy}`)).not.toContain('acme/app#230->acme/app#217');
   });
 
   it('a mid-run write failure leaves earlier successes intact; a re-run creates exactly the missing edges', async () => {
@@ -1205,9 +1258,7 @@ describe('Flow D — prose-to-link migration end-to-end', () => {
     await runMigration(migrationInput(platform, true));
 
     expect(platform.calls.length).toBeGreaterThan(0);
-    expect(isOnlyLinkTraffic(platform.calls), 'every gh call must target the blocked_by link endpoint').toBe(
-      true,
-    );
+    expect(isOnlyLinkTraffic(platform.calls), 'every gh call must target the blocked_by link endpoint').toBe(true);
     expect(platform.calls.some((c) => c.args.includes('close'))).toBe(false);
     expect(platform.calls.some((c) => c.args.includes('edit'))).toBe(false);
     expect(platform.calls.some((c) => c.args.includes('label'))).toBe(false);

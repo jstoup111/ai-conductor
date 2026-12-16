@@ -3621,6 +3621,9 @@ export async function dispatchEngineer(dispatch: EngineerDispatch, opts: Dispatc
                 gh,
                 logger: { info: (msg) => printErr(msg) },
                 config: claimConfig,
+                resolveOwner:
+                  opts.intakeResolveActor ??
+                  (async () => resolveDaemonOwner(await readMachineOwnerConfig(), gh, process.cwd())),
                 findCrossReferencedDraft: async (sourceRef) => {
                   const parsedRef = parseSourceRef(sourceRef);
                   const repository = parsedRef && splitOwnerRepo(parsedRef.repo);

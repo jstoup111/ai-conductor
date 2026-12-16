@@ -9,6 +9,7 @@ import { dispatchEngineer, type DispatchEngineerOpts } from '../../../src/engine
 import { createLedger } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue, type IntakeQueue } from '../../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 let workDir: string;
@@ -29,8 +30,12 @@ function capture(queue?: IntakeQueue) {
   const out: string[] = [];
   const err: string[] = [];
   const ghCalls: string[][] = [];
+  const assignment = claimAssignmentFixture();
   const gh: NonNullable<DispatchEngineerOpts['gh']> = async (args) => {
     ghCalls.push(args);
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
+    }
     return { stdout: '[]' };
   };
   const opts: DispatchEngineerOpts = {
@@ -38,6 +43,7 @@ function capture(queue?: IntakeQueue) {
     gh,
     print: (line) => out.push(line),
     printErr: (line) => err.push(line),
+    intakeResolveActor: assignment.intakeResolveActor,
     intakeFileQueue: queue,
   };
   return { out, err, ghCalls, opts };
@@ -183,7 +189,12 @@ describe('engineer claim stranded-envelope recovery faults', () => {
     const { err, ghCalls, opts } = capture();
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
 
-    expect({ code, namesLease: err.join('\n').includes('intake claim lease'), ghCalls, inbox: await readdir(join(engineerDir, 'inbox')) }).toEqual({
+    expect({
+      code,
+      namesLease: err.join('\n').includes('intake claim lease'),
+      ghCalls,
+      inbox: await readdir(join(engineerDir, 'inbox')),
+    }).toEqual({
       code: 1,
       namesLease: true,
       ghCalls: [],
@@ -201,7 +212,12 @@ describe('engineer claim stranded-envelope recovery faults', () => {
     const { err, ghCalls, opts } = capture();
     const code = await dispatchEngineer({ kind: 'claim' }, opts);
 
-    expect({ code, corrupt: err.join('\n').includes('intake ledger is corrupt'), ghCalls, inbox: await readdir(join(engineerDir, 'inbox')) }).toEqual({
+    expect({
+      code,
+      corrupt: err.join('\n').includes('intake ledger is corrupt'),
+      ghCalls,
+      inbox: await readdir(join(engineerDir, 'inbox')),
+    }).toEqual({
       code: 1,
       corrupt: true,
       ghCalls: [],

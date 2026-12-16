@@ -26,7 +26,11 @@ import {
 } from '../../tracker-client.js';
 import { formatWorkRef, parseWorkRef, type WorkRef } from '../source-ref.js';
 import { sanitizeInboundText, type InboundSanitizeResult } from './sanitize-inbound.js';
-import type { GithubIntakeWriteOperationRequest, GithubOperationEventEmitter, GithubOperationRunnerRefusal } from '../../github-operations.js';
+import type {
+  GithubIntakeWriteOperationRequest,
+  GithubOperationEventEmitter,
+  GithubOperationRunnerRefusal,
+} from '../../github-operations.js';
 import {
   hasExplicitGithubOperationApproval,
   requestExplicitGithubOperationApproval,
@@ -87,6 +91,36 @@ export const HANDLED_LABEL = 'engineer:handled';
  */
 export const REOPEN_ATTEMPTS_CAP = 2;
 
+/** Read complete, normalized issue assignments for both intake authorization and claim-time delivery. */
+export async function readIssueAssignees(
+  gh: GhRunner,
+  cwd: string,
+  repository: string,
+  number: number,
+): Promise<Set<string> | null> {
+  try {
+    const stdout = await runTrackerRead(gh, cwd, 'issue.read', repository, { kind: 'issue', number }, [
+      'issue',
+      'view',
+      String(number),
+      '-R',
+      repository,
+      '--json',
+      'assignees',
+    ]);
+    const parsed = JSON.parse(stdout) as { assignees?: unknown };
+    if (!Array.isArray(parsed.assignees)) return null;
+    const normalized = parsed.assignees.map((value) => {
+      const login = value !== null && typeof value === 'object' ? (value as { login?: unknown }).login : undefined;
+      return typeof login === 'string' ? login.trim().toLowerCase() : '';
+    });
+    if (normalized.some((login) => login === '')) return null;
+    return new Set(normalized);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Build the independent pre-spec authorization seam. It re-resolves identity
  * and reads the target issue's current assignments on every attempted write;
@@ -105,36 +139,16 @@ export function createGithubIntakeAuthorization(deps: {
   operatorSession?: boolean;
   env?: NodeJS.ProcessEnv;
 }): GithubIntakeMutationExecutionContext {
-  const resolveActor = deps.resolveActor ?? (async () =>
-    resolveDaemonOwner(await readMachineOwnerConfig(), deps.gh, deps.cwd ?? homedir()));
+  const resolveActor =
+    deps.resolveActor ??
+    (async () => resolveDaemonOwner(await readMachineOwnerConfig(), deps.gh, deps.cwd ?? homedir()));
 
   async function currentAssignees(
     request: GithubIntakeWriteOperationRequest,
     cwd: string,
   ): Promise<Set<string> | null> {
     if (request.target.kind !== 'issue') return null;
-    try {
-      const stdout = await runTrackerRead(
-        deps.gh,
-        cwd,
-        'issue.read',
-        request.target.repository,
-        { kind: 'issue', number: request.target.number },
-        ['issue', 'view', String(request.target.number), '-R', request.target.repository, '--json', 'assignees'],
-      );
-      const parsed = JSON.parse(stdout) as { assignees?: unknown };
-      if (!Array.isArray(parsed.assignees)) return null;
-      const normalized = parsed.assignees.map((value) => {
-        const login = value !== null && typeof value === 'object'
-          ? (value as { login?: unknown }).login
-          : undefined;
-        return typeof login === 'string' ? login.trim().toLowerCase() : '';
-      });
-      if (normalized.some((login) => login === '')) return null;
-      return new Set(normalized);
-    } catch {
-      return null;
-    }
+    return readIssueAssignees(deps.gh, cwd, request.target.repository, request.target.number);
   }
 
   return {
@@ -153,8 +167,7 @@ export function createGithubIntakeAuthorization(deps: {
         context: { ...request.context, actor: identity.id },
       };
       const approval = await requestExplicitGithubOperationApproval(approvalRequest, deps.confirmation);
-      if (approval.kind === 'approved'
-        && hasExplicitGithubOperationApproval(approval.capability, approvalRequest)) {
+      if (approval.kind === 'approved' && hasExplicitGithubOperationApproval(approval.capability, approvalRequest)) {
         return {};
       }
       return { kind: 'refused', reason: 'explicit-authorization-required' };
@@ -190,7 +203,10 @@ function buildText(
   const t = title ?? '';
   const b = body ?? '';
   if (!allowEmpty && t.trim() === '' && b.trim() === '') return null;
-  const sanitized = sanitizeInboundText([t, b].filter((s) => s.trim() !== ''), workRef);
+  const sanitized = sanitizeInboundText(
+    [t, b].filter((s) => s.trim() !== ''),
+    workRef,
+  );
   return {
     text: sanitized.text,
     inbound: { neutralizations: sanitized.neutralizations, digest: sanitized.digest },
@@ -239,13 +255,18 @@ export function createGithubIssuesAdapter(deps: GithubIssuesDeps): IntakeSource 
   const newId = deps.newId ?? (() => randomUUID());
   const log = deps.log ?? (() => {});
   const issueListLimit = deps.issueListLimit ?? DEFAULT_ASSIGNED_ISSUES_LIMIT;
-  const intakeAuthorization = deps.intakeAuthorization ?? createGithubIntakeAuthorization({
-    gh,
-    resolveActor: deps.resolveActor,
-    confirmation: deps.confirmation,
-    operatorSession: deps.operatorSession,
+  const intakeAuthorization =
+    deps.intakeAuthorization ??
+    createGithubIntakeAuthorization({
+      gh,
+      resolveActor: deps.resolveActor,
+      confirmation: deps.confirmation,
+      operatorSession: deps.operatorSession,
+    });
+  const tracker: IntakeTrackerClient = createGithubTrackerClient(gh, {
+    intake: intakeAuthorization,
+    events: deps.events,
   });
-  const tracker: IntakeTrackerClient = createGithubTrackerClient(gh, { intake: intakeAuthorization, events: deps.events });
 
   // Per-instance write-back de-dup: a (sourceRef\0status) that has been posted
   // once in this process is not posted again. Cross-process duplicates cannot
@@ -427,11 +448,7 @@ export function createGithubIssuesAdapter(deps: GithubIssuesDeps): IntakeSource 
     },
 
     // ── report / write-back ─────────────────────────────────────────────────────
-    async report(
-      sourceRef: string,
-      status: EnvelopeStatus,
-      meta?: ReportMeta,
-    ): Promise<ReportOutcome> {
+    async report(sourceRef: string, status: EnvelopeStatus, meta?: ReportMeta): Promise<ReportOutcome> {
       const marker = `${sourceRef}\0${status}`;
       if (postedMarkers.has(marker)) return { ok: true }; // FR-38: post once per (sourceRef,status).
 

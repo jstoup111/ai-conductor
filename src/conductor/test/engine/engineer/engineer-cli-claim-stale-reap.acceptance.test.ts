@@ -39,6 +39,7 @@ import { dispatchEngineer, type DispatchEngineerOpts } from '../../../src/engine
 import { createLedger, type LedgerEntry } from '../../../src/engine/engineer/intake/ledger.js';
 import { createFileQueue } from '../../../src/engine/engineer/intake/queue.js';
 import type { Envelope } from '../../../src/engine/engineer/intake/port.js';
+import { claimAssignmentFixture } from './intake/_acceptance-helpers.js';
 
 const SOURCE = 'github-issues';
 
@@ -55,6 +56,7 @@ function isoAgo(ms: number): string {
  * dependency links, empty label sets — so the claim path never blocks/drops on gh. */
 function makeGh() {
   const calls: string[][] = [];
+  const assignment = claimAssignmentFixture();
   const gh = async (args: string[]) => {
     calls.push(args);
     if (args[0] === 'pr' && args[1] === 'view') {
@@ -62,6 +64,9 @@ function makeGh() {
     }
     if (args[0] === 'issue' && args[1] === 'list') {
       return { stdout: JSON.stringify([]) };
+    }
+    if (assignment.matchesAssigneeRead(args)) {
+      return assignment.assigneeResponse();
     }
     // Covers `gh api repos/<o>/<r>/issues/<n>` (label reader) and `issue view` (liveness probe).
     return { stdout: JSON.stringify({}) };
@@ -100,10 +105,12 @@ async function seedLedgerEntry(entry: LedgerEntry): Promise<void> {
 function captureOut() {
   const out: string[] = [];
   const err: string[] = [];
+  const assignment = claimAssignmentFixture();
   const opts = (extra: Partial<DispatchEngineerOpts>): DispatchEngineerOpts => ({
     engineerDir,
     print: (s) => out.push(s),
     printErr: (s) => err.push(s),
+    intakeResolveActor: assignment.intakeResolveActor,
     ...extra,
   });
   return { out, err, opts };
