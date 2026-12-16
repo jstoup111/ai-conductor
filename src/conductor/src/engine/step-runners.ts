@@ -146,7 +146,10 @@ import {
   resolveBuildReviewConfig,
   type ResolvedBuildReviewRubricPolicy,
 } from './resolved-config.js';
-import { captureBuildReviewAggregateCoverage } from './build-review-aggregate-coverage.js';
+import {
+  captureBuildReviewAggregateCoverage,
+  resolveBuildReviewCatalogContentDigests,
+} from './build-review-aggregate-coverage.js';
 import type { ResolvedBuildReviewCatalogEntry, ResolvedBuildReviewCustomCatalogEntry } from './resolved-config.js';
 import { fingerprintBuildReviewPolicyDeclaration, type InstalledReviewSkill } from './build-review-policy.js';
 import {
@@ -8081,11 +8084,14 @@ export class DefaultStepRunner implements StepRunner {
       modelCliOverride: this.modelOverride,
       effortCliOverride: this.effortOverride,
     });
+    const contentDigests = await resolveBuildReviewCatalogContentDigests(this.projectDir, effective.catalog);
+    if (contentDigests === undefined) return undefined;
     return captureBuildReviewAggregateCoverage({
       inventory: { scope: first.scope, base: first.base, head: first.head, units },
       attempt: String(aggregate.lapId),
       engineContentStamp: first.engineContentStamp!,
       catalog: effective.catalog,
+      contentDigests,
     });
   }
 

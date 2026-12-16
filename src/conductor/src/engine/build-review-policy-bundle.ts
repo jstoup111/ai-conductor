@@ -194,6 +194,29 @@ function effectiveBundleDigest(
   return `sha256-v1:${hash.digest('hex')}`;
 }
 
+/**
+ * Compute the content identity of an installed policy without materializing a
+ * runnable copy.  Replay uses this read-only half of policy capture; keeping
+ * it beside captureInstalledReviewPolicyBundle makes the two paths hash the
+ * same complete package (including transitive Markdown resources).
+ */
+export async function digestInstalledReviewPolicyBundle(policy: InstalledReviewSkill): Promise<string> {
+  const packageRoot = await canonicalResourcePath(policy.packageRoot, 'selected package');
+  const canonicalSkillPath = await canonicalResourcePath(policy.canonicalSkillPath, 'SKILL.md');
+  // Verify the advertised entry point is actually within the captured
+  // package. This is normally established by materialization, but replay must
+  // be just as strict without creating a policy-material directory.
+  relativePackagePath(packageRoot, canonicalSkillPath);
+  const manifest = (await captureSourceManifest(packageRoot, readFile)).map((entry) => ({
+    relativePath: entry.relativePath,
+    bytes: entry.bytes,
+    ...(entry.symbolicLinkTargets === undefined ? {} : { symbolicLinkTargets: entry.symbolicLinkTargets }),
+  }));
+  validateReviewPolicyBundleLimits(manifest);
+  validateRequiredResources(policy, manifest);
+  return effectiveBundleDigest(admittedMetadata(policy), manifest);
+}
+
 async function collectPackageFiles(
   packageRoot: string,
   currentPath: string,

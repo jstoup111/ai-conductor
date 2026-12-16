@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 
 import { captureBuildReviewAggregateCoverage } from '../../src/engine/build-review-aggregate-coverage.js';
 import { resolveBuildReviewConfig } from '../../src/engine/resolved-config.js';
@@ -13,12 +14,23 @@ const inventory = {
   ],
 };
 
-function binding(config: Parameters<typeof resolveBuildReviewConfig>[0], stamp = '123456789abc') {
+function binding(
+  config: Parameters<typeof resolveBuildReviewConfig>[0],
+  stamp = '123456789abc',
+  contentSuffix = 'unchanged',
+) {
+  const catalog = resolveBuildReviewConfig(config).catalog;
   const coverage = captureBuildReviewAggregateCoverage({
     inventory,
     attempt: 'lap-1',
     engineContentStamp: stamp,
-    catalog: resolveBuildReviewConfig(config).catalog,
+    catalog,
+    contentDigests: new Map(
+      catalog.map((entry) => [
+        entry.id,
+        `sha256:${createHash('sha256').update(`${entry.id}:${contentSuffix}`).digest('hex')}`,
+      ]),
+    ),
   });
   if (!coverage) throw new Error('fixture did not produce aggregate coverage');
   return coverage;
@@ -67,5 +79,8 @@ describe('build-review aggregate coverage binding', () => {
       expect(compareReviewCoverage(written, binding(changed))).toEqual({ kind: 'full-verification-due' });
     }
     expect(compareReviewCoverage(written, binding(base, 'abcdef123456'))).toEqual({ kind: 'full-verification-due' });
+    expect(compareReviewCoverage(written, binding(base, '123456789abc', 'changed-policy-bytes'))).toEqual({
+      kind: 'full-verification-due',
+    });
   });
 });

@@ -48,7 +48,10 @@ import { engineContentStamp } from './engine-version-id.js';
 import { resolveFeaturePlanPath } from './artifacts.js';
 import { resolveBuildReviewConfig } from './resolved-config.js';
 import { deriveChangedFileReferences } from './build-review-projections.js';
-import { captureBuildReviewAggregateCoverage } from './build-review-aggregate-coverage.js';
+import {
+  captureBuildReviewAggregateCoverage,
+  resolveBuildReviewCatalogContentDigests,
+} from './build-review-aggregate-coverage.js';
 import type { ProviderModelPolicy } from './provider-model-policy.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
@@ -253,6 +256,8 @@ export async function currentGateReviewCoverageBinding(
     // declared policy must invalidate authority even when this particular
     // diff happens not to select that rubric.
     const effectiveCatalog = buildReviewConfig.catalog;
+    const contentDigests = await resolveBuildReviewCatalogContentDigests(projectRoot, effectiveCatalog);
+    if (contentDigests === undefined) return null;
     const storedRubrics = new Set(
       coverage.units.map((unit) => unit.key.split(':', 1)[0]).filter((id) => id.length > 0),
     );
@@ -291,6 +296,7 @@ export async function currentGateReviewCoverageBinding(
         attempt: coverage.attempt,
         engineContentStamp: currentEngineContentStamp,
         catalog: effectiveCatalog,
+        contentDigests,
       }) ?? null
     );
   } catch {
