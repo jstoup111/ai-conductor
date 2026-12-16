@@ -19,6 +19,7 @@ export {
   detectKickbackBudgetCommand,
   type KickbackBudgetDispatch,
 } from './engine/kickback-budget-command.js';
+export { detectPrdPolicyReviseCommand, type PrdPolicyReviseCommand } from './engine/prd-policy-revise-cli.js';
 
 const VALID_EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -935,6 +936,13 @@ export function createProgram(): Command {
         '  conduct task status                Show rows for the execution child\n' +
         '  conduct task start rem-fr10-1      Start task with alphanumeric id\n',
     );
+  program.command('prd-policy-revise')
+    .description('Interactively supersede one recorded automatic policy decision')
+    .requiredOption('--feature <slug>')
+    .requiredOption('--decision <id>')
+    .requiredOption('--revision <n>')
+    .requiredOption('--outcome <accept|refuse>')
+    .requiredOption('--rationale <text>');
 
   // Evidence subcommand. The `judge` sub-subcommand (semantic attribution
   // citation-judge GATING) was removed in feature #773 Task 12 — per-task

@@ -32,6 +32,7 @@ export const PRE_DISPATCH_COMMANDS = [
   { detector: 'detectScopedRunCommand', commandPath: ['scoped-run'], helpOwner: 'router' },
   { detector: 'detectDecideGrantCommand', commandPath: ['decide-grant'], helpOwner: 'router' },
   { detector: 'detectKickbackBudgetCommand', commandPath: ['kickback-budget'], helpOwner: 'router' },
+  { detector: 'detectPrdPolicyReviseCommand', commandPath: ['prd-policy-revise'], helpOwner: 'router' },
   { detector: 'detectHaltClearCommand', commandPath: ['halt-clear'], helpOwner: 'router' },
   { detector: 'detectRewindCommand', commandPath: ['rewind'], helpOwner: 'router' },
   { detector: 'detectResealCommand', commandPath: ['reseal'], helpOwner: 'router' },
