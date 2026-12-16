@@ -59,20 +59,34 @@ describe('trusted policy evidence', () => {
       track: 'product',
       steps: {
         plan: {
-          state: 'accepted', actor: 'operator', provider: 'codex', at: '2026-01-01T00:00:00.000Z',
+          state: 'accepted',
+          actor: 'operator',
+          provider: 'codex',
+          at: '2026-01-01T00:00:00.000Z',
           artifacts: [{ path: 'plan.md', sha256: receipt.sha256 }],
         },
       },
-      lastAcceptedArtifacts: {}, needsReconfirm: [], ownerHistory: [], notes: {},
+      lastAcceptedArtifacts: {},
+      needsReconfirm: [],
+      ownerHistory: [],
+      notes: {},
     });
-    await expect(resolveTrustedPolicyEvidence({
-      projectRoot: '/candidate', repository: 'repo', feature: 'feature', targetRevision: 'head', actor: 'operator',
-      sources: [source], approvals: [], composerApprovals: [{ revision: 'base', serialized: record }],
-      git: {
-        read: async (revision) => revision === 'base' ? baseline : candidate,
-        isAncestor: async () => true,
-      },
-    })).resolves.toMatchObject([{ limit: 10, revision: 'base', issuer: 'operator' }]);
+    await expect(
+      resolveTrustedPolicyEvidence({
+        projectRoot: '/candidate',
+        repository: 'repo',
+        feature: 'feature',
+        targetRevision: 'head',
+        actor: 'operator',
+        sources: [source],
+        approvals: [],
+        composerApprovals: [{ revision: 'base', serialized: record }],
+        git: {
+          read: async (revision) => (revision === 'base' ? baseline : candidate),
+          isAncestor: async () => true,
+        },
+      }),
+    ).resolves.toMatchObject([{ limit: 10, revision: 'base', issuer: 'operator' }]);
   });
   it('rejects foreign, missing, or untrusted receipts', async () => {
     await expect(

@@ -219,7 +219,8 @@ export async function resolveTrustedPolicyEvidence(input: {
           step?.state === 'accepted' &&
           step.actor === input.actor &&
           step.artifacts.some(
-            (artifact) => artifact.path === source.path && artifact.sha256 === createHash('sha256').update(content).digest('hex'),
+            (artifact) =>
+              artifact.path === source.path && artifact.sha256 === createHash('sha256').update(content).digest('hex'),
           ),
       );
     });

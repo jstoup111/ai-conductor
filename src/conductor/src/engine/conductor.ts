@@ -5261,7 +5261,10 @@ export class Conductor {
       // Split only on explicit list separators.  Anything else remains one
       // behavior and therefore cannot accidentally receive a partial grant.
       const behaviorFragments = (evidence: string): string[] => {
-        const fragments = evidence.split(/\s*(?:;|\band\b)\s*/i).map((value) => value.trim()).filter(Boolean);
+        const fragments = evidence
+          .split(/\s*(?:;|\band\b)\s*/i)
+          .map((value) => value.trim())
+          .filter(Boolean);
         return fragments.length > 1 ? fragments : [evidence];
       };
       let applicability = new Map<string, readonly PolicyApplicabilityLink[]>();
@@ -5288,10 +5291,12 @@ export class Conductor {
             )
           : { ok: false as const };
         if (parsed.ok)
-          applicability = new Map(eligible.map((finding) => [
-            finding.criterion,
-            parsed.value.links.filter((link) => link.findingId === finding.criterion),
-          ]));
+          applicability = new Map(
+            eligible.map((finding) => [
+              finding.criterion,
+              parsed.value.links.filter((link) => link.findingId === finding.criterion),
+            ]),
+          );
       }
       for (const finding of eligible) {
         const numeric = [
@@ -5305,11 +5310,13 @@ export class Conductor {
         const rules = links.flatMap((link) =>
           link.relation !== 'matches'
             ? []
-            : baseRules.filter((rule) => rule.id === link.ruleId).map((rule) => ({
-                ...rule,
-                subject: link.behavior,
-                scope: 'prd-audit',
-              })),
+            : baseRules
+                .filter((rule) => rule.id === link.ruleId)
+                .map((rule) => ({
+                  ...rule,
+                  subject: link.behavior,
+                  scope: 'prd-audit',
+                })),
         );
         const evaluation = evaluatePrdWideningPolicy(
           {
@@ -5317,7 +5324,11 @@ export class Conductor {
             behaviors,
             scope: 'prd-audit',
             ...(numeric ? { proposed: Number(numeric[2]), unit: numeric[3]!.toLowerCase() } : {}),
-            ...(/\b(remove|removes|removed|delete|deletes|drop|drops|dropped|omit|omits|omitted)\b/i.test(finding.evidence) ? { removal: true } : {}),
+            ...(/\b(remove|removes|removed|delete|deletes|drop|drops|dropped|omit|omits|omitted)\b/i.test(
+              finding.evidence,
+            )
+              ? { removal: true }
+              : {}),
           },
           rules,
         );
