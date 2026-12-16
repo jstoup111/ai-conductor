@@ -423,7 +423,7 @@ describe('validation-group dispatch handshake retries', () => {
   });
 
   // Covers: task:4
-  it('routes a current manual-test FAIL written by a stale-member rerun through BUILD', async () => {
+  it('routes a current manual-test FAIL written by a stale-member rerun through repaired BUILD gates', async () => {
     const { dir, statePath } = await fixture();
     await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
     await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
@@ -441,7 +441,9 @@ describe('validation-group dispatch handshake retries', () => {
     const events: ConductorEvent[] = [];
     const emitter = new ConductorEventEmitter();
     for (const type of ['kickback', 'loop_halt'] as const) {
-      emitter.on(type, (event) => events.push(event));
+      emitter.on(type, (event) => {
+        events.push(event);
+      });
     }
     let manualAttempts = 0;
     let prdAttempts = 0;
@@ -454,6 +456,9 @@ describe('validation-group dispatch handshake retries', () => {
       driftCommitted = resolve;
     });
     let suiteInspections = 0;
+    const suiteHeads: string[] = [];
+    const buildReviewHeads: string[] = [];
+    let repairedHead: string | undefined;
     const fullSuiteEnsure = vi.fn(async () => ({
       status: 'EXECUTED',
       evidence: { mode: 'aggregate' },
@@ -492,12 +497,16 @@ describe('validation-group dispatch handshake retries', () => {
           driftCommitted?.();
           await writeAsBuiltPass(dir, options, await head());
         } else if (step === 'build_review') {
+          buildReviewHeads.push(await head());
           await writeFile(
             join(dir, '.pipeline', 'build-review.json'),
             JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false }, codeStamp: await head() }),
           );
         } else if (step === 'build') {
-          return { success: false, output: 'stop after observing current manual-test FAIL kickback' };
+          await writeFile(join(dir, 'src', 'product.ts'), 'export const value = 3;\n');
+          await execa('git', ['add', 'src/product.ts'], { cwd: dir });
+          await execa('git', ['commit', '-qm', 'fixture: repair manual-test defect'], { cwd: dir });
+          repairedHead = await head();
         }
         return { success: true };
       }),
@@ -520,7 +529,10 @@ describe('validation-group dispatch handshake retries', () => {
             ? ({ status: 'STALE', reason: 'fixture drift' } as never)
             : ({ status: 'CURRENT', evidence: {} } as never);
         }),
-        ensure: fullSuiteEnsure as never,
+        ensure: vi.fn(async () => {
+          suiteHeads.push((await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim());
+          return fullSuiteEnsure();
+        }) as never,
       },
     });
     vi.spyOn(
@@ -529,10 +541,19 @@ describe('validation-group dispatch handshake retries', () => {
     ).mockResolvedValue({ kind: 'none' });
     await conductor.run();
 
-    expect(manualAttempts).toBe(2);
-    expect(prdAttempts).toBe(1);
+    expect(manualAttempts).toBeGreaterThanOrEqual(3);
+    expect(prdAttempts).toBeGreaterThanOrEqual(2);
+    expect(repairedHead).toBeDefined();
+    expect(calls.filter((step) => step === 'build')).toHaveLength(1);
+    expect(suiteHeads.at(-1)).toBe(repairedHead);
+    expect(buildReviewHeads.at(-1)).toBe(repairedHead);
     expect(events).toContainEqual(
-      expect.objectContaining({ type: 'kickback', from: 'manual_test', to: 'build', evidence: expect.stringContaining('| s1 | FAIL |') }),
+      expect.objectContaining({
+        type: 'kickback',
+        from: 'manual_test',
+        to: 'build',
+        evidence: expect.stringContaining('| s1 | FAIL |'),
+      }),
     );
   });
 

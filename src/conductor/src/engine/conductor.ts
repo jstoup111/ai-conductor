@@ -11676,9 +11676,7 @@ export class Conductor {
               // file existing — the PASS/FAIL verdict lives in the file's
               // FAIL rows, which the gate predicate does not classify.
               const hasManualTest = membership.dispatchable.some((m) => m.name === 'manual_test');
-              let manualTestFailRows = hasManualTest
-                ? await readManualTestFailRows(this.projectRoot, dispatchCtx)
-                : [];
+              let manualTestFailRows = hasManualTest ? await readManualTestFailRows(this.projectRoot, dispatchCtx) : [];
 
               // A runner success only settles a branch.  Every decision that
               // retains or completes a member must use this one join predicate
