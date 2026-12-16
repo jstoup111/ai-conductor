@@ -1466,6 +1466,11 @@ the wrap still lets the provider create its own nested sandbox namespace. Only a
 live-checkout drift to be attributed to a concurrent operator; every unproven case remains
 fail-closed.
 
+SHIP validators (`manual_test`, `prd_audit`, `architecture_review_as_built`) use a stricter,
+separately probed boundary: the feature worktree and its Git metadata are also read-only. With
+`live_containment: false`, or when that probe fails, each validator launches in a fallback checkout
+instead; see [validator write protection](steps.md#validator-write-protection).
+
 The nesting assertion exists because providers sandbox themselves inside the wrap — codex's
 `apply_patch` helper and Claude Code's sandboxed bash both spawn `bwrap`. On a host that refuses an
 unprivileged user namespace to an already-namespaced process (for example Ubuntu with
