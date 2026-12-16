@@ -27,7 +27,33 @@ export interface ResolvedPolicyEvidence {
   readonly issuer: string;
   readonly revision: string;
   readonly conditions: readonly string[];
+  /** A dated grant is inert at and after this instant. */
+  readonly expiresAt?: string;
+  /** Named completion witnesses that retire a temporary grant together. */
+  readonly endsWhenAll?: readonly string[];
   readonly scope: string;
+}
+
+/**
+ * Extract only objective grant-lifetime terms.  This stays deliberately
+ * narrow: prose that cannot name a date or the complete set of witnesses is
+ * not silently converted into a policy lifetime.
+ */
+export function extractPolicyGrantLifetime(passage: string): {
+  readonly expiresAt?: string;
+  readonly endsWhenAll?: readonly string[];
+} {
+  const expiry = passage.match(/\b(?:expires?|ends?)\s+(?:on|at)\s+(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?)/i);
+  const completion = passage.match(/\b(?:ends?|expires?)\s+when\s+(.+?)\s+pass(?:es|ed)?\.?$/i);
+  const endsWhenAll = completion?.[1]
+    ?.replace(/^both\s+/i, '')
+    .split(/\s*(?:,|\band\b)\s*/i)
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return {
+    ...(expiry?.[1] === undefined ? {} : { expiresAt: expiry[1] }),
+    ...(endsWhenAll === undefined ? {} : { endsWhenAll }),
+  };
 }
 
 export interface TrustedPolicySource {
@@ -288,6 +314,7 @@ export async function resolveTrustedPolicyEvidence(input: {
     });
     if (!matching && !composer) continue;
     for (const clause of explicitClauses(content, source.subject)) {
+      const lifetime = extractPolicyGrantLifetime(clause.passage);
       evidence.push({
         sourceId: source.sourceId,
         subject: source.subject,
@@ -297,6 +324,7 @@ export async function resolveTrustedPolicyEvidence(input: {
         issuer: matching?.operator ?? source.actor ?? input.actor,
         revision: source.revision,
         conditions: source.conditions ?? [],
+        ...lifetime,
         scope: source.scope,
       });
     }

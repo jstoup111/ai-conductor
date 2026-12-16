@@ -632,6 +632,7 @@ import {
   resolveDirectPolicyApprovalTarget,
   resolveTrustedPolicyEvidence,
 } from './prd-policy-evidence.js';
+import { evaluatePolicyGrantValidity } from './prd-policy-validity.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -880,6 +881,7 @@ export class Conductor {
   private persistedStateSnapshot: ConductState | undefined;
   private stepRunner: StepRunner;
   private events: ConductorEventEmitter;
+  private readonly now: () => Date;
   /** Best-effort evidence retention; it must never alter a step verdict. */
   private readonly transcriptRetention: TranscriptRetention;
   /** Capture identity advances for every admitted self-host dispatch, independently of retries. */
@@ -3792,6 +3794,7 @@ export class Conductor {
     this.rootStateStore = this.stateStore;
     this.stepRunner = opts.stepRunner;
     this.events = opts.events;
+    this.now = opts.now ?? (() => new Date());
     this.resolveActiveChild = opts.childRegionLifecycle?.resolveActiveChild ?? resolveActiveChild;
     this.stackPreflight = opts.stackPreflight ?? runStackPreflight;
     this.enterChildRegion = opts.childRegionLifecycle?.enterChildRegion ?? enterChildRegion;
@@ -5306,7 +5309,21 @@ export class Conductor {
             git: trustedGit,
           })
         : [];
-      const baseRules = evidence.map((item, index): PolicyRule => ({
+      // An authority's lifetime is part of its authority, not a hint for the
+      // evaluator.  There are no candidate-controlled completion witnesses at
+      // this boundary, so a temporary grant with an unverified condition is
+      // deliberately removed from automatic consideration.
+      const currentEvidence = evidence.filter(
+        (item) =>
+          evaluatePolicyGrantValidity({
+            revision: item.revision,
+            now: this.now(),
+            expiresAt: item.expiresAt,
+            endsWhenAll: item.endsWhenAll,
+            approvalHistoryVerified: true,
+          }).kind === 'valid',
+      );
+      const baseRules = currentEvidence.map((item, index): PolicyRule => ({
         id: `${item.sourceId}:${index}`,
         kind: classifyPrdPolicyClause(item.passage),
         subject: item.subject,
@@ -5389,7 +5406,7 @@ export class Conductor {
           rules,
         );
         if (evaluation.kind === 'pending') continue;
-        const resolved = evidence.find((item) => item.passage === evaluation.rule.passage);
+        const resolved = currentEvidence.find((item) => item.passage === evaluation.rule.passage);
         if (!resolved) continue;
         const sourceId = prdWideningSourceId(finding);
         const relationRecord = caseRows.find((candidate) =>

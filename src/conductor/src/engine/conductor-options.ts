@@ -133,6 +133,8 @@ export interface ConductorOptions {
    */
   effectiveDaemonConcurrency?: number;
   projectRoot: string;
+  /** Clock seam for trusted policy grant validity. */
+  now?: () => Date;
   /** Feature-scoped daemon logger; defaults to console warnings outside a feature run. */
   log?: (message: string) => void;
   /** Injectable native aggregate-suite verifier; production uses FullSuiteVerifier. */
