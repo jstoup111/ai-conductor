@@ -1,3 +1,5 @@
+import { normalizePolicyUnit } from './prd-policy-evidence.js';
+
 export type PolicyRule = {
   readonly id: string;
   readonly kind: 'ceiling' | 'prohibition' | 'requirement' | 'permission';
@@ -33,7 +35,6 @@ export function classifyPrdPolicyClause(passage: string): PolicyRule['kind'] {
   if (/\b(may|permitted|allowed)\b/i.test(passage)) return 'permission';
   return 'requirement';
 }
-
 /** Deterministic policy layer: absence, ambiguity, and cross-unit comparison stay with the operator. */
 export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonly PolicyRule[]): PolicyEvaluation {
   // A finding may describe more than its headline subject.  Rules governing a
@@ -47,13 +48,14 @@ export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonl
       !rules.some((other) => other.supersedes === rule.id),
   );
   if (!applicable.length) return { kind: 'pending', reason: 'No applicable explicit policy rule.' };
+  const findingUnit = normalizePolicyUnit(finding.unit);
   const ceilings = applicable.filter(
-    (rule) => rule.kind === 'ceiling' && rule.unit === finding.unit && rule.limit !== undefined,
+    (rule) => rule.kind === 'ceiling' && normalizePolicyUnit(rule.unit) === findingUnit && rule.limit !== undefined,
   );
   if (ceilings.length > 1 && new Set(ceilings.map((rule) => rule.limit)).size > 1)
     return {
       kind: 'pending',
-      reason: `Conflicting ceilings: ${ceilings.map((rule) => `${rule.limit} ${rule.unit}`).join(' and ')}.`,
+      reason: `Conflicting ceilings: ${ceilings.map((rule) => `${rule.limit} ${normalizePolicyUnit(rule.unit)}`).join(' and ')}.`,
     };
   const ceiling = ceilings[0];
   if (ceiling && finding.proposed !== undefined && finding.proposed > ceiling.limit!)
@@ -61,7 +63,7 @@ export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonl
       kind: 'refuse',
       rule: ceiling,
       scope: ceiling.scope,
-      rationale: `Proposed ${finding.proposed} ${finding.unit} exceeds governing ${ceiling.limit} ${ceiling.unit}: ${ceiling.passage}`,
+      rationale: `Proposed ${finding.proposed} ${findingUnit} exceeds governing ${ceiling.limit} ${normalizePolicyUnit(ceiling.unit)}: ${ceiling.passage}`,
     };
   const contradiction = applicable.find(
     (rule) =>

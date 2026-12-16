@@ -122,4 +122,16 @@ describe('trusted policy evidence', () => {
       { passage: 'Exporting raw diagnostics is prohibited.' },
     ]);
   });
+
+  it('normalizes hyphenated singular quantities without accepting fractions', async () => {
+    const content = 'The task allowance must not exceed 10-task.\nThe timer must not exceed 1.5 hours.';
+    const approval = { ...receipt, sha256: createHash('sha256').update(content).digest('hex') };
+    const evidence = await resolveTrustedPolicyEvidence({
+        projectRoot: '/candidate', repository: 'repo', feature: 'feature', targetRevision: 'head', actor: 'operator',
+        sources: [{ ...source, subject: '' }], approvals: [approval],
+        git: { read: async () => content, isAncestor: async () => true },
+      });
+    expect(evidence[0]).toMatchObject({ limit: 10, unit: 'tasks' });
+    expect(evidence[1]).not.toHaveProperty('limit');
+  });
 });

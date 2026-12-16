@@ -37,6 +37,14 @@ describe('PRD widening policy', () => {
       ),
     ).toMatchObject({ kind: 'pending' });
   });
+  it('treats singular and plural units as the same canonical authority', () => {
+    expect(
+      evaluatePrdWideningPolicy(
+        { subject: 'task allowance', scope: 'setting', behaviors: [], proposed: 20, unit: 'task' },
+        [{ ...ceiling, unit: 'task' }],
+      ),
+    ).toMatchObject({ kind: 'refuse' });
+  });
   it('does not infer permission and exposes conflicts', () => {
     const twenty = { ...ceiling, id: 'grant-20', limit: 20 };
     expect(

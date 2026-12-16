@@ -37,6 +37,8 @@ export interface TrustedPolicySource {
   readonly subject: string;
   readonly scope: string;
   readonly conditions?: readonly string[];
+  /** The operator that accepted this particular immutable source. */
+  readonly actor?: string;
 }
 
 /** A Composer record read from an independently trusted revision. */
@@ -49,6 +51,63 @@ export interface TrustedComposerPolicyApproval {
 export interface TrustedPolicyGit {
   read(revision: string, path: string): Promise<string | undefined>;
   isAncestor(ancestor: string, descendant: string): Promise<boolean>;
+}
+
+/** Keep singular/plural spellings from creating different numeric authorities. */
+export function normalizePolicyUnit(unit: string | undefined): string | undefined {
+  if (unit === undefined) return undefined;
+  const value = unit.toLowerCase();
+  const canonical: Record<string, string> = {
+    task: 'tasks', tasks: 'tasks', minute: 'minutes', minutes: 'minutes',
+    hour: 'hours', hours: 'hours', item: 'items', items: 'items',
+  };
+  return canonical[value];
+}
+
+/**
+ * Read Composer's accepted authority from the selected immutable revision.
+ * This deliberately has no filesystem fallback: candidate bytes may describe
+ * a later, unapproved plan.
+ */
+export async function loadTrustedComposerPolicyEvidence(input: {
+  readonly feature: string;
+  readonly targetRevision: string;
+  readonly git: TrustedPolicyGit;
+}): Promise<{ readonly approvals: readonly TrustedComposerPolicyApproval[]; readonly sources: readonly TrustedPolicySource[] }> {
+  const path = `.docs/composer-runs/${input.feature}.json`;
+  let serialized: string | undefined;
+  try {
+    serialized = await input.git.read(input.targetRevision, path);
+  } catch {
+    return { approvals: [], sources: [] };
+  }
+  if (serialized === undefined) return { approvals: [], sources: [] };
+  let record: RunRecord;
+  try {
+    record = parseRunRecord(serialized);
+  } catch {
+    return { approvals: [], sources: [] };
+  }
+  if (record.slug !== input.feature || record.needsReconfirm.length > 0)
+    return { approvals: [], sources: [] };
+  const sources: TrustedPolicySource[] = [];
+  for (const [step, value] of Object.entries(record.steps)) {
+    if (value?.state !== 'accepted') continue;
+    for (const artifact of value.artifacts) {
+      // Plans are policy authority by their acceptance; separately authored
+      // policy artifacts are accepted only when plainly named as such.
+      if (step !== 'plan' && !/(?:^|[-_/])policy(?:[-_/]|\.|$)/i.test(artifact.path)) continue;
+      sources.push({
+        sourceId: `composer:${artifact.path}@${input.targetRevision}`,
+        path: artifact.path,
+        revision: input.targetRevision,
+        subject: '',
+        scope: 'prd-audit',
+        actor: value.actor,
+      });
+    }
+  }
+  return { approvals: [{ revision: input.targetRevision, serialized }], sources };
 }
 
 interface DirectPolicyApprovalDocument {
@@ -162,8 +221,11 @@ function explicitClauses(content: string, subject: string): Array<{ passage: str
   // Do not match the fractional tail of a quantity ("1.5 hours" must never
   // become "5 hours"). Unsupported precision remains unquantified.
   return lines.map((line) => {
-    const numeric = line.match(/(?<![\d.])(\d+)(?!\.\d)\s*(tasks?|minutes?|hours?|items?)\b/i);
-    return { passage: line, ...(numeric ? { limit: Number(numeric[1]), unit: numeric[2].toLowerCase() } : {}) };
+    const numeric = line.match(/(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/i);
+    return {
+      passage: line,
+      ...(numeric ? { limit: Number(numeric[1]), unit: normalizePolicyUnit(numeric[2]) } : {}),
+    };
   });
 }
 
@@ -197,7 +259,7 @@ export async function resolveTrustedPolicyEvidence(input: {
       (approval) =>
         approval.repository === input.repository &&
         approval.feature === input.feature &&
-        approval.operator === input.actor &&
+        approval.operator === (source.actor ?? input.actor) &&
         approval.path === source.path &&
         approval.targetRevision === source.revision &&
         approval.sha256 === createHash('sha256').update(content).digest('hex'),
@@ -217,7 +279,7 @@ export async function resolveTrustedPolicyEvidence(input: {
       return Object.values(record.steps).some(
         (step) =>
           step?.state === 'accepted' &&
-          step.actor === input.actor &&
+          step.actor === (source.actor ?? input.actor) &&
           step.artifacts.some(
             (artifact) =>
               artifact.path === source.path && artifact.sha256 === createHash('sha256').update(content).digest('hex'),
@@ -232,7 +294,7 @@ export async function resolveTrustedPolicyEvidence(input: {
         passage: clause.passage,
         ...(clause.limit === undefined ? {} : { limit: clause.limit }),
         ...(clause.unit === undefined ? {} : { unit: clause.unit }),
-        issuer: matching?.operator ?? input.actor,
+        issuer: matching?.operator ?? source.actor ?? input.actor,
         revision: source.revision,
         conditions: source.conditions ?? [],
         scope: source.scope,

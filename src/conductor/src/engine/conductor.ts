@@ -625,6 +625,8 @@ import {
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
 import {
+  loadTrustedComposerPolicyEvidence,
+  normalizePolicyUnit,
   readDirectPolicyArtifactApprovals,
   recordDirectPolicyArtifactApproval,
   resolveDirectPolicyApprovalTarget,
@@ -816,6 +818,17 @@ const PUBLICATION_REDISPATCH_BUDGET = 1;
 const MAX_GATE_SELECTIONS = 6;
 const DONE_MARKER = '.pipeline/DONE';
 const LOOP_HALT_MARKER = HALT_MARKER;
+
+/** Extract one unambiguous proposed setting value from reviewer evidence. */
+export function extractProposedPolicyQuantity(text: string): { proposed: number; unit: string } | undefined {
+  const values = [...text.matchAll(/(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi)]
+    .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
+    .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined);
+  const unique = values.filter(
+    (value, index) => values.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index,
+  );
+  return unique.length === 1 ? unique[0] : undefined;
+}
 
 /**
  * Render the operator-facing recovery for a terminal mechanical review fault.
@@ -5211,42 +5224,61 @@ export class Conductor {
     const eligible = typed.report.findings.filter(
       (finding) => finding.grade === 'OVER_SCOPE' && typed.relations.get(finding.criterion) === 'outside-visible',
     );
-    if (eligible.length && directPolicyApprovals.length) {
+    if (eligible.length) {
       const target = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
         (result) => result.stdout.trim(),
         () => '',
       );
+      const trustedGit = {
+        read: async (revision: string, path: string) => {
+          try {
+            const result = await this.git(['show', `${revision}:${path}`], { cwd: this.projectRoot });
+            return result.exitCode === 0 ? result.stdout : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+        isAncestor: async (ancestor: string, descendant: string) => {
+          try {
+            const result = await this.git(['merge-base', '--is-ancestor', ancestor, descendant], {
+              cwd: this.projectRoot,
+            });
+            return result.exitCode === 0;
+          } catch {
+            return false;
+          }
+        },
+      };
+      const composer = target
+        ? await loadTrustedComposerPolicyEvidence({ feature: feature.feature, targetRevision: target, git: trustedGit })
+        : { approvals: [], sources: [] };
       const evidence = target
         ? await resolveTrustedPolicyEvidence({
             projectRoot: this.projectRoot,
             repository: feature.repository,
             feature: feature.feature,
             targetRevision: target,
-            actor: directPolicyApprovals[0]!.operator,
+            // Each source carries its own accepting operator.  A receipt for
+            // one artifact cannot lend its actor to another source.
+            actor: '',
             // A source is a baseline blob identified by its independently
             // approved receipt.  The empty selector asks the conservative
             // resolver for an explicit clause only; it never reads candidate
             // bytes as a fallback.
-            sources: directPolicyApprovals.map((approval) => ({
-              sourceId: `${approval.path}@${approval.targetRevision}`,
-              path: approval.path,
-              revision: approval.targetRevision,
-              subject: '',
-              scope: 'prd-audit',
-            })),
+            sources: [
+              ...directPolicyApprovals.map((approval) => ({
+                sourceId: `${approval.path}@${approval.targetRevision}`,
+                path: approval.path,
+                revision: approval.targetRevision,
+                subject: '',
+                scope: 'prd-audit',
+                actor: approval.operator,
+              })),
+              ...composer.sources,
+            ],
             approvals: directPolicyApprovals,
-            git: {
-              read: async (revision, path) => {
-                const result = await this.git(['show', `${revision}:${path}`], { cwd: this.projectRoot });
-                return result.exitCode === 0 ? result.stdout : undefined;
-              },
-              isAncestor: async (ancestor, descendant) => {
-                const result = await this.git(['merge-base', '--is-ancestor', ancestor, descendant], {
-                  cwd: this.projectRoot,
-                });
-                return result.exitCode === 0;
-              },
-            },
+            composerApprovals: composer.approvals,
+            git: trustedGit,
           })
         : [];
       const baseRules = evidence.map((item, index): PolicyRule => ({
@@ -5299,9 +5331,7 @@ export class Conductor {
           );
       }
       for (const finding of eligible) {
-        const numeric = [
-          ...finding.evidence.matchAll(/\b(to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/gi),
-        ].find((match) => match[1].toLowerCase() === 'to');
+        const numeric = extractProposedPolicyQuantity(finding.evidence);
         const links = applicability.get(finding.criterion) ?? [];
         // An uncertain governing rule is not a mismatch. It remains an
         // operator question even if another rule would otherwise permit it.
@@ -5323,7 +5353,7 @@ export class Conductor {
             subject: finding.evidence,
             behaviors,
             scope: 'prd-audit',
-            ...(numeric ? { proposed: Number(numeric[2]), unit: numeric[3]!.toLowerCase() } : {}),
+            ...(numeric ? numeric : {}),
             ...(/\b(remove|removes|removed|delete|deletes|drop|drops|dropped|omit|omits|omitted)\b/i.test(
               finding.evidence,
             )
