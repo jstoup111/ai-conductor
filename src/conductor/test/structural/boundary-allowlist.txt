@@ -41,7 +41,6 @@ engine/build-progress-watcher.ts -> filesystem
 engine/build-review-adjudication-artifact-facts.ts -> filesystem
 engine/build-review-adjudication-coordinator.ts -> clock
 engine/build-review-adjudication-coordinator.ts -> filesystem
-engine/build-review-aggregate-coverage.ts -> filesystem
 engine/build-review-cli.ts -> clock
 engine/build-review-cli.ts -> filesystem
 engine/build-review-disposition.ts -> filesystem
@@ -362,6 +361,7 @@ engine/restart-intent.ts -> filesystem
 engine/restart-marker.ts -> clock
 engine/restart-marker.ts -> filesystem
 engine/resume.ts -> filesystem
+engine/review-coverage-engine-identity.ts -> filesystem
 engine/rewind.ts -> filesystem
 engine/round-stamp-cli.ts -> filesystem
 engine/round-stamp-cli.ts -> git

@@ -221,7 +221,13 @@ describe('integration/rebase-loop', () => {
     const result = await applyRebaseVerdicts(dir, outcome, true, preVerify);
     await emitGateInvalidationEvents(events, outcome, true, result);
     expect(result.kickedBack).toEqual(expected);
-    expect(invalidated).toEqual(expected);
+    // Audit and as-built assignments publish their replay invalidation only
+    // when their runners accept the concrete current inventory.  The rebase
+    // transition still reopens them above; this shared event emitter reports
+    // only the non-assignment gates it can describe directly.
+    expect(invalidated).toEqual(expected.filter(
+      (gate) => gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
+    ));
     expect(preVerify).not.toHaveBeenCalled();
     expect(outcome.kind).toBe(expected.length ? 'changed' : 'mergeable_skip');
     if (expected.length) expect(await git('merge-base', '--is-ancestor', BASE, 'HEAD')).toBe('');

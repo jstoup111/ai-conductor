@@ -49,7 +49,7 @@ const EXPECTED_ACCESS_COUNTS: Readonly<Record<string, number>> = {
   'engine/rebase-transition.ts:writeVerdict': 3,
   'engine/rebase.ts:readVerdict': 5,
   'engine/rebase.ts:writeVerdict': 4,
-  'engine/step-runners.ts:readVerdict': 1,
+  'engine/step-runners.ts:readVerdict': 3,
   'engine/remediation-caps.ts:readKickbackLedger': 3,
   'engine/restack/restack-transition.ts:readVerdict': 2,
   'engine/rewind.ts:ConductStateStore.applyBatch': 3,
