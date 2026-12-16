@@ -32,9 +32,7 @@ vi.mock('../../src/engine/stack-publication.js', async (importActual) => {
   return {
     ...actual,
     publishedStackRefusal: (...args: Parameters<typeof actual.publishedStackRefusal>) =>
-      publicationSeam.forcePublishedStackRefusal
-        ? Promise.resolve(true)
-        : actual.publishedStackRefusal(...args),
+      publicationSeam.forcePublishedStackRefusal ? Promise.resolve(true) : actual.publishedStackRefusal(...args),
   };
 });
 
@@ -98,14 +96,26 @@ async function stackedFixture(options: StackOptions = {}) {
   await git(['checkout', '-qb', 'feat/daemon-demo']);
   const leaf = await commit('leaf', 'src/leaf.ts', 'export const leaf = 3;\n');
   await mkdir(join(repo, '.ai-conductor'), { recursive: true });
-  await writeFile(join(repo, '.ai-conductor', 'config.yml'), 'stacked_prs:\n  enabled: true\n  max_slices: 3\n  route_whole_feature_fixes: false\n');
-  await writeSliceTopologyFixture(repo, {
-    version: 1, slug: 'demo', runId: 'run-1', status: 'done', entries: [],
-    sliceMembership: childCount === 2
-      ? { taskSlices: { a: 1, b: 2 }, titles: ['one', 'leaf'] }
-      : { taskSlices: { a: 1, b: 2, c: 3 }, titles: ['one', 'two', 'leaf'] },
-    storyOwnership: childCount === 2 ? { S1: 1, S2: 2 } : { S1: 1, S2: 2, S3: 3 },
-  }, envelopeFilesystem);
+  await writeFile(
+    join(repo, '.ai-conductor', 'config.yml'),
+    'stacked_prs:\n  enabled: true\n  max_slices: 3\n  route_whole_feature_fixes: false\n',
+  );
+  await writeSliceTopologyFixture(
+    repo,
+    {
+      version: 1,
+      slug: 'demo',
+      runId: 'run-1',
+      status: 'done',
+      entries: [],
+      sliceMembership:
+        childCount === 2
+          ? { taskSlices: { a: 1, b: 2 }, titles: ['one', 'leaf'] }
+          : { taskSlices: { a: 1, b: 2, c: 3 }, titles: ['one', 'two', 'leaf'] },
+      storyOwnership: childCount === 2 ? { S1: 1, S2: 2 } : { S1: 1, S2: 2, S3: 3 },
+    },
+    envelopeFilesystem,
+  );
   await createProtectedArtifactSeal({ projectRoot: repo, baselineCommit: leaf });
 
   const statePath = join(repo, '.pipeline', 'conduct-state.json');
@@ -132,23 +142,46 @@ async function stackedFixture(options: StackOptions = {}) {
   };
   const refSnapshot = () => git(['for-each-ref', '--format=%(refname) %(objectname)']);
 
-  return { repo, git, statePath, base, preAdvanceBase, closedOne, closedTwo, leaf, advanceDefault, appendOperatorCommit, refSnapshot };
+  return {
+    repo,
+    git,
+    statePath,
+    base,
+    preAdvanceBase,
+    closedOne,
+    closedTwo,
+    leaf,
+    advanceDefault,
+    appendOperatorCommit,
+    refSnapshot,
+  };
 }
 
 type Fixture = Awaited<ReturnType<typeof stackedFixture>>;
 
-interface RecordedEvent { readonly type: string; readonly [key: string]: unknown }
+interface RecordedEvent {
+  readonly type: string;
+  readonly [key: string]: unknown;
+}
 
 function observe(events: ConductorEventEmitter, types: readonly string[]): RecordedEvent[] {
   const seen: RecordedEvent[] = [];
   for (const type of types) {
-    events.on(type as never, ((event: RecordedEvent) => { seen.push(event); }) as never);
+    events.on(
+      type as never,
+      ((event: RecordedEvent) => {
+        seen.push(event);
+      }) as never,
+    );
   }
   return seen;
 }
 
 /** Run the FINISH `rebase` step through a real daemon-mode conductor. */
-async function runFinishRebaseStep(subject: Fixture, events: ConductorEventEmitter): Promise<{ result: StepRunResult; runner: StepRunner }> {
+async function runFinishRebaseStep(
+  subject: Fixture,
+  events: ConductorEventEmitter,
+): Promise<{ result: StepRunResult; runner: StepRunner }> {
   const runner: StepRunner = { run: vi.fn<StepRunner['run']>().mockResolvedValue({ success: true }) };
   const conductor = new Conductor({
     stateFilePath: subject.statePath,
@@ -184,7 +217,9 @@ async function runStackedRebaseLifecycle(subject: Fixture) {
   // restack transition without letting its intentionally-successful runner
   // consume the child gate that the following resume must select.
   let rebaseCompleted = false;
-  firstEvents.on('step_completed', () => { rebaseCompleted = true; });
+  firstEvents.on('step_completed', () => {
+    rebaseCompleted = true;
+  });
   const parkAfterRebase = async () => rebaseCompleted;
   const first = new Conductor({
     stateFilePath: subject.statePath,
@@ -234,13 +269,20 @@ async function seedLeafRegionAtPreFinish(subject: Fixture, child: 2 | 3): Promis
   const childStore = join(subject.repo, '.pipeline', 'children', String(child));
   await mkdir(childStore, { recursive: true });
   await writeState(join(childStore, 'conduct-state.json'), {
-    acceptance_specs: 'done', build: 'done', test_suite: 'done', build_review: 'done',
+    acceptance_specs: 'done',
+    build: 'done',
+    test_suite: 'done',
+    build_review: 'done',
   } as ConductState);
 }
 
 const OBSERVED = [
-  'restack_planned', 'restack_applied', 'restack_refused',
-  'rebase_changed', 'rebase_noop', 'rebase_mergeable_skip',
+  'restack_planned',
+  'restack_applied',
+  'restack_refused',
+  'rebase_changed',
+  'rebase_noop',
+  'rebase_mergeable_skip',
 ] as const;
 
 describe('FINISH rebase step on a stacked feature (real local Git)', () => {
@@ -286,13 +328,11 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
 
     const rebase = ALL_STEPS.find((step) => step.name === 'rebase');
     if (!rebase) throw new Error('rebase step missing');
-    expect(await privateConductor.advanceTail(
-      rebase,
-      state.value,
-      new Map<StepName, number>(),
-      ALL_STEPS,
-      (name) => ALL_STEPS.findIndex((step) => step.name === name),
-    )).toBe('halt');
+    expect(
+      await privateConductor.advanceTail(rebase, state.value, new Map<StepName, number>(), ALL_STEPS, (name) =>
+        ALL_STEPS.findIndex((step) => step.name === name),
+      ),
+    ).toBe('halt');
     await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
       "step 'rebase' completed but its gate verdict was not refreshed",
     );
@@ -310,7 +350,9 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     const resumedSeen = await resumeStackedRebaseLifecycle(subject);
     const events = [...firstSeen, ...resumedSeen];
     const rebaseCompleted = events.findIndex((event) => event.type === 'step_completed' && event.step === 'rebase');
-    const testSuiteStarted = events.findIndex((event, index) => index > rebaseCompleted && event.type === 'step_started' && event.step === 'test_suite');
+    const testSuiteStarted = events.findIndex(
+      (event, index) => index > rebaseCompleted && event.type === 'step_started' && event.step === 'test_suite',
+    );
 
     expect(rebaseCompleted).toBeGreaterThanOrEqual(0);
     expect(testSuiteStarted).toBeGreaterThan(rebaseCompleted);
@@ -397,8 +439,9 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     expect(state.ok && state.value).toMatchObject({ architecture_review_as_built: 'pending' });
     // The restack transition only marks the assignment due. Its runner emits
     // the replay event after accepting a concrete review inventory.
-    expect(seen.filter((event) => event.type === 'rebase_gate_invalidated').map((event) => event.gate))
-      .not.toContain('architecture_review_as_built');
+    expect(seen.filter((event) => event.type === 'rebase_gate_invalidated').map((event) => event.gate)).not.toContain(
+      'architecture_review_as_built',
+    );
     expect(seen.some((event) => JSON.stringify(event).includes('coverage_binding'))).toBe(false);
   });
 
@@ -413,7 +456,9 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
 
     expect(result).toEqual({ success: true });
     expect(runner.run).not.toHaveBeenCalled();
-    expect(seen.filter((event) => event.type === 'restack_planned').map((event) => event.cause)).toEqual(['base-refresh']);
+    expect(seen.filter((event) => event.type === 'restack_planned').map((event) => event.cause)).toEqual([
+      'base-refresh',
+    ]);
     const [childOne, childTwo, newLeaf] = await Promise.all([
       subject.git(['rev-parse', 'feat/c1/demo']),
       subject.git(['rev-parse', 'feat/c2/demo']),
@@ -460,7 +505,9 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     await (persister as unknown as { drain?: () => Promise<void> }).drain?.();
 
     const persisted = (await readFile(join(subject.repo, '.pipeline', 'events.jsonl'), 'utf8'))
-      .split('\n').filter(Boolean).map((line) => JSON.parse(line) as RecordedEvent);
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as RecordedEvent);
     const changed = persisted.filter((event) => event.type === 'rebase_changed');
     expect(changed).toHaveLength(1);
     // The whole-stack delta from B to B' — not the feature's own files.
@@ -468,15 +515,19 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
 
     const history = await readBaseAdvanceHistory(subject.repo);
     const observedAt = Date.parse(String(changed[0]!.ts)) + 1;
-    expect(resolveBaseAdvanceForFailure(history, {
-      diagnostic: 'FAIL src/upstream.ts > upstream export changed',
-      observedAt,
-    })).toEqual({ paths: ['src/upstream.ts'], ts: changed[0]!.ts });
+    expect(
+      resolveBaseAdvanceForFailure(history, {
+        diagnostic: 'FAIL src/upstream.ts > upstream export changed',
+        observedAt,
+      }),
+    ).toEqual({ paths: ['src/upstream.ts'], ts: changed[0]!.ts });
     // A failure in the feature's own code is not the base advance's.
-    expect(resolveBaseAdvanceForFailure(history, {
-      diagnostic: 'FAIL src/leaf.ts > leaf export',
-      observedAt,
-    })).toBeUndefined();
+    expect(
+      resolveBaseAdvanceForFailure(history, {
+        diagnostic: 'FAIL src/leaf.ts > leaf export',
+        observedAt,
+      }),
+    ).toBeUndefined();
   });
 
   // Covers: S10.5, task:rem-prd-audit-R9-2, task:32
@@ -506,7 +557,12 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     const subject = await stackedFixture();
     const advanced = await subject.advanceDefault('.docs/coherence/demo.md', '# coherence, amended upstream\n');
     // The leaf merges cleanly onto B' — mergeability alone would allow the skip.
-    expect((await execFile('git', ['merge-tree', '--write-tree', '--quiet', 'main', 'HEAD'], { cwd: subject.repo }).then(() => 0, () => 1))).toBe(0);
+    expect(
+      await execFile('git', ['merge-tree', '--write-tree', '--quiet', 'main', 'HEAD'], { cwd: subject.repo }).then(
+        () => 0,
+        () => 1,
+      ),
+    ).toBe(0);
     const events = new ConductorEventEmitter();
     const seen = observe(events, OBSERVED);
 
@@ -514,9 +570,16 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
 
     expect(result).toEqual({ success: true });
     expect(seen.some((event) => event.type === 'rebase_mergeable_skip')).toBe(false);
-    expect(seen.filter((event) => event.type === 'restack_planned').map((event) => event.cause)).toEqual(['base-refresh']);
+    expect(seen.filter((event) => event.type === 'restack_planned').map((event) => event.cause)).toEqual([
+      'base-refresh',
+    ]);
     expect(await subject.git(['rev-parse', 'feat/c1/demo^'])).toBe(advanced);
-    expect(await subject.git(['merge-base', '--is-ancestor', advanced, 'feat/daemon-demo']).then(() => true, () => false)).toBe(true);
+    expect(
+      await subject.git(['merge-base', '--is-ancestor', advanced, 'feat/daemon-demo']).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(true);
     expect((await readVerdict(subject.repo, 'rebase'))?.rebaseOperation?.cause).toBe('base-refresh');
   });
 
@@ -529,7 +592,11 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     const ledger = { version: 1, gates: { build_review: { count: 2, cumulative: 2, laps: 2 } } };
     const leafStore = join(subject.repo, '.pipeline', 'children', '3');
     await mkdir(leafStore, { recursive: true });
-    await writeState(join(leafStore, 'conduct-state.json'), { build: 'done', build_review: 'done', test_suite: 'done' } as ConductState);
+    await writeState(join(leafStore, 'conduct-state.json'), {
+      build: 'done',
+      build_review: 'done',
+      test_suite: 'done',
+    } as ConductState);
     for (const store of [join(subject.repo, '.pipeline'), leafStore]) {
       await writeFile(join(store, 'kickback-ledger.json'), JSON.stringify(ledger));
     }
@@ -548,7 +615,14 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
       expect(await subject.git(['show', `${branch}:src/one.ts`])).toBe('export const one = "X";');
     }
     // The preflight repair inside FINISH carries no convergence refund credit.
-    expect(seen.some((event) => event.type === 'rebase_gate_invalidated' && 'convergenceCredit' in event && event.convergenceCredit !== undefined)).toBe(false);
+    expect(
+      seen.some(
+        (event) =>
+          event.type === 'rebase_gate_invalidated' &&
+          'convergenceCredit' in event &&
+          event.convergenceCredit !== undefined,
+      ),
+    ).toBe(false);
     for (const store of [join(subject.repo, '.pipeline'), leafStore]) {
       const after = JSON.parse(await readFile(join(store, 'kickback-ledger.json'), 'utf8')) as Record<string, unknown>;
       expect(after.convergenceCreditReceipts).toBeUndefined();
@@ -567,10 +641,19 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     const { result } = await runFinishRebaseStep(subject, events);
 
     expect(result).toEqual({ success: true });
-    expect(seen.filter((event) => event.type === 'restack_planned').map((event) => event.cause))
-      .toEqual(['feature-repair', 'base-refresh']);
-    expect([...new Set(seen.filter((event) => event.type === 'restack_applied').map((event) => event.opId))]).toHaveLength(2);
-    expect(await subject.git(['merge-base', '--is-ancestor', advanced, 'feat/c1/demo']).then(() => true, () => false)).toBe(true);
+    expect(seen.filter((event) => event.type === 'restack_planned').map((event) => event.cause)).toEqual([
+      'feature-repair',
+      'base-refresh',
+    ]);
+    expect([
+      ...new Set(seen.filter((event) => event.type === 'restack_applied').map((event) => event.opId)),
+    ]).toHaveLength(2);
+    expect(
+      await subject.git(['merge-base', '--is-ancestor', advanced, 'feat/c1/demo']).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(true);
     for (const branch of ['feat/c1/demo', 'feat/c2/demo', 'feat/daemon-demo']) {
       expect(await subject.git(['show', `${branch}:src/operator.ts`])).toBe('export const operator = "X";');
       expect(await subject.git(['show', `${branch}:src/upstream.ts`])).toBe('export const upstream = 1;');
@@ -584,7 +667,9 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
 describe('stacked no-op when B-prime is already contained (real local Git)', () => {
   // Covers: S10.3, task:rem-prd-audit-R10, task:33
   it('moves no ref from the FINISH rebase step when B-prime is already an ancestor of feat/c1/demo', async () => {
-    const subject = await stackedFixture({ preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' } });
+    const subject = await stackedFixture({
+      preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' },
+    });
     const advanced = await subject.git(['rev-parse', 'main']);
     expect(advanced).not.toBe(subject.preAdvanceBase);
     await subject.git(['merge-base', '--is-ancestor', advanced, 'feat/c1/demo']);
@@ -606,7 +691,9 @@ describe('stacked no-op when B-prime is already contained (real local Git)', () 
 
   // Covers: #3479
   it('satisfies the rebase gate a routed leaf return re-pended when the FINISH step is a stacked no-op', async () => {
-    const subject = await stackedFixture({ preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' } });
+    const subject = await stackedFixture({
+      preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' },
+    });
     await writeVerdict(subject.repo, 'rebase', {
       satisfied: false,
       reason: 'routed leaf return requires fresh whole-feature validation',
@@ -624,7 +711,9 @@ describe('stacked no-op when B-prime is already contained (real local Git)', () 
 
   // Covers: #3479
   it('satisfies the rebase gate a routed leaf return re-pended when the daemon re-kick is a stacked no-op', async () => {
-    const subject = await stackedFixture({ preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' } });
+    const subject = await stackedFixture({
+      preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' },
+    });
     await writeFile(join(subject.repo, REKICK_SENTINEL), '');
     await writeVerdict(subject.repo, 'rebase', {
       satisfied: false,
@@ -650,7 +739,9 @@ describe('stacked no-op when B-prime is already contained (real local Git)', () 
 
   // Covers: S10.3, task:rem-prd-audit-R10, task:33
   it('moves no ref from the daemon re-kick when B-prime is already an ancestor of feat/c1/demo', async () => {
-    const subject = await stackedFixture({ preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' } });
+    const subject = await stackedFixture({
+      preBranchAdvance: { path: 'src/upstream.ts', value: 'export const upstream = 1;\n' },
+    });
     const advanced = await subject.git(['rev-parse', 'main']);
     await subject.git(['merge-base', '--is-ancestor', advanced, 'feat/c1/demo']);
     await writeFile(join(subject.repo, REKICK_SENTINEL), '');

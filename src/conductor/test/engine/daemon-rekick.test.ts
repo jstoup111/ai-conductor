@@ -4126,14 +4126,15 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
     expect(new Set(preserved.map(({ gate }) => gate)).size).toBe(preserved.length);
     const applied = (await readVerdict(dir, 'rebase'))?.rebaseOperation;
     expect(new Set(invalidated.map(({ gate }) => gate))).toEqual(
-      new Set((applied?.transition.invalidated ?? []).filter(
-        (gate) => gate !== 'build' && gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
-      )),
+      new Set(
+        (applied?.transition.invalidated ?? []).filter(
+          (gate) => gate !== 'build' && gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
+        ),
+      ),
     );
-    expect(applied?.transition.invalidated).toEqual(expect.arrayContaining([
-      'prd_audit',
-      'architecture_review_as_built',
-    ]));
+    expect(applied?.transition.invalidated).toEqual(
+      expect.arrayContaining(['prd_audit', 'architecture_review_as_built']),
+    );
     expect(new Set(preserved.map(({ gate }) => gate))).toEqual(new Set(applied?.transition.preserved ?? []));
   });
 
