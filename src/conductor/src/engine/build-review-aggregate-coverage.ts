@@ -50,7 +50,10 @@ function completeCatalogDeclaration(
 }
 
 async function exists(path: string): Promise<boolean> {
-  return access(path).then(() => true, () => false);
+  return access(path).then(
+    () => true,
+    () => false,
+  );
 }
 
 async function customPolicyDigest(
@@ -66,10 +69,7 @@ async function customPolicyDigest(
     entry.source === 'plugin'
       ? []
       : entry.source === 'global'
-        ? [
-            join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'skills'),
-            join(homedir(), '.claude', 'skills'),
-          ]
+        ? [join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'skills'), join(homedir(), '.claude', 'skills')]
         : [join(projectRoot, '.agents', 'skills'), join(projectRoot, '.claude', 'skills')];
   for (const root of roots) {
     const packageRoot = join(root, entry.skill);

@@ -1244,7 +1244,9 @@ export async function recoverRestackJournal(
           ),
         ),
         ...(options.events === undefined ? {} : { events: options.events }),
-        ...(options.reviewCoverageContext === undefined ? {} : { reviewCoverageContext: options.reviewCoverageContext }),
+        ...(options.reviewCoverageContext === undefined
+          ? {}
+          : { reviewCoverageContext: options.reviewCoverageContext }),
       });
       try {
         journal = await journalRoutedApplyPlan(options.worktree, journal, transitionResult, git);

@@ -18,7 +18,14 @@ import { assertNever, routingEligible, routingSettingOn } from '../routing/route
 import { drainRoutingOutboxes, readRepairMarker, readRouteRecord } from '../routing/route-record-store.js';
 import { resolveGitRef } from '../routing/git-ref-resolver.js';
 import { closureRefFor, repairMarkerRefFor } from '../routing/routing-refs.js';
-import { diagnoseAffectedRounds, exitRoutedHostAndReconcile, reconcileRounds, recordRoundStall, routedRoundOpen, type ReconcileRoundsResult } from '../routing/round-admission.js';
+import {
+  diagnoseAffectedRounds,
+  exitRoutedHostAndReconcile,
+  reconcileRounds,
+  recordRoundStall,
+  routedRoundOpen,
+  type ReconcileRoundsResult,
+} from '../routing/round-admission.js';
 import { checkOperatorTips, formatOperatorHaltReason } from '../routing/operator-round.js';
 import { reconcileReceiptLedger } from '../routing/round-receipt.js';
 import { admitQueuedRevalidation } from '../routing/queue-admission.js';
@@ -83,7 +90,11 @@ async function haltUnresolvableCursor(
   } = {},
 ): Promise<Extract<StackPreflightResult, { kind: 'halted' }>> {
   const detail = `cannot resolve stack cursor: ${cause}: ${await formatStackCursorRefusal(
-    options.worktree, options.slug, cause, refusalDetail, topology,
+    options.worktree,
+    options.slug,
+    cause,
+    refusalDetail,
+    topology,
   )}`;
   return { kind: 'halted', detail };
 }
@@ -93,7 +104,9 @@ async function deferredBaseRefresh(events: ConductorEventEmitter | undefined): P
 }
 
 async function liveHaltExists(worktree: string): Promise<boolean> {
-  return access(join(worktree, HALT_MARKER)).then(() => true).catch(() => false);
+  return access(join(worktree, HALT_MARKER))
+    .then(() => true)
+    .catch(() => false);
 }
 
 function unlandedClosedChildCommitsHalt(slug: string, children: readonly number[]): string {
@@ -117,9 +130,10 @@ async function haltForLiveJournalOwner(
   options: RunStackPreflightOptions,
   owner: RestackJournalOwner | undefined,
 ): Promise<Extract<StackPreflightResult, { kind: 'halted' }>> {
-  const detail = owner === undefined
-    ? 'journal owner unreadable'
-    : `restack journal owned by live process ${owner.pid} on ${owner.host}`;
+  const detail =
+    owner === undefined
+      ? 'journal owner unreadable'
+      : `restack journal owned by live process ${owner.pid} on ${owner.host}`;
   await options.events?.emit(emitRestackRefused({ reason: 'journal-live-owner', detail }));
   return { kind: 'halted', detail, haltClass: 'mechanical' };
 }
@@ -137,7 +151,8 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // A journal itself establishes durable child state, so this still recovers
   // interrupted stacks while keeping N=1 features on their historical path.
   const durable = await hasDurableChildState(options.worktree, options.slug, { git: options.git });
-  if (durable === 'git-error') return haltUnresolvableCursor(options, 'git-error', 'cannot inspect durable child state');
+  if (durable === 'git-error')
+    return haltUnresolvableCursor(options, 'git-error', 'cannot inspect durable child state');
   if (!durable) return { kind: 'no-stack' };
 
   // Routing-off stacks retain the ordinary restack/recovery path, but must
@@ -161,7 +176,7 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // live halt.
   const hasLiveHalt = options.hasLiveHalt ?? (() => liveHaltExists(options.worktree));
   if (await hasLiveHalt()) {
-    if (options.hasMatchingResumeAuthorization === undefined || !await options.hasMatchingResumeAuthorization()) {
+    if (options.hasMatchingResumeAuthorization === undefined || !(await options.hasMatchingResumeAuthorization())) {
       return { kind: 'halted', detail: 'live HALT without resume authorization' };
     }
   }
@@ -204,12 +219,13 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
       if (typeof closure === 'string' && closure !== entry.pinnedBase) {
         return {
           kind: 'halted',
-          detail: `routed host closure moved: ${closureRef} is ${closure}, but open round ${roundId} pinned host ${host} at ${entry.pinnedBase}; ` +
+          detail:
+            `routed host closure moved: ${closureRef} is ${closure}, but open round ${roundId} pinned host ${host} at ${entry.pinnedBase}; ` +
             `${repairMarkerRefFor(options.slug)} (${marker.blob}) still names that round, so its repair would never reach the children above host ${host}\n` +
             `Recovery:\ngit update-ref ${closureRef} ${entry.pinnedBase} ${closure}\n` +
             // ai-conductor:session-command-context=operator-only
             `ai-conductor halt clear --feature ${options.slug} --rationale "restored ${closureRef} to the round ${roundId} pin"`,
-            // /ai-conductor:session-command-context
+          // /ai-conductor:session-command-context
         };
       }
     }
@@ -223,18 +239,24 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
       if (tips.kind === 'unavailable') return { kind: 'unavailable', detail: tips.detail };
       if (tips.kind === 'moved') {
         const reason = formatOperatorHaltReason('operator-round-branch-moved', stored.record.roundId);
-        const details = tips.branches.map(({ branch, recorded, current }) => `${branch} (recorded ${recorded}, current ${current})`).join(', ');
+        const details = tips.branches
+          .map(({ branch, recorded, current }) => `${branch} (recorded ${recorded}, current ${current})`)
+          .join(', ');
         const body = `${reason}\noperator round ${stored.record.roundId} branch moved: ${details}\n`;
         return { kind: 'halted', detail: body.trimEnd() };
       }
       // An abandon has already durably chosen its host reset; it must reach
       // round reconciliation even though it has no landing declaration.
-      if (stored.record.operator?.declaration === undefined && stored.record.hosts[marker.marker.host] !== 'abandoning') {
+      if (
+        stored.record.operator?.declaration === undefined &&
+        stored.record.hosts[marker.marker.host] !== 'abandoning'
+      ) {
         const reason = formatOperatorHaltReason('operator-round-undeclared', stored.record.roundId);
-        const body = `${reason}\noperator round ${stored.record.roundId} landing on child ${marker.marker.host} is awaiting ` +
+        const body =
+          `${reason}\noperator round ${stored.record.roundId} landing on child ${marker.marker.host} is awaiting ` +
           // ai-conductor:session-command-context=operator-only
           'ai-conductor stack land --done or ai-conductor stack land --abandon\n';
-          // /ai-conductor:session-command-context
+        // /ai-conductor:session-command-context
         return { kind: 'halted', detail: body.trimEnd() };
       }
     }
@@ -243,28 +265,45 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   const receiptCursor = routingEnabled
     ? await resolveActiveChild(options.worktree, options.slug, { git: options.git })
     : undefined;
-  const persister = new EventPersister(join(options.worktree, '.pipeline', 'events.jsonl'), options.events ?? new ConductorEventEmitter());
+  const persister = new EventPersister(
+    join(options.worktree, '.pipeline', 'events.jsonl'),
+    options.events ?? new ConductorEventEmitter(),
+  );
   // A sole-round leaf return intentionally removes its marker. Its durable
   // close occurrence still belongs to the next dispatch, even though that
   // dispatch's cursor is now the leaf and is no longer routing-eligible.
   if (routingEnabled) {
-    const drained = await drainRoutingOutboxes(options.worktree, options.slug, (event) => persister.persistDurably(event), { git: options.git });
+    const drained = await drainRoutingOutboxes(
+      options.worktree,
+      options.slug,
+      (event) => persister.persistDurably(event),
+      { git: options.git },
+    );
     if (drained.kind !== 'drained') {
       // A failed outbox must not enter reconciliation: that path may advance
       // a pending successor or create a marker. Render its durable context
       // through the read-only diagnostic instead.
       const affected = await diagnoseAffectedRounds(options.worktree, options.slug, { git: options.git });
       if (affected.kind === 'affected' && affected.rounds.length > 0) {
-        const recorded = await recordRoundStall(options.worktree, options.slug, {
-          kind: 'stalled',
-          detail: `cannot drain routing outbox: ${drained.kind}`,
-          rounds: affected.rounds,
-        }, stallEvents);
+        const recorded = await recordRoundStall(
+          options.worktree,
+          options.slug,
+          {
+            kind: 'stalled',
+            detail: `cannot drain routing outbox: ${drained.kind}`,
+            rounds: affected.rounds,
+          },
+          stallEvents,
+        );
         return { kind: 'halted', ...recorded };
       }
-      return { kind: 'unavailable', detail: affected.kind === 'unavailable'
-        ? `${affected.detail}; cannot drain routing outbox: ${drained.kind}`
-        : `cannot drain routing outbox: ${drained.kind}` };
+      return {
+        kind: 'unavailable',
+        detail:
+          affected.kind === 'unavailable'
+            ? `${affected.detail}; cannot drain routing outbox: ${drained.kind}`
+            : `cannot drain routing outbox: ${drained.kind}`,
+      };
     }
   }
   if (config.ok && receiptCursor !== undefined && routingEligible(receiptCursor, config.config)) {
@@ -272,18 +311,29 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     // this after journal recovery, while route refs are stable, before any
     // resumed host can dispatch again.
     try {
-      await reconcileReceiptLedger(options.worktree, options.slug, { cursor: receiptCursor, config: config.config }, options.git);
+      await reconcileReceiptLedger(
+        options.worktree,
+        options.slug,
+        { cursor: receiptCursor, config: config.config },
+        options.git,
+      );
     } catch {
       return { kind: 'unavailable', detail: 'cannot reconcile routed receipt ledger' };
     }
     // A due base refresh must yield to *any* durable routed obligation.  In
     // particular, reconciliation can otherwise navigate an admitted host (or
     // consume the queue) before this deferral is observed.
-    if (options.baseRefreshDue && await (options.routedRoundOpen ?? routedRoundOpen)(options.worktree, options.slug, { git: options.git })) {
+    if (
+      options.baseRefreshDue &&
+      (await (options.routedRoundOpen ?? routedRoundOpen)(options.worktree, options.slug, { git: options.git }))
+    ) {
       await deferredBaseRefresh(options.events);
     }
-    let reconciled = await (options.reconcileRounds ?? reconcileRounds)(options.worktree, options.slug, { git: options.git });
-    if (reconciled.kind === 'unavailable') return { kind: 'unavailable', detail: stageDetail('round reconciliation', reconciled.detail) };
+    let reconciled = await (options.reconcileRounds ?? reconcileRounds)(options.worktree, options.slug, {
+      git: options.git,
+    });
+    if (reconciled.kind === 'unavailable')
+      return { kind: 'unavailable', detail: stageDetail('round reconciliation', reconciled.detail) };
     if (reconciled.kind === 'stalled') {
       const recorded = await recordRoundStall(options.worktree, options.slug, reconciled, stallEvents);
       return { kind: 'halted', ...recorded };
@@ -311,24 +361,31 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
         // its original stop below.
         const affected = await diagnoseAffectedRounds(options.worktree, options.slug, { git: options.git });
         if (affected.kind === 'affected' && affected.rounds.length > 0) {
-          const recorded = await recordRoundStall(options.worktree, options.slug, {
-            kind: 'stalled',
-            detail: `routing round ${exited.unreadableRoundId} is unreadable after routed exit: ${stageDetail('routed exit', exited.detail)}`,
-            rounds: affected.rounds,
-          }, stallEvents);
+          const recorded = await recordRoundStall(
+            options.worktree,
+            options.slug,
+            {
+              kind: 'stalled',
+              detail: `routing round ${exited.unreadableRoundId} is unreadable after routed exit: ${stageDetail('routed exit', exited.detail)}`,
+              rounds: affected.rounds,
+            },
+            stallEvents,
+          );
           return { kind: 'halted', ...recorded };
         }
         return {
           kind: 'halted',
           haltClass: 'mechanical',
-          detail: affected.kind === 'unavailable'
-            ? `${affected.detail}; routing round ${exited.unreadableRoundId} is unreadable after routed exit: ${stageDetail('routed exit', exited.detail)}`
-            : `routing round ${exited.unreadableRoundId} is unreadable after routed exit: ${stageDetail('routed exit', exited.detail)}`,
+          detail:
+            affected.kind === 'unavailable'
+              ? `${affected.detail}; routing round ${exited.unreadableRoundId} is unreadable after routed exit: ${stageDetail('routed exit', exited.detail)}`
+              : `routing round ${exited.unreadableRoundId} is unreadable after routed exit: ${stageDetail('routed exit', exited.detail)}`,
         };
       }
       if (exited.kind === 'exit-halted') return { kind: 'halted', detail: stageDetail('routed exit', exited.detail) };
       reconciled = exited.next;
-      if (reconciled.kind === 'unavailable') return { kind: 'unavailable', detail: stageDetail('round reconciliation', reconciled.detail) };
+      if (reconciled.kind === 'unavailable')
+        return { kind: 'unavailable', detail: stageDetail('round reconciliation', reconciled.detail) };
       if (reconciled.kind === 'stalled') {
         const recorded = await recordRoundStall(options.worktree, options.slug, reconciled, stallEvents);
         return { kind: 'halted', ...recorded };
@@ -355,7 +412,8 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
         case 'unavailable':
           return { kind: 'unavailable', detail: 'cannot consume revalidation queue' };
         case 'stalled': {
-          if ('haltClass' in admission) return { kind: 'halted', haltClass: admission.haltClass, detail: admission.detail };
+          if ('haltClass' in admission)
+            return { kind: 'halted', haltClass: admission.haltClass, detail: admission.detail };
           const recorded = await recordRoundStall(options.worktree, options.slug, admission, stallEvents);
           return { kind: 'halted', ...recorded };
         }
@@ -383,7 +441,9 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
       // not reuse the pre-exit cursor and manufacture a feature-repair
       // restack from the former host's closure.
       if (reconciled.kind === 'leaf-returned' && admission.kind === 'none') {
-        if (!await (options.routedRoundOpen ?? routedRoundOpen)(options.worktree, options.slug, { git: options.git })) {
+        if (
+          !(await (options.routedRoundOpen ?? routedRoundOpen)(options.worktree, options.slug, { git: options.git }))
+        ) {
           // A carried child deliberately survives an operator abandon.  It is
           // no longer covered by the just-closed round, so do not let the
           // terminal fast path hide its unlanded closed-child commit.
@@ -406,16 +466,17 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
       if (await (options.routedRoundOpen ?? routedRoundOpen)(options.worktree, options.slug, { git: options.git })) {
         return {
           kind: 'unavailable',
-          detail: admission.kind === 'busy' && admission.detail !== undefined
-            ? `routing queue remains busy while routed rounds are open: ${admission.detail}`
-            : 'routing rounds remain open after reconciliation',
+          detail:
+            admission.kind === 'busy' && admission.detail !== undefined
+              ? `routing queue remains busy while routed rounds are open: ${admission.detail}`
+              : 'routing rounds remain open after reconciliation',
         };
       }
     }
     if (reconciled.kind === 'navigate-leaf-to-build' || reconciled.kind === 'navigate-host') return reconciled;
   }
 
-  const cursor = receiptCursor ?? await resolveActiveChild(options.worktree, options.slug, { git: options.git });
+  const cursor = receiptCursor ?? (await resolveActiveChild(options.worktree, options.slug, { git: options.git }));
   if (cursor.kind === 'no-child') return { kind: 'no-stack' };
   if (cursor.kind === 'divergent') {
     await haltRestack(options.worktree, cursor.check, options.events, { child: cursor.child });
@@ -433,14 +494,19 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   }
 
   if (cursor.foreignRoundChildren?.length) {
-    const details = cursor.foreignRoundChildren.map((child) => `child ${child} round ${cursor.foreignRounds?.[child] ?? 'unknown'}`).join(', ');
+    const details = cursor.foreignRoundChildren
+      .map((child) => `child ${child} round ${cursor.foreignRounds?.[child] ?? 'unknown'}`)
+      .join(', ');
     return { kind: 'halted', detail: `routing foreign-round commit: ${details}` };
   }
 
   // A routed repair rewrites closure refs. Once those refs back published
   // member branches, only an operator may choose a refresh/recovery path.
   const publishedChild = cursor.repairChildren[0];
-  if (publishedChild !== undefined && await publishedStackRefusal(options.worktree, options.slug, { git: options.git })) {
+  if (
+    publishedChild !== undefined &&
+    (await publishedStackRefusal(options.worktree, options.slug, { git: options.git }))
+  ) {
     await haltRestack(options.worktree, 'published-stack', options.events, { child: publishedChild });
     return { kind: 'halted', detail: 'published stack refused restack repair' };
   }
@@ -455,8 +521,9 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // the first sealed declared child position there is nothing to carry:
   // chaining one would only rewrite every child to new SHAs. The REKICK is
   // then satisfied by the repair alone.
-  const baseRefreshDue = options.baseRefreshDue === true
-    && !(await defaultAlreadyInStack(options.worktree, options.slug, options.git ?? makeGitRunner(options.worktree)));
+  const baseRefreshDue =
+    options.baseRefreshDue === true &&
+    !(await defaultAlreadyInStack(options.worktree, options.slug, options.git ?? makeGitRunner(options.worktree)));
   const repair = await runRestack({
     worktree: options.worktree,
     slug: options.slug,
@@ -484,7 +551,11 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // Replacing it with the named follow-on is the atomic hand-off which also
   // makes a process crash recoverable without consulting REKICK again.
   const applied = await readRestackJournal(options.worktree, options.slug, { git: options.git });
-  if (applied.kind !== 'journal' || applied.journal.state !== 'applied' || applied.journal.followOnCause !== 'base-refresh') {
+  if (
+    applied.kind !== 'journal' ||
+    applied.journal.state !== 'applied' ||
+    applied.journal.followOnCause !== 'base-refresh'
+  ) {
     await deferredBaseRefresh(options.events);
     return { kind: 'unavailable', detail: 'feature-repair journal did not retain its base-refresh follow-on' };
   }
@@ -501,7 +572,10 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // The publication record can appear while the repair journal was being
   // settled. Keep the completed repair, but clean its journal rather than
   // letting the routed-exit follow-on rewrite a newly published stack.
-  if (publishedChild !== undefined && await publishedStackRefusal(options.worktree, options.slug, { git: options.git })) {
+  if (
+    publishedChild !== undefined &&
+    (await publishedStackRefusal(options.worktree, options.slug, { git: options.git }))
+  ) {
     const suppressed = await recoverRestackJournal({ ...options, suppressFollowOn: true });
     return suppressed.kind === 'unavailable' ? suppressed : { kind: 'repaired' };
   }
@@ -534,25 +608,25 @@ export async function runStackPreflight(options: RunStackPreflightOptions): Prom
   const haltPath = join(options.worktree, HALT_MARKER);
   const entryHalt = await readFile(haltPath).catch(() => undefined);
   let crossedHaltUnderAuthorization = false;
-  const hasMatchingResumeAuthorization = options.hasMatchingResumeAuthorization === undefined
-    ? undefined
-    : async () => {
-      const authorized = await options.hasMatchingResumeAuthorization!();
-      crossedHaltUnderAuthorization ||= authorized;
-      return authorized;
-    };
+  const hasMatchingResumeAuthorization =
+    options.hasMatchingResumeAuthorization === undefined
+      ? undefined
+      : async () => {
+          const authorized = await options.hasMatchingResumeAuthorization!();
+          crossedHaltUnderAuthorization ||= authorized;
+          return authorized;
+        };
   const result = await runStackPreflightInner({ ...options, hasMatchingResumeAuthorization });
   if (result.kind !== 'halted' && result.kind !== 'unavailable') return result;
 
   const existing = await readFile(haltPath).catch(() => undefined);
-  const replaceEntryHalt = crossedHaltUnderAuthorization
-    && entryHalt !== undefined
-    && existing?.equals(entryHalt) === true;
+  const replaceEntryHalt =
+    crossedHaltUnderAuthorization && entryHalt !== undefined && existing?.equals(entryHalt) === true;
   if (existing === undefined || replaceEntryHalt) {
     const write = await writeHaltMarker(
       options.worktree,
       `${result.detail}\n`,
-      result.kind === 'halted' ? result.haltClass ?? 'needs-human' : 'needs-human',
+      result.kind === 'halted' ? (result.haltClass ?? 'needs-human') : 'needs-human',
       options.events,
     );
     if (write.status === 'failed') {

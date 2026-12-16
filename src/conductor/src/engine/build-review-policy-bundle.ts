@@ -1,15 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  readlink,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, posix, relative } from 'node:path';
 
 import type { InstalledReviewSkill } from './build-review-policy.js';
@@ -61,8 +51,10 @@ export const MAX_POLICY_BUNDLE_BYTES = 64 * 1024 * 1024;
 
 function isWithin(root: string, candidate: string): boolean {
   const path = relative(root, candidate);
-  return path === '' || (!path.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
-    && path !== '..' && !isAbsolute(path));
+  return (
+    path === '' ||
+    (!path.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && path !== '..' && !isAbsolute(path))
+  );
 }
 
 function relativePackagePath(root: string, path: string): string {
@@ -94,18 +86,15 @@ async function canonicalResourcePath(sourcePath: string, relativePath: string): 
 
 function localMarkdownReferences(markdown: string): readonly string[] {
   const references: string[] = [];
-  const patterns = [
-    /!?\[[^\]]*]\(\s*(?:<([^>]+)>|([^\s)]+))[^)]*\)/g,
-    /^\s*\[[^\]]+]:\s*(?:<([^>]+)>|(\S+))/gm,
-  ];
+  const patterns = [/!?\[[^\]]*]\(\s*(?:<([^>]+)>|([^\s)]+))[^)]*\)/g, /^\s*\[[^\]]+]:\s*(?:<([^>]+)>|(\S+))/gm];
   for (const pattern of patterns) {
     for (const match of markdown.matchAll(pattern)) {
       const reference = (match[1] ?? match[2]).trim();
       if (
-        reference !== ''
-        && !reference.startsWith('#')
-        && !reference.startsWith('//')
-        && !/^[a-z][a-z0-9+.-]*:/i.test(reference)
+        reference !== '' &&
+        !reference.startsWith('#') &&
+        !reference.startsWith('//') &&
+        !/^[a-z][a-z0-9+.-]*:/i.test(reference)
       ) {
         references.push(reference);
       }
@@ -141,7 +130,10 @@ function validateRequiredResources(
 ): void {
   const availablePaths = new Set(manifest.map((entry) => entry.relativePath));
   const requireResource = (reference: string, sourceRelativePath = 'SKILL.md') => {
-    const resourcePath = sourceRelativePath === 'SKILL.md' ? resolveReviewPolicyPackageReference(reference) : referencedPackagePath(sourceRelativePath, reference);
+    const resourcePath =
+      sourceRelativePath === 'SKILL.md'
+        ? resolveReviewPolicyPackageReference(reference)
+        : referencedPackagePath(sourceRelativePath, reference);
     if (!availablePaths.has(resourcePath)) {
       throw policyResourceError('is missing or unreadable', reference);
     }
@@ -163,12 +155,14 @@ function admittedMetadata(policy: InstalledReviewSkill): CapturedReviewPolicyBun
     version: 1,
     semanticName: policy.semanticName,
     source: policy.source,
-    ...(policy.plugin === undefined ? {} : {
-      plugin: {
-        id: policy.plugin.id,
-        ...(policy.plugin.version === undefined ? {} : { version: policy.plugin.version }),
-      },
-    }),
+    ...(policy.plugin === undefined
+      ? {}
+      : {
+          plugin: {
+            id: policy.plugin.id,
+            ...(policy.plugin.version === undefined ? {} : { version: policy.plugin.version }),
+          },
+        }),
     declaredDependencies: [...policy.declaredDependencies],
   };
 }
@@ -253,7 +247,15 @@ async function collectPackageFiles(
     }
 
     if (stat.isDirectory()) {
-      await collectPackageFiles(packageRoot, sourcePath, relativePath, nextAncestry, manifest, sourceReadFile, symbolicLinkTargets);
+      await collectPackageFiles(
+        packageRoot,
+        sourcePath,
+        relativePath,
+        nextAncestry,
+        manifest,
+        sourceReadFile,
+        symbolicLinkTargets,
+      );
       continue;
     }
     if (stat.isSymbolicLink()) {
@@ -269,7 +271,10 @@ async function collectPackageFiles(
         throw policyResourceError('symlink escapes the selected package', relativePath);
       }
       if (targetStat.isDirectory()) {
-        await collectPackageFiles(packageRoot, targetPath, relativePath, nextAncestry, manifest, sourceReadFile, [...symbolicLinkTargets, target]);
+        await collectPackageFiles(packageRoot, targetPath, relativePath, nextAncestry, manifest, sourceReadFile, [
+          ...symbolicLinkTargets,
+          target,
+        ]);
         continue;
       }
       if (!targetStat.isFile()) {
@@ -290,7 +295,11 @@ async function collectPackageFiles(
       throw policyResourceError('is not a regular file', relativePath);
     }
     try {
-      manifest.push({ relativePath, bytes: await sourceReadFile(sourcePath), ...(symbolicLinkTargets.length === 0 ? {} : { symbolicLinkTargets: [...symbolicLinkTargets] }) });
+      manifest.push({
+        relativePath,
+        bytes: await sourceReadFile(sourcePath),
+        ...(symbolicLinkTargets.length === 0 ? {} : { symbolicLinkTargets: [...symbolicLinkTargets] }),
+      });
     } catch {
       throw policyResourceError('is missing or unreadable', relativePath);
     }
@@ -303,9 +312,9 @@ async function captureSourceManifest(
 ): Promise<readonly CapturedSourceManifestEntry[]> {
   const manifest: CapturedSourceManifestEntry[] = [];
   await collectPackageFiles(packageRoot, packageRoot, '', new Set(), manifest, sourceReadFile);
-  manifest.sort((left, right) => (
-    left.relativePath < right.relativePath ? -1 : left.relativePath > right.relativePath ? 1 : 0
-  ));
+  manifest.sort((left, right) =>
+    left.relativePath < right.relativePath ? -1 : left.relativePath > right.relativePath ? 1 : 0,
+  );
   return manifest;
 }
 
@@ -313,12 +322,17 @@ function sameSourceManifest(
   captured: readonly CapturedSourceManifestEntry[],
   current: readonly CapturedSourceManifestEntry[],
 ): boolean {
-  return captured.length === current.length && captured.every((entry, index) => {
-    const comparison = current[index];
-    return entry.relativePath === comparison.relativePath
-      && entry.bytes.equals(comparison.bytes)
-      && JSON.stringify(entry.symbolicLinkTargets ?? []) === JSON.stringify(comparison.symbolicLinkTargets ?? []);
-  });
+  return (
+    captured.length === current.length &&
+    captured.every((entry, index) => {
+      const comparison = current[index];
+      return (
+        entry.relativePath === comparison.relativePath &&
+        entry.bytes.equals(comparison.bytes) &&
+        JSON.stringify(entry.symbolicLinkTargets ?? []) === JSON.stringify(comparison.symbolicLinkTargets ?? [])
+      );
+    })
+  );
 }
 
 /**
