@@ -1030,7 +1030,11 @@ describe('Task 22: Process-level SIGTERM handler in daemon-cli', () => {
     const events: string[] = [];
     const started: string[] = [];
     await prepareChildDispatchProject(['first', 'second', 'later']);
-    const childWorktrees = new Map(['first', 'second', 'later'].map((slug) => [slug, join(root, '.worktrees', slug)]));
+    // Keep injected child worktrees out of the daemon's real worktree base.
+    // This case owns supervisor draining, not the concurrent recovery sweep
+    // that inventories root/.worktrees and briefly serializes marker writes.
+    const childWorktreeBase = await mkdtemp(join(tmpdir(), 'daemon-cli-restart-children-'));
+    const childWorktrees = new Map(['first', 'second', 'later'].map((slug) => [slug, join(childWorktreeBase, slug)]));
     const store = await useTempEngineStore();
     await mkdir(join(root, '.ai-conductor'), { recursive: true });
     await writeFile(
@@ -1132,6 +1136,7 @@ describe('Task 22: Process-level SIGTERM handler in daemon-cli', () => {
       releaseWorkers?.();
       await daemon;
       await store.teardown();
+      await rm(childWorktreeBase, { recursive: true, force: true });
     }
   });
 });
