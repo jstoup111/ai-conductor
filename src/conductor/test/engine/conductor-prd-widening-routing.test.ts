@@ -154,6 +154,20 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     expect(route.refused.map((entry) => entry.criterion)).toEqual(['NC.1']);
   });
 
+  it('renders the bounded policy reason for an unresolved conflicting ceiling', () => {
+    const route = routeTypedPrdAuditOverScope(
+      { prd: 'present', findings: [finding('S6.1', 'Raise the task allowance to 15 tasks.')], rejectedRows: [] },
+      relation(['S6.1']),
+      [],
+      [],
+      new Map([['S6.1', 'Conflicting ceilings: 10 tasks and 20 tasks.']]),
+    );
+    if (route.kind !== 'halt') throw new Error(`expected halt, got ${route.kind}`);
+    expect(renderOverScopeDecisionBlock(route.undecided, route.refused)).toContain(
+      'Policy authority pending: S6.1: Conflicting ceilings: 10 tasks and 20 tasks.',
+    );
+  });
+
   it('records an all-accepted set as before', () => {
     const ncEvidence = 'The original user-visible widening.';
     const ncId = prdWideningSourceId({ criterion: 'NC.1', grade: 'OVER_SCOPE', evidence: ncEvidence, prdIds: [] });

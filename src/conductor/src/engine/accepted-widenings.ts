@@ -839,6 +839,8 @@ export interface OverScopeRenderableFinding {
   criterion: string;
   summary: string;
   relation: IntentRelation;
+  /** A bounded engine explanation for why policy automation left this editable. */
+  pendingReason?: string;
 }
 
 /** An editable operator offer reconstructed only from engine-persisted case state. */
@@ -909,6 +911,12 @@ export function renderOverScopeDecisionBlock(
   };
   if (pending.length) {
     parts.push(`Blocking criteria awaiting a decision: ${pending.map((f) => f.criterion).join(', ')}.`);
+    const explanations = pending.flatMap((finding) =>
+      !isPersistedOffer(finding) && finding.pendingReason
+        ? [`${finding.criterion}: ${finding.pendingReason}`]
+        : [],
+    );
+    if (explanations.length) parts.push(`Policy authority pending: ${explanations.join(' ')}`);
     parts.push(
       `Edit each \`decision\` to \`accept\` or \`refuse\` with a \`rationale\`, then ${OVER_SCOPE_CLEAR_INSTRUCTION}`,
     );

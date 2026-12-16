@@ -151,6 +151,7 @@ export function routeTypedPrdAuditOverScope(
   relations: ReadonlyMap<string, IntentRelation>,
   decisions: readonly AcceptedWideningDecision[],
   cases: readonly RemediationCasePrdWideningRecord[],
+  pendingReasons: ReadonlyMap<string, string> = new Map(),
 ): PrdAuditOverScopeRoute {
   const overScope = report.findings.filter((finding) => finding.grade === 'OVER_SCOPE');
   if (overScope.some((finding) => !relations.has(finding.criterion))) return { kind: 'none' };
@@ -173,6 +174,7 @@ export function routeTypedPrdAuditOverScope(
         criterion: finding.criterion,
         summary,
         relation,
+        ...(pendingReasons.get(finding.criterion) ? { pendingReason: pendingReasons.get(finding.criterion) } : {}),
         accepted: true,
         classification: 'not-blocking' as const,
       };
@@ -189,6 +191,7 @@ export function routeTypedPrdAuditOverScope(
         criterion: finding.criterion,
         summary,
         relation,
+        ...(pendingReasons.get(finding.criterion) ? { pendingReason: pendingReasons.get(finding.criterion) } : {}),
         accepted: decision?.authority === 'accept',
         classification:
           decision?.authority === 'accept'
@@ -225,6 +228,7 @@ export function routeTypedPrdAuditOverScope(
       criterion: finding.criterion,
       summary,
       relation,
+      ...(pendingReasons.get(finding.criterion) ? { pendingReason: pendingReasons.get(finding.criterion) } : {}),
       accepted: classification.kind === 'accepted',
       classification:
         classification.kind === 'refused'

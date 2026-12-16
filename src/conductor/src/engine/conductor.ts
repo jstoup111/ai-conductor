@@ -5265,6 +5265,9 @@ export class Conductor {
     const eligible = typed.report.findings.filter(
       (finding) => finding.grade === 'OVER_SCOPE' && typed.relations.get(finding.criterion) === 'outside-visible',
     );
+    // Reasons are presentation-only: they explain why automation stopped,
+    // but never become authority or alter a finding's stable identity.
+    const pendingPolicyReasons = new Map<string, string>();
     if (eligible.length) {
       const target = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
         (result) => result.stdout.trim(),
@@ -5326,16 +5329,24 @@ export class Conductor {
       // evaluator.  There are no candidate-controlled completion witnesses at
       // this boundary, so a temporary grant with an unverified condition is
       // deliberately removed from automatic consideration.
-      const currentEvidence = evidence.filter(
-        (item) =>
-          evaluatePolicyGrantValidity({
+      const currentEvidence = evidence.filter((item) => {
+        const validity = evaluatePolicyGrantValidity({
             revision: item.revision,
             now: this.now(),
             expiresAt: item.expiresAt,
             endsWhenAll: item.endsWhenAll,
             approvalHistoryVerified: true,
-          }).kind === 'valid',
-      );
+          });
+        if (validity.kind === 'valid') return true;
+        const reason =
+          validity.kind === 'unresolved'
+            ? `Policy authority cannot be verified: ${validity.missing.join(', ')}.`
+            : validity.kind === 'expired'
+              ? `Policy authority is ${validity.reason}.`
+              : `Policy authority was superseded by ${validity.revision}.`;
+        for (const finding of eligible) pendingPolicyReasons.set(finding.criterion, reason);
+        return false;
+      });
       const baseRules = currentEvidence.map((item, index): PolicyRule => ({
         id: `${item.sourceId}:${index}`,
         kind: classifyPrdPolicyClause(item.passage),
@@ -5389,7 +5400,10 @@ export class Conductor {
         const links = applicability.get(finding.criterion) ?? [];
         // An uncertain governing rule is not a mismatch. It remains an
         // operator question even if another rule would otherwise permit it.
-        if (links.some((link) => link.relation === 'uncertain')) continue;
+        if (links.some((link) => link.relation === 'uncertain')) {
+          pendingPolicyReasons.set(finding.criterion, 'Policy applicability remains uncertain.');
+          continue;
+        }
         const behaviors = [...new Set(links.map((link) => link.behavior))];
         const numeric =
           behaviors.length === 1 ? extractProposedPolicyQuantity(finding.evidence, behaviors[0]) : undefined;
@@ -5418,7 +5432,10 @@ export class Conductor {
           },
           rules,
         );
-        if (evaluation.kind === 'pending') continue;
+        if (evaluation.kind === 'pending') {
+          pendingPolicyReasons.set(finding.criterion, evaluation.reason);
+          continue;
+        }
         const resolved = currentEvidence.find((item) => item.passage === evaluation.rule.passage);
         if (!resolved) continue;
         const sourceId = prdWideningSourceId(finding);
@@ -5500,6 +5517,7 @@ export class Conductor {
       typed.relations,
       refreshedDecisions.kind === 'valid' ? refreshedDecisions.state.decisions : [],
       caseRows,
+      pendingPolicyReasons,
     );
     // D8: recorded decisions project into the verdict artifact whichever way
     // the route went. A halted route carries the same findings — including the
