@@ -63,8 +63,16 @@ export async function clearRebaseRecoveryHaltIfGeneration(worktreePath: string, 
   const generationClaim = `${join(worktreePath, '.pipeline', 'HALT.generation')}${VERIFIED_REBASE_CLEAR_CLAIM}${claimId}`;
   let bodyMoved = false;
   const restore = async (from: string, to: string): Promise<void> => {
-    await link(from, to).catch(() => undefined);
-    await unlink(from).catch(() => undefined);
+    // If a writer has already replaced the canonical name, keep the claim.
+    // It is the only durable proof for the original body and reconciliation
+    // can restore it after the replacement is resolved.  In particular, do
+    // not turn a failed link into an unconditional delete of that proof.
+    try {
+      await link(from, to);
+      await unlink(from);
+    } catch {
+      // The claim remains available for reconciliation.
+    }
   };
 
   try {
@@ -156,7 +164,20 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
         // body link happened to win first.
         let matchingBody: string | undefined;
         for (const entry of bodyClaims) {
-          if ((await readFile(join(pipeline, entry), 'utf8').catch(() => undefined)) === canonicalBody) {
+          // Text equality is not provenance: two independent recovery HALTs
+          // can have identical bodies. Reconciliation itself publishes the
+          // body by hard link, so the inode is the durable identity binding a
+          // canonical body to exactly one claim suffix.
+          const [canonicalStat, claimStat] = await Promise.all([
+            stat(haltPath).catch(() => undefined),
+            stat(join(pipeline, entry)).catch(() => undefined),
+          ]);
+          if (
+            canonicalStat &&
+            claimStat &&
+            canonicalStat.ino === claimStat.ino &&
+            canonicalStat.dev === claimStat.dev
+          ) {
             matchingBody = entry;
             break;
           }
@@ -204,24 +225,39 @@ export async function reconcileInterruptedRebaseRecoveryHaltClaims(worktreePath:
           }
           return true;
         }
-        if (await readFile(classPath, 'utf8').catch(() => undefined)) return false;
+        // A clearer can die after moving the class aside but before moving
+        // the body.  Only a class claim with no corresponding body claim can
+        // be that original body's class; a class beside another body claim
+        // belongs to that other body even if its bytes happen to match.
+        let originalClass: { path: string; generationPath: string } | undefined;
         for (const entry of classClaims) {
           const suffix = entry.slice(`HALT.class${VERIFIED_REBASE_CLEAR_CLAIM}`.length);
+          if (bodyClaims.includes(`HALT${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`)) continue;
           const [claimedClass, claimedGeneration] = await Promise.all([
             readFile(join(pipeline, entry), 'utf8').catch(() => ''),
             readFile(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`), 'utf8').catch(() => ''),
           ]);
           if (claimedClass.trim() !== 'rebase-recovery' || claimedGeneration.trim() !== canonicalGeneration) continue;
-          try {
-            await link(join(pipeline, entry), classPath);
-          } catch {
-            return false;
-          }
-          await unlink(join(pipeline, entry)).catch(() => undefined);
-          await unlink(join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`)).catch(() => undefined);
-          return true;
+          originalClass = {
+            path: join(pipeline, entry),
+            generationPath: join(pipeline, `HALT.generation${VERIFIED_REBASE_CLEAR_CLAIM}${suffix}`),
+          };
+          break;
         }
-        return false;
+        // With no claim proving the canonical sidecar, retain a writer's
+        // existing class. It is not a restored body and this pass has no
+        // authority to classify it. When there is proof, replace any
+        // unproven sidecar before publishing the proven hard link.
+        if (!originalClass) return false;
+        await unlink(classPath).catch(() => undefined);
+        try {
+          await link(originalClass.path, classPath);
+        } catch {
+          return false;
+        }
+        await unlink(originalClass.path).catch(() => undefined);
+        await unlink(originalClass.generationPath).catch(() => undefined);
+        return true;
       }
       if (!bodyClaims.length) return false;
       const proofFor = async (bodyClaim: string): Promise<boolean> => {

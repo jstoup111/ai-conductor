@@ -1,6 +1,6 @@
 // Covers: task:rem-as-built-rem-as-built-14
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { link, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -394,8 +394,10 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     const pipeline = join(root, '.pipeline');
     await mkdir(pipeline, { recursive: true });
     const body = 'Rebase recovery generation: generation-id\nclaimed halt\n';
-    await writeFile(join(pipeline, 'HALT'), body);
     await writeFile(join(pipeline, 'HALT.verified-rebase-clear-id'), body);
+    // Reconciliation publishes by hard link. Preserve that provenance in the
+    // interrupted state rather than merely copying equal bytes.
+    await link(join(pipeline, 'HALT.verified-rebase-clear-id'), join(pipeline, 'HALT'));
     await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-id'), 'rebase-recovery\n');
     await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-id'), 'generation-id\n');
     // This is a sidecar published by a different writer between the class
@@ -405,6 +407,27 @@ describe('reconcileInterruptedRebaseRecoveryHaltClaims', () => {
     await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
     await expect(readFile(join(root, HALT_MARKER), 'utf8')).resolves.toBe(body);
     await expect(readFile(join(root, HALT_CLASS_MARKER), 'utf8')).resolves.toBe('rebase-recovery\n');
+  });
+
+  it('uses the linked body claim rather than equal body text when several claims exist', async () => {
+    root = await mkdtemp(join(tmpdir(), 'halt-marker-'));
+    const pipeline = join(root, '.pipeline');
+    await mkdir(pipeline, { recursive: true });
+    const body = 'Rebase recovery generation: generation-id\nidentical halt\n';
+    const first = join(pipeline, 'HALT.verified-rebase-clear-first');
+    const second = join(pipeline, 'HALT.verified-rebase-clear-second');
+    await writeFile(first, body);
+    await writeFile(second, body);
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-first'), 'mechanical\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-first'), 'generation-id\n');
+    await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-second'), 'rebase-recovery\n');
+    await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-second'), 'generation-id\n');
+    await link(second, join(pipeline, 'HALT'));
+    await writeFile(join(pipeline, 'HALT.class'), 'needs-human\n');
+
+    await expect(reconcileInterruptedRebaseRecoveryHaltClaims(root)).resolves.toBe(true);
+    await expect(readHaltClass(root)).resolves.toBe('rebase-recovery');
+    await expect(readFile(first, 'utf8')).resolves.toBe(body);
   });
 });
 
