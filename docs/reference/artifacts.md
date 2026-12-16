@@ -1017,6 +1017,7 @@ fields, all optional, are `processErrorCode` (`EACCES`, `EAGAIN`, `ENOENT`, `EPE
 `stdoutBytes`, and `stderrBytes`. No raw output is retained.
 
 `rate_limit` records the bounded wait and, for usage exhaustion, the provider and retry deadline.
+The serial loop and each validation-group member emit one event per wait.
 The daemon also writes `provider_suppressed` to its own event ledger. On restart it restores only a
 still-valid bounded suppression, so later feature dispatches do not re-invoke the exhausted provider.
 

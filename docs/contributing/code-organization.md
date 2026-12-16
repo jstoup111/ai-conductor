@@ -106,8 +106,8 @@ Two lookups that are easy to get wrong:
 
 #### The `conductor.ts` facade
 
-`engine/conductor.ts` holds only imports, named re-exports, the `Conductor` class, and six tuning
-constants (`MAX_RECOVERY_RETRIES`, `MAX_RATE_LIMIT_DEADLINE_MS`, `PUBLICATION_REDISPATCH_BUDGET`,
+`engine/conductor.ts` holds only imports, named re-exports, the `Conductor` class, and five tuning
+constants (`MAX_RECOVERY_RETRIES`, `PUBLICATION_REDISPATCH_BUDGET`,
 `MAX_GATE_SELECTIONS`, `DONE_MARKER`, `LOOP_HALT_MARKER`). Put every other declaration in a
 purpose-named engine module:
 
@@ -123,6 +123,8 @@ purpose-named engine module:
 | `prd-audit-routing.ts`, `as-built-routing.ts` | `prd_audit` and as-built finding routing. |
 | `build-review-halt-render.ts` | Operator-facing `build_review` halt text. |
 | `artifact-approvals.ts` | Artifact approval hashing and active-plan recording. |
+| `rate-limit-observation.ts` | The bounded rate-limit deadline and the closed `rate_limit` event payload. |
+| `rate-limit-wait-bound.ts` | Consecutive rate-limit wait limits for one step execution. |
 | `finish-presentation-repair.ts`, `post-finish-shipped-record.ts` | Finish presentation repair and the post-finish shipped-record refresh and push. |
 
 Only `src/index.ts`, `src/daemon-cli.ts`, and `src/engine/daemon-feature-lifecycle.ts` may import

@@ -145,6 +145,7 @@ import type {
   SchedulingUnitRef,
 } from '../types/index.js';
 import type { RateLimitEpisode } from './rate-limit-episode.js';
+import { observeRateLimitWait, rateLimitEvent } from './rate-limit-observation.js';
 import type { ProviderExecutionContext, ProviderCandidate } from './provider-execution.js';
 import { formatProviderCapabilityGapMessages } from './provider-execution.js';
 import { ProviderSetupUnavailableError } from '../execution/provider-setup-failure.js';
@@ -194,6 +195,7 @@ import { ConductorEventEmitter } from './conductor-event-emitter.js';
 import { ExecutionLifecycle } from './execution-lifecycle.js';
 import { BuildProgressWatcher, isNoTaskProgressBuildStall } from './build-progress-watcher.js';
 import { StepInFlightTicker } from './step-in-flight-ticker.js';
+import { createRateLimitWaitBound } from './rate-limit-wait-bound.js';
 import {
   loadConfig,
   resolveBuildProgressConfig,
@@ -754,9 +756,6 @@ export type { AsBuiltGoverningClauseResolution } from './as-built-routing.js';
 export const MAX_RECOVERY_RETRIES = 2;
 
 // ── Gate-driven loop (Phase 3) ──────────────────────────────────────────────
-/** Bound message-derived reset deadlines so a malformed provider response cannot wedge a run. */
-const MAX_RATE_LIMIT_DEADLINE_MS = 6 * 60 * 60 * 1000;
-
 /**
  * How many times one run may re-dispatch `finish` for a PUBLICATION defect —
  * a completion-gate refusal where every evidence check passed and only the
@@ -10698,6 +10697,9 @@ export class Conductor {
                                   executionContext,
                                 });
                               },
+                              onRateLimitWait: async (observation) => {
+                                await emitTracked(rateLimitEvent(observation));
+                              },
                               onSettled: async (observation) => {
                                 stepInFlightTicker.current?.stop();
                                 await emitTracked({
@@ -10758,6 +10760,7 @@ export class Conductor {
                             // dispatch (acceptance flow E) and without burning its
                             // own retry budget.
                             rateLimitEpisode: this.rateLimitEpisode,
+                            rateLimitSleep: (ms) => this.sleep(ms),
                             operatorParkBoundary:
                               this.daemon && this.featureSlug !== undefined ? this.operatorParkBoundary : undefined,
                             // Record each member's completion into the pending
@@ -12743,6 +12746,9 @@ export class Conductor {
         let successOutput: string | undefined;
         let stepResult: StepRunResult | undefined;
         let failedStepResult: StepRunResult | undefined;
+        // Rate-limit retries have their own bounded consecutive-wait policy.
+        // It deliberately remains independent from the ordinary attempt budget.
+        const rateLimitWaitBound = createRateLimitWaitBound();
 
         // D4 keying (Slice B): snapshot plan artifacts BEFORE the plan step runs
         // so the DECIDE-tail owner stamping targets only the plan(s) authored in
@@ -13763,45 +13769,37 @@ export class Conductor {
                 rejectedRecoveryCounts.delete(recoveredRedispatchSource);
                 recoveredRedispatchSource = undefined;
               }
-              // Capture the clock once so a fallback duration is not shortened by
-              // the elapsed milliseconds between constructing and consuming its
-              // synthetic deadline.
-              const rateLimitNow = Date.now();
-              // Task 18: Prefer deadline-first (parsed from message) over escalation (waitSeconds)
-              const requestedDeadline = result.deadline ?? rateLimitNow + (result.waitSeconds ?? 300) * 1000;
-              const deadline = Math.min(requestedDeadline, rateLimitNow + MAX_RATE_LIMIT_DEADLINE_MS);
-              let waitMs = deadline - rateLimitNow;
-              // Ensure waitMs is positive (defensive guard against clock skew or past deadlines)
-              if (waitMs <= 0) {
-                waitMs = 1;
+              const bound = rateLimitWaitBound.recordRateLimited(result.deadline === undefined ? 'undated' : 'dated');
+              if (!bound.allowed) {
+                const resetDescription = bound.kind === 'dated' ? 'with' : 'without';
+                const haltReason =
+                  `Step "${step.name}" halted: classified as rate-limited after ${bound.count} ` +
+                  `consecutive waits ${resetDescription} a reset time and never produced a result.`;
+                await this.closeOpenExecutions();
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                const prUrl = await this.surfaceRemediationPr(haltReason);
+                await this.emitLoopHalt(haltReason, prUrl);
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
               }
-              const waitSeconds = Math.ceil(waitMs / 1000);
-
-              // Limit-message text can identify an account. The persisted reason is deliberately
-              // closed rather than copying that provider output into the event spine.
-              const reason = result.usageExhausted ? ('usage-exhausted' as const) : undefined;
-              const provider =
-                typeof result.actualProvider === 'string' && result.actualProvider.trim() !== ''
-                  ? result.actualProvider
-                  : undefined;
+              // Limit-message text can identify an account. The shared observation
+              // deliberately preserves only closed reason/provider fields.
+              const rateLimitNow = Date.now();
+              const observation = observeRateLimitWait(result, rateLimitNow);
               // Quota exhaustion is the only rate-limit class that establishes
               // process-wide provider unavailability. Auth recovery remains
               // eligible for its existing refresh-and-retry path.
-              if (result.usageExhausted === true && provider !== undefined) {
-                this.providerExecution?.providerAvailability?.suppress(provider, deadline);
-                await this.providerExecution?.onProviderSuppressed?.(provider, deadline);
+              if (observation.reason === 'usage-exhausted' && observation.provider !== undefined) {
+                this.providerExecution?.providerAvailability?.suppress(observation.provider, observation.deadline);
+                await this.providerExecution?.onProviderSuppressed?.(observation.provider, observation.deadline);
               }
-              await emitTracked({
-                type: 'rate_limit',
-                waitSeconds,
-                ...(reason === undefined ? {} : { reason }),
-                ...(provider === undefined ? {} : { provider }),
-                deadline,
-              });
+              await emitTracked(rateLimitEvent(observation));
 
               // Enter episode with deadline for coordinated backoff
               if (this.rateLimitEpisode) {
-                this.rateLimitEpisode.enter(deadline);
+                this.rateLimitEpisode.enter(observation.deadline);
               }
 
               // Create AbortSignal for SIGTERM handling (Task 11)
@@ -13815,7 +13813,7 @@ export class Conductor {
                 if (this.rateLimitEpisode && this.rateLimitEpisode.clear) {
                   await this.rateLimitEpisode.clear(controller.signal);
                 } else {
-                  await this.sleep(waitMs);
+                  await this.sleep(Math.max(1, observation.deadline - rateLimitNow));
                 }
               } finally {
                 // Clear reference after wait completes
@@ -13826,6 +13824,8 @@ export class Conductor {
               attempt--;
               continue;
             }
+
+            rateLimitWaitBound.recordNonRateLimited();
 
             // Auth failure: park and poll for credentials refresh, then retry without
             // burning budget (TR-3: happy path is park→refresh→resume). The auth
@@ -19343,6 +19343,8 @@ export class Conductor {
             providerAvailability: this.providerExecution?.providerAvailability,
             onProviderSuppressed: this.providerExecution?.onProviderSuppressed,
             executionContext,
+            rateLimitEpisode: this.rateLimitEpisode,
+            rateLimitSleep: (ms) => this.sleep(ms),
             // A configured group's members must drain once admitted. Its retry
             // gate still observes the composed park+yield predicate: a yield
             // declines only a redispatch, then surfaces at the owning join.
@@ -19385,6 +19387,9 @@ export class Conductor {
                   ...(failedAttempt?.exitFacts !== undefined ? { providerExit: failedAttempt.exitFacts } : {}),
                   executionContext,
                 });
+              },
+              onRateLimitWait: async (observation) => {
+                await this.emitExecutionEvent(rateLimitEvent(observation));
               },
               onSettled: async (observation) => {
                 await this.emitExecutionEvent({

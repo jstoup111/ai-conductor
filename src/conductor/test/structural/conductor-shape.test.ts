@@ -24,7 +24,7 @@ const inventory = JSON.parse(
 // merge-base against origin/main stops naming it once the facade has landed.
 const INVENTORY_BASE = 'd5ca612e4a5603e3583e0d2e7a8de2814307034a';
 
-const ALLOWED_TUNABLES = [
+const HISTORICAL_ALLOWED_TUNABLES = [
   'MAX_RECOVERY_RETRIES',
   'MAX_RATE_LIMIT_DEADLINE_MS',
   'PUBLICATION_REDISPATCH_BUDGET',
@@ -32,6 +32,8 @@ const ALLOWED_TUNABLES = [
   'DONE_MARKER',
   'LOOP_HALT_MARKER',
 ];
+
+const ALLOWED_TUNABLES = HISTORICAL_ALLOWED_TUNABLES.filter((name) => name !== 'MAX_RATE_LIMIT_DEADLINE_MS');
 
 // The lifecycle module owns the child feature conductor; the two public entry
 // points own interactive and supervisor conductors.
@@ -117,7 +119,7 @@ describe('structural: conductor shape guard', () => {
       { cwd: CONDUCTOR_ROOT },
     );
     expect(inventory.moduleLevelAtBase).toEqual(
-      checkConductorShape(baseConductor, ALLOWED_TUNABLES).map((violation) => violation.name),
+      checkConductorShape(baseConductor, HISTORICAL_ALLOWED_TUNABLES).map((violation) => violation.name),
     );
 
     const conductor = await readFile(CONDUCTOR_PATH, 'utf8');
@@ -142,7 +144,7 @@ describe('structural: conductor shape guard', () => {
     for (const name of inventory.moduleLevelAtBase) expect(locations[name]).toHaveLength(1);
   });
 
-  it('keeps the six facade tunables declared in conductor.ts', async () => {
+  it('keeps the five facade tunables declared in conductor.ts', async () => {
     const declarations = declaredNames(await readFile(CONDUCTOR_PATH, 'utf8'), CONDUCTOR_PATH);
     expect(ALLOWED_TUNABLES.every((name) => declarations.has(name))).toBe(true);
   });
@@ -179,7 +181,6 @@ describe('structural: conductor shape guard', () => {
       "export { value } from './value.js';",
       "export type { Value } from './value.js';",
       'export const MAX_RECOVERY_RETRIES = 1;',
-      'const MAX_RATE_LIMIT_DEADLINE_MS = 2;',
       'const PUBLICATION_REDISPATCH_BUDGET = 3;',
       'const MAX_GATE_SELECTIONS = 4;',
       "const DONE_MARKER = 'done';",

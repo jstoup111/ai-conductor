@@ -55,18 +55,20 @@ function abortedInvocationResult(): InvokeResult {
 }
 
 function isCanceledError(error: unknown): boolean {
-  return typeof error === 'object'
-    && error !== null
-    && (error as { isCanceled?: unknown }).isCanceled === true;
+  return typeof error === 'object' && error !== null && (error as { isCanceled?: unknown }).isCanceled === true;
 }
 
 /** Print-mode sessions must not leave background tasks outstanding (#2599). */
 const FOREGROUND_ONLY_ENV = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } as const;
 
-
 // Task 17: Extended to include session-limit family (observed 2026-07-03 incident)
 // Patterns: "rate limit", "429", "overloaded"
 const RATE_LIMIT_RE = /rate limit|429|overloaded/i;
+// A dispatch that already produced turns can quote an earlier limit response in
+// its own prose. In that case only an error line emitted by the CLI/API is a
+// rate-limit signal. `isCliNotice` applies this at terminal-result or stderr
+// line boundaries, rather than searching model-authored text.
+const RATE_LIMIT_NOTICE_RE = /^(?:api )?error\b.*(?:429|529|rate limit|overloaded)/i;
 
 // Session-limit and usage-limit messages. Unlike RATE_LIMIT_RE, this is checked
 // regardless of exit code (similar to OUT_OF_CREDITS_RE) because session-limit
@@ -84,7 +86,8 @@ const RATE_LIMIT_RE = /rate limit|429|overloaded/i;
 // Anchored (#3545): the notice is the CLI's own message, so it must open the
 // trimmed terminal result text or a stderr line (see `isCliNotice`). A model
 // answer that quotes the wording mid-prose never classifies.
-const SESSION_LIMIT_RE = /^(?:you've hit your \S+ limit|session limit reached|usage limit reached|\S+ limit\s+·\s+resets)/i;
+const SESSION_LIMIT_RE =
+  /^(?:you've hit your \S+ limit|session limit reached|usage limit reached|\S+ limit\s+·\s+resets)/i;
 const PERIOD_LIMIT_RE = /^you've hit your (?!session\b|usage\b)\S+ limit/i;
 // Signatures indicating authentication failure — the daemon's OAuth token is
 // missing, stale, or invalid. Distinct from model unavailability (entitled
@@ -196,10 +199,7 @@ function getTimeInTimezone(
  * Get the date components (year, month, date) in a specific timezone.
  * Returns { year, month, date } or undefined if the timezone is invalid.
  */
-function getDateInTimezone(
-  date: Date,
-  timeZone: string,
-): { year: number; month: number; day: number } | undefined {
+function getDateInTimezone(date: Date, timeZone: string): { year: number; month: number; day: number } | undefined {
   try {
     const formatter = new Intl.DateTimeFormat('en-US', {
       timeZone,
@@ -242,10 +242,7 @@ function getDateInTimezone(
  * @param now Optional Date object for deterministic testing (defaults to current time)
  * @returns ParseRateLimitResult with waitSeconds (always present) and optional deadline (when timezone parsing succeeds)
  */
-export function parseRateLimitWaitSeconds(
-  output: string,
-  options?: { now?: Date },
-): ParseRateLimitResult {
+export function parseRateLimitWaitSeconds(output: string, options?: { now?: Date }): ParseRateLimitResult {
   const now = options?.now || new Date();
   try {
     const deadlineCapSeconds = output.split(/\r?\n/).some((line) => PERIOD_LIMIT_RE.test(line.trimStart()))
@@ -253,10 +250,9 @@ export function parseRateLimitWaitSeconds(
       : 3600;
 
     // Try duration-based patterns first: "retry after N seconds", "retry in N seconds", etc.
-    const durationMatch = output.match(new RegExp(
-      `(?:retry|try).*(after|in)\\s*([0-9]+)\\s*(${rateLimitDurationUnitAlternation})?\\b`,
-      'i',
-    ));
+    const durationMatch = output.match(
+      new RegExp(`(?:retry|try).*(after|in)\\s*([0-9]+)\\s*(${rateLimitDurationUnitAlternation})?\\b`, 'i'),
+    );
     if (durationMatch && durationMatch[2]) {
       const value = parseInt(durationMatch[2], 10);
       // Check for NaN or non-positive values — default to 300
@@ -469,7 +465,6 @@ export function detectsModelUnavailable(output: string): boolean {
   return MODEL_UNAVAILABLE_RE.test(output);
 }
 
-
 /**
  * Parse a terminal result object selected from `claude --print --output-format
  * stream-json` stdout. Falls back to raw stdout passthrough on any parse
@@ -480,9 +475,7 @@ export function detectsModelUnavailable(output: string): boolean {
  * record carries the session's whole billed usage and `total_cost_usd`
  * whether or not the run succeeded.
  */
-export function parseJsonResult(
-  stdout: string,
-): { output: string; tokenUsage?: TokenUsage; numTurns?: number } {
+export function parseJsonResult(stdout: string): { output: string; tokenUsage?: TokenUsage; numTurns?: number } {
   try {
     const parsed = JSON.parse(stdout.trim()) as Record<string, unknown>;
     if (typeof parsed !== 'object' || parsed === null) return { output: stdout, tokenUsage: undefined };
@@ -500,11 +493,7 @@ export function parseJsonResult(
 /** Usage and cost from one parsed terminal result record, when well-formed. */
 function terminalRecordUsage(parsed: Record<string, unknown>): TokenUsage | undefined {
   const usageRaw = parsed.usage as Record<string, unknown> | undefined;
-  if (
-    !usageRaw ||
-    typeof usageRaw.input_tokens !== 'number' ||
-    typeof usageRaw.output_tokens !== 'number'
-  ) {
+  if (!usageRaw || typeof usageRaw.input_tokens !== 'number' || typeof usageRaw.output_tokens !== 'number') {
     return undefined;
   }
   const tokenUsage: TokenUsage = {
@@ -575,11 +564,7 @@ function unresolvedCommandName(output: string, prompt: string | undefined): stri
   return unknownCommand.test(output) ? command.slice(1) : undefined;
 }
 
-type ClaudeSubprocessFactory = (
-  file: string,
-  args: string[],
-  options: ExecaOptions,
-) => ResultPromise;
+type ClaudeSubprocessFactory = (file: string, args: string[], options: ExecaOptions) => ResultPromise;
 
 export class ClaudeProvider implements LLMProvider {
   readonly supportsSessionResume = false;
@@ -606,19 +591,24 @@ export class ClaudeProvider implements LLMProvider {
    * self-host args), so widening the review allowlist flips the verdict.
    */
   readOnlyReviewObservedCommandReach(
-    options: Pick<InvokeOptions, 'selfHost' | 'systemPrompt' | 'model' | 'nativeSchema' | 'sessionName' | 'interactive'>,
+    options: Pick<
+      InvokeOptions,
+      'selfHost' | 'systemPrompt' | 'model' | 'nativeSchema' | 'sessionName' | 'interactive'
+    >,
   ): 'none' | 'possible' {
     const selfHost = options.selfHost?.launcherArgCount
       ? { ...options.selfHost, args: options.selfHost.args.slice(options.selfHost.launcherArgCount) }
       : options.selfHost;
-    return claudeLaunchObservedCommandReach(this.buildArgs({
-      ...options,
-      ...(selfHost ? { selfHost } : {}),
-      prompt: '',
-      sessionId: '00000000-0000-4000-8000-000000000000',
-      resume: false,
-      readOnlyReview: true,
-    }));
+    return claudeLaunchObservedCommandReach(
+      this.buildArgs({
+        ...options,
+        ...(selfHost ? { selfHost } : {}),
+        prompt: '',
+        sessionId: '00000000-0000-4000-8000-000000000000',
+        resume: false,
+        readOnlyReview: true,
+      }),
+    );
   }
 
   /** Restore the construction-time Claude credential in an isolated child home. */
@@ -631,9 +621,22 @@ export class ClaudeProvider implements LLMProvider {
 
   private async runClaude(
     args: string[],
-    options: ExecaOptions & Pick<InvokeOptions, 'diagnosticLog' | 'interactive' | 'onActivity' | 'onProviderStream' | 'onSpawn' | 'selfHost' | 'spawnPermit'>,
+    options: ExecaOptions &
+      Pick<
+        InvokeOptions,
+        'diagnosticLog' | 'interactive' | 'onActivity' | 'onProviderStream' | 'onSpawn' | 'selfHost' | 'spawnPermit'
+      >,
   ) {
-    const { diagnosticLog, interactive, onActivity, onProviderStream, onSpawn, selfHost, spawnPermit, ...execaOptions } = options;
+    const {
+      diagnosticLog,
+      interactive,
+      onActivity,
+      onProviderStream,
+      onSpawn,
+      selfHost,
+      spawnPermit,
+      ...execaOptions
+    } = options;
     const permit = validateSpawnPermit(spawnPermit);
     if (!permit.permitted) {
       throw new Error(`${claudeDisplayName()} process spawn denied: ${permit.reason}`);
@@ -717,7 +720,9 @@ export class ClaudeProvider implements LLMProvider {
       return { ...abortedInvocationResult(), executionDisposition: 'not-started' };
     }
     let guardDir: string | null;
-    try { guardDir = options.reviewDispatch ? null : await this.dispatchGitGuard(options.cwd); } catch (error) {
+    try {
+      guardDir = options.reviewDispatch ? null : await this.dispatchGitGuard(options.cwd);
+    } catch (error) {
       return {
         success: false,
         output: error instanceof Error ? error.message : String(error),
@@ -742,8 +747,7 @@ export class ClaudeProvider implements LLMProvider {
     try {
       systemPromptFile = options.systemPrompt ? await writeSystemPromptFile(options.systemPrompt) : undefined;
       const args = this.buildArgs(options, systemPromptFile?.path);
-      const promptOnStdin =
-        typeof options.prompt === 'string' && options.prompt.length > 0 && !options.interactive;
+      const promptOnStdin = typeof options.prompt === 'string' && options.prompt.length > 0 && !options.interactive;
 
       if (options.prompt && options.interactive) {
         // REPL mode keeps the prompt positional and stdin attached to the terminal.
@@ -756,7 +760,7 @@ export class ClaudeProvider implements LLMProvider {
         this.runClaude(args, {
           ...(promptOnStdin
             ? { input: options.prompt }
-            : { stdin: options.interactive ? 'inherit' as const : 'ignore' as const }),
+            : { stdin: options.interactive ? ('inherit' as const) : ('ignore' as const) }),
           reject: false,
           env: withGitGuardPath(this.buildEnv(options), guardDir),
           cwd: options.cwd,
@@ -766,7 +770,7 @@ export class ClaudeProvider implements LLMProvider {
           onActivity: options.onActivity,
           onProviderStream: options.interactive
             ? undefined
-            : options.streamConsumer?.onProviderStream ?? options.onProviderStream,
+            : (options.streamConsumer?.onProviderStream ?? options.onProviderStream),
           onSpawn: options.onSpawn,
           selfHost: options.selfHost,
           spawnPermit: options.spawnPermit,
@@ -780,15 +784,18 @@ export class ClaudeProvider implements LLMProvider {
         };
       }
 
-      return { ...this.classifyCompletion(
-        observed.value,
-        hasMachineEnvelope,
-        observed.interval,
-        options.prompt,
-        hasMachineEnvelope,
-        options.nativeSchema !== undefined,
-        options.diagnosticLog,
-      ), gitGuardInstalled: guardDir !== null };
+      return {
+        ...this.classifyCompletion(
+          observed.value,
+          hasMachineEnvelope,
+          observed.interval,
+          options.prompt,
+          hasMachineEnvelope,
+          options.nativeSchema !== undefined,
+          options.diagnosticLog,
+        ),
+        gitGuardInstalled: guardDir !== null,
+      };
     } catch (error) {
       if (options.abortSignal?.aborted || isCanceledError(error)) {
         return {
@@ -824,9 +831,7 @@ export class ClaudeProvider implements LLMProvider {
     const exitCode = (result.exitCode ?? 1) as number;
 
     const terminalResult = jsonOutput ? selectTerminalResult(stdout) : undefined;
-    const parsed = jsonOutput
-      ? parseJsonResult(terminalResult ?? stdout)
-      : { output: stdout, tokenUsage: undefined };
+    const parsed = jsonOutput ? parseJsonResult(terminalResult ?? stdout) : { output: stdout, tokenUsage: undefined };
     // Only Claude's terminal result record is authoritative for usage. It
     // covers the whole session's spend on success and failure alike, so it is
     // recorded whatever the exit code; a stream without one (killed before it
@@ -839,8 +844,7 @@ export class ClaudeProvider implements LLMProvider {
     // Missing-binary classification is anchored to structural process signals.
     // Never infer provider-wide unavailability from arbitrary stderr prose.
     if (result.code === 'ENOENT' || exitCode === 127) {
-      const reason =
-        "LLM provider 'claude' not found. Install it or check your PATH.";
+      const reason = "LLM provider 'claude' not found. Install it or check your PATH.";
       return {
         success: false,
         output: reason,
@@ -877,16 +881,16 @@ export class ClaudeProvider implements LLMProvider {
 
     const sessionLimit = isCliNotice(SESSION_LIMIT_RE, parsed.output, stderr);
     const outOfCredits = isCliNotice(OUT_OF_CREDITS_RE, parsed.output, stderr);
-    const modelUnavailable =
-      outOfCredits || (exitCode !== 0 && MODEL_UNAVAILABLE_RE.test(output));
-    const rateLimited = sessionLimit || (exitCode !== 0 && RATE_LIMIT_RE.test(output));
+    const modelUnavailable = outOfCredits || (exitCode !== 0 && MODEL_UNAVAILABLE_RE.test(output));
+    const plainRateLimit =
+      parsed.numTurns !== undefined && parsed.numTurns > 0
+        ? isCliNotice(RATE_LIMIT_NOTICE_RE, parsed.output, stderr)
+        : RATE_LIMIT_RE.test(output);
+    const rateLimited = sessionLimit || (exitCode !== 0 && plainRateLimit);
     // Auth failure is lowest precedence: rate and model classifications own a
     // response even when its diagnostic happens to contain auth-shaped prose.
-    const authFailure =
-      !rateLimited && !modelUnavailable && exitCode !== 0 && AUTH_FAILURE_RE.test(output);
-    const commandUnresolvedName = parsed.numTurns === 0
-      ? unresolvedCommandName(parsed.output, prompt)
-      : undefined;
+    const authFailure = !rateLimited && !modelUnavailable && exitCode !== 0 && AUTH_FAILURE_RE.test(output);
+    const commandUnresolvedName = parsed.numTurns === 0 ? unresolvedCommandName(parsed.output, prompt) : undefined;
     let deadline: number | undefined;
     let waitSeconds: number | undefined;
     if (rateLimited) {
@@ -895,15 +899,17 @@ export class ClaudeProvider implements LLMProvider {
       deadline = parseResult.deadline;
     }
 
-    const structuredResult = requiresNativeSchema && exitCode === 0 && terminalResult
-      ? this.terminalStructuredResult(terminalResult)
-      : { kind: 'absent' as const };
+    const structuredResult =
+      requiresNativeSchema && exitCode === 0 && terminalResult
+        ? this.terminalStructuredResult(terminalResult)
+        : { kind: 'absent' as const };
     if (requiresNativeSchema && exitCode === 0 && structuredResult.kind !== 'value') {
       return {
         success: false,
-        output: structuredResult.kind === 'malformed'
-          ? `${claudeDisplayName()} provider parse failure: terminal result record has malformed structured result JSON.`
-          : `${claudeDisplayName()} provider parse failure: terminal result record is missing its structured result.`,
+        output:
+          structuredResult.kind === 'malformed'
+            ? `${claudeDisplayName()} provider parse failure: terminal result record has malformed structured result JSON.`
+            : `${claudeDisplayName()} provider parse failure: terminal result record is missing its structured result.`,
         exitCode,
         structuredResultFailure: structuredResult.kind === 'absent' ? 'missing' : 'malformed',
         ...terminalUsage,
@@ -912,11 +918,7 @@ export class ClaudeProvider implements LLMProvider {
     }
     const success = exitCode === 0 && !outOfCredits && !sessionLimit && !commandUnresolvedName;
     const genericUnclassifiedFailure =
-      !success &&
-      !authFailure &&
-      !rateLimited &&
-      !modelUnavailable &&
-      commandUnresolvedName === undefined;
+      !success && !authFailure && !rateLimited && !modelUnavailable && commandUnresolvedName === undefined;
     if (genericUnclassifiedFailure) {
       diagnosticLog?.(formatProviderExitFacts('claude', exitFacts));
     }
@@ -943,10 +945,9 @@ export class ClaudeProvider implements LLMProvider {
   }
 
   /** Structured output is accepted only from Claude's terminal result record. */
-  private terminalStructuredResult(terminalResult: string):
-    | { kind: 'value'; value: unknown }
-    | { kind: 'absent' }
-    | { kind: 'malformed' } {
+  private terminalStructuredResult(
+    terminalResult: string,
+  ): { kind: 'value'; value: unknown } | { kind: 'absent' } | { kind: 'malformed' } {
     try {
       const record = JSON.parse(terminalResult) as Record<string, unknown>;
       // Claude has used both spellings across stream-json revisions.  Keep the
@@ -1042,9 +1043,14 @@ export class ClaudeProvider implements LLMProvider {
       ...(options.effort ? { CLAUDE_CODE_EFFORT_LEVEL: options.effort } : {}),
       ...FOREGROUND_ONLY_ENV,
     });
-    return scrubTmuxEnvironment(options.managedSessionContext
-      ? composePreparedManagedSessionEnvironment(options.managedSessionContext, composeManagedSessionEnvironment(options.managedSessionContext, environment))
-      : environment);
+    return scrubTmuxEnvironment(
+      options.managedSessionContext
+        ? composePreparedManagedSessionEnvironment(
+            options.managedSessionContext,
+            composeManagedSessionEnvironment(options.managedSessionContext, environment),
+          )
+        : environment,
+    );
   }
 }
 
@@ -1054,8 +1060,7 @@ const SYSTEM_PROMPT_FILE_PLACEHOLDER = '<system-prompt-file>';
 // A test can temporarily override TMPDIR while exercising a subprocess path.
 // Preserve the startup marker so a concurrent or nested helper cannot redirect
 // a prompt file into the operator's real temp directory after clearing it.
-const testTmpRootAtModuleLoad = process.env.AI_CONDUCTOR_TEST_TMP_ROOT
-  ?? process.env.AI_CONDUCTOR_TEST_TMP_SCOPE;
+const testTmpRootAtModuleLoad = process.env.AI_CONDUCTOR_TEST_TMP_ROOT ?? process.env.AI_CONDUCTOR_TEST_TMP_SCOPE;
 
 /**
  * Resolve the private prompt-file parent without allowing a nested Vitest
@@ -1065,14 +1070,18 @@ export function resolveSystemPromptTempRoot(
   environment: NodeJS.ProcessEnv = process.env,
   fallback: () => string = tmpdir,
 ): string {
-  return environment.AI_CONDUCTOR_TEST_TMP_ROOT
-    ?? environment.AI_CONDUCTOR_TEST_TMP_SCOPE
-    ?? testTmpRootAtModuleLoad
-    ?? fallback();
+  return (
+    environment.AI_CONDUCTOR_TEST_TMP_ROOT ??
+    environment.AI_CONDUCTOR_TEST_TMP_SCOPE ??
+    testTmpRootAtModuleLoad ??
+    fallback()
+  );
 }
 
 /** Write one invocation's system prompt to a private temp file Claude reads at startup. */
-async function writeSystemPromptFile(systemPrompt: string): Promise<{ readonly path: string; dispose(): Promise<void> }> {
+async function writeSystemPromptFile(
+  systemPrompt: string,
+): Promise<{ readonly path: string; dispose(): Promise<void> }> {
   // Resolve this at invocation time: Vitest installs its run root after some
   // modules have already loaded, and fixtures can temporarily change TMPDIR.
   const tempRoot = resolveSystemPromptTempRoot();

@@ -1,4 +1,4 @@
-// Covers: task:1, task:2, task:3, task:4, task:5, task:9, task:11, task:21, task:rem-as-built-rem-vg-ab1, task:rem-prd-audit-rem-vg-design-halt-join, task:rem-as-built-rem-vg-design-halt-serial, task:rem-as-built-rem-vg-resolve-on-gate-pass, task:rem-as-built-rem-vg-drain-before-projection, task:rem-as-built-rem-vg-mixed-append-halt, task:rem-prd-audit-rem-vg-reconciliation-invalid-exhaustion-test, task:rem-prd-audit-rem-vg-unapplied-plan-no-case-test
+// Covers: task:1, task:2, task:3, task:4, task:5, task:6, task:9, task:11, task:21, task:rem-as-built-rem-vg-ab1, task:rem-prd-audit-rem-vg-design-halt-join, task:rem-as-built-rem-vg-design-halt-serial, task:rem-as-built-rem-vg-resolve-on-gate-pass, task:rem-as-built-rem-vg-drain-before-projection, task:rem-as-built-rem-vg-mixed-append-halt, task:rem-prd-audit-rem-vg-reconciliation-invalid-exhaustion-test, task:rem-prd-audit-rem-vg-unapplied-plan-no-case-test
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm } from 'fs/promises';
 import { join } from 'path';
@@ -430,6 +430,45 @@ describe('engine/conductor', () => {
       });
     });
 
+    it('records a rate_limit event for a built-in validation member before its second dispatch', async () => {
+      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      const deadline = Date.now() + 60_000;
+      const timeline: string[] = [];
+      const rateLimits: Array<{ waitSeconds: number; deadline?: number }> = [];
+      let manualTestCalls = 0;
+      const runner: StepRunner = {
+        run: vi.fn(async (step) => {
+          if (step === 'manual_test') {
+            manualTestCalls += 1;
+            timeline.push(`dispatch:${manualTestCalls}`);
+            return manualTestCalls === 1 ? { success: false, rateLimited: true, deadline } : { success: true };
+          }
+          return { success: true };
+        }),
+      };
+      events.on('rate_limit', (event) => {
+        if (event.type === 'rate_limit') {
+          rateLimits.push({ waitSeconds: event.waitSeconds, deadline: event.deadline });
+          timeline.push('rate_limit');
+        }
+      });
+
+      await new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        sleepFn: async (ms) => {
+          if (ms > 50_000) timeline.push('wait');
+        },
+      }).run();
+
+      expect(rateLimits).toEqual([{ waitSeconds: 60, deadline }]);
+      expect(timeline).toEqual(['dispatch:1', 'rate_limit', 'wait', 'dispatch:2']);
+    });
+
     it('width 2 with one skip: parallel_started lists only the dispatchable members, not the skipped phantom', async () => {
       await writeState(statePath, {
         ...VALIDATION_GROUP_PREREQS,
@@ -653,6 +692,102 @@ describe('engine/conductor', () => {
       ).toBe(false);
       expect(onCheckpoint).toHaveBeenCalledWith('manual_test');
     });
+  });
+
+  it('records a rate_limit event and waits out the deadline for a configured validation group member with no shared episode', async () => {
+    await writeState(statePath, { worktree: 'done' } as ConductState);
+    const deadline = Date.now() + 60_000;
+    const rateLimits: Array<{ waitSeconds: number; deadline?: number }> = [];
+    let memberCalls = 0;
+    const waits: Array<{ ms: number; memberCalls: number }> = [];
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        if (step === 'configured-rate-limited-member') {
+          memberCalls += 1;
+          return memberCalls === 1 ? { success: false, rateLimited: true, deadline } : { success: true };
+        }
+        return { success: true };
+      }),
+    };
+    events.on('rate_limit', (event) => {
+      if (event.type === 'rate_limit') {
+        rateLimits.push({ waitSeconds: event.waitSeconds, deadline: event.deadline });
+      }
+    });
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      config: {
+        steps: {
+          memory: {
+            parallel: [{ name: 'configured-rate-limited-member', skill: 'skills/memory/SKILL.md' }],
+          },
+        },
+      },
+      fromStep: 'memory',
+      mode: 'auto',
+      verifyArtifacts: false,
+      sleepFn: async (ms) => {
+        waits.push({ ms, memberCalls });
+      },
+    }).run();
+
+    expect(memberCalls).toBe(2);
+    expect(rateLimits).toEqual([{ waitSeconds: 60, deadline }]);
+    const memberWaits = waits.filter((wait) => wait.ms > 50_000);
+    expect(memberWaits).toHaveLength(1);
+    expect(memberWaits[0]).toEqual({ ms: expect.any(Number), memberCalls: 1 });
+    expect(memberWaits[0]!.ms).toBeLessThanOrEqual(60_000);
+  });
+
+  it('waits for a configured validation-group member before redispatching it', async () => {
+    await writeState(statePath, { worktree: 'done' } as ConductState);
+    let memberCalls = 0;
+    let releaseWait: (() => void) | undefined;
+    const runner: StepRunner = {
+      run: vi.fn(async (step) => {
+        if (step !== 'configured-rate-limited-member') return { success: true };
+        memberCalls += 1;
+        return memberCalls === 1 ? { success: false, rateLimited: true } : { success: true };
+      }),
+    };
+    const rateLimitEpisode = {
+      enter: vi.fn(),
+      active: () => false,
+      clear: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseWait = resolve;
+          }),
+      ),
+      nextWaitSeconds: () => 0,
+    };
+    const run = new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      rateLimitEpisode,
+      config: {
+        steps: {
+          memory: {
+            parallel: [{ name: 'configured-rate-limited-member', skill: 'skills/memory/SKILL.md' }],
+          },
+        },
+      },
+      fromStep: 'memory',
+      mode: 'auto',
+      verifyArtifacts: false,
+    }).run();
+
+    await vi.waitFor(() => expect(rateLimitEpisode.clear).toHaveBeenCalledOnce());
+    expect(memberCalls).toBe(1);
+    releaseWait?.();
+    await run;
+    expect(memberCalls).toBe(2);
   });
 
   describe('width-1 group degrades to serial semantics (Task 16)', () => {
@@ -1885,6 +2020,50 @@ describe('engine/conductor', () => {
       }).run();
       expect(resumed).toContain('manual_test');
       expect(resumed).toContain('prd_audit');
+    });
+
+    it('halts needs-human when a validation member exhausts undated rate-limit waits', async () => {
+      await writeState(statePath, VALIDATION_GROUP_PREREQS);
+      const calls: StepName[] = [];
+      const runner: StepRunner = {
+        run: vi.fn(async (step: StepName, _state: ConductState, options?: StepRunOptions) => {
+          calls.push(step);
+          await mkdir(join(dir, '.pipeline'), { recursive: true });
+          if (step === 'manual_test') return { success: false, rateLimited: true };
+          if (step === 'prd_audit') {
+            await writePrdAuditFixture(dir, options?.runId);
+          } else if (step === 'architecture_review_as_built') {
+            await writeAsBuiltFixture(dir, options?.runId, asBuiltApprovedFixture());
+          }
+          return { success: true };
+        }),
+      };
+      const kickbacks: string[] = [];
+      events.on('kickback', (event) => {
+        if (event.type === 'kickback') kickbacks.push(event.to);
+      });
+
+      await new Conductor({
+        projectRoot: dir,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        fromStep: 'manual_test',
+        mode: 'auto',
+        sleepFn: async () => {},
+      }).run();
+
+      expect({
+        halt: await readFile(join(dir, '.pipeline/HALT'), 'utf-8'),
+        haltClass: await readFile(join(dir, '.pipeline/HALT.class'), 'utf-8'),
+        manualTestCalls: calls.filter((step) => step === 'manual_test').length,
+        kickbacks,
+      }).toEqual({
+        halt: expect.stringMatching(/validation[\s\S]*manual_test[\s\S]*rate-limit waits exhausted/i),
+        haltClass: 'needs-human',
+        manualTestCalls: 4,
+        kickbacks: [],
+      });
     });
   });
 
@@ -6520,6 +6699,97 @@ describe('engine/conductor', () => {
       await conductor.run();
 
       expect(sleepFn).toHaveBeenCalledWith(300_000);
+    });
+
+    it('halts needs-human after three undated rate-limit waits without emitting a fourth event', async () => {
+      const runner: StepRunner = { run: vi.fn(async () => ({ success: false, rateLimited: true })) };
+      const rateLimitEvents: unknown[] = [];
+      events.on('rate_limit', (event) => {
+        if (event.type === 'rate_limit') rateLimitEvents.push(event);
+      });
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(runner.run).toHaveBeenCalledTimes(4);
+      expect(rateLimitEvents).toHaveLength(3);
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toMatch(
+        /Step "memory" halted: classified as rate-limited after 3 consecutive waits without a reset time/,
+      );
+      await expect(readFile(join(dir, '.pipeline/HALT.class'), 'utf8')).resolves.toBe('needs-human');
+    });
+
+    it('halts needs-human after thirty dated rate-limit waits', async () => {
+      const deadline = Date.now() + 1_000;
+      const runner: StepRunner = {
+        run: vi.fn(async () => ({ success: false, rateLimited: true, deadline })),
+      };
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(runner.run).toHaveBeenCalledTimes(31);
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).resolves.toMatch(
+        /after 30 consecutive waits with a reset time/,
+      );
+      await expect(readFile(join(dir, '.pipeline/HALT.class'), 'utf8')).resolves.toBe('needs-human');
+    });
+
+    it('keeps rate-limit waits outside the ordinary retry budget', async () => {
+      let calls = 0;
+      const runner: StepRunner = {
+        run: vi.fn(async () => {
+          calls += 1;
+          if (calls <= 3) return { success: false, rateLimited: true };
+          return { success: false, output: 'ordinary failure' };
+        }),
+      };
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        maxRetries: 3,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(calls).toBe(6);
+    });
+
+    it('resets the rate-limit bound after an ordinary failure', async () => {
+      // Two waits, one ordinary failure, then two fresh waits and a success.
+      const outcomes = [
+        { success: false, rateLimited: true },
+        { success: false, rateLimited: true },
+        { success: false, output: 'ordinary failure' },
+        { success: false, rateLimited: true },
+        { success: false, rateLimited: true },
+        { success: true },
+      ] as StepRunResult[];
+      const runner: StepRunner = { run: vi.fn(async () => outcomes.shift() ?? { success: true }) };
+
+      await new Conductor({
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        maxRetries: 3,
+        sleepFn: vi.fn().mockResolvedValue(undefined),
+      }).run();
+
+      expect(vi.mocked(runner.run).mock.calls.filter(([step]) => step === 'memory')).toHaveLength(6);
+      await expect(readFile(join(dir, '.pipeline/HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
     it('conductor: enters episode and awaits episode.clear() on rate-limited result', async () => {
