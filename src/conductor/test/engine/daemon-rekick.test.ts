@@ -1911,6 +1911,52 @@ describe('evaluateRebaseRecoveryHalt', () => {
       await rm(missingRoot, { recursive: true, force: true });
     }
   });
+
+  // Covers: task:rem-as-built-rem-as-built-14
+  it('restores a replacement halt hidden in an interrupted clear before admission, then dispatches nothing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'rebase-recovery-hidden-claim-'));
+    const worktreeBase = join(root, '.worktrees');
+    const slug = 'feature';
+    const pipeline = join(worktreeBase, slug, '.pipeline');
+    let dispatches = 0;
+    try {
+      await mkdir(pipeline, { recursive: true });
+      await writeFile(
+        join(pipeline, 'HALT.verified-rebase-clear-crashed'),
+        'replacement\nRebase recovery generation: g2\n',
+      );
+      await writeFile(join(pipeline, 'HALT.class.verified-rebase-clear-crashed'), 'rebase-recovery\n');
+      await writeFile(join(pipeline, 'HALT.generation.verified-rebase-clear-crashed'), 'g2\n');
+
+      const halted = await listHaltedWorktrees(worktreeBase);
+      expect(halted).toEqual([slug]);
+      await admitVerifiedRebaseRecoveries({
+        listHaltedWorktrees: async () => halted,
+        worktreePath: () => join(worktreeBase, slug),
+        readAttempt: async () => ({ ...attempt, generation: 'g1' }),
+        verify: async () => ({
+          kind: 'verified' as const,
+          proof: { attemptGeneration: 'g1', completedHead: 'd'.repeat(40) },
+        }),
+        readHead: async () => 'd'.repeat(40),
+        readExecutionChild: async () => undefined,
+        isOperatorParked: async () => false,
+        readHaltClass: async () => 'rebase-recovery',
+        readHaltGeneration: () => readRebaseRecoveryHaltGeneration(join(worktreeBase, slug)),
+        acquireFeatureDispatchLease: async () => ({
+          kind: 'acquired' as const,
+          lease: { release: async () => ({ ok: true as const }) },
+        }),
+        recheckScheduler: async () => true,
+        admit: async () => {
+          dispatches += 1;
+        },
+      });
+      expect(dispatches).toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('validateRebaseRecoveryAdmission', () => {
