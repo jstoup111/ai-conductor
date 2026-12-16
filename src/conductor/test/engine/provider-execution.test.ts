@@ -964,7 +964,10 @@ describe('executeProviderCandidates', () => {
     const calls: Array<{ step: StepName; cwd: string | undefined; executable: string | undefined }> = [];
     const prepareShipValidatorFallback = vi.fn();
     const warn = vi.fn();
-    const execute = async (step: 'manual_test' | 'prd_audit' | 'architecture_review_as_built') => {
+    const execute = async (
+      step: 'manual_test' | 'prd_audit' | 'architecture_review_as_built',
+      protection: 'protected' | 'unprotected' = 'protected',
+    ) => {
       const invoke = vi.fn(async (options: InvokeOptions): Promise<InvokeResult> => {
         calls.push({ step, cwd: options.cwd, executable: options.selfHost?.executable });
         return { success: true, output: `${step} evidence`, exitCode: 0 };
@@ -976,15 +979,18 @@ describe('executeProviderCandidates', () => {
         sessions: new ProviderSessionScope(vi.fn()),
         options: { prompt: 'validate', cwd: '/workspace' },
         warn,
-        prepareShipValidatorFallback,
+        ...(protection === 'protected' ? { prepareShipValidatorFallback } : {}),
         prepareCandidateSelfHost: async () => ({
           executable: 'protected-validator',
           env: {},
           args: [],
-          shipValidatorProtection: {
-            kind: 'protected' as const,
-            evidence: 'probe confirmed product-not-writable and git-not-writable',
-          },
+          shipValidatorProtection:
+            protection === 'protected'
+              ? {
+                  kind: 'protected' as const,
+                  evidence: 'probe confirmed product-not-writable and git-not-writable',
+                }
+              : { kind: 'unprotected' as const, reason: 'protection probe was inconclusive' },
           teardown: async () => {},
         }),
       });
@@ -993,6 +999,27 @@ describe('executeProviderCandidates', () => {
     await expect(Promise.all([execute('prd_audit'), execute('architecture_review_as_built')])).resolves.toEqual([
       expect.objectContaining({ success: true }),
       expect.objectContaining({ success: true }),
+    ]);
+    expect(calls).toEqual([
+      { step: 'manual_test', cwd: '/workspace', executable: 'protected-validator' },
+      { step: 'prd_audit', cwd: '/workspace', executable: 'protected-validator' },
+      { step: 'architecture_review_as_built', cwd: '/workspace', executable: 'protected-validator' },
+    ]);
+    await expect(execute('manual_test', 'unprotected')).resolves.toMatchObject({
+      success: false,
+      providerSetupExhaustion: { candidates: [{ provider: 'codex', capability: 'ship-validator-write-protection' }] },
+    });
+    await expect(
+      Promise.all([execute('prd_audit', 'unprotected'), execute('architecture_review_as_built', 'unprotected')]),
+    ).resolves.toMatchObject([
+      {
+        success: false,
+        providerSetupExhaustion: { candidates: [{ provider: 'codex', capability: 'ship-validator-write-protection' }] },
+      },
+      {
+        success: false,
+        providerSetupExhaustion: { candidates: [{ provider: 'codex', capability: 'ship-validator-write-protection' }] },
+      },
     ]);
     expect(calls).toEqual([
       { step: 'manual_test', cwd: '/workspace', executable: 'protected-validator' },
