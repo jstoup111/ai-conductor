@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluatePolicyGrantValidity } from '../../src/engine/prd-policy-validity.js';
 import { extractPolicyGrantLifetime } from '../../src/engine/prd-policy-evidence.js';
 describe('policy grant validity', () => {
-  it('fails closed for missing witnesses and expires after both passes', () => {
+  it('expires a two-feature temporary grant only after both verified passes', () => {
     expect(
       evaluatePolicyGrantValidity({ revision: 'a', now: new Date('2026-01-01'), approvalHistoryVerified: false }),
     ).toMatchObject({ kind: 'unresolved', missing: ['approval history'] });
@@ -19,6 +19,17 @@ describe('policy grant validity', () => {
         ],
       }),
     ).toMatchObject({ kind: 'expired' });
+  });
+
+  it('removes a superseded grant without treating the replacement as authority', () => {
+    expect(
+      evaluatePolicyGrantValidity({
+        revision: 'approved-grant',
+        now: new Date('2026-01-01'),
+        approvalHistoryVerified: true,
+        supersededBy: 'unverified-successor',
+      }),
+    ).toEqual({ kind: 'superseded', revision: 'unverified-successor' });
   });
 
   it('does not treat an empty completion predicate as immediate expiry', () => {
