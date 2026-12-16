@@ -3458,7 +3458,10 @@ export async function emitGateInvalidationEvents(
     // The applied fail-closed invalidation is known even when its ordinary
     // surface projection is not.  Reuse the preservation placeholder rather
     // than creating a parallel observability channel.
-    for (const gate of (application?.kickedBack ?? []).filter((gate) => GATE_SURFACE[gate] !== undefined)) {
+    for (const gate of (application?.kickedBack ?? []).filter(
+      (gate) =>
+        GATE_SURFACE[gate] !== undefined && gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
+    )) {
       if (!preverifiedPreserved.some((preserved) => preserved.gate === gate)) {
         await events.emit({
           type: 'kickback',
@@ -3500,7 +3503,16 @@ export async function emitGateInvalidationEvents(
   // therefore no rebase_gate_invalidated event shape. Emit only surface-map
   // gates here; attempting to project BUILD used an undefined key and turned
   // an otherwise successful rebase into a HALT.
-  for (const gate of invalidated.filter((gate) => GATE_SURFACE[gate] !== undefined)) {
+  for (const gate of invalidated.filter(
+    (gate) =>
+      GATE_SURFACE[gate] !== undefined &&
+      // Review assignments can narrow only when their runner accepts the
+      // current inventory. Let that dispatch publish the actual scope rather
+      // than reporting a provisional full transition followed by a second,
+      // uncorrelated subset event.
+      gate !== 'prd_audit' &&
+      gate !== 'architecture_review_as_built',
+  )) {
     if (preservationBases.has(gate as StepName)) continue;
     // The generic kickback is the lifecycle occurrence consumed by existing
     // kickback observers; emit it from this shared applied-result path so

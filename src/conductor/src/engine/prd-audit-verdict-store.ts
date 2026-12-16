@@ -7,6 +7,7 @@ import {
   isPrdAuditNoOwnerOrdinal,
   type PrdAuditSupportingReference,
   type PrdAuditJudgment,
+  type PrdAuditIntentRelation,
 } from './prd-audit-contract.js';
 import { recordPrdAuditLap, type PrdAuditHistoryEvents } from './prd-audit-history.js';
 import {
@@ -62,6 +63,8 @@ export interface PrdAuditVerdictEvidence extends Omit<
 > {
   readonly reviewCoverageInventory?: ReviewCoverageInventory;
   readonly reviewCoverageAuthority?: PrdAuditCoverageAuthority;
+  /** Re-persist only already validated authority while rendering a decision. */
+  readonly retainedReviewCoverage?: ReviewCoverage;
 }
 
 export type ReadPrdAuditVerdictResult =
@@ -260,9 +263,32 @@ function validRecordedDisposition(value: unknown): value is PrdAuditRecordedDisp
   );
 }
 
-function successfulJudgment(value: PrdAuditJudgment): boolean {
+/**
+ * The same settled outcome that closes the audit is eligible to carry replay
+ * authority.  In particular, an OVER_SCOPE finding that is already within
+ * intent, harmless outside intent, or explicitly accepted is not a latent
+ * review failure.  An operator acceptance becomes authority only after its
+ * durable disposition has been recorded; FIXABLE, PLAN_GAP, refusals, and
+ * incomplete observations remain ineligible.
+ */
+export function hasSettledPrdAuditJudgment(
+  value: PrdAuditJudgment,
+  recordedDispositions: readonly PrdAuditRecordedDisposition[],
+): boolean {
+  const accepted = (id: string, grade: string) =>
+    recordedDispositions.some(
+      (disposition) =>
+        disposition.criterionId === id && disposition.grade === grade && disposition.decision === 'accept',
+    );
+  const settled = (id: string, grade: string, relation: PrdAuditIntentRelation | undefined) =>
+    grade === 'PASS' ||
+    (grade === 'OVER_SCOPE' &&
+      (relation === 'within' || relation === 'outside-harmless' || accepted(id, grade)));
   return (
-    value.criterionJudgments.every((judgment) => judgment.grade === 'PASS') && value.noOwnerObservations.length === 0
+    value.criterionJudgments.every((judgment) => settled(judgment.criterionId, judgment.grade, judgment.intentRelation)) &&
+    value.noOwnerObservations.every((observation) =>
+      settled(observation.presentationOrdinal, observation.grade, observation.intentRelation),
+    )
   );
 }
 
@@ -377,7 +403,7 @@ export async function persistPrdAuditVerdict(
       new Error('review coverage inventory and authority must be supplied together'),
     );
   }
-  const coverage =
+  const capturedCoverage =
     evidence.reviewCoverageInventory === undefined
       ? undefined
       : captureReviewCoverage(evidence.reviewCoverageInventory, {
@@ -385,10 +411,14 @@ export async function persistPrdAuditVerdict(
           gate: 'prd_audit',
           attempt: identity.attemptId,
         });
+  if (evidence.retainedReviewCoverage !== undefined && evidence.reviewCoverageInventory !== undefined) {
+    throw new PrdAuditVerdictPersistenceError('authority', new Error('review coverage has two persistence sources'));
+  }
+  const coverage = capturedCoverage ?? evidence.retainedReviewCoverage;
   if (
     evidence.reviewCoverageInventory !== undefined &&
     (!evidence.complete ||
-      !successfulJudgment(evidence.judgment) ||
+      !hasSettledPrdAuditJudgment(evidence.judgment, evidence.recordedDispositions) ||
       !hasCompleteAssignmentJudgment(evidence.judgment, evidence.assignment))
   ) {
     throw new PrdAuditVerdictPersistenceError(
@@ -402,7 +432,21 @@ export async function persistPrdAuditVerdict(
       new Error('complete PRD audit requires exactly one judgment for every assigned criterion'),
     );
   }
-  const { reviewCoverageInventory: _inventory, reviewCoverageAuthority: _authority, ...bareEvidence } = evidence;
+  if (
+    coverage !== undefined &&
+    (!evidence.complete ||
+      !hasSettledPrdAuditJudgment(evidence.judgment, evidence.recordedDispositions) ||
+      coverage.gate !== 'prd_audit' ||
+      coverage.attempt !== identity.attemptId)
+  ) {
+    throw new PrdAuditVerdictPersistenceError('authority', new Error('review coverage has an invalid settled binding'));
+  }
+  const {
+    reviewCoverageInventory: _inventory,
+    reviewCoverageAuthority: _authority,
+    retainedReviewCoverage: _retainedCoverage,
+    ...bareEvidence
+  } = evidence;
   const value: PersistedPrdAuditVerdict = {
     ...bareEvidence,
     ...identity,
@@ -501,7 +545,7 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       coverage.coverage.attempt !== raw.attemptId ||
       !raw.complete ||
       raw.diagnostics.length > 0 ||
-      !successfulJudgment(raw.judgment))
+      !hasSettledPrdAuditJudgment(raw.judgment as PrdAuditJudgment, raw.recordedDispositions as PrdAuditRecordedDisposition[]))
   ) {
     return {
       kind: 'unreadable',

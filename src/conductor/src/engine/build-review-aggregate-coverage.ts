@@ -1,12 +1,7 @@
 import { createHash } from 'node:crypto';
-import { access } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 
 import type { ResolvedBuildReviewCatalogEntry } from './resolved-config.js';
 import { getBuildReviewRubricDescriptor, readBuildReviewRubricSkill } from './build-review-registry.js';
-import { digestInstalledReviewPolicyBundle } from './build-review-policy-bundle.js';
-import type { InstalledReviewSkill } from './build-review-policy.js';
 import { resolveHarnessRoot } from './install-freshness.js';
 import { captureReviewCoverage, type ReviewCoverage, type ReviewCoverageInventory } from './review-coverage.js';
 
@@ -49,49 +44,17 @@ function completeCatalogDeclaration(
   );
 }
 
-async function exists(path: string): Promise<boolean> {
-  return access(path).then(
-    () => true,
-    () => false,
-  );
-}
-
-async function customPolicyDigest(
-  projectRoot: string,
-  entry: Extract<ResolvedBuildReviewCatalogEntry, { kind: 'custom' }>,
-) {
-  // The catalog is provider-owned at dispatch time, but a replay may only
-  // reuse policy that is independently readable now. Project packages are the
-  // portable shared surface; explicit global packages use the selected host's
-  // standard catalog homes. Plugin packages deliberately fail closed here: a
-  // listing-only plugin is not a durable byte authority.
-  const roots =
-    entry.source === 'plugin'
-      ? []
-      : entry.source === 'global'
-        ? [join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'skills'), join(homedir(), '.claude', 'skills')]
-        : [join(projectRoot, '.agents', 'skills'), join(projectRoot, '.claude', 'skills')];
-  for (const root of roots) {
-    const packageRoot = join(root, entry.skill);
-    const canonicalSkillPath = join(packageRoot, 'SKILL.md');
-    if (!(await exists(canonicalSkillPath))) continue;
-    const policy: InstalledReviewSkill = {
-      semanticName: entry.skill,
-      source: (entry.source ?? 'project') as InstalledReviewSkill['source'],
-      installationOrigin: canonicalSkillPath,
-      canonicalSkillPath,
-      packageRoot,
-      declaredDependencies: entry.resources,
-      availability: 'available',
-    };
-    return digestInstalledReviewPolicyBundle(policy);
-  }
-  return undefined;
-}
-
-/** Resolve every declared policy's current bytes for aggregate authority. */
+/**
+ * Resolve every declared policy's current bytes for aggregate authority.
+ *
+ * Custom packages are selected by a provider catalog at dispatch. This module
+ * deliberately does not rediscover them from arbitrary filesystem homes: a
+ * same-name package from another provider is not evidence of what was judged.
+ * Until a caller supplies the provider-qualified captured selection, omit
+ * aggregate replay authority rather than guessing.
+ */
 export async function resolveBuildReviewCatalogContentDigests(
-  projectRoot: string,
+  _projectRoot: string,
   catalog: readonly ResolvedBuildReviewCatalogEntry[],
 ): Promise<ReadonlyMap<string, string> | undefined> {
   const digests = new Map<string, string>();
@@ -105,7 +68,7 @@ export async function resolveBuildReviewCatalogContentDigests(
             : `sha256:${createHash('sha256')
                 .update(await readBuildReviewRubricSkill(harnessRoot, entry.id), 'utf8')
                 .digest('hex')}`
-          : await customPolicyDigest(projectRoot, entry);
+          : undefined;
       if (value === undefined || value === 'unavailable') return undefined;
       digests.set(entry.id, value);
     } catch {

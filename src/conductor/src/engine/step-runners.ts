@@ -97,6 +97,7 @@ import {
   type RemediationClosureInput,
 } from './remediation-closure-judgement.js';
 import { engineContentStamp } from './engine-version-id.js';
+import { reviewCoverageEngineIdentity } from './review-coverage-engine-identity.js';
 import { resolveHarnessRoot } from './install-freshness.js';
 import { resolveSkillName } from './skill-names.js';
 import {
@@ -381,6 +382,7 @@ import {
   persistPrdAuditVerdict,
   PrdAuditVerdictPersistenceError,
   readPrdAuditVerdict,
+  hasSettledPrdAuditJudgment,
   type PersistedPrdAuditVerdict,
   type PrdAuditVerdictEvidence,
 } from './prd-audit-verdict-store.js';
@@ -392,15 +394,12 @@ function sha256(value: string): string {
 /**
  * The PRD-audit projection, not reviewer prose, supplies the complete replay
  * inventory. Every criterion remains bound to the concrete source inputs
- * that caused the audit. A source build has no published engine-version
- * directory, so hash the executing module rather than stamp the reviewed
- * feature commit as though it were engine content.
+ * that caused the audit. Source builds use a digest of the executing engine
+ * tree; an unreadable identity is not replay authority.
  */
 export async function prdAuditReviewCoverage(projection: PrdAuditProjection, feature: string) {
-  const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
-  const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
-    ? publishedEngineStamp
-    : createHash('sha256').update(publishedEngineStamp, 'utf8').digest('hex').slice(0, 12);
+  const engineStamp = await reviewCoverageEngineIdentity(import.meta.url);
+  if (engineStamp === undefined) return {};
   // Replay can move an unchanged test or foreign file into the base. The
   // criterion assignment below already carries every implementation,
   // requirement, and task-evidence identity the audit may rely on; binding
@@ -552,10 +551,8 @@ function supportingReferencesForAssignment(
 
 /** Engine-owned replay authority for a complete as-built judgment. */
 export async function asBuiltReviewCoverage(projection: AsBuiltProjection, feature: string, codeStamp: string | null) {
-  const publishedEngineStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
-  const engineStamp = /^[a-f0-9]{12}$/.test(publishedEngineStamp)
-    ? publishedEngineStamp
-    : createHash('sha256').update(publishedEngineStamp, 'utf8').digest('hex').slice(0, 12);
+  const engineStamp = await reviewCoverageEngineIdentity(import.meta.url);
+  if (engineStamp === undefined) return {};
   // Obligations and their content-bound references are the architecture
   // review's complete source inventory. Diff excerpts are reviewer context,
   // not an independent authority input: replay can rewrite their base/head
@@ -596,13 +593,13 @@ export async function asBuiltReviewCoverage(projection: AsBuiltProjection, featu
  * installed rubric cannot accidentally become a legacy authority merely
  * because it travelled through a cache, empty-scope, or post-processing path.
  */
-function withBuildReviewCoverage(
+async function withBuildReviewCoverage(
   artifact: BuildReviewBranchArtifactWrite,
   inputs: BuildReviewFrozenInputs,
-  engineStamp: string,
+  _engineStamp: string,
   feature: string,
   child?: import('./child-context.js').ChildId,
-): BuildReviewBranchArtifactWrite {
+): Promise<BuildReviewBranchArtifactWrite> {
   const successful = artifact.result.kind === 'judged' && artifact.result.verdict === 'PASS';
   const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
   const units = changes.flatMap((change) =>
@@ -627,12 +624,8 @@ function withBuildReviewCoverage(
   // review input for the existing branch artifact contract, but cannot form a
   // complete replay-coverage inventory (which requires at least one unit).
   if (!successful || units.length === 0 || artifact.reviewCoverage !== undefined) return artifact;
-  // Development checkouts legitimately have the engine's `dev` sentinel. It
-  // is not acceptable replay authority, so derive the same bounded identity
-  // shape used by the other typed writers rather than persisting the sentinel.
-  const stampedEngine = /^[a-f0-9]{12}$/.test(engineStamp)
-    ? engineStamp
-    : createHash('sha256').update(engineStamp, 'utf8').digest('hex').slice(0, 12);
+  const stampedEngine = await reviewCoverageEngineIdentity(import.meta.url);
+  if (stampedEngine === undefined) return artifact;
   const policyIdentity =
     artifact.reviewScope && !('kind' in artifact.reviewScope) ? artifact.reviewScope.policyIdentity : 'full-review';
   return {
@@ -1858,14 +1851,16 @@ export class DefaultStepRunner implements StepRunner {
           ? { kind: 'full' as const, reason: 'invalid-assignment' as const }
           : selectPrdAuditAssignment(projection.projection.assignment, changedDependencies);
       // Retention is an input to dispatch, not a terminal failure after a
-      // scoped provider call.  A prior finding or non-PASS judgment has no
-      // safe carried authority, so send the complete current inventory now.
+      // scoped provider call. A prior unsettled judgment has no safe carried
+      // authority, so send the complete current inventory now.
       if (
         auditAssignment.kind === 'scoped' &&
-        (priorValue?.judgment.noOwnerObservations.length !== 0 ||
-          !auditAssignment.retainedCriterionIds.every(
-            (id) =>
-              priorValue?.judgment.criterionJudgments.find((judgment) => judgment.criterionId === id)?.grade === 'PASS',
+        (priorValue === undefined ||
+          !hasSettledPrdAuditJudgment(priorValue.judgment, priorValue.recordedDispositions) ||
+          !auditAssignment.retainedCriterionIds.every((id) =>
+            priorValue.judgment.criterionJudgments.some(
+              (judgment) => judgment.criterionId === id,
+            ),
           ))
       ) {
         auditAssignment = { kind: 'full', reason: 'invalid-assignment' };
@@ -1879,14 +1874,16 @@ export class DefaultStepRunner implements StepRunner {
         criteria: projection.projection.criteria.filter((criterion) => assignedCriterionIds.has(criterion.id)),
       };
       const scopedDispatch = auditAssignment.kind === 'scoped';
+      const pendingReplay = (await readVerdict(this.projectDir, 'rebase'))?.rebaseOperation;
       // The replay transition can only announce that this gate is pending.
       // This is the point at which the engine has accepted the bounded prompt
       // that will actually be dispatched, so publish the applied scope on the
       // existing replay event spine rather than guessing it from changed paths.
-      if (priorValue !== undefined) {
+      if (pendingReplay?.status === 'applied' && pendingReplay.transition.invalidated.includes('prd_audit')) {
         await this.events?.emit({
           type: 'rebase_gate_invalidated',
           gate: 'prd_audit',
+          owner: { kind: 'feature' },
           matchedPaths: [scopedDispatch ? '<scoped prd-audit assignment>' : '<full prd-audit assignment>'],
           scope: scopedDispatch ? 'subset' : 'full',
           reason:
@@ -2010,8 +2007,8 @@ export class DefaultStepRunner implements StepRunner {
             const retainable =
               retained !== undefined &&
               retained.length === auditAssignment.retainedCriterionIds.length &&
-              retained.every((judgment) => judgment.grade === 'PASS') &&
-              priorValue?.judgment.noOwnerObservations.length === 0;
+              priorValue !== undefined &&
+              hasSettledPrdAuditJudgment(priorValue.judgment, priorValue.recordedDispositions);
             if (!retainable) {
               return {
                 ...this.toStepRunResult(step, result),
@@ -2072,11 +2069,9 @@ export class DefaultStepRunner implements StepRunner {
               judgingAttempt: judgment.judgingAttempt ?? opts?.runId ?? this.runId,
             })),
           };
-          const reusableCoverage =
-            completeJudgment.criterionJudgments.every((judgment) => judgment.grade === 'PASS') &&
-            completeJudgment.noOwnerObservations.length === 0
-              ? await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))
-              : {};
+          const reusableCoverage = hasSettledPrdAuditJudgment(completeJudgment, [])
+            ? await prdAuditReviewCoverage(projection.projection, this.featureDesc || basename(this.projectDir))
+            : {};
           const persistenceFailure = await this.persistPrdAuditJudgment(
             step,
             result,
@@ -2163,6 +2158,12 @@ export class DefaultStepRunner implements StepRunner {
           this.featureDesc || basename(this.projectDir),
           codeStamp,
         );
+        if (
+          currentCoverageBindings.reviewCoverageInventory === undefined ||
+          currentCoverageBindings.reviewCoverageAuthority === undefined
+        ) {
+          return { success: false, output: 'as-built review coverage engine identity is unavailable' };
+        }
         const currentCoverage = captureReviewCoverage(currentCoverageBindings.reviewCoverageInventory, {
           ...currentCoverageBindings.reviewCoverageAuthority,
           gate: 'architecture_review_as_built',
@@ -2191,10 +2192,15 @@ export class DefaultStepRunner implements StepRunner {
         const retainedObligations = completeAssignment.obligations.filter((obligation) =>
           retainedKeys.has(obligation.key),
         );
-        if (priorValue !== undefined) {
+        const pendingReplay = (await readVerdict(this.projectDir, 'rebase'))?.rebaseOperation;
+        if (
+          pendingReplay?.status === 'applied' &&
+          pendingReplay.transition.invalidated.includes('architecture_review_as_built')
+        ) {
           await this.events?.emit({
             type: 'rebase_gate_invalidated',
             gate: 'architecture_review_as_built',
+            owner: { kind: 'feature' },
             matchedPaths: [scoped ? '<scoped as-built assignment>' : '<full as-built assignment>'],
             scope: scoped ? 'subset' : 'full',
             reason: scoped ? 'replay retained independent obligations' : 'as-built assignment fallback',
@@ -5085,7 +5091,7 @@ export class DefaultStepRunner implements StepRunner {
                 writeArtifact: async (artifact) =>
                   writeBuildReviewBranchArtifact(
                     this.projectDir,
-                    withBuildReviewCoverage(
+                    await withBuildReviewCoverage(
                       artifact,
                       inputs,
                       engineIdentity.engineStamp,
@@ -5539,7 +5545,7 @@ export class DefaultStepRunner implements StepRunner {
             const { version: _version, ...writableArtifact } = artifact;
             await writeBuildReviewBranchArtifact(
               this.projectDir,
-              withBuildReviewCoverage(
+              await withBuildReviewCoverage(
                 {
                   ...writableArtifact,
                   // This is an already validated captured record. Rebuilding
@@ -6616,7 +6622,7 @@ export class DefaultStepRunner implements StepRunner {
         const artifactProvenance: BuildReviewBranchProvenance = cacheProvenance ?? { kind: 'fresh' };
         await writeBuildReviewBranchArtifact(
           this.projectDir,
-          withBuildReviewCoverage(
+          await withBuildReviewCoverage(
             {
               rubric: entry.id,
               lapId,

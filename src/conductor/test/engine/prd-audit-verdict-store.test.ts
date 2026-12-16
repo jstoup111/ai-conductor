@@ -8,6 +8,7 @@ import {
   PRD_AUDIT_REPORT_PATH,
   PRD_AUDIT_VERDICT_PATH,
   PrdAuditVerdictPersistenceError,
+  hasSettledPrdAuditJudgment,
   persistPrdAuditVerdict,
   readPrdAuditVerdict,
 } from '../../src/engine/prd-audit-verdict-store.js';
@@ -32,6 +33,31 @@ describe('PRD audit typed verdict store', () => {
     diagnostics: [],
     recordedDispositions: [],
   };
+  it('treats settled scope findings as replay-eligible only after their durable decision', () => {
+    const settled = {
+      version: 'v1' as const,
+      criterionJudgments: [
+        {
+          criterion: { storyId: 'alpha', ordinal: 1 }, criterionId: 'Salpha.1', grade: 'OVER_SCOPE' as const,
+          evidence: 'Within intent.', rationale: 'Classified.', requirementAssociations: [], evidenceTaskIds: [],
+          intentRelation: 'within' as const,
+        },
+        {
+          criterion: { storyId: 'alpha', ordinal: 2 }, criterionId: 'Salpha.2', grade: 'OVER_SCOPE' as const,
+          evidence: 'Visible.', rationale: 'Accepted.', requirementAssociations: [], evidenceTaskIds: [],
+          intentRelation: 'outside-visible' as const,
+        },
+      ],
+      noOwnerObservations: [],
+    };
+    expect(hasSettledPrdAuditJudgment(settled, [])).toBe(false);
+    expect(hasSettledPrdAuditJudgment(settled, [{
+      criterionId: 'Salpha.2', grade: 'OVER_SCOPE', decision: 'accept', rationale: 'Approved.', authority: 'operator',
+    }])).toBe(true);
+    expect(hasSettledPrdAuditJudgment({ ...settled, criterionJudgments: [{
+      ...settled.criterionJudgments[0], grade: 'FIXABLE' as const, ownerTaskId: '1',
+    }] }, [])).toBe(false);
+  });
   it('round trips complete and incomplete judgments with engine metadata and a derived report', async () => {
     for (const { complete, diagnostics, evidence, recordedDispositions } of [
       { complete: true, diagnostics: [], evidence: 'Complete judgment evidence.', recordedDispositions: [] },

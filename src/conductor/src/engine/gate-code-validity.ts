@@ -13,8 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import type { StepName } from '../types/index.js';
 import type { EffortLevel, HarnessConfig } from '../types/config.js';
 import type { ComplexityTier } from '../types/steps.js';
@@ -45,7 +44,7 @@ import {
   type ReviewCoverage,
 } from './review-coverage.js';
 import { validReplayPreservationGap } from './replay-preservation-gap.js';
-import { engineContentStamp } from './engine-version-id.js';
+import { reviewCoverageEngineIdentity } from './review-coverage-engine-identity.js';
 import { resolveFeaturePlanPath } from './artifacts.js';
 import { resolveBuildReviewConfig } from './resolved-config.js';
 import { deriveChangedFileReferences } from './build-review-projections.js';
@@ -167,10 +166,8 @@ export async function currentGateReviewCoverageBinding(
   if (coverage === null) return null;
   const head = await git(['rev-parse', 'HEAD']);
   if (head.exitCode !== 0 || !head.stdout.trim()) return null;
-  const publishedStamp = engineContentStamp(dirname(fileURLToPath(import.meta.url)));
-  const currentEngineContentStamp = /^[a-f0-9]{12}$/.test(publishedStamp)
-    ? publishedStamp
-    : createHash('sha256').update(publishedStamp, 'utf8').digest('hex').slice(0, 12);
+  const currentEngineContentStamp = await reviewCoverageEngineIdentity(import.meta.url);
+  if (currentEngineContentStamp === undefined) return null;
   if (gate === 'prd_audit') {
     const [{ buildPrdAuditProjection }, { prdAuditReviewCoverage }] = await Promise.all([
       import('./prd-audit-projection-runtime.js'),
@@ -179,6 +176,7 @@ export async function currentGateReviewCoverageBinding(
     const projection = await buildPrdAuditProjection(projectRoot, coverage.scope.feature);
     if (!projection.ok) return null;
     const bindings = await prdAuditReviewCoverage(projection.projection, coverage.scope.feature);
+    if (bindings.reviewCoverageInventory === undefined || bindings.reviewCoverageAuthority === undefined) return null;
     return (
       captureReviewCoverage(bindings.reviewCoverageInventory, {
         ...bindings.reviewCoverageAuthority,
@@ -227,6 +225,7 @@ export async function currentGateReviewCoverageBinding(
     );
     if (!projection.ok) return null;
     const bindings = await asBuiltReviewCoverage(projection.projection, coverage.scope.feature, head.stdout.trim());
+    if (bindings.reviewCoverageInventory === undefined || bindings.reviewCoverageAuthority === undefined) return null;
     return (
       captureReviewCoverage(bindings.reviewCoverageInventory, {
         ...bindings.reviewCoverageAuthority,

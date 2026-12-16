@@ -404,12 +404,16 @@ export function classifyReplayGateInvalidation(
       coverageByGate === undefined ||
       !requiresCoverage ||
       (coverage !== undefined && compareReviewCoverage(coverage.prior, coverage.current).kind === 'available');
-    const rejectionReason = !compatibleCoverage
-      ? 'missing-or-incompatible-coverage'
-      : unprovedFeatureScopedReplay
-        ? 'unproved-replay'
-        : projection.matchedPaths.length > 0
-          ? 'changed-inputs'
+    // A concrete changed input explains a re-open before any missing
+    // authority does. Coverage reasons are reserved for the case where the
+    // inputs themselves were retained but their prior judgment cannot be
+    // reused.
+    const rejectionReason = projection.matchedPaths.length > 0
+      ? 'changed-inputs'
+      : !compatibleCoverage
+        ? 'missing-or-incompatible-coverage'
+        : unprovedFeatureScopedReplay
+          ? 'unproved-replay'
           : undefined;
     const decision =
       compatibleCoverage &&
