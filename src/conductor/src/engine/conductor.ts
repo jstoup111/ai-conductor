@@ -11139,9 +11139,7 @@ export class Conductor {
                   () => undefined,
                 );
                 const dispatchRevision =
-                  dispatchHead?.exitCode === 0 && dispatchHead.stdout.trim()
-                    ? dispatchHead.stdout.trim()
-                    : undefined;
+                  dispatchHead?.exitCode === 0 && dispatchHead.stdout.trim() ? dispatchHead.stdout.trim() : undefined;
                 // The validation join normally dispatches each member directly
                 // through group-core, bypassing the serial `prd_audit` branch
                 // below.  Capture must therefore happen before that fan-out,
