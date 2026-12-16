@@ -14102,7 +14102,7 @@ export class Conductor {
                 // provider settles: a validator may change HEAD while running.
                 dispatchRevision =
                   dispatchIdentityArmed && isVerdictRunIdentityStep(step.name)
-                    ? (await currentCommitSha(this.projectRoot)) ?? undefined
+                    ? ((await currentCommitSha(this.projectRoot)) ?? undefined)
                     : undefined;
                 // Dispatch preflight: a step whose working directory no longer
                 // exists can never succeed. Without this the provider is launched

@@ -235,10 +235,7 @@ describe('validation-group dispatch handshake retries', () => {
     await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
     await execa('git', ['update-ref', 'refs/remotes/origin/main', baseline], { cwd: dir });
     await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
-    await writeFile(
-      join(dir, '.pipeline/manual-test-fail-evidence.json'),
-      JSON.stringify({ codeStamp: baseline }),
-    );
+    await writeFile(join(dir, '.pipeline/manual-test-fail-evidence.json'), JSON.stringify({ codeStamp: baseline }));
     await writeFile(join(dir, 'product.ts'), 'export const value = 2;\n');
     await execa('git', ['add', 'product.ts'], { cwd: dir });
     await execa('git', ['commit', '-qm', 'fixture: product change before current FAIL'], { cwd: dir });

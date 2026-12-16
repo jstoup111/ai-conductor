@@ -3604,9 +3604,9 @@ describe('engine/artifacts', () => {
       await createFile(RESULTS, '| Story | Result |\n| --- | --- |\n| current defect | FAIL |\n');
       await createFile(MANUAL_TEST_CODE_STAMP, JSON.stringify({ codeStamp: current, runId: 'current-run' }, null, 2));
 
-      await expect(
-        readManualTestFailRows(dir, { config: { gate_code_validity: { enabled: true } } }),
-      ).resolves.toEqual(['| current defect | FAIL |']);
+      await expect(readManualTestFailRows(dir, { config: { gate_code_validity: { enabled: true } } })).resolves.toEqual(
+        ['| current defect | FAIL |'],
+      );
     });
   });
 
