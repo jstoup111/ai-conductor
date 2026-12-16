@@ -201,6 +201,11 @@ describe('validation-group dispatch handshake retries', () => {
   // Covers: task:14
   it('keeps a scoped PRD pass with missing combined replay coverage out of the validation join', async () => {
     const { dir, statePath } = await fixture();
+    const emitter = new ConductorEventEmitter();
+    const gateVerdicts: Extract<ConductorEvent, { type: 'gate_verdict' }>[] = [];
+    emitter.on('gate_verdict', (event) => {
+      if (event.type === 'gate_verdict') gateVerdicts.push(event);
+    });
     const runner: StepRunner = {
       run: vi.fn(async (step, _state, options) => {
         if (step === 'manual_test') {
@@ -221,7 +226,7 @@ describe('validation-group dispatch handshake retries', () => {
       projectRoot: dir,
       stateFilePath: statePath,
       stepRunner: runner,
-      events: new ConductorEventEmitter(),
+      events: emitter,
       fromStep: 'manual_test',
       mode: 'auto',
       daemon: true,
@@ -230,7 +235,16 @@ describe('validation-group dispatch handshake retries', () => {
     }).run();
 
     const state = await readState(statePath);
-    expect(state.ok && state.value?.prd_audit).not.toBe('done');
+    expect(state.ok).toBe(true);
+    if (!state.ok) throw new Error('state read failed');
+    expect(state.value?.prd_audit).not.toBe('done');
+    expect(gateVerdicts).toContainEqual(
+      expect.objectContaining({
+        step: 'prd_audit',
+        satisfied: false,
+        reason: 'validation join rejected incomplete scoped replay coverage',
+      }),
+    );
     expect(runner.run).toHaveBeenCalledWith('prd_audit', expect.anything(), expect.anything());
   });
 
