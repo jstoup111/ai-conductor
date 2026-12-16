@@ -11129,17 +11129,19 @@ export class Conductor {
               // Revision is captured when each branch is admitted, never when
               // it settles. A sibling may commit while this validator runs.
               const branchDispatchRevisions = new Map<string, string>();
+              // A green verdict can legitimately carry the new HEAD when a
+              // validator itself changed product code. Keep that fact separate
+              // from verdict freshness: the join must still restage BUILD
+              // proof, but ordinary non-Git fixtures must not be treated as
+              // drift merely because they have no revision to compare.
+              let validationGroupObservedCodeDrift = false;
               const dispatchGroupRound = async (members: typeof membership.dispatchable) => {
                 const validatorResidueBaseline = await captureValidationResidueBaseline();
                 // Capture once before this fan-out starts. Doing this from the
                 // per-member dispatch callback makes an otherwise concurrent
                 // scheduler await process startup for every member, and no
                 // revision is available at all for non-Git fixture roots.
-                const dispatchHead = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).catch(
-                  () => undefined,
-                );
-                const dispatchRevision =
-                  dispatchHead?.exitCode === 0 && dispatchHead.stdout.trim() ? dispatchHead.stdout.trim() : undefined;
+                const dispatchRevision = (await currentCommitSha(this.projectRoot)) ?? undefined;
                 // The validation join normally dispatches each member directly
                 // through group-core, bypassing the serial `prd_audit` branch
                 // below.  Capture must therefore happen before that fan-out,
@@ -11170,7 +11172,7 @@ export class Conductor {
                 }
                 await this.commitStateChanges(state, `start ${builtinGroup.name} verification group`, roundChanges);
                 try {
-                  return await runWithConcurrency(
+                  const outcomes = await runWithConcurrency(
                     members.map((member) => async () => {
                       // This thunk is launched only after runWithConcurrency admits
                       // a member under the group cap. A fresh scope therefore cannot
@@ -11350,7 +11352,16 @@ export class Conductor {
                             onMemberEvent: async (event) => {
                               if (event.phase === 'dispatch') {
                                 branchDispatchStartedAt.set(event.member, Date.now());
-                                if (dispatchRevision) branchDispatchRevisions.set(event.member, dispatchRevision);
+                                // The first fan-out shares the pre-round
+                                // snapshot without serialising its members.
+                                // A retry can begin after a sibling moved
+                                // HEAD, so bind that new attempt to a fresh
+                                // local revision rather than repeatedly
+                                // stamping the original round's revision.
+                                const retryRevision = branchDispatchRevisions.has(event.member)
+                                  ? await currentCommitSha(this.projectRoot)
+                                  : dispatchRevision;
+                                if (retryRevision) branchDispatchRevisions.set(event.member, retryRevision);
                               }
                               if (event.phase === 'result' && event.outcome !== 'verdict:pass') {
                                 // Successful attempts already stamp and handshake in
@@ -11385,6 +11396,13 @@ export class Conductor {
                     }),
                     cap,
                   );
+                  if (dispatchRevision) {
+                    const settledRevision = await currentCommitSha(this.projectRoot);
+                    if (settledRevision !== null && settledRevision !== dispatchRevision) {
+                      validationGroupObservedCodeDrift = true;
+                    }
+                  }
+                  return outcomes;
                 } finally {
                   if (validatorResidueBaseline !== undefined) {
                     await quarantineValidationResidue('validation', validatorResidueBaseline);
@@ -11735,9 +11753,9 @@ export class Conductor {
                   if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
                   if (branchHandshakeFailures.has(member.name)) continue;
                   // A drift decision needs the exact revision the member
-                  // inspected. Non-Git roots and compatibility seams cannot
-                  // establish that fact, so retain their normal freshness
-                  // handling rather than inventing a code-drift retry.
+                  // inspected. Non-Git roots cannot establish that fact, so
+                  // retain their normal freshness handling rather than
+                  // inventing a code-drift retry from fixture stamps.
                   if (!branchDispatchRevisions.has(member.name)) continue;
                   const identity = await verdictProducedByRun(
                     this.projectRoot,
@@ -12142,14 +12160,17 @@ export class Conductor {
               };
 
               if (allGreen) {
-                // A member can retry inside its own branch after HEAD moves,
-                // leaving no stale member at this join.  Do not let that
-                // branch-local recovery join SHIP on BUILD proof for the old
-                // revision.
-                const navigationIndex = await restageBuildVerificationIfNeeded([]);
-                if (navigationIndex !== undefined) {
-                  i = navigationIndex - 1;
-                  continue stepLoop;
+                // A member can finish green on a new HEAD after changing
+                // product code itself, leaving no stale member artifact for
+                // the loop above to identify. Recheck BUILD proof only when
+                // the round observed that actual Git transition; absence of a
+                // Git revision is not evidence of drift.
+                if (validationGroupObservedCodeDrift) {
+                  const navigationIndex = await restageBuildVerificationIfNeeded([]);
+                  if (navigationIndex !== undefined) {
+                    i = navigationIndex - 1;
+                    continue stepLoop;
+                  }
                 }
                 const projectionRefusal = await this.projectPendingAsBuiltRemediationFindings();
                 if (projectionRefusal !== undefined) {
