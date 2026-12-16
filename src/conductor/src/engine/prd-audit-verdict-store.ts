@@ -282,10 +282,11 @@ export function hasSettledPrdAuditJudgment(
     );
   const settled = (id: string, grade: string, relation: PrdAuditIntentRelation | undefined) =>
     grade === 'PASS' ||
-    (grade === 'OVER_SCOPE' &&
-      (relation === 'within' || relation === 'outside-harmless' || accepted(id, grade)));
+    (grade === 'OVER_SCOPE' && (relation === 'within' || relation === 'outside-harmless' || accepted(id, grade)));
   return (
-    value.criterionJudgments.every((judgment) => settled(judgment.criterionId, judgment.grade, judgment.intentRelation)) &&
+    value.criterionJudgments.every((judgment) =>
+      settled(judgment.criterionId, judgment.grade, judgment.intentRelation),
+    ) &&
     value.noOwnerObservations.every((observation) =>
       settled(observation.presentationOrdinal, observation.grade, observation.intentRelation),
     )
@@ -545,7 +546,10 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       coverage.coverage.attempt !== raw.attemptId ||
       !raw.complete ||
       raw.diagnostics.length > 0 ||
-      !hasSettledPrdAuditJudgment(raw.judgment as PrdAuditJudgment, raw.recordedDispositions as PrdAuditRecordedDisposition[]))
+      !hasSettledPrdAuditJudgment(
+        raw.judgment as PrdAuditJudgment,
+        raw.recordedDispositions as PrdAuditRecordedDisposition[],
+      ))
   ) {
     return {
       kind: 'unreadable',

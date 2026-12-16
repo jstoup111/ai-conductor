@@ -1858,9 +1858,7 @@ export class DefaultStepRunner implements StepRunner {
         (priorValue === undefined ||
           !hasSettledPrdAuditJudgment(priorValue.judgment, priorValue.recordedDispositions) ||
           !auditAssignment.retainedCriterionIds.every((id) =>
-            priorValue.judgment.criterionJudgments.some(
-              (judgment) => judgment.criterionId === id,
-            ),
+            priorValue.judgment.criterionJudgments.some((judgment) => judgment.criterionId === id),
           ))
       ) {
         auditAssignment = { kind: 'full', reason: 'invalid-assignment' };

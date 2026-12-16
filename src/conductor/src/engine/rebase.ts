@@ -3459,8 +3459,7 @@ export async function emitGateInvalidationEvents(
     // surface projection is not.  Reuse the preservation placeholder rather
     // than creating a parallel observability channel.
     for (const gate of (application?.kickedBack ?? []).filter(
-      (gate) =>
-        GATE_SURFACE[gate] !== undefined && gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
+      (gate) => GATE_SURFACE[gate] !== undefined && gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
     )) {
       if (!preverifiedPreserved.some((preserved) => preserved.gate === gate)) {
         await events.emit({

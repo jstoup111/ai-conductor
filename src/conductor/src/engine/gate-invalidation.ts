@@ -408,13 +408,14 @@ export function classifyReplayGateInvalidation(
     // authority does. Coverage reasons are reserved for the case where the
     // inputs themselves were retained but their prior judgment cannot be
     // reused.
-    const rejectionReason = projection.matchedPaths.length > 0
-      ? 'changed-inputs'
-      : !compatibleCoverage
-        ? 'missing-or-incompatible-coverage'
-        : unprovedFeatureScopedReplay
-          ? 'unproved-replay'
-          : undefined;
+    const rejectionReason =
+      projection.matchedPaths.length > 0
+        ? 'changed-inputs'
+        : !compatibleCoverage
+          ? 'missing-or-incompatible-coverage'
+          : unprovedFeatureScopedReplay
+            ? 'unproved-replay'
+            : undefined;
     const decision =
       compatibleCoverage &&
       !unprovedFeatureScopedReplay &&
