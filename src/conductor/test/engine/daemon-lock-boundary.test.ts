@@ -49,13 +49,12 @@ describe('daemon-lock boundary: confine lock primitive (FR-20, C3)', () => {
       }
     }
 
-    expect(
-      violators,
-      `Files outside daemon-lock.ts that reference "daemon.pid": ${violators.join(', ')}`,
-    ).toHaveLength(0);
+    expect(violators, `Files outside daemon-lock.ts that reference "daemon.pid": ${violators.join(', ')}`).toHaveLength(
+      0,
+    );
   });
 
-  it('only daemon-lock.ts uses O_EXCL open flag (\'wx\') — no other source file bypasses the boundary', () => {
+  it("only daemon-lock.ts uses O_EXCL open flag ('wx') — no other source file bypasses the boundary", () => {
     const allTs = collectTs(SRC_ROOT);
     const violators: string[] = [];
 
@@ -128,10 +127,7 @@ describe('daemon-lock boundary: confine lock primitive (FR-20, C3)', () => {
 
     const required = ['acquire', 'isLive', 'reclaim', 'ensureRunning'] as const;
     for (const name of required) {
-      expect(
-        typeof mod[name],
-        `Expected export "${name}" to be a function`,
-      ).toBe('function');
+      expect(typeof mod[name], `Expected export "${name}" to be a function`).toBe('function');
     }
   });
 
