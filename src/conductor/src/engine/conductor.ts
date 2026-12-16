@@ -819,14 +819,39 @@ const MAX_GATE_SELECTIONS = 6;
 const DONE_MARKER = '.pipeline/DONE';
 const LOOP_HALT_MARKER = HALT_MARKER;
 
-/** Extract one unambiguous proposed setting value from reviewer evidence. */
-export function extractProposedPolicyQuantity(text: string): { proposed: number; unit: string } | undefined {
-  const values = [...text.matchAll(/(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi)]
+/**
+ * Extract one unambiguous proposed setting value from reviewer evidence.
+ *
+ * A before/after description commonly contains both values.  Its destination
+ * ("to 20 tasks") is the proposed value; treating both as an ambiguity would
+ * make a verified ceiling silently inapplicable.  Conversely, values outside
+ * the matched setting are deliberately ignored rather than compared.
+ */
+export function extractProposedPolicyQuantity(
+  text: string,
+  subject?: string,
+): { proposed: number; unit: string } | undefined {
+  const subjectText = subject?.trim().toLowerCase();
+  const scope = subjectText
+    ? text
+        .split(/[\n.;]+/)
+        .filter((segment) => segment.toLowerCase().includes(subjectText))
+        .join(' ')
+    : text;
+  if (!scope) return undefined;
+  const values = [...scope.matchAll(/(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi)]
     .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
     .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined);
   const unique = values.filter(
     (value, index) => values.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index,
   );
+  const destinations = [...scope.matchAll(
+    /\b(?:to|into)\s+(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi,
+  )]
+    .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))
+    .filter((value): value is { proposed: number; unit: string } => value.unit !== undefined)
+    .filter((value, index, all) => all.findIndex((other) => other.proposed === value.proposed && other.unit === value.unit) === index);
+  if (destinations.length === 1) return destinations[0];
   return unique.length === 1 ? unique[0] : undefined;
 }
 
@@ -5331,12 +5356,13 @@ export class Conductor {
           );
       }
       for (const finding of eligible) {
-        const numeric = extractProposedPolicyQuantity(finding.evidence);
         const links = applicability.get(finding.criterion) ?? [];
         // An uncertain governing rule is not a mismatch. It remains an
         // operator question even if another rule would otherwise permit it.
         if (links.some((link) => link.relation === 'uncertain')) continue;
         const behaviors = [...new Set(links.map((link) => link.behavior))];
+        const numeric =
+          behaviors.length === 1 ? extractProposedPolicyQuantity(finding.evidence, behaviors[0]) : undefined;
         const rules = links.flatMap((link) =>
           link.relation !== 'matches'
             ? []
