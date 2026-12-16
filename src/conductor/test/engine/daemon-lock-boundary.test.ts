@@ -83,6 +83,10 @@ describe('daemon-lock boundary: confine lock primitive (FR-20, C3)', () => {
       // operator work. Its exclusive owner publication and stale-recovery
       // claim do not use the global daemon pidfile or its ownership boundary.
       'engine/feature-dispatch-lease.ts',
+      // Rebase-recovery clearing uses a create-once generation claim to bind
+      // the claimed HALT body to its sidecar provenance. It is neither a
+      // daemon process owner nor a participant in daemon.pid arbitration.
+      'engine/halt-marker.ts',
       // Atomic state replacement creates a unique same-directory temporary
       // file before rename; it is unrelated to the daemon pidfile.
       'engine/filesystem-conduct-state-store.ts',
