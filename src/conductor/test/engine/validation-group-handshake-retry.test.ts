@@ -422,6 +422,120 @@ describe('validation-group dispatch handshake retries', () => {
     expect(events.filter((event) => event.type === 'kickback')).toHaveLength(0);
   });
 
+  // Covers: task:4
+  it('routes a current manual-test FAIL written by a stale-member rerun through BUILD', async () => {
+    const { dir, statePath } = await fixture();
+    await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+    await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    await execa('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+    await mkdir(join(dir, 'src'), { recursive: true });
+    await writeFile(join(dir, 'src', 'product.ts'), 'export const value = 1;\n');
+    await execa('git', ['add', 'src/product.ts'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'fixture: baseline'], { cwd: dir });
+    const baseline = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+    await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', baseline], { cwd: dir });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
+
+    const calls: StepName[] = [];
+    const events: ConductorEvent[] = [];
+    const emitter = new ConductorEventEmitter();
+    for (const type of ['kickback', 'loop_halt'] as const) {
+      emitter.on(type, (event) => events.push(event));
+    }
+    let manualAttempts = 0;
+    let prdAttempts = 0;
+    let firstManualWritten: (() => void) | undefined;
+    const firstManual = new Promise<void>((resolve) => {
+      firstManualWritten = resolve;
+    });
+    let driftCommitted: (() => void) | undefined;
+    const drift = new Promise<void>((resolve) => {
+      driftCommitted = resolve;
+    });
+    let suiteInspections = 0;
+    const fullSuiteEnsure = vi.fn(async () => ({
+      status: 'EXECUTED',
+      evidence: { mode: 'aggregate' },
+      freshness: { reason: 'fixture drift' },
+    }));
+    const runner: StepRunner = {
+      run: vi.fn(async (step, _state, options) => {
+        calls.push(step);
+        const head = async () => (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+        if (step === 'manual_test') {
+          manualAttempts += 1;
+          const currentHead = await head();
+          const failed = manualAttempts === 2;
+          await writeFile(
+            join(dir, '.pipeline/manual-test-results.md'),
+            `# Results\n\n| Story | Result |\n|--|--|\n| s1 | ${failed ? 'FAIL' : 'PASS'} |\n`,
+          );
+          await writeFile(
+            join(dir, '.pipeline/manual-test-fail-evidence.json'),
+            JSON.stringify(
+              failed
+                ? { codeStamp: currentHead, headSha: currentHead, failRows: ['| s1 | FAIL |'] }
+                : { codeStamp: currentHead },
+            ),
+          );
+          if (manualAttempts === 1) firstManualWritten?.();
+        } else if (step === 'prd_audit') {
+          await drift;
+          prdAttempts += 1;
+          await writePrdPass(dir, options, await head());
+        } else if (step === 'architecture_review_as_built') {
+          await firstManual;
+          await writeFile(join(dir, 'src', 'product.ts'), 'export const value = 2;\n');
+          await execa('git', ['add', 'src/product.ts'], { cwd: dir });
+          await execa('git', ['commit', '-qm', 'fixture: sibling product drift'], { cwd: dir });
+          driftCommitted?.();
+          await writeAsBuiltPass(dir, options, await head());
+        } else if (step === 'build_review') {
+          await writeFile(
+            join(dir, '.pipeline', 'build-review.json'),
+            JSON.stringify({ verdict: 'PASS', rubric: { testQuality: false }, codeStamp: await head() }),
+          );
+        } else if (step === 'build') {
+          return { success: false, output: 'stop after observing current manual-test FAIL kickback' };
+        }
+        return { success: true };
+      }),
+    };
+
+    const conductor = new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: emitter,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      config: { gate_code_validity: { enabled: true }, defaults: { max_retries: 2 } },
+      fullSuiteVerifier: {
+        inspect: vi.fn(async () => {
+          suiteInspections += 1;
+          return suiteInspections === 1
+            ? ({ status: 'STALE', reason: 'fixture drift' } as never)
+            : ({ status: 'CURRENT', evidence: {} } as never);
+        }),
+        ensure: fullSuiteEnsure as never,
+      },
+    });
+    vi.spyOn(
+      conductor as unknown as { routeCurrentPrdAudit: () => Promise<{ kind: 'none' }> },
+      'routeCurrentPrdAudit',
+    ).mockResolvedValue({ kind: 'none' });
+    await conductor.run();
+
+    expect(manualAttempts).toBe(2);
+    expect(prdAttempts).toBe(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'kickback', from: 'manual_test', to: 'build', evidence: expect.stringContaining('| s1 | FAIL |') }),
+    );
+  });
+
   it('does not retain a handshake-failed sibling while restaging BUILD for stale peers', async () => {
     const { dir, statePath } = await fixture();
     await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
