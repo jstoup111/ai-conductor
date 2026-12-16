@@ -3584,6 +3584,30 @@ describe('engine/artifacts', () => {
       expect(marker.codeStamp).toBe('bbb222');
       expect(marker.headSha).toBeUndefined();
     });
+
+    it('reads current FAIL rows from the dispatch sidecar, not a prior clean-pass marker', async () => {
+      await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+      await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+      await execa('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+      await createFile('src/manual-test.ts', 'export const value = 1;\n');
+      await execa('git', ['add', 'src/manual-test.ts'], { cwd: dir });
+      await execa('git', ['commit', '-qm', 'baseline'], { cwd: dir });
+      const baseline = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+      await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
+      await execa('git', ['update-ref', 'refs/remotes/origin/main', baseline], { cwd: dir });
+      await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
+      await createFile(MARKER, JSON.stringify({ codeStamp: baseline }, null, 2));
+      await createFile('src/manual-test.ts', 'export const value = 2;\n');
+      await execa('git', ['add', 'src/manual-test.ts'], { cwd: dir });
+      await execa('git', ['commit', '-qm', 'product change'], { cwd: dir });
+      const current = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+      await createFile(RESULTS, '| Story | Result |\n| --- | --- |\n| current defect | FAIL |\n');
+      await createFile(MANUAL_TEST_CODE_STAMP, JSON.stringify({ codeStamp: current, runId: 'current-run' }, null, 2));
+
+      await expect(
+        readManualTestFailRows(dir, { config: { gate_code_validity: { enabled: true } } }),
+      ).resolves.toEqual(['| current defect | FAIL |']);
+    });
   });
 
   describe.skip('checkStepCompletion: prd_audit codeStamp sidecar (gate-code-validity, #817)', () => {

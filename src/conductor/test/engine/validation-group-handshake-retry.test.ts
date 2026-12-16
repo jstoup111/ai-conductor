@@ -228,6 +228,20 @@ describe('validation-group dispatch handshake retries', () => {
   it('persists a current taskless manual-test product defect and restages BUILD, test_suite, and build_review on the routed repair host', async () => {
     const { dir, statePath } = await fixture();
     await seedRoutedTasklessFixture(dir);
+    await writeFile(join(dir, 'product.ts'), 'export const value = 1;\n');
+    await execa('git', ['add', 'product.ts'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'fixture: clean manual-test pass'], { cwd: dir });
+    const baseline = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+    await execa('git', ['remote', 'add', 'origin', dir], { cwd: dir });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', baseline], { cwd: dir });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: dir });
+    await writeFile(
+      join(dir, '.pipeline/manual-test-fail-evidence.json'),
+      JSON.stringify({ codeStamp: baseline }),
+    );
+    await writeFile(join(dir, 'product.ts'), 'export const value = 2;\n');
+    await execa('git', ['add', 'product.ts'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'fixture: product change before current FAIL'], { cwd: dir });
     const roundId = parseRoundId('r1');
     if (roundId === undefined) throw new Error('invalid fixture round');
     const routedHost = parseChildId(2);
@@ -242,7 +256,7 @@ describe('validation-group dispatch handshake retries', () => {
         if (step === 'manual_test') {
           await writeFile(join(dir, '.pipeline/manual-test-results.md'), `# Results\n\n${failRows}\n`);
         } else if (step === 'prd_audit') {
-          await writePrdPass(dir, options);
+          await writePrdPass(dir, options, (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim());
         } else if (step === 'architecture_review_as_built') {
           await writeAsBuiltPass(dir, options);
         } else if (step === 'build') {
@@ -272,7 +286,7 @@ describe('validation-group dispatch handshake retries', () => {
       daemon: true,
       verifyArtifacts: true,
       config: {
-        gate_code_validity: { enabled: false },
+        gate_code_validity: { enabled: true },
         defaults: { max_retries: 1 },
         stacked_prs: { enabled: true, max_slices: 2, route_whole_feature_fixes: true },
       },

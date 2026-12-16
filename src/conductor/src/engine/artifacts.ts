@@ -1662,13 +1662,15 @@ export function latestAttemptRegion(content: string): string {
  */
 export async function readManualTestFailRows(dir: string, ctx: CompletionContext = {}): Promise<string[]> {
   // Never route findings from a manual-test verdict whose inspected code is
-  // known to be obsolete. Keep the #367 marker fallback below for current
-  // evidence; this guard merely prevents an invalidated stamp from entering
-  // any consumer (join, serial kickback, or finish fence).
+  // known to be obsolete. The dispatch sidecar, rather than the #367
+  // whitewash marker, owns this revision: a prior clean-pass marker remains
+  // present when a later dispatch writes FAIL rows. Keep the marker fallback
+  // below for current evidence; this guard merely prevents an invalidated
+  // dispatch from entering any consumer (join, serial kickback, or finish
+  // fence).
   if (resolveGateCodeValidityConfig(ctx.config).enabled) {
     try {
-      const raw = await readFile(join(dir, MANUAL_TEST_FAIL_EVIDENCE), 'utf-8');
-      const marker = JSON.parse(raw) as ManualTestFailEvidence;
+      const marker = await readGateCodeStampMarker(join(dir, MANUAL_TEST_CODE_STAMP));
       if (marker.codeStamp != null) {
         const git = ctx.git ?? makeGitRunner(dir);
         if ((await gateVerdictStillValid({ projectRoot: dir, git }, 'manual_test', marker.codeStamp)) !== 'preserve') {
@@ -3667,7 +3669,16 @@ export const CUSTOM_COMPLETION_PREDICATES: Partial<
         }
         await writeFile(
           markerPath,
-          JSON.stringify({ ...existing, observedAt: Date.now(), headSha, failRows: failRows.slice(0, 20) }, null, 2),
+          JSON.stringify(
+            (({ codeStamp: _previousPassCodeStamp, ...failEvidence }) => ({
+              ...failEvidence,
+              observedAt: Date.now(),
+              headSha,
+              failRows: failRows.slice(0, 20),
+            }))(existing),
+            null,
+            2,
+          ),
           'utf-8',
         ).catch(() => {
           /* best-effort evidence — the FAIL verdict below stands regardless */

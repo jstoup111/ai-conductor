@@ -14035,6 +14035,7 @@ export class Conductor {
               step.name !== 'rebase' &&
               !(step.name === 'finish' && this.finishPublication);
             let result: StepRunResult;
+            let dispatchRevision: string | undefined;
             let routedClaimSlug: string | undefined;
             let routedPrerequisiteClaim:
               { readonly target: ActiveChildLifecycleTarget; readonly roundId: RoundId } | undefined;
@@ -14096,6 +14097,13 @@ export class Conductor {
                   // carry two independently minted identities.
                   this.currentRunId = randomUUID();
                 }
+                // A verdict sidecar belongs to the revision that was present
+                // when this serial dispatch began. Do not infer it after the
+                // provider settles: a validator may change HEAD while running.
+                dispatchRevision =
+                  dispatchIdentityArmed && isVerdictRunIdentityStep(step.name)
+                    ? (await currentCommitSha(this.projectRoot)) ?? undefined
+                    : undefined;
                 // Dispatch preflight: a step whose working directory no longer
                 // exists can never succeed. Without this the provider is launched
                 // anyway and returns an opaque `error_during_execution` blob naming
@@ -14697,7 +14705,7 @@ export class Conductor {
 
             // The engine owns verdict identity. Stamp it once the provider call
             // settles, before any terminal success, error, or halt routing.
-            await this.stampVerdictRunIdentity(step.name, this.currentRunId);
+            await this.stampVerdictRunIdentity(step.name, this.currentRunId, dispatchRevision);
             if (step.name === 'prd_audit') lastPrdAuditRunId = this.currentRunId;
 
             // A missing command is a deterministic environment failure. Retrying,
