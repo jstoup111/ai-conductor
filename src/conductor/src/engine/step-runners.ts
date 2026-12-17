@@ -1872,24 +1872,6 @@ export class DefaultStepRunner implements StepRunner {
         criteria: projection.projection.criteria.filter((criterion) => assignedCriterionIds.has(criterion.id)),
       };
       const scopedDispatch = auditAssignment.kind === 'scoped';
-      const pendingReplay = (await readVerdict(this.projectDir, 'rebase'))?.rebaseOperation;
-      // The replay transition can only announce that this gate is pending.
-      // This is the point at which the engine has accepted the bounded prompt
-      // that will actually be dispatched, so publish the applied scope on the
-      // existing replay event spine rather than guessing it from changed paths.
-      if (pendingReplay?.status === 'applied' && pendingReplay.transition.invalidated.includes('prd_audit')) {
-        await this.events?.emit({
-          type: 'rebase_gate_invalidated',
-          gate: 'prd_audit',
-          owner: { kind: 'feature' },
-          matchedPaths: [scopedDispatch ? '<scoped prd-audit assignment>' : '<full prd-audit assignment>'],
-          scope: scopedDispatch ? 'subset' : 'full',
-          reason:
-            auditAssignment.kind === 'scoped'
-              ? 'replay retained independent criteria'
-              : `audit assignment fallback: ${auditAssignment.reason}`,
-        });
-      }
       try {
         const result = await this.executeProviderAwareSkillOneShot(
           step,
@@ -2190,20 +2172,6 @@ export class DefaultStepRunner implements StepRunner {
         const retainedObligations = completeAssignment.obligations.filter((obligation) =>
           retainedKeys.has(obligation.key),
         );
-        const pendingReplay = (await readVerdict(this.projectDir, 'rebase'))?.rebaseOperation;
-        if (
-          pendingReplay?.status === 'applied' &&
-          pendingReplay.transition.invalidated.includes('architecture_review_as_built')
-        ) {
-          await this.events?.emit({
-            type: 'rebase_gate_invalidated',
-            gate: 'architecture_review_as_built',
-            owner: { kind: 'feature' },
-            matchedPaths: [scoped ? '<scoped as-built assignment>' : '<full as-built assignment>'],
-            scope: scoped ? 'subset' : 'full',
-            reason: scoped ? 'replay retained independent obligations' : 'as-built assignment fallback',
-          });
-        }
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {
@@ -8130,10 +8098,13 @@ export class DefaultStepRunner implements StepRunner {
         bundleDigest: descriptor.effectivePolicy.bundleDigest,
       });
     }
-    // A configured custom rubric that did not participate in this lap has no
-    // judged package selection.  It must not erase reusable authority for the
-    // rubrics that did participate; those selections are bound below.
-    const catalogForCoverage = effective.catalog.filter((entry) => rubricIds.includes(entry.id));
+    // Bind the complete enabled catalog, not merely the members that happened
+    // to produce PASS evidence in this lap. A newly enabled rubric is a new
+    // review obligation and must invalidate an older aggregate PASS even when
+    // the reviewed source is byte-for-byte identical. A custom member without
+    // a captured provider-qualified selection deliberately yields no replay
+    // authority rather than guessing its policy bytes.
+    const catalogForCoverage = effective.catalog;
     const contentDigests = await resolveBuildReviewCatalogContentDigests(
       this.projectDir,
       catalogForCoverage,

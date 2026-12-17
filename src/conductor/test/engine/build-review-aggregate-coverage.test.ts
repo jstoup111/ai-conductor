@@ -50,6 +50,17 @@ function binding(
 }
 
 describe('build-review aggregate coverage binding', () => {
+  it('requires a fresh build review when a previously disabled rubric becomes enabled', () => {
+    const withoutTestQuality = binding({
+      build_review: { rubrics: { testQuality: { enabled: false } } },
+    });
+    const withTestQuality = binding({
+      build_review: { rubrics: { testQuality: { enabled: true } } },
+    });
+
+    expect(compareReviewCoverage(withoutTestQuality, withTestQuality)).toEqual({ kind: 'full-verification-due' });
+  });
+
   it('round-trips an unchanged built-in and custom declaration, while binding the complete declaration and engine stamp', () => {
     const base = {
       build_review: {

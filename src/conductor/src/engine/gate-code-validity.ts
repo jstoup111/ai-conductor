@@ -305,14 +305,11 @@ export async function currentGateReviewCoverageBinding(
       inspectTestSuite: async () => ({ status: 'CURRENT', evidence: {} as never }),
       ...(child === undefined ? {} : { childBase: { slug: coverage.scope.feature, child } }),
     });
-    const storedRubrics = new Set(
-      coverage.units.map((unit) => unit.key.split(':', 1)[0]).filter((id) => id.length > 0),
-    );
-    // The aggregate contains exactly the rubrics that produced successful
-    // branch evidence.  The full catalog still contributes to the policy
-    // binding below, while the unit inventory must not invent a judgment for
-    // a configured member that did not participate in the stored pass.
-    const catalogForUnits = buildReviewConfig.catalog.filter((entry) => storedRubrics.has(entry.id));
+    // The aggregate units identify the rubrics that produced successful
+    // branch evidence, but the complete current enabled catalog is the policy
+    // authority. A newly enabled rubric must force fresh review rather than
+    // inheriting an old aggregate PASS on unchanged source.
+    const catalogForUnits = buildReviewConfig.catalog;
     const customSelections = new Map<string, BuildReviewCustomPolicySelection>();
     const { productionBuildReviewPolicyCatalog } = await import('./step-runners.js');
     const policyCatalog = productionBuildReviewPolicyCatalog(projectRoot);

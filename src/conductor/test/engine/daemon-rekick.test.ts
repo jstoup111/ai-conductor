@@ -4111,10 +4111,26 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
         reason: 'changed-inputs',
         scope: 'full',
       },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'prd_audit',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'missing-or-incompatible-coverage',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'architecture_review_as_built',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'missing-or-incompatible-coverage',
+        scope: 'full',
+      },
     ]);
-    // The applied decision invalidates the two review-assignment gates too,
-    // but their events are emitted by the runner after it accepts the actual
-    // current inventory. Candidate preservation must never be emitted here.
+    // Every applied invalidation is emitted before dispatch from the replay
+    // decision, including the two validation-group review gates. Candidate
+    // preservation must never be emitted here.
     expect(preserved).toEqual([]);
     expect(reverified).toEqual([
       expect.objectContaining({ type: 'rebase_gate_reverified', step: 'build', skippedDispatch: true }),
@@ -4126,11 +4142,7 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
     expect(new Set(preserved.map(({ gate }) => gate)).size).toBe(preserved.length);
     const applied = (await readVerdict(dir, 'rebase'))?.rebaseOperation;
     expect(new Set(invalidated.map(({ gate }) => gate))).toEqual(
-      new Set(
-        (applied?.transition.invalidated ?? []).filter(
-          (gate) => gate !== 'build' && gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
-        ),
-      ),
+      new Set((applied?.transition.invalidated ?? []).filter((gate) => gate !== 'build')),
     );
     expect(applied?.transition.invalidated).toEqual(
       expect.arrayContaining(['prd_audit', 'architecture_review_as_built']),

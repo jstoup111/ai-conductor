@@ -320,4 +320,43 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
       }),
     ]);
   });
+
+  it('reports audit and as-built reopening from the applied decision before either runner dispatches', async () => {
+    const events = new ConductorEventEmitter();
+    const observed: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
+
+    await emitGateInvalidationEvents(
+      events,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+      {
+        kickedBack: ['prd_audit', 'architecture_review_as_built'],
+        reverified: [],
+        gateOutcomes: {
+          prd_audit: { scope: 'full', reason: 'missing-or-incompatible-coverage' },
+          architecture_review_as_built: { scope: 'full', reason: 'changed reviewed inputs' },
+        },
+      },
+    );
+
+    expect(observed).toEqual([
+      expect.objectContaining({
+        gate: 'prd_audit',
+        scope: 'full',
+        reason: 'missing-or-incompatible-coverage',
+      }),
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        scope: 'full',
+        reason: 'changed reviewed inputs',
+      }),
+    ]);
+  });
 });
