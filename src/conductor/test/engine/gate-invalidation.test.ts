@@ -212,6 +212,7 @@ describe('classifyGateInvalidation', () => {
 });
 
 describe('classifyReplayGateInvalidation coverage authority', () => {
+  const replayReviewedGates = ['build_review', 'prd_audit', 'architecture_review_as_built'] as const;
   const replay = {
     kind: 'unchanged' as const,
     identity: {
@@ -239,30 +240,117 @@ describe('classifyReplayGateInvalidation coverage authority', () => {
     contractVersion: 'contract-v1',
   };
 
+  function coverageFor(gate: (typeof replayReviewedGates)[number]) {
+    return { ...coverage, gate };
+  }
+
+  function coverageForEveryReplayReview(change: (value: ReturnType<typeof coverageFor>) => unknown) {
+    return Object.fromEntries(
+      replayReviewedGates.map((gate) => {
+        const current = coverageFor(gate);
+        return [gate, { prior: change(current), current }];
+      }),
+    );
+  }
+
+  function expectFullReplayReview(result: ReturnType<typeof classifyReplayGateInvalidation>) {
+    expect(result.invalidated).toEqual(expect.arrayContaining([...replayReviewedGates]));
+    for (const gate of replayReviewedGates) {
+      expect(result.preserved).not.toContain(gate);
+      expect(result.candidates.find((candidate) => candidate.gate === gate)).toMatchObject({
+        decision: 'invalidate',
+        reason: 'missing-or-incompatible-coverage',
+      });
+    }
+  }
+
   // Covers: task:2
   it.each([
     ['engine stamp', { engineContentStamp: 'b'.repeat(12) }],
     ['policy bundle', { bundle: 'rubric-v2' }],
     ['projection contract', { contractVersion: 'contract-v2' }],
-  ])('requires build review to reopen when identical replay coverage has a changed %s', (_name, changed) => {
-    const result = classifyReplayGateInvalidation([], [], false, replay, [], {
-      build_review: { prior: coverage, current: { ...coverage, ...changed } },
-    });
+  ])('requires full review with no carry for every affected gate when identical replay coverage changes only its %s', (_name, changed) => {
+    const result = classifyReplayGateInvalidation(
+      [],
+      [],
+      false,
+      replay,
+      [],
+      Object.fromEntries(
+        replayReviewedGates.map((gate) => {
+          const current = coverageFor(gate);
+          return [gate, { prior: { ...current, ...changed }, current }];
+        }),
+      ),
+    );
 
-    expect(result.invalidated).toContain('build_review');
-    expect(result.preserved).not.toContain('build_review');
-    expect(result.candidates.find((candidate) => candidate.gate === 'build_review')).toMatchObject({
-      decision: 'invalidate',
-    });
+    expectFullReplayReview(result);
   });
 
   // Covers: task:2
-  it('requires full verification when a replay authority is legacy or unavailable', () => {
-    const result = classifyReplayGateInvalidation([], [], false, replay, [], {
-      build_review: { prior: { ...coverage, engineContentStamp: undefined }, current: coverage },
-    });
+  it.each([
+    ['legacy record', (value: ReturnType<typeof coverageFor>) => ({ ...value, engineContentStamp: undefined })],
+    ['unreadable evidence', () => '{"coverage":'],
+    ['missing Git object', (value: ReturnType<typeof coverageFor>) => ({
+      ...value,
+      units: [{ key: 'unit-a', references: [{ kind: 'git-object', value: 'e'.repeat(39) }] }],
+    })],
+    ['out-of-scope reference', (value: ReturnType<typeof coverageFor>) => ({
+      ...value,
+      units: [{ key: 'unit-a', references: [{ kind: 'artifact', value: '../outside' }] }],
+    })],
+    ['truncated input', (value: ReturnType<typeof coverageFor>) => ({ ...value, units: [] })],
+    ['incomplete index', (value: ReturnType<typeof coverageFor>) => ({
+      ...value,
+      units: [{ ...value.units[0], dependencies: ['missing-unit'] }],
+    })],
+  ])('requires full verification with no partial reuse when replay authority has %s', (_name, malformed) => {
+    const result = classifyReplayGateInvalidation(
+      [],
+      [],
+      false,
+      replay,
+      [],
+      coverageForEveryReplayReview(malformed),
+    );
 
-    expect(result.invalidated).toContain('build_review');
+    expectFullReplayReview(result);
+  });
+
+  // Covers: task:2
+  it('requires full verification with no partial reuse when the replay itself is unproved', () => {
+    const result = classifyReplayGateInvalidation([], [], false, {
+      kind: 'unproved',
+      identity: replay.identity,
+      reason: 'fixture cannot reconstruct the completed tree',
+    }, []);
+
+    expect(result.invalidated).toEqual(expect.arrayContaining([...replayReviewedGates]));
+    for (const gate of replayReviewedGates) {
+      expect(result.preserved).not.toContain(gate);
+      expect(result.candidates.find((candidate) => candidate.gate === gate)).toMatchObject({
+        decision: 'invalidate',
+        reason: 'unproved-replay',
+      });
+    }
+  });
+
+  // Covers: task:2
+  it('keeps the expected and completed trees distinct for a known changed replay', () => {
+    const changedReplay = {
+      ...replay,
+      kind: 'changed' as const,
+      completedTree: 'f'.repeat(40),
+    };
+    const result = classifyReplayGateInvalidation(['src/feature.ts'], ['src/feature.ts'], false, changedReplay);
+
+    expect(changedReplay.expectedTree).toBe('e'.repeat(40));
+    expect(changedReplay.completedTree).toBe('f'.repeat(40));
+    expect(changedReplay.completedTree).not.toBe(changedReplay.expectedTree);
+    expect(result.candidates.find((candidate) => candidate.gate === 'build_review')).toMatchObject({
+      decision: 'invalidate',
+      source: { replay: 'changed', featureContribution: ['src/feature.ts'] },
+    });
   });
 });
 

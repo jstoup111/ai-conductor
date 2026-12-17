@@ -1,6 +1,6 @@
 // Covers: task:5
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, mkdir, writeFile } from 'fs/promises';
+import { mkdtemp, rm, mkdir, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { execFile } from 'node:child_process';
@@ -104,6 +104,14 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await git('config', 'user.name', 'Test');
     await git('config', 'commit.gpgsign', 'false');
     await writeFile(join(dir, 'README.md'), '# base\n');
+    await mkdir(join(dir, 'notes'), { recursive: true });
+    await writeFile(
+      join(dir, 'notes/shared.md'),
+      'base-value: 1\n' +
+        '// replay-separator-1\n// replay-separator-2\n// replay-separator-3\n// replay-separator-4\n' +
+        '// replay-separator-5\n// replay-separator-6\n// replay-separator-7\n// replay-separator-8\n' +
+        'export const featureValue = 0;\n',
+    );
     await mkdir(join(dir, '.ai-conductor'), { recursive: true });
     // Replay preservation reconstructs the effective build-review policy; a
     // fixture without a project config cannot prove that its old policy still
@@ -161,6 +169,27 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await writeFile(join(dir, path), `export const ${path.replace(/\W/g, '')} = 1;\n`);
     await git('add', '.');
     await git('commit', '-m', `foreign runtime change at ${path}`);
+    await git('checkout', 'feature/foo');
+  }
+
+  async function addFeatureSharedFileEdit(): Promise<void> {
+    await writeFile(
+      join(dir, 'notes/shared.md'),
+      'base-value: 1\n' +
+        '// replay-separator-1\n// replay-separator-2\n// replay-separator-3\n// replay-separator-4\n' +
+        '// replay-separator-5\n// replay-separator-6\n// replay-separator-7\n// replay-separator-8\n' +
+        'export const featureValue = 1;\n',
+    );
+    await git('add', 'notes/shared.md');
+    await git('commit', '-m', 'feature adds shared-file contribution');
+  }
+
+  async function advanceBaseWithDisjointSharedFileEdit(): Promise<void> {
+    await git('checkout', BASE);
+    const shared = await readFile(join(dir, 'notes/shared.md'), 'utf8');
+    await writeFile(join(dir, 'notes/shared.md'), shared.replace('base-value: 1', 'base-value: 2'));
+    await git('add', 'notes/shared.md');
+    await git('commit', '-m', 'foreign disjoint shared-file edit');
     await git('checkout', 'feature/foo');
   }
 
@@ -278,12 +307,14 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await writeVerdict(dir, 'architecture_review_as_built', { satisfied: true, checkedAt: Date.now() });
   }
 
-  async function applyCompletedReplay(): Promise<Awaited<ReturnType<typeof applyRebaseVerdicts>>> {
+  async function applyCompletedReplay(
+    regrade?: Parameters<typeof applyRebaseVerdicts>[5],
+  ): Promise<Awaited<ReturnType<typeof applyRebaseVerdicts>>> {
     const gitRunner = makeGitRunner(dir);
     const outcome = await performRebase(gitRunner, dir, BASE);
     expect(outcome.kind).toBe('changed');
     if (outcome.kind !== 'changed') throw new Error('fixture expected a changed replay');
-    const decision = await applyRebaseVerdicts(dir, outcome, false, undefined, gitRunner);
+    const decision = await applyRebaseVerdicts(dir, outcome, false, undefined, gitRunner, regrade);
     expect(decision.replay).toBeDefined();
     const transition = await applyRebaseTransition({
       projectRoot: dir,
@@ -533,11 +564,12 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
   });
 
   // Covers: S1.1, S1.2, S1.3
-  it('carries all three proven review passes through two unrelated replays without reopening them', async () => {
+  it('carries all three original review judgments through two unrelated replays, including a disjoint shared-file edit, without review or regrade calls', async () => {
     await initRepoOnFeatureBranch({
       path: 'src/feature.ts',
       content: 'export const feature = 1;\n',
     });
+    await addFeatureSharedFileEdit();
     await writeState(statePath, {
       ...FRONT_DONE_M,
       build_review: 'done',
@@ -546,16 +578,61 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     });
     await seedReplayPreservablePasses();
 
-    // Both moves touch runtime code outside the feature contribution. The
-    // second file makes the replay a genuine second operation rather than a
-    // no-op rebase, while the reviewed feature and its input inventory remain
-    // unchanged.
+    const reviewGates = ['build_review', 'prd_audit', 'architecture_review_as_built'] as const;
+    const originalAttempts = {
+      build_review: 'fixture-build-lap',
+      prd_audit: 'fixture-prd-attempt',
+      architecture_review_as_built: 'fixture-as-built-attempt',
+    } as const;
+    const originalJudgments = new Map<string, unknown>();
+    const regrade = { judge: vi.fn(async () => ({ success: true, output: '{"reopen":[]}' })) };
+
+    function expectNoReviewDispatch(decision: Awaited<ReturnType<typeof applyRebaseVerdicts>>): void {
+      // A rebase that carries all three passes must order neither a fresh
+      // reviewer nor a partial regrade. `kickedBack` is the driver's complete
+      // dispatch order, so this is the observable zero-review boundary.
+      expect(decision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
+    }
+
+    async function expectPreservedPasses(operationId: string | undefined): Promise<void> {
+      const state = await readState(statePath);
+      expect(
+        state.ok && {
+          build_review: state.value.build_review,
+          prd_audit: state.value.prd_audit,
+          architecture_review_as_built: state.value.architecture_review_as_built,
+        },
+      ).toEqual({ build_review: 'done', prd_audit: 'done', architecture_review_as_built: 'done' });
+
+      for (const gate of reviewGates) {
+        const verdict = await readVerdict(dir, gate);
+        expect(verdict).toMatchObject({
+          satisfied: true,
+          preservation: { gate, operationId },
+        });
+        expect(verdict?.preservation?.links).toHaveLength(operationId === originalJudgments.get('__firstOperation') ? 1 : 2);
+        if (!originalJudgments.has(gate)) {
+          expect(verdict?.preservation?.original).toMatchObject({ attemptId: originalAttempts[gate] });
+          originalJudgments.set(gate, verdict?.preservation?.original);
+        } else {
+          expect(verdict?.preservation?.original).toEqual(originalJudgments.get(gate));
+        }
+      }
+    }
+
+    // The first move is a separate runtime path; the second touches the
+    // feature's shared file
+    // only on a disjoint base-side line. Both leave the reviewed contribution
+    // and its input inventory byte-identical after replay.
     await advanceBaseWithForeignRuntime('src/foreign-one.ts');
-    await applyCompletedReplay();
+    const firstDecision = await applyCompletedReplay(regrade);
     const first = await readVerdict(dir, 'rebase');
     expect(first?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
+    expectNoReviewDispatch(firstDecision);
+    originalJudgments.set('__firstOperation', first?.rebaseOperation?.id);
+    await expectPreservedPasses(first?.rebaseOperation?.id);
     // The merged-result suite is deliberately independent from review reuse.
     // Settle its ordinary post-replay obligation before the next unrelated
     // move, exactly as the conductor loop does before it reaches finish.
@@ -564,28 +641,17 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     if (!afterFirst.ok) throw new Error('fixture state is unreadable after first replay');
     await writeState(statePath, { ...afterFirst.value, test_suite: 'done' });
 
-    await advanceBaseWithForeignRuntime('src/foreign-two.ts');
-    await applyCompletedReplay();
+    await advanceBaseWithDisjointSharedFileEdit();
+    const secondDecision = await applyCompletedReplay(regrade);
     const second = await readVerdict(dir, 'rebase');
     expect(second?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
-    for (const gate of ['build_review', 'prd_audit', 'architecture_review_as_built'] as const) {
-      const verdict = await readVerdict(dir, gate);
-      expect(verdict).toMatchObject({
-        satisfied: true,
-        preservation: { gate, operationId: second?.rebaseOperation?.id },
-      });
-      expect(verdict?.preservation?.links).toHaveLength(2);
-    }
-    const state = await readState(statePath);
-    expect(
-      state.ok && {
-        build_review: state.value.build_review,
-        prd_audit: state.value.prd_audit,
-        architecture_review_as_built: state.value.architecture_review_as_built,
-      },
-    ).toEqual({ build_review: 'done', prd_audit: 'done', architecture_review_as_built: 'done' });
+    expectNoReviewDispatch(secondDecision);
+    await expectPreservedPasses(second?.rebaseOperation?.id);
+    await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('base-value: 2');
+    await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('export const featureValue = 1;');
+    expect(regrade.judge).not.toHaveBeenCalled();
   });
 
   // Covers: S1.1
