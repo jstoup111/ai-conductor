@@ -255,7 +255,7 @@ other gap should be turned into concrete work.
 
 - **Sealed-artifact amendments return to DECIDE.** When a gap requires amending another feature's
   artifact under `.docs/architecture/`, `.docs/decisions/`, `.docs/plans/`, `.docs/specs/`, or
-  `.docs/stories/`, do not route it to BUILD or acceptance-spec work. Return it to the owning DECIDE
+  `.docs/stories/`, never route it to `build` or `acceptance_specs`. Return it to the owning DECIDE
   step through the existing operator gate and kickback path; make no request, ledger, record, or new
   artifact to bypass that ownership.
 - **Prefer autonomous remediation.** When approved architecture remains authoritative, clear
