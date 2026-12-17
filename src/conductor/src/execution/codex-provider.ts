@@ -39,6 +39,7 @@ import { validateSpawnPermit } from './spawn-permit.js';
 import { writeScratchSchema } from './scratch-schema.js';
 import { fromCodexStrictResult, toCodexStrictSchema } from './codex-strict-schema.js';
 import { ProviderStreamAssembler } from './provider-stream.js';
+import { observeSubprocess } from './subprocess-observation.js';
 import { buildCodexReadOnlyProducerRootPolicyArgs } from './build-review-read-only-capability.js';
 import { CODEX_DISPLAY_NAME } from './provider-catalog-identities.js';
 import type { ProviderModelCatalogParseResult } from './provider-catalog.js';
@@ -58,24 +59,22 @@ export function parseCodexModelListing(stdout: string): ProviderModelCatalogPars
     return { kind: 'unparseable', firstLine };
   }
 
-  if (
-    typeof parsed !== 'object'
-    || parsed === null
-    || !Array.isArray((parsed as { models?: unknown }).models)
-  ) {
+  if (typeof parsed !== 'object' || parsed === null || !Array.isArray((parsed as { models?: unknown }).models)) {
     return { kind: 'unparseable', firstLine };
   }
 
   const modelIds = (parsed as { models: unknown[] }).models.flatMap((model) => {
     if (typeof model !== 'object' || model === null) return [];
-    const { slug, visibility, supported_in_api: supportedInApi } = model as {
+    const {
+      slug,
+      visibility,
+      supported_in_api: supportedInApi,
+    } = model as {
       slug?: unknown;
       visibility?: unknown;
       supported_in_api?: unknown;
     };
-    return typeof slug === 'string' && visibility === 'list' && supportedInApi === true
-      ? [slug]
-      : [];
+    return typeof slug === 'string' && visibility === 'list' && supportedInApi === true ? [slug] : [];
   });
 
   return { kind: 'parsed', modelIds };
@@ -93,8 +92,7 @@ function abortedInvocationResult(): InvokeResult {
 // vocabulary. The CLIs report different messages for the same failure class.
 export const CODEX_AUTH_FAILURE_RE =
   /not logged in|please (?:log in|run codex login)|authentication required|unauthorized|invalid api key|api error:\s*401/i;
-export const CODEX_RATE_LIMIT_RE =
-  /rate limit|too many requests|\b429\b|capacity exceeded/i;
+export const CODEX_RATE_LIMIT_RE = /rate limit|too many requests|\b429\b|capacity exceeded/i;
 // A hard usage-cap exhaustion recovers on the plan's usage window, not on a
 // throttle backoff. It keeps rate-limit retry coordination (no budget burn)
 // but waits on an hour-scale default and is reported as usage exhaustion.
@@ -121,16 +119,17 @@ export const CODEX_PERMISSION_DECISION_RE =
 function countToolProcessCreationFailures(output: string): number {
   return output
     .split('\n')
-    .filter((line) => line.includes('exec_command failed for') && line.includes('CreateProcess {'))
-    .length;
+    .filter((line) => line.includes('exec_command failed for') && line.includes('CreateProcess {')).length;
 }
 
 function toolProcessCreationFailureMessage(failures: number): string {
-  return `${codexDisplayName()} could not create a process for ${failures} shell tool call${failures === 1 ? '' : 's'} `
-    + '(its tool router reported `exec_command failed ... CreateProcess`). The dispatch had no working '
-    + 'command execution, so its answer is not evidence-backed and is not reported as a success. '
-    + `Recovery action: verify this host lets ${codexDisplayName()}'s sandbox create a process (bubblewrap / `
-    + 'unprivileged user namespaces), then retry.';
+  return (
+    `${codexDisplayName()} could not create a process for ${failures} shell tool call${failures === 1 ? '' : 's'} ` +
+    '(its tool router reported `exec_command failed ... CreateProcess`). The dispatch had no working ' +
+    'command execution, so its answer is not evidence-backed and is not reported as a success. ' +
+    `Recovery action: verify this host lets ${codexDisplayName()}'s sandbox create a process (bubblewrap / ` +
+    'unprivileged user namespaces), then retry.'
+  );
 }
 
 interface CodexJsonEvent {
@@ -156,23 +155,22 @@ interface DoctorCommandResult {
 
 type DoctorEvidence =
   | {
-    kind: 'documented';
-    state: Exclude<AuthenticationReadiness['state'], 'probe-failed'>;
-    unrelatedHealth?: AuthenticationReadiness['unrelatedHealth'];
-    facts: CodexProbeFailure['facts'];
-  }
+      kind: 'documented';
+      state: Exclude<AuthenticationReadiness['state'], 'probe-failed'>;
+      unrelatedHealth?: AuthenticationReadiness['unrelatedHealth'];
+      facts: CodexProbeFailure['facts'];
+    }
   | {
-    kind: 'legacy';
-    source: AuthenticationSource;
-    configured: boolean;
-    authenticated: boolean;
-    rejected?: boolean;
-    facts: CodexProbeFailure['facts'];
-  };
+      kind: 'legacy';
+      source: AuthenticationSource;
+      configured: boolean;
+      authenticated: boolean;
+      rejected?: boolean;
+      facts: CodexProbeFailure['facts'];
+    };
 
 type ParsedDoctorEvidence =
-  | { kind: 'evidence'; evidence: DoctorEvidence }
-  | { kind: 'rejected'; probeFailure: CodexProbeFailure };
+  { kind: 'evidence'; evidence: DoctorEvidence } | { kind: 'rejected'; probeFailure: CodexProbeFailure };
 
 export interface CodexDoctorRunnerOptions {
   reject: false;
@@ -194,11 +192,7 @@ const DEFAULT_CODEX_DOCTOR_TIMEOUT_MS = 10_000;
 const defaultCodexDoctorRunner: CodexDoctorRunner = async (command, args, options) =>
   execa(command, args, options) as Promise<DoctorCommandResult>;
 
-type CodexSubprocessFactory = (
-  file: string,
-  args: readonly string[],
-  options: ExecaOptions,
-) => ResultPromise;
+type CodexSubprocessFactory = (file: string, args: readonly string[], options: ExecaOptions) => ResultPromise;
 
 /** Extract the final agent message and optional usage from Codex JSONL output. */
 export function parseCodexJsonl(stdout: string): {
@@ -236,8 +230,12 @@ export function parseCodexJsonl(stdout: string): {
       if (event.type === 'turn.completed' && event.usage) {
         const input = event.usage.input_tokens;
         const outputTokens = event.usage.output_tokens;
-        if (typeof input === 'number' && Number.isFinite(input)
-          && typeof outputTokens === 'number' && Number.isFinite(outputTokens)) {
+        if (
+          typeof input === 'number' &&
+          Number.isFinite(input) &&
+          typeof outputTokens === 'number' &&
+          Number.isFinite(outputTokens)
+        ) {
           tokenUsage ??= { input: 0, output: 0, numTurns: 0 };
           const cached = event.usage.cached_input_tokens;
           // Codex's `input_tokens` INCLUDES `cached_input_tokens` (OpenAI
@@ -247,8 +245,7 @@ export function parseCodexJsonl(stdout: string): {
           // volume. Without this a cache-heavy agentic run reports its
           // ~100k context times every internal tool-call round trip as
           // "input" — a 1.5M figure for a ~117k-fresh remediate dispatch.
-          const cachedShare =
-            typeof cached === 'number' && Number.isFinite(cached) ? Math.min(cached, input) : 0;
+          const cachedShare = typeof cached === 'number' && Number.isFinite(cached) ? Math.min(cached, input) : 0;
           tokenUsage.input += input - cachedShare;
           tokenUsage.output += outputTokens;
           tokenUsage.numTurns = (tokenUsage.numTurns ?? 0) + 1;
@@ -293,11 +290,10 @@ function accumulateTokenUsage(current: TokenUsage | undefined, observed: TokenUs
 }
 
 function parseWaitSeconds(output: string, fallbackSeconds = 300): number {
-  const match = output.match(new RegExp(
-    `(?:retry|try again)\\s*(?:after|in)?\\s*(\\d+)\\s*(${rateLimitDurationUnitAlternation})\\b`,
-    'i',
-  ));
-  return match ? scaleRateLimitDurationSeconds(Number(match[1]), match[2]) ?? fallbackSeconds : fallbackSeconds;
+  const match = output.match(
+    new RegExp(`(?:retry|try again)\\s*(?:after|in)?\\s*(\\d+)\\s*(${rateLimitDurationUnitAlternation})\\b`, 'i'),
+  );
+  return match ? (scaleRateLimitDurationSeconds(Number(match[1]), match[2]) ?? fallbackSeconds) : fallbackSeconds;
 }
 
 export class CodexProvider implements LLMProvider {
@@ -348,19 +344,13 @@ export class CodexProvider implements LLMProvider {
     this.assertSpawnPermitted(spawnPermit, 'preparation');
     const authentication = this.authentication;
     try {
-      const result = await this.runDoctor(
-        'codex',
-        ['doctor', '--json', '--summary'],
-        {
-          reject: false,
-          timeout: this.doctorTimeoutMs,
-          stdout: 'pipe',
-          stderr: 'pipe',
-          env: authentication.apiKey
-            ? { CODEX_API_KEY: authentication.apiKey }
-            : undefined,
-        },
-      );
+      const result = await this.runDoctor('codex', ['doctor', '--json', '--summary'], {
+        reject: false,
+        timeout: this.doctorTimeoutMs,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: authentication.apiKey ? { CODEX_API_KEY: authentication.apiKey } : undefined,
+      });
       if (this.isProvenDoctorExecutionFailure(result)) {
         return this.executionProbeFailedReadiness(authentication.source, result);
       }
@@ -380,7 +370,9 @@ export class CodexProvider implements LLMProvider {
       return { ...abortedInvocationResult(), executionDisposition: 'not-started' };
     }
     let guardDir: string | null;
-    try { guardDir = options.reviewDispatch ? null : await this.dispatchGitGuard(options.cwd); } catch (error) {
+    try {
+      guardDir = options.reviewDispatch ? null : await this.dispatchGitGuard(options.cwd);
+    } catch (error) {
       return {
         success: false,
         output: error instanceof Error ? error.message : String(error),
@@ -430,32 +422,48 @@ export class CodexProvider implements LLMProvider {
     let interval: ObservedInterval;
     try {
       const observed = await observeInterval(this.intervalClock, async () => {
-        const subprocess = this.spawnCodex(command.executable, command.args, {
-          reject: false,
-          input: this.composePrompt(options),
-          stdin: 'pipe',
-          stdout: options.diagnosticLog ? 'pipe' : repl ? ['pipe', 'inherit'] : 'pipe',
-          stderr: options.diagnosticLog ? 'pipe' : repl ? ['pipe', 'inherit'] : 'pipe',
-          cwd: options.cwd,
-          env: command.env,
-        }, {
-          ...options,
-          onProviderStream: repl ? undefined : options.streamConsumer?.onProviderStream ?? options.onProviderStream,
-        }, repl ? undefined : (usage) => {
-          streamedTokenUsage = accumulateTokenUsage(streamedTokenUsage, usage);
-        });
+        const subprocess = this.spawnCodex(
+          command.executable,
+          command.args,
+          {
+            reject: false,
+            input: this.composePrompt(options),
+            stdin: 'pipe',
+            stdout: options.diagnosticLog ? 'pipe' : repl ? ['pipe', 'inherit'] : 'pipe',
+            stderr: options.diagnosticLog ? 'pipe' : repl ? ['pipe', 'inherit'] : 'pipe',
+            cwd: options.cwd,
+            env: command.env,
+          },
+          {
+            ...options,
+            onProviderStream: repl ? undefined : (options.streamConsumer?.onProviderStream ?? options.onProviderStream),
+          },
+          repl
+            ? undefined
+            : (usage) => {
+                streamedTokenUsage = accumulateTokenUsage(streamedTokenUsage, usage);
+              },
+        );
         return subprocess;
       });
       result = observed.value;
       interval = observed.interval;
     } catch (error) {
       if (options.abortSignal?.aborted || (error as { isCanceled?: unknown }).isCanceled === true) {
-        return { ...abortedInvocationResult(), ...this.abortedUsage(streamedTokenUsage), gitGuardInstalled: guardDir !== null };
+        return {
+          ...abortedInvocationResult(),
+          ...this.abortedUsage(streamedTokenUsage),
+          gitGuardInstalled: guardDir !== null,
+        };
       }
       throw error;
     }
     if (options.abortSignal?.aborted) {
-      return { ...abortedInvocationResult(), ...this.abortedUsage(streamedTokenUsage), gitGuardInstalled: guardDir !== null };
+      return {
+        ...abortedInvocationResult(),
+        ...this.abortedUsage(streamedTokenUsage),
+        gitGuardInstalled: guardDir !== null,
+      };
     }
 
     this.logDiagnostics(result, options.diagnosticLog);
@@ -474,15 +482,23 @@ export class CodexProvider implements LLMProvider {
     // The live stream saw the same completed-turn records; it backs the
     // envelope when stdout yielded none. On failure the stream cannot show
     // whether a later turn went unreported, so those tokens stay unpriced.
-    const tokenUsage = !repl && completion.tokenUsage === undefined && streamedTokenUsage !== undefined
-      ? completion.success
-        ? applyRateCard(streamedTokenUsage, options.model, this.loadRates(options.cwd ?? process.cwd()))
-        : streamedTokenUsage
-      : completion.tokenUsage;
-    const structured = options.nativeSchema !== undefined && completion.finalStructuredResult !== undefined
-      ? { finalStructuredResult: fromCodexStrictResult(options.nativeSchema, completion.finalStructuredResult) }
-      : {};
-    return { ...completion, ...structured, tokenUsage, observedIntervals: [interval], gitGuardInstalled: guardDir !== null };
+    const tokenUsage =
+      !repl && completion.tokenUsage === undefined && streamedTokenUsage !== undefined
+        ? completion.success
+          ? applyRateCard(streamedTokenUsage, options.model, this.loadRates(options.cwd ?? process.cwd()))
+          : streamedTokenUsage
+        : completion.tokenUsage;
+    const structured =
+      options.nativeSchema !== undefined && completion.finalStructuredResult !== undefined
+        ? { finalStructuredResult: fromCodexStrictResult(options.nativeSchema, completion.finalStructuredResult) }
+        : {};
+    return {
+      ...completion,
+      ...structured,
+      tokenUsage,
+      observedIntervals: [interval],
+      gitGuardInstalled: guardDir !== null,
+    };
   }
 
   /**
@@ -502,22 +518,22 @@ export class CodexProvider implements LLMProvider {
    * lifecycle authority and never affect provider dispatch.
    */
   private wireActivityWatchdog(
-    subprocess: { kill: () => void; stdout?: NodeJS.ReadableStream | null; stderr?: NodeJS.ReadableStream | null },
+    subprocess: {
+      kill: () => void;
+      pid?: number;
+      stdout?: NodeJS.ReadableStream | null;
+      stderr?: NodeJS.ReadableStream | null;
+    },
     options: Pick<InvokeOptions, 'onActivity' | 'onProviderStream' | 'onSpawn'>,
     onTokenUsage?: (usage: TokenUsage) => void,
   ): void {
+    observeSubprocess(subprocess, options);
     try {
-      options.onSpawn?.();
       const streamAssembler = new ProviderStreamAssembler();
       let uncachedInputTokens = 0;
       let cachedInputTokens: number | undefined;
       let outputTokens = 0;
       subprocess.stdout?.on('data', (chunk: Buffer | string) => {
-        try {
-          options.onActivity?.();
-        } catch {
-          // Observation is best effort and must not affect provider execution.
-        }
         for (const record of streamAssembler.push(String(chunk))) {
           const usage = parseCodexJsonl(JSON.stringify(record)).tokenUsage;
           if (!usage) continue;
@@ -541,13 +557,6 @@ export class CodexProvider implements LLMProvider {
           }
         }
       });
-      subprocess.stderr?.on('data', () => {
-        try {
-          options.onActivity?.();
-        } catch {
-          // Observation is best effort and must not affect provider execution.
-        }
-      });
     } catch {
       // Watchdog wiring is best-effort; never affects provider dispatch.
     }
@@ -569,13 +578,8 @@ export class CodexProvider implements LLMProvider {
     return subprocess;
   }
 
-  private assertSpawnPermitted(
-    spawnPermit: InvokeOptions['spawnPermit'],
-    purpose?: 'preparation',
-  ): void {
-    const permit = purpose === undefined
-      ? validateSpawnPermit(spawnPermit)
-      : validateSpawnPermit(spawnPermit, purpose);
+  private assertSpawnPermitted(spawnPermit: InvokeOptions['spawnPermit'], purpose?: 'preparation'): void {
+    const permit = purpose === undefined ? validateSpawnPermit(spawnPermit) : validateSpawnPermit(spawnPermit, purpose);
     if (!permit.permitted) {
       throw new Error(`${codexDisplayName()} process spawn denied: ${permit.reason}`);
     }
@@ -665,24 +669,15 @@ export class CodexProvider implements LLMProvider {
       // the dispatch reads as cost-unmetered rather than a complete cost.
       tokenUsage: parsedRaw.hasUnsettledTurn
         ? parsedRaw.tokenUsage
-        : applyRateCard(
-          parsedRaw.tokenUsage,
-          pricing?.model,
-          this.loadRates(pricing?.cwd ?? process.cwd()),
-        ),
+        : applyRateCard(parsedRaw.tokenUsage, pricing?.model, this.loadRates(pricing?.cwd ?? process.cwd())),
     };
-    const rawOutput =
-      stderr ? `${parsed.output}\n${stderr}`.trim() : parsed.output;
-    const output = this.sanitizeOutput(
-      rawOutput,
-      authenticationSelection.apiKey,
-    );
+    const rawOutput = stderr ? `${parsed.output}\n${stderr}`.trim() : parsed.output;
+    const output = this.sanitizeOutput(rawOutput, authenticationSelection.apiKey);
 
     // Missing-binary classification is anchored to structural process signals.
     // Never infer provider-wide unavailability from arbitrary stderr prose.
     if (result.code === 'ENOENT' || exitCode === 127) {
-      const reason =
-        "LLM provider 'codex' not found. Install it or check your PATH.";
+      const reason = "LLM provider 'codex' not found. Install it or check your PATH.";
       return {
         success: false,
         output: reason,
@@ -725,7 +720,7 @@ export class CodexProvider implements LLMProvider {
       CODEX_PERMISSION_DECISION_RE.test(rawOutput);
     const authentication = authFailure
       ? this.authenticationResult(source, 'unusable')
-      : readyReadiness ?? this.authenticationResult(source, 'ready');
+      : (readyReadiness ?? this.authenticationResult(source, 'ready'));
     // A dispatch whose every tool call was structurally impossible is not a
     // result, whatever its exit code says. Evaluated last so no established
     // recovery classification above loses its precedence.
@@ -742,9 +737,7 @@ export class CodexProvider implements LLMProvider {
       diagnosticLog?.(formatProviderExitFacts('codex', exitFacts));
     }
 
-    const finalStructuredResult = requiresNativeSchema
-      ? this.terminalStructuredResult(parsedRaw.output)
-      : undefined;
+    const finalStructuredResult = requiresNativeSchema ? this.terminalStructuredResult(parsedRaw.output) : undefined;
     if (requiresNativeSchema && exitCode === 0 && finalStructuredResult === undefined) {
       return {
         success: false,
@@ -761,9 +754,9 @@ export class CodexProvider implements LLMProvider {
         ? `${codexDisplayName()} authentication failed using the selected ${source} source.`
         : permissionDenied
           ? `${codexDisplayName()} automatic permission review was denied or unavailable. Verify the review policy or permissions, then retry.`
-        : toolProcessCreationFailures > 0
-          ? toolProcessCreationFailureMessage(toolProcessCreationFailures)
-        : output,
+          : toolProcessCreationFailures > 0
+            ? toolProcessCreationFailureMessage(toolProcessCreationFailures)
+            : output,
       exitCode,
       rateLimited: rateLimited || undefined,
       usageExhausted: usageExhausted || undefined,
@@ -796,8 +789,12 @@ export class CodexProvider implements LLMProvider {
       throw new Error(`requested native schema requires an owned ${codexDisplayName()} scratch home`);
     }
     return writeScratchSchema({
-      worktreeRoot: (options.nativeSchemaScratchHome === undefined ? options.selfHost?.scratchRoot : options.nativeSchemaScratchRoot)
-        ?? options.cwd ?? process.cwd(),
+      worktreeRoot:
+        (options.nativeSchemaScratchHome === undefined
+          ? options.selfHost?.scratchRoot
+          : options.nativeSchemaScratchRoot) ??
+        options.cwd ??
+        process.cwd(),
       homeDir,
       schema: toCodexStrictSchema(options.nativeSchema!) as Readonly<Record<string, unknown>>,
     });
@@ -816,9 +813,7 @@ export class CodexProvider implements LLMProvider {
 
   private selectAuthentication(): SelectedAuthentication {
     const apiKey = process.env.CODEX_API_KEY;
-    return apiKey
-      ? { source: 'api-key', apiKey }
-      : { source: 'cached-login' };
+    return apiKey ? { source: 'api-key', apiKey } : { source: 'cached-login' };
   }
 
   private authenticationResult(
@@ -856,9 +851,7 @@ export class CodexProvider implements LLMProvider {
           provider: 'codex',
           source: authentication.source,
           state: 'ready',
-          ...(evidence.unrelatedHealth
-            ? { unrelatedHealth: evidence.unrelatedHealth }
-            : {}),
+          ...(evidence.unrelatedHealth ? { unrelatedHealth: evidence.unrelatedHealth } : {}),
         };
       }
       return this.nonReadyReadiness(authentication.source, evidence.state);
@@ -872,18 +865,10 @@ export class CodexProvider implements LLMProvider {
     ) {
       return { provider: 'codex', source: authentication.source, state: 'ready' };
     }
-    if (
-      evidence.configured === false &&
-      evidence.authenticated === false &&
-      evidence.rejected !== true
-    ) {
+    if (evidence.configured === false && evidence.authenticated === false && evidence.rejected !== true) {
       return this.nonReadyReadiness(authentication.source, 'missing');
     }
-    if (
-      evidence.configured === true &&
-      evidence.authenticated === false &&
-      evidence.rejected === true
-    ) {
+    if (evidence.configured === true && evidence.authenticated === false && evidence.rejected === true) {
       return this.nonReadyReadiness(authentication.source, 'unusable');
     }
     return this.probeFailedReadiness(authentication.source, {
@@ -940,25 +925,38 @@ export class CodexProvider implements LLMProvider {
           return this.parserRejected('ambiguous-credential-evidence', this.documentedShapeFacts(record, stdoutBytes));
         }
         if (status === 'ok') {
-          return { kind: 'evidence', evidence: {
-            kind: 'documented',
-            state: 'ready',
-            unrelatedHealth: overallStatus === 'ok' ? undefined : 'degraded',
-            facts: this.documentedShapeFacts(record, stdoutBytes),
-          } };
+          return {
+            kind: 'evidence',
+            evidence: {
+              kind: 'documented',
+              state: 'ready',
+              unrelatedHealth: overallStatus === 'ok' ? undefined : 'degraded',
+              facts: this.documentedShapeFacts(record, stdoutBytes),
+            },
+          };
         }
         if (status !== 'fail') {
           return this.parserRejected('ambiguous-credential-evidence', this.documentedShapeFacts(record, stdoutBytes));
         }
         if (/(?:no codex credentials were found|codex credentials are missing)/i.test(summary)) {
-          return { kind: 'evidence', evidence: {
-            kind: 'documented', state: 'missing', facts: this.documentedShapeFacts(record, stdoutBytes),
-          } };
+          return {
+            kind: 'evidence',
+            evidence: {
+              kind: 'documented',
+              state: 'missing',
+              facts: this.documentedShapeFacts(record, stdoutBytes),
+            },
+          };
         }
         if (/invalid|rejected|unauthorized|expired/i.test(summary)) {
-          return { kind: 'evidence', evidence: {
-            kind: 'documented', state: 'unusable', facts: this.documentedShapeFacts(record, stdoutBytes),
-          } };
+          return {
+            kind: 'evidence',
+            evidence: {
+              kind: 'documented',
+              state: 'unusable',
+              facts: this.documentedShapeFacts(record, stdoutBytes),
+            },
+          };
         }
         return this.parserRejected('ambiguous-credential-evidence', this.documentedShapeFacts(record, stdoutBytes));
       }
@@ -982,10 +980,17 @@ export class CodexProvider implements LLMProvider {
       ) {
         return this.parserRejected('ambiguous-credential-evidence', { stdoutBytes, schemaVersion: 1 });
       }
-      return { kind: 'evidence', evidence: {
-        kind: 'legacy', source: selectedMode, configured, authenticated, rejected,
-        facts: { stdoutBytes, schemaVersion: 1 },
-      } };
+      return {
+        kind: 'evidence',
+        evidence: {
+          kind: 'legacy',
+          source: selectedMode,
+          configured,
+          authenticated,
+          rejected,
+          facts: { stdoutBytes, schemaVersion: 1 },
+        },
+      };
     } catch {
       return this.parserRejected('invalid-json', { stdoutBytes });
     }
@@ -1004,45 +1009,38 @@ export class CodexProvider implements LLMProvider {
   private documentedShapeFacts(record: Record<string, unknown>, stdoutBytes: number): CodexProbeFailure['facts'] {
     const overallStatus = record.overallStatus;
     const checks = record.checks;
-    const credentials = checks && typeof checks === 'object' && !Array.isArray(checks)
-      ? (checks as Record<string, unknown>)['auth.credentials']
-      : undefined;
-    const status = credentials && typeof credentials === 'object' && !Array.isArray(credentials)
-      ? (credentials as Record<string, unknown>).status
-      : undefined;
+    const credentials =
+      checks && typeof checks === 'object' && !Array.isArray(checks)
+        ? (checks as Record<string, unknown>)['auth.credentials']
+        : undefined;
+    const status =
+      credentials && typeof credentials === 'object' && !Array.isArray(credentials)
+        ? (credentials as Record<string, unknown>).status
+        : undefined;
     return {
       stdoutBytes,
       schemaVersion: 1,
-      envelopeStatus: overallStatus === 'ok' || overallStatus === 'warning' || overallStatus === 'fail'
-        ? overallStatus
-        : 'unknown',
-      credentialCheck: credentials === undefined
-        ? 'absent'
-        : status === 'ok' || status === 'fail'
-          ? status
-          : 'unknown',
+      envelopeStatus:
+        overallStatus === 'ok' || overallStatus === 'warning' || overallStatus === 'fail' ? overallStatus : 'unknown',
+      credentialCheck: credentials === undefined ? 'absent' : status === 'ok' || status === 'fail' ? status : 'unknown',
     };
   }
 
-  private nonReadyReadiness(
-    source: AuthenticationSource,
-    state: 'missing' | 'unusable',
-  ): AuthenticationReadiness {
-    const action = source === 'api-key'
-      ? 'Replace CODEX_API_KEY and restart the daemon.'
-      : `Sign in to ${codexDisplayName()} and retry.`;
-    const reason = state === 'missing'
-      ? `The selected ${codexDisplayName()} authentication source is not configured.`
-      : state === 'unusable'
-        ? `The selected ${codexDisplayName()} authentication source was rejected.`
-        : `${codexDisplayName()} authentication readiness could not be verified.`;
+  private nonReadyReadiness(source: AuthenticationSource, state: 'missing' | 'unusable'): AuthenticationReadiness {
+    const action =
+      source === 'api-key'
+        ? 'Replace CODEX_API_KEY and restart the daemon.'
+        : `Sign in to ${codexDisplayName()} and retry.`;
+    const reason =
+      state === 'missing'
+        ? `The selected ${codexDisplayName()} authentication source is not configured.`
+        : state === 'unusable'
+          ? `The selected ${codexDisplayName()} authentication source was rejected.`
+          : `${codexDisplayName()} authentication readiness could not be verified.`;
     return { provider: 'codex', source, state, remediation: `${reason} ${action}` };
   }
 
-  private executionProbeFailedReadiness(
-    source: AuthenticationSource,
-    error: unknown,
-  ): AuthenticationReadiness {
+  private executionProbeFailedReadiness(source: AuthenticationSource, error: unknown): AuthenticationReadiness {
     const facts = this.executionProbeFacts(error);
     if (typeof error === 'object' && error !== null && (error as { timedOut?: unknown }).timedOut === true) {
       return this.probeFailedReadiness(source, {
@@ -1084,25 +1082,24 @@ export class CodexProvider implements LLMProvider {
 
     const fragments = [
       apiKey,
-      ...Array.from(
-        { length: Math.max(0, apiKey.length - 1) },
-        (_, index) => apiKey.slice(0, apiKey.length - index - 1),
+      ...Array.from({ length: Math.max(0, apiKey.length - 1) }, (_, index) =>
+        apiKey.slice(0, apiKey.length - index - 1),
       ),
-      ...Array.from(
-        { length: Math.max(0, apiKey.length - 1) },
-        (_, index) => apiKey.slice(index + 1),
-      ),
+      ...Array.from({ length: Math.max(0, apiKey.length - 1) }, (_, index) => apiKey.slice(index + 1)),
     ]
       .filter((fragment) => fragment.length > 0)
       .sort((left, right) => right.length - left.length);
 
-    return fragments.reduce(
-      (sanitized, fragment) => sanitized.split(fragment).join('[redacted]'),
-      output,
-    );
+    return fragments.reduce((sanitized, fragment) => sanitized.split(fragment).join('[redacted]'), output);
   }
 
-  private buildArgs(options: InvokeOptions, unattended: boolean, schemaFile?: string, guardDir?: string | null, guardedPath?: string): string[] {
+  private buildArgs(
+    options: InvokeOptions,
+    unattended: boolean,
+    schemaFile?: string,
+    guardDir?: string | null,
+    guardedPath?: string,
+  ): string[] {
     const args = ['exec'];
 
     if (options.model) args.push('--model', options.model);
@@ -1111,15 +1108,18 @@ export class CodexProvider implements LLMProvider {
       if (options.readOnlyReview) {
         args.push(
           ...buildCodexReadOnlyProducerRootPolicyArgs(options.managedSessionContext?.producerRoot),
-          '--config', 'approval_policy="never"',
-          '--config', 'shell_environment_policy.ignore_default_excludes=false',
+          '--config',
+          'approval_policy="never"',
+          '--config',
+          'shell_environment_policy.ignore_default_excludes=false',
         );
         // The read-only admission probe proves this exact narrow exception.
         // It is the only writable path available to a managed reviewer, where
         // it appends session observations; the worktree remains read-only.
       } else {
         args.push(
-          '--config', 'sandbox_mode="workspace-write"',
+          '--config',
+          'sandbox_mode="workspace-write"',
           // Egress inside the workspace-write sandbox. Without it every network
           // call — `gh`, `git push`, a registry fetch — must escape the sandbox,
           // which raises an approval that `auto_review` denies or lets time out
@@ -1134,16 +1134,21 @@ export class CodexProvider implements LLMProvider {
           //
           // Both providers should become config-gated and lockable together —
           // tracked as intake; do not treat this default as settled.
-          '--config', 'sandbox_workspace_write.network_access=true',
-          '--config', 'approval_policy="on-request"',
-          '--config', 'approvals_reviewer="auto_review"',
-          '--config', 'shell_environment_policy.ignore_default_excludes=false',
+          '--config',
+          'sandbox_workspace_write.network_access=true',
+          '--config',
+          'approval_policy="on-request"',
+          '--config',
+          'approvals_reviewer="auto_review"',
+          '--config',
+          'shell_environment_policy.ignore_default_excludes=false',
         );
         const memoryRoot = options.cwd ? externalMemoryRoot(options.cwd) : undefined;
         if (memoryRoot) args.push('--add-dir', memoryRoot);
       }
     }
-    if (guardDir && guardedPath !== undefined) args.push('--config', `shell_environment_policy.set.PATH=${JSON.stringify(guardedPath)}`);
+    if (guardDir && guardedPath !== undefined)
+      args.push('--config', `shell_environment_policy.set.PATH=${JSON.stringify(guardedPath)}`);
     if (options.cwd) args.push('--cd', options.cwd);
     if (!options.interactive) args.push('--json');
     if (schemaFile) args.push('--output-schema', schemaFile);
@@ -1168,15 +1173,22 @@ export class CodexProvider implements LLMProvider {
       ...options.environmentOverlay,
       ...auth,
     });
-    return scrubTmuxEnvironment(options.managedSessionContext
-      ? composePreparedManagedSessionEnvironment(options.managedSessionContext, composeManagedSessionEnvironment(options.managedSessionContext, environment))
-      : environment);
+    return scrubTmuxEnvironment(
+      options.managedSessionContext
+        ? composePreparedManagedSessionEnvironment(
+            options.managedSessionContext,
+            composeManagedSessionEnvironment(options.managedSessionContext, environment),
+          )
+        : environment,
+    );
   }
 
   private selfHostArgs(options: InvokeOptions): readonly string[] {
     const args = options.selfHost?.args ?? [];
     if (args.some((arg) => arg.length > 512)) {
-      throw new Error(`${codexDisplayName()} self-host arguments exceed the 512-character per-argument provider contract.`);
+      throw new Error(
+        `${codexDisplayName()} self-host arguments exceed the 512-character per-argument provider contract.`,
+      );
     }
     return args;
   }

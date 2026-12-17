@@ -147,9 +147,7 @@ export interface ProviderSystemPromptCapability {
 }
 
 /** The synchronous authority decision made immediately before process creation. */
-export type SpawnPermitDecision =
-  | { permitted: true }
-  | { permitted: false; reason: 'revoked' | 'superseded' };
+export type SpawnPermitDecision = { permitted: true } | { permitted: false; reason: 'revoked' | 'superseded' };
 
 /**
  * The provider action being authorized by a lifecycle-owned spawn permit.
@@ -165,6 +163,8 @@ export interface InvokeResult {
   success: boolean;
   output: string;
   exitCode: number;
+  /** Set when lifecycle supervision ended a silent, CPU-idle provider attempt. */
+  providerTimeout?: { idleMinutes: number; cpuSeconds: number };
   /** Bounded subprocess facts retained only for an unclassified failed exit. */
   exitFacts?: ProviderExitFacts;
   /**
@@ -344,13 +344,16 @@ export interface InvokeOptions {
    * provider, preventing fallback candidates from inheriting stream state.
    */
   providerStreamObserverForCandidate?: (provider: string) => ProviderStreamCandidateObserver;
+  /** Internal candidate lifecycle boundary, always called after one candidate settles. */
+  onProviderCandidateClose?: () => void;
   /**
    * Optional, best-effort notification fired synchronously once the provider
-   * subprocess has spawned. It is observation only: it grants no timeout,
-   * kill, retry, or lifecycle authority. The callback must not affect provider
-   * dispatch; lifecycle authority remains with `spawnPermit` before spawn.
+   * subprocess has spawned. The optional process id identifies that child for
+   * observation only: it grants no timeout, kill, retry, or lifecycle
+   * authority. The callback must not affect provider dispatch; lifecycle
+   * authority remains with `spawnPermit` before spawn.
    */
-  onSpawn?: () => void;
+  onSpawn?: (processId?: number) => void;
   /**
    * Lifecycle-owned authority that adapters must validate synchronously
    * immediately before creating a provider process.
@@ -393,6 +396,9 @@ export interface LLMProvider {
    * an absent method keeps that proof mandatory.
    */
   readOnlyReviewObservedCommandReach?(
-    options: Pick<InvokeOptions, 'selfHost' | 'systemPrompt' | 'model' | 'nativeSchema' | 'sessionName' | 'interactive'>,
+    options: Pick<
+      InvokeOptions,
+      'selfHost' | 'systemPrompt' | 'model' | 'nativeSchema' | 'sessionName' | 'interactive'
+    >,
   ): 'none' | 'possible';
 }

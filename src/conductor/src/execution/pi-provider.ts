@@ -27,18 +27,20 @@ import { writeScratchSchema } from './scratch-schema.js';
 import { composeManagedSessionEnvironment } from './managed-session-context.js';
 import { composePreparedManagedSessionEnvironment } from './managed-session-preparation.js';
 import { PI_DISPLAY_NAME } from './provider-catalog-identities.js';
+import { observeSubprocess } from './subprocess-observation.js';
 
 export type PiSubprocessFactory = (
   file: string,
   args: readonly string[],
   options: ExecaOptions,
 ) => Promise<{
+  pid?: number;
   code?: unknown;
   stdout?: unknown;
   stderr?: unknown;
   exitCode?: number | null;
   signal?: unknown;
-}>;
+}> & { pid?: number; kill?: () => void };
 
 /** Filesystem and process environment Pi uses to locate installed skills. */
 export interface PiEnvironment {
@@ -754,6 +756,10 @@ export class PiProvider implements LLMProvider {
         cwd: options.cwd,
         env: childEnvironment,
       });
+      observeSubprocess(subprocess, options);
+      // Pi buffers its terminal JSONL result, but its live streams still prove
+      // the turn is active. Keep this observational callback isolated just as
+      // the other provider adapters do.
       let aborted = false;
       const abort = () => {
         aborted = true;

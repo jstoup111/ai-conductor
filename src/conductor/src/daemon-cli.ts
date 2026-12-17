@@ -3421,7 +3421,13 @@ export function resetRenderedReclaimRetentions(): void {
  * dispatch without forwarding it to the untagged daemon logger.
  */
 export function subscribeScopedProviderRendering(events: ConductorEventEmitter, log: (msg: string) => void): void {
-  for (const type of ['provider_attempt', 'provider_fallback', 'session_policy', 'provider_attempt_started'] as const) {
+  for (const type of [
+    'provider_attempt',
+    'provider_fallback',
+    'session_policy',
+    'provider_attempt_started',
+    'provider_dead_turn',
+  ] as const) {
     events.on(type, (event) => renderDaemonEvent(event, log));
   }
 }
@@ -3800,6 +3806,17 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
     }
     case 'provider_attempt_started':
       log(`${dot}   ${formatProviderStartLine(event)}`);
+      break;
+    case 'provider_dead_turn':
+      if (event.action === 'unavailable') {
+        log(
+          `${dot} ${event.step} provider ${event.provider} unavailable: CPU usage could not be measured; the attempt will not be ended on that evidence`,
+        );
+      } else {
+        log(
+          `${dot} ${event.step} provider ${event.provider} ${event.action}: ${event.idleMinutes} idle minutes with no output and no CPU activity (${event.cpuSeconds} cumulative process-tree CPU seconds)`,
+        );
+      }
       break;
     case 'feature_usage_total':
       // The per-step provider lines above answer "what did this step cost?".

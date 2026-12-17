@@ -657,13 +657,13 @@ describe('ClaudeProvider', () => {
       });
     });
 
-    it('reports spawn as a zero-argument observation', async () => {
+    it('reports the spawned process id as an observation', async () => {
       const onSpawn = vi.fn();
       mockExeca.mockResolvedValue({ stdout: 'Done.', stderr: '', exitCode: 0, failed: false } as any);
 
       await provider.invoke({ ...baseOptions, onSpawn });
 
-      expect(onSpawn.mock.calls).toEqual([[]]);
+      expect(onSpawn.mock.calls).toEqual([[undefined]]);
     });
 
     it('delivers nonzero NDJSON token observations to a non-REPL stream consumer', async () => {

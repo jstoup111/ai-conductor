@@ -197,7 +197,7 @@ and the `build_review` and `ci_watch` normalizers (`:52,898-927,929-961`).
 
 ## Key index
 
-59 top-level keys are allow-listed (plus the retired compatibility key `wiring`, which emits a
+60 top-level keys are allow-listed (plus the retired compatibility key `wiring`, which emits a
 deprecation warning and event; see [build_review](#build_review)). Everything else fails the load.
 
 | Key | Type | Default | Section |
@@ -223,6 +223,7 @@ deprecation warning and event; see [build_review](#build_review)). Everything el
 | `tracker` | object | GitHub selection | [tracker](#tracker) |
 | `otel` | object | disabled | [otel](#otel) |
 | `build_progress` | object | see section | [build_progress](#build_progress) |
+| `provider_dead_turn` | object | unset (disabled) | [provider_dead_turn](#provider_dead_turn) |
 | `provider_stream` | object | `{ min_interval_ms: 5000 }` | [provider_stream](#provider_stream) |
 | `github_bot` | object | none | [github_bot](#github_bot) |
 | `spec_owner` | string | none | [spec_owner](#spec_owner) |
@@ -1289,6 +1290,43 @@ A provider with no fresh heartbeat is *quiet*, not active, and is never ended by
 the engine emits a `step_in_flight` event every `heartbeat_minutes` with the step name and elapsed
 time. `enabled: false` suppresses it. The daemon log renders it as `▶ <step> running <age> · <slug>`.
 The heartbeat is display-only and never ends a step.
+
+## provider_dead_turn
+
+Opt-in supervision for a provider invocation that is both silent and CPU-idle. When the block is
+absent, or sets neither `warn_after_minutes` nor `end_after_minutes`, no invocation is watched.
+Validated by `validateProviderDeadTurnBlock` and resolved by `resolveProviderDeadTurnConfig`
+(`src/conductor/src/engine/config.ts`). An unknown key inside the block is a hard error.
+
+| Key | Type | Validation | Default |
+| --- | --- | --- | --- |
+| `provider_dead_turn.warn_after_minutes` | number | Finite and `> 0`; below `end_after_minutes` when both are set | Half of `end_after_minutes` |
+| `provider_dead_turn.end_after_minutes` | number | Finite and `> 0` | unset (warn only) |
+| `provider_dead_turn.max_cpu_percent` | number | Finite, `> 0`, and `<= 100` | `1` |
+| `provider_dead_turn.poll_seconds` | number | Finite and `> 0`; at most `warn_after_minutes * 60` | `60` |
+
+```yaml
+provider_dead_turn:
+  warn_after_minutes: 20
+  end_after_minutes: 45
+```
+
+**Mechanics.** Each provider candidate reports its process id at spawn. Every `poll_seconds`, the
+monitor samples cumulative CPU time for that process tree: `/proc` on Linux, `ps` on macOS
+(`src/conductor/src/engine/dead-turn-monitor.ts`, `process-tree-cpu.ts`). Provider output restarts
+the idle clock. So does CPU growth of at least `max_cpu_percent` of elapsed wall time between
+samples. A poll gap longer than three intervals, such as host suspend, also restarts it.
+
+- Idle for `warn_after_minutes`: emits one `provider_dead_turn` event with `action: warn`. The
+  provider keeps running.
+- Idle for `end_after_minutes`: emits `action: end_attempt` and aborts the attempt. The failed
+  attempt's output begins `provider-timeout:`, and the attempt spends the ordinary retry budget.
+- CPU not measurable (no process id, unsupported platform, or a failed sample): emits one
+  `action: unavailable` event per candidate. The attempt is never ended on that evidence.
+
+Each fallback candidate starts a fresh watch. An operator or caller abort is not reported as a dead
+turn. For the event fields, see [`.pipeline/events.jsonl`](artifacts.md#pipelineeventsjsonl). For
+recovery, see [stalled or stuck feature](../runbooks/stalled-or-stuck-feature.md#provider_dead_turn).
 
 ## provider_stream
 

@@ -106,7 +106,7 @@ import {
   readBuildReviewRubricSkill,
 } from './build-review-registry.js';
 import { currentCommitSha } from './project-prelude.js';
-import { resolveGateCodeValidityConfig } from './config.js';
+import { resolveGateCodeValidityConfig, resolveProviderDeadTurnConfig } from './config.js';
 import {
   assembleBuildReviewInputs,
   TestSuiteProofError,
@@ -326,6 +326,8 @@ import {
   type ProviderLifecycleTimer,
 } from './provider-lifecycle.js';
 import { createProviderLifecycleEpisodeStore, type ProviderLifecycleEpisodeStore } from './provider-lifecycle-store.js';
+import { DeadTurnMonitor, type DeadTurnMonitorOptions } from './dead-turn-monitor.js';
+import { createProcessTreeCpuSampler, type ProcessTreeCpuSampler } from './process-tree-cpu.js';
 import { DEFAULT_PROVIDER_STREAM_MIN_INTERVAL_MS as CONFIGURED_PROVIDER_STREAM_MIN_INTERVAL_MS } from './config.js';
 import { parseFinishPrProseJudgment } from './finish-pr-prose-judgment.js';
 import { resolvePlanPatternSource } from './plan-pattern-source.js';
@@ -822,6 +824,10 @@ export interface StepRunnerOptions {
   providerLifecycleTimer?: ProviderLifecycleTimer;
   /** Injectable lifecycle episode store; production uses durable filesystem storage. */
   providerLifecycleEpisodeStore?: ProviderLifecycleEpisodeStore;
+  /** Test seam for dead-turn CPU observation; production samples the spawned child tree. */
+  providerDeadTurnSampler?: ProcessTreeCpuSampler;
+  /** Test seams for the monitor clock; production uses Date and system intervals. */
+  providerDeadTurnMonitor?: Pick<DeadTurnMonitorOptions, 'now' | 'setInterval' | 'clearInterval'>;
   /** Shared provider routing state owned by this conductor run. */
   providerExecution?: ProviderExecutionContext;
   /** Test seam for a runner invoked outside daemon or interactive setup. */
@@ -1152,6 +1158,11 @@ export class DefaultStepRunner implements StepRunner {
   private providerWarn: NonNullable<ExecuteProviderCandidatesInput['warn']>;
   private providerLifecycleTimer: ProviderLifecycleTimer;
   private providerLifecycleEpisodeStore: ProviderLifecycleEpisodeStore;
+  private readonly providerDeadTurnSampler: ProcessTreeCpuSampler;
+  private readonly providerDeadTurnMonitorOptions: Pick<
+    DeadTurnMonitorOptions,
+    'now' | 'setInterval' | 'clearInterval'
+  >;
   private taskAttribution?: ExecuteProviderCandidatesInput['taskAttribution'];
   /** Shared context remains live because Conductor installs self-host hooks at dispatch time. */
   private providerExecutionContext?: ProviderExecutionContext;
@@ -1239,6 +1250,32 @@ export class DefaultStepRunner implements StepRunner {
     this.providerLifecycleTimer = options?.providerLifecycleTimer ?? systemProviderLifecycleTimer;
     this.providerLifecycleEpisodeStore =
       options?.providerLifecycleEpisodeStore ?? createProviderLifecycleEpisodeStore();
+    this.providerDeadTurnSampler =
+      options?.providerDeadTurnSampler ??
+      createProcessTreeCpuSampler(process.platform, {
+        linuxReader: {
+          async listProcessIds(): Promise<readonly number[]> {
+            const entries = await readdir('/proc', { withFileTypes: true });
+            return entries.flatMap((entry) =>
+              entry.isDirectory() && /^\d+$/.test(entry.name) ? [Number(entry.name)] : [],
+            );
+          },
+          async readStat(processId: number): Promise<string | undefined> {
+            try {
+              return await readFile(join('/proc', String(processId), 'stat'), 'utf8');
+            } catch (error: unknown) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+              throw error;
+            }
+          },
+        },
+        macOsRunner: {
+          async run(): Promise<string> {
+            return (await execa('ps', ['-axo', 'pid=,ppid=,time='])).stdout;
+          },
+        },
+      });
+    this.providerDeadTurnMonitorOptions = options?.providerDeadTurnMonitor ?? {};
     this.providerAttempt = options?.providerAttempt ?? options?.providerExecution?.onAttempt;
     this.providerCandidateStart = options?.providerExecution?.onCandidateStart;
     this.taskAttribution = options?.providerExecution?.taskAttribution;
@@ -1992,6 +2029,7 @@ export class DefaultStepRunner implements StepRunner {
       ...(this.providerExecutionContext?.managedSessionContext
         ? { managedSessionContext: this.providerExecutionContext.managedSessionContext }
         : {}),
+      ...(opts?.abortSignal === undefined ? {} : { abortSignal: opts.abortSignal }),
       ...(step === 'build' && opts?.routedPrerequisiteClaim ? { nativeSchema: PREREQUISITE_CLAIM_SCHEMA } : {}),
     });
     const safety = this.candidateSafetyFor(step);
@@ -2020,7 +2058,7 @@ export class DefaultStepRunner implements StepRunner {
             escalate: opts?.escalate ?? true,
             modelOverride: opts?.modelOverride ?? this.modelOverride,
             effortOverride: opts?.effortOverride ?? this.effortOverride,
-            ...(opts?.abortSignal === undefined ? {} : { abortSignal: opts.abortSignal }),
+            ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
             taskAttribution: this.taskAttribution,
             providerAvailability: this.providerExecutionContext?.providerAvailability,
             withCandidateSafety: safety?.wrapper ?? this.withCandidateSafety,
@@ -2132,6 +2170,7 @@ export class DefaultStepRunner implements StepRunner {
           escalate: request.dispatch?.escalate ?? true,
           modelOverride: request.dispatch?.modelOverride ?? this.modelOverride,
           effortOverride: request.dispatch?.effortOverride ?? this.effortOverride,
+          ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
           taskAttribution: this.taskAttribution,
           providerAvailability: this.providerExecutionContext?.providerAvailability,
           withCandidateSafety: safety?.wrapper ?? this.withCandidateSafety,
@@ -2213,9 +2252,49 @@ export class DefaultStepRunner implements StepRunner {
         createReplacementAttempt: () => nextAttempt(),
       },
     });
+    const deadTurn = resolveProviderDeadTurnConfig(this.config ?? {});
+    const timeoutController = new AbortController();
+    let timeout: { idleMinutes: number; cpuSeconds: number } | undefined;
+    let watchdogAborted = false;
+    // This is refined at the real candidate boundary below; retaining the
+    // selected provider covers injected executors that do not expose one.
+    let activeProvider: string | undefined = this.configuredProviders[0];
+    let activeAttemptId: string | undefined;
+    const callerSignal = baseOptions.abortSignal;
+    const composedSignal = callerSignal
+      ? AbortSignal.any([callerSignal, timeoutController.signal])
+      : timeoutController.signal;
+    const monitor = deadTurn.enabled
+      ? new DeadTurnMonitor({
+          config: deadTurn,
+          sampler: this.providerDeadTurnSampler,
+          ...this.providerDeadTurnMonitorOptions,
+          onEvent: (observation, watched) => {
+            void this.events?.emit({
+              type: 'provider_dead_turn',
+              step,
+              provider: watched?.provider ?? activeProvider ?? 'unknown',
+              attemptId: watched?.attemptId ?? activeAttemptId ?? 'unknown',
+              ...observation,
+            });
+          },
+          onEndAttempt: (observation) => {
+            if (callerSignal?.aborted) return;
+            timeout = { idleMinutes: observation.idleMinutes, cpuSeconds: observation.cpuSeconds };
+            watchdogAborted = true;
+            timeoutController.abort();
+          },
+        })
+      : undefined;
+    const stopOnCallerAbort = () => {
+      if (!watchdogAborted) monitor?.stop();
+    };
+    callerSignal?.addEventListener('abort', stopOnCallerAbort, { once: true });
+    if (callerSignal?.aborted) stopOnCallerAbort();
     try {
-      const result = await supervisor.supervise((lease) =>
-        run(
+      const result = await supervisor.supervise((lease) => {
+        activeAttemptId = lease.attempt.id;
+        return run(
           {
             ...baseOptions,
             // Auxiliary provider paths (custom review, regrade, and coverage
@@ -2226,7 +2305,22 @@ export class DefaultStepRunner implements StepRunner {
               ? { managedSessionContext: this.providerExecutionContext.managedSessionContext }
               : {}),
             onActivity: pulse,
+            ...(monitor === undefined
+              ? {}
+              : {
+                  abortSignal: composedSignal,
+                  onSpawn: (processId?: number) =>
+                    monitor.spawned(processId, {
+                      provider: activeProvider ?? 'unknown',
+                      attemptId: activeAttemptId ?? 'unknown',
+                    }),
+                  onActivity: () => {
+                    pulse();
+                    monitor.activity();
+                  },
+                }),
             providerStreamObserverForCandidate: (provider) => {
+              activeProvider = provider;
               const throttle = createProviderStreamThrottle<ProviderStreamObservation>(
                 (observation) => {
                   void this.events
@@ -2251,16 +2345,27 @@ export class DefaultStepRunner implements StepRunner {
                 },
               };
             },
+            onProviderCandidateClose: () => monitor?.candidateClosed(),
             spawnPermit: lease.spawnPermit,
           },
           lease.onRevoked,
-        ),
-      );
+        );
+      });
       if (isProviderLifecycleHalted(result)) {
         return mapProviderLifecycleHalt(result, this.configuredProviders[0] ?? 'unknown');
       }
+      if (timeout !== undefined && watchdogAborted) {
+        return {
+          ...result,
+          success: false,
+          output: `provider-timeout: ${timeout.idleMinutes} idle minutes, ${timeout.cpuSeconds} CPU seconds\n${result.output}`,
+          providerTimeout: timeout,
+        };
+      }
       return result;
     } finally {
+      callerSignal?.removeEventListener('abort', stopOnCallerAbort);
+      monitor?.stop();
     }
   }
 
@@ -2380,6 +2485,7 @@ export class DefaultStepRunner implements StepRunner {
     return {
       success: result.success,
       ...(result.output ? { output: result.output } : {}),
+      ...(result.providerTimeout ? { providerTimeout: result.providerTimeout } : {}),
       ...(result.exitFacts !== undefined ? { exitFacts: result.exitFacts } : {}),
       provider: result.actualProvider ?? result.preferredProvider,
       ...(result.finalStructuredResult === undefined ? {} : { finalStructuredResult: result.finalStructuredResult }),
@@ -2820,6 +2926,7 @@ export class DefaultStepRunner implements StepRunner {
             onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
             onCandidateStart: this.providerCandidateStart,
             warn: this.providerWarn,
+            ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
             options,
             optionsForCandidate: (providerKey) => ({
               ...options,
@@ -2895,6 +3002,7 @@ export class DefaultStepRunner implements StepRunner {
             onAttempt: this.providerAttempt,
             onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
             warn: this.providerWarn,
+            ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
             options,
             optionsForCandidate: () => options,
           }),
@@ -3056,6 +3164,7 @@ export class DefaultStepRunner implements StepRunner {
               onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
               onCandidateStart: this.providerCandidateStart,
               warn: this.providerWarn,
+              ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
               options,
               optionsForCandidate: () => options,
             }),
@@ -6106,6 +6215,7 @@ export class DefaultStepRunner implements StepRunner {
               prompt,
               cwd: materialized?.headPath ?? this.projectDir,
               dangerouslySkipPermissions: true,
+              abortSignal: controller.signal,
             }),
             (options, onPreparationRevoked) =>
               executeAuxiliaryProviderCandidates({
@@ -6135,7 +6245,7 @@ export class DefaultStepRunner implements StepRunner {
                 onAuxiliaryAttemptFailed: this.providerExecutionContext?.onAuxiliaryAttemptFailed,
                 onCandidateStart: this.providerCandidateStart,
                 warn: this.providerWarn,
-                abortSignal: controller.signal,
+                ...(options.abortSignal === undefined ? {} : { abortSignal: options.abortSignal }),
                 deadlineAt,
                 options: {
                   ...options,

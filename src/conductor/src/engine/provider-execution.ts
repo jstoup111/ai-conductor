@@ -1246,6 +1246,12 @@ export async function executeProviderCandidates({
                 candidateObserver?.close();
               } catch {
                 // Observation close/flush is best effort and cannot affect fallback.
+              } finally {
+                try {
+                  ownedCandidateOptions.onProviderCandidateClose?.();
+                } catch {
+                  // Candidate-close observation is best effort and cannot affect fallback.
+                }
               }
             }
           }
