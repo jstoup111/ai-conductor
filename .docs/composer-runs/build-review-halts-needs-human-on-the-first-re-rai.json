@@ -27,6 +27,18 @@
           "sha256": "a04778add653a06c37fa95ee6d4ee936d7fbfbe606faa8c165890f11c91377fc"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T01:07:21.454Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/build-review-halts-needs-human-on-the-first-re-rai.md",
+          "sha256": "50b92f60818df8c25d55995b9eccb16421e6f2414276d6b25e6d40ad7e6518d4"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/build-review-halts-needs-human-on-the-first-re-rai.md",
         "sha256": "a04778add653a06c37fa95ee6d4ee936d7fbfbe606faa8c165890f11c91377fc"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/build-review-halts-needs-human-on-the-first-re-rai.md",
+        "sha256": "50b92f60818df8c25d55995b9eccb16421e6f2414276d6b25e6d40ad7e6518d4"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "M as labeled. Single review flow with cross-module ownership and replay obligations."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Atomic handoff only for fully accounted work. Transfer grants no acceptance. Report both IDs and total attempt on application. Mermaid check passed."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T00:57:48.539Z"
+    "at": "2026-12-17T01:07:21.454Z"
   }
 }
