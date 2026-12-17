@@ -62,6 +62,11 @@ keeps moving, and flag for a human ONLY the gaps a machine genuinely cannot clos
   — never a task weakening the production code back to the old behavior. A test exposing a real impl
   bug gets impl-fix tasks.
 - **Sibling trigger routes remain unchanged.** A clear `prd-audit` impl-gap, an as-built architecture finding that preserves approved architecture, and a finish test failure each route `build`. A `build_stall` question answerable from committed artifacts routes `build`; a question needing architecture, product, or unanswerable judgment routes `halt`.
+- **Cleared-halt stalls are judged from live obligations.** When a cleared halt reason repeats and
+  planned work remains, route to `build` with an answer that the halt was cleared and the planned
+  work continues. When that cleared halt reason has no work owed, choose `no-work-owed`. If an open
+  remediation case still supports the question, use its fitting halt category instead, not
+  `no-work-owed`.
 - **Environmental stalls halt cheaply.** If a build-stall question is caused by an unavailable
   service, container, database, network dependency, credential, or tool, halt it as unanswerable.
   Do not investigate source, diagnose the dependency, or propose a configuration workaround:

@@ -97,10 +97,7 @@ describe('hard-deleted BUILD gate leaves one serial BUILD verifier', () => {
     const buildVerificationRounds: StepName[][] = [];
     const events = new ConductorEventEmitter();
     events.on('parallel_started', (event) => {
-      if (
-        event.type === 'parallel_started' &&
-        event.branches.some((branch) => branch === 'test_suite')
-      ) {
+      if (event.type === 'parallel_started' && event.branches.some((branch) => branch === 'test_suite')) {
         buildVerificationRounds.push(event.branches as StepName[]);
       }
     });
@@ -160,10 +157,7 @@ describe('hard-deleted BUILD gate leaves one serial BUILD verifier', () => {
     const buildVerificationRounds: StepName[][] = [];
     const events = new ConductorEventEmitter();
     events.on('parallel_started', (event) => {
-      if (
-        event.type === 'parallel_started' &&
-        event.branches.some((branch) => branch === 'test_suite')
-      ) {
+      if (event.type === 'parallel_started' && event.branches.some((branch) => branch === 'test_suite')) {
         buildVerificationRounds.push(event.branches as StepName[]);
       }
     });
@@ -415,14 +409,14 @@ describe('hard-deleted BUILD gate leaves one serial BUILD verifier', () => {
       },
     }).run();
 
-    expect(buildRuns).toBe(2);
-    expect(ensure).toHaveBeenCalledTimes(3);
+    expect(buildRuns).toBe(1);
+    expect(ensure).toHaveBeenCalledTimes(2);
     expect(kickbacks).toEqual([
       expect.objectContaining({ from: 'test_suite', to: 'build', count: 1 }),
       expect.objectContaining({ from: 'test_suite', to: 'build', count: 2 }),
     ]);
     await expect(readFile(join(projectRoot, '.pipeline', 'HALT'), 'utf8')).resolves.toMatch(
-      /test_suite failure unresolved after 2 build kickback\(s\)/,
+      /test_suite kickback-to-build refused/,
     );
   });
 

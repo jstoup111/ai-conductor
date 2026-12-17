@@ -2590,6 +2590,7 @@ describe('engine/artifacts', () => {
         ).toEqual({ done: true });
       });
 
+      // Covers: task:8
       it('withholds build completion when all tasks resolve but the worktree has an uncommitted path', async () => {
         await writePlan('### Task 1: First task\n**Story:** 1\n');
         await writeTasks([{ id: '1', name: 'First task', status: 'completed' }]);
@@ -3186,6 +3187,7 @@ describe('engine/artifacts', () => {
       // resolveTaskIds union call and must still fail closed unchanged by
       // its introduction.
       describe('Task 6: fail-closed guards precede the resolveTaskIds union call', () => {
+        // Covers: task:8
         it('fails with the missing-status-file reason when .pipeline/task-status.json does not exist and cannot be seeded', async () => {
           // A plan exists but projectRoot/planPath are omitted from ctx, so
           // seeding never runs and no task-status.json is created — the
@@ -3196,6 +3198,7 @@ describe('engine/artifacts', () => {
           expect(result.reason).toMatch(/missing .pipeline\/task-status\.json/);
         });
 
+        // Covers: task:8
         it('fails with the invalid-JSON reason when task-status.json cannot be parsed and re-seeding is bypassed', async () => {
           await writePlan('### Task 1: Task one\n**Story:** 1\n');
           const statusPath = join(dir, '.pipeline/task-status.json');
@@ -3209,6 +3212,7 @@ describe('engine/artifacts', () => {
           expect(result.reason).toMatch(/invalid JSON in \.pipeline\/task-status\.json/);
         });
 
+        // Covers: task:8
         it('fails with the empty-plan reason when the plan file has no task headings', async () => {
           await writePlan('# Notes\n\nJust prose, no task headings here.\n');
           const ctx = { projectRoot: dir, planPath: join(dir, '.docs/plans/phase-1.md') };
@@ -3217,6 +3221,7 @@ describe('engine/artifacts', () => {
           expect(result.reason).toMatch(/plan is empty or contains no tasks/);
         });
 
+        // Covers: task:8
         it('fails with the halt-marker reason even when every task is fully trailer-evidenced (halt check short-circuits before the resolver)', async () => {
           await execa('git', ['init', '-b', 'main'], { cwd: dir });
           await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });

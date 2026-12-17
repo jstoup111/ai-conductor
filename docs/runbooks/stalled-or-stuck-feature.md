@@ -1781,7 +1781,10 @@ without re-writing the same halt.
 **Blast radius:** clearing the halt makes the feature eligible for dispatch again on the next
 poll, including while sibling features are running and an origin refresh is waiting behind their
 provider windows (`daemon status` shows `ROOT REFRESH: pending`). It needs neither a base advance
-nor new task progress. Fix the cause first, or it halts again immediately.
+nor new task progress. Fix the cause first, or it halts again immediately. A cleared BUILD halt
+whose BUILD owes no work settles on re-dispatch without a provider session and advances to the next
+gate; edit no state file to get past it (see
+[BUILD with no work owed](../explanation/gates.md#build-with-no-work-owed)).
 
 #### Audited clear
 

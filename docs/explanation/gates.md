@@ -630,6 +630,31 @@ attempt demotes the check to `unverified`. A judge that cannot run demotes every
 An operator can overturn a refusal with
 [`ai-conductor done-when accept`](../reference/cli.md#ai-conductor-done-when).
 
+### BUILD with no work owed
+
+BUILD owes no work when the BUILD completion check reports every planned task complete and the
+execution context has no open remediation case eligible for BUILD, no hosted taskless obligation, no
+pending repair authorization, no gate kickback pending against BUILD, an intact task status file, and
+no uncommitted completed work. Any unreadable input counts as work present.
+
+- **Dispatch boundary.** When the engine reaches BUILD and no work is owed, it marks BUILD done
+  without a provider session. It writes the BUILD verdict with `outcome: 'no-work-owed'` and
+  `origin: 'dispatch-boundary'`, then emits a `gate_verdict` and an unmetered `step_completed` for
+  `build`. No retry, kickback budget, or remediation round is spent. A run started with
+  `--from build`, or an operator-selected routed host, always dispatches. A settle interrupted
+  after its verdict is written completes on the next dispatch without a second provider session.
+- **Build-stall remediation.** A build-stall remediation may return the sole disposition
+  `no-work-owed` with no tasks. Any other source carrying it, or a plan mixing it with other
+  dispositions, is a planner fault. The engine re-checks live state before settling: when no work is
+  owed it settles BUILD with `origin: 'stall-remediation'`; otherwise BUILD resumes with a hint
+  naming the work still owed.
+- **Earlier halts.** The build-stall remediation input lists up to five distinct earlier `loop_halt`
+  reasons for the same BUILD and child, labelled as no longer in force. A missing or malformed event
+  ledger contributes none.
+
+Clearing a halt on a BUILD that owes no work is therefore enough to advance the feature; see the
+[resume procedure](../runbooks/stalled-or-stuck-feature.md#clear-a-halt-and-let-the-feature-resume).
+
 ### Remediation closure judgement
 
 A closed engine-appended remediation task (`rem-*`) is not proof that its named fix landed. At the

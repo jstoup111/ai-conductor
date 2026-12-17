@@ -57,6 +57,87 @@ describe('engine/gate-verdicts', () => {
     expect(onDisk?.checkedAt).toBeTypeOf('number');
   });
 
+  // Covers: task:3
+  it('records the dispatch-boundary no-work-owed outcome on a satisfied BUILD verdict', async () => {
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(
+      join(dir, '.pipeline', 'task-status.json'),
+      JSON.stringify({ tasks: [{ id: '1', status: 'completed' }] }),
+    );
+
+    await computeAndWriteVerdict(
+      dir,
+      'build',
+      {},
+      {
+        outcome: 'no-work-owed',
+        origin: 'dispatch-boundary',
+      },
+    );
+
+    expect(await readVerdict(dir, 'build')).toMatchObject({
+      satisfied: true,
+      outcome: 'no-work-owed',
+      origin: 'dispatch-boundary',
+    });
+  });
+
+  // Covers: task:3
+  it('records the stall-remediation no-work-owed origin', async () => {
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(
+      join(dir, '.pipeline', 'task-status.json'),
+      JSON.stringify({ tasks: [{ id: '1', status: 'completed' }] }),
+    );
+
+    await computeAndWriteVerdict(
+      dir,
+      'build',
+      {},
+      {
+        outcome: 'no-work-owed',
+        origin: 'stall-remediation',
+      },
+    );
+
+    expect(await readVerdict(dir, 'build')).toMatchObject({
+      outcome: 'no-work-owed',
+      origin: 'stall-remediation',
+    });
+  });
+
+  // Covers: task:3
+  it('does not stamp no-work-owed metadata on an unsatisfied BUILD verdict', async () => {
+    const verdict = await computeAndWriteVerdict(
+      dir,
+      'build',
+      {},
+      {
+        outcome: 'no-work-owed',
+        origin: 'stall-remediation',
+      },
+    );
+
+    expect(verdict).toMatchObject({ satisfied: false });
+    expect(verdict).not.toHaveProperty('outcome');
+    expect(verdict).not.toHaveProperty('origin');
+  });
+
+  // Covers: task:3
+  it('leaves outcome and origin absent when no outcome is supplied', async () => {
+    await mkdir(join(dir, '.pipeline'), { recursive: true });
+    await writeFile(
+      join(dir, '.pipeline', 'task-status.json'),
+      JSON.stringify({ tasks: [{ id: '1', status: 'completed' }] }),
+    );
+
+    await computeAndWriteVerdict(dir, 'build');
+
+    const verdict = await readVerdict(dir, 'build');
+    expect(verdict).not.toHaveProperty('outcome');
+    expect(verdict).not.toHaveProperty('origin');
+  });
+
   it('stamps a routed round only on child-region verdicts', async () => {
     const child = parseChildId('1')!;
 
@@ -229,8 +310,19 @@ describe('engine/gate-verdicts', () => {
       checkedAt: 1,
       preservation: {
         gate: 'build_review',
-        original: { artifactDigest: 'sha256:old', attemptId: 'attempt-old', runId: 'run-old', codeStamp: 'a'.repeat(40) },
-        replay: { preRebaseHead: 'a'.repeat(40), mergeBase: 'b'.repeat(40), target: 'c'.repeat(40), completedHead: 'd'.repeat(40), expectedTree: 'e'.repeat(40) },
+        original: {
+          artifactDigest: 'sha256:old',
+          attemptId: 'attempt-old',
+          runId: 'run-old',
+          codeStamp: 'a'.repeat(40),
+        },
+        replay: {
+          preRebaseHead: 'a'.repeat(40),
+          mergeBase: 'b'.repeat(40),
+          target: 'c'.repeat(40),
+          completedHead: 'd'.repeat(40),
+          expectedTree: 'e'.repeat(40),
+        },
         relevantInputIdentities: [],
         operationId: 'old-operation',
       },
@@ -289,18 +381,16 @@ describe('engine/gate-verdicts', () => {
   });
 
   it('refuses a whole-feature child verdict path', () => {
-    expect(() => verdictPathFor(dir, 'prd_audit', parseChildId('2')!)).toThrow(
-      /whole-feature step "prd_audit"/,
-    );
+    expect(() => verdictPathFor(dir, 'prd_audit', parseChildId('2')!)).toThrow(/whole-feature step "prd_audit"/);
   });
 
   it('refuses a whole-feature child write without creating child state, while the flat write still works', async () => {
     // Pre-create the child directory so the refusal is what leaves it empty.
     await mkdir(join(dir, '.pipeline/children/2'), { recursive: true });
 
-    await expect(
-      writeVerdict(dir, 'prd_audit', { satisfied: true, checkedAt: 1 }, parseChildId('2')!),
-    ).rejects.toThrow(/whole-feature step "prd_audit"/);
+    await expect(writeVerdict(dir, 'prd_audit', { satisfied: true, checkedAt: 1 }, parseChildId('2')!)).rejects.toThrow(
+      /whole-feature step "prd_audit"/,
+    );
 
     expect(await readdir(join(dir, '.pipeline/children/2'))).toEqual([]);
 

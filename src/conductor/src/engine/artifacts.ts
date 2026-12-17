@@ -5195,6 +5195,7 @@ export type RemediationDisposition =
   | RemediationTarget
   | typeof REMEDIATION_PUBLICATION_DISPOSITION
   | typeof REMEDIATION_EXISTING_TASK_DISPOSITION
+  | 'no-work-owed'
   | 'halt';
 
 /** The step a disposition rewinds to. */
@@ -5203,6 +5204,8 @@ export function remediationDispositionStep(disposition: RemediationDisposition):
     case REMEDIATION_PUBLICATION_DISPOSITION:
       return 'finish';
     case REMEDIATION_EXISTING_TASK_DISPOSITION:
+      return 'build';
+    case 'no-work-owed':
       return 'build';
     default:
       return disposition;

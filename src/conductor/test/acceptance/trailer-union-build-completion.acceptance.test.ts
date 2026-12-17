@@ -122,14 +122,19 @@ describe('#859 trailer-union build completion (real Conductor.run() loop)', () =
   let statePath: string;
   let events: ConductorEventEmitter;
   let stepOrder: StepName[];
+  let completedSteps: Array<{ step: StepName; unmetered?: boolean }>;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'conductor-trailer-union-'));
     statePath = join(dir, 'conduct-state.json');
     events = new ConductorEventEmitter();
     stepOrder = [];
+    completedSteps = [];
     events.on('step_started', (e) => {
       if (e.type === 'step_started') stepOrder.push(e.step);
+    });
+    events.on('step_completed', (e) => {
+      if (e.type === 'step_completed') completedSteps.push({ step: e.step, unmetered: e.unmetered });
     });
     await initGitRepo(dir);
     await seedAllArtifactsExceptTaskStatus(dir);
@@ -181,12 +186,11 @@ describe('#859 trailer-union build completion (real Conductor.run() loop)', () =
     await conductor.run();
 
     expect(stallEvents).toHaveLength(0);
-    expect(stepOrder).toContain('build');
+    expect(stepOrder).not.toContain('build');
+    expect(completedSteps).toContainEqual({ step: 'build', unmetered: true });
     expect(stepOrder).toContain('build_review');
-    // build_review must come strictly after build — proves the build step
-    // itself resolved 'done' in a single attempt rather than being kicked
-    // into the stall/halt path.
-    expect(stepOrder.indexOf('build_review')).toBeGreaterThan(stepOrder.indexOf('build'));
+    // BUILD settles at the dispatch boundary when trailer completion leaves
+    // no work owed, so build_review follows without a provider BUILD attempt.
   });
 
   it('mixed evidence — some rows completed, rest trailer-only — build exits to build_review', async () => {

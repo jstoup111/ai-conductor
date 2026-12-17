@@ -556,8 +556,16 @@ interface GateVerdict {
   checkedAt: number;                              // epoch ms
   kickback?: { from: StepName; evidence: string };
   routedRound?: string;                           // child-region verdicts only, e.g. "r2"
+  outcome?: 'no-owned-criteria' | 'no-work-owed'; // satisfied verdicts only
+  origin?: 'dispatch-boundary' | 'stall-remediation'; // set with outcome 'no-work-owed'
 }
 ```
+
+`outcome: 'no-owned-criteria'` marks an `acceptance_specs` child verdict whose child owns no story
+criteria. `outcome: 'no-work-owed'` marks a `build` verdict the engine settled without a provider
+session because no BUILD work was owed; `origin` names whether the engine found that at the BUILD
+dispatch boundary or a build-stall remediation returned `no-work-owed`. See
+[BUILD with no work owed](../explanation/gates.md#build-with-no-work-owed).
 
 With [routed repair](configuration.md#stacked_prs) on, a child-region verdict written while that child
 hosts a routed round carries the round id from the repair marker. While the child hosts the round, a

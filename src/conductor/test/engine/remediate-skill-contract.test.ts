@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { provisionProviderHome } from '../../src/engine/self-host/provider-home.js';
 
 const remediateSkillPath = new URL('../../../../skills/remediate/SKILL.md', import.meta.url);
+const remediationPlannerPath = new URL('../../../../agents/remediation-planner.md', import.meta.url);
 const remediateSkillDirectory = fileURLToPath(new URL('../../../../skills/remediate/', import.meta.url));
 const candidateRoots: string[] = [];
 
@@ -20,6 +21,47 @@ function section(skill: string, heading: string): string {
 }
 
 describe('remediate build_review case-mode contract', () => {
+  // Covers: task:17
+  it('directs cleared-halt stalls with planned work back to BUILD', async () => {
+    const [skill, planner] = await Promise.all([
+      readFile(remediateSkillPath, 'utf8'),
+      readFile(remediationPlannerPath, 'utf8'),
+    ]);
+
+    for (const guidance of [section(skill, 'Gap-plan judgment guidance'), planner]) {
+      expect(guidance).toMatch(/cleared halt reason[\s\S]*planned work[\s\S]*route.*`build`/i);
+      expect(guidance).toMatch(/halt was cleared/i);
+      expect(guidance).toMatch(/planned\s+work continues/i);
+    }
+  });
+
+  // Covers: task:17
+  it('directs a cleared-halt stall with no work owed to no-work-owed', async () => {
+    const [skill, planner] = await Promise.all([
+      readFile(remediateSkillPath, 'utf8'),
+      readFile(remediationPlannerPath, 'utf8'),
+    ]);
+
+    for (const guidance of [section(skill, 'Gap-plan judgment guidance'), planner]) {
+      expect(guidance).toMatch(/cleared halt reason[\s\S]*no work owed[\s\S]*`no-work-owed`/i);
+    }
+  });
+
+  // Covers: task:17
+  it('keeps a still-supported open remediation case in its fitting halt category', async () => {
+    const [skill, planner] = await Promise.all([
+      readFile(remediateSkillPath, 'utf8'),
+      readFile(remediationPlannerPath, 'utf8'),
+    ]);
+
+    for (const guidance of [section(skill, 'Gap-plan judgment guidance'), planner]) {
+      expect(guidance).toMatch(/open\s+remediation case/i);
+      expect(guidance).toMatch(/still supports/i);
+      expect(guidance).toMatch(/fitting halt category/i);
+      expect(guidance).toMatch(/not[\s\S]*`no-work-owed`/i);
+    }
+  });
+
   it('retains gap-plan judgment guidance while the engine owns planning mechanics', async () => {
     const skill = await readFile(remediateSkillPath, 'utf8');
     const guidance = section(skill, 'Gap-plan judgment guidance');

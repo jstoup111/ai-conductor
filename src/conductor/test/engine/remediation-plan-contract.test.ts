@@ -19,6 +19,7 @@ const expectedDispositions: readonly RemediationDisposition[] = [
   ...REMEDIATION_TARGET_STEPS,
   REMEDIATION_PUBLICATION_DISPOSITION,
   REMEDIATION_EXISTING_TASK_DISPOSITION,
+  'no-work-owed',
   'halt',
 ];
 
@@ -98,6 +99,105 @@ function expectRejected(result: ReturnType<typeof validateRemediationPlan>): rea
 }
 
 describe('remediation plan contract', () => {
+  // Covers: task:12
+  it('accepts a taskless no-work-owed verdict only for a build stall', () => {
+    expect(
+      validateRemediationPlan(
+        {
+          version: REMEDIATION_PLAN_CONTRACT_VERSION,
+          dispositions: [
+            disposition(
+              { kind: 'stall', id: 'stall:idle-build' },
+              {
+                disposition: 'no-work-owed',
+                tasks: [],
+                boundTaskIds: [],
+              },
+            ),
+          ],
+        },
+        projection('build-stall', []),
+      ),
+    ).toMatchObject({
+      kind: 'accepted',
+      dispositions: [{ disposition: 'no-work-owed', tasks: [] }],
+    });
+  });
+
+  // Covers: task:12
+  it.each([
+    disposition({ kind: 'stall', id: 'stall:repair' }),
+    disposition({ kind: 'stall', id: 'stall:halt' }, { disposition: 'halt', tasks: [], boundTaskIds: [] }),
+  ])('rejects a no-work-owed plan mixed with another disposition', (other) => {
+    const diagnostics = expectRejected(
+      validateRemediationPlan(
+        {
+          version: REMEDIATION_PLAN_CONTRACT_VERSION,
+          dispositions: [
+            disposition(
+              { kind: 'stall', id: 'stall:idle-build' },
+              { disposition: 'no-work-owed', tasks: [], boundTaskIds: [] },
+            ),
+            other,
+          ],
+        },
+        projection('build-stall', []),
+      ),
+    );
+    expect(diagnostics).toContain('no-work-owed disposition cannot be combined with other dispositions');
+  });
+
+  // Covers: task:12
+  it.each(['validation-group', 'prd-audit', 'as-built', 'finish-verification'] as const)(
+    'rejects no-work-owed outside a build stall (%s)',
+    (source) => {
+      const reference =
+        source === 'finish-verification'
+          ? { kind: 'test', id: 'test:idle-build' }
+          : { kind: 'stall', id: 'stall:idle-build' };
+      const diagnostics = expectRejected(
+        validateRemediationPlan(
+          {
+            version: REMEDIATION_PLAN_CONTRACT_VERSION,
+            dispositions: [
+              disposition(reference, {
+                disposition: 'no-work-owed',
+                tasks: [],
+                boundTaskIds: [],
+              }),
+            ],
+          },
+          projection(source, []),
+        ),
+      );
+
+      expect(diagnostics).toContain('dispositions[0].disposition no-work-owed is only valid for build-stall source');
+    },
+  );
+
+  // Covers: task:12
+  it('rejects a no-work-owed verdict that carries remediation tasks', () => {
+    const diagnostics = expectRejected(
+      validateRemediationPlan(
+        {
+          version: REMEDIATION_PLAN_CONTRACT_VERSION,
+          dispositions: [
+            disposition(
+              { kind: 'stall', id: 'stall:idle-build' },
+              {
+                disposition: 'no-work-owed',
+                boundTaskIds: [],
+              },
+            ),
+          ],
+        },
+        projection('build-stall', []),
+      ),
+    );
+
+    expect(diagnostics).toContain('dispositions[0].tasks must be empty for no-work-owed');
+  });
+
   // Covers: task:4
   it('accepts every as-built reconciliation relation and retains it on each disposition', () => {
     const required = (id: string): RemediationRequiredReference => ({

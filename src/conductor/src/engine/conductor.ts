@@ -297,11 +297,11 @@ import {
   routedRoundOpen,
   routedWorkOutstanding,
 } from './routing/round-admission.js';
-import { enterHostRegion, verifyGreenAcceptance } from './routing/host-region-entry.js';
+import { enterHostRegion, hostCarriesTasklessObligation, verifyGreenAcceptance } from './routing/host-region-entry.js';
 import { settleDerivedNoOpHost } from './routing/routed-exit.js';
 import type { requestRoutedExit } from './routing/routed-exit.js';
 import { admitQueuedRevalidation } from './routing/queue-admission.js';
-import { persistOnActiveEventSpine } from './event-persister.js';
+import { persistOnActiveEventSpine, readFeatureEventLog } from './event-persister.js';
 import {
   buildStallStaleCitationOutcome,
   classifyBuildStallStaleCitation,
@@ -532,6 +532,8 @@ import {
   writeVerdict,
   type GateVerdict as GateObjectiveVerdict,
 } from './gate-verdicts.js';
+import { checkNoWorkOwed } from './no-work-owed.js';
+import { readEarlierHaltReasons } from './earlier-halt-reasons.js';
 import {
   classifyBuildProgress,
   shouldEscalateKickback,
@@ -547,6 +549,9 @@ import {
   removeStallQuestionEvidence,
   writeStallHalt,
   normalizeTasks,
+  readRawTaskStatus,
+  completedTaskIdsWithoutTrailers,
+  resolveChildTaskScope,
   resolveTaskIds,
 } from './task-progress.js';
 import { supersedeHaltRecord } from './halt-record.js';
@@ -2332,6 +2337,181 @@ export class Conductor {
       ...(result.kind === 'committed' ? { sha: result.sha } : { reason: result.reason }),
     });
     return result;
+  }
+
+  /**
+   * Reads every BUILD obligation before a no-work result may settle the step.
+   * Both the dispatch boundary and a stall-remediation claim use this authority.
+   */
+  private async checkBuildNoWorkOwed(state: ConductState, completionContext: CompletionContext) {
+    const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
+    return checkNoWorkOwed({
+      projectRoot: this.projectRoot,
+      completionContext,
+      readers: {
+        checkCompletion: async ({ step: completionStep, completionContext: suppliedContext }) =>
+          checkStepCompletion(this.projectRoot, completionStep, suppliedContext ?? completionContext),
+        readEligibleBuildCase: async () => {
+          const feature = await readRemediationCaseStoreFeature(this.projectRoot, undefined, this.activeRegionChild);
+          if (!feature.ok) throw new Error(`case store ${feature.reason}`);
+          if (feature.feature === undefined) return null;
+          const cases = await new RemediationCaseStore(this.projectRoot, feature.feature, {
+            ...(this.activeRegionChild === undefined ? {} : { child: this.activeRegionChild }),
+          }).read();
+          if (!cases.ok) throw new Error(`case store ${cases.reason}`);
+          const open = cases.state.cases.find(isBuildEligibleActionCase);
+          return open === undefined ? null : `open remediation case ${open.id}`;
+        },
+        readTasklessObligation: async () => {
+          if (!slug) return null;
+          const execution = resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
+          if (execution.source !== 'routed-host' || execution.roundId === undefined) return null;
+          const route = await readRouteRecord(this.projectRoot, slug, execution.roundId);
+          if (route.kind !== 'record') throw new Error(`route record ${route.kind}`);
+          return hostCarriesTasklessObligation(route.record, execution.target.child)
+            ? `taskless obligation on host ${execution.target.child}`
+            : null;
+        },
+        readPendingRepair: async () => {
+          // Repair receipts are created and settled at feature scope, even when
+          // BUILD is currently executing a stacked child.
+          const ledger = await readKickbackLedger(this.projectRoot);
+          if (ledger.unreadable) throw new Error('kickback ledger is unreadable');
+          return ledger.pendingRepair === undefined ? null : `pending repair ${ledger.pendingRepair.receiptId}`;
+        },
+        readPendingBuildKickback: async () => {
+          const ledger = await readKickbackLedger(this.projectRoot, this.activeRegionChild);
+          // A dropped malformed gate entry may be the pending kickback, so a
+          // partially unreadable ledger is not evidence that none is owed.
+          if (ledger.unreadable) throw new Error('kickback ledger is unreadable');
+          const pending = Object.entries(ledger.gates)
+            .filter(([, entry]) => !entry.priorVerdict)
+            .map(([gate]) => gate);
+          return pending.length === 0 ? null : `pending BUILD kickback from ${pending.join(', ')}`;
+        },
+        readRawTaskStatus: async () => {
+          const status = await readRawTaskStatus(this.projectRoot);
+          return status.kind === 'available'
+            ? null
+            : 'task-status.json is missing, unreadable, or has no usable task rows';
+        },
+        readUncommittedCompletedTasks: async () => {
+          const status = await readRawTaskStatus(this.projectRoot);
+          if (status.kind !== 'available') throw new Error('task status is unreadable');
+          let taskIds: string[];
+          if (this.activeRegionChild !== undefined) {
+            const scope = await resolveChildTaskScope(this.projectRoot, this.activeRegionChild);
+            if (scope.kind === 'refused') throw new Error(scope.reason);
+            taskIds = scope.taskIds;
+          } else {
+            const planPath = completionContext.planPath;
+            if (planPath === undefined) throw new Error('active plan is unresolved');
+            const planText = await readFile(planPath, 'utf8');
+            taskIds = [...parsePlanTaskPaths(planText).keys()];
+          }
+          const unmatched = await completedTaskIdsWithoutTrailers(this.projectRoot, taskIds, status.tasks);
+          if (unmatched.kind === 'unavailable') throw new Error('task trailers are unreadable');
+          return unmatched.ids.length === 0
+            ? null
+            : `completed task rows lack Task: trailers: ${unmatched.ids.join(', ')}`;
+        },
+      },
+    });
+  }
+
+  /**
+   * Mark `gate`'s pending kickback baseline consumed in the ledger of the
+   * execution scope that recorded it (flat feature or active child), keeping
+   * its budget history. Returns the baseline as it stood, or undefined when
+   * none was pending.
+   */
+  private async consumePendingKickbackBaseline(gate: StepName) {
+    // A completed gate may discharge its own baseline only when the durable
+    // ledger remains readable.  Do not turn a later, specialized fail-closed
+    // route (such as refused prd_audit rework) into a generic conductor error
+    // by attempting an unrelated ledger mutation first.
+    if (isUnreadableKickbackLedger(await readKickbackLedger(this.projectRoot, this.activeRegionChild))) {
+      return undefined;
+    }
+    return updateKickbackLedger(
+      this.projectRoot,
+      (ledger) => {
+        const entry = ledger.gates[gate];
+        if (!entry || entry.priorVerdict) return { result: undefined };
+        return {
+          ledger: { ...ledger, gates: { ...ledger.gates, [gate]: { ...entry, priorVerdict: true } } },
+          result: entry,
+        };
+      },
+      gate,
+      this.activeRegionChild,
+    );
+  }
+
+  private async settleBuildNoWorkOwed(
+    state: ConductState,
+    completionContext: CompletionContext,
+    origin: 'dispatch-boundary' | 'stall-remediation',
+    emit: (event: ConductorEvent) => Promise<void>,
+  ): Promise<boolean> {
+    const verdict = await computeAndWriteVerdict(this.projectRoot, 'build', completionContext, {
+      outcome: 'no-work-owed',
+      origin,
+      retainReplayPreservation: false,
+    });
+    if (!verdict.satisfied) return false;
+    // Publish before persisting `done`: a `done` BUILD skips the recovery
+    // branch, so events left unpublished after that write would be lost.
+    await this.emitMissingBuildNoWorkOwedEvents(verdict, emit);
+    await this.saveConductorStepStatus(state, 'build', 'done');
+    state.build = 'done';
+    return true;
+  }
+
+  /**
+   * Complete a no-work settle that was interrupted after its durable verdict
+   * write. The event ledger is advisory for recovery: an absent, unreadable,
+   * or malformed record never suppresses the corresponding terminal event.
+   */
+  private async emitMissingBuildNoWorkOwedEvents(
+    verdict: GateObjectiveVerdict,
+    emit: (event: ConductorEvent) => Promise<void>,
+  ): Promise<void> {
+    let hasVerdict = false;
+    let hasCompletion = false;
+    const content = readFeatureEventLog(this.projectRoot);
+    if (content !== undefined) {
+      for (const line of content.split('\n')) {
+        if (!line.trim()) continue;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+        const event = parsed as Record<string, unknown>;
+        const occurredAt = typeof event.ts === 'string' ? Date.parse(event.ts) : Number.NaN;
+        if (
+          !Number.isFinite(occurredAt) ||
+          occurredAt < verdict.checkedAt ||
+          event.step !== 'build' ||
+          event.child !== this.activeRegionChild
+        )
+          continue;
+        if (event.type === 'gate_verdict' && event.satisfied === true) hasVerdict = true;
+        if (event.type === 'step_completed' && event.status === 'done' && event.unmetered === true)
+          hasCompletion = true;
+      }
+    }
+    if (!hasVerdict) await emit({ type: 'gate_verdict', step: 'build', satisfied: true, reason: verdict.reason });
+    if (!hasCompletion) {
+      await this.events.emit(
+        this.stampGateTier(
+          this.withActiveRegionChild({ type: 'step_completed', step: 'build', status: 'done', unmetered: true }),
+        ),
+      );
+    }
   }
 
   /**
@@ -5225,6 +5405,7 @@ export class Conductor {
         routingFence?: true;
       }
     | { kind: 'none'; reason: string }
+    | { kind: 'no-work-owed'; rationale: string; reason: string }
   > {
     // All production callers supply the provenance array. Keep this private
     // routing seam tolerant of legacy direct callers while the older fixture
@@ -5431,6 +5612,14 @@ export class Conductor {
     }
     if (typedPlan?.kind !== 'present') {
       return { kind: 'none', reason: lastFault };
+    }
+    const noWorkOwed = typedPlan.value.dispositions.find((disposition) => disposition.disposition === 'no-work-owed');
+    if (noWorkOwed !== undefined) {
+      return {
+        kind: 'no-work-owed',
+        rationale: noWorkOwed.rationale,
+        reason: noWorkOwed.rationale,
+      };
     }
     const plan = {
       gaps: remediationGapsFromTypedPlan(typedPlan.value.dispositions),
@@ -9466,6 +9655,7 @@ export class Conductor {
       const pending = Object.entries(ledger.gates)
         .filter(([, entry]) => !entry.priorVerdict)
         .map(([gate]) => gate);
+      if (pending.includes('test_suite')) return 'test_suite';
       return pending.length === 1 ? pending[0]! : null;
     };
 
@@ -9559,22 +9749,7 @@ export class Conductor {
       // Consume the baseline before checking it, in the SAME lease transaction
       // that read it. A later, unrelated failure must not reuse this one even
       // if the current check throws or halts.
-      const ctx = await updateKickbackLedger(
-        this.projectRoot,
-        (ledger) => {
-          const entry = ledger.gates[sourceGate];
-          if (!entry || entry.priorVerdict) return { result: undefined };
-          return {
-            ledger: {
-              ...ledger,
-              gates: { ...ledger.gates, [sourceGate]: { ...entry, priorVerdict: true } },
-            },
-            result: entry,
-          };
-        },
-        sourceGate,
-        this.activeRegionChild,
-      );
+      const ctx = await this.consumePendingKickbackBaseline(sourceGate);
       if (!ctx) return { halt: false };
       const [treeAfter, resolvedAfter] = await Promise.all([
         currentTreeHash(this.projectRoot),
@@ -10036,6 +10211,52 @@ export class Conductor {
             continue;
           }
         }
+        // BUILD has no provider work when its ordinary completion authority is
+        // satisfied and no engine-owned obligation remains.  Settle at the
+        // dispatch boundary so an otherwise idle BUILD never opens an attempt.
+        if (
+          step.name === 'build' &&
+          currentStatus !== 'done' &&
+          currentStatus !== 'skipped' &&
+          this.fromStep !== 'build'
+        ) {
+          const completionContext = await this.completionCtx(state);
+          const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
+          const execution =
+            slug === undefined
+              ? undefined
+              : resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
+          // An operator-selected host is an explicit instruction just like
+          // --from build: it must reach the normal BUILD dispatch boundary.
+          const route =
+            execution?.source === 'routed-host' && execution.roundId !== undefined && slug !== undefined
+              ? await readRouteRecord(this.projectRoot, slug, execution.roundId)
+              : undefined;
+          if (route?.kind === 'record' && route.record.kind === 'operator') {
+            // Fall through to the ordinary attempt path below.
+          } else {
+            const noWork = await this.checkBuildNoWorkOwed(state, completionContext);
+            if (noWork.kind === 'no-work-owed') {
+              const priorVerdict = await readVerdict(this.projectRoot, step.name, this.activeRegionChild);
+              // A routed host keeps earlier rounds' verdicts when it is
+              // restaged. Only one stamped by the current round is an
+              // interrupted settle; any other is settled afresh below.
+              const routedRound = await this.routedRoundForActiveChild(state);
+              if (
+                priorVerdict?.satisfied &&
+                priorVerdict.outcome === 'no-work-owed' &&
+                (routedRound === undefined || priorVerdict.routedRound === routedRound)
+              ) {
+                await this.emitMissingBuildNoWorkOwedEvents(priorVerdict, emitTracked);
+                await this.saveConductorStepStatus(state, step.name, 'done');
+                state[step.name] = 'done';
+                continue;
+              }
+              if (await this.settleBuildNoWorkOwed(state, completionContext, 'dispatch-boundary', emitTracked))
+                continue;
+            }
+          }
+        }
         // A repaired tree cannot rely on a suite verdict that attested the
         // prior tree. Remember this before BUILD settles so its success path
         // can restage the serial verifier for a fresh evidence check.
@@ -10115,6 +10336,7 @@ export class Conductor {
                   ...completion.verdictFreshness,
                 });
               }
+              await this.consumePendingKickbackBaseline(step.name);
               await this.saveConductorStepStatus(state, step.name, 'done');
               continue;
             }
@@ -11611,6 +11833,9 @@ export class Conductor {
                 }
                 // JOIN — single writer: one consistent state snapshot,
                 // regardless of the order branches actually completed in.
+                for (const member of membership.dispatchable) {
+                  await this.consumePendingKickbackBaseline(member.name as StepName);
+                }
                 await commitGroupSettlement();
                 // The group join owns state/gate authority, but each admitted
                 // member owns its lifecycle terminal. Its settlement boundary
@@ -11770,7 +11995,8 @@ export class Conductor {
                   })();
                   if (
                     remediationOutcome === undefined ||
-                    (remediationOutcome.kind !== 'route' && (await haltGroupedRefusalRework(remediationOutcome)))
+                    (remediationOutcome.kind !== 'route' &&
+                      (await haltGroupedRefusalRework(remediationOutcome as unknown as RefusalRoundOutcome)))
                   )
                     return;
                   if (remediationOutcome.kind === 'route') {
@@ -11903,7 +12129,7 @@ export class Conductor {
                   }
                   if (
                     terminalAsBuiltRemediation.kind !== 'route' &&
-                    (await haltGroupedRefusalRework(terminalAsBuiltRemediation))
+                    (await haltGroupedRefusalRework(terminalAsBuiltRemediation as unknown as RefusalRoundOutcome))
                   )
                     return;
                 } else if (
@@ -12109,7 +12335,8 @@ export class Conductor {
                   })();
                   if (
                     remediationOutcome === undefined ||
-                    (remediationOutcome.kind !== 'route' && (await haltGroupedRefusalRework(remediationOutcome)))
+                    (remediationOutcome.kind !== 'route' &&
+                      (await haltGroupedRefusalRework(remediationOutcome as unknown as RefusalRoundOutcome)))
                   )
                     return;
 
@@ -12299,7 +12526,8 @@ export class Conductor {
                   })();
                   if (
                     remediationOutcome === undefined ||
-                    (remediationOutcome.kind !== 'route' && (await haltGroupedRefusalRework(remediationOutcome)))
+                    (remediationOutcome.kind !== 'route' &&
+                      (await haltGroupedRefusalRework(remediationOutcome as unknown as RefusalRoundOutcome)))
                   )
                     return;
 
@@ -13015,6 +13243,7 @@ export class Conductor {
         // false. This is scoped to this dispatch only: a later kickback build
         // must re-establish ordinary completion (or route again) on its own.
         let buildRoutedForward = false;
+        let buildNoWorkOwedSettled = false;
         // Task 8: Capture stall question for error handling in degraded remediation exits.
         // Set when a stall is detected, used to build HALT with the question when
         // remediation dispatch fails or returns a degraded outcome.
@@ -15121,6 +15350,7 @@ export class Conductor {
                           routingFence?: true;
                         }
                       | { kind: 'none'; reason: string }
+                      | { kind: 'no-work-owed'; rationale: string; reason: string }
                       | undefined;
                     try {
                       outcome = await this.planRemediation(
@@ -15198,7 +15428,7 @@ export class Conductor {
                       process.off('SIGTERM', sigterm);
                       return;
                     }
-                    plannerFault = refusalRoundFault(outcome);
+                    plannerFault = refusalRoundFault(outcome as unknown as RefusalRoundOutcome);
                     // A `halt` or `none` (or an append-side throw) from
                     // planRemediation on a refusal round falls through to the
                     // refused over-scope block below: the operator must see the
@@ -15751,10 +15981,19 @@ export class Conductor {
                       remediationRounds++;
                       let outcome;
                       try {
+                        const earlierHaltReasons = await readEarlierHaltReasons(
+                          this.projectRoot,
+                          'build',
+                          this.activeRegionChild,
+                        );
+                        const earlierHaltContext =
+                          earlierHaltReasons.length === 0
+                            ? ''
+                            : `\n\nEarlier cleared halt reasons (no longer in force):\n${earlierHaltReasons.map((reason) => `- ${reason}`).join('\n')}`;
                         outcome = await this.planRemediation(
                           state,
                           steps,
-                          `Remediate build stall: ${effectiveQuestion}`,
+                          `Remediate build stall: ${effectiveQuestion}${earlierHaltContext}`,
                           {
                             source: isZeroWorkStall ? 'build_stall_zero_work' : 'build_stall',
                             evidence: [
@@ -15807,6 +16046,33 @@ export class Conductor {
                       // so fall straight through to the end of this dispatch
                       // block without touching outcome.kind.
                       if (outcome) {
+                        if (outcome.kind === 'no-work-owed') {
+                          const completionContext = await this.completionCtx(state);
+                          const noWork = await this.checkBuildNoWorkOwed(state, completionContext);
+                          if (noWork.kind === 'no-work-owed') {
+                            if (
+                              await this.settleBuildNoWorkOwed(
+                                state,
+                                completionContext,
+                                'stall-remediation',
+                                emitTracked,
+                              )
+                            ) {
+                              buildNoWorkOwedSettled = true;
+                              await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
+                              succeeded = true;
+                              break;
+                            }
+                            retryHint = 'No-work-owed remediation was contradicted by current BUILD completion state.';
+                            await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
+                            attempt--;
+                            continue;
+                          }
+                          retryHint = `No-work-owed remediation was contradicted by current BUILD state: ${noWork.reasons.join('; ')}`;
+                          await removeStallQuestionEvidence(this.projectRoot, this.activeRegionChild);
+                          attempt--;
+                          continue;
+                        }
                         if (outcome.kind === 'route') {
                           // Task 5: answerable build stall — resume within the retry loop
                           // instead of rewinding to the outer step loop. When remediation
@@ -16289,6 +16555,7 @@ export class Conductor {
                         'Fix and commit the failure before the suite is re-run.',
                     );
                     if (await this.stopIfPrMerged(state, sigintHandler, sigterm)) return;
+                    await captureKickbackToBuildContext('test_suite');
                     const navigationIndex = await this.navigateStateBack(state, 'build', steps);
                     // The failed native gate is not covered by the done-only stale
                     // cascade; restage it explicitly for the next BUILD lap.
@@ -18024,6 +18291,11 @@ export class Conductor {
             await removeTypedRemediationPlan(this.projectRoot, {}, this.activeRegionChild).catch(() => undefined);
           }
 
+          // A passing gate consumes only its own pending BUILD-kickback
+          // baseline, retaining its durable budget history for future failures
+          // and recovery diagnostics.
+          await this.consumePendingKickbackBaseline(step.name);
+
           // For complexity + worktree, 'done' (and tier / worktree fields) are
           // written atomically in their engine handlers. `rebase` is also
           // written atomically in runRebaseStep via recordRebaseStepCompletion
@@ -18089,28 +18361,30 @@ export class Conductor {
               completedBuildMadeProgress ? 'succeeded-with-progress' : 'succeeded-without-progress',
             );
           }
-          await emitTracked({
-            type: 'step_completed',
-            step: step.name,
-            status: 'done',
-            tail,
-            tokenUsage: stepResult?.tokenUsage,
-            model: stepResult?.model,
-            ...(stepResult?.effort !== undefined && { effort: stepResult.effort }),
-            ...(state.complexity_tier !== undefined && { tier: state.complexity_tier }),
-            unmetered: stepResult?.tokenUsage ? undefined : true,
-            preferredProvider: stepResult?.preferredProvider,
-            actualProvider: stepResult?.actualProvider,
-            ...(step.name === 'build' && {
-              treeBefore: treeHashBeforeBuild,
-              treeAfter: completedBuildTreeAfter,
-            }),
-            ...(stepResult?.observedIntervals ? { observedIntervals: stepResult.observedIntervals } : {}),
-            ...(stepResult?.managedGhObservationCoverage
-              ? { managedGhObservationCoverage: stepResult.managedGhObservationCoverage }
-              : {}),
-            executionContext: serialExecutionContext,
-          });
+          // A no-work-owed settle already published this BUILD's completion.
+          if (!(step.name === 'build' && buildNoWorkOwedSettled))
+            await emitTracked({
+              type: 'step_completed',
+              step: step.name,
+              status: 'done',
+              tail,
+              tokenUsage: stepResult?.tokenUsage,
+              model: stepResult?.model,
+              ...(stepResult?.effort !== undefined && { effort: stepResult.effort }),
+              ...(state.complexity_tier !== undefined && { tier: state.complexity_tier }),
+              unmetered: stepResult?.tokenUsage ? undefined : true,
+              preferredProvider: stepResult?.preferredProvider,
+              actualProvider: stepResult?.actualProvider,
+              ...(step.name === 'build' && {
+                treeBefore: treeHashBeforeBuild,
+                treeAfter: completedBuildTreeAfter,
+              }),
+              ...(stepResult?.observedIntervals ? { observedIntervals: stepResult.observedIntervals } : {}),
+              ...(stepResult?.managedGhObservationCoverage
+                ? { managedGhObservationCoverage: stepResult.managedGhObservationCoverage }
+                : {}),
+              executionContext: serialExecutionContext,
+            });
 
           // Store PR URL from finish step output. Prefer state-file write
           // (skill-authored, survives recovery/interactive fixes), fall back to
@@ -18262,6 +18536,7 @@ export class Conductor {
               indexOf,
               buildRoutedForward,
               buildReviewAdjudicationSettlement.settled,
+              buildNoWorkOwedSettled,
             );
           } catch (transitionErr) {
             // Tag the escaped rejection with which step-transition it happened
@@ -19054,6 +19329,7 @@ export class Conductor {
     indexOf: (name: StepName) => number,
     buildRoutedForward = false,
     buildReviewAdjudicationSettled = false,
+    buildNoWorkOwedSettled = false,
   ): Promise<number | null | 'halt' | 'parked'> {
     // The gate-driven tail engages only when completion is verified against
     // artifacts (verifyArtifacts=true) — the single satisfaction authority
@@ -19147,27 +19423,34 @@ export class Conductor {
       // strict shipment evidence. Persist that successful verdict directly so
       // the tail does not repeat an external PR-head read before convergence.
       const verdict: GateObjectiveVerdict =
-        step.name === 'build' && buildRoutedForward
-          ? {
-              satisfied: true,
-              reason: state.build_routed_reason ?? 'build routed after commit movement',
+        step.name === 'build' && buildNoWorkOwedSettled
+          ? ((await readVerdict(this.projectRoot, 'build', this.activeRegionChild)) ?? {
+              satisfied: false,
+              reason: 'no-work-owed BUILD settlement was not persisted',
               checkedAt: Date.now(),
-            }
-          : step.name === 'build_review' && buildReviewAdjudicationSettled
+            })
+          : step.name === 'build' && buildRoutedForward
             ? {
                 satisfied: true,
-                reason: 'build_review FAIL settled by post-join adjudication',
+                reason: state.build_routed_reason ?? 'build routed after commit movement',
                 checkedAt: Date.now(),
               }
-            : step.name === 'finish'
-              ? { satisfied: true, checkedAt: Date.now() }
-              : await computeAndWriteVerdict(this.projectRoot, step.name, await this.completionCtx(state), {
-                  retainReplayPreservation: false,
-                });
+            : step.name === 'build_review' && buildReviewAdjudicationSettled
+              ? {
+                  satisfied: true,
+                  reason: 'build_review FAIL settled by post-join adjudication',
+                  checkedAt: Date.now(),
+                }
+              : step.name === 'finish'
+                ? { satisfied: true, checkedAt: Date.now() }
+                : await computeAndWriteVerdict(this.projectRoot, step.name, await this.completionCtx(state), {
+                    retainReplayPreservation: false,
+                  });
       if (
-        step.name === 'finish' ||
-        (step.name === 'build' && buildRoutedForward) ||
-        (step.name === 'build_review' && buildReviewAdjudicationSettled)
+        !buildNoWorkOwedSettled &&
+        (step.name === 'finish' ||
+          (step.name === 'build' && buildRoutedForward) ||
+          (step.name === 'build_review' && buildReviewAdjudicationSettled))
       ) {
         await writeVerdict(
           this.projectRoot,
@@ -19182,16 +19465,18 @@ export class Conductor {
           },
         );
       }
-      await this.events.emit(
-        this.stampGateTier(
-          this.withActiveRegionChild({
-            type: 'gate_verdict',
-            step: step.name,
-            satisfied: verdict.satisfied,
-            reason: verdict.reason,
-          }),
-        ),
-      );
+      if (!buildNoWorkOwedSettled) {
+        await this.events.emit(
+          this.stampGateTier(
+            this.withActiveRegionChild({
+              type: 'gate_verdict',
+              step: step.name,
+              satisfied: verdict.satisfied,
+              reason: verdict.reason,
+            }),
+          ),
+        );
+      }
       if (verdict.satisfied) {
         stuckGate.delete(this.childScopedStepKey(step.name, this.activeRegionChild));
       }
