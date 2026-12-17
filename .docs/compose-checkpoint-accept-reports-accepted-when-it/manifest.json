@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "slug": "compose-checkpoint-accept-reports-accepted-when-it",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/compose-checkpoint-accept-reports-accepted-when-it.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/compose-checkpoint-accept-reports-accepted-when-it.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/compose-checkpoint-accept-reports-accepted-when-it.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/compose-checkpoint-accept-reports-accepted-when-it.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/compose-checkpoint-accept-reports-accepted-when-it.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/compose-checkpoint-accept-reports-accepted-when-it.md"
+    }
+  ]
+}
