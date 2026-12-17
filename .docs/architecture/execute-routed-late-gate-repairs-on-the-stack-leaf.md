@@ -1,6 +1,6 @@
 # Components and sequence for stacked audit repairs
 
-**Last updated:** 2026-12-17  
+**Last updated:** 2026-12-17
 **Scope:** #3653 within the existing conductor process. Git provides branches and history. Providers run existing gates. Deployment, services and database schema stay unchanged.
 
 ## Diagram

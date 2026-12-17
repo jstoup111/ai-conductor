@@ -111,4 +111,3 @@ As an operator, I want to block unsafe publication so I can avoid incomplete chi
 
 ### Done When
 - [ ] Check zero remote adapter calls and unchanged local tips on refusal, with a clean-stack positive control.
-

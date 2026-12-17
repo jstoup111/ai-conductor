@@ -32,11 +32,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T21:48:04.910Z",
+      "at": "2026-12-17T21:54:22.072Z",
       "artifacts": [
         {
           "path": ".docs/architecture/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
-          "sha256": "00d397f6257035ce1b23ae818ddf888258074fae6027e65d1a79b21186ccc086"
+          "sha256": "04336c950b2cb26c28bea1945b1b541f0110325e89d1e0b1c4234b074a0f3e81"
         }
       ]
     },
@@ -165,7 +165,7 @@
     "architecture_diagram": [
       {
         "path": ".docs/architecture/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
-        "sha256": "00d397f6257035ce1b23ae818ddf888258074fae6027e65d1a79b21186ccc086"
+        "sha256": "04336c950b2cb26c28bea1945b1b541f0110325e89d1e0b1c4234b074a0f3e81"
       }
     ],
     "architecture_review": [
@@ -253,7 +253,12 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "architecture_review",
+    "stories",
+    "conflict_check",
+    "plan"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -307,6 +312,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:53:42.838Z"
+    "at": "2026-12-17T21:54:22.072Z"
   }
 }
