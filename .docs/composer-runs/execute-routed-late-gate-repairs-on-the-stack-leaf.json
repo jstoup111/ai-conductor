@@ -147,6 +147,22 @@
           "sha256": "37793f899d5fb1a0d4d59e2a7b621865ea86a4fe7456d46bd4bb4c98d9a2cfd7"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T23:59:01.667Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence-waivers/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+          "sha256": "38184b6aadd5fe91df87613acd50acb53d6d8f5a1cd6e07b3ba1b03579d744bc"
+        },
+        {
+          "path": ".docs/coherence/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+          "sha256": "60be208aff920917a9c31ab6e2b9137f503129d5eb04dd03448b0aebcf092c81"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -251,6 +267,16 @@
         "path": ".docs/plans/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
         "sha256": "37793f899d5fb1a0d4d59e2a7b621865ea86a4fe7456d46bd4bb4c98d9a2cfd7"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence-waivers/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "38184b6aadd5fe91df87613acd50acb53d6d8f5a1cd6e07b3ba1b03579d744bc"
+      },
+      {
+        "path": ".docs/coherence/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "60be208aff920917a9c31ab6e2b9137f503129d5eb04dd03448b0aebcf092c81"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -302,11 +328,17 @@
         "Seven linked tasks. All 18 coverage claims passed independent review after two corrections. No protected targets."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Operator approved deferral of outcomes 2, 3, the placement part of 5 and 6 to #3860 and #3861. Ownership and blocking publication remain required."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:54:38.768Z"
+    "at": "2026-12-17T23:59:01.667Z"
   }
 }

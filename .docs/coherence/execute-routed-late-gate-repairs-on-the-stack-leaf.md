@@ -1,0 +1,62 @@
+# Coherence of opted-in audit execution (#3653)
+
+Technical track, Medium. The mapping covers the new execution path. Publication and measurement remain separate deliverables. The task checks are diff-local. Both independent review corrections are incorporated.
+
+| Row class | Cited id(s) | Counterpart id(s) | Verdict | Quote / Notes |
+| --- | --- | --- | --- | --- |
+| outcome | outcome-1 | story-4 | covered | During final-gate repair rounds, landing a routed fix doesn't restack the children above its owner each round. Total restack work for a feature grows with the number of publishes, not the number of repair rounds. |
+| outcome | outcome-2 | story-6 | gap | At publish, every fix is in the PR of the child that owns its code (the child routing already picks today). A reviewer reading child N's PR sees child N's work complete, without needing a later PR. |
+| outcome | outcome-3 | story-6 | gap | After fixes are moved to their owning children, each child still passes its own gates. A child that only passes because of a fix owned by a higher child is caught before publish and never reaches review. |
+| outcome | outcome-4 | story-3 | covered | The owner choice routing makes for each finding is still the authority for where a fix ends up, and is visible per fix (for example, in the round record or in commit metadata). |
+| outcome | outcome-5 | story-3, story-6 | gap | Negative path: a fix whose correct owner is unclear, or that can't move cleanly onto its owner, halts with the specific fix and child named. It's never silently left in a higher PR. |
+| outcome | outcome-6 | none | gap | Restack spend is reported per feature and per round, so the reduction can be measured against this feature's baseline (33 resolver runs, $68.55). |
+| story | story-1 | task-2 | covered | Opt in at admission |
+| story | story-2 | task-1 | covered | Run the right gate on the right branch |
+| story | story-3 | task-3, task-5 | covered | Keep repair ownership verifiable |
+| story | story-4 | task-4 | covered | Close the round without propagating repairs |
+| story | story-5 | task-6 | covered | Preserve pending history |
+| story | story-6 | task-7 | covered | Keep incomplete stacks out of review |
+| task | task-1 | story-2 | covered | Keep non-leaf host dispatch on the leaf |
+| task | task-2 | story-1 | covered | Select and freeze the mode during audit admission |
+| task | task-3 | story-3 | covered | Authorize commits and bind the owner at entry |
+| task | task-4 | story-4 | covered | Commit deferred ranges at routed exit |
+| task | task-5 | story-3 | covered | Expose precise commit ownership through round inspection |
+| task | task-6 | story-5 | covered | Protect deferred history across reload and new work |
+| task | task-7 | story-6 | covered | Stop finish and outbound writes before exposing a partial stack |
+| adr | adr-2026-10-10-stacked-restack-journaled-replay | story-4, story-5 | covered | Actual replays retain their journal and preflight. Pending intervals stop rewrites. |
+| adr | adr-2026-10-12-routed-whole-feature-repair | story-1, story-2, story-3, story-4 | covered | Leaf execution changes checkout and exit while preserving receipts and host selection. |
+| adr | adr-2026-10-17-stacked-feature-publication-as-native-stack | story-6 | covered | Guard before initial and resumed effects. |
+| adr | adr-2026-11-15-accepted-restack-resolution-reuse | story-4 | covered | No resolver invocation on a deferred exit. |
+| adr | adr-2026-11-15-stack-children-never-gain-higher-child-commits | story-2, story-3 | covered | Real checked-out child refs stay protected. |
+| adr | adr-2026-12-17-opt-in-leaf-execution-for-routed-audits | story-1, story-2, story-3, story-4, story-5, story-6 | covered | D1 admission, D2 dispatch, D3 authorization and inspection, D4 settlement and recovery, D5 publication. |
+
+## Gap dispositions
+
+- outcome-2 and outcome-3 belong to #3860. Story 6 stops publication pending placement and independent validation.
+- outcome-5 spans the split. Story 3 rejects ambiguous owners. #3860 owns failures moving fixes to children.
+- outcome-6 belongs to independent #3861. Commit ownership inspection makes no spend claim.
+
+## Criterion evidence
+
+| Row class | Criterion | Tasks | Verdict | Done when quote | Disposition |
+| --- | --- | --- | --- | --- | --- |
+| criterion | Story 1 happy: Given a new stacked audit with routing enabled and explicit opt-in, when admitted, then the persisted round selects leaf execution and preserves owner, host and receipt across a configuration change. | task-2 | covered | "Conductor audit admission with routing and execute_audit_on_leaf enabled writes leaf mode to the stacked route, retains identical owner, host and receipt after a config flip and reload, and stops execution with a route and marker mismatch diagnostic before any branch mutation on inconsistent records." | diff-local |
+| criterion | Story 1 happy: Given an unset or false option, a legacy record, an operator or revalidation round or an unstacked feature, when execution is selected without outstanding placements, then existing branch and restack behavior remains unchanged. | task-2 | covered | "Config loading refuses nonboolean execute_audit_on_leaf with a field diagnostic. Dispatch and exit fixtures with no pending work preserve prior checkout and restack decisions for missing or false settings, legacy records, operator and revalidate rounds and unstacked features." | diff-local |
+| criterion | Story 1 negative: Given a nonboolean setting or inconsistent route and repair marker, when loading or resuming, then execution stops with a diagnostic before branch mutation. | task-2 | covered | "Conductor audit admission with routing and execute_audit_on_leaf enabled writes leaf mode to the stacked route, retains identical owner, host and receipt after a config flip and reload, and stops execution with a route and marker mismatch diagnostic before any branch mutation on inconsistent records." | diff-local |
+| criterion | Story 2 happy: Given opted-in hosts 1, 3 and the leaf, when Conductor dispatches each build, then symbolic HEAD is the leaf in that order, each host owns its own gate evidence and lower child tips stay fixed. | task-1 | covered | "Conductor.run dispatch probes for hosts 1, 3 and the leaf in sequence read symbolic HEAD at the leaf inside each build, observe separate gate evidence per host and unchanged lower refs." | diff-local |
+| criterion | Story 2 happy: Given an interrupted non-leaf host with a valid baseline, when dispatch resumes, then the same host builds on the leaf and its plan additions, obligation evidence and review base use the pinned leaf range. | task-1 | covered | "Conductor resume of host 1 dispatches its build on the leaf, appends rem blocks there once, credits obligation evidence only within the pinned leaf range and submits the original leaf snapshot as review base." | diff-local |
+| criterion | Story 2 negative: Given a dirty wrong checkout, a divergent baseline or missing prerequisites, when entering or resuming the host, then the engine identifies the host and reason and stops before build, reset or reroute. | task-1 | covered | "Conductor host entry and resume refuse a dirty wrong checkout, divergent pin or missing prerequisite with host and reason before build, reset or reroute." | diff-local |
+| criterion | Story 3 happy: Given a host with one routed owner, when plan and repair commits land, then each commit can be traced exactly once to its round, host and owner even without task trailers. | task-5 | covered | "Stack rounds inspection after host advancement maps every plan and repair commit in the recorded leaf interval exactly once to round, host and routed owner with no task trailers." | diff-local |
+| criterion | Story 3 negative: Given missing or mixed ownership, when entering a host, then entry refuses before any commit and identifies the affected items and candidate children. | task-3 | covered | "Host entry rejects zero or multiple owners before any commit and prints affected item identities and candidate children including an explicit empty set." | diff-local |
+| criterion | Story 3 negative: Given an active leaf repair, when a tracked commit targets the wrong child or history contains a merge, gap or overlapping assignment, then the guard refuses the wrong-branch commit and exit rejects invalid history without recording placement. | task-3 | covered | "The installed stack commit guard accepts a tracked repair on the validated leaf and rejects a wrong-child commit before its ref moves. requestRoutedExit refuses a merge, gap or overlapping assignment with no placement written." | diff-local |
+| criterion | Story 4 happy: Given two opted-in multi-host audits, when all host gates pass, then each nonempty interval is deferred once, each round reopens whole-feature gates once and neither round requests restack or child invalidation. | task-4 | covered | "Through Conductor over two opted-in multi-host audits, each passing nonempty host stores one deferred interval, each closed round reopens whole-feature gates once and restack and invalidation calls both stay at zero." | diff-local |
+| criterion | Story 4 happy: Given a proven no-work host, when it exits, then no placement debt is created. | task-4 | covered | "requestRoutedExit on a proven empty interval records no placement debt. Failed gates or a refused route write leave the current host and recoverable marker in place." | diff-local |
+| criterion | Story 4 negative: Given failed gates or a failed route write, when exit runs, then the host cannot advance and the marker remains recoverable. | task-4 | covered | "requestRoutedExit on a proven empty interval records no placement debt. Failed gates or a refused route write leave the current host and recoverable marker in place." | diff-local |
+| criterion | Story 4 negative: Given interruption after durable completion before marker cleanup, when reconciliation repeats, then cleanup advances once without duplicating intervals or budget charges. | task-4 | covered | "Reconciliation of a durable done host with interrupted marker cleanup advances exactly once on repeated resume, without duplicate intervals or receipt charges." | diff-local |
+| criterion | Story 5 happy: Given closed deferred work, when inspecting rounds after restart, then the pending range, host and owner remain visible even with opt-in disabled. | task-6 | covered | "After restart with opt-in off, stack rounds still shows the closed pending interval, host and owner from durable routes." | diff-local |
+| criterion | Story 5 negative: Given pending work, when a base refresh, history rewrite or incompatible host-branch round would change it, then the operation stops before mutation with the affected round identified. | task-6 | covered | "Daemon base refresh, restack history rewrites and incompatible host-branch admission each refuse before mutation naming the pending round, while a compatible leaf audit can still start." | diff-local |
+| criterion | Story 6 happy: Given a verified clean legacy stack, when finishing, then the existing publication path remains available. | task-7 | covered | "Resumed finish identifies an unreadable route ref and makes zero publication effects. A clean legacy stack reaches the existing publication adapter." | diff-local |
+| criterion | Story 6 negative: Given active or deferred leaf work, when finish or a push is attempted or retried after restart, then the engine stops before rebase, remote writes or a shipped result and names the round, host, owner, available range and #3860. | task-7 | covered | "Finish and direct engine push entry points, initially and on restart retry, block active or deferred leaf work before rebase, remote writes or shipped success, reporting round, host, owner, available range and #3860." | diff-local |
+| criterion | Story 6 negative: Given unreadable route evidence, when publication resumes, then the engine identifies the unreadable ref and blocks all publication effects. | task-7 | covered | "Resumed finish identifies an unreadable route ref and makes zero publication effects. A clean legacy stack reaches the existing publication adapter." | diff-local |
+
+The real dispatch assertions observe symbolic HEAD and host state together. The exit proof requires repeated rounds and recovery. The publication proof observes the remote boundary and the absence of local advancement. Neither depends on a future fold.
