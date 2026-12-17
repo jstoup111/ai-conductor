@@ -44,7 +44,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T21:49:29.443Z",
+      "at": "2026-12-17T21:54:26.045Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-10-10-stacked-restack-journaled-replay.md",
@@ -254,7 +254,6 @@
     ]
   },
   "needsReconfirm": [
-    "architecture_review",
     "stories",
     "conflict_check",
     "plan"
@@ -312,6 +311,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:54:22.072Z"
+    "at": "2026-12-17T21:54:26.046Z"
   }
 }
