@@ -108,6 +108,7 @@ describe('PRD-audit recorded disposition projection', () => {
       authority: 'refuse',
       rationale: 'The later operator revoked the widening approval.',
       operator: 'second@example.test',
+      supersedes: { id: first.decision.id, revision: first.decision.revision },
     });
     if (!reversal.ok) throw new Error(`reversal decision failed: ${reversal.reason}`);
     await expect(route.routeCurrentPrdAuditOverScope()).resolves.toMatchObject({
@@ -200,6 +201,7 @@ describe('PRD-audit recorded disposition projection', () => {
       authority: 'refuse',
       rationale: 'The later operator revoked the widening approval.',
       operator: 'second@example.test',
+      supersedes: { id: first.decision.id, revision: first.decision.revision },
     });
     if (!reversal.ok) throw new Error(`reversal decision failed: ${reversal.reason}`);
     forceProjectionFailure.enabled = true;

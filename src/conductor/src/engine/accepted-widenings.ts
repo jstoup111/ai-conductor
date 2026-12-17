@@ -385,7 +385,7 @@ function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecis
       !prior ||
       decision.supersedes.id !== prior.id ||
       decision.supersedes.revision !== prior.revision ||
-      (prior.actor !== 'policy' && decision.offerEntryId === undefined)
+      (prior.actor !== 'policy' && decision.originalSource !== undefined && decision.offerEntryId === undefined)
     )
       return false;
   }
@@ -754,7 +754,7 @@ export class AcceptedWideningDecisionStore {
           !prior ||
           parsedInput.supersedes.id !== prior.id ||
           parsedInput.supersedes.revision !== prior.revision ||
-          (prior.actor !== 'policy' && parsedInput.offerEntryId === undefined)
+          (prior.actor !== 'policy' && parsedInput.originalSource !== undefined && parsedInput.offerEntryId === undefined)
         ) {
           return { ok: false, reason: 'invalid-decision' };
         }
