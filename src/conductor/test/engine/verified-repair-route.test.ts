@@ -1,72 +1,163 @@
 // Covers: task:12
-import { describe, expect, it } from 'vitest';
-
-import type { KickbackLedger } from '../../src/engine/kickback-ledger.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readKickbackLedger } from '../../src/engine/kickback-ledger.js';
 import { parseChildId } from '../../src/engine/child-context.js';
-import { applySettledReceiptToLedger } from '../../src/engine/routing/round-receipt.js';
-import { parseRoundId, type RouteRecord } from '../../src/engine/routing/route-types.js';
+import { makeGitRunner } from '../../src/engine/rebase.js';
+import { settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
+import { createRouteRecord, readRouteRecord } from '../../src/engine/routing/route-record-store.js';
+import { emptyUnsettledReceipt, parseRoundId } from '../../src/engine/routing/route-types.js';
 
-describe('routed verified repair settlement', () => {
-  it('settles both exhausted gates once and carries the grant and baseline to later hosts', () => {
-    const host = parseChildId(1)!;
-    const grant = {
-      version: 1 as const,
-      featureId: 'feature',
-      repairId: 'repair',
-      settlementId: 'r1',
-      outstandingReferences: ['B'],
-    };
-    const record: RouteRecord = {
-      roundId: parseRoundId('r1')!,
-      kind: 'audit',
-      phase: 'open',
-      sealedAuthored: 2,
-      items: [],
-      allocation: { [host]: { remTaskIds: ['rem-1'], blockBodies: ['### Task rem-1\n'] } },
-      hosts: { [host]: 'repairing' },
-      currentHostIndex: 0,
-      baseline: { version: 1, featureId: 'feature', repairId: 'repair', reviewedRevision: 'a'.repeat(40), gates: {} },
-      receipt: {
-        laps: { prd_audit: 1, architecture_review_as_built: 1 },
-        growth: 1,
-        taskless: {},
-        echo: {},
-        settlementId: 'r1',
-        acks: { [host]: true },
+const first = parseChildId(1)!;
+const second = parseChildId(2)!;
+const roundId = parseRoundId('r1')!;
+const routing = { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } } as const;
+const budgets = ['prd_audit', 'architecture_review_as_built'].map((gate) => ({
+  gate: gate as 'prd_audit' | 'architecture_review_as_built',
+  lapCap: 2,
+  growthCap: 3,
+  authoredSource: 'plan' as const,
+  growth: { authored: 4, added: 0, byGate: {}, remaining: 3 },
+}));
+const grant = {
+  version: 1 as const,
+  featureId: 'feature',
+  repairId: 'repair',
+  settlementId: 'ignored',
+  closedReferences: ['A', 'B'],
+  outstandingReferences: ['C'],
+};
+
+describe('routed verified repair BUILD dispatch', () => {
+  const roots: string[] = [];
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+  async function setup(
+    receipt = { ...emptyUnsettledReceipt(), laps: { prd_audit: 1, architecture_review_as_built: 1 }, growth: 1 },
+    kind: 'audit' | 'revalidate' = 'audit',
+  ) {
+    const root = await mkdtemp(join(tmpdir(), 'verified-repair-route-'));
+    roots.push(root);
+    const git = makeGitRunner(root);
+    await git(['init', '-q', '-b', 'main']);
+    await git(['config', 'user.email', 'route@example.test']);
+    await git(['config', 'user.name', 'Route']);
+    await writeFile(join(root, 'base'), 'base\n');
+    await git(['add', 'base']);
+    await git(['commit', '-qm', 'base']);
+    const made = await createRouteRecord(
+      root,
+      'feature',
+      {
+        roundId,
+        kind,
+        sealedAuthored: 4,
+        baseline: { version: 1, featureId: 'feature', repairId: 'repair', reviewedRevision: 'a'.repeat(40), gates: {} },
+        items: [{ findingId: 'C', kind: 'audit', owner: first, host: first, reason: 'repair', fallback: [] }],
+        allocation: {
+          [first]: { remTaskIds: ['rem-prd-C'], blockBodies: ['### Task rem-prd-C\n'] },
+          [second]: { remTaskIds: ['rem-as-built-C'], blockBodies: ['### Task rem-as-built-C\n'] },
+        },
+        receipt,
+      },
+      { git },
+    );
+    if (made.kind !== 'created') throw new Error(made.kind);
+    return { root, git };
+  }
+  it('settles one combined eligible exhausted-gate repair once across routed child allocations', async () => {
+    const { root, git } = await setup();
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeFile(
+      join(root, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        previousRepair: {
+          version: 1,
+          featureId: 'feature',
+          repairId: 'repair',
+          reviewedRevision: 'a'.repeat(40),
+          gates: {},
+        },
+        gates: Object.fromEntries(
+          budgets.map(({ gate }) => [
+            gate,
+            { count: 0, cumulative: 0, laps: 2, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+          ]),
+        ),
+        growth: { authored: 4, added: 0, byGate: {} },
+      }),
+    );
+    await expect(
+      settleRoundAtDispatch({
+        projectRoot: root,
+        slug: 'feature',
+        roundId,
+        dispatchingChild: first,
+        budgets,
+        routing,
+        git,
         verifiedRepairGrant: grant,
-      },
-      outbox: [],
-    };
-    const before: KickbackLedger = {
-      version: 1,
-      previousRepair: record.baseline,
-      gates: {
-        prd_audit: {
-          count: 0,
-          cumulative: 0,
-          laps: 2,
-          treeHash: null,
-          lastReason: '',
-          priorVerdict: true,
-          resolvedBefore: 0,
-        },
-        architecture_review_as_built: {
-          count: 0,
-          cumulative: 0,
-          laps: 2,
-          treeHash: null,
-          lastReason: '',
-          priorVerdict: true,
-          resolvedBefore: 0,
-        },
-      },
-    };
-    const settled = applySettledReceiptToLedger(before, record);
-    expect(settled.ledger).toMatchObject({
+      }),
+    ).resolves.toMatchObject({ kind: 'settled' });
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({
       gates: { prd_audit: { laps: 3 }, architecture_review_as_built: { laps: 3 } },
-      previousRepair: record.baseline,
-      verifiedRepairGrant: grant,
+      verifiedRepairGrant: expect.objectContaining({ gates: ['prd_audit', 'architecture_review_as_built'] }),
     });
-    expect(applySettledReceiptToLedger(settled.ledger, record)).toEqual({ ledger: settled.ledger, changed: false });
+    await expect(readRouteRecord(root, 'feature', roundId, { git })).resolves.toMatchObject({
+      kind: 'record',
+      record: { receipt: { verifiedRepairGrant: expect.any(Object) }, allocation: { [second]: expect.any(Object) } },
+    });
+  });
+  it('withholds the entire routed receipt when exhaustion lacks a grant or growth exceeds its cap', async () => {
+    const { root, git } = await setup({ ...emptyUnsettledReceipt(), laps: { prd_audit: 1 }, growth: 4 });
+    await expect(
+      settleRoundAtDispatch({
+        projectRoot: root,
+        slug: 'feature',
+        roundId,
+        dispatchingChild: first,
+        budgets,
+        routing,
+        git,
+      }),
+    ).resolves.toMatchObject({ kind: 'exhausted' });
+    const record = await readRouteRecord(root, 'feature', roundId, { git });
+    expect(record).toMatchObject({ kind: 'record' });
+    if (record.kind !== 'record') throw new Error('route record missing');
+    expect(record.record.receipt.settlementId).toBeUndefined();
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: {} });
+  });
+  it('refuses a non-host and keeps revalidation dispatch uncharged', async () => {
+    const { root, git } = await setup();
+    await expect(
+      settleRoundAtDispatch({
+        projectRoot: root,
+        slug: 'feature',
+        roundId,
+        dispatchingChild: second,
+        budgets,
+        routing,
+        git,
+        verifiedRepairGrant: grant,
+      }),
+    ).resolves.toEqual({ kind: 'refused', reason: 'not-current-host' });
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: {} });
+    const revalidation = await setup(undefined, 'revalidate');
+    await expect(
+      settleRoundAtDispatch({
+        projectRoot: revalidation.root,
+        slug: 'feature',
+        roundId,
+        dispatchingChild: first,
+        budgets,
+        routing,
+        git: revalidation.git,
+      }),
+    ).resolves.toMatchObject({ kind: 'acknowledged' });
+    await expect(readKickbackLedger(revalidation.root)).resolves.toMatchObject({ gates: {} });
   });
 });

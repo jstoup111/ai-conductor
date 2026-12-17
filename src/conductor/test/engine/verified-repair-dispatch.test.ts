@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
 import {
   readKickbackLedger,
   recordPendingRepair,
@@ -11,75 +10,142 @@ import {
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
 
-describe('verified repair BUILD dispatch', () => {
+const evidence = {
+  version: 1 as const,
+  featureId: 'feature',
+  repairId: 'repair',
+  reviewedRevision: 'a'.repeat(40),
+  gates: {},
+};
+const gateBudget = (gate: 'prd_audit' | 'architecture_review_as_built', lapCap = 2, growthCap = 3) => ({
+  gate,
+  lapCap,
+  growthCap,
+  authoredSource: 'plan' as const,
+  growth: { authored: 4, added: 0, byGate: {}, remaining: growthCap },
+});
+const extension = (gate: 'prd_audit' | 'architecture_review_as_built') => ({
+  version: 1 as const,
+  featureId: 'feature',
+  repairId: 'repair',
+  settlementId: 'dispatch-1',
+  gates: [gate] as const,
+  closedReferences: ['A', 'B'],
+  outstandingReferences: ['C'],
+});
+
+describe('verified repair BUILD dispatch settlement', () => {
   const roots: string[] = [];
   afterEach(async () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
-
-  it('charges the normal lap and grants one eligible exhausted repair atomically', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'verified-repair-dispatch-'));
-    roots.push(root);
-    const evidence = {
-      version: 1 as const,
-      featureId: 'feature',
-      repairId: 'repair',
-      reviewedRevision: 'a'.repeat(40),
-      gates: {},
-    };
-    await updateKickbackLedger(root, (ledger) => ({
+  const root = async () => {
+    const project = await mkdtemp(join(tmpdir(), 'verified-repair-dispatch-'));
+    roots.push(project);
+    return project;
+  };
+  async function seed(project: string, gate: 'prd_audit' | 'architecture_review_as_built', laps = 2) {
+    await updateKickbackLedger(project, (ledger) => ({
       ledger: {
         ...ledger,
         previousRepair: evidence,
         gates: {
-          prd_audit: {
+          [gate]: {
             count: 0,
             cumulative: 0,
-            laps: 2,
+            laps,
             treeHash: null,
             lastReason: '',
             priorVerdict: true,
             resolvedBefore: 0,
           },
         },
-        growth: { authored: 1, added: 0, byGate: {} },
+        growth: { authored: 4, added: 0, byGate: {} },
       },
       result: undefined,
     }));
-    await recordPendingRepair(root, {
-      receiptId: 'dispatch-1',
+  }
+
+  it.each(['prd_audit', 'architecture_review_as_built'] as const)(
+    'at BUILD dispatch admits exactly one exhausted %s repair after verified A and B closure',
+    async (gate) => {
+      const project = await root();
+      await seed(project, gate);
+      await recordPendingRepair(project, {
+        receiptId: 'dispatch-1',
+        charges: { [gate]: { laps: 1, growth: 1 } },
+        taskIds: ['rem-C'],
+        baseline: evidence,
+      });
+      await expect(
+        settlePendingRepair(project, [gateBudget(gate)], { verifiedRepairGrant: extension(gate) }),
+      ).resolves.toEqual({ kind: 'settled' });
+      await expect(readKickbackLedger(project)).resolves.toMatchObject({
+        gates: { [gate]: { laps: 3 } },
+        growth: { added: 1, byGate: { [gate]: 1 } },
+        verifiedRepairGrant: extension(gate),
+        verifiedRepairOutcome: { outstandingReferences: ['C'] },
+      });
+      await expect(
+        settlePendingRepair(project, [gateBudget(gate)], { verifiedRepairGrant: extension(gate) }),
+      ).resolves.toEqual({ kind: 'none' });
+    },
+  );
+
+  it('uses an operator-raised ordinary lap and leaves the extension available', async () => {
+    const project = await root();
+    await seed(project, 'prd_audit');
+    await updateKickbackLedger(project, (ledger) => ({
+      ledger: { ...ledger, gates: { prd_audit: { ...ledger.gates.prd_audit!, effectiveLapCap: 3 } } },
+      result: undefined,
+    }));
+    await recordPendingRepair(project, {
+      receiptId: 'ordinary',
       charges: { prd_audit: { laps: 1, growth: 0 } },
-      taskIds: ['9'],
+      taskIds: ['rem-C'],
       baseline: evidence,
     });
-    const grant = {
-      version: 1 as const,
-      featureId: 'feature',
-      repairId: 'repair',
-      settlementId: 'dispatch-1',
-      gates: ['prd_audit'] as const,
-      closedReferences: ['A'],
-      outstandingReferences: ['B'],
-    };
+    await expect(settlePendingRepair(project, [gateBudget('prd_audit', 3)])).resolves.toEqual({ kind: 'settled' });
+    const settled = await readKickbackLedger(project);
+    expect(settled).toMatchObject({ gates: { prd_audit: { laps: 3, effectiveLapCap: 3 } } });
+    expect(settled.verifiedRepairGrant).toBeUndefined();
+  });
+
+  it('keeps the independent no-work dispatch guard before the requested extension charge', async () => {
+    const project = await root();
+    await seed(project, 'prd_audit');
     await expect(
-      settlePendingRepair(
-        root,
-        [
-          {
-            gate: 'prd_audit',
-            lapCap: 2,
-            growthCap: 2,
-            growth: { authored: 1, added: 0, byGate: {}, remaining: 2 },
-            authoredSource: 'plan',
-          },
-        ],
-        { verifiedRepairGrant: grant },
-      ),
-    ).resolves.toEqual({ kind: 'settled' });
-    await expect(readKickbackLedger(root)).resolves.toMatchObject({
-      gates: { prd_audit: { laps: 3 } },
-      verifiedRepairGrant: grant,
-      verifiedRepairOutcome: { status: 'unverified', outstandingReferences: ['B'] },
+      settlePendingRepair(project, [gateBudget('prd_audit')], { verifiedRepairGrant: extension('prd_audit') }),
+    ).resolves.toEqual({ kind: 'none' });
+    const untouched = await readKickbackLedger(project);
+    expect(untouched).toMatchObject({ gates: { prd_audit: { laps: 2 } } });
+    expect(untouched.verifiedRepairGrant).toBeUndefined();
+  });
+
+  it('charges an in-scope ordinary lap and growth without increasing either limit', async () => {
+    const project = await root();
+    await seed(project, 'prd_audit', 1);
+    await updateKickbackLedger(project, (ledger) => ({
+      ledger: {
+        ...ledger,
+        effectiveGrowthCap: 3,
+        gates: { prd_audit: { ...ledger.gates.prd_audit!, effectiveLapCap: 2 } },
+      },
+      result: undefined,
+    }));
+    await recordPendingRepair(project, {
+      receiptId: 'ordinary',
+      charges: { prd_audit: { laps: 1, growth: 1 } },
+      taskIds: ['scoped-remediation'],
+      baseline: evidence,
     });
+    await expect(settlePendingRepair(project, [gateBudget('prd_audit')])).resolves.toEqual({ kind: 'settled' });
+    const settled = await readKickbackLedger(project);
+    expect(settled).toMatchObject({
+      gates: { prd_audit: { laps: 2, effectiveLapCap: 2 } },
+      effectiveGrowthCap: 3,
+      growth: { added: 1, byGate: { prd_audit: 1 } },
+    });
+    expect(settled.verifiedRepairGrant).toBeUndefined();
   });
 });
