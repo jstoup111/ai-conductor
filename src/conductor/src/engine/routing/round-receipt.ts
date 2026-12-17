@@ -351,18 +351,20 @@ function nextLedgerForReceipt(
   let granted: import('../kickback-ledger.js').VerifiedRepairGrant | undefined;
   let durableGrant: import('../kickback-ledger.js').VerifiedRepairGrant | undefined;
   if (exceededGates.length > 0) {
-    const grant = verifiedRepairGrant === undefined || record.receipt.settlementId === undefined
-      ? undefined
-      : {
-          ...verifiedRepairGrant,
-          settlementId: record.receipt.settlementId,
-          gates: Object.keys(charges.laps) as Array<'prd_audit' | 'architecture_review_as_built'>,
-        };
+    const grant =
+      verifiedRepairGrant === undefined || record.receipt.settlementId === undefined
+        ? undefined
+        : {
+            ...verifiedRepairGrant,
+            settlementId: record.receipt.settlementId,
+            gates: Object.keys(charges.laps) as Array<'prd_audit' | 'architecture_review_as_built'>,
+          };
     if (
       grant === undefined ||
-      exceededGates.some((gate) =>
-        charges.laps[gate] !== 1 ||
-        (ledger.gates[gate]?.laps ?? 0) !== (ledger.gates[gate]?.effectiveLapCap ?? budgetByGate.get(gate)?.lapCap),
+      exceededGates.some(
+        (gate) =>
+          charges.laps[gate] !== 1 ||
+          (ledger.gates[gate]?.laps ?? 0) !== (ledger.gates[gate]?.effectiveLapCap ?? budgetByGate.get(gate)?.lapCap),
       )
     ) {
       const gate = exceededGates[0]!;
@@ -378,18 +380,19 @@ function nextLedgerForReceipt(
     if (issued.kind === 'granted') granted = grant;
   }
   const projection = applySettledReceiptToLedger(settledLedger, record);
-  const next = granted === undefined
-    ? projection.ledger
-    : {
-        ...projection.ledger,
-        verifiedRepairOutcome: {
-          version: 1 as const,
-          featureId: granted.featureId,
-          repairId: granted.repairId,
-          status: 'unverified' as const,
-          outstandingReferences: granted.outstandingReferences,
-        },
-      };
+  const next =
+    granted === undefined
+      ? projection.ledger
+      : {
+          ...projection.ledger,
+          verifiedRepairOutcome: {
+            version: 1 as const,
+            featureId: granted.featureId,
+            repairId: granted.repairId,
+            status: 'unverified' as const,
+            outstandingReferences: granted.outstandingReferences,
+          },
+        };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {
     const laps = charges.laps[gate];
     if (laps === undefined) continue;
@@ -397,7 +400,8 @@ function nextLedgerForReceipt(
     if (!budget) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, 0);
     const entry = next.gates[gate] ?? defaultGateEntry();
     const lapCap = entry.effectiveLapCap ?? budget.lapCap;
-    if ((entry.laps ?? 0) > lapCap + (exceededGates.includes(gate) ? 1 : 0)) return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, lapCap);
+    if ((entry.laps ?? 0) > lapCap + (exceededGates.includes(gate) ? 1 : 0))
+      return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, lapCap);
   }
   if ((next.growth?.added ?? 0) > growthCap) {
     return exhausted(owner, 'growth', round.settledAdded, growthCap);

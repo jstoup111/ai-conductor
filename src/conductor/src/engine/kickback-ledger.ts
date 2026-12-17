@@ -681,10 +681,19 @@ function isPendingRepair(value: unknown): value is PendingRepair {
   if (repair.costCheckpoint !== undefined) {
     const checkpoint = repair.costCheckpoint as Record<string, unknown>;
     if (
-      typeof checkpoint !== 'object' || checkpoint === null || Array.isArray(checkpoint) ||
-      !((checkpoint.kind === 'unavailable' && Object.keys(checkpoint).length === 1) ||
-        (checkpoint.kind === 'available' && Number.isSafeInteger(checkpoint.byteLength) && (checkpoint.byteLength as number) >= 0 && typeof checkpoint.sha256 === 'string' && /^[a-f0-9]{64}$/.test(checkpoint.sha256)))
-    ) return false;
+      typeof checkpoint !== 'object' ||
+      checkpoint === null ||
+      Array.isArray(checkpoint) ||
+      !(
+        (checkpoint.kind === 'unavailable' && Object.keys(checkpoint).length === 1) ||
+        (checkpoint.kind === 'available' &&
+          Number.isSafeInteger(checkpoint.byteLength) &&
+          (checkpoint.byteLength as number) >= 0 &&
+          typeof checkpoint.sha256 === 'string' &&
+          /^[a-f0-9]{64}$/.test(checkpoint.sha256))
+      )
+    )
+      return false;
   }
   if (repair.verifiedRepair !== undefined) {
     const evidence = repair.verifiedRepair as Record<string, unknown>;
