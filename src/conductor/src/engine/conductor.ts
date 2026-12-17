@@ -5223,40 +5223,28 @@ export class Conductor {
     const pendingPolicyReasons = new Map<string, string>();
     let currentPolicyAuthority: Array<{ sourceId: string; revision: string; passage: string }> = [];
     if (eligible.length) {
-      const candidate = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
-        (result) => result.stdout.trim(),
-        () => '',
-      );
+      // Keep all authority probes on the conductor's Git seam. Besides
+      // making the read boundary injectable, a failed probe remains simply
+      // untrusted evidence rather than an exception from the policy route.
+      const trustedRunner = this.prdAuditGit();
+      const candidateResult = await trustedRunner(['rev-parse', 'HEAD']);
+      const candidate = candidateResult.exitCode === 0 ? candidateResult.stdout.trim() : '';
       // Composer authority must come from history shared with the trusted
       // default branch. A candidate cannot amend both terms and acceptance.
-      const defaultBranch = await this.discoverLocalBase(async (args) => {
-        const result = await this.git(args, { cwd: this.projectRoot });
-        return { stdout: result.stdout, stderr: '', exitCode: result.exitCode ?? 1 };
-      });
+      const defaultBranch = await this.discoverLocalBase(trustedRunner);
       const target = candidate && defaultBranch
-        ? await this.git(['merge-base', candidate, defaultBranch], { cwd: this.projectRoot }).then(
+        ? await trustedRunner(['merge-base', candidate, defaultBranch]).then(
             (result) => result.exitCode === 0 ? result.stdout.trim() : '',
-            () => '',
           )
         : '';
       const trustedGit = {
         read: async (revision: string, path: string) => {
-          try {
-            const result = await this.git(['show', `${revision}:${path}`], { cwd: this.projectRoot });
-            return result.exitCode === 0 ? result.stdout : undefined;
-          } catch {
-            return undefined;
-          }
+          const result = await trustedRunner(['show', `${revision}:${path}`]);
+          return result.exitCode === 0 ? result.stdout : undefined;
         },
         isAncestor: async (ancestor: string, descendant: string) => {
-          try {
-            const result = await this.git(['merge-base', '--is-ancestor', ancestor, descendant], {
-              cwd: this.projectRoot,
-            });
-            return result.exitCode === 0;
-          } catch {
-            return false;
-          }
+          const result = await trustedRunner(['merge-base', '--is-ancestor', ancestor, descendant]);
+          return result.exitCode === 0;
         },
       };
       const composer = target
