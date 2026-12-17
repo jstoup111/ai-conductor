@@ -39,6 +39,8 @@ Terms used below:
 - **Host progression, exits and re-validation** are #3212. In this spec only the round's current
   host is entered, and that host may be the leaf.
 
+For stacked repairs, the host-branch checkout, commit authorization, host exit restack and prerequisite reroute criteria below apply to host-executed rounds. In opted-in audit rounds the same host keeps its gates on the leaf, with owner-bound commits and deferred exit as specified in [leaf execution](execute-routed-late-gate-repairs-on-the-stack-leaf.md). Pending leaf placement blocks base refresh, rebase and publication. Other criteria remain in force.
+
 ## Story 1: The host's region re-runs with the fix appended on its own branch
 
 **Requirement:** Scope outcome 1; ADR decision 9
