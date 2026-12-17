@@ -72,7 +72,17 @@ async function fixture(): Promise<string> {
   return root;
 }
 
-const APPROVED = { version: AS_BUILT_VERDICT_CONTRACT_VERSION, verdict: 'APPROVED', reachability: [], driftNotes: [] };
+const APPROVED = {
+  version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+  verdict: 'APPROVED',
+  reachability: [],
+  driftNotes: [],
+  coverage: [
+    { key: 'reachability:tracked.ts', references: ['tracked.ts'] },
+    { key: 'planGap:tracked.ts', references: ['tracked.ts'] },
+    { key: 'adrCompliance:tracked.ts', references: ['tracked.ts', '.docs/decisions/adr-plan-one.md'] },
+  ],
+};
 
 function harness(
   projectDir: string,

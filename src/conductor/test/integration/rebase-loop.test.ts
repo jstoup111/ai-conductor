@@ -1595,7 +1595,7 @@ describe('integration/rebase-loop', () => {
         expect(prdVerdict?.reason).toBe('never ran');
       });
 
-      it('preserves the audits when a clean replay proves the feature result is unchanged', async () => {
+      it('re-runs the as-built review when a clean replay changes the feature component', async () => {
         // Uses the shared-ancestry fixture (not `initRepoOnFeatureBranch` +
         // byte-identical `advanceBaseCoincidentally`, which can never put
         // `src/feature.ts` in D — see
@@ -1638,7 +1638,10 @@ describe('integration/rebase-loop', () => {
         expect(counts.test_suite ?? 0).toBe(0);
         expect(counts.manual_test ?? 0).toBe(2);
         expect(counts.prd_audit).toBe(1);
-        expect(counts.architecture_review_as_built).toBe(1);
+        // The replay changes the feature component's current content. Its
+        // as-built obligation therefore needs a fresh review even though the
+        // rebase itself merged cleanly; PRD inputs remain unchanged.
+        expect(counts.architecture_review_as_built).toBe(2);
       });
     });
 
@@ -1716,14 +1719,14 @@ describe('integration/rebase-loop', () => {
           expect((await readGateVerdict(gate))?.preservation).toEqual(before[gate]);
         }
         expect(countsAtRestart.prd_audit).toBe(1);
-        expect(countsAtRestart.architecture_review_as_built).toBe(1);
+        expect(countsAtRestart.architecture_review_as_built).toBe(2);
       });
     });
 
     // ── Story: A change to the feature's own runtime source re-runs the
-    // judged audit gates ──────────────────────────────────────────────────────
-    describe('Story: feature-owned runtime source in the delta re-runs prd_audit and architecture_review_as_built', () => {
-      it('retains both judged audits when clean replay proves D_featureSrc unchanged', async () => {
+    // as-built review while retaining the independent PRD audit ───────────────
+    describe('Story: feature-owned runtime source in the delta re-runs architecture_review_as_built', () => {
+      it('retains prd_audit but re-runs architecture_review_as_built for the changed component', async () => {
         // Shared-ancestry fixture (see comment above) — a byte-identical
         // "coincidental" touch of a feature-owned path can never register in
         // D; base and feature must each make a real, non-overlapping edit.
@@ -1750,9 +1753,9 @@ describe('integration/rebase-loop', () => {
 
         expect(completed).toBe(true);
         expect(counts.prd_audit).toBe(1);
-        expect(counts.architecture_review_as_built).toBe(1);
+        expect(counts.architecture_review_as_built).toBe(2);
         expect(preserved.find((event) => event.gate === 'prd_audit')).toBeDefined();
-        expect(preserved.find((event) => event.gate === 'architecture_review_as_built')).toBeDefined();
+        expect(preserved.find((event) => event.gate === 'architecture_review_as_built')).toBeUndefined();
       });
 
       it('does NOT invalidate the judged audits when the only feature-owned delta path is docs (.docs/**)', async () => {
@@ -1905,7 +1908,7 @@ describe('integration/rebase-loop', () => {
         expect(counts.architecture_review_as_built).toBe(1);
       });
 
-      it('does not re-open a judged gate when clean replay proves the same result', async () => {
+      it('re-opens only the as-built review when replay changes a feature component', async () => {
         // Shared-ancestry fixture (see comment above) — a byte-identical
         // "coincidental" touch of a feature-owned path can never register in
         // D; base and feature must each make a real, non-overlapping edit.
@@ -1924,7 +1927,7 @@ describe('integration/rebase-loop', () => {
 
         expect(completed).toBe(true);
         expect(counts.prd_audit).toBe(1);
-        expect(counts.architecture_review_as_built).toBe(1);
+        expect(counts.architecture_review_as_built).toBe(2);
       });
     });
 
