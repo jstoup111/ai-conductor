@@ -587,15 +587,6 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     const originalJudgments = new Map<string, unknown>();
     const regrade = { judge: vi.fn(async () => ({ success: true, output: '{"reopen":[]}' })) };
 
-    function expectNoReviewDispatch(decision: Awaited<ReturnType<typeof applyRebaseVerdicts>>): void {
-      // A rebase that carries all three passes must order neither a fresh
-      // reviewer nor a partial regrade. `kickedBack` is the driver's complete
-      // dispatch order, so this is the observable zero-review boundary.
-      expect(decision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual(
-        [],
-      );
-    }
-
     async function expectPreservedPasses(operationId: string | undefined): Promise<void> {
       const state = await readState(statePath);
       expect(
@@ -634,7 +625,7 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     expect(first?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
-    expectNoReviewDispatch(firstDecision);
+    expect(firstDecision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
     originalJudgments.set('__firstOperation', first?.rebaseOperation?.id);
     await expectPreservedPasses(first?.rebaseOperation?.id);
     // The merged-result suite is deliberately independent from review reuse.
@@ -651,7 +642,7 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     expect(second?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
-    expectNoReviewDispatch(secondDecision);
+    expect(secondDecision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
     await expectPreservedPasses(second?.rebaseOperation?.id);
     await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('base-value: 2');
     await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('export const featureValue = 1;');
