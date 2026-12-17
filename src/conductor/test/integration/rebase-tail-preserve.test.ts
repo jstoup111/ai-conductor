@@ -661,7 +661,11 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     expect(first?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
-    expect(first?.rebaseOperation?.transition.invalidated.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
+    expect(
+      first?.rebaseOperation?.transition.invalidated.filter((gate) =>
+        reviewGates.includes(gate as (typeof reviewGates)[number]),
+      ),
+    ).toEqual([]);
     originalJudgments.set('__firstOperation', first?.rebaseOperation?.id);
     await expectPreservedPasses(first?.rebaseOperation?.id);
     // The merged-result suite is deliberately independent from review reuse.
@@ -692,7 +696,11 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     expect(second?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
-    expect(second?.rebaseOperation?.transition.invalidated.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
+    expect(
+      second?.rebaseOperation?.transition.invalidated.filter((gate) =>
+        reviewGates.includes(gate as (typeof reviewGates)[number]),
+      ),
+    ).toEqual([]);
     await expectPreservedPasses(second?.rebaseOperation?.id);
     await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('base-value: 2');
     await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('export const featureValue = 1;');
