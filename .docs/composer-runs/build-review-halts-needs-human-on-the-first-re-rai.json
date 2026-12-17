@@ -87,6 +87,18 @@
           "sha256": "42df5782d06b0815101a4f90eb7ee98d1b0e6a24e02a1b11db1ac8aae161a3d6"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T01:12:02.649Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-16-build-review-halts-needs-human-on-the-first-re-rai.md",
+          "sha256": "9ddda886b32296557406f17de8dcff1efa5881c941a49d7f4d6499e6074ebf0d"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -143,6 +155,12 @@
         "path": ".docs/stories/refuted-build-review-finding-cycles-to-a-needs-hum.md",
         "sha256": "42df5782d06b0815101a4f90eb7ee98d1b0e6a24e02a1b11db1ac8aae161a3d6"
       }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-16-build-review-halts-needs-human-on-the-first-re-rai.md",
+        "sha256": "9ddda886b32296557406f17de8dcff1efa5881c941a49d7f4d6499e6074ebf0d"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -182,11 +200,17 @@
         "Scope of prior open-repeat assertions aligned in place with the approved #3519 exception."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Three earlier story files reconciled under approved exception; clean recheck."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:11:22.281Z"
+    "at": "2026-12-17T01:12:02.649Z"
   }
 }
