@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "slug": "rebase-reports-success-when-its-set-aside-work-cou",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/rebase-reports-success-when-its-set-aside-work-cou.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-09-29-automatic-rebase-flattens-merge-bearing-history.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/rebase-reports-success-when-its-set-aside-work-cou.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/rebase-reports-success-when-its-set-aside-work-cou.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/rebase-reports-success-when-its-set-aside-work-cou.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/rebase-reports-success-when-its-set-aside-work-cou.md"
+    }
+  ]
+}
