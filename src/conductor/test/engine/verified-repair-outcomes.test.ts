@@ -1,4 +1,4 @@
-// Covers: task:16
+// Covers: task:16, task:rem-as-built-R16-4
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -141,12 +141,19 @@ describe('verified repair outcomes', () => {
       deriveVerifiedRepairOutcome({
         grant: {
           ...grant,
+          repairId: baseline.repairId,
           gates: ['architecture_review_as_built'],
           outstandingReferences: ['B', 'C'],
           referenceLinks: { 'as-built:admission:1': 'B', 'as-built:admission:2': 'C' },
         },
         baseline,
         comparisons: [
+          {
+            gate: 'prd_audit',
+            ordinaryPass: true,
+            descendantOfBaseline: true,
+            comparison: undefined,
+          },
           {
             gate: 'architecture_review_as_built',
             ordinaryPass: true,
@@ -163,6 +170,35 @@ describe('verified repair outcomes', () => {
         ],
       }),
     ).toMatchObject({ status: 'passed', closedReferences: ['B', 'C'] });
+  });
+
+  it('leaves the outcome unverified when a completed validation comparison belongs to another repair', () => {
+    const baseline = { ...evidence, repairId: 'admitting-repair' };
+    const foreignIdentity = {
+      featureId: baseline.featureId,
+      repairId: 'another-repair',
+      reviewedRevision: 'b'.repeat(40),
+      gate: 'prd_audit' as const,
+    };
+    const outcome = deriveVerifiedRepairOutcome({
+      grant: { ...grant, repairId: baseline.repairId, gates: ['prd_audit'], outstandingReferences: ['B'] },
+      baseline,
+      comparisons: [
+        {
+          gate: 'prd_audit',
+          ordinaryPass: true,
+          descendantOfBaseline: true,
+          comparison: {
+            identity: foreignIdentity,
+            dispositions: [{ priorReference: 'B', kind: 'closed', closure: foreignIdentity, evidence: 'foreign fix' }],
+            currentLinks: [],
+          },
+        },
+        { gate: 'architecture_review_as_built', ordinaryPass: true, comparison: undefined },
+      ],
+    });
+
+    expect(outcome).toBeUndefined();
   });
 
   it('records partial, no-progress, and a named new blocker without manufacturing a pass', () => {
@@ -183,7 +219,7 @@ describe('verified repair outcomes', () => {
       links: Array<{ findingId: string; priorReference?: string }> = [],
     ) =>
       deriveVerifiedRepairOutcome({
-        grant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
+        grant: { ...grant, repairId: baseline.repairId, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
         baseline,
         comparisons: [
           {
@@ -192,6 +228,7 @@ describe('verified repair outcomes', () => {
             descendantOfBaseline: true,
             comparison: { identity, dispositions, currentLinks: links },
           },
+          { gate: 'architecture_review_as_built', ordinaryPass: true, comparison: undefined },
         ],
       });
     expect(

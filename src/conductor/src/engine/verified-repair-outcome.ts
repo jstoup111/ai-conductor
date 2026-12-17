@@ -1,6 +1,8 @@
 import type { PreviousRepairEvidence, VerifiedRepairGrant, VerifiedRepairOutcome } from './kickback-ledger.js';
 import type { VerifiedRepairComparison } from './verified-repair-comparison.js';
 
+const ORDINARY_REVIEW_GATES = ['prd_audit', 'architecture_review_as_built'] as const;
+
 /** Derive the one durable result from complete, current normal-gate evidence. */
 export function deriveVerifiedRepairOutcome(input: {
   readonly grant: VerifiedRepairGrant;
@@ -20,6 +22,8 @@ export function deriveVerifiedRepairOutcome(input: {
         entry.gate === gate &&
         entry.comparison?.identity.featureId === input.baseline.featureId &&
         entry.comparison.identity.repairId === input.baseline.repairId &&
+        entry.comparison.identity.featureId === input.grant.featureId &&
+        entry.comparison.identity.repairId === input.grant.repairId &&
         entry.descendantOfBaseline === true &&
         entry.comparison.identity.gate === gate,
     ),
@@ -32,7 +36,13 @@ export function deriveVerifiedRepairOutcome(input: {
   // A passed outcome is a statement about normal verification as a whole, not
   // merely about the gate that spent the extension.  A failed sibling verdict
   // must therefore prevent a pass even when that gate had no prior finding.
-  for (const entry of input.comparisons) if (!entry.ordinaryPass) blockers.add(entry.gate);
+  // A grant may be spent by only one gate, but a passed repair result says
+  // that the whole ordinary SHIP verification completed cleanly.  Do not let
+  // a caller omit its sibling verdict and accidentally manufacture a pass.
+  for (const gate of ORDINARY_REVIEW_GATES) {
+    const ordinary = input.comparisons.find((entry) => entry.gate === gate);
+    if (ordinary?.ordinaryPass !== true) blockers.add(gate);
+  }
   for (const entry of matched) {
     const comparison = entry!.comparison!;
     const verifiedClosed = new Set<string>();
