@@ -51,7 +51,10 @@ import { deriveChangedFileReferences } from './build-review-projections.js';
 import {
   captureBuildReviewAggregateCoverage,
   resolveBuildReviewCatalogContentDigests,
+  type BuildReviewCustomPolicySelection,
 } from './build-review-aggregate-coverage.js';
+import { digestInstalledReviewPolicyBundle } from './build-review-policy-bundle.js';
+import { resolveInstalledReviewPolicyCatalog } from './build-review-policy-resolver.js';
 import type { ProviderModelPolicy } from './provider-model-policy.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
@@ -108,6 +111,32 @@ function relevantInputPath(identity: unknown): string | null {
   const separator = identity.lastIndexOf('@');
   const path = separator > 0 ? identity.slice(0, separator) : '';
   return path && !path.startsWith('/') && !path.split('/').includes('..') ? path : null;
+}
+
+function customPolicySelectionFromCoverage(
+  coverage: ReviewCoverage,
+  rubric: string,
+): Omit<BuildReviewCustomPolicySelection, 'bundleDigest'> | null {
+  const prefix = 'policy:';
+  const values = new Set(
+    coverage.units
+      .filter((unit) => unit.key.split(':', 1)[0] === rubric)
+      .flatMap((unit) => unit.references)
+      .filter((reference) => reference.kind === 'artifact' && reference.value.startsWith(prefix))
+      .map((reference) => reference.value),
+  );
+  if (values.size !== 1) return null;
+  const [value] = values;
+  const parts = value.slice(prefix.length).split(':');
+  const [provider, source, ...skillParts] = parts;
+  const skill = skillParts.join(':');
+  if (
+    !nonEmptyString(provider) ||
+    !nonEmptyString(skill) ||
+    (source !== 'project' && source !== 'global' && source !== 'plugin')
+  )
+    return null;
+  return { provider, source, skill };
 }
 
 function parsedGateVerdict(value: unknown): GateVerdict | null {
@@ -276,14 +305,6 @@ export async function currentGateReviewCoverageBinding(
       inspectTestSuite: async () => ({ status: 'CURRENT', evidence: {} as never }),
       ...(child === undefined ? {} : { childBase: { slug: coverage.scope.feature, child } }),
     });
-    // The writer binds the complete effective catalog, including a disabled
-    // or non-participating member.  Rebuild the same inventory here rather
-    // than narrowing it to this replay's participating members: changing a
-    // declared policy must invalidate authority even when this particular
-    // diff happens not to select that rubric.
-    const effectiveCatalog = buildReviewConfig.catalog;
-    const contentDigests = await resolveBuildReviewCatalogContentDigests(projectRoot, effectiveCatalog);
-    if (contentDigests === undefined) return null;
     const storedRubrics = new Set(
       coverage.units.map((unit) => unit.key.split(':', 1)[0]).filter((id) => id.length > 0),
     );
@@ -291,7 +312,38 @@ export async function currentGateReviewCoverageBinding(
     // branch evidence.  The full catalog still contributes to the policy
     // binding below, while the unit inventory must not invent a judgment for
     // a configured member that did not participate in the stored pass.
-    const catalogForUnits = effectiveCatalog.filter((entry) => storedRubrics.has(entry.id));
+    const catalogForUnits = buildReviewConfig.catalog.filter((entry) => storedRubrics.has(entry.id));
+    const customSelections = new Map<string, BuildReviewCustomPolicySelection>();
+    const { productionBuildReviewPolicyCatalog } = await import('./step-runners.js');
+    const policyCatalog = productionBuildReviewPolicyCatalog(projectRoot);
+    for (const entry of catalogForUnits) {
+      if (entry.kind !== 'custom') continue;
+      const selection = customPolicySelectionFromCoverage(coverage, entry.id);
+      if (
+        selection === null ||
+        selection.skill !== entry.skill ||
+        (entry.source !== undefined && entry.source !== selection.source)
+      )
+        return null;
+      // Resolve through the same provider-qualified catalog the reviewer
+      // used.  The stored tuple chooses a selection; its stored digest is
+      // never copied into the current authority side.
+      const catalog = await policyCatalog({ provider: selection.provider, entry, skill: entry.skill });
+      const resolved = resolveInstalledReviewPolicyCatalog({ skill: entry.skill, source: selection.source }, catalog);
+      if (resolved.kind === 'failure') return null;
+      const policy = {
+        ...resolved.policy,
+        declaredDependencies: [...new Set([...resolved.policy.declaredDependencies, ...entry.resources])],
+      };
+      const bundleDigest = await digestInstalledReviewPolicyBundle(policy);
+      customSelections.set(entry.id, { ...selection, bundleDigest });
+    }
+    const contentDigests = await resolveBuildReviewCatalogContentDigests(
+      projectRoot,
+      catalogForUnits,
+      customSelections,
+    );
+    if (contentDigests === undefined) return null;
     const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
     const units = catalogForUnits.flatMap((entry) =>
       changes.flatMap((change) =>
@@ -321,7 +373,7 @@ export async function currentGateReviewCoverageBinding(
         },
         attempt: coverage.attempt,
         engineContentStamp: currentEngineContentStamp,
-        catalog: effectiveCatalog,
+        catalog: catalogForUnits,
         contentDigests,
       }) ?? null
     );

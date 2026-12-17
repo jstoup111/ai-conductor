@@ -12,13 +12,32 @@ import { captureReviewCoverage, type ReviewCoverage, type ReviewCoverageInventor
  */
 export const BUILD_REVIEW_AGGREGATE_BINDING_VERSION = 'build-review-aggregate-v4';
 
+/**
+ * The selected custom package is part of the policy binding.  A semantic
+ * skill name on its own is deliberately insufficient: two providers (or two
+ * origins under one provider) can expose the same name with different bytes.
+ * The writer gets this from the package it actually captured; replay resolves
+ * the same tuple again before it compares the digest.
+ */
+export interface BuildReviewCustomPolicySelection {
+  readonly provider: string;
+  readonly source: 'project' | 'global' | 'plugin';
+  readonly skill: string;
+  readonly bundleDigest: string;
+}
+
+export interface BuildReviewCatalogContentBinding {
+  readonly digest: string;
+  readonly selection?: BuildReviewCustomPolicySelection;
+}
+
 function digest(value: unknown): string {
   return `sha256:${createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex')}`;
 }
 
 function completeCatalogDeclaration(
   catalog: readonly ResolvedBuildReviewCatalogEntry[],
-  contentDigests: ReadonlyMap<string, string>,
+  contentDigests: ReadonlyMap<string, BuildReviewCatalogContentBinding>,
 ) {
   return catalog.map((entry) =>
     entry.kind === 'custom'
@@ -31,7 +50,16 @@ function completeCatalogDeclaration(
           resources: [...entry.resources],
           ...(entry.source === undefined ? {} : { source: entry.source }),
           contract: entry.contract,
-          contentDigest: contentDigests.get(entry.id),
+          contentDigest: contentDigests.get(entry.id)?.digest,
+          ...(contentDigests.get(entry.id)?.selection === undefined
+            ? {}
+            : {
+                selection: {
+                  provider: contentDigests.get(entry.id)!.selection!.provider,
+                  source: contentDigests.get(entry.id)!.selection!.source,
+                  skill: contentDigests.get(entry.id)!.selection!.skill,
+                },
+              }),
         }
       : {
           id: entry.id,
@@ -39,7 +67,7 @@ function completeCatalogDeclaration(
           policy: entry.policy,
           skill: getBuildReviewRubricDescriptor(entry.id).skillName,
           contract: getBuildReviewRubricDescriptor(entry.id).contract,
-          contentDigest: contentDigests.get(entry.id),
+          contentDigest: contentDigests.get(entry.id)?.digest,
         },
   );
 }
@@ -56,12 +84,13 @@ function completeCatalogDeclaration(
 export async function resolveBuildReviewCatalogContentDigests(
   _projectRoot: string,
   catalog: readonly ResolvedBuildReviewCatalogEntry[],
-): Promise<ReadonlyMap<string, string> | undefined> {
-  const digests = new Map<string, string>();
+  customSelections: ReadonlyMap<string, BuildReviewCustomPolicySelection> = new Map(),
+): Promise<ReadonlyMap<string, BuildReviewCatalogContentBinding> | undefined> {
+  const digests = new Map<string, BuildReviewCatalogContentBinding>();
   const harnessRoot = await resolveHarnessRoot();
   for (const entry of catalog) {
     try {
-      const value =
+      const builtinDigest =
         entry.kind === 'builtin'
           ? harnessRoot === null
             ? undefined
@@ -69,8 +98,22 @@ export async function resolveBuildReviewCatalogContentDigests(
                 .update(await readBuildReviewRubricSkill(harnessRoot, entry.id), 'utf8')
                 .digest('hex')}`
           : undefined;
-      if (value === undefined || value === 'unavailable') return undefined;
-      digests.set(entry.id, value);
+      if (entry.kind === 'builtin') {
+        if (builtinDigest === undefined || builtinDigest === 'unavailable') return undefined;
+        digests.set(entry.id, { digest: builtinDigest });
+        continue;
+      }
+      const selection = customSelections.get(entry.id);
+      // Do not rediscover a policy by semantic name at the writer boundary.
+      // The only authority here is the exact package selected by its provider
+      // candidate and captured for this lap.
+      if (
+        selection === undefined ||
+        selection.skill !== entry.skill ||
+        (entry.source !== undefined && selection.source !== entry.source)
+      )
+        return undefined;
+      digests.set(entry.id, { digest: selection.bundleDigest, selection });
     } catch {
       return undefined;
     }
@@ -85,9 +128,30 @@ export function captureBuildReviewAggregateCoverage(input: {
   readonly engineContentStamp: string;
   readonly catalog: readonly ResolvedBuildReviewCatalogEntry[];
   /** Every declared policy is content-bound. */
-  readonly contentDigests: ReadonlyMap<string, string>;
+  readonly contentDigests: ReadonlyMap<string, BuildReviewCatalogContentBinding>;
 }): ReviewCoverage | undefined {
-  const units = input.inventory.units.map((unit) => ({ ...unit, dependencies: unit.dependencies ?? [] }));
+  const units = input.inventory.units.map((unit) => {
+    const rubric = unit.key.split(':', 1)[0] ?? '';
+    const selection = input.contentDigests.get(rubric)?.selection;
+    // Retain the selection tuple in the inventory, rather than the package
+    // path. Replay needs provider/source/semantic identity to resolve the
+    // current package through the normal provider catalog, while paths from a
+    // prior candidate home are neither stable nor authority.
+    const selectionReference =
+      selection === undefined
+        ? []
+        : [
+            {
+              kind: 'artifact' as const,
+              value: `policy:${selection.provider}:${selection.source}:${selection.skill}`,
+            },
+          ];
+    return {
+      ...unit,
+      dependencies: unit.dependencies ?? [],
+      references: [...unit.references, ...selectionReference],
+    };
+  });
   if (units.length === 0 || new Set(units.map((unit) => unit.key)).size !== units.length) return undefined;
   if (input.catalog.some((entry) => input.contentDigests.get(entry.id) === undefined)) return undefined;
   const declaration = completeCatalogDeclaration(input.catalog, input.contentDigests);

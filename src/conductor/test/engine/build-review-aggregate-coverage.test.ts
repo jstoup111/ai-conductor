@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 
-import { captureBuildReviewAggregateCoverage } from '../../src/engine/build-review-aggregate-coverage.js';
+import {
+  captureBuildReviewAggregateCoverage,
+  type BuildReviewCatalogContentBinding,
+} from '../../src/engine/build-review-aggregate-coverage.js';
 import { resolveBuildReviewConfig } from '../../src/engine/resolved-config.js';
 import { compareReviewCoverage } from '../../src/engine/review-coverage.js';
 
@@ -25,10 +28,20 @@ function binding(
     attempt: 'lap-1',
     engineContentStamp: stamp,
     catalog,
-    contentDigests: new Map(
+    contentDigests: new Map<string, BuildReviewCatalogContentBinding>(
       catalog.map((entry) => [
         entry.id,
-        `sha256:${createHash('sha256').update(`${entry.id}:${contentSuffix}`).digest('hex')}`,
+        entry.kind === 'custom'
+          ? {
+              digest: `sha256:${createHash('sha256').update(`${entry.id}:${contentSuffix}`).digest('hex')}`,
+              selection: {
+                provider: 'claude',
+                source: (entry.source ?? 'project') as 'project' | 'global' | 'plugin',
+                skill: entry.skill,
+                bundleDigest: `sha256:${createHash('sha256').update(`${entry.id}:${contentSuffix}`).digest('hex')}`,
+              },
+            }
+          : { digest: `sha256:${createHash('sha256').update(`${entry.id}:${contentSuffix}`).digest('hex')}` },
       ]),
     ),
   });

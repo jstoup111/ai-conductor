@@ -213,14 +213,12 @@ function isProductionComponent(path: string): boolean {
 async function buildAssignment(
   worktree: string,
   git: GitRunner,
-  range: string,
   changedFiles: readonly AsBuiltProjection['diff']['changedFiles'][number][],
   policy: AsBuiltPolicy,
   governingAdrs: readonly AsBuiltProjection['governingAdrs'][number][],
   diagrams: readonly string[],
 ): Promise<AsBuiltAssignment> {
   const components = changedFiles.map((file) => file.path).filter(isProductionComponent);
-  const fallback = components.length === 0 ? ['<global>'] : [...new Set(components)].sort();
   const digestFor = async (path: string): Promise<string> => {
     try {
       return `sha256:${createHash('sha256')
@@ -230,18 +228,17 @@ async function buildAssignment(
       return `sha256:${createHash('sha256').update(`absent:${path}`).digest('hex')}`;
     }
   };
-  const sourceContributionDigest = async (path: string): Promise<string> => {
-    const result = await git(['diff', '--no-color', '--no-ext-diff', '--binary', '--unified=0', range, '--', path]);
-    if (result.exitCode !== 0) return `sha256:${createHash('sha256').update(`unavailable:${path}`).digest('hex')}`;
-    const normalized = result.stdout
-      .split('\n')
-      .filter((line) => !line.startsWith('index '))
-      .map((line) => (line.startsWith('@@') ? line.replace(/^@@[^@]*@@/, '@@') : line))
-      .join('\n');
-    return `sha256:${createHash('sha256').update(normalized).digest('hex')}`;
-  };
   const files = await git(['ls-files', '-z']);
   const sourceFiles = files.exitCode === 0 ? files.stdout.split('\0').filter(isProductionComponent) : [];
+  // A caller inventory that cannot be enumerated cannot prove component
+  // independence. Keep the per-component inventory for reviewer context and
+  // add the existing global obligation so the runner widens this lap.
+  const fallback =
+    components.length === 0
+      ? ['<global>']
+      : files.exitCode === 0
+        ? [...new Set(components)].sort()
+        : [...new Set([...components, '<global>'])].sort();
   const relativeImportTargets = (source: string): readonly string[] =>
     // Capture static side-effect imports as well as `from`, dynamic import,
     // and require forms.  TypeScript sources conventionally spell their
@@ -262,28 +259,11 @@ async function buildAssignment(
     ];
     return candidates.some((candidate) => relative(worktree, candidate).replaceAll('\\', '/') === component);
   };
-  const callerSupportDigest = async (path: string, source: string, targets: readonly string[]): Promise<string> => {
-    // Keep the caller's own feature contribution and only the import/use
-    // content that establishes reachability.  A line shift or unrelated
-    // upstream edit therefore does not reopen a proven component; an edit to
-    // the import or a use does.  If we cannot recover a usable local name,
-    // bind the entire caller conservatively.
-    const importedLines = source.split('\n').filter((line) => targets.some((target) => line.includes(target)));
-    const bindings = importedLines.flatMap((line) => {
-      const from = line.match(/import\s+(.+?)\s+from\s+['"]/);
-      if (!from) return [];
-      return (from[1]!.match(/[A-Za-z_$][\w$]*/g) ?? []).filter((name) => !['type', 'as', 'default'].includes(name));
-    });
-    if (importedLines.length === 0 || bindings.length === 0) return digestFor(path);
-    const supportLines = source
-      .split('\n')
-      .filter(
-        (line) => importedLines.includes(line) || bindings.some((binding) => new RegExp(`\\b${binding}\\b`).test(line)),
-      );
-    if (supportLines.length === 0) return digestFor(path);
-    return `sha256:${createHash('sha256')
-      .update(JSON.stringify({ contribution: await sourceContributionDigest(path), support: supportLines }))
-      .digest('hex')}`;
+  const callerSupportDigest = async (path: string): Promise<string> => {
+    // Caller content, not its feature-range patch, is the replay authority.
+    // A supporting caller may change on the new base without appearing in the
+    // feature diff; its full content digest must still reopen the component.
+    return digestFor(path);
   };
   const supportFor = async (component: string): Promise<AsBuiltObligationReference[]> => {
     if (component === '<global>') return [];
@@ -304,13 +284,10 @@ async function buildAssignment(
       callers
         .filter((caller): caller is { path: string; source: string; targets: string[] } => caller !== undefined)
         .sort((left, right) => left.path.localeCompare(right.path))
-        .map(
-          async (caller) =>
-            [caller.path, await callerSupportDigest(caller.path, caller.source, caller.targets)] as const,
-        ),
+        .map(async (caller) => [caller.path, await callerSupportDigest(caller.path)] as const),
     );
     const references: AsBuiltObligationReference[] = [
-      { kind: 'source', path: component, digest: await sourceContributionDigest(component) },
+      { kind: 'source', path: component, digest: await digestFor(component) },
     ];
     // The aggregate is complete (every caller path and support digest is
     // represented), but keeps a legitimate high-fan-out component within the
@@ -650,7 +627,7 @@ export async function buildAsBuiltProjection(
   }
   const diff = projectDiff(hunks.stdout, limits);
   if (!diff.ok) return { ok: false, fault: { dimension: 'diff', detail: diff.detail } };
-  const assignment = await buildAssignment(worktree, git, range, changedFiles, policy, governingAdrs, diagrams);
+  const assignment = await buildAssignment(worktree, git, changedFiles, policy, governingAdrs, diagrams);
   const assignmentBytes = utf8Bytes(JSON.stringify(assignment));
   if (assignmentBytes > limits.assignmentBytes)
     return projectionLimitFault('assignment', assignmentBytes, limits.assignmentBytes);

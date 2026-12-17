@@ -8113,13 +8113,38 @@ export class DefaultStepRunner implements StepRunner {
       modelCliOverride: this.modelOverride,
       effortCliOverride: this.effortOverride,
     });
-    const contentDigests = await resolveBuildReviewCatalogContentDigests(this.projectDir, effective.catalog);
+    // A custom policy is selected and captured inside its actual provider
+    // candidate.  Bind that exact selection here; looking it up again by
+    // semantic name could accidentally hash another provider's package.
+    const customSelections = new Map<
+      string,
+      import('./build-review-aggregate-coverage.js').BuildReviewCustomPolicySelection
+    >();
+    for (const [rubric, member] of Object.entries(aggregate.customResults ?? {})) {
+      const descriptor = member.descriptor;
+      if (descriptor === undefined) continue;
+      customSelections.set(rubric, {
+        provider: descriptor.producer.provider,
+        source: descriptor.installation.source,
+        skill: descriptor.semanticSkill,
+        bundleDigest: descriptor.effectivePolicy.bundleDigest,
+      });
+    }
+    // A configured custom rubric that did not participate in this lap has no
+    // judged package selection.  It must not erase reusable authority for the
+    // rubrics that did participate; those selections are bound below.
+    const catalogForCoverage = effective.catalog.filter((entry) => rubricIds.includes(entry.id));
+    const contentDigests = await resolveBuildReviewCatalogContentDigests(
+      this.projectDir,
+      catalogForCoverage,
+      customSelections,
+    );
     if (contentDigests === undefined) return undefined;
     return captureBuildReviewAggregateCoverage({
       inventory: { scope: first.scope, base: first.base, head: first.head, units },
       attempt: String(aggregate.lapId),
       engineContentStamp: first.engineContentStamp!,
-      catalog: effective.catalog,
+      catalog: catalogForCoverage,
       contentDigests,
     });
   }
