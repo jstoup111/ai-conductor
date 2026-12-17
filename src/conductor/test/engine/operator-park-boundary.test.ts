@@ -841,7 +841,10 @@ describe('operator park boundary contract', () => {
     // every non-consuming and ordinary retry branch to that same loop entry.
     const conductorSource = await readFile(new URL('../../src/engine/conductor.ts', import.meta.url), 'utf8');
     const serialLoopStart = conductorSource.indexOf('while (attempt < stepMaxRetries) {');
-    const serialLoopEnd = conductorSource.indexOf('\n\n        if (succeeded &&', serialLoopStart);
+    const serialLoopEnd = conductorSource.indexOf(
+      "\n\n        if (step.name === 'architecture_review_as_built')",
+      serialLoopStart,
+    );
     expect(serialLoopStart).toBeGreaterThan(-1);
     expect(serialLoopEnd).toBeGreaterThan(serialLoopStart);
     const serialLoop = conductorSource.slice(serialLoopStart, serialLoopEnd);
