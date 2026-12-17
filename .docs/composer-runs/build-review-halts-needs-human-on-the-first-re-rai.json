@@ -39,6 +39,30 @@
           "sha256": "50b92f60818df8c25d55995b9eccb16421e6f2414276d6b25e6d40ad7e6518d4"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T01:09:00.792Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-08-29-build-review-remediate-case-adjudication.md",
+          "sha256": "2f93a78bc9b9a4d99d0a35ced981b7913808d23a6253648821cd36df57957745"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md",
+          "sha256": "f441a74740f6c1df60b2afc038b4c419567e0c3c866c3402724e347ba886ce50"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-20-operator-acceptance-is-durable-case-state.md",
+          "sha256": "72521cfd1e231310e9f5dc427a747192120a78bfca9e6f4a7e60cccd9cea13d5"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-16-build-review-halts-needs-human-on-the-first-re-rai.md",
+          "sha256": "b12415ce4ef04594e29f3a9bc557bacc0a1d3ea1f623d88ac74b87bb3117ecd0"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +82,24 @@
       {
         "path": ".docs/architecture/build-review-halts-needs-human-on-the-first-re-rai.md",
         "sha256": "50b92f60818df8c25d55995b9eccb16421e6f2414276d6b25e6d40ad7e6518d4"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-08-29-build-review-remediate-case-adjudication.md",
+        "sha256": "2f93a78bc9b9a4d99d0a35ced981b7913808d23a6253648821cd36df57957745"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md",
+        "sha256": "f441a74740f6c1df60b2afc038b4c419567e0c3c866c3402724e347ba886ce50"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-20-operator-acceptance-is-durable-case-state.md",
+        "sha256": "72521cfd1e231310e9f5dc427a747192120a78bfca9e6f4a7e60cccd9cea13d5"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-16-build-review-halts-needs-human-on-the-first-re-rai.md",
+        "sha256": "b12415ce4ef04594e29f3a9bc557bacc0a1d3ea1f623d88ac74b87bb3117ecd0"
       }
     ]
   },
@@ -86,11 +128,17 @@
         "Atomic handoff only for fully accounted work. Transfer grants no acceptance. Report both IDs and total attempt on application. Mermaid check passed."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Approved amendments for evidence, one-owner transfer, durable event delivery and shared three-attempt ceiling."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:07:21.454Z"
+    "at": "2026-12-17T01:09:00.792Z"
   }
 }
