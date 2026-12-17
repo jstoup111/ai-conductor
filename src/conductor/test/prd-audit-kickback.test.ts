@@ -889,7 +889,12 @@ const OVER_SCOPE_SUMMARY = 'The change adds behavior beyond the approved plan.';
  * fixture can assert byte-identity rather than substring drift.
  */
 function refusedReworkFallbackBody(criterion: string, summary = OVER_SCOPE_SUMMARY): string {
-  const refused = { criterion, summary, relation: 'outside-visible' as const };
+  const refused = {
+    criterion,
+    summary,
+    relation: 'outside-visible' as const,
+    pendingReason: 'No applicable explicit policy rule.',
+  };
   return renderPrdAuditScopeHalt(
     `OVER_SCOPE visible behavior on ${criterion}.`,
     renderOverScopeDecisionBlock([refused], [refused], []),

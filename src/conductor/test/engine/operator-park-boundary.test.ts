@@ -129,7 +129,7 @@ describe('operator park boundary contract', () => {
     const buildReviewAdjudicationDispatch =
       /const dispatched = await this\.stepRunner\.run\('remediate', state, \{\s*retryReason: `Adjudicate this complete build-review context only; write \$\{requestedMode\} remediation output\.\\n\$\{JSON\.stringify\(context\)\}`,\s*\}\);/g;
     const prdPolicyApplicabilityDispatch =
-      /const assessment = await this\.stepRunner\.run\('remediate', state \?\? \(\{\} as ConductState\), \{\s*remediationRequest: \{\s*mode: 'prd-policy-applicability',\s*projection: JSON\.stringify\(\{\s*findings: eligible\.map\(\(finding\) => \(\{ id: finding\.criterion, behaviors: \[finding\.evidence\] \}\)\),\s*rules: baseRules\.map\(\(rule\) => \(\{ id: rule\.id, passage: rule\.passage \}\)\),\s*\}\),\s*nativeSchema: PRD_POLICY_APPLICABILITY_SCHEMA,\s*\},\s*\}\);/g;
+      /const assessment = await this\.stepRunner\.run\('remediate', state \?\? \(\{\} as ConductState\), \{\s*remediationRequest: \{\s*mode: 'prd-policy-applicability',\s*projection: JSON\.stringify\(\{\s*findings: applicabilityFindings,\s*rules: baseRules\.map\(\(rule\) => \(\{ id: rule\.id, passage: rule\.passage \}\)\),\s*\}\),\s*nativeSchema: PRD_POLICY_APPLICABILITY_SCHEMA,\s*\},\s*\}\);/g;
     // A string entry matches the exact statement text; a RegExp entry matches
     // the executionContext-reshaped helper dispatches whose option objects span
     // several lines. Either way the primitive must sit at the matched offset.

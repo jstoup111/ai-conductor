@@ -1,6 +1,6 @@
 // Covers: task:5
 import { describe, expect, it } from 'vitest';
-import { extractProposedPolicyQuantity } from '../../src/engine/conductor.js';
+import { extractProposedPolicyQuantity } from '../../src/engine/prd-policy-quantity.js';
 
 describe('proposed PRD policy quantities', () => {
   it('selects the destination quantity for the matched setting across normal and hyphenated forms', () => {

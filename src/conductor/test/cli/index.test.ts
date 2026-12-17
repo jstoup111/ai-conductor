@@ -83,6 +83,7 @@ const VISIBLE_PRE_DISPATCH_COMMANDS = [
   'build-auth-status',
   'halt-issues',
   'plan-protected-targets',
+  'prd-policy-revise',
   'stack',
   'monitor',
   'daemon',
