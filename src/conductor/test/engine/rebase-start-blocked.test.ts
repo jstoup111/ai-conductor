@@ -115,6 +115,46 @@ describe('engine/rebase — refusal before rebase starts', () => {
     }
   });
 
+  // Covers: S1.2, task:1
+  it('halts a completed replay when autostash restoration leaves an unmerged index', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-autostash-'));
+    const g = (args: string[]) => execFile('git', args, { cwd: root });
+    try {
+      await g(['init', '-q', '-b', 'main']);
+      await g(['config', 'user.email', 't@example.test']);
+      await g(['config', 'user.name', 'Test']);
+      await writeFile(join(root, 'shared.txt'), 'initial\n');
+      await writeFile(join(root, 'feature.txt'), 'initial\n');
+      await g(['add', '.']);
+      await g(['commit', '-q', '-m', 'initial']);
+      await g(['checkout', '-q', '-b', 'feature']);
+      await writeFile(join(root, 'feature.txt'), 'feature\n');
+      await g(['commit', '-q', '-am', 'feature']);
+      await g(['checkout', '-q', 'main']);
+      await writeFile(join(root, 'shared.txt'), 'base\n');
+      await g(['commit', '-q', '-am', 'base']);
+      await g(['checkout', '-q', 'feature']);
+      await writeFile(join(root, 'shared.txt'), 'local dirty\n');
+
+      let translated = 0;
+      const outcome = await performRebase(makeGitRunner(root), root, 'main', {
+        translateAfterRebase: async () => { translated += 1; },
+      });
+      const stash = (await g(['rev-parse', 'refs/stash'])).stdout.trim();
+
+      expect(outcome).toMatchObject({
+        kind: 'conflict_halt',
+        conflicts: ['shared.txt'],
+        resumeShape: 'completed-rebase',
+      });
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).toContain(`saved autostash: ${stash}`);
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).toContain('affected paths: shared.txt');
+      expect(translated).toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('conservatively revalidates aggregate gates for a healed review-input delta whose prior PASS lacks evidence', async () => {
     const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-git-'));
     const g = (args: string[]) => execFile('git', args, { cwd: root });

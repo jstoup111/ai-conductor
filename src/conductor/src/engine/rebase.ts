@@ -569,6 +569,64 @@ export async function conflictedFiles(git: GitRunner): Promise<string[]> {
 }
 
 /**
+ * Check the result of Git restoring an autostash after a replay that itself
+ * exited successfully.  `conflictedFiles` deliberately degrades a failed
+ * probe to an empty list for callers inspecting an ordinary paused rebase;
+ * that is unsafe here: this check decides whether a completed replay may be
+ * certified at all.
+ */
+async function verifyAutostashRestoration(
+  git: GitRunner,
+  replay: GitResult,
+): Promise<{ ok: true } | { ok: false; conflicts: string[]; reason: string }> {
+  const index = await git(['diff', '--name-only', '-z', '--diff-filter=U']);
+  if (index.exitCode !== 0) {
+    return { ok: false, conflicts: [], reason: `could not verify autostash restoration index (git diff exit ${index.exitCode})` };
+  }
+  const conflicts = index.stdout.split('\0').filter(Boolean);
+  const output = `${replay.stdout}\n${replay.stderr}`;
+  const created = [...output.matchAll(/^Created autostash:\s*([0-9a-f]+)\s*$/gim)].at(-1)?.[1];
+  const restorationFailed = /(?:Applying autostash resulted in conflicts|could not apply autostash)/i.test(output);
+
+  if (!created) {
+    if (conflicts.length > 0 || restorationFailed) {
+      return {
+        ok: false,
+        conflicts,
+        reason: restorationFailed
+          ? 'could not identify the saved autostash after restoration failed'
+          : 'unmerged index remains after replay; no autostash identity was reported',
+      };
+    }
+    return { ok: true };
+  }
+
+  if (!/^[0-9a-f]+$/i.test(created)) {
+    return { ok: false, conflicts, reason: 'could not verify the reported autostash object ID' };
+  }
+  const resolved = await git(['rev-parse', '--verify', `${created}^{commit}`]);
+  const stashId = resolved.exitCode === 0 ? resolved.stdout.trim() : '';
+  if (!/^[0-9a-f]{40,}$/i.test(stashId)) {
+    return { ok: false, conflicts, reason: 'could not resolve the reported autostash object ID' };
+  }
+  const stashes = await git(['stash', 'list', '--format=%H']);
+  if (stashes.exitCode !== 0) {
+    return { ok: false, conflicts, reason: `could not verify whether saved autostash ${stashId} remains (git stash list exit ${stashes.exitCode})` };
+  }
+  const retained = stashes.stdout.split(/\r?\n/).map((line) => line.trim()).includes(stashId);
+  if (conflicts.length > 0 || restorationFailed || retained) {
+    const details = [
+      conflicts.length > 0 ? `affected paths: ${conflicts.join(', ')}` : undefined,
+      `saved autostash: ${stashId}`,
+      retained ? 'saved autostash remains in stash list' : undefined,
+      restorationFailed ? 'Git reported autostash restoration failure' : undefined,
+    ].filter(Boolean);
+    return { ok: false, conflicts, reason: details.join('; ') };
+  }
+  return { ok: true };
+}
+
+/**
  * Is a rebase paused mid-flight? True when git's rebase state directory
  * (`rebase-merge` or `rebase-apply`) exists for this worktree. This catches an
  * in-progress rebase even when the operator staged the resolution (`git add`)
@@ -1767,7 +1825,6 @@ export async function performRebase(
     if (flatten) await opts.translateAfterRebase(git, projectRoot, ontoSha, preTree, head, flatten);
     else await opts.translateAfterRebase(git, projectRoot, ontoSha, preTree, head);
   };
-
   // `--autostash`: a daemon build/lint step can leave uncommitted changes in the
   // worktree (e.g. a formatter dropping an unused import without committing).
   // Plain `git rebase` refuses with "cannot rebase: You have unstaged changes",
@@ -1792,7 +1849,26 @@ export async function performRebase(
   }
   const rebaseArgs = replayStart.rebaseArgs;
   const rebase = replayStart.result;
+  const haltFailedRestoration = async (
+    result: GitResult,
+    quarantine?: RebaseQuarantine,
+  ): Promise<RebaseOutcome | undefined> => {
+    const restoration = await verifyAutostashRestoration(git, result);
+    if (restoration.ok) return undefined;
+    return attachReplaySeed({
+      kind: 'conflict_halt',
+      conflicts: restoration.conflicts,
+      reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}`,
+      resumeShape: 'completed-rebase',
+      ...(quarantine === undefined ? {} : { quarantine }),
+      ...(replayStart.flatten
+        ? { flatten: replayStart.flatten, expectedSubjects: replayStart.expectedSubjects }
+        : {}),
+    });
+  };
   if (rebase.exitCode === 0) {
+    const restorationHalt = await haltFailedRestoration(rebase);
+    if (restorationHalt) return restorationHalt;
     const outcome = await classifyClean(git, preTree, mergeBase, projectRoot, baseSha);
     // Every clean rebase that reaches here rewrites commit shas (the parent
     // changed), regardless of whether classifyClean's code-path heuristic
@@ -1823,6 +1899,8 @@ export async function performRebase(
           quarantine = { paths: confirmed, directory };
           const retry = await git(rebaseArgs);
           if (retry.exitCode === 0) {
+            const restorationHalt = await haltFailedRestoration(retry, quarantine);
+            if (restorationHalt) return restorationHalt;
             const outcome = await classifyClean(git, preTree, mergeBase, projectRoot, baseSha);
             await translateCompletedRebase(replayStart.flatten);
             return attachReplayIdentity({
