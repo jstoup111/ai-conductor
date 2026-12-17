@@ -269,61 +269,72 @@ describe('classifyReplayGateInvalidation coverage authority', () => {
     ['engine stamp', { engineContentStamp: 'b'.repeat(12) }],
     ['policy bundle', { bundle: 'rubric-v2' }],
     ['projection contract', { contractVersion: 'contract-v2' }],
-  ])('requires full review with no carry for every affected gate when identical replay coverage changes only its %s', (_name, changed) => {
-    const result = classifyReplayGateInvalidation(
-      [],
-      [],
-      false,
-      replay,
-      [],
-      Object.fromEntries(
-        replayReviewedGates.map((gate) => {
-          const current = coverageFor(gate);
-          return [gate, { prior: { ...current, ...changed }, current }];
-        }),
-      ),
-    );
+  ])(
+    'requires full review with no carry for every affected gate when identical replay coverage changes only its %s',
+    (_name, changed) => {
+      const result = classifyReplayGateInvalidation(
+        [],
+        [],
+        false,
+        replay,
+        [],
+        Object.fromEntries(
+          replayReviewedGates.map((gate) => {
+            const current = coverageFor(gate);
+            return [gate, { prior: { ...current, ...changed }, current }];
+          }),
+        ),
+      );
 
-    expectFullReplayReview(result);
-  });
+      expectFullReplayReview(result);
+    },
+  );
 
   // Covers: task:2
   it.each([
     ['legacy record', (value: ReturnType<typeof coverageFor>) => ({ ...value, engineContentStamp: undefined })],
     ['unreadable evidence', () => '{"coverage":'],
-    ['missing Git object', (value: ReturnType<typeof coverageFor>) => ({
-      ...value,
-      units: [{ key: 'unit-a', references: [{ kind: 'git-object', value: 'e'.repeat(39) }] }],
-    })],
-    ['out-of-scope reference', (value: ReturnType<typeof coverageFor>) => ({
-      ...value,
-      units: [{ key: 'unit-a', references: [{ kind: 'artifact', value: '../outside' }] }],
-    })],
+    [
+      'missing Git object',
+      (value: ReturnType<typeof coverageFor>) => ({
+        ...value,
+        units: [{ key: 'unit-a', references: [{ kind: 'git-object', value: 'e'.repeat(39) }] }],
+      }),
+    ],
+    [
+      'out-of-scope reference',
+      (value: ReturnType<typeof coverageFor>) => ({
+        ...value,
+        units: [{ key: 'unit-a', references: [{ kind: 'artifact', value: '../outside' }] }],
+      }),
+    ],
     ['truncated input', (value: ReturnType<typeof coverageFor>) => ({ ...value, units: [] })],
-    ['incomplete index', (value: ReturnType<typeof coverageFor>) => ({
-      ...value,
-      units: [{ ...value.units[0], dependencies: ['missing-unit'] }],
-    })],
+    [
+      'incomplete index',
+      (value: ReturnType<typeof coverageFor>) => ({
+        ...value,
+        units: [{ ...value.units[0], dependencies: ['missing-unit'] }],
+      }),
+    ],
   ])('requires full verification with no partial reuse when replay authority has %s', (_name, malformed) => {
-    const result = classifyReplayGateInvalidation(
-      [],
-      [],
-      false,
-      replay,
-      [],
-      coverageForEveryReplayReview(malformed),
-    );
+    const result = classifyReplayGateInvalidation([], [], false, replay, [], coverageForEveryReplayReview(malformed));
 
     expectFullReplayReview(result);
   });
 
   // Covers: task:2
   it('requires full verification with no partial reuse when the replay itself is unproved', () => {
-    const result = classifyReplayGateInvalidation([], [], false, {
-      kind: 'unproved',
-      identity: replay.identity,
-      reason: 'fixture cannot reconstruct the completed tree',
-    }, []);
+    const result = classifyReplayGateInvalidation(
+      [],
+      [],
+      false,
+      {
+        kind: 'unproved',
+        identity: replay.identity,
+        reason: 'fixture cannot reconstruct the completed tree',
+      },
+      [],
+    );
 
     expect(result.invalidated).toEqual(expect.arrayContaining([...replayReviewedGates]));
     for (const gate of replayReviewedGates) {

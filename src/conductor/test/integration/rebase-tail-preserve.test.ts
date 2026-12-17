@@ -591,7 +591,9 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
       // A rebase that carries all three passes must order neither a fresh
       // reviewer nor a partial regrade. `kickedBack` is the driver's complete
       // dispatch order, so this is the observable zero-review boundary.
-      expect(decision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
+      expect(decision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual(
+        [],
+      );
     }
 
     async function expectPreservedPasses(operationId: string | undefined): Promise<void> {
@@ -610,7 +612,9 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
           satisfied: true,
           preservation: { gate, operationId },
         });
-        expect(verdict?.preservation?.links).toHaveLength(operationId === originalJudgments.get('__firstOperation') ? 1 : 2);
+        expect(verdict?.preservation?.links).toHaveLength(
+          operationId === originalJudgments.get('__firstOperation') ? 1 : 2,
+        );
         if (!originalJudgments.has(gate)) {
           expect(verdict?.preservation?.original).toMatchObject({ attemptId: originalAttempts[gate] });
           originalJudgments.set(gate, verdict?.preservation?.original);
