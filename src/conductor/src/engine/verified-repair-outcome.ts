@@ -7,6 +7,8 @@ const ORDINARY_REVIEW_GATES = ['prd_audit', 'architecture_review_as_built'] as c
 export function deriveVerifiedRepairOutcome(input: {
   readonly grant: VerifiedRepairGrant;
   readonly baseline: PreviousRepairEvidence;
+  /** Revision the completing normal review(s) were required to inspect. */
+  readonly reviewedRevision: string;
   readonly comparisons: readonly {
     readonly gate: 'prd_audit' | 'architecture_review_as_built';
     readonly comparison: VerifiedRepairComparison | undefined;
@@ -24,6 +26,7 @@ export function deriveVerifiedRepairOutcome(input: {
         entry.comparison.identity.repairId === input.baseline.repairId &&
         entry.comparison.identity.featureId === input.grant.featureId &&
         entry.comparison.identity.repairId === input.grant.repairId &&
+        entry.comparison.identity.reviewedRevision === input.reviewedRevision &&
         entry.descendantOfBaseline === true &&
         entry.comparison.identity.gate === gate,
     ),

@@ -38,13 +38,49 @@ describe('verified repair outcomes', () => {
   });
 
   it('records a passing matching verification only after both B and C close in the required reviews', async () => {
-    await expect(recordVerifiedRepairOutcome(root, { ...grant, status: 'unverified' })).resolves.toBe('recorded');
-    await expect(
-      recordVerifiedRepairOutcome(root, {
+    const verificationIdentity = {
+      featureId: evidence.featureId,
+      repairId: evidence.repairId,
+      reviewedRevision: 'b'.repeat(40),
+    };
+    const outcome = deriveVerifiedRepairOutcome({
+      grant: {
         ...grant,
-        status: 'passed',
-        closedReferences: ['B', 'C'],
-      }),
+        gates: ['prd_audit'],
+        outstandingReferences: ['B', 'C'],
+      },
+      baseline: evidence,
+      reviewedRevision: verificationIdentity.reviewedRevision,
+      comparisons: [
+        {
+          gate: 'prd_audit',
+          ordinaryPass: true,
+          descendantOfBaseline: true,
+          comparison: {
+            identity: { ...verificationIdentity, gate: 'prd_audit' },
+            dispositions: [
+              {
+                priorReference: 'B',
+                kind: 'closed',
+                closure: { ...verificationIdentity, gate: 'prd_audit' },
+                evidence: 'fixed B',
+              },
+              {
+                priorReference: 'C',
+                kind: 'closed',
+                closure: { ...verificationIdentity, gate: 'prd_audit' },
+                evidence: 'fixed C',
+              },
+            ],
+            currentLinks: [],
+          },
+        },
+        { gate: 'architecture_review_as_built', ordinaryPass: true, comparison: undefined },
+      ],
+    });
+    expect(outcome).toMatchObject({ status: 'passed', closedReferences: ['B', 'C'] });
+    await expect(
+      recordVerifiedRepairOutcome(root, outcome!),
     ).resolves.toBe('recorded');
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairGrant: grant,
@@ -147,6 +183,7 @@ describe('verified repair outcomes', () => {
           referenceLinks: { 'as-built:admission:1': 'B', 'as-built:admission:2': 'C' },
         },
         baseline,
+        reviewedRevision: identity.reviewedRevision,
         comparisons: [
           {
             gate: 'prd_audit',
@@ -183,6 +220,7 @@ describe('verified repair outcomes', () => {
     const outcome = deriveVerifiedRepairOutcome({
       grant: { ...grant, repairId: baseline.repairId, gates: ['prd_audit'], outstandingReferences: ['B'] },
       baseline,
+      reviewedRevision: 'b'.repeat(40),
       comparisons: [
         {
           gate: 'prd_audit',
@@ -191,6 +229,36 @@ describe('verified repair outcomes', () => {
           comparison: {
             identity: foreignIdentity,
             dispositions: [{ priorReference: 'B', kind: 'closed', closure: foreignIdentity, evidence: 'foreign fix' }],
+            currentLinks: [],
+          },
+        },
+        { gate: 'architecture_review_as_built', ordinaryPass: true, comparison: undefined },
+      ],
+    });
+
+    expect(outcome).toBeUndefined();
+  });
+
+  it('leaves the outcome unverified when a completed validation comparison reviewed another revision', () => {
+    const baseline = { ...evidence, repairId: 'admitting-repair' };
+    const staleIdentity = {
+      featureId: baseline.featureId,
+      repairId: baseline.repairId,
+      reviewedRevision: 'b'.repeat(40),
+      gate: 'prd_audit' as const,
+    };
+    const outcome = deriveVerifiedRepairOutcome({
+      grant: { ...grant, repairId: baseline.repairId, gates: ['prd_audit'], outstandingReferences: ['B'] },
+      baseline,
+      reviewedRevision: 'c'.repeat(40),
+      comparisons: [
+        {
+          gate: 'prd_audit',
+          ordinaryPass: true,
+          descendantOfBaseline: true,
+          comparison: {
+            identity: staleIdentity,
+            dispositions: [{ priorReference: 'B', kind: 'closed', closure: staleIdentity, evidence: 'stale fix' }],
             currentLinks: [],
           },
         },
@@ -221,6 +289,7 @@ describe('verified repair outcomes', () => {
       deriveVerifiedRepairOutcome({
         grant: { ...grant, repairId: baseline.repairId, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
         baseline,
+        reviewedRevision: identity.reviewedRevision,
         comparisons: [
           {
             gate: 'prd_audit',

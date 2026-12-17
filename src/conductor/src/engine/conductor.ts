@@ -19404,9 +19404,12 @@ export class Conductor {
         asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison?.identity.reviewedRevision : undefined,
       ),
     ]);
+    const reviewedRevision = await currentCommitSha(this.projectRoot).catch(() => undefined);
+    if (reviewedRevision === undefined || reviewedRevision === null) return;
     const outcome = deriveVerifiedRepairOutcome({
       grant,
       baseline: ledger.previousRepair,
+      reviewedRevision,
       comparisons: [
         {
           gate: 'prd_audit',
