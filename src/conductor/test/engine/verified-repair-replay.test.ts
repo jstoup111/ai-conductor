@@ -1,7 +1,7 @@
 // Covers: task:14
 import { describe, expect, it } from 'vitest';
 
-import { type KickbackLedger, settleVerifiedRepairGrant, updateKickbackLedger } from '../../src/engine/kickback-ledger.js';
+import { type KickbackLedger, readKickbackLedger, settleVerifiedRepairGrant, updateKickbackLedger } from '../../src/engine/kickback-ledger.js';
 import { applySettledReceiptToLedger } from '../../src/engine/routing/round-receipt.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { parseRoundId, type RouteRecord } from '../../src/engine/routing/route-types.js';
@@ -9,12 +9,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeGitRunner } from '../../src/engine/rebase.js';
-import { createRouteRecord } from '../../src/engine/routing/route-record-store.js';
+import { createRouteRecord, readRouteRecord, writeRouteRecord } from '../../src/engine/routing/route-record-store.js';
 import { reconcileReceiptLedger, settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
 import { emptyUnsettledReceipt } from '../../src/engine/routing/route-types.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { captureFeatureCostCheckpoint, decideVerifiedRepairCost } from '../../src/engine/verified-repair-cost.js';
 import type { CostRollup } from '../../src/engine/cost-rollup.js';
+import { writeKickbackLedger } from '../kickback-ledger-test-support.js';
 
 const child = parseChildId(1)!;
 const roundId = parseRoundId('r1')!;
@@ -108,6 +109,88 @@ describe('verified repair settlement replay', () => {
     const resumed = applySettledReceiptToLedger(recovered.ledger, record);
     expect(recovered.ledger).toMatchObject({ gates: { prd_audit: { laps: 3 } }, settlementReceipts: { 'r1-grant': { gates: ['prd_audit'] } }, verifiedRepairGrant: grant });
     expect(resumed).toEqual({ ledger: recovered.ledger, changed: false });
+  });
+
+  it('restores a stacked grant from the first-host receipt after its CAS succeeds but ledger projection crashes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'verified-repair-routed-crash-'));
+    const git = makeGitRunner(root);
+    const laterChild = parseChildId(2)!;
+    const routing = { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } } as const;
+    try {
+      await git(['init', '-q', '-b', 'main']);
+      await git(['config', 'user.email', 'receipt@example.test']);
+      await git(['config', 'user.name', 'Receipt']);
+      await writeFile(join(root, 'base.txt'), 'base\n');
+      await git(['add', 'base.txt']);
+      await git(['commit', '-qm', 'base']);
+      await writeKickbackLedger(root, {
+        version: 1,
+        gates: {
+          prd_audit: { count: 0, cumulative: 0, laps: 2, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+          architecture_review_as_built: { count: 0, cumulative: 0, laps: 2, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+        },
+        previousRepair: { version: 1, featureId: 'feature', repairId: 'repair', reviewedRevision: 'a'.repeat(40), gates: {} },
+      });
+      expect(await readKickbackLedger(root)).toMatchObject({
+        gates: { prd_audit: { laps: 2 }, architecture_review_as_built: { laps: 2 } },
+        previousRepair: { featureId: 'feature', repairId: 'repair' },
+      });
+      const made = await createRouteRecord(root, 'demo', {
+        roundId,
+        sealedAuthored: 1,
+        kind: 'audit',
+        items: [
+          { findingId: 'B', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] },
+          { findingId: 'C', kind: 'audit', owner: laterChild, host: laterChild, reason: 'repair', fallback: [] },
+        ],
+        allocation: {
+          [child]: { remTaskIds: ['rem-B'], blockBodies: ['### Task rem-B\n'] },
+          [laterChild]: { remTaskIds: ['rem-C'], blockBodies: ['### Task rem-C\n'] },
+        },
+        receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1, architecture_review_as_built: 1 }, growth: 1 },
+      }, { git });
+      if (made.kind !== 'created') throw new Error(made.kind);
+      let interrupted = false;
+      const crashAfterReceiptCas: typeof git = async (args, options) => {
+        const result = await git(args, options);
+        if (!interrupted && args[0] === 'update-ref' && args[1] === '--stdin' && result.exitCode === 0) {
+          interrupted = true;
+          throw new Error('simulated crash after receipt CAS');
+        }
+        return result;
+      };
+      const budgets = ['prd_audit', 'architecture_review_as_built'].map((gate) => ({
+        gate: gate as 'prd_audit' | 'architecture_review_as_built', lapCap: 2, growthCap: 4,
+        growth: { authored: 4, added: 0, byGate: {}, remaining: 4 }, authoredSource: 'plan' as const,
+      }));
+      const grant = { version: 1 as const, featureId: 'feature', repairId: 'repair', settlementId: 'ignored', outstandingReferences: ['B', 'C'] };
+      await settleRoundAtDispatch({ projectRoot: root, slug: 'demo', roundId, dispatchingChild: child, budgets, routing, git: crashAfterReceiptCas, verifiedRepairGrant: grant });
+      expect(interrupted).toBe(true);
+
+      const crashedRecord = await readRouteRecord(root, 'demo', roundId, { git });
+      expect(crashedRecord).toMatchObject({ kind: 'record', record: { receipt: { verifiedRepairGrant: { featureId: 'feature' } } } });
+      // The retry's reconciliation is the resumed process: it must restore
+      // the grant from the receipt, not merely the lap charges.
+      const recovered = await readKickbackLedger(root);
+      expect(recovered).toMatchObject({
+        verifiedRepairGrant: { featureId: 'feature', repairId: 'repair' },
+        verifiedRepairOutcome: { status: 'unverified', outstandingReferences: ['B', 'C'] },
+        gates: { prd_audit: { laps: 3 }, architecture_review_as_built: { laps: 3 } },
+      });
+
+      if (crashedRecord.kind !== 'record') throw new Error('missing crashed receipt');
+      await expect(writeRouteRecord(root, crashedRecord, {
+        ...crashedRecord.record,
+        phase: 'open',
+        hosts: { [child]: 'restacked', [laterChild]: 'admitted' },
+        currentHostIndex: 1,
+      }, { git })).resolves.toMatchObject({ kind: 'updated' });
+      await expect(settleRoundAtDispatch({ projectRoot: root, slug: 'demo', roundId, dispatchingChild: laterChild, budgets, routing, git }))
+        .resolves.toMatchObject({ kind: 'acknowledged' });
+      expect(await readKickbackLedger(root)).toEqual(recovered);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('does not count a crash before durable grant and requires fresh authorization and current cost on resume', async () => {

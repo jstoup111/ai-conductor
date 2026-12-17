@@ -243,20 +243,42 @@ export function applySettledReceiptToLedger(
   record: RouteRecord,
 ): { readonly ledger: KickbackLedger; readonly changed: boolean } {
   if (record.receipt.settlementId === undefined) return { ledger, changed: false };
+  let settledLedger = ledger;
+  let changed = false;
+  const durableGrant = record.receipt.verifiedRepairGrant;
+  if (durableGrant !== undefined) {
+    const issued = issueVerifiedRepairGrant(settledLedger, durableGrant);
+    if (issued.kind === 'refused')
+      throw new Error(`settled route receipt ${record.receipt.settlementId} conflicts with the verified repair grant`);
+    settledLedger = issued.ledger;
+    changed ||= issued.kind === 'granted';
+    if (issued.kind === 'granted') {
+      settledLedger = {
+        ...settledLedger,
+        verifiedRepairOutcome: {
+          version: 1,
+          featureId: durableGrant.featureId,
+          repairId: durableGrant.repairId,
+          status: 'unverified',
+          outstandingReferences: durableGrant.outstandingReferences,
+        },
+      };
+    }
+  }
   if (record.sealedAuthored === undefined) {
     throw new Error(`routing round ${record.roundId} has no sealed authored denominator`);
   }
   const settlementId = record.receipt.settlementId;
-  if (ledger.settlementReceipts?.[settlementId] !== undefined) return { ledger, changed: false };
+  if (settledLedger.settlementReceipts?.[settlementId] !== undefined) return { ledger: settledLedger, changed };
   const charges = receiptCharges(record);
-  const gates = { ...ledger.gates };
+  const gates = { ...settledLedger.gates };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {
     const laps = charges.laps[gate];
     if (laps === undefined) continue;
     const entry = gates[gate] ?? defaultGateEntry();
     gates[gate] = { ...entry, laps: (entry.laps ?? 0) + laps };
   }
-  const prior = ledger.growth ?? { authored: record.sealedAuthored, added: 0, byGate: {} };
+  const prior = settledLedger.growth ?? { authored: record.sealedAuthored, added: 0, byGate: {} };
   // A joined round charges its single growth value once. The owner is the first
   // charged gate in budget-gate order (prd_audit before as-built), never the
   // receipt's key order, so the ledger attribution is deterministic.
@@ -269,11 +291,11 @@ export function applySettledReceiptToLedger(
   return {
     changed: true,
     ledger: {
-      ...ledger,
+      ...settledLedger,
       gates,
       growth,
       settlementReceipts: {
-        ...(ledger.settlementReceipts ?? {}),
+        ...(settledLedger.settlementReceipts ?? {}),
         [settlementId]: { gates: Object.keys(charges.laps) },
       },
     },
@@ -288,6 +310,8 @@ function nextLedgerForReceipt(
 ): {
   readonly ledger: KickbackLedger;
   readonly exhausted?: { gate: string; allowance: 'laps' | 'growth'; round: RefusedRoundDetail };
+  /** The grant that must travel with the receipt if its ref CAS wins. */
+  readonly durableGrant?: import('../kickback-ledger.js').VerifiedRepairGrant;
 } {
   const charges = receiptCharges(record);
   const budgetByGate = new Map(budgets.map((budget) => [budget.gate, budget]));
@@ -325,6 +349,7 @@ function nextLedgerForReceipt(
   });
   let settledLedger = ledger;
   let granted: import('../kickback-ledger.js').VerifiedRepairGrant | undefined;
+  let durableGrant: import('../kickback-ledger.js').VerifiedRepairGrant | undefined;
   if (exceededGates.length > 0) {
     const grant = verifiedRepairGrant === undefined || record.receipt.settlementId === undefined
       ? undefined
@@ -349,6 +374,7 @@ function nextLedgerForReceipt(
       return exhausted(gate, 'laps', ledger.gates[gate]?.laps ?? 0, budgetByGate.get(gate)?.lapCap ?? 0);
     }
     settledLedger = issued.ledger;
+    durableGrant = grant;
     if (issued.kind === 'granted') granted = grant;
   }
   const projection = applySettledReceiptToLedger(settledLedger, record);
@@ -376,7 +402,7 @@ function nextLedgerForReceipt(
   if ((next.growth?.added ?? 0) > growthCap) {
     return exhausted(owner, 'growth', round.settledAdded, growthCap);
   }
-  return { ledger: next };
+  return { ledger: next, ...(durableGrant === undefined ? {} : { durableGrant }) };
 }
 
 /**
@@ -475,13 +501,20 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         settlementId,
         acks: { [input.dispatchingChild]: true },
       };
-      const settledRecord = {
+      const unsettledRecord = {
         ...stored.record,
         receipt: settledReceipt,
       };
       const ledger = await readKickbackLedger(input.projectRoot);
-      const next = nextLedgerForReceipt(ledger, settledRecord, input.budgets, input.verifiedRepairGrant);
+      const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, input.verifiedRepairGrant);
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
+      const settledRecord = {
+        ...unsettledRecord,
+        receipt: {
+          ...settledReceipt,
+          ...(next.durableGrant === undefined ? {} : { verifiedRepairGrant: next.durableGrant }),
+        },
+      };
       const wrote = await writeRouteRecord(input.projectRoot, stored, settledRecord, { git });
       if (wrote.kind === 'restack-journal-open')
         return { kind: 'halted', reason: `routing round ${input.roundId} has an open restack journal` } as const;
