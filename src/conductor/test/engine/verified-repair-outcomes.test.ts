@@ -7,10 +7,10 @@ import { join } from 'node:path';
 import {
   readKickbackLedger,
   recordVerifiedRepairOutcome,
-  settleVerifiedRepairGrant,
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
 import { deriveVerifiedRepairOutcome } from '../../src/engine/verified-repair-outcome.js';
+import { settleVerifiedRepairGrantForTest as settleVerifiedRepairGrant } from '../kickback-ledger-test-support.js';
 
 const evidence = {
   version: 1 as const,
@@ -172,7 +172,7 @@ describe('verified repair outcomes', () => {
       reviewedRevision: baseline.reviewedRevision,
       gate: 'prd_audit' as const,
     };
-    const outcome = (dispositions: Array<{ priorReference: string; kind: 'closed' | 'still_open' }>, links = []) =>
+    const outcome = (dispositions: Array<{ priorReference: string; kind: 'closed' | 'still_open' }>, links: Array<{ findingId: string; priorReference?: string }> = []) =>
       deriveVerifiedRepairOutcome({
         grant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
         baseline,

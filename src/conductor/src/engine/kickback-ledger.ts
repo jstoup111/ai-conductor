@@ -2157,27 +2157,6 @@ export async function settlePendingRepair(
   return settled.result;
 }
 
-/**
- * Atomically claim the feature-wide verified-progress exception.  This is the
- * single authority for both flat and recovered/routed callers: a second
- * settlement id observes the durable spend and cannot mint another attempt.
- * Charging the ordinary pending repair remains the caller's responsibility;
- * this operation deliberately does not alter caps or task planning state.
- */
-export async function settleVerifiedRepairGrant(
-  projectRoot: string,
-  grant: VerifiedRepairGrant,
-): Promise<'granted' | 'already-granted' | 'refused'> {
-  if (!isVerifiedRepairGrant(grant)) throw new Error('verified repair grant must be well-formed');
-  return withKickbackLedgerLease(projectRoot, async () => {
-    const ledger = await readKickbackLedger(projectRoot);
-    requireReadableLedger(ledger);
-    const issued = issueVerifiedRepairGrant(ledger, grant);
-    if (issued.kind === 'granted') await writeKickbackLedgerUnsafe(projectRoot, issued.ledger);
-    return issued.kind;
-  });
-}
-
 /** Record the first matching verification result; a later/replayed result cannot rewrite it. */
 export async function recordVerifiedRepairOutcome(
   projectRoot: string,

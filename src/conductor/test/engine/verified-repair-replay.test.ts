@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type KickbackLedger,
   readKickbackLedger,
-  settleVerifiedRepairGrant,
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
 import { applySettledReceiptToLedger } from '../../src/engine/routing/round-receipt.js';
@@ -20,7 +19,7 @@ import { emptyUnsettledReceipt } from '../../src/engine/routing/route-types.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { captureFeatureCostCheckpoint, decideVerifiedRepairCost } from '../../src/engine/verified-repair-cost.js';
 import type { CostRollup } from '../../src/engine/cost-rollup.js';
-import { writeKickbackLedger } from '../kickback-ledger-test-support.js';
+import { settleVerifiedRepairGrantForTest as settleVerifiedRepairGrant, writeKickbackLedger } from '../kickback-ledger-test-support.js';
 
 const child = parseChildId(1)!;
 const roundId = parseRoundId('r1')!;

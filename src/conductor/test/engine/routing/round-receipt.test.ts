@@ -176,12 +176,12 @@ describe('round receipt settlement', () => {
       await expect(settleRoundAtDispatch({
         projectRoot: subject.root, slug: 'demo', roundId: subject.roundId, dispatchingChild: host,
         budgets: budgets(), routing, git: subject.git, verifiedRepairGrant: grant,
-        events: { emit: async (event) => events.push(event) },
+        events: { emit: async (event) => { events.push(event); } },
       })).resolves.toMatchObject({ kind: 'settled' });
       await expect(settleRoundAtDispatch({
         projectRoot: subject.root, slug: 'demo', roundId: subject.roundId, dispatchingChild: host,
         budgets: budgets(), routing, git: subject.git, verifiedRepairGrant: grant,
-        events: { emit: async (event) => events.push(event) },
+        events: { emit: async (event) => { events.push(event); } },
       })).resolves.toMatchObject({ kind: 'acknowledged' });
 
       expect(events).toEqual([

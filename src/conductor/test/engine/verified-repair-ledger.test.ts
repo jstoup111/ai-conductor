@@ -10,13 +10,13 @@ import {
   recordPendingRepair,
   readKickbackLedger,
   settlePendingRepair,
-  settleVerifiedRepairGrant,
   updateKickbackLedger,
   isVerifiedRepairEvidence,
   isVerifiedRepairGrant,
   issueVerifiedRepairGrant,
 } from '../../src/engine/kickback-ledger.js';
 import { parseChildId } from '../../src/engine/child-context.js';
+import { settleVerifiedRepairGrantForTest as settleVerifiedRepairGrant } from '../kickback-ledger-test-support.js';
 import {
   readVerifiedRepairBaseline,
   type VerifiedRepairEvidence,
