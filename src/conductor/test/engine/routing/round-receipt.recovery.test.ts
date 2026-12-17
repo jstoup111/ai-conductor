@@ -33,11 +33,15 @@ const child = parseChildId(1)!;
 const roundId = parseRoundId('r1')!;
 const round8 = parseRoundId('r8')!;
 const routing = { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } } as const;
-const budgets: readonly PendingRepairSettlementBudget[] = [{
-  gate: 'prd_audit', lapCap: 2, growthCap: 4,
-  growth: { authored: 4, added: 0, byGate: {}, remaining: 4 },
-  authoredSource: 'plan' as const,
-}];
+const budgets: readonly PendingRepairSettlementBudget[] = [
+  {
+    gate: 'prd_audit',
+    lapCap: 2,
+    growthCap: 4,
+    growth: { authored: 4, added: 0, byGate: {}, remaining: 4 },
+    authoredSource: 'plan' as const,
+  },
+];
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'round-receipt-recovery-'));
@@ -73,25 +77,43 @@ describe('round receipt recovery', () => {
     const subject = await fixture();
     try {
       recoverySpies.failNextLedgerWrite = true;
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root, slug: 'demo', roundId, dispatchingChild: child, budgets, routing, git: subject.git,
-      })).rejects.toThrow('injected crash after receipt CAS');
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: child,
+          budgets,
+          routing,
+          git: subject.git,
+        }),
+      ).rejects.toThrow('injected crash after receipt CAS');
 
       const crashed = await readRouteRecord(subject.root, 'demo', roundId, { git: subject.git });
       if (crashed.kind !== 'record') throw new Error('missing route receipt after injected crash');
       expect(crashed.record.receipt).toMatchObject({ settlementId: expect.stringMatching(/^r1-/), acks: { 1: true } });
       expect((await readKickbackLedger(subject.root)).settlementReceipts).toBeUndefined();
 
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root, slug: 'demo', roundId, dispatchingChild: child, budgets, routing, git: subject.git,
-      })).resolves.toMatchObject({ kind: 'acknowledged', settlementId: crashed.record.receipt.settlementId });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: child,
+          budgets,
+          routing,
+          git: subject.git,
+        }),
+      ).resolves.toMatchObject({ kind: 'acknowledged', settlementId: crashed.record.receipt.settlementId });
 
       const recovered = await readKickbackLedger(subject.root);
       expect(recovered).toMatchObject({
-        gates: { prd_audit: { laps: 1 } }, growth: { added: 1 },
+        gates: { prd_audit: { laps: 1 } },
+        growth: { added: 1 },
         settlementReceipts: { [crashed.record.receipt.settlementId!]: { gates: ['prd_audit'] } },
         previousRepair: {
-          featureId: 'demo', repairId: 'r1',
+          featureId: 'demo',
+          repairId: 'r1',
           costCheckpoint: { kind: 'available', byteLength: 7, sha256: 'b'.repeat(64) },
         },
       });
@@ -104,9 +126,17 @@ describe('round receipt recovery', () => {
   it('is byte-idempotent when reconciling the same settled receipt twice', async () => {
     const subject = await fixture();
     try {
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root, slug: 'demo', roundId, dispatchingChild: child, budgets, routing, git: subject.git,
-      })).resolves.toMatchObject({ kind: 'settled' });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: child,
+          budgets,
+          routing,
+          git: subject.git,
+        }),
+      ).resolves.toMatchObject({ kind: 'settled' });
 
       await reconcileReceiptLedger(subject.root, 'demo', routing, subject.git);
       const first = await readFile(join(subject.root, '.pipeline', 'kickback-ledger.json'), 'utf8');
@@ -123,23 +153,44 @@ describe('round receipt recovery', () => {
       let crashesBeforeCas = 3;
       const git = async (...args: Parameters<typeof subject.git>) => {
         const [argv, options] = args;
-        if (crashesBeforeCas > 0 && argv[0] === 'update-ref' && argv[1] === '--stdin' && options?.input?.includes('refs/conductor/demo/routes/r1')) {
+        if (
+          crashesBeforeCas > 0 &&
+          argv[0] === 'update-ref' &&
+          argv[1] === '--stdin' &&
+          options?.input?.includes('refs/conductor/demo/routes/r1')
+        ) {
           crashesBeforeCas -= 1;
           throw new Error('injected crash before receipt CAS');
         }
         return subject.git(...args);
       };
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root, slug: 'demo', roundId, dispatchingChild: child, budgets, routing, git,
-      })).resolves.toMatchObject({ kind: 'halted' });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: child,
+          budgets,
+          routing,
+          git,
+        }),
+      ).resolves.toMatchObject({ kind: 'halted' });
 
       const beforeRetry = await readRouteRecord(subject.root, 'demo', roundId, { git: subject.git });
       if (beforeRetry.kind !== 'record') throw new Error('missing route receipt after pre-CAS crash');
       expect(beforeRetry.record.receipt).not.toHaveProperty('settlementId');
 
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root, slug: 'demo', roundId, dispatchingChild: child, budgets, routing, git: subject.git,
-      })).resolves.toMatchObject({ kind: 'settled' });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: child,
+          budgets,
+          routing,
+          git: subject.git,
+        }),
+      ).resolves.toMatchObject({ kind: 'settled' });
 
       const stored = await readRouteRecord(subject.root, 'demo', roundId, { git: subject.git });
       expect(stored).toMatchObject({ kind: 'record', record: { receipt: { settlementId: expect.any(String) } } });
@@ -154,28 +205,48 @@ describe('round receipt recovery', () => {
   it('halts with the named round when its route record is absent or unreadable', async () => {
     const subject = await fixture();
     try {
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root,
-        slug: 'demo',
-        roundId: round8,
-        dispatchingChild: child,
-        budgets: [{ gate: 'prd_audit', lapCap: 2, growthCap: 4, growth: { authored: 4, added: 0, byGate: {}, remaining: 4 }, authoredSource: 'plan' }],
-        routing: { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } },
-        git: subject.git,
-      })).resolves.toEqual({ kind: 'halted', reason: 'route record refs/conductor/demo/routes/r8 is absent' });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId: round8,
+          dispatchingChild: child,
+          budgets: [
+            {
+              gate: 'prd_audit',
+              lapCap: 2,
+              growthCap: 4,
+              growth: { authored: 4, added: 0, byGate: {}, remaining: 4 },
+              authoredSource: 'plan',
+            },
+          ],
+          routing: { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } },
+          git: subject.git,
+        }),
+      ).resolves.toEqual({ kind: 'halted', reason: 'route record refs/conductor/demo/routes/r8 is absent' });
 
       const malformed = await subject.git(['hash-object', '-w', '--stdin'], { input: '{not-json' });
       await subject.git(['update-ref', routeRecordRefFor('demo', round8), malformed.stdout.trim()]);
 
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root,
-        slug: 'demo',
-        roundId: round8,
-        dispatchingChild: child,
-        budgets: [{ gate: 'prd_audit', lapCap: 2, growthCap: 4, growth: { authored: 4, added: 0, byGate: {}, remaining: 4 }, authoredSource: 'plan' }],
-        routing: { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } },
-        git: subject.git,
-      })).resolves.toEqual({ kind: 'halted', reason: 'route record refs/conductor/demo/routes/r8 is unreadable' });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId: round8,
+          dispatchingChild: child,
+          budgets: [
+            {
+              gate: 'prd_audit',
+              lapCap: 2,
+              growthCap: 4,
+              growth: { authored: 4, added: 0, byGate: {}, remaining: 4 },
+              authoredSource: 'plan',
+            },
+          ],
+          routing: { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } },
+          git: subject.git,
+        }),
+      ).resolves.toEqual({ kind: 'halted', reason: 'route record refs/conductor/demo/routes/r8 is unreadable' });
     } finally {
       await rm(subject.root, { recursive: true, force: true });
     }
@@ -184,26 +255,46 @@ describe('round receipt recovery', () => {
   it('halts without changing the current receipt or ledger when a sibling route record is unreadable', async () => {
     const subject = await fixture();
     try {
-      const made = await createRouteRecord(subject.root, 'demo', {
-        roundId: round8,
-        sealedAuthored: 1,
-        kind: 'audit',
-        items: [{ findingId: 'finding-r8', kind: 'audit', owner: child, host: child, reason: 'task-slice', fallback: [] }],
-        allocation: { [child]: { remTaskIds: ['rem-prd-audit-T8'], blockBodies: ['### Task rem-prd-audit-T8\n'] } },
-        receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1 }, growth: 1 },
-      }, { git: subject.git });
+      const made = await createRouteRecord(
+        subject.root,
+        'demo',
+        {
+          roundId: round8,
+          sealedAuthored: 1,
+          kind: 'audit',
+          items: [
+            { findingId: 'finding-r8', kind: 'audit', owner: child, host: child, reason: 'task-slice', fallback: [] },
+          ],
+          allocation: { [child]: { remTaskIds: ['rem-prd-audit-T8'], blockBodies: ['### Task rem-prd-audit-T8\n'] } },
+          receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1 }, growth: 1 },
+        },
+        { git: subject.git },
+      );
       if (made.kind !== 'created') throw new Error(made.kind);
       await mkdir(join(subject.root, '.pipeline'), { recursive: true });
-      await writeFile(join(subject.root, '.pipeline', 'kickback-ledger.json'), JSON.stringify({ version: 1, gates: {}, growth: { authored: 1, added: 0, byGate: {} } }));
+      await writeFile(
+        join(subject.root, '.pipeline', 'kickback-ledger.json'),
+        JSON.stringify({ version: 1, gates: {}, growth: { authored: 1, added: 0, byGate: {} } }),
+      );
       const ledgerBefore = await readFile(join(subject.root, '.pipeline', 'kickback-ledger.json'), 'utf8');
       const malformed = await subject.git(['hash-object', '-w', '--stdin'], { input: '{not-json' });
       const sibling = routeRecordRefFor('demo', parseRoundId('r2')!);
       await subject.git(['update-ref', sibling, malformed.stdout.trim()]);
 
-      await expect(settleRoundAtDispatch({
-        projectRoot: subject.root, slug: 'demo', roundId: round8, dispatchingChild: child, budgets, routing, git: subject.git,
-      })).resolves.toMatchObject({ kind: 'halted', reason: expect.stringContaining(sibling) });
-      await expect(readFile(join(subject.root, '.pipeline', 'kickback-ledger.json'), 'utf8')).resolves.toBe(ledgerBefore);
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: subject.root,
+          slug: 'demo',
+          roundId: round8,
+          dispatchingChild: child,
+          budgets,
+          routing,
+          git: subject.git,
+        }),
+      ).resolves.toMatchObject({ kind: 'halted', reason: expect.stringContaining(sibling) });
+      await expect(readFile(join(subject.root, '.pipeline', 'kickback-ledger.json'), 'utf8')).resolves.toBe(
+        ledgerBefore,
+      );
       const current = await readRouteRecord(subject.root, 'demo', round8, { git: subject.git });
       if (current.kind !== 'record') throw new Error('missing current route record');
       expect(current.record.receipt).not.toHaveProperty('settlementId');

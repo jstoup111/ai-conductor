@@ -33,10 +33,7 @@ export type AsBuiltProviderFinding =
   | { readonly class: 'REMEDIABLE'; readonly reference: AsBuiltGoverningReference; readonly summary: string }
   | { readonly class: 'DESIGN'; readonly reference?: AsBuiltGoverningReference; readonly summary: string };
 
-import {
-  type VerifiedRepairComparison,
-  type VerifiedRepairComparisonIdentity,
-} from './verified-repair-comparison.js';
+import { type VerifiedRepairComparison, type VerifiedRepairComparisonIdentity } from './verified-repair-comparison.js';
 
 /** A finding becomes durable only after the engine applies its attempt-qualified id. */
 export type AsBuiltFinding = AsBuiltProviderFinding & { readonly id: string };

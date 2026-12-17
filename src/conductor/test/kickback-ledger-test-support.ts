@@ -1,11 +1,7 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import {
-  issueVerifiedRepairGrant,
-  updateKickbackLedger,
-  type KickbackLedger,
-} from '../src/engine/kickback-ledger.js';
+import { issueVerifiedRepairGrant, updateKickbackLedger, type KickbackLedger } from '../src/engine/kickback-ledger.js';
 import type { VerifiedRepairGrant } from '../src/engine/verified-repair.js';
 
 /** Seed durable ledger state for tests without exporting a production writer. */

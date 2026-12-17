@@ -1,8 +1,5 @@
 import { normalizePlanTaskId, resolvePlanTaskReference } from './plan-task-parse.js';
-import {
-  type VerifiedRepairComparison,
-  type VerifiedRepairComparisonIdentity,
-} from './verified-repair-comparison.js';
+import { type VerifiedRepairComparison, type VerifiedRepairComparisonIdentity } from './verified-repair-comparison.js';
 
 /** The versioned, engine-owned output contract for PRD-audit judgments. */
 export const PRD_AUDIT_JUDGMENT_CONTRACT_VERSION = 'v1' as const;

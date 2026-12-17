@@ -113,7 +113,14 @@ export interface RouteRecordStoreDependencies {
  */
 export type CreateRouteRecordInput = Pick<
   RouteRecord,
-  'roundId' | 'items' | 'allocation' | 'pendingAsBuiltFindings' | 'operator' | 'verifiedRepair' | 'baseline' | 'costCheckpoint'
+  | 'roundId'
+  | 'items'
+  | 'allocation'
+  | 'pendingAsBuiltFindings'
+  | 'operator'
+  | 'verifiedRepair'
+  | 'baseline'
+  | 'costCheckpoint'
 > & { readonly receipt?: RouteRecord['receipt'] } & (
     | { readonly kind: 'audit'; readonly sealedAuthored: number }
     | { readonly kind: 'revalidate'; readonly sealedAuthored?: never }

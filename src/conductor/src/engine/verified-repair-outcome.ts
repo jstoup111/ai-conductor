@@ -12,13 +12,16 @@ export function deriveVerifiedRepairOutcome(input: {
   }[];
 }): VerifiedRepairOutcome | undefined {
   const required = input.grant.gates ?? [];
-  const matched = required.map((gate) => input.comparisons.find((entry) =>
-    entry.gate === gate &&
-    entry.comparison?.identity.featureId === input.baseline.featureId &&
-    entry.comparison.identity.repairId === input.baseline.repairId &&
-    entry.comparison.identity.reviewedRevision === input.baseline.reviewedRevision &&
-    entry.comparison.identity.gate === gate,
-  ));
+  const matched = required.map((gate) =>
+    input.comparisons.find(
+      (entry) =>
+        entry.gate === gate &&
+        entry.comparison?.identity.featureId === input.baseline.featureId &&
+        entry.comparison.identity.repairId === input.baseline.repairId &&
+        entry.comparison.identity.reviewedRevision === input.baseline.reviewedRevision &&
+        entry.comparison.identity.gate === gate,
+    ),
+  );
   if (matched.some((entry) => entry === undefined)) return undefined;
 
   const prior = new Set(input.grant.outstandingReferences ?? []);
@@ -36,7 +39,8 @@ export function deriveVerifiedRepairOutcome(input: {
     for (const link of comparison.currentLinks) if (link.priorReference === undefined) blockers.add(link.findingId);
   }
   const outstanding = [...prior].filter((reference) => !closed.has(reference));
-  const status = blockers.size === 0 && outstanding.length === 0 ? 'passed' : closed.size > 0 ? 'partial' : 'no_progress';
+  const status =
+    blockers.size === 0 && outstanding.length === 0 ? 'passed' : closed.size > 0 ? 'partial' : 'no_progress';
   return {
     version: 1,
     featureId: input.grant.featureId,

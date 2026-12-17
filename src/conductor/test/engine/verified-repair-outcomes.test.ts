@@ -172,21 +172,42 @@ describe('verified repair outcomes', () => {
       reviewedRevision: baseline.reviewedRevision,
       gate: 'prd_audit' as const,
     };
-    const outcome = (dispositions: Array<{ priorReference: string; kind: 'closed' | 'still_open' }>, links: Array<{ findingId: string; priorReference?: string }> = []) =>
+    const outcome = (
+      dispositions: Array<{ priorReference: string; kind: 'closed' | 'still_open' }>,
+      links: Array<{ findingId: string; priorReference?: string }> = [],
+    ) =>
       deriveVerifiedRepairOutcome({
         grant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
         baseline,
-        comparisons: [{ gate: 'prd_audit', ordinaryPass: true, comparison: { identity, dispositions, currentLinks: links } }],
+        comparisons: [
+          { gate: 'prd_audit', ordinaryPass: true, comparison: { identity, dispositions, currentLinks: links } },
+        ],
       });
-    expect(outcome([{ priorReference: 'B', kind: 'closed' }, { priorReference: 'C', kind: 'still_open' }])).toMatchObject({
-      status: 'partial', closedReferences: ['B'], outstandingReferences: ['C'],
+    expect(
+      outcome([
+        { priorReference: 'B', kind: 'closed' },
+        { priorReference: 'C', kind: 'still_open' },
+      ]),
+    ).toMatchObject({
+      status: 'partial',
+      closedReferences: ['B'],
+      outstandingReferences: ['C'],
     });
-    expect(outcome([{ priorReference: 'B', kind: 'still_open' }, { priorReference: 'C', kind: 'still_open' }])).toMatchObject({
-      status: 'no_progress', outstandingReferences: ['B', 'C'],
+    expect(
+      outcome([
+        { priorReference: 'B', kind: 'still_open' },
+        { priorReference: 'C', kind: 'still_open' },
+      ]),
+    ).toMatchObject({
+      status: 'no_progress',
+      outstandingReferences: ['B', 'C'],
     });
     expect(
       outcome(
-        [{ priorReference: 'B', kind: 'closed' }, { priorReference: 'C', kind: 'closed' }],
+        [
+          { priorReference: 'B', kind: 'closed' },
+          { priorReference: 'C', kind: 'closed' },
+        ],
         [{ findingId: 'D' }],
       ),
     ).toMatchObject({ status: 'partial', closedReferences: ['B', 'C'], blockers: ['D'] });
