@@ -21,6 +21,40 @@ describe('policy grant validity', () => {
     ).toMatchObject({ kind: 'expired' });
   });
 
+  it('keeps a two-feature temporary grant valid until each named witness is verified', () => {
+    const grant = {
+      revision: 'a',
+      now: new Date('2026-01-01'),
+      approvalHistoryVerified: true,
+      endsWhenAll: ['one', 'two'],
+    };
+
+    expect(
+      evaluatePolicyGrantValidity({
+        ...grant,
+        witnesses: [
+          { name: 'one', verified: true },
+          { name: 'two', verified: false },
+        ],
+      }),
+    ).toEqual({ kind: 'valid' });
+    expect(
+      evaluatePolicyGrantValidity({
+        ...grant,
+        witnesses: [
+          { name: 'one', verified: false },
+          { name: 'two', verified: true },
+        ],
+      }),
+    ).toEqual({ kind: 'valid' });
+    expect(
+      evaluatePolicyGrantValidity({
+        ...grant,
+        witnesses: [{ name: 'one', verified: true }],
+      }),
+    ).toEqual({ kind: 'unresolved', missing: ['completion witness: two'] });
+  });
+
   it('removes a superseded grant without treating the replacement as authority', () => {
     expect(
       evaluatePolicyGrantValidity({
