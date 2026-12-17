@@ -4,7 +4,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applyRebaseVerdicts, emitGateInvalidationEvents, type RebaseOutcome } from '../../src/engine/rebase.js';
+import {
+  applyRebaseVerdicts,
+  emitAcceptedScopedReplayAssignment,
+  emitGateInvalidationEvents,
+  type RebaseOutcome,
+} from '../../src/engine/rebase.js';
 import { readAllVerdicts, readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { ConductorEventEmitter } from '../../src/engine/conductor-event-emitter.js';
 import { earliestUnsatisfiedGateIndex } from '../../src/engine/selector.js';
@@ -321,7 +326,7 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
     ]);
   });
 
-  it('reports audit and as-built reopening from the applied decision before either runner dispatches', async () => {
+  it('retains replay rejection reasons then reports the accepted scoped audit and as-built assignments', async () => {
     const events = new ConductorEventEmitter();
     const observed: unknown[] = [];
     events.on('rebase_gate_invalidated', (event) => {
@@ -345,6 +350,23 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
         },
       },
     );
+    await writeVerdict(projectRoot, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'scoped-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['prd_audit', 'architecture_review_as_built'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+    await emitAcceptedScopedReplayAssignment(events, projectRoot, 'prd_audit', 'replay retained independent criteria');
+    await emitAcceptedScopedReplayAssignment(
+      events,
+      projectRoot,
+      'architecture_review_as_built',
+      'replay retained independent obligations',
+    );
 
     expect(observed).toEqual([
       expect.objectContaining({
@@ -356,6 +378,16 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
         gate: 'architecture_review_as_built',
         scope: 'full',
         reason: 'changed reviewed inputs',
+      }),
+      expect.objectContaining({
+        gate: 'prd_audit',
+        scope: 'subset',
+        reason: 'replay retained independent criteria',
+      }),
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        scope: 'subset',
+        reason: 'replay retained independent obligations',
       }),
     ]);
   });

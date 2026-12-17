@@ -13,6 +13,8 @@ import { CodexProvider } from '../../src/execution/codex-provider.js';
 import { toCodexStrictSchema } from '../../src/execution/codex-strict-schema.js';
 import { AS_BUILT_VERDICT_SCHEMA, renderAsBuiltVerdictShape } from '../../src/engine/as-built-contract.js';
 import { AS_BUILT_PROJECTION_VERSION, type AsBuiltProjection } from '../../src/engine/as-built-projection.js';
+import { ConductorEventEmitter } from '../../src/engine/conductor-event-emitter.js';
+import { writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { ModelAvailability } from '../../src/engine/model-availability.js';
 import { CODEX_MODEL_POLICY, CLAUDE_MODEL_POLICY } from '../../src/engine/provider-model-policy.js';
 import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
@@ -74,6 +76,7 @@ function runner(
   providerKey: 'claude' | 'codex',
   provider: LLMProvider,
   mode: 'auto' | 'interactive' = 'auto',
+  events?: ConductorEventEmitter,
 ) {
   const sessions = new ProviderSessionStore();
   const runtimes = runtime(providerKey, provider);
@@ -83,6 +86,7 @@ function runner(
     configuredProviders: [providerKey],
     providerRuntimes: runtimes,
     sessionStore: sessions,
+    ...(events === undefined ? {} : { events }),
     providerExecution: {
       configuredProviders: [providerKey],
       runtimes,
@@ -621,13 +625,36 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       nativeSchemaCapability: { nativeOutputSchema: true },
       invoke,
     };
-    const subject = runner(projectDir, 'claude', provider);
+    const events = new ConductorEventEmitter();
+    const scopedAssignments: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      scopedAssignments.push(event);
+    });
+    const subject = runner(projectDir, 'claude', provider, 'auto', events);
     await expect(
       subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'initial' }),
     ).resolves.toMatchObject({ success: true });
+    await writeVerdict(projectDir, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'as-built-scoped-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['architecture_review_as_built'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
     await expect(
       subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'caller-change' }),
     ).resolves.toMatchObject({ success: true });
+    expect(scopedAssignments).toEqual([
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        owner: { kind: 'feature' },
+        scope: 'subset',
+        reason: 'replay retained independent obligations',
+      }),
+    ]);
     const persisted = JSON.parse(
       await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'),
     );

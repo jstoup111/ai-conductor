@@ -64,6 +64,7 @@ import {
   type ResolvedStepConfig,
 } from './resolved-config.js';
 import { classifySignal, hasInsufficientInfo, type Signal } from './complexity.js';
+import { emitAcceptedScopedReplayAssignment } from './rebase.js';
 import type {
   ResolutionContext,
   ResolutionAttempt,
@@ -1872,6 +1873,14 @@ export class DefaultStepRunner implements StepRunner {
         criteria: projection.projection.criteria.filter((criterion) => assignedCriterionIds.has(criterion.id)),
       };
       const scopedDispatch = auditAssignment.kind === 'scoped';
+      if (scopedDispatch) {
+        await emitAcceptedScopedReplayAssignment(
+          this.events,
+          this.projectDir,
+          'prd_audit',
+          'replay retained independent criteria',
+        );
+      }
       try {
         const result = await this.executeProviderAwareSkillOneShot(
           step,
@@ -2172,6 +2181,14 @@ export class DefaultStepRunner implements StepRunner {
         const retainedObligations = completeAssignment.obligations.filter((obligation) =>
           retainedKeys.has(obligation.key),
         );
+        if (scoped) {
+          await emitAcceptedScopedReplayAssignment(
+            this.events,
+            this.projectDir,
+            'architecture_review_as_built',
+            'replay retained independent obligations',
+          );
+        }
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {

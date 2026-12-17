@@ -19,6 +19,8 @@ import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
 import { ProviderSessionStore } from '../../src/engine/provider-session.js';
 import { ProviderSetupUnavailableError } from '../../src/execution/provider-setup-failure.js';
 import { PRD_AUDIT_JUDGMENT_SCHEMA } from '../../src/engine/prd-audit-contract.js';
+import { ConductorEventEmitter } from '../../src/engine/conductor-event-emitter.js';
+import { writeVerdict } from '../../src/engine/gate-verdicts.js';
 import {
   PRD_AUDIT_REPORT_PATH,
   PRD_AUDIT_VERDICT_PATH,
@@ -111,6 +113,7 @@ function runner(
   mode: 'auto' | 'interactive' = 'auto',
   gitRunner?: GitRunner,
   onInvoke?: () => void,
+  events?: ConductorEventEmitter,
 ) {
   const invoke = vi.fn(async (_: InvokeOptions) => {
     onInvoke?.();
@@ -139,6 +142,7 @@ function runner(
       providerRuntimes: runtimes,
       sessionStore,
       ...(gitRunner === undefined ? {} : { gitRunner }),
+      ...(events === undefined ? {} : { events }),
       providerExecution: {
         configuredProviders: ['claude'],
         runtimes,
@@ -355,10 +359,42 @@ describe('PRD audit typed provider dispatch', () => {
         supportingReferences: [supports[index]],
       })),
     };
-    const second = runner(root, { success: true, output: 'done', finalStructuredResult: fresh } as InvokeResult);
+    const events = new ConductorEventEmitter();
+    const scopedAssignments: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      scopedAssignments.push(event);
+    });
+    await writeVerdict(root, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'prd-scoped-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['prd_audit'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+    const second = runner(
+      root,
+      { success: true, output: 'done', finalStructuredResult: fresh } as InvokeResult,
+      true,
+      undefined,
+      'auto',
+      undefined,
+      undefined,
+      events,
+    );
     const secondResult = await second.runner.run('prd_audit', { complexity_tier: 'S' });
     expect(dispatchedProjection(second.invoke).criteria.map((criterion) => criterion.id)).toEqual(['S1.1', 'S1.2']);
     expect(secondResult.success, secondResult.output).toBe(true);
+    expect(scopedAssignments).toEqual([
+      expect.objectContaining({
+        gate: 'prd_audit',
+        owner: { kind: 'feature' },
+        scope: 'subset',
+        reason: 'replay retained independent criteria',
+      }),
+    ]);
 
     const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
     expect(persisted.judgment.criterionJudgments).toHaveLength(4);

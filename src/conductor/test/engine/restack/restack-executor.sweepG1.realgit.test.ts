@@ -230,18 +230,22 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
   it('persists restack_planned with opId, cause and children before one fully populated restack_applied per moved child', async () => {
     const subject = await threeChildStack();
     const oldTips = { 1: subject.a2, 2: subject.c2, 3: subject.l1 } as Record<number, string>;
+    const appliedEvents: unknown[] = [];
 
     await expect(
-      withPersister(subject.repo, (events) =>
-        runRestack({
+      withPersister(subject.repo, (events) => {
+        events.on('restack_applied', (event) => {
+          if (event.type === 'restack_applied') appliedEvents.push(event);
+        });
+        return runRestack({
           worktree: subject.repo,
           slug: 'demo',
           cause: 'base-refresh',
           newDefault: subject.advanced,
           events,
           git: makeGitRunner(subject.repo),
-        }),
-      ),
+        });
+      }),
     ).resolves.toMatchObject({ kind: 'applied' });
 
     const records = (await persistedRecords(subject.repo)).filter((record) =>
@@ -286,6 +290,18 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
       expect(Array.isArray(record.wouldInvalidate)).toBe(true);
       expect(Array.isArray(record.parentOverlapPaths)).toBe(true);
       expect(Array.isArray(record.adaptedPaths)).toBe(true);
+    }
+    // The live subscriber receives the same applied replay facts as the
+    // persisted spine, including the child owner and no invented decision.
+    expect(appliedEvents).toHaveLength(3);
+    for (const [index, event] of appliedEvents.entries()) {
+      expect(event).toMatchObject({
+        type: 'restack_applied',
+        child: index + 1,
+        owner: { kind: 'child', id: String(index + 1) },
+        scope: 'preserve',
+      });
+      expect(event).not.toHaveProperty('gateDecisions');
     }
   });
 

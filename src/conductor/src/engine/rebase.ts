@@ -3404,6 +3404,31 @@ type AppliedRebaseGateDecision = {
 /** The state scope whose replay decision this event records. */
 export type RebaseReplayEventOwner = { readonly kind: 'feature' | 'child'; readonly id?: string };
 
+/**
+ * Record that a replay-invalidated review gate accepted a bounded assignment.
+ *
+ * The original replay event remains the authoritative explanation for why the
+ * gate was reopened.  This later event reports the narrower work the runner
+ * actually accepted, which cannot be inferred safely from the rebase delta.
+ */
+export async function emitAcceptedScopedReplayAssignment(
+  events: ConductorEventEmitter | undefined,
+  projectRoot: string,
+  gate: 'prd_audit' | 'architecture_review_as_built',
+  reason: 'replay retained independent criteria' | 'replay retained independent obligations',
+): Promise<void> {
+  const pendingReplay = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
+  if (pendingReplay?.status !== 'applied' || !pendingReplay.transition.invalidated.includes(gate)) return;
+  await events?.emit({
+    type: 'rebase_gate_invalidated',
+    gate,
+    owner: { kind: 'feature' },
+    matchedPaths: [`<scoped ${gate} assignment>`],
+    scope: 'subset',
+    reason,
+  });
+}
+
 function isAppliedRebaseGateDecision(
   applied: AppliedRebaseGateDecision | readonly RebaseGatePreservation[] | undefined,
 ): applied is AppliedRebaseGateDecision {

@@ -370,7 +370,21 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     await expect(subject.git(['show', `${rebuilt}:${haltRecordPathFor('demo')}`]))
       .resolves.toMatchObject({ stdout: 'Status: resolved\nResolved at: 2032-01-01T00:00:00Z\n' });
     expect(events).toContainEqual(expect.objectContaining({ type: 'restack_resolution', action: 'consumed', child: subject.second }));
-    expect(applied).toContainEqual(expect.objectContaining({ type: 'restack_applied', child: subject.second, adaptedPaths: ['tests/a.test.ts'] }));
+    const recoveredApplication = applied.find(
+      (event) =>
+        typeof event === 'object' &&
+        event !== null &&
+        (event as { type?: string; child?: unknown }).type === 'restack_applied' &&
+        (event as { child?: unknown }).child === subject.second,
+    );
+    expect(recoveredApplication).toMatchObject({
+      type: 'restack_applied',
+      child: subject.second,
+      adaptedPaths: ['tests/a.test.ts'],
+      owner: { kind: 'child', id: String(subject.second) },
+      scope: 'preserve',
+    });
+    expect(recoveredApplication).not.toHaveProperty('gateDecisions');
   });
 
   it('refuses a dispatcher-recorded base-refresh resolution whose recorded parent tree is stale without moving refs', async () => {
