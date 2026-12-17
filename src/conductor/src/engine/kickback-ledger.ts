@@ -2035,6 +2035,13 @@ export async function settlePendingRepair(
               ledger.previousRepair.costCheckpoint,
               pendingRepair.costCheckpoint,
             ))));
+      const advancedBaseline: PreviousRepairEvidence | undefined =
+        mayAdvanceBaseline && pendingRepair.baseline !== undefined
+          ? {
+              ...pendingRepair.baseline,
+              ...(pendingRepair.costCheckpoint === undefined ? {} : { costCheckpoint: pendingRepair.costCheckpoint }),
+            }
+          : undefined;
       const nextLedger: KickbackLedger = {
         ...withoutPendingRepair,
         gates: nextGates,
@@ -2059,14 +2066,7 @@ export async function settlePendingRepair(
         // A grant is tied to the retained admitting baseline.  Do not roll
         // that identity forward to the receipt which merely spent the grant:
         // fresh comparisons must continue to identify the same repair.
-        ...(!mayAdvanceBaseline
-          ? {}
-          : {
-              previousRepair: {
-                ...pendingRepair.baseline,
-                ...(pendingRepair.costCheckpoint === undefined ? {} : { costCheckpoint: pendingRepair.costCheckpoint }),
-              },
-            }),
+        ...(advancedBaseline === undefined ? {} : { previousRepair: advancedBaseline }),
       };
       await writeKickbackLedgerUnsafe(projectRoot, nextLedger);
       return {

@@ -48,21 +48,26 @@ describe('routed verified repair BUILD dispatch', () => {
     await writeFile(join(root, 'base'), 'base\n');
     await git(['add', 'base']);
     await git(['commit', '-qm', 'base']);
+    const route = {
+      roundId,
+      baseline: {
+        version: 1 as const,
+        featureId: 'feature',
+        repairId: 'repair',
+        reviewedRevision: 'a'.repeat(40),
+        gates: {},
+      },
+      items: [{ findingId: 'C', kind: 'audit' as const, owner: first, host: first, reason: 'repair', fallback: [] }],
+      allocation: {
+        [first]: { remTaskIds: ['rem-prd-C'], blockBodies: ['### Task rem-prd-C\n'] },
+        [second]: { remTaskIds: ['rem-as-built-C'], blockBodies: ['### Task rem-as-built-C\n'] },
+      },
+      receipt,
+    };
     const made = await createRouteRecord(
       root,
       'feature',
-      {
-        roundId,
-        kind,
-        sealedAuthored: 4,
-        baseline: { version: 1, featureId: 'feature', repairId: 'repair', reviewedRevision: 'a'.repeat(40), gates: {} },
-        items: [{ findingId: 'C', kind: 'audit', owner: first, host: first, reason: 'repair', fallback: [] }],
-        allocation: {
-          [first]: { remTaskIds: ['rem-prd-C'], blockBodies: ['### Task rem-prd-C\n'] },
-          [second]: { remTaskIds: ['rem-as-built-C'], blockBodies: ['### Task rem-as-built-C\n'] },
-        },
-        receipt,
-      },
+      kind === 'audit' ? { ...route, kind: 'audit', sealedAuthored: 4 } : { ...route, kind: 'revalidate' },
       { git },
     );
     if (made.kind !== 'created') throw new Error(made.kind);
@@ -113,7 +118,11 @@ describe('routed verified repair BUILD dispatch', () => {
     });
   });
   it('withholds the entire routed receipt when exhaustion lacks a grant or growth exceeds its cap', async () => {
-    const { root, git } = await setup({ ...emptyUnsettledReceipt(), laps: { prd_audit: 1 }, growth: 4 });
+    const { root, git } = await setup({
+      ...emptyUnsettledReceipt(),
+      laps: { prd_audit: 1, architecture_review_as_built: 0 },
+      growth: 4,
+    });
     await expect(
       settleRoundAtDispatch({
         projectRoot: root,
