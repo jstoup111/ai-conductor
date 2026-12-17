@@ -248,6 +248,14 @@ export function applySettledReceiptToLedger(
   if (record.receipt.settlementId === undefined) return { ledger, changed: false };
   let settledLedger = ledger;
   let changed = false;
+  // Receipt recovery must restore the same baseline that ordinary flat
+  // settlement writes before issuing its embedded grant. A rebuilt ledger has
+  // no other copy of this identity, and the issuer deliberately refuses an
+  // unbound grant.
+  if (record.baseline !== undefined && settledLedger.previousRepair === undefined) {
+    settledLedger = { ...settledLedger, previousRepair: record.baseline };
+    changed = true;
+  }
   const durableGrant = record.receipt.verifiedRepairGrant;
   if (durableGrant !== undefined) {
     const issued = issueVerifiedRepairGrant(settledLedger, durableGrant);
@@ -267,13 +275,6 @@ export function applySettledReceiptToLedger(
         },
       };
     }
-  }
-  // Receipt recovery must restore the same baseline that ordinary flat
-  // settlement writes. Otherwise a crash after the route CAS loses both the
-  // comparison identity and its retained cost-continuity checkpoint.
-  if (record.baseline !== undefined) {
-    settledLedger = { ...settledLedger, previousRepair: record.baseline };
-    changed = true;
   }
   if (record.sealedAuthored === undefined) {
     throw new Error(`routing round ${record.roundId} has no sealed authored denominator`);
