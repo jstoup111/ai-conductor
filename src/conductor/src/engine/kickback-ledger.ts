@@ -172,6 +172,8 @@ export interface PreviousRepairEvidence {
       }
     >
   >;
+  /** Event-log prefix retained across settlements for future cost continuity. */
+  costCheckpoint?: import('./verified-repair-cost.js').FeatureCostCheckpoint;
 }
 
 /** Immutable feature-wide authorization for the one verified repair extension. */
@@ -775,6 +777,7 @@ export function isVerifiedRepairEvidence(value: unknown): value is PreviousRepai
     Array.isArray(evidence.gates)
   )
     return false;
+  if (evidence.costCheckpoint !== undefined && !isFeatureCostCheckpoint(evidence.costCheckpoint)) return false;
   return Object.entries(evidence.gates).every(
     ([gate, entry]) =>
       (gate === 'prd_audit' || gate === 'architecture_review_as_built') &&
@@ -791,6 +794,19 @@ export function isVerifiedRepairEvidence(value: unknown): value is PreviousRepai
           isNonEmptyString((finding as { reference?: unknown }).reference) &&
           isNonEmptyString((finding as { summary?: unknown }).summary),
       ),
+  );
+}
+
+function isFeatureCostCheckpoint(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const checkpoint = value as Record<string, unknown>;
+  return (
+    (checkpoint.kind === 'unavailable' && Object.keys(checkpoint).length === 1) ||
+    (checkpoint.kind === 'available' &&
+      Number.isSafeInteger(checkpoint.byteLength) &&
+      (checkpoint.byteLength as number) >= 0 &&
+      typeof checkpoint.sha256 === 'string' &&
+      /^[a-f0-9]{64}$/.test(checkpoint.sha256))
   );
 }
 
@@ -2128,7 +2144,14 @@ export async function settlePendingRepair(
         // An ordinary opted-in settlement is the only point at which review
         // evidence becomes a future baseline.  Keeping it in this write makes
         // the baseline and its lap charges crash-consistent.
-        ...(pendingRepair.baseline === undefined ? {} : { previousRepair: pendingRepair.baseline }),
+        ...(pendingRepair.baseline === undefined
+          ? {}
+          : {
+              previousRepair: {
+                ...pendingRepair.baseline,
+                ...(pendingRepair.costCheckpoint === undefined ? {} : { costCheckpoint: pendingRepair.costCheckpoint }),
+              },
+            }),
       };
       await writeKickbackLedgerUnsafe(projectRoot, nextLedger);
       return {

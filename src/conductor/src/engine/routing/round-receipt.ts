@@ -265,6 +265,13 @@ export function applySettledReceiptToLedger(
       };
     }
   }
+  // Receipt recovery must restore the same baseline that ordinary flat
+  // settlement writes. Otherwise a crash after the route CAS loses both the
+  // comparison identity and its retained cost-continuity checkpoint.
+  if (record.baseline !== undefined) {
+    settledLedger = { ...settledLedger, previousRepair: record.baseline };
+    changed = true;
+  }
   if (record.sealedAuthored === undefined) {
     throw new Error(`routing round ${record.roundId} has no sealed authored denominator`);
   }
