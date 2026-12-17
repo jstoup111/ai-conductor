@@ -754,7 +754,9 @@ export class AcceptedWideningDecisionStore {
           !prior ||
           parsedInput.supersedes.id !== prior.id ||
           parsedInput.supersedes.revision !== prior.revision ||
-          (prior.actor !== 'policy' && parsedInput.originalSource !== undefined && parsedInput.offerEntryId === undefined)
+          (prior.actor !== 'policy' &&
+            parsedInput.originalSource !== undefined &&
+            parsedInput.offerEntryId === undefined)
         ) {
           return { ok: false, reason: 'invalid-decision' };
         }
