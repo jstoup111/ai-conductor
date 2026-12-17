@@ -5649,8 +5649,17 @@ export class Conductor {
     // an occurrence, so it extends the shared event spine rather than adding
     // a route-local status record. NC identity follows its reconciled case;
     // story identity follows canonical evidence, never reviewer prose.
-    const pendingCriteria =
-      route.kind === 'halt' ? new Set(route.undecided.map((finding) => finding.criterion)) : new Set<string>();
+    // Presentation ordinals are not identities: a reconciled NC.1 may be
+    // rendered as NC.2 on the next audit. Derive pending observations from
+    // the current report disposition, not a persisted offer's old key.
+    const pendingCriteria = new Set(
+      typed.report.findings
+        .filter((finding) =>
+          finding.grade === 'OVER_SCOPE' && typed.relations.get(finding.criterion) === 'outside-visible' &&
+          route.kind !== 'none' && route.findings.some((routed) => routed.criterion === finding.criterion && routed.decision === undefined),
+        )
+        .map((finding) => finding.criterion),
+    );
     for (const finding of route.kind === 'none' ? [] : route.findings) {
       const decision = finding.decision;
       // Within-intent and outside-harmless observations are recorded by the
