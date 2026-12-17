@@ -192,6 +192,7 @@ Task 7 owns judgment admission through the coordinator. Task 8 owns exhausted li
 | adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication#D4 | no-change | none | Confidence floor operates before admission. |
 | adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication#D5 | task | task-9 | With ordinary budget two successive proven narrower repairs after the original each incur a normal charge and emit grants with predecessor and successor IDs and attempt numbers two and three. Exhausted ordinary budget refuses the reserved retry without a grant. |
 | adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication#D6 | no-change | none | Filing policy for deferrals stays independent. |
+| adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication#D7 | no-change | none | Existing rubric demotion precedes adjudication. Only live sources enter the new transfer path and demoted findings remain advisory. |
 | adr-2026-10-20-operator-acceptance-is-durable-case-state#D1 | task | task-2 | Store persistence and reload preserve predecessor evidence and reciprocal successor linkage with one open owner even when source IDs match. |
 | adr-2026-10-20-operator-acceptance-is-durable-case-state#D2 | no-change | none | Only finalize writes acceptance origins. |
 | adr-2026-10-20-operator-acceptance-is-durable-case-state#D3 | task | task-3 | The carry check on a transferred predecessor with one effective acceptance origin refuses carry. Previously accepted findings stay accepted and its remaining part still requires repair. |

@@ -104,11 +104,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T01:15:24.788Z",
+      "at": "2026-12-17T01:27:07.720Z",
       "artifacts": [
         {
           "path": ".docs/plans/build-review-halts-needs-human-on-the-first-re-rai.md",
-          "sha256": "621abe5074815bbde01bf1728d38c80e2425b89dbfbfcd499f3a4360c9845119"
+          "sha256": "d8d892b68570ebc88dcb71d391be80e9be6eba57be9ca516ea8a9a079abf6bd2"
         }
       ]
     },
@@ -196,7 +196,7 @@
     "plan": [
       {
         "path": ".docs/plans/build-review-halts-needs-human-on-the-first-re-rai.md",
-        "sha256": "621abe5074815bbde01bf1728d38c80e2425b89dbfbfcd499f3a4360c9845119"
+        "sha256": "d8d892b68570ebc88dcb71d391be80e9be6eba57be9ca516ea8a9a079abf6bd2"
       }
     ],
     "coherence_check": [
@@ -207,7 +207,10 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -253,7 +256,7 @@
     },
     "plan": {
       "decisions": [
-        "Nine implementation tasks. All 14 criteria passed independent coverage after one correction. Protected targets clean. Diagram unchanged after sequence check."
+        "Mapped mixed-lap D7 explicitly as unchanged. Rubric demotion precedes adjudication. No tasks or coverage checks changed."
       ],
       "openQuestions": []
     },
@@ -273,6 +276,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:25:55.107Z"
+    "at": "2026-12-17T01:27:07.720Z"
   }
 }
