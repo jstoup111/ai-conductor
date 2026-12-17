@@ -559,3 +559,38 @@ The approved feature decision, accepted stories and resolved conflict report gov
 ## Verification
 
 All 42 criteria have explicit local proof in the task checks. The feature uses the normal aggregate and SHIP gates.
+
+### Task rem-prd-audit-R16-1: conductor.ts outcome block and kickback-ledger.ts settlePendingRepair: resolve post-repair comparison dispositions to the grant's outstanding defects through retained identity links. For as-built, map attempt-qualified IDs from the admitting baseline back to grant.outstandingReferences, so closed B and C are recorded as closed. Add a test through the normal SHIP entry that confirms both B and C closed and records passed with closedReferences [B, C].
+**Gate:** prd-audit
+**Rationale:** I confirmed this at conductor.ts:16189-16238. The outcome block keeps only a reference that appears in grant.outstandingReferences. After settlement, previousRepair rolls forward to the admitting review, and the as-built IDs are attempt-qualified, so the post-repair dispositions never match the grant's references. As a result, the block records 'passed' with nothing closed. The approved architecture already covers this, so it is a conforming implementation defect owned by Task 16 and belongs in BUILD.
+**Criterion:** S9.2
+**Parent task:** 16
+**Done when:**
+- [test] S9.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R16-1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R16-2: conductor.ts outcome derivation and the isVerifiedRepairOutcome validator: derive passed only when every outstanding reference is closed and no blocker remains. Derive partial when some references closed and others remain, and no_progress when none closed. Reject a passed outcome that still has outstanding references. Add tests for partial (B closed, C outstanding) and for no progress (neither closed, both retained) through the normal SHIP entry.
+**Gate:** prd-audit
+**Rationale:** I confirmed this in the same block. Status is 'passed' whenever blockers.size === 0, so a completed review that closes nothing can record passed with B and C still outstanding. isVerifiedRepairOutcome does not reject passed-with-outstanding. This is a conforming defect under Task 16.
+**Criterion:** S9.3
+**Parent task:** 16
+**Done when:**
+- [test] S9.3 is satisfied by this task.
+- The repair for task rem-prd-audit-R16-2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R16-3: prd-audit-contract.ts, as-built-contract.ts and step-runners.ts: persist post-repair comparisons rejected for new, reopened or unmapped blockers as verification evidence that is ineligible for an extension, rather than discarding them. In the conductor.ts outcome block, record those findings as named blockers so the status is not passed. Add an end-to-end test through the normal gate entry: B and C close and new finding D blocks, so the recorded outcome names D and is not passed.
+**Gate:** prd-audit
+**Rationale:** The step runners (prd-audit-contract.ts validatePrdAuditJudgment and step-runners.ts validateVerifiedRepairComparison) drop any comparison that has a new or unmapped current finding. The comparison count then never equals grant.gates.length, so the outcome stays unverified and the new blocker D is never named. Task 16 owns this conforming repair.
+**Criterion:** S9.5
+**Parent task:** 16
+**Done when:**
+- [test] S9.5 is satisfied by this task.
+- The repair for task rem-prd-audit-R16-3 is committed and its targeted tests pass.
+
+### Task rem-as-built-R16-4: conductor.ts: move outcome recording into one helper and invoke it from serial as-built success, validation-group completion (~:11650) and validation-group failure (~:12445). Match each comparison to the grant by gate, repairId and reviewed revision rather than by count. Require ordinary verdicts before passed is recorded. Add tests showing that validation-group completion records the matching outcome and that a comparison for another repair leaves the outcome unverified.
+**Gate:** as-built
+**Rationale:** The earlier case said the outcome writer had no caller. It now has one at conductor.ts:16189, but that caller is wrong in a different way. It runs only on serial as-built success, uses comparison count in place of gate, repair and revision matching, records passed with outstanding references, ignores as-built ID rollover, and loses rejected comparisons. This is a conforming implementation repair under Task 16. The prd-criterion tasks above cover ID matching, status derivation and rejected comparisons, so the added work here is reachability and matching.
+**Governing clause:** adr-2026-12-12-verified-progress-extension decision 4
+**Done when:**
+- adr-2026-12-12-verified-progress-extension decision 4 is satisfied by this task.
+- The repair for task rem-as-built-R16-4 is committed and its targeted tests pass.
