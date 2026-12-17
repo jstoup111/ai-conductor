@@ -64,11 +64,11 @@ describe('typed remediation plan provider fixture', () => {
 
       expect(fixture.invocationCount).toBe(5);
       expect(fixture.calls).toEqual([
-        { sessionId: 'session-1', nativeSchema: schema },
-        { sessionId: 'session-2', nativeSchema: undefined },
-        { sessionId: 'session-3', nativeSchema: schema },
-        { sessionId: 'session-4', nativeSchema: undefined },
-        { sessionId: 'session-5', nativeSchema: schema },
+        { sessionId: 'session-1', nativeSchema: schema, systemPrompt: undefined, prompt: 'first' },
+        { sessionId: 'session-2', nativeSchema: undefined, systemPrompt: undefined, prompt: 'second' },
+        { sessionId: 'session-3', nativeSchema: schema, systemPrompt: undefined, prompt: 'third' },
+        { sessionId: 'session-4', nativeSchema: undefined, systemPrompt: undefined, prompt: 'fourth' },
+        { sessionId: 'session-5', nativeSchema: schema, systemPrompt: undefined, prompt: 'fifth' },
       ]);
       await expect(access(join(root, '.pipeline', 'remediation.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     },
