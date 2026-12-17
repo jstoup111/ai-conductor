@@ -1,11 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import {
-  ACCEPTED_WIDENINGS_PATH,
   AcceptedWideningDecisionStore,
-  type AcceptedWideningDecisionState,
 } from './accepted-widenings.js';
+import { resolveBuildReviewFeatureIdentity } from './build-review-effective.js';
 import {
   isAcceptableOperatorRationale,
   resolveCliFeatureWorktree,
@@ -59,6 +55,7 @@ export interface PrdPolicyReviseCliDeps {
   isInteractive?: () => boolean;
   resolveWorktree?: (feature: string) => Promise<string | undefined>;
   resolveOperator?: (cwd: string) => Promise<string | undefined>;
+  resolveFeature?: (cwd: string) => ReturnType<typeof resolveBuildReviewFeatureIdentity>;
   print?: (message: string) => void;
 }
 
@@ -82,20 +79,18 @@ export async function dispatchPrdPolicyReviseCommand(
     print('Operator identity is unavailable.');
     return 2;
   }
-  let state: AcceptedWideningDecisionState;
-  try {
-    state = JSON.parse(
-      await readFile(join(worktree, ACCEPTED_WIDENINGS_PATH), 'utf8'),
-    ) as AcceptedWideningDecisionState;
-  } catch {
-    print('No readable policy decision history exists.');
-    return 2;
-  }
-  if (state.feature.feature !== command.feature) {
+  const feature = await (deps.resolveFeature ?? resolveBuildReviewFeatureIdentity)(worktree);
+  if (!feature || feature.feature !== command.feature) {
     print('Decision history belongs to another feature.');
     return 2;
   }
-  const prior = state.decisions.find(
+  const store = new AcceptedWideningDecisionStore(worktree, { version: 1, repository: feature.repository, feature: feature.feature });
+  const read = await store.read();
+  if (read.kind !== 'valid') {
+    print('No readable policy decision history exists.');
+    return 2;
+  }
+  const prior = read.state.decisions.find(
     (decision) => decision.id === command.decisionId && decision.revision === command.revision,
   );
   if (!prior) {
@@ -106,7 +101,7 @@ export async function dispatchPrdPolicyReviseCommand(
     print('Replacement outcome must reverse the active decision.');
     return 2;
   }
-  const result = await new AcceptedWideningDecisionStore(worktree, state.feature).append({
+  const result = await store.append({
     criterion: prior.criterion,
     authority: command.authority,
     rationale: command.rationale,

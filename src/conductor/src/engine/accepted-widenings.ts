@@ -353,7 +353,9 @@ function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecis
   for (const decision of decisions) {
     const prior = decisions
       .slice(0, decision.revision - 1)
-      .filter((candidate) => sameDecisionCase(candidate, decision))
+      .filter((candidate) =>
+        decision.actor === 'policy' ? sameDecisionCase(candidate, decision) : sameDecisionScope(candidate, decision),
+      )
       .at(-1);
     if (decision.offerEntryId !== undefined && offerEntries.has(decision.offerEntryId)) {
       // A rendered revision names the immutable offer that produced the
@@ -368,16 +370,18 @@ function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecis
     }
     if (decision.offerEntryId !== undefined) offerEntries.add(decision.offerEntryId);
     if (decision.supersedes === undefined) {
-      if (prior !== undefined) return false;
+      // Policy results are content-bound; separate findings may share an NC
+      // case without superseding one another.
+      if (prior !== undefined && !(decision.actor === 'policy' && prior.actor === 'policy' && decision.findingId !== prior.findingId)) return false;
       continue;
     }
     // A legacy row with the same authority retains distinct attribution but
     // does not change the effective authority.
     if (
-      decision.offerEntryId === undefined ||
       !prior ||
       decision.supersedes.id !== prior.id ||
-      decision.supersedes.revision !== prior.revision
+      decision.supersedes.revision !== prior.revision ||
+      (prior.actor !== 'policy' && decision.offerEntryId === undefined)
     )
       return false;
   }
@@ -442,7 +446,7 @@ function parseDecisionRow(
     (hasSource && (!originalSource || !boundedDecisionString(value.originalCaseId, MAX_DECISION_REFERENCE_LENGTH))) ||
     (hasLegacyRow && !legacyRow) ||
     (hasOffer && !hasSource) ||
-    (hasSupersedes && (!supersedes || !hasSource || !hasOffer)) ||
+    (hasSupersedes && (!supersedes || (!isPolicy && hasSource && !hasOffer))) ||
     (isPolicy && !policy)
   )
     return undefined;
@@ -721,7 +725,15 @@ export class AcceptedWideningDecisionStore {
       // A different policy outcome for the same offer is not an old clear to
       // replay: it must continue into supersession validation below.
       if (replay !== undefined && parsedInput.actor !== 'policy') return { ok: true, decision: replay };
-      const prior = state.decisions.filter((decision) => sameDecisionCase(decision, parsedInput)).at(-1);
+      const prior = state.decisions
+        .filter((decision) =>
+          parsedInput.actor === 'policy'
+            ? sameDecisionCase(decision, parsedInput) &&
+              decision.actor === 'policy' &&
+              decision.findingId === policyFindingIdentity(parsedInput.criterion, parsedInput.finding)
+            : sameDecisionScope(decision, parsedInput),
+        )
+        .at(-1);
       if (parsedInput.supersedes !== undefined) {
         // Re-capturing the same persisted revision (an unchanged HALT.cleared
         // read again) is a replay of the recorded supersession, not a new one.
@@ -734,7 +746,8 @@ export class AcceptedWideningDecisionStore {
           prior.authority === parsedInput.authority
         )
           return { ok: true, decision: prior };
-        if (!prior || parsedInput.supersedes.id !== prior.id || parsedInput.supersedes.revision !== prior.revision) {
+        if (!prior || parsedInput.supersedes.id !== prior.id || parsedInput.supersedes.revision !== prior.revision ||
+          (prior.actor !== 'policy' && parsedInput.offerEntryId === undefined)) {
           return { ok: false, reason: 'invalid-decision' };
         }
         if (parsedInput.authority === prior.authority) return { ok: true, decision: prior };
@@ -853,6 +866,8 @@ export type OverScopePersistedOffer =
       readonly offerEntryId: string;
       readonly originalSource: AcceptedWideningOriginalSource;
       readonly originalCaseId: string;
+      /** Presentation-only explanation retained when an offer is persisted. */
+      readonly pendingReason?: string;
     }
   | {
       readonly kind: 'revise-decision';
@@ -862,6 +877,7 @@ export type OverScopePersistedOffer =
       readonly offerEntryId: string;
       readonly originalSource: AcceptedWideningOriginalSource;
       readonly originalCaseId: string;
+      readonly pendingReason?: string;
       readonly priorDecision: AcceptedWideningDecisionReference;
     };
 
@@ -912,7 +928,7 @@ export function renderOverScopeDecisionBlock(
   if (pending.length) {
     parts.push(`Blocking criteria awaiting a decision: ${pending.map((f) => f.criterion).join(', ')}.`);
     const explanations = pending.flatMap((finding) =>
-      !isPersistedOffer(finding) && finding.pendingReason ? [`${finding.criterion}: ${finding.pendingReason}`] : [],
+      finding.pendingReason ? [`${finding.criterion}: ${finding.pendingReason}`] : [],
     );
     if (explanations.length) parts.push(`Policy authority pending: ${explanations.join(' ')}`);
     parts.push(

@@ -9,6 +9,7 @@ export interface PolicyGrantValidityInput {
   readonly expiresAt?: string;
   readonly supersededBy?: string;
   readonly endsWhenAll?: readonly string[];
+  readonly unverifiableLifetime?: string;
   readonly witnesses?: readonly PolicyValidityWitness[];
   readonly approvalHistoryVerified: boolean;
 }
@@ -22,6 +23,7 @@ export type PolicyGrantValidity =
 export function evaluatePolicyGrantValidity(input: PolicyGrantValidityInput): PolicyGrantValidity {
   const missing: string[] = [];
   if (!input.approvalHistoryVerified) missing.push('approval history');
+  if (input.unverifiableLifetime) missing.push(`verifiable lifetime condition: ${input.unverifiableLifetime}`);
   if (input.endsWhenAll && input.endsWhenAll.length === 0)
     return { kind: 'unresolved', missing: ['non-empty completion predicates'] };
   if (input.endsWhenAll)

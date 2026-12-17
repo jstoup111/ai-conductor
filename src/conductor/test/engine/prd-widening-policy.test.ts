@@ -57,6 +57,14 @@ describe('PRD widening policy', () => {
       evaluatePrdWideningPolicy({ subject: 'new notice', scope: 'terminal', behaviors: ['new notice'] }, []),
     ).toMatchObject({ kind: 'pending' });
   });
+  it('reports same-unit ceiling conflicts even when the finding quantity is unavailable', () => {
+    expect(
+      evaluatePrdWideningPolicy(
+        { subject: 'task allowance', scope: 'setting', behaviors: [] },
+        [ceiling, { ...ceiling, id: 'grant-20', limit: 20 }],
+      ),
+    ).toEqual({ kind: 'pending', reason: 'Conflicting ceilings: 10 tasks and 20 tasks.' });
+  });
   it('requires complete affirmative permission', () => {
     const permission = {
       id: 'notice',

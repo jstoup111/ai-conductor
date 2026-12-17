@@ -13,12 +13,10 @@ export function extractProposedPolicyQuantity(
   subject?: string,
 ): { proposed: number; unit: string } | undefined {
   const subjectText = subject?.trim().toLowerCase();
-  const scope = subjectText
-    ? text
-        .split(/[\n.;]+/)
-        .filter((segment) => segment.toLowerCase().includes(subjectText))
-        .join(' ')
-    : text;
+  // Applicability has already selected the behavior. Do not re-find that
+  // possibly multi-sentence text after splitting punctuation.
+  if (subjectText && !text.toLowerCase().includes(subjectText)) return undefined;
+  const scope = text;
   if (!scope) return undefined;
   const values = [...scope.matchAll(/(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi)]
     .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))

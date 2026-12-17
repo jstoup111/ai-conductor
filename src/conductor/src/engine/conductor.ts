@@ -5223,10 +5223,22 @@ export class Conductor {
     const pendingPolicyReasons = new Map<string, string>();
     let currentPolicyAuthority: Array<{ sourceId: string; revision: string; passage: string }> = [];
     if (eligible.length) {
-      const target = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
+      const candidate = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
         (result) => result.stdout.trim(),
         () => '',
       );
+      // Composer authority must come from history shared with the trusted
+      // default branch. A candidate cannot amend both terms and acceptance.
+      const defaultBranch = await this.discoverLocalBase(async (args) => {
+        const result = await this.git(args, { cwd: this.projectRoot });
+        return { stdout: result.stdout, stderr: '', exitCode: result.exitCode ?? 1 };
+      });
+      const target = candidate && defaultBranch
+        ? await this.git(['merge-base', candidate, defaultBranch], { cwd: this.projectRoot }).then(
+            (result) => result.exitCode === 0 ? result.stdout.trim() : '',
+            () => '',
+          )
+        : '';
       const trustedGit = {
         read: async (revision: string, path: string) => {
           try {
@@ -5289,6 +5301,7 @@ export class Conductor {
           now: this.now(),
           expiresAt: item.expiresAt,
           endsWhenAll: item.endsWhenAll,
+          unverifiableLifetime: item.unverifiableLifetime,
           approvalHistoryVerified: true,
         });
         if (validity.kind === 'valid') return true;

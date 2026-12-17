@@ -49,14 +49,18 @@ export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonl
   );
   if (!applicable.length) return { kind: 'pending', reason: 'No applicable explicit policy rule.' };
   const findingUnit = normalizePolicyUnit(finding.unit);
-  const ceilings = applicable.filter(
-    (rule) => rule.kind === 'ceiling' && normalizePolicyUnit(rule.unit) === findingUnit && rule.limit !== undefined,
+  const allCeilings = applicable.filter((rule) =>
+    rule.kind === 'ceiling' && rule.limit !== undefined && normalizePolicyUnit(rule.unit) !== undefined,
   );
-  if (ceilings.length > 1 && new Set(ceilings.map((rule) => rule.limit)).size > 1)
+  const conflicting = [...new Set(allCeilings.map((rule) => normalizePolicyUnit(rule.unit)!))]
+    .map((unit) => allCeilings.filter((rule) => normalizePolicyUnit(rule.unit) === unit))
+    .find((group) => new Set(group.map((rule) => rule.limit)).size > 1);
+  if (conflicting)
     return {
       kind: 'pending',
-      reason: `Conflicting ceilings: ${ceilings.map((rule) => `${rule.limit} ${normalizePolicyUnit(rule.unit)}`).join(' and ')}.`,
+      reason: `Conflicting ceilings: ${conflicting.map((rule) => `${rule.limit} ${normalizePolicyUnit(rule.unit)}`).join(' and ')}.`,
     };
+  const ceilings = allCeilings.filter((rule) => normalizePolicyUnit(rule.unit) === findingUnit);
   const ceiling = ceilings[0];
   if (ceiling && finding.proposed !== undefined && finding.proposed > ceiling.limit!)
     return {

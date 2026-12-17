@@ -31,6 +31,8 @@ export interface ResolvedPolicyEvidence {
   readonly expiresAt?: string;
   /** Named completion witnesses that retire a temporary grant together. */
   readonly endsWhenAll?: readonly string[];
+  /** Temporary/lifetime wording which could not be objectively parsed. */
+  readonly unverifiableLifetime?: string;
   readonly scope: string;
 }
 
@@ -42,6 +44,7 @@ export interface ResolvedPolicyEvidence {
 export function extractPolicyGrantLifetime(passage: string): {
   readonly expiresAt?: string;
   readonly endsWhenAll?: readonly string[];
+  readonly unverifiableLifetime?: string;
 } {
   const expiry = passage.match(
     /\b(?:expires?|ends?)\s+(?:on|at)\s+(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?)/i,
@@ -52,9 +55,12 @@ export function extractPolicyGrantLifetime(passage: string): {
     .split(/\s*(?:,|\band\b)\s*/i)
     .map((name) => name.trim())
     .filter(Boolean);
+  const hasLifetimeWording = /\b(?:expires?|ends?|until|temporary|temporarily)\b/i.test(passage);
+  const parsed = expiry?.[1] !== undefined || endsWhenAll !== undefined;
   return {
     ...(expiry?.[1] === undefined ? {} : { expiresAt: expiry[1] }),
     ...(endsWhenAll === undefined ? {} : { endsWhenAll }),
+    ...(!parsed && hasLifetimeWording ? { unverifiableLifetime: passage.trim() } : {}),
   };
 }
 

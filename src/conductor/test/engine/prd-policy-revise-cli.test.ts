@@ -93,6 +93,7 @@ describe('prd-policy-revise CLI', () => {
         isInteractive: () => true,
         resolveWorktree: async () => root,
         resolveOperator: async () => 'operator',
+        resolveFeature: async () => ({ repository: 'repo', feature: 'feature' }),
         print: (m) => messages.push(m),
       }),
     ).toBe(2);
@@ -121,6 +122,7 @@ describe('prd-policy-revise CLI', () => {
         isInteractive: () => true,
         resolveWorktree: async () => root,
         resolveOperator: async () => 'operator',
+        resolveFeature: async () => ({ repository: 'repo', feature: 'feature' }),
       }),
     ).toBe(0);
     const stored = JSON.parse(

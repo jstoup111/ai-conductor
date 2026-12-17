@@ -85,4 +85,15 @@ describe('policy grant validity', () => {
       extractPolicyGrantLifetime('The task allowance must not exceed 10 tasks and ends when both alpha and beta pass.'),
     ).toEqual({ endsWhenAll: ['alpha', 'beta'] });
   });
+
+  it.each(['until alpha and beta ship', 'temporarily', 'expires after the next release'])
+  ('fails closed for an unverifiable lifetime: %s', (lifetime) => {
+    const grant = extractPolicyGrantLifetime(`The task allowance must not exceed 10 tasks ${lifetime}.`);
+    expect(grant.unverifiableLifetime).toContain(lifetime);
+    expect(
+      evaluatePolicyGrantValidity({
+        revision: 'a', now: new Date('2026-01-01'), approvalHistoryVerified: true, ...grant,
+      }),
+    ).toMatchObject({ kind: 'unresolved' });
+  });
 });
