@@ -5,7 +5,7 @@ import type { StackedPrsConfig } from '../../types/config.js';
 import type { StepStatus } from '../../types/steps.js';
 import type { ChildId, CommitSha } from '../../types/restack.js';
 import type { HostState, RoundId, RouteKind } from '../../types/routing.js';
-import type { PendingRepair } from '../kickback-ledger.js';
+import type { PendingRepair, VerifiedRepairGrant } from '../kickback-ledger.js';
 import type { FeatureCostCheckpoint } from '../verified-repair-cost.js';
 export type { HostState, RoundId, RouteKind };
 
@@ -263,6 +263,8 @@ export type UnsettledRoundReceipt = RoundReceiptCharges & {
 export type SettledRoundReceipt = RoundReceiptCharges & {
   readonly settlementId: string;
   readonly acks: Readonly<Record<ChildId, true>>;
+  /** Durable exceptional authorization, retained for receipt recovery. */
+  readonly verifiedRepairGrant?: VerifiedRepairGrant;
 };
 
 /** The durable settlement state for a routing round. */
@@ -487,6 +489,31 @@ function parseReceiptCharges<Key extends string>(
   return charges;
 }
 
+function parseVerifiedRepairGrant(value: unknown): VerifiedRepairGrant | undefined {
+  if (!isRecord(value)) return undefined;
+  const gates = value.gates;
+  const closedReferences = value.closedReferences;
+  const outstandingReferences = value.outstandingReferences;
+  const closureEvidence = value.closureEvidence;
+  if (
+    value.version !== 1 || !nonEmptyString(value.featureId) || !nonEmptyString(value.repairId) || !nonEmptyString(value.settlementId)
+    || (gates !== undefined && (!Array.isArray(gates) || !gates.every((gate) => gate === 'prd_audit' || gate === 'architecture_review_as_built')))
+    || (closedReferences !== undefined && (!Array.isArray(closedReferences) || !closedReferences.every(nonEmptyString)))
+    || (outstandingReferences !== undefined && (!Array.isArray(outstandingReferences) || !outstandingReferences.every(nonEmptyString)))
+    || (closureEvidence !== undefined && (!isRecord(closureEvidence) || !Object.entries(closureEvidence).every(([reference, evidence]) => nonEmptyString(reference) && nonEmptyString(evidence)))))
+    return undefined;
+  return {
+    version: 1,
+    featureId: value.featureId as string,
+    repairId: value.repairId as string,
+    settlementId: value.settlementId as string,
+    ...(gates === undefined ? {} : { gates: gates as VerifiedRepairGrant['gates'] }),
+    ...(closedReferences === undefined ? {} : { closedReferences: closedReferences as string[] }),
+    ...(outstandingReferences === undefined ? {} : { outstandingReferences: outstandingReferences as string[] }),
+    ...(closureEvidence === undefined ? {} : { closureEvidence: closureEvidence as Record<string, string> }),
+  };
+}
+
 function parseReceipt(value: unknown): RoundReceipt | undefined {
   if (!isRecord(value)) return undefined;
   if (Object.keys(value).length === 0) {
@@ -504,8 +531,11 @@ function parseReceipt(value: unknown): RoundReceipt | undefined {
     acks[child] = true;
   }
   const settlementId = value.settlementId === undefined ? undefined : nonEmptyString(value.settlementId);
+  const verifiedRepairGrant = value.verifiedRepairGrant === undefined ? undefined : parseVerifiedRepairGrant(value.verifiedRepairGrant);
   if (value.settlementId !== undefined && settlementId === undefined) return undefined;
-  if (settlementId === undefined && Object.keys(acks).length > 0) return undefined;
+  if ((value.verifiedRepairGrant !== undefined && verifiedRepairGrant === undefined)
+    || (verifiedRepairGrant !== undefined && verifiedRepairGrant.settlementId !== settlementId)
+    || (settlementId === undefined && (Object.keys(acks).length > 0 || verifiedRepairGrant !== undefined))) return undefined;
   // Preserve the durable record's serialized field order: route blobs are
   // compared as bytes by recovery callers as well as parsed structurally.
   const parsed: Record<string, unknown> = {};
@@ -516,6 +546,7 @@ function parseReceipt(value: unknown): RoundReceipt | undefined {
       case 'taskless': parsed.taskless = taskless; break;
       case 'echo': parsed.echo = echo; break;
       case 'settlementId': if (settlementId !== undefined) parsed.settlementId = settlementId; break;
+      case 'verifiedRepairGrant': if (verifiedRepairGrant !== undefined) parsed.verifiedRepairGrant = verifiedRepairGrant; break;
       case 'acks': parsed.acks = acks; break;
       default: return undefined;
     }
