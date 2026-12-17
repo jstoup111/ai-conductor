@@ -13400,7 +13400,8 @@ export class Conductor {
               slug !== undefined && routedRoundId !== undefined
                 ? await readRouteRecord(this.projectRoot, slug, routedRoundId)
                 : undefined;
-            const routedVerifiedRepair = routedRecord?.kind === 'record' ? routedRecord.record.verifiedRepair : undefined;
+            const routedVerifiedRepair =
+              routedRecord?.kind === 'record' ? routedRecord.record.verifiedRepair : undefined;
             const routedCheckpoint = routedRecord?.kind === 'record' ? routedRecord.record.costCheckpoint : undefined;
             const pendingVerifiedRepair = settlementLedger.pendingRepair?.verifiedRepair ?? routedVerifiedRepair;
             if (pendingVerifiedRepair !== undefined) {
@@ -13424,7 +13425,8 @@ export class Conductor {
                     version: 1,
                     featureId: pendingVerifiedRepair.featureId,
                     repairId: pendingVerifiedRepair.repairId,
-                    settlementId: settlementLedger.pendingRepair?.receiptId ?? routedRoundId ?? pendingVerifiedRepair.repairId,
+                    settlementId:
+                      settlementLedger.pendingRepair?.receiptId ?? routedRoundId ?? pendingVerifiedRepair.repairId,
                     gates: Object.keys(settlementLedger.pendingRepair?.charges ?? {}) as Array<
                       'prd_audit' | 'architecture_review_as_built'
                     >,
@@ -17032,21 +17034,29 @@ export class Conductor {
                   if (row.kind === 'closed' && prior.has(row.priorReference)) closed.add(row.priorReference);
                   if (row.kind !== 'closed' && prior.has(row.priorReference)) blockers.add(row.priorReference);
                 }
-                for (const link of comparison.currentLinks) if (link.priorReference === undefined) blockers.add(link.findingId);
+                for (const link of comparison.currentLinks)
+                  if (link.priorReference === undefined) blockers.add(link.findingId);
               }
               const outstanding = [...prior].filter((reference) => !closed.has(reference));
-              const status = blockers.size > 0
-                ? closed.size === 0 ? 'no_progress' as const : 'partial' as const
-                : 'passed' as const;
-              await recordVerifiedRepairOutcome(this.projectRoot, {
-                version: 1,
-                featureId: grant.featureId,
-                repairId: grant.repairId,
-                status,
-                closedReferences: [...closed],
-                ...(outstanding.length === 0 ? {} : { outstandingReferences: outstanding }),
-                ...(blockers.size === 0 ? {} : { blockers: [...blockers] }),
-              }, { emit: (event) => this.events.emit(event) });
+              const status =
+                blockers.size > 0
+                  ? closed.size === 0
+                    ? ('no_progress' as const)
+                    : ('partial' as const)
+                  : ('passed' as const);
+              await recordVerifiedRepairOutcome(
+                this.projectRoot,
+                {
+                  version: 1,
+                  featureId: grant.featureId,
+                  repairId: grant.repairId,
+                  status,
+                  closedReferences: [...closed],
+                  ...(outstanding.length === 0 ? {} : { outstandingReferences: outstanding }),
+                  ...(blockers.size === 0 ? {} : { blockers: [...blockers] }),
+                },
+                { emit: (event) => this.events.emit(event) },
+              );
             }
           }
         }

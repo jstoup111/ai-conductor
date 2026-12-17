@@ -38,28 +38,46 @@ describe('verified repair outcomes', () => {
 
   it('records a passing matching verification only after both B and C close in the required reviews', async () => {
     await expect(recordVerifiedRepairOutcome(root, { ...grant, status: 'unverified' })).resolves.toBe('recorded');
-    await expect(recordVerifiedRepairOutcome(root, {
-      ...grant, status: 'passed', closedReferences: ['B', 'C'],
-    })).resolves.toBe('recorded');
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        ...grant,
+        status: 'passed',
+        closedReferences: ['B', 'C'],
+      }),
+    ).resolves.toBe('recorded');
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairGrant: grant,
-      verifiedRepairOutcome: { featureId: grant.featureId, repairId: grant.repairId, status: 'passed', closedReferences: ['B', 'C'] },
+      verifiedRepairOutcome: {
+        featureId: grant.featureId,
+        repairId: grant.repairId,
+        status: 'passed',
+        closedReferences: ['B', 'C'],
+      },
     });
   });
 
   it('records partial progress when verification closes B while C remains outstanding', async () => {
-    await expect(recordVerifiedRepairOutcome(root, {
-      ...grant, status: 'partial', closedReferences: references.closed, outstandingReferences: references.outstanding,
-    })).resolves.toBe('recorded');
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        ...grant,
+        status: 'partial',
+        closedReferences: references.closed,
+        outstandingReferences: references.outstanding,
+      }),
+    ).resolves.toBe('recorded');
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairOutcome: { status: 'partial', closedReferences: ['B'], outstandingReferences: ['C'] },
     });
   });
 
   it('records no progress and retains both B and C when completed verification closes neither', async () => {
-    await expect(recordVerifiedRepairOutcome(root, {
-      ...grant, status: 'no_progress', outstandingReferences: ['B', 'C'],
-    })).resolves.toBe('recorded');
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        ...grant,
+        status: 'no_progress',
+        outstandingReferences: ['B', 'C'],
+      }),
+    ).resolves.toBe('recorded');
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairOutcome: { status: 'no_progress', outstandingReferences: ['B', 'C'] },
     });
@@ -68,9 +86,14 @@ describe('verified repair outcomes', () => {
   it('leaves the matching outcome unverified and the grant spent after interruption or another repair result', async () => {
     // An interrupted review writes no completed outcome. A later review for a
     // different repair must not be able to attach itself to this grant.
-    await expect(recordVerifiedRepairOutcome(root, {
-      ...grant, repairId: 'repair-18', status: 'passed', closedReferences: ['B', 'C'],
-    })).resolves.toBe('refused');
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        ...grant,
+        repairId: 'repair-18',
+        status: 'passed',
+        closedReferences: ['B', 'C'],
+      }),
+    ).resolves.toBe('refused');
     const afterInterruptedOrForeignResult = await readKickbackLedger(root);
     expect(afterInterruptedOrForeignResult.verifiedRepairGrant).toEqual(grant);
     expect(afterInterruptedOrForeignResult.verifiedRepairOutcome).toBeUndefined();
@@ -79,16 +102,25 @@ describe('verified repair outcomes', () => {
   });
 
   it('names new blocker D rather than passing when B and C close but verification is blocked', async () => {
-    await expect(recordVerifiedRepairOutcome(root, {
-      ...grant, status: 'partial', closedReferences: ['B', 'C'], blockers: ['D'],
-    })).resolves.toBe('recorded');
+    await expect(
+      recordVerifiedRepairOutcome(root, {
+        ...grant,
+        status: 'partial',
+        closedReferences: ['B', 'C'],
+        blockers: ['D'],
+      }),
+    ).resolves.toBe('recorded');
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairOutcome: { status: 'partial', closedReferences: ['B', 'C'], blockers: ['D'] },
     });
   });
 
   it('keeps a completed matching result write-once', async () => {
-    await expect(recordVerifiedRepairOutcome(root, { ...grant, status: 'partial', ...references })).resolves.toBe('recorded');
-    await expect(recordVerifiedRepairOutcome(root, { ...grant, status: 'passed', closedReferences: ['B', 'C'] })).resolves.toBe('already-recorded');
+    await expect(recordVerifiedRepairOutcome(root, { ...grant, status: 'partial', ...references })).resolves.toBe(
+      'recorded',
+    );
+    await expect(
+      recordVerifiedRepairOutcome(root, { ...grant, status: 'passed', closedReferences: ['B', 'C'] }),
+    ).resolves.toBe('already-recorded');
   });
 });

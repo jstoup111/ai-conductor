@@ -1,7 +1,12 @@
 // Covers: task:14
 import { describe, expect, it } from 'vitest';
 
-import { type KickbackLedger, readKickbackLedger, settleVerifiedRepairGrant, updateKickbackLedger } from '../../src/engine/kickback-ledger.js';
+import {
+  type KickbackLedger,
+  readKickbackLedger,
+  settleVerifiedRepairGrant,
+  updateKickbackLedger,
+} from '../../src/engine/kickback-ledger.js';
 import { applySettledReceiptToLedger } from '../../src/engine/routing/round-receipt.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { parseRoundId, type RouteRecord } from '../../src/engine/routing/route-types.js';
@@ -25,14 +30,23 @@ describe('verified repair settlement replay', () => {
     let history = 'settled audit receipt\n';
     const checkpoint = await captureFeatureCostCheckpoint('/lost-worktree', { readEventHistory: async () => history });
     const rollup = (): CostRollup => ({
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 }, costUsd: 1, dispatches: 1, retries: 0,
-      halts: 0, unmetered: { count: 0, durationMs: 0 }, costUnmetered: { count: 0 }, readErrors: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
+      costUsd: 1,
+      dispatches: 1,
+      retries: 0,
+      halts: 0,
+      unmetered: { count: 0, durationMs: 0 },
+      costUnmetered: { count: 0 },
+      readErrors: 0,
     });
     history = 'fresh metered event only\n';
-    const decision = await decideVerifiedRepairCost({ worktreeRoot: '/lost-worktree', thresholdUsd: 10, previousCheckpoint: checkpoint }, {
-      readEventHistory: async () => history,
-      computeCostRollup: async () => rollup(),
-    });
+    const decision = await decideVerifiedRepairCost(
+      { worktreeRoot: '/lost-worktree', thresholdUsd: 10, previousCheckpoint: checkpoint },
+      {
+        readEventHistory: async () => history,
+        computeCostRollup: async () => rollup(),
+      },
+    );
     expect(decision).toEqual({ kind: 'unavailable' });
     // Cost refusal happens before settlement: no grant, lap, growth, or dispatch is created.
     expect({ grants: 0, laps: 0, growth: 0, dispatches: 0 }).toEqual({ grants: 0, laps: 0, growth: 0, dispatches: 0 });
@@ -87,7 +101,10 @@ describe('verified repair settlement replay', () => {
         repairId: 'repair-17',
         settlementId: 'settlement-3',
       };
-      await updateKickbackLedger(root, (ledger) => ({ ledger: { ...ledger, previousRepair: evidence }, result: undefined }));
+      await updateKickbackLedger(root, (ledger) => ({
+        ledger: { ...ledger, previousRepair: evidence },
+        result: undefined,
+      }));
       await expect(settleVerifiedRepairGrant(root, grant)).resolves.toBe('granted');
       await expect(settleVerifiedRepairGrant(root, grant)).resolves.toBe('already-granted');
       await expect(settleVerifiedRepairGrant(root, { ...grant, featureId: 'feature-two' })).resolves.toBe('refused');
@@ -98,16 +115,53 @@ describe('verified repair settlement replay', () => {
 
   it('recovers a routed grant after the first host crashes before projection and acknowledges the later child without a second charge', async () => {
     const record: RouteRecord = {
-      roundId, kind: 'audit', phase: 'open', sealedAuthored: 2,
+      roundId,
+      kind: 'audit',
+      phase: 'open',
+      sealedAuthored: 2,
       items: [{ findingId: 'B', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
-      allocation: { [child]: { remTaskIds: ['rem-B'], blockBodies: ['### Task rem-B\n'] } }, hosts: { [child]: 'repairing' }, currentHostIndex: 0,
-      receipt: { laps: { prd_audit: 1 }, growth: 1, taskless: {}, echo: {}, settlementId: 'r1-grant', acks: { [child]: true } }, outbox: [],
+      allocation: { [child]: { remTaskIds: ['rem-B'], blockBodies: ['### Task rem-B\n'] } },
+      hosts: { [child]: 'repairing' },
+      currentHostIndex: 0,
+      receipt: {
+        laps: { prd_audit: 1 },
+        growth: 1,
+        taskless: {},
+        echo: {},
+        settlementId: 'r1-grant',
+        acks: { [child]: true },
+      },
+      outbox: [],
     };
-    const grant = { version: 1 as const, featureId: 'feature', repairId: 'repair', settlementId: 'r1-grant', outstandingReferences: ['B'] };
-    const crashedBeforeProjection: KickbackLedger = { version: 1, gates: { prd_audit: { laps: 2 } }, verifiedRepairGrant: grant };
+    const grant = {
+      version: 1 as const,
+      featureId: 'feature',
+      repairId: 'repair',
+      settlementId: 'r1-grant',
+      outstandingReferences: ['B'],
+    };
+    const crashedBeforeProjection: KickbackLedger = {
+      version: 1,
+      gates: {
+        prd_audit: {
+          count: 0,
+          cumulative: 0,
+          laps: 2,
+          treeHash: null,
+          lastReason: '',
+          priorVerdict: true,
+          resolvedBefore: 0,
+        },
+      },
+      verifiedRepairGrant: grant,
+    };
     const recovered = applySettledReceiptToLedger(crashedBeforeProjection, record);
     const resumed = applySettledReceiptToLedger(recovered.ledger, record);
-    expect(recovered.ledger).toMatchObject({ gates: { prd_audit: { laps: 3 } }, settlementReceipts: { 'r1-grant': { gates: ['prd_audit'] } }, verifiedRepairGrant: grant });
+    expect(recovered.ledger).toMatchObject({
+      gates: { prd_audit: { laps: 3 } },
+      settlementReceipts: { 'r1-grant': { gates: ['prd_audit'] } },
+      verifiedRepairGrant: grant,
+    });
     expect(resumed).toEqual({ ledger: recovered.ledger, changed: false });
   });
 
@@ -115,7 +169,10 @@ describe('verified repair settlement replay', () => {
     const root = await mkdtemp(join(tmpdir(), 'verified-repair-routed-crash-'));
     const git = makeGitRunner(root);
     const laterChild = parseChildId(2)!;
-    const routing = { cursor: { kind: 'active' }, config: { stacked_prs: { route_whole_feature_fixes: true } } } as const;
+    const routing = {
+      cursor: { kind: 'active' },
+      config: { stacked_prs: { route_whole_feature_fixes: true } },
+    } as const;
     try {
       await git(['init', '-q', '-b', 'main']);
       await git(['config', 'user.email', 'receipt@example.test']);
@@ -126,29 +183,56 @@ describe('verified repair settlement replay', () => {
       await writeKickbackLedger(root, {
         version: 1,
         gates: {
-          prd_audit: { count: 0, cumulative: 0, laps: 2, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
-          architecture_review_as_built: { count: 0, cumulative: 0, laps: 2, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+          prd_audit: {
+            count: 0,
+            cumulative: 0,
+            laps: 2,
+            treeHash: null,
+            lastReason: '',
+            priorVerdict: true,
+            resolvedBefore: 0,
+          },
+          architecture_review_as_built: {
+            count: 0,
+            cumulative: 0,
+            laps: 2,
+            treeHash: null,
+            lastReason: '',
+            priorVerdict: true,
+            resolvedBefore: 0,
+          },
         },
-        previousRepair: { version: 1, featureId: 'feature', repairId: 'repair', reviewedRevision: 'a'.repeat(40), gates: {} },
+        previousRepair: {
+          version: 1,
+          featureId: 'feature',
+          repairId: 'repair',
+          reviewedRevision: 'a'.repeat(40),
+          gates: {},
+        },
       });
       expect(await readKickbackLedger(root)).toMatchObject({
         gates: { prd_audit: { laps: 2 }, architecture_review_as_built: { laps: 2 } },
         previousRepair: { featureId: 'feature', repairId: 'repair' },
       });
-      const made = await createRouteRecord(root, 'demo', {
-        roundId,
-        sealedAuthored: 1,
-        kind: 'audit',
-        items: [
-          { findingId: 'B', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] },
-          { findingId: 'C', kind: 'audit', owner: laterChild, host: laterChild, reason: 'repair', fallback: [] },
-        ],
-        allocation: {
-          [child]: { remTaskIds: ['rem-B'], blockBodies: ['### Task rem-B\n'] },
-          [laterChild]: { remTaskIds: ['rem-C'], blockBodies: ['### Task rem-C\n'] },
+      const made = await createRouteRecord(
+        root,
+        'demo',
+        {
+          roundId,
+          sealedAuthored: 1,
+          kind: 'audit',
+          items: [
+            { findingId: 'B', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] },
+            { findingId: 'C', kind: 'audit', owner: laterChild, host: laterChild, reason: 'repair', fallback: [] },
+          ],
+          allocation: {
+            [child]: { remTaskIds: ['rem-B'], blockBodies: ['### Task rem-B\n'] },
+            [laterChild]: { remTaskIds: ['rem-C'], blockBodies: ['### Task rem-C\n'] },
+          },
+          receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1, architecture_review_as_built: 1 }, growth: 1 },
         },
-        receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1, architecture_review_as_built: 1 }, growth: 1 },
-      }, { git });
+        { git },
+      );
       if (made.kind !== 'created') throw new Error(made.kind);
       let interrupted = false;
       const crashAfterReceiptCas: typeof git = async (args, options) => {
@@ -160,15 +244,36 @@ describe('verified repair settlement replay', () => {
         return result;
       };
       const budgets = ['prd_audit', 'architecture_review_as_built'].map((gate) => ({
-        gate: gate as 'prd_audit' | 'architecture_review_as_built', lapCap: 2, growthCap: 4,
-        growth: { authored: 4, added: 0, byGate: {}, remaining: 4 }, authoredSource: 'plan' as const,
+        gate: gate as 'prd_audit' | 'architecture_review_as_built',
+        lapCap: 2,
+        growthCap: 4,
+        growth: { authored: 4, added: 0, byGate: {}, remaining: 4 },
+        authoredSource: 'plan' as const,
       }));
-      const grant = { version: 1 as const, featureId: 'feature', repairId: 'repair', settlementId: 'ignored', outstandingReferences: ['B', 'C'] };
-      await settleRoundAtDispatch({ projectRoot: root, slug: 'demo', roundId, dispatchingChild: child, budgets, routing, git: crashAfterReceiptCas, verifiedRepairGrant: grant });
+      const grant = {
+        version: 1 as const,
+        featureId: 'feature',
+        repairId: 'repair',
+        settlementId: 'ignored',
+        outstandingReferences: ['B', 'C'],
+      };
+      await settleRoundAtDispatch({
+        projectRoot: root,
+        slug: 'demo',
+        roundId,
+        dispatchingChild: child,
+        budgets,
+        routing,
+        git: crashAfterReceiptCas,
+        verifiedRepairGrant: grant,
+      });
       expect(interrupted).toBe(true);
 
       const crashedRecord = await readRouteRecord(root, 'demo', roundId, { git });
-      expect(crashedRecord).toMatchObject({ kind: 'record', record: { receipt: { verifiedRepairGrant: { featureId: 'feature' } } } });
+      expect(crashedRecord).toMatchObject({
+        kind: 'record',
+        record: { receipt: { verifiedRepairGrant: { featureId: 'feature' } } },
+      });
       // The retry's reconciliation is the resumed process: it must restore
       // the grant from the receipt, not merely the lap charges.
       const recovered = await readKickbackLedger(root);
@@ -179,14 +284,30 @@ describe('verified repair settlement replay', () => {
       });
 
       if (crashedRecord.kind !== 'record') throw new Error('missing crashed receipt');
-      await expect(writeRouteRecord(root, crashedRecord, {
-        ...crashedRecord.record,
-        phase: 'open',
-        hosts: { [child]: 'restacked', [laterChild]: 'admitted' },
-        currentHostIndex: 1,
-      }, { git })).resolves.toMatchObject({ kind: 'updated' });
-      await expect(settleRoundAtDispatch({ projectRoot: root, slug: 'demo', roundId, dispatchingChild: laterChild, budgets, routing, git }))
-        .resolves.toMatchObject({ kind: 'acknowledged' });
+      await expect(
+        writeRouteRecord(
+          root,
+          crashedRecord,
+          {
+            ...crashedRecord.record,
+            phase: 'open',
+            hosts: { [child]: 'restacked', [laterChild]: 'admitted' },
+            currentHostIndex: 1,
+          },
+          { git },
+        ),
+      ).resolves.toMatchObject({ kind: 'updated' });
+      await expect(
+        settleRoundAtDispatch({
+          projectRoot: root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: laterChild,
+          budgets,
+          routing,
+          git,
+        }),
+      ).resolves.toMatchObject({ kind: 'acknowledged' });
       expect(await readKickbackLedger(root)).toEqual(recovered);
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -194,22 +315,58 @@ describe('verified repair settlement replay', () => {
   });
 
   it('does not count a crash before durable grant and requires fresh authorization and current cost on resume', async () => {
-    const beforeDurableGrant: KickbackLedger = { version: 1, gates: { prd_audit: { laps: 2 } } };
+    const beforeDurableGrant: KickbackLedger = {
+      version: 1,
+      gates: {
+        prd_audit: {
+          count: 0,
+          cumulative: 0,
+          laps: 2,
+          treeHash: null,
+          lastReason: '',
+          priorVerdict: true,
+          resolvedBefore: 0,
+        },
+      },
+    };
     expect(beforeDurableGrant.verifiedRepairGrant).toBeUndefined();
-    await expect(decideVerifiedRepairCost({ worktreeRoot: '/resume', thresholdUsd: 10 }, {
-      readEventHistory: async () => 'current metered event\n',
-      computeCostRollup: async () => ({ tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 }, costUsd: 1, dispatches: 1, retries: 0, halts: 0, unmetered: { count: 0, durationMs: 0 }, costUnmetered: { count: 0 }, readErrors: 0 }),
-    })).resolves.toMatchObject({ kind: 'eligible', costUsd: 1 });
+    await expect(
+      decideVerifiedRepairCost(
+        { worktreeRoot: '/resume', thresholdUsd: 10 },
+        {
+          readEventHistory: async () => 'current metered event\n',
+          computeCostRollup: async () => ({
+            tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
+            costUsd: 1,
+            dispatches: 1,
+            retries: 0,
+            halts: 0,
+            unmetered: { count: 0, durationMs: 0 },
+            costUnmetered: { count: 0 },
+            readErrors: 0,
+          }),
+        },
+      ),
+    ).resolves.toMatchObject({ kind: 'eligible', costUsd: 1 });
   });
 
   it('keeps single-branch and stacked settled recovery totals equal to uninterrupted work without refunding or starting another round', () => {
     const makeRecord = (id: string, laps: RouteRecord['receipt']['laps']): RouteRecord => ({
-      roundId: parseRoundId(id)!, kind: 'audit', phase: 'open', sealedAuthored: 2,
+      roundId: parseRoundId(id)!,
+      kind: 'audit',
+      phase: 'open',
+      sealedAuthored: 2,
       items: [{ findingId: id, kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
-      allocation: { [child]: { remTaskIds: [`rem-${id}`], blockBodies: ['x'] } }, hosts: { [child]: 'repairing' }, currentHostIndex: 0,
-      receipt: { laps, growth: 1, taskless: {}, echo: {}, settlementId: `${id}-settled`, acks: { [child]: true } }, outbox: [],
+      allocation: { [child]: { remTaskIds: [`rem-${id}`], blockBodies: ['x'] } },
+      hosts: { [child]: 'repairing' },
+      currentHostIndex: 0,
+      receipt: { laps, growth: 1, taskless: {}, echo: {}, settlementId: `${id}-settled`, acks: { [child]: true } },
+      outbox: [],
     });
-    for (const record of [makeRecord('r2', { prd_audit: 1 }), makeRecord('r3', { prd_audit: 1, architecture_review_as_built: 1 })]) {
+    for (const record of [
+      makeRecord('r2', { prd_audit: 1 }),
+      makeRecord('r3', { prd_audit: 1, architecture_review_as_built: 1 }),
+    ]) {
       const uninterrupted = applySettledReceiptToLedger({ version: 1, gates: {} }, record).ledger;
       const recoveredOnce = applySettledReceiptToLedger(uninterrupted, record);
       const recoveredTwice = applySettledReceiptToLedger(recoveredOnce.ledger, record);
