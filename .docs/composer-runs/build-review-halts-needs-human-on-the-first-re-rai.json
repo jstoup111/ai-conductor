@@ -63,6 +63,18 @@
           "sha256": "b12415ce4ef04594e29f3a9bc557bacc0a1d3ea1f623d88ac74b87bb3117ecd0"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T01:10:15.497Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/build-review-halts-needs-human-on-the-first-re-rai.md",
+          "sha256": "07e1bce71e94ac293e37d7f0f7c8438c2f1bd591621129cc64548e75d1b5124b"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -101,6 +113,12 @@
         "path": ".docs/decisions/architecture-review-2026-12-16-build-review-halts-needs-human-on-the-first-re-rai.md",
         "sha256": "b12415ce4ef04594e29f3a9bc557bacc0a1d3ea1f623d88ac74b87bb3117ecd0"
       }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/build-review-halts-needs-human-on-the-first-re-rai.md",
+        "sha256": "07e1bce71e94ac293e37d7f0f7c8438c2f1bd591621129cc64548e75d1b5124b"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -134,11 +152,17 @@
         "Approved amendments for evidence, one-owner transfer, durable event delivery and shared three-attempt ceiling."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Three accepted stories cover progress, safe ownership and bounded observable retries."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:09:00.792Z"
+    "at": "2026-12-17T01:10:15.497Z"
   }
 }
