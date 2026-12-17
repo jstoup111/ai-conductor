@@ -5295,16 +5295,37 @@ export class Conductor {
       // evaluator.  There are no candidate-controlled completion witnesses at
       // this boundary, so a temporary grant with an unverified condition is
       // deliberately removed from automatic consideration.
-      const currentEvidence = evidence.filter((item) => {
+      // Retire a grant only from independently trusted history.  Receipts for
+      // the same artifact form a revision chain; an incomparable chain is not
+      // authority.  A clause removed from the currently trusted artifact is
+      // likewise withdrawn rather than allowed to live forever in a receipt.
+      const currentEvidence = (await Promise.all(evidence.map(async (item) => {
+        const path = item.sourceId.replace(/^(?:composer:)?(.+)@[^@]+$/, '$1');
+        const peers = evidence.filter((candidate) =>
+          candidate.sourceId.replace(/^(?:composer:)?(.+)@[^@]+$/, '$1') === path,
+        );
+        const comparisons = await Promise.all(peers.map(async (candidate) => ({
+          candidate,
+          ancestor: candidate.revision === item.revision || await trustedGit.isAncestor(item.revision, candidate.revision),
+          reverse: candidate.revision === item.revision || await trustedGit.isAncestor(candidate.revision, item.revision),
+        })));
+        const historyVerified = comparisons.every((comparison) => comparison.ancestor || comparison.reverse);
+        const successors = comparisons.filter((comparison) => comparison.candidate.revision !== item.revision && comparison.ancestor);
+        // The durable receipt ledger is append ordered; with comparability
+        // established above its last descendant is the effective successor.
+        const successor = successors.at(-1);
+        const trustedContent = await trustedGit.read(target, path);
+        const withdrawn = trustedContent !== undefined && !trustedContent.includes(item.passage);
         const validity = evaluatePolicyGrantValidity({
           revision: item.revision,
           now: this.now(),
           expiresAt: item.expiresAt,
           endsWhenAll: item.endsWhenAll,
           unverifiableLifetime: item.unverifiableLifetime,
-          approvalHistoryVerified: true,
+          approvalHistoryVerified: historyVerified,
+          ...(successor ? { supersededBy: successor.candidate.revision } : withdrawn ? { supersededBy: target } : {}),
         });
-        if (validity.kind === 'valid') return true;
+        if (validity.kind === 'valid') return item;
         const reason =
           validity.kind === 'unresolved'
             ? `Policy authority cannot be verified: ${validity.missing.join(', ')}.`
@@ -5312,8 +5333,8 @@ export class Conductor {
               ? `Policy authority is ${validity.reason}.`
               : `Policy authority was superseded by ${validity.revision}.`;
         for (const finding of eligible) pendingPolicyReasons.set(finding.criterion, reason);
-        return false;
-      });
+        return undefined;
+      }))).filter((item): item is (typeof evidence)[number] => item !== undefined);
       currentPolicyAuthority = currentEvidence.map((item) => ({
         sourceId: item.sourceId,
         revision: item.revision,
