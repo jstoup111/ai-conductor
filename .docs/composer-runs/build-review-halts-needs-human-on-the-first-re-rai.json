@@ -116,7 +116,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T01:16:18.413Z",
+      "at": "2026-12-17T01:27:18.956Z",
       "artifacts": [
         {
           "path": ".docs/coherence/build-review-halts-needs-human-on-the-first-re-rai.md",
@@ -208,7 +208,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "coherence_check",
     "plan_review"
   ],
   "ownerHistory": [
@@ -262,7 +261,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "4 outcomes, 3 stories, 3 ADRs, 9 tasks and 14 criteria mapped without waiver."
+        "Confirmed all decision mappings including unchanged advisory demotion D7. No criterion or coverage changes."
       ],
       "openQuestions": []
     },
@@ -276,6 +275,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:27:07.720Z"
+    "at": "2026-12-17T01:27:18.956Z"
   }
 }
