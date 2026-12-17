@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "slug": "build-review-halts-needs-human-on-the-first-re-rai",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/build-review-halts-needs-human-on-the-first-re-rai.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/build-review-halts-needs-human-on-the-first-re-rai.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/build-review-halts-needs-human-on-the-first-re-rai.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-16-build-review-halts-needs-human-on-the-first-re-rai.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-29-build-review-remediate-case-adjudication.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-20-operator-acceptance-is-durable-case-state.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/build-review-halts-needs-human-on-the-first-re-rai.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/build-review-halts-needs-human-on-the-first-re-rai.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/build-review-halts-needs-human-on-the-first-re-rai.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/build-review-halts-needs-human-on-the-first-re-rai.md"
+    }
+  ]
+}

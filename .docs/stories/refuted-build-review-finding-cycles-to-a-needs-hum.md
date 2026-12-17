@@ -64,16 +64,16 @@ of one case to halt so that the lane is bounded once per case.
 ### Acceptance Criteria
 
 #### Happy Path
-- Given an attempted case and a re-raise, when the judge again proposes `act` on that case, then the lap halts needs-human with the existing semantic remediation case repeat reason naming the case id and the existing repeat-halt occurrence is emitted
+- Given an attempted case and a re-raise, when the judge again proposes `act` on that case without declaring an explained narrower residual, then the lap halts needs-human with the existing semantic remediation case repeat reason naming the case id and the existing repeat-halt occurrence is emitted
 - Given a case already resolved by refutation, when a later judgement binds a live source (one whose id is not the refuted source id) to that case with another `refute` row, then the lap halts needs-human with a reason naming the case id and the refutation repeat
 
 #### Negative Paths
 - Given the second-refutation halt, when the case store is read back, then the original refutation is unchanged and no second refutation was persisted
 - Given the second-refutation halt, when the kickback ledger is read back, then no charge was recorded
-- Given an attempted case and a re-raise where the judge proposes `act`, when the halt is written, then its class is needs-human and the halt survives daemon sweeps until an operator clears it
+- Given an attempted case and a re-raise where the judge proposes `act` without a narrower residual, when the halt is written, then its class is needs-human and the halt survives daemon sweeps until an operator clears it
 
 ### Done When
-- [ ] A coordinator test asserts the unchanged repeat halt reason, class, and occurrence for an `act` re-proposal
+- [ ] A coordinator test asserts the unchanged repeat halt reason, class, and occurrence for an unchanged `act` re-proposal
 - [ ] A coordinator test asserts the refutation-repeat halt reason and class and the unchanged store and ledger
 
 ## Story 4: A refuted case stays settled on later laps

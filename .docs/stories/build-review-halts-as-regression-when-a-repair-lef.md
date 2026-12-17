@@ -32,12 +32,12 @@ As the remediate judge, I want to state whether a finding I bind to a resolved a
 
 #### Negative Paths
 - Given a bound act row on `case-R` whose `reRaise` has kind `maybe`, an empty reason, a reason longer than 8,000 characters, or an extra key, when the artifact is parsed, then it is rejected as `invalid-case-keys`, exactly as a malformed `distinctFrom` is, and no case store, work-order store or kickback ledger byte changes.
-- Given a judgement whose row carrying the residual declaration is unbound, binds `case-A`, binds `case-X`, or binds `case-R` with disposition `defer`, when it is validated, then the validated row has no `reRaise` key, the validator returns no rejection, and the lap proceeds exactly as it does for the same row without `reRaise`.
+- Given a judgement whose row carrying the residual declaration is unbound, binds `case-X`, or binds `case-R` with disposition `defer`, when it is validated, then the validated row has no `reRaise` key, the validator returns no rejection, and the lap proceeds exactly as it does for the same row without `reRaise`.
 - Given a store holding `case-R`, when a lap whose judgement carries a residual declaration is reconciled, then no persisted case record, including the newly minted one, contains a `reRaise` key, and the store version is unchanged.
 
 ### Done When
 - [ ] Artifact-parser tests accept both declaration kinds on a bound act row and reject each malformed shape above as `invalid-case-keys`.
-- [ ] A validator test asserts that `reRaise` is dropped, with no rejection, on the unbound, open-case, failed-effect and `defer` rows above.
+- [ ] A validator test asserts that `reRaise` is dropped, with no rejection, on the unbound, failed-effect and `defer` rows above.
 - [ ] A skill-contract test finds the `reRaise` rule, both kinds, the lineage limit and the absent-means-residual rule in the remediate skill's build_review case contract.
 
 ## Story 2: A residual or undeclared rebind of a resolved action case routes to BUILD under the lineage limit
@@ -67,7 +67,7 @@ As an operator, I want a repair that left a narrower gap to go back to BUILD wit
 - [ ] A conductor-level test replays the #3348 shape and asserts no HALT and a BUILD work order carrying the judgement's tasks.
 - [ ] Coordinator tests assert the lineage-limit halt, the kickback-cap halt, replay convergence, the acceptance exit and carry for the negative paths above.
 
-## Story 3: A declared repeat still halts, names its spent attempts, and every other binding behaves as today
+## Story 3: A declared repeat still halts, names its spent attempts, while an open action requires explicit narrowing to retry
 
 **Requirement:** #3362 outcomes 2 (a real cycle halts and names the re-acts spent) and 3; mixed-laps D5.14 and D5.15 amendments of 2026-10-28; mixed-laps D3 (unchanged)
 
@@ -82,7 +82,7 @@ As an operator, I want a re-raise the judge calls the same defect to stop at onc
 
 #### Negative Paths
 - Given a lap with prior case `case-X` and a bound act row on `case-X`, with or without a `reRaise`, when the coordinator adjudicates, then it fails with a detail beginning `semantic remediation case regression case-X`, the `remediation_semantic_repeat_halt` event carries reason `regressed` and no `reRaiseKind`, and no new case is persisted.
-- Given a lap with prior case `case-A` and a bound act row on `case-A`, with or without a `reRaise`, when the coordinator adjudicates, then it fails with a detail beginning `semantic remediation case repeat case-A` and an event with reason `already-attempted`, as today.
+- Given a lap with prior case `case-A` and a bound act row on `case-A` with a repeat declaration or no progress declaration, when the coordinator adjudicates, then it fails with a detail beginning `semantic remediation case repeat case-A` and an event with reason `already-attempted`, as today.
 - Given a lap with prior case `case-R` and an unbound act row on `testQuality:F2` whose authoritative owner is `case-R`, with or without a `reRaise`, when the coordinator adjudicates, then N is stamped `recurrenceOf` `['case-R']` through the existing unbound recurrence lane, and N's `remediation_case_reconciled` event carries no `reRaiseKind` and no `boundCaseId`.
 - Given a lap with the repeat declaration whose `testQuality:F2` is operator-accepted before the halt decision, when the coordinator re-reads authority, then the lap takes the existing acceptance-terminal exit and writes no halt.
 
