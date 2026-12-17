@@ -23,6 +23,7 @@ import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-rec
 import { runningEngineStamp } from '../fixtures/running-engine-stamp.js';
 import { applyRebaseVerdicts, makeGitRunner, performRebase } from '../../src/engine/rebase.js';
 import { applyRebaseTransition } from '../../src/engine/rebase-transition.js';
+import { REKICK_SENTINEL, resumeRebaseFirst } from '../../src/engine/daemon-rekick.js';
 import { createFilesystemConductStateStore } from '../../src/engine/filesystem-conduct-state-store.js';
 import type { ReviewCoverageInventory } from '../../src/engine/review-coverage.js';
 import { currentGateReviewCoverage, currentGateReviewCoverageBinding } from '../../src/engine/gate-code-validity.js';
@@ -564,7 +565,7 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
   });
 
   // Covers: S1.1, S1.2, S1.3
-  it('carries all three original review judgments through two unrelated replays, including a disjoint shared-file edit, without review or regrade calls', async () => {
+  it('carries all three original review judgments through finish and daemon re-kick replays, including a disjoint shared-file edit, without review or regrade calls', async () => {
     await initRepoOnFeatureBranch({
       path: 'src/feature.ts',
       content: 'export const feature = 1;\n',
@@ -586,6 +587,17 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     } as const;
     const originalJudgments = new Map<string, unknown>();
     const regrade = { judge: vi.fn(async () => ({ success: true, output: '{"reopen":[]}' })) };
+    const driverCalls = { review: 0, regrade: 0 };
+    const driverRunner: StepRunner = {
+      run: async () => {
+        driverCalls.review += 1;
+        return { success: true };
+      },
+      dispatchRebaseRegradeJudgement: async () => {
+        driverCalls.regrade += 1;
+        return { success: true, output: '{"reopen":[]}' };
+      },
+    };
 
     async function expectPreservedPasses(operationId: string | undefined): Promise<void> {
       const state = await readState(statePath);
@@ -620,14 +632,36 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     // only on a disjoint base-side line. Both leave the reviewed contribution
     // and its input inventory byte-identical after replay.
     await advanceBaseWithForeignRuntime('src/foreign-one.ts');
-    const firstDecision = await applyCompletedReplay(regrade);
+    // Exercise the finish-time production driver, rather than only its shared
+    // replay helper.  The driver must preserve all three real pass artifacts
+    // without dispatching a reviewer or semantic regrade.
+    const finish = new Conductor({
+      stateFilePath: statePath,
+      stepRunner: driverRunner,
+      events,
+      projectRoot: dir,
+      daemon: true,
+      mode: 'auto',
+      featureSlug: 'add-foo',
+      baseBranch: BASE,
+      config: {
+        gate_code_validity: { enabled: false },
+        build_review: { enabled: true, rubrics: { testQuality: { enabled: true } } },
+      } as never,
+    });
+    const stateBeforeFinish = await readState(statePath);
+    if (!stateBeforeFinish.ok) throw new Error('fixture state is unreadable before finish replay');
+    const finishDriver = finish as unknown as {
+      persistedStateSnapshot: ConductState;
+      runRebaseStep(state: ConductState): Promise<StepRunResult>;
+    };
+    finishDriver.persistedStateSnapshot = { ...stateBeforeFinish.value };
+    await expect(finishDriver.runRebaseStep(stateBeforeFinish.value)).resolves.toEqual({ success: true });
     const first = await readVerdict(dir, 'rebase');
     expect(first?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
-    expect(
-      firstDecision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number])),
-    ).toEqual([]);
+    expect(first?.rebaseOperation?.transition.invalidated.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
     originalJudgments.set('__firstOperation', first?.rebaseOperation?.id);
     await expectPreservedPasses(first?.rebaseOperation?.id);
     // The merged-result suite is deliberately independent from review reuse.
@@ -639,18 +673,31 @@ describe('integration/rebase-tail-preserve (Task 11, #2253)', () => {
     await writeState(statePath, { ...afterFirst.value, test_suite: 'done' });
 
     await advanceBaseWithDisjointSharedFileEdit();
-    const secondDecision = await applyCompletedReplay(regrade);
+    // Exercise the daemon re-kick production driver for the independent
+    // second move.  This is intentionally the same feature history, so the
+    // assertion below proves it retains the original (not merely prior-hop)
+    // judgment identities across both entry points.
+    await writeFile(join(dir, REKICK_SENTINEL), 'rekick\n');
+    await expect(
+      resumeRebaseFirst({
+        worktreePath: dir,
+        localBase: BASE,
+        slug: 'add-foo',
+        events,
+        ranManualTest: false,
+        preVerify: async () => ({ done: true }),
+      }),
+    ).resolves.toBe('rebased');
     const second = await readVerdict(dir, 'rebase');
     expect(second?.rebaseOperation?.transition.preserved).toEqual(
       expect.arrayContaining(['build_review', 'prd_audit', 'architecture_review_as_built']),
     );
-    expect(
-      secondDecision.kickedBack.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number])),
-    ).toEqual([]);
+    expect(second?.rebaseOperation?.transition.invalidated.filter((gate) => reviewGates.includes(gate as (typeof reviewGates)[number]))).toEqual([]);
     await expectPreservedPasses(second?.rebaseOperation?.id);
     await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('base-value: 2');
     await expect(git('show', 'HEAD:notes/shared.md')).resolves.toContain('export const featureValue = 1;');
     expect(regrade.judge).not.toHaveBeenCalled();
+    expect(driverCalls).toEqual({ review: 0, regrade: 0 });
   });
 
   // Covers: S1.1
