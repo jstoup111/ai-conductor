@@ -123,6 +123,18 @@
           "sha256": "3a91d64d4625cebef1ba073ba3a63b9f8022d2a66461df26115ca2bf7faa6345"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T21:51:26.257Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+          "sha256": "146009514a8ce2b0edc61b52c8b756ece48753149ea0e62683a6582f694c1ebb"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -215,6 +227,12 @@
         "path": ".docs/stories/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
         "sha256": "3a91d64d4625cebef1ba073ba3a63b9f8022d2a66461df26115ca2bf7faa6345"
       }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "146009514a8ce2b0edc61b52c8b756ece48753149ea0e62683a6582f694c1ebb"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -254,11 +272,17 @@
         "Six accepted stories covering admission, dispatch, ownership, exit, history and publication."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Reconciled host execution and deferred exit in the affected stories and ADRs."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:50:50.826Z"
+    "at": "2026-12-17T21:51:26.257Z"
   }
 }
