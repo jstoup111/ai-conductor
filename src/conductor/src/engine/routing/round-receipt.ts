@@ -14,6 +14,7 @@ import {
   issueVerifiedRepairGrant,
   type KickbackLedger,
   type PendingRepairSettlementBudget,
+  type PlanGrowthEventSink,
 } from '../kickback-ledger.js';
 import { makeGitRunner, type GitRunner } from '../rebase.js';
 import { readRouteRecord, writeRouteRecord } from './route-record-store.js';
@@ -182,6 +183,8 @@ export interface SettleRoundAtDispatchInput {
   readonly budgets: readonly PendingRepairSettlementBudget[];
   readonly routing: ReceiptRoutingScope;
   readonly verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant;
+  /** Emit only after the receipt CAS and feature-ledger projection commit. */
+  readonly events?: PlanGrowthEventSink;
   readonly git?: GitRunner;
 }
 
@@ -531,8 +534,21 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         return { kind: 'halted', reason: `routing round ${input.roundId} has an open restack journal` } as const;
       if (wrote.kind !== 'updated') return { kind: 'retry' as const };
       await writeKickbackLedgerUnlocked(input.projectRoot, next.ledger);
-      return { kind: 'settled', settlementId } as const;
+      return { kind: 'settled', settlementId, grant: next.durableGrant } as const;
     });
+    if (result.kind === 'settled' && result.grant !== undefined) {
+      await input.events?.emit({
+        type: 'verified_repair_granted',
+        featureId: result.grant.featureId,
+        repairId: result.grant.repairId,
+        settlementId: result.grant.settlementId,
+        gates: result.grant.gates ?? [],
+        closedReferences: result.grant.closedReferences ?? [],
+        outstandingReferences: result.grant.outstandingReferences ?? [],
+        closureEvidence: result.grant.closureEvidence ?? {},
+      });
+    }
+    if (result.kind === 'settled') return { kind: 'settled', settlementId: result.settlementId };
     if (result.kind !== 'retry') return result;
   }
   return { kind: 'halted', reason: `routing round ${input.roundId} settlement lost compare-and-swap three times` };

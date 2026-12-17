@@ -153,6 +153,47 @@ async function operatorFixture() {
 }
 
 describe('round receipt settlement', () => {
+  it('publishes one grant event only after the routed receipt and ledger commit', async () => {
+    const subject = await settlementFixture({ laps: { prd_audit: 1 }, growth: 0 });
+    const events: unknown[] = [];
+    try {
+      await writeKickbackLedger(subject.root, {
+        version: 1,
+        gates: {
+          prd_audit: { count: 0, cumulative: 0, laps: 2, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+        },
+        growth: { authored: 1, added: 0, byGate: {} },
+        previousRepair: { version: 1, featureId: 'feature', repairId: 'repair', reviewedRevision: 'a'.repeat(40), gates: {} },
+      });
+      const grant = {
+        version: 1 as const,
+        featureId: 'feature',
+        repairId: 'repair',
+        settlementId: 'caller-id-is-replaced-by-receipt-id',
+        outstandingReferences: ['B'],
+      };
+
+      await expect(settleRoundAtDispatch({
+        projectRoot: subject.root, slug: 'demo', roundId: subject.roundId, dispatchingChild: host,
+        budgets: budgets(), routing, git: subject.git, verifiedRepairGrant: grant,
+        events: { emit: async (event) => events.push(event) },
+      })).resolves.toMatchObject({ kind: 'settled' });
+      await expect(settleRoundAtDispatch({
+        projectRoot: subject.root, slug: 'demo', roundId: subject.roundId, dispatchingChild: host,
+        budgets: budgets(), routing, git: subject.git, verifiedRepairGrant: grant,
+        events: { emit: async (event) => events.push(event) },
+      })).resolves.toMatchObject({ kind: 'acknowledged' });
+
+      expect(events).toEqual([
+        expect.objectContaining({
+          type: 'verified_repair_granted', featureId: 'feature', repairId: 'repair', outstandingReferences: ['B'],
+        }),
+      ]);
+    } finally {
+      await rm(subject.root, { recursive: true, force: true });
+    }
+  });
+
   it('describes a growth-refused round with its findings, tasks, charge, and settled ledger position', async () => {
     const subject = await settlementFixture();
     try {
