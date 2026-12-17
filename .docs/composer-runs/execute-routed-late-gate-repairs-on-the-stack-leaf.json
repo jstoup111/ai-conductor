@@ -27,6 +27,18 @@
           "sha256": "d492d4108eca6dc2ad190376e3b54add17375701984ed6153152b81c5d54ef5b"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T21:48:04.910Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+          "sha256": "00d397f6257035ce1b23ae818ddf888258074fae6027e65d1a79b21186ccc086"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
         "sha256": "d492d4108eca6dc2ad190376e3b54add17375701984ed6153152b81c5d54ef5b"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "00d397f6257035ce1b23ae818ddf888258074fae6027e65d1a79b21186ccc086"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Medium technical change, single PR."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Separate owner and checkout. Keep pending placement visible after closure."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:47:02.446Z"
+    "at": "2026-12-17T21:48:04.910Z"
   }
 }
