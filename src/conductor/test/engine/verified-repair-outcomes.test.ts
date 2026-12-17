@@ -79,9 +79,7 @@ describe('verified repair outcomes', () => {
       ],
     });
     expect(outcome).toMatchObject({ status: 'passed', closedReferences: ['B', 'C'] });
-    await expect(
-      recordVerifiedRepairOutcome(root, outcome!),
-    ).resolves.toBe('recorded');
+    await expect(recordVerifiedRepairOutcome(root, outcome!)).resolves.toBe('recorded');
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       verifiedRepairGrant: grant,
       verifiedRepairOutcome: {
@@ -301,10 +299,13 @@ describe('verified repair outcomes', () => {
         ],
       });
     expect(
-      outcome([
-        { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
-        { priorReference: 'C', kind: 'still_open' },
-      ], [{ findingId: 'C-current', priorReference: 'C' }]),
+      outcome(
+        [
+          { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+          { priorReference: 'C', kind: 'still_open' },
+        ],
+        [{ findingId: 'C-current', priorReference: 'C' }],
+      ),
     ).toMatchObject({
       status: 'partial',
       closedReferences: ['B'],
@@ -322,8 +323,8 @@ describe('verified repair outcomes', () => {
     expect(
       outcome(
         [
-        { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
-        { priorReference: 'C', kind: 'closed', closure: identity, evidence: 'fixed C' },
+          { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+          { priorReference: 'C', kind: 'closed', closure: identity, evidence: 'fixed C' },
         ],
         [{ findingId: 'D' }],
       ),

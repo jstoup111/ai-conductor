@@ -19392,14 +19392,18 @@ export class Conductor {
     const descendsFromBaseline = async (reviewedRevision: string | undefined): Promise<boolean> => {
       if (reviewedRevision === undefined) return false;
       try {
-        return (await git(['merge-base', '--is-ancestor', ledger.previousRepair!.reviewedRevision, reviewedRevision]))
-          .exitCode === 0;
+        return (
+          (await git(['merge-base', '--is-ancestor', ledger.previousRepair!.reviewedRevision, reviewedRevision]))
+            .exitCode === 0
+        );
       } catch {
         return false;
       }
     };
     const [prdDescendsFromBaseline, asBuiltDescendsFromBaseline] = await Promise.all([
-      descendsFromBaseline(prd.kind === 'present' ? prd.value.verifiedRepairComparison?.identity.reviewedRevision : undefined),
+      descendsFromBaseline(
+        prd.kind === 'present' ? prd.value.verifiedRepairComparison?.identity.reviewedRevision : undefined,
+      ),
       descendsFromBaseline(
         asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison?.identity.reviewedRevision : undefined,
       ),
