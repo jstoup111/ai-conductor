@@ -42,9 +42,9 @@ const REMEDIATION_DISPOSITION_COMMON_REQUIRED = [
 ] as const;
 const REMEDIATION_DISPOSITION_KEYS = [...REMEDIATION_DISPOSITION_COMMON_REQUIRED, 'reconciliation'] as const;
 
-function remediationReferenceSchema<KindSchema extends { readonly enum: readonly string[] } | { readonly const: string }>(
-  kind: KindSchema,
-) {
+function remediationReferenceSchema<
+  KindSchema extends { readonly enum: readonly string[] } | { readonly const: string },
+>(kind: KindSchema) {
   return {
     type: 'object',
     additionalProperties: false,
@@ -291,9 +291,7 @@ export function validateRemediationPlan(
     const field = `dispositions[${index}]`;
     if (
       !record(candidate) ||
-      !Object.keys(candidate).every((key) =>
-        (REMEDIATION_DISPOSITION_KEYS as readonly string[]).includes(key),
-      ) ||
+      !Object.keys(candidate).every((key) => (REMEDIATION_DISPOSITION_KEYS as readonly string[]).includes(key)) ||
       !REMEDIATION_DISPOSITION_COMMON_REQUIRED.every((key) => key in candidate)
     ) {
       diagnostics.push(
