@@ -21,6 +21,7 @@ import { loadConfig } from './config.js';
 import { makeGitRunner } from './rebase.js';
 import { routingEligible } from './routing/route-types.js';
 import { readState } from './state.js';
+import { checkpointsAreContinuous } from './verified-repair-cost.js';
 import {
   isVerifiedRepairEvidence,
   type PendingRepair,
@@ -1936,6 +1937,15 @@ export async function settlePendingRepair(
       requireReadableGrowth(ledger);
       const pendingRepair = ledger.pendingRepair;
       if (pendingRepair === undefined) return { result: { kind: 'none' } as const };
+      if (
+        !(await checkpointsAreContinuous(
+          projectRoot,
+          ledger.previousRepair?.costCheckpoint,
+          pendingRepair.costCheckpoint,
+        ))
+      ) {
+        throw new Error('pending repair cost checkpoint does not continue the retained settlement history');
+      }
 
       const budgetByGate = new Map(budgets.map((budget) => [budget.gate, budget]));
       const charges = Object.entries(pendingRepair.charges) as Array<

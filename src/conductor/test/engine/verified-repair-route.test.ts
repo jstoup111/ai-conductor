@@ -39,6 +39,7 @@ describe('routed verified repair settlement', () => {
     };
     const before: KickbackLedger = {
       version: 1,
+      previousRepair: record.baseline,
       gates: {
         prd_audit: {
           count: 0,

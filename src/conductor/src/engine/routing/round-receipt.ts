@@ -104,7 +104,13 @@ async function enumerateRouteReceiptRecords(input: {
       records.push({ kind: 'unreadable', ref });
     }
   }
-  return records;
+  // Git ref enumeration is lexical (r10 precedes r2).  Settlement projection
+  // is chronological state, so recovery must replay numeric round order.
+  return records.sort((left, right) => {
+    const leftNumber = left.kind === 'ok' ? Number(left.roundId.slice(1)) : Number.POSITIVE_INFINITY;
+    const rightNumber = right.kind === 'ok' ? Number(right.roundId.slice(1)) : Number.POSITIVE_INFINITY;
+    return leftNumber - rightNumber;
+  });
 }
 
 export interface RoutedRepairCreditInput {
@@ -248,14 +254,8 @@ export function applySettledReceiptToLedger(
   if (record.receipt.settlementId === undefined) return { ledger, changed: false };
   let settledLedger = ledger;
   let changed = false;
-  // Receipt recovery must restore the same baseline that ordinary flat
-  // settlement writes before issuing its embedded grant. A rebuilt ledger has
-  // no other copy of this identity, and the issuer deliberately refuses an
-  // unbound grant.
-  if (record.baseline !== undefined && settledLedger.previousRepair === undefined) {
-    settledLedger = { ...settledLedger, previousRepair: record.baseline };
-    changed = true;
-  }
+  const settlementId = record.receipt.settlementId;
+  if (settledLedger.settlementReceipts?.[settlementId] !== undefined) return { ledger: settledLedger, changed };
   const durableGrant = record.receipt.verifiedRepairGrant;
   if (durableGrant !== undefined) {
     const issued = issueVerifiedRepairGrant(settledLedger, durableGrant);
@@ -279,8 +279,13 @@ export function applySettledReceiptToLedger(
   if (record.sealedAuthored === undefined) {
     throw new Error(`routing round ${record.roundId} has no sealed authored denominator`);
   }
-  const settlementId = record.receipt.settlementId;
-  if (settledLedger.settlementReceipts?.[settlementId] !== undefined) return { ledger: settledLedger, changed };
+  // Every ordinary settlement advances the retained checkpoint.  A grant is
+  // tied to the already-retained admitting baseline, so it must not replace
+  // that baseline with the receipt that merely carries the grant forward.
+  if (durableGrant === undefined && record.baseline !== undefined) {
+    settledLedger = { ...settledLedger, previousRepair: record.baseline };
+    changed = true;
+  }
   const charges = receiptCharges(record);
   const gates = { ...settledLedger.gates };
   for (const gate of WHOLE_FEATURE_BUDGET_GATES) {

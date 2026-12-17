@@ -64,6 +64,19 @@ function matchesPrefix(history: string, checkpoint: FeatureCostCheckpoint): bool
   return createHash('sha256').update(bytes.subarray(0, checkpoint.byteLength)).digest('hex') === checkpoint.sha256;
 }
 
+/** Refuse checkpoint rollover unless both retained prefixes still name one history. */
+export async function checkpointsAreContinuous(
+  worktreeRoot: string,
+  previous: FeatureCostCheckpoint | undefined,
+  next: FeatureCostCheckpoint | undefined,
+  dependencies: VerifiedRepairCostDependencies = {},
+): Promise<boolean> {
+  if (previous === undefined) return true;
+  if (next === undefined) return false;
+  const snapshot = await readCheckpoint(worktreeRoot, dependencies.readEventHistory ?? readFeatureEventHistory);
+  return snapshot !== undefined && matchesPrefix(snapshot.history, previous) && matchesPrefix(snapshot.history, next);
+}
+
 /** Capture an ordinary settlement's event prefix without inventing a cost total. */
 export async function captureFeatureCostCheckpoint(
   worktreeRoot: string,

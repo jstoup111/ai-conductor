@@ -134,7 +134,7 @@ describe('verified repair outcomes', () => {
     const identity = {
       featureId: baseline.featureId,
       repairId: baseline.repairId,
-      reviewedRevision: baseline.reviewedRevision,
+      reviewedRevision: 'b'.repeat(40),
       gate: 'architecture_review_as_built' as const,
     };
     expect(
@@ -150,6 +150,7 @@ describe('verified repair outcomes', () => {
           {
             gate: 'architecture_review_as_built',
             ordinaryPass: true,
+            descendantOfBaseline: true,
             comparison: {
               identity,
               dispositions: [
@@ -169,25 +170,35 @@ describe('verified repair outcomes', () => {
     const identity = {
       featureId: baseline.featureId,
       repairId: baseline.repairId,
-      reviewedRevision: baseline.reviewedRevision,
+      reviewedRevision: 'b'.repeat(40),
       gate: 'prd_audit' as const,
     };
     const outcome = (
-      dispositions: Array<{ priorReference: string; kind: 'closed' | 'still_open' }>,
+      dispositions: Array<{
+        priorReference: string;
+        kind: 'closed' | 'still_open';
+        closure?: typeof identity;
+        evidence?: string;
+      }>,
       links: Array<{ findingId: string; priorReference?: string }> = [],
     ) =>
       deriveVerifiedRepairOutcome({
         grant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
         baseline,
         comparisons: [
-          { gate: 'prd_audit', ordinaryPass: true, comparison: { identity, dispositions, currentLinks: links } },
+          {
+            gate: 'prd_audit',
+            ordinaryPass: true,
+            descendantOfBaseline: true,
+            comparison: { identity, dispositions, currentLinks: links },
+          },
         ],
       });
     expect(
       outcome([
-        { priorReference: 'B', kind: 'closed' },
+        { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
         { priorReference: 'C', kind: 'still_open' },
-      ]),
+      ], [{ findingId: 'C-current', priorReference: 'C' }]),
     ).toMatchObject({
       status: 'partial',
       closedReferences: ['B'],
@@ -205,8 +216,8 @@ describe('verified repair outcomes', () => {
     expect(
       outcome(
         [
-          { priorReference: 'B', kind: 'closed' },
-          { priorReference: 'C', kind: 'closed' },
+        { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+        { priorReference: 'C', kind: 'closed', closure: identity, evidence: 'fixed C' },
         ],
         [{ findingId: 'D' }],
       ),

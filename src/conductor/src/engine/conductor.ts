@@ -17028,23 +17028,26 @@ export class Conductor {
             break;
           }
 
-        if (succeeded && step.name === 'architecture_review_as_built') {
-          const projectionRefusal = await this.projectPendingAsBuiltRemediationFindings();
-          if (projectionRefusal !== undefined) {
-            const reason =
-              `as-built architecture review halted: remediated findings could not be projected ` +
-              `into the verdict artifact — ${projectionRefusal}`;
-            await this.closeOpenExecutions();
-            await this.writeHaltMarker(reason + '\n', 'needs-human');
-            await this.persistPendingStateChanges(state, 'persist conductor transition');
-            const prUrl = await this.surfaceRemediationPr(reason);
-            await this.emitLoopHalt(reason, prUrl);
-            process.off('SIGINT', sigintHandler);
-            process.off('SIGTERM', sigterm);
-            return;
+        if (step.name === 'architecture_review_as_built') {
+          if (succeeded) {
+            const projectionRefusal = await this.projectPendingAsBuiltRemediationFindings();
+            if (projectionRefusal !== undefined) {
+              const reason =
+                `as-built architecture review halted: remediated findings could not be projected ` +
+                `into the verdict artifact — ${projectionRefusal}`;
+              await this.closeOpenExecutions();
+              await this.writeHaltMarker(reason + '\n', 'needs-human');
+              await this.persistPendingStateChanges(state, 'persist conductor transition');
+              const prUrl = await this.surfaceRemediationPr(reason);
+              await this.emitLoopHalt(reason, prUrl);
+              process.off('SIGINT', sigintHandler);
+              process.off('SIGTERM', sigterm);
+              return;
+            }
           }
           // Both serial SHIP and the validation-group join use this one
-          // authority writer; no path may infer a pass from a comparison count.
+          // authority writer. A completed adverse review is a real outcome
+          // too: it records partial/no-progress before its routing failure.
           await this.recordVerifiedRepairOutcomeFromShip();
         }
 
@@ -19385,6 +19388,22 @@ export class Conductor {
       readPrdAuditVerdict(this.projectRoot),
       readAsBuiltVerdict(this.projectRoot),
     ]);
+    const git = makeGitRunner(this.projectRoot);
+    const descendsFromBaseline = async (reviewedRevision: string | undefined): Promise<boolean> => {
+      if (reviewedRevision === undefined) return false;
+      try {
+        return (await git(['merge-base', '--is-ancestor', ledger.previousRepair!.reviewedRevision, reviewedRevision]))
+          .exitCode === 0;
+      } catch {
+        return false;
+      }
+    };
+    const [prdDescendsFromBaseline, asBuiltDescendsFromBaseline] = await Promise.all([
+      descendsFromBaseline(prd.kind === 'present' ? prd.value.verifiedRepairComparison?.identity.reviewedRevision : undefined),
+      descendsFromBaseline(
+        asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison?.identity.reviewedRevision : undefined,
+      ),
+    ]);
     const outcome = deriveVerifiedRepairOutcome({
       grant,
       baseline: ledger.previousRepair,
@@ -19392,6 +19411,7 @@ export class Conductor {
         {
           gate: 'prd_audit',
           comparison: prd.kind === 'present' ? prd.value.verifiedRepairComparison : undefined,
+          descendantOfBaseline: prdDescendsFromBaseline,
           ordinaryPass:
             prd.kind === 'present' &&
             prd.value.complete &&
@@ -19400,6 +19420,7 @@ export class Conductor {
         {
           gate: 'architecture_review_as_built',
           comparison: asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison : undefined,
+          descendantOfBaseline: asBuiltDescendsFromBaseline,
           ordinaryPass:
             asBuilt.kind === 'present' &&
             (asBuilt.value.verdict.verdict === 'APPROVED' ||

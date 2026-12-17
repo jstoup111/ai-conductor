@@ -9,6 +9,8 @@ export function deriveVerifiedRepairOutcome(input: {
     readonly gate: 'prd_audit' | 'architecture_review_as_built';
     readonly comparison: VerifiedRepairComparison | undefined;
     readonly ordinaryPass: boolean;
+    /** The reviewed checkout must descend from the admission baseline. */
+    readonly descendantOfBaseline?: boolean;
   }[];
 }): VerifiedRepairOutcome | undefined {
   const required = input.grant.gates ?? [];
@@ -18,7 +20,7 @@ export function deriveVerifiedRepairOutcome(input: {
         entry.gate === gate &&
         entry.comparison?.identity.featureId === input.baseline.featureId &&
         entry.comparison.identity.repairId === input.baseline.repairId &&
-        entry.comparison.identity.reviewedRevision === input.baseline.reviewedRevision &&
+        entry.descendantOfBaseline === true &&
         entry.comparison.identity.gate === gate,
     ),
   );
@@ -27,15 +29,48 @@ export function deriveVerifiedRepairOutcome(input: {
   const prior = new Set(input.grant.outstandingReferences ?? []);
   const closed = new Set<string>();
   const blockers = new Set<string>();
+  // A passed outcome is a statement about normal verification as a whole, not
+  // merely about the gate that spent the extension.  A failed sibling verdict
+  // must therefore prevent a pass even when that gate had no prior finding.
+  for (const entry of input.comparisons) if (!entry.ordinaryPass) blockers.add(entry.gate);
   for (const entry of matched) {
     const comparison = entry!.comparison!;
-    if (!entry!.ordinaryPass) blockers.add(entry!.gate);
+    const verifiedClosed = new Set<string>();
+    const rows = new Map<string, (typeof comparison.dispositions)[number]>();
+    let valid = true;
     for (const row of comparison.dispositions) {
       const reference = input.grant.referenceLinks?.[row.priorReference] ?? row.priorReference;
-      if (!prior.has(reference)) continue;
-      if (row.kind === 'closed') closed.add(reference);
-      else blockers.add(reference);
+      if (!prior.has(reference) || rows.has(reference)) {
+        valid = false;
+        continue;
+      }
+      rows.set(reference, row);
     }
+    if (rows.size !== prior.size || [...prior].some((reference) => !rows.has(reference))) valid = false;
+    const linked = new Set(
+      comparison.currentLinks
+        .filter((link) => link.priorReference !== undefined)
+        .map((link) => input.grant.referenceLinks?.[link.priorReference!] ?? link.priorReference!),
+    );
+    for (const [reference, row] of rows) {
+      if (row.kind === 'closed') {
+        const closure = row.closure;
+        if (
+          closure === undefined ||
+          closure.featureId !== comparison.identity.featureId ||
+          closure.repairId !== comparison.identity.repairId ||
+          closure.reviewedRevision !== comparison.identity.reviewedRevision ||
+          closure.gate !== comparison.identity.gate ||
+          row.evidence === undefined ||
+          row.evidence.trim().length === 0 ||
+          linked.has(reference)
+        )
+          valid = false;
+        else verifiedClosed.add(reference);
+      } else if (row.kind !== 'still_open' || !linked.has(reference)) valid = false;
+    }
+    if (!valid) blockers.add(entry!.gate);
+    else for (const reference of verifiedClosed) closed.add(reference);
     for (const link of comparison.currentLinks) if (link.priorReference === undefined) blockers.add(link.findingId);
   }
   const outstanding = [...prior].filter((reference) => !closed.has(reference));
