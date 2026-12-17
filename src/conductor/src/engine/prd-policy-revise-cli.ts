@@ -1,6 +1,4 @@
-import {
-  AcceptedWideningDecisionStore,
-} from './accepted-widenings.js';
+import { AcceptedWideningDecisionStore } from './accepted-widenings.js';
 import { resolveBuildReviewFeatureIdentity } from './build-review-effective.js';
 import {
   isAcceptableOperatorRationale,
@@ -84,7 +82,11 @@ export async function dispatchPrdPolicyReviseCommand(
     print('Decision history belongs to another feature.');
     return 2;
   }
-  const store = new AcceptedWideningDecisionStore(worktree, { version: 1, repository: feature.repository, feature: feature.feature });
+  const store = new AcceptedWideningDecisionStore(worktree, {
+    version: 1,
+    repository: feature.repository,
+    feature: feature.feature,
+  });
   const read = await store.read();
   if (read.kind !== 'valid') {
     print('No readable policy decision history exists.');

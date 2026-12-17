@@ -49,8 +49,8 @@ export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonl
   );
   if (!applicable.length) return { kind: 'pending', reason: 'No applicable explicit policy rule.' };
   const findingUnit = normalizePolicyUnit(finding.unit);
-  const allCeilings = applicable.filter((rule) =>
-    rule.kind === 'ceiling' && rule.limit !== undefined && normalizePolicyUnit(rule.unit) !== undefined,
+  const allCeilings = applicable.filter(
+    (rule) => rule.kind === 'ceiling' && rule.limit !== undefined && normalizePolicyUnit(rule.unit) !== undefined,
   );
   const conflicting = [...new Set(allCeilings.map((rule) => normalizePolicyUnit(rule.unit)!))]
     .map((unit) => allCeilings.filter((rule) => normalizePolicyUnit(rule.unit) === unit))

@@ -372,7 +372,11 @@ function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecis
     if (decision.supersedes === undefined) {
       // Policy results are content-bound; separate findings may share an NC
       // case without superseding one another.
-      if (prior !== undefined && !(decision.actor === 'policy' && prior.actor === 'policy' && decision.findingId !== prior.findingId)) return false;
+      if (
+        prior !== undefined &&
+        !(decision.actor === 'policy' && prior.actor === 'policy' && decision.findingId !== prior.findingId)
+      )
+        return false;
       continue;
     }
     // A legacy row with the same authority retains distinct attribution but
@@ -746,8 +750,12 @@ export class AcceptedWideningDecisionStore {
           prior.authority === parsedInput.authority
         )
           return { ok: true, decision: prior };
-        if (!prior || parsedInput.supersedes.id !== prior.id || parsedInput.supersedes.revision !== prior.revision ||
-          (prior.actor !== 'policy' && parsedInput.offerEntryId === undefined)) {
+        if (
+          !prior ||
+          parsedInput.supersedes.id !== prior.id ||
+          parsedInput.supersedes.revision !== prior.revision ||
+          (prior.actor !== 'policy' && parsedInput.offerEntryId === undefined)
+        ) {
           return { ok: false, reason: 'invalid-decision' };
         }
         if (parsedInput.authority === prior.authority) return { ok: true, decision: prior };
