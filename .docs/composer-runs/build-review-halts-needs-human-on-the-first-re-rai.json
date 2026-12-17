@@ -111,6 +111,18 @@
           "sha256": "621abe5074815bbde01bf1728d38c80e2425b89dbfbfcd499f3a4360c9845119"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T01:16:18.413Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/build-review-halts-needs-human-on-the-first-re-rai.md",
+          "sha256": "3ba3b17be192f2fe5bc0387218b885b86de787129a11b36d544eb8ae2afa4d89"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -179,6 +191,12 @@
         "path": ".docs/plans/build-review-halts-needs-human-on-the-first-re-rai.md",
         "sha256": "621abe5074815bbde01bf1728d38c80e2425b89dbfbfcd499f3a4360c9845119"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/build-review-halts-needs-human-on-the-first-re-rai.md",
+        "sha256": "3ba3b17be192f2fe5bc0387218b885b86de787129a11b36d544eb8ae2afa4d89"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -230,11 +248,17 @@
         "Nine implementation tasks. All 14 criteria passed independent coverage after one correction. Protected targets clean. Diagram unchanged after sequence check."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "4 outcomes, 3 stories, 3 ADRs, 9 tasks and 14 criteria mapped without waiver."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:15:24.788Z"
+    "at": "2026-12-17T01:16:18.413Z"
   }
 }
