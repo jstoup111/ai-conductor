@@ -13482,6 +13482,7 @@ export class Conductor {
                 dispatchingChild: execution.target.child,
                 budgets,
                 routing: { cursor, config: this.config },
+                events: { emit: (event) => this.events.emit(event) },
                 ...(verifiedRepairGrant === undefined ? {} : { verifiedRepairGrant }),
               });
               switch (routed.kind) {
