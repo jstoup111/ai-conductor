@@ -68,11 +68,23 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T01:10:15.497Z",
+      "at": "2026-12-17T01:11:22.280Z",
       "artifacts": [
         {
           "path": ".docs/stories/build-review-halts-needs-human-on-the-first-re-rai.md",
           "sha256": "07e1bce71e94ac293e37d7f0f7c8438c2f1bd591621129cc64548e75d1b5124b"
+        },
+        {
+          "path": ".docs/stories/build-review-halts-as-regression-when-a-repair-lef.md",
+          "sha256": "7c4c3af052ab887fb69cfe48427d6c3b55e21e8d3c986c957e16248f4978c766"
+        },
+        {
+          "path": ".docs/stories/build-review-rubrics-need-a-post-join-adjudicator-.md",
+          "sha256": "377946eadb23834b4915027b5172cfb769992f52f7ce9fb8ff19a59c3ca8f17e"
+        },
+        {
+          "path": ".docs/stories/refuted-build-review-finding-cycles-to-a-needs-hum.md",
+          "sha256": "42df5782d06b0815101a4f90eb7ee98d1b0e6a24e02a1b11db1ac8aae161a3d6"
         }
       ]
     }
@@ -118,6 +130,18 @@
       {
         "path": ".docs/stories/build-review-halts-needs-human-on-the-first-re-rai.md",
         "sha256": "07e1bce71e94ac293e37d7f0f7c8438c2f1bd591621129cc64548e75d1b5124b"
+      },
+      {
+        "path": ".docs/stories/build-review-halts-as-regression-when-a-repair-lef.md",
+        "sha256": "7c4c3af052ab887fb69cfe48427d6c3b55e21e8d3c986c957e16248f4978c766"
+      },
+      {
+        "path": ".docs/stories/build-review-rubrics-need-a-post-join-adjudicator-.md",
+        "sha256": "377946eadb23834b4915027b5172cfb769992f52f7ce9fb8ff19a59c3ca8f17e"
+      },
+      {
+        "path": ".docs/stories/refuted-build-review-finding-cycles-to-a-needs-hum.md",
+        "sha256": "42df5782d06b0815101a4f90eb7ee98d1b0e6a24e02a1b11db1ac8aae161a3d6"
       }
     ]
   },
@@ -155,7 +179,7 @@
     },
     "stories": {
       "decisions": [
-        "Three accepted stories cover progress, safe ownership and bounded observable retries."
+        "Scope of prior open-repeat assertions aligned in place with the approved #3519 exception."
       ],
       "openQuestions": []
     }
@@ -163,6 +187,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:10:15.497Z"
+    "at": "2026-12-17T01:11:22.281Z"
   }
 }
