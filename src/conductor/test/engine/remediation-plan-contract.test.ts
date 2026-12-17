@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import Ajv from 'ajv';
 
 import {
   REMEDIATION_EXISTING_TASK_DISPOSITION,
@@ -13,6 +14,7 @@ import {
   renderRemediationPlanShape,
   validateRemediationPlan,
 } from '../../src/engine/remediation-plan-contract.js';
+import { toCodexStrictSchema } from '../../src/execution/codex-strict-schema.js';
 import type { RemediationProjection, RemediationRequiredReference } from '../../src/engine/remediation-projection.js';
 
 const expectedDispositions: readonly RemediationDisposition[] = [
@@ -651,21 +653,24 @@ describe('remediation plan contract', () => {
   });
 
   // Covers: task:1
-  it('derives its disposition and halt-category vocabularies from the engine constants', () => {
-    const disposition = REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.properties.disposition;
-    const category = REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.properties.category.anyOf[0];
-    const referenceKind = REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.properties.reference.properties.kind;
+  it('derives its disposition and halt-category vocabularies in every closed disposition branch', () => {
+    const branches = REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.anyOf;
+    const ordinary = branches[0];
+    const asBuilt = branches[1];
 
     expect(REMEDIATION_PLAN_CONTRACT_VERSION).toBe('v1');
-    expect(disposition.enum).toEqual(expectedDispositions);
-    expect(category.enum).toEqual(REMEDIATION_HALT_CATEGORIES);
-    expect(referenceKind.enum).toEqual(['prd-criterion', 'as-built-finding', 'refusal', 'stall', 'test']);
+    for (const branch of branches) {
+      expect(branch.properties.disposition.enum).toEqual(expectedDispositions);
+      expect(branch.properties.category.anyOf[0].enum).toEqual(REMEDIATION_HALT_CATEGORIES);
+    }
+    expect(ordinary.properties.reference.properties.kind.enum).toEqual(['prd-criterion', 'refusal', 'stall', 'test']);
+    expect(asBuilt.properties.reference.properties.kind).toEqual({ const: 'as-built-finding' });
   });
 
   // Covers: task:1
-  it('keeps each disposition a strict, engine-judgment-only shape', () => {
+  it('keeps each disposition a strict, engine-judgment-only branch shape', () => {
     const root = REMEDIATION_PLAN_SCHEMA;
-    const disposition = root.properties.dispositions.items;
+    const [ordinary, asBuilt] = root.properties.dispositions.items.anyOf;
 
     expect(root).toMatchObject({
       type: 'object',
@@ -673,12 +678,30 @@ describe('remediation plan contract', () => {
       required: ['version', 'dispositions'],
     });
     expect(Object.keys(root.properties)).toEqual(['version', 'dispositions']);
-    expect(disposition).toMatchObject({
-      type: 'object',
-      additionalProperties: false,
-      required: ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds'],
-    });
-    expect(Object.keys(disposition.properties)).toEqual([
+    for (const disposition of [ordinary, asBuilt]) {
+      expect(disposition).toMatchObject({ type: 'object', additionalProperties: false });
+      expect(Object.keys(disposition.properties)).toEqual([
+        'reference',
+        'disposition',
+        'category',
+        'rationale',
+        'tasks',
+        'boundTaskIds',
+        ...(disposition === asBuilt ? ['reconciliation'] : []),
+      ]);
+      expect(disposition.properties.reference).toMatchObject({
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'id'],
+      });
+      expect(disposition.properties.tasks.items).toMatchObject({
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'title'],
+      });
+    }
+    expect(ordinary.required).toEqual(['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds']);
+    expect(asBuilt.required).toEqual([
       'reference',
       'disposition',
       'category',
@@ -687,30 +710,14 @@ describe('remediation plan contract', () => {
       'boundTaskIds',
       'reconciliation',
     ]);
-    expect(disposition.properties.reference).toMatchObject({
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'id'],
-    });
-    expect(Object.keys(disposition.properties.reference.properties)).toEqual(['kind', 'id']);
-    expect(disposition.properties.tasks.items).toMatchObject({
-      type: 'object',
-      additionalProperties: false,
-      required: ['id', 'title'],
-    });
-    expect(Object.keys(disposition.properties.tasks.items.properties)).toEqual(['id', 'title']);
-    expect(disposition.properties.reconciliation).toMatchObject({
-      type: 'object',
-      additionalProperties: false,
-      required: ['relation', 'reason'],
-    });
-    expect(Object.keys(disposition.properties.reconciliation.properties)).toEqual([
-      'relation',
-      'priorCaseId',
-      'reason',
-    ]);
+    expect(asBuilt.properties.reconciliation.anyOf).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ required: ['relation', 'priorCaseId', 'reason'] }),
+        expect.objectContaining({ required: ['relation', 'reason'] }),
+      ]),
+    );
 
-    expect(Object.keys(disposition.properties)).not.toEqual(
+    expect(Object.keys(asBuilt.properties)).not.toEqual(
       expect.arrayContaining(['status', 'attempt', 'stamp', 'admission', 'route']),
     );
   });
@@ -720,31 +727,52 @@ describe('remediation plan contract', () => {
     expect(Object.isFrozen(REMEDIATION_PLAN_SCHEMA)).toBe(true);
 
     const rendered = renderRemediationPlanShape();
-    const copiedSchema = {
-      ...REMEDIATION_PLAN_SCHEMA,
-      properties: {
-        ...REMEDIATION_PLAN_SCHEMA.properties,
-        dispositions: {
-          ...REMEDIATION_PLAN_SCHEMA.properties.dispositions,
-          items: {
-            ...REMEDIATION_PLAN_SCHEMA.properties.dispositions.items,
-            properties: {
-              ...REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.properties,
-              disposition: {
-                ...REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.properties.disposition,
-                enum: expectedDispositions.filter((value) => value !== 'plan'),
-              },
-            },
-          },
-        },
-      },
-    };
+    const copiedSchema = structuredClone(REMEDIATION_PLAN_SCHEMA);
+    Reflect.set(
+      copiedSchema.properties.dispositions.items.anyOf[0].properties.disposition,
+      'enum',
+      expectedDispositions.filter((value) => value !== 'plan'),
+    );
     const changed = renderRemediationPlanShape(copiedSchema);
 
     for (const disposition of expectedDispositions) expect(rendered).toContain(disposition);
     for (const category of REMEDIATION_HALT_CATEGORIES) expect(rendered).toContain(category);
     expect(changed).not.toContain('"plan"');
     expect(changed).toContain('"build"');
+  });
+
+  // Covers: task:1
+  it('accepts reconciliation only for as-built rows in both native and Codex strict schemas', () => {
+    const ordinary = disposition({ kind: 'prd-criterion', id: 'S1.2' });
+    const refusalRow = disposition({ kind: 'refusal', id: 'decision-1' });
+    const asBuilt = disposition({ kind: 'as-built-finding', id: 'as-built:1' });
+    const schemas = [REMEDIATION_PLAN_SCHEMA, toCodexStrictSchema(REMEDIATION_PLAN_SCHEMA)];
+
+    for (const schema of schemas) {
+      const accepts = new Ajv().compile(schema as object);
+      expect(accepts({ version: 'v1', dispositions: [ordinary, asBuilt] }), JSON.stringify(accepts.errors)).toBe(true);
+      expect(accepts({ version: 'v1', dispositions: [ordinary, refusalRow] }), JSON.stringify(accepts.errors)).toBe(
+        true,
+      );
+      expect(accepts({ version: 'v1', dispositions: [{ ...ordinary, reconciliation: asBuilt.reconciliation }] })).toBe(
+        false,
+      );
+      expect(
+        accepts({ version: 'v1', dispositions: [{ ...refusalRow, reconciliation: asBuilt.reconciliation }] }),
+      ).toBe(false);
+      expect(accepts({ version: 'v1', dispositions: [{ ...asBuilt, reconciliation: undefined }] })).toBe(false);
+      for (const reconciliation of [
+        { relation: 'new', reason: 'No prior case.' },
+        { relation: 'same', priorCaseId: 'case-1', reason: 'Same case.' },
+        { relation: 'recurrence', priorCaseId: 'case-1', reason: 'Repeated case.' },
+        { relation: 'materially-changed', priorCaseId: 'case-1', reason: 'Changed case.' },
+      ]) {
+        expect(
+          accepts({ version: 'v1', dispositions: [{ ...asBuilt, reconciliation }] }),
+          JSON.stringify(accepts.errors),
+        ).toBe(true);
+      }
+    }
   });
 
   // Covers: task:2
@@ -880,7 +908,7 @@ describe('remediation plan contract', () => {
   // Covers: task:35
   it('owns reference grammar, refusal identity, and halt categories in the schema and validator', () => {
     const decisionId = 'decision-owned';
-    const schema = REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.properties;
+    const schema = REMEDIATION_PLAN_SCHEMA.properties.dispositions.items.anyOf[0].properties;
     const haltCategory = schema.category.anyOf[0];
 
     expect(schema.reference.properties.kind.enum).toContain('refusal');

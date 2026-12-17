@@ -1,5 +1,6 @@
 // Covers: task:19, task:20
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import Ajv from 'ajv';
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -186,6 +187,11 @@ function refusalOutput(overrides: Record<string, unknown> = {}) {
       },
     ],
   };
+}
+
+function refusalFirstOutput(overrides: Record<string, unknown> = {}) {
+  const result = refusalOutput(overrides);
+  return { ...result, dispositions: [result.dispositions.at(-1)!, ...result.dispositions.slice(0, -1)] };
 }
 
 async function fixture(
@@ -563,12 +569,21 @@ describe('Conductor typed remediation-plan admission', () => {
     });
   });
 
-  // Covers: task:29
-  it('routes validated refusal references through the typed plan and appends decision-bound rework tasks', async () => {
+  // Covers: task:1
+  it('routes a valid refusal without reconciliation through one native-schema dispatch and appends one decision-bound task', async () => {
     const result = await refusalRound([{ kind: 'structured', finalStructuredResult: refusalOutput() }]);
 
+    const call = result.provider.calls[0];
+    const accepts = new Ajv().compile(call?.nativeSchema!);
+    expect(accepts(refusalOutput()), JSON.stringify(accepts.errors)).toBe(true);
+    expect(call?.prompt).toContain('as-built-finding');
+    expect(call?.prompt).toContain('reconciliation');
     expect(result.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    expect(result.provider.invocationCount).toBe(1);
     expect(await readFile(result.planPath, 'utf8')).toContain('### Task rem-prd-audit-refusal-decision-refused-9:');
+    expect(
+      (await readFile(result.planPath, 'utf8')).match(/### Task rem-prd-audit-refusal-decision-refused-9:/g),
+    ).toHaveLength(1);
   });
 
   // Covers: task:29
@@ -598,6 +613,43 @@ describe('Conductor typed remediation-plan admission', () => {
     expect(result.provider.invocationCount).toBe(2);
     expect(result.outcome).toMatchObject({ kind: 'route', target: 'build' });
     expect(await readFile(result.planPath, 'utf8')).toContain('rem-prd-audit-refusal-decision-refused-9');
+  });
+
+  // Covers: task:1
+  it('rejects a refusal reconciliation as a whole plan, names its first-row field on retry, and appends only the corrected task', async () => {
+    const result = await refusalRound([
+      {
+        kind: 'structured',
+        finalStructuredResult: refusalFirstOutput({
+          reconciliation: { relation: 'new', reason: 'Not an as-built finding.' },
+        }),
+      },
+      { kind: 'structured', finalStructuredResult: refusalOutput() },
+    ]);
+
+    expect(result.provider.invocationCount).toBe(2);
+    expect(result.provider.calls[1]?.systemPrompt).toContain('dispositions[0].reconciliation');
+    expect(result.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    expect(
+      (await readFile(result.planPath, 'utf8')).match(/### Task rem-prd-audit-refusal-decision-refused-9:/g),
+    ).toHaveLength(1);
+  });
+
+  // Covers: task:1
+  it('rejects malformed PRD tasks as a whole plan, names its first-row field on retry, and appends only the corrected task', async () => {
+    const malformed = output();
+    malformed.dispositions[0] = { ...malformed.dispositions[0], tasks: 'not-an-array' } as never;
+    const result = await refusalRound([
+      { kind: 'structured', finalStructuredResult: malformed },
+      { kind: 'structured', finalStructuredResult: refusalOutput() },
+    ]);
+
+    expect(result.provider.invocationCount).toBe(2);
+    expect(result.provider.calls[1]?.systemPrompt).toContain('dispositions[0].tasks');
+    expect(result.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const text = await readFile(result.planPath, 'utf8');
+    expect(text.match(/### Task rem-prd-audit-provider-task:/g)).toHaveLength(1);
+    expect(text.match(/### Task rem-prd-audit-refusal-decision-refused-9:/g)).toHaveLength(1);
   });
 
   // Covers: task:19, task:rem-prd-audit-rem-prd-audit-s1-1-2

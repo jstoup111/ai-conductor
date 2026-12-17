@@ -26,16 +26,24 @@ const NON_BLANK_STRING = { type: 'string', minLength: 1 } as const;
 const AS_BUILT_RECONCILIATION_RELATIONS = ['same', 'recurrence', 'materially-changed', 'new'] as const;
 
 const REMEDIATION_REFERENCE_KINDS = ['prd-criterion', 'as-built-finding', 'refusal', 'stall', 'test'] as const;
+const ORDINARY_REMEDIATION_REFERENCE_KINDS = ['prd-criterion', 'refusal', 'stall', 'test'] as const;
 
-const remediationReferenceSchema = {
+const ordinaryRemediationReferenceSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['kind', 'id'],
   properties: {
-    kind: {
-      type: 'string',
-      enum: REMEDIATION_REFERENCE_KINDS,
-    },
+    kind: { type: 'string', enum: ORDINARY_REMEDIATION_REFERENCE_KINDS },
+    id: NON_BLANK_STRING,
+  },
+} as const;
+
+const asBuiltRemediationReferenceSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['kind', 'id'],
+  properties: {
+    kind: { const: 'as-built-finding' },
     id: NON_BLANK_STRING,
   },
 } as const;
@@ -45,6 +53,40 @@ const remediationTaskSchema = {
   additionalProperties: false,
   required: ['id', 'title'],
   properties: { id: NON_BLANK_STRING, title: NON_BLANK_STRING },
+} as const;
+
+const remediationDispositionProperties = {
+  disposition: { type: 'string', enum: REMEDIATION_DISPOSITIONS },
+  category: {
+    anyOf: [{ type: 'string', enum: REMEDIATION_HALT_CATEGORIES }, { type: 'null' }],
+  },
+  rationale: NON_BLANK_STRING,
+  tasks: { type: 'array', items: remediationTaskSchema },
+  boundTaskIds: { type: 'array', items: NON_BLANK_STRING },
+} as const;
+
+const asBuiltReconciliationSchema = {
+  anyOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['relation', 'priorCaseId', 'reason'],
+      properties: {
+        relation: { type: 'string', enum: ['same', 'recurrence', 'materially-changed'] },
+        priorCaseId: NON_BLANK_STRING,
+        reason: NON_BLANK_STRING,
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['relation', 'reason'],
+      properties: {
+        relation: { const: 'new' },
+        reason: NON_BLANK_STRING,
+      },
+    },
+  ],
 } as const;
 
 /** Engine-owned schema passed unchanged to provider-native schema adapters. */
@@ -57,29 +99,24 @@ export const REMEDIATION_PLAN_SCHEMA = deepFreeze({
     dispositions: {
       type: 'array',
       items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds'],
-        properties: {
-          reference: remediationReferenceSchema,
-          disposition: { type: 'string', enum: REMEDIATION_DISPOSITIONS },
-          category: {
-            anyOf: [{ type: 'string', enum: REMEDIATION_HALT_CATEGORIES }, { type: 'null' }],
-          },
-          rationale: NON_BLANK_STRING,
-          tasks: { type: 'array', items: remediationTaskSchema },
-          boundTaskIds: { type: 'array', items: NON_BLANK_STRING },
-          reconciliation: {
+        anyOf: [
+          {
             type: 'object',
             additionalProperties: false,
-            required: ['relation', 'reason'],
+            required: ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds'],
+            properties: { reference: ordinaryRemediationReferenceSchema, ...remediationDispositionProperties },
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds', 'reconciliation'],
             properties: {
-              relation: { type: 'string', enum: AS_BUILT_RECONCILIATION_RELATIONS },
-              priorCaseId: NON_BLANK_STRING,
-              reason: NON_BLANK_STRING,
+              reference: asBuiltRemediationReferenceSchema,
+              ...remediationDispositionProperties,
+              reconciliation: asBuiltReconciliationSchema,
             },
           },
-        },
+        ],
       },
     },
   },
