@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "slug": "kickback-budget-inspect-gate-fails-as-unknown-comm",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/kickback-budget-inspect-gate-fails-as-unknown-comm.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/kickback-budget-inspect-gate-fails-as-unknown-comm.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/kickback-budget-inspect-gate-fails-as-unknown-comm.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-13-kickback-budget-inspect-gate-fails-as-unknown-comm.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/kickback-budget-inspect-gate-fails-as-unknown-comm.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/kickback-budget-inspect-gate-fails-as-unknown-comm.md"
+    }
+  ]
+}
