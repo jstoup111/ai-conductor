@@ -737,6 +737,8 @@ describe('remediation plan contract', () => {
 
     for (const disposition of expectedDispositions) expect(rendered).toContain(disposition);
     for (const category of REMEDIATION_HALT_CATEGORIES) expect(rendered).toContain(category);
+    expect(rendered).toContain('`dispositions`: array of ({');
+    expect(rendered).toContain('} | {');
     expect(changed).not.toContain('"plan"');
     expect(changed).toContain('"build"');
   });

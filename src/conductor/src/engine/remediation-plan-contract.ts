@@ -26,33 +26,47 @@ const NON_BLANK_STRING = { type: 'string', minLength: 1 } as const;
 const AS_BUILT_RECONCILIATION_RELATIONS = ['same', 'recurrence', 'materially-changed', 'new'] as const;
 
 const REMEDIATION_REFERENCE_KINDS = ['prd-criterion', 'as-built-finding', 'refusal', 'stall', 'test'] as const;
-const ORDINARY_REMEDIATION_REFERENCE_KINDS = ['prd-criterion', 'refusal', 'stall', 'test'] as const;
+const AS_BUILT_REFERENCE_KIND = 'as-built-finding';
+const ORDINARY_REMEDIATION_REFERENCE_KINDS = REMEDIATION_REFERENCE_KINDS.filter(
+  (kind) => kind !== AS_BUILT_REFERENCE_KIND,
+);
+const PRIOR_CASE_RECONCILIATION_RELATIONS = AS_BUILT_RECONCILIATION_RELATIONS.filter((relation) => relation !== 'new');
 
-const ordinaryRemediationReferenceSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['kind', 'id'],
-  properties: {
-    kind: { type: 'string', enum: ORDINARY_REMEDIATION_REFERENCE_KINDS },
-    id: NON_BLANK_STRING,
-  },
-} as const;
+const REMEDIATION_DISPOSITION_COMMON_REQUIRED = [
+  'reference',
+  'disposition',
+  'category',
+  'rationale',
+  'tasks',
+  'boundTaskIds',
+] as const;
+const REMEDIATION_DISPOSITION_KEYS = [...REMEDIATION_DISPOSITION_COMMON_REQUIRED, 'reconciliation'] as const;
 
-const asBuiltRemediationReferenceSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['kind', 'id'],
-  properties: {
-    kind: { const: 'as-built-finding' },
-    id: NON_BLANK_STRING,
-  },
-} as const;
+function remediationReferenceSchema<KindSchema extends { readonly enum: readonly string[] } | { readonly const: string }>(
+  kind: KindSchema,
+) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['kind', 'id'],
+    properties: { kind, id: NON_BLANK_STRING },
+  } as const;
+}
+
+const ordinaryRemediationReferenceSchema = remediationReferenceSchema({
+  enum: ORDINARY_REMEDIATION_REFERENCE_KINDS,
+});
+
+const asBuiltRemediationReferenceSchema = remediationReferenceSchema({ const: AS_BUILT_REFERENCE_KIND });
 
 const remediationTaskSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['id', 'title'],
-  properties: { id: NON_BLANK_STRING, title: NON_BLANK_STRING },
+  properties: {
+    id: NON_BLANK_STRING,
+    title: NON_BLANK_STRING,
+  },
 } as const;
 
 const remediationDispositionProperties = {
@@ -72,7 +86,7 @@ const asBuiltReconciliationSchema = {
       additionalProperties: false,
       required: ['relation', 'priorCaseId', 'reason'],
       properties: {
-        relation: { type: 'string', enum: ['same', 'recurrence', 'materially-changed'] },
+        relation: { type: 'string', enum: PRIOR_CASE_RECONCILIATION_RELATIONS },
         priorCaseId: NON_BLANK_STRING,
         reason: NON_BLANK_STRING,
       },
@@ -103,13 +117,13 @@ export const REMEDIATION_PLAN_SCHEMA = deepFreeze({
           {
             type: 'object',
             additionalProperties: false,
-            required: ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds'],
+            required: REMEDIATION_DISPOSITION_COMMON_REQUIRED,
             properties: { reference: ordinaryRemediationReferenceSchema, ...remediationDispositionProperties },
           },
           {
             type: 'object',
             additionalProperties: false,
-            required: ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds', 'reconciliation'],
+            required: [...REMEDIATION_DISPOSITION_COMMON_REQUIRED, 'reconciliation'],
             properties: {
               reference: asBuiltRemediationReferenceSchema,
               ...remediationDispositionProperties,
@@ -278,9 +292,9 @@ export function validateRemediationPlan(
     if (
       !record(candidate) ||
       !Object.keys(candidate).every((key) =>
-        ['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds', 'reconciliation'].includes(key),
+        (REMEDIATION_DISPOSITION_KEYS as readonly string[]).includes(key),
       ) ||
-      !['reference', 'disposition', 'category', 'rationale', 'tasks', 'boundTaskIds'].every((key) => key in candidate)
+      !REMEDIATION_DISPOSITION_COMMON_REQUIRED.every((key) => key in candidate)
     ) {
       diagnostics.push(
         `${field} requires exactly reference, disposition, category, rationale, tasks, boundTaskIds, and optional reconciliation`,
@@ -607,7 +621,12 @@ export function renderRemediationPlanShape(schema: unknown = REMEDIATION_PLAN_SC
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (Array.isArray(schema.oneOf)) return schema.oneOf.map(renderRemediationPlanShape).join(' | ');
   if (Array.isArray(schema.anyOf)) return schema.anyOf.map(renderRemediationPlanShape).join(' | ');
-  if (schema.type === 'array') return `array of ${renderRemediationPlanShape(schema.items)}`;
+  if (schema.type === 'array') {
+    const itemShape = renderRemediationPlanShape(schema.items);
+    const itemHasAlternatives =
+      record(schema.items) && (Array.isArray(schema.items.anyOf) || Array.isArray(schema.items.oneOf));
+    return `array of ${itemHasAlternatives ? `(${itemShape})` : itemShape}`;
+  }
   if (schema.type === 'object' || record(schema.properties)) {
     const properties = record(schema.properties) ? schema.properties : {};
     return `{ ${Object.entries(properties)

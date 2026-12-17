@@ -578,6 +578,7 @@ describe('Conductor typed remediation-plan admission', () => {
     expect(accepts(refusalOutput()), JSON.stringify(accepts.errors)).toBe(true);
     expect(call?.prompt).toContain('as-built-finding');
     expect(call?.prompt).toContain('reconciliation');
+    expect(call?.prompt).toContain('`dispositions`: array of ({');
     expect(result.outcome).toMatchObject({ kind: 'route', target: 'build' });
     expect(result.provider.invocationCount).toBe(1);
     expect(await readFile(result.planPath, 'utf8')).toContain('### Task rem-prd-audit-refusal-decision-refused-9:');
