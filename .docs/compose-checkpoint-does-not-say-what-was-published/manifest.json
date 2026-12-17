@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "slug": "compose-checkpoint-does-not-say-what-was-published",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/compose-checkpoint-does-not-say-what-was-published.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/compose-checkpoint-does-not-say-what-was-published.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/compose-checkpoint-does-not-say-what-was-published.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/compose-checkpoint-does-not-say-what-was-published.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/compose-checkpoint-does-not-say-what-was-published.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/compose-checkpoint-does-not-say-what-was-published.md"
+    }
+  ]
+}
