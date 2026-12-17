@@ -128,7 +128,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T21:51:26.257Z",
+      "at": "2026-12-17T21:54:34.078Z",
       "artifacts": [
         {
           "path": ".docs/conflicts/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
@@ -254,7 +254,6 @@
     ]
   },
   "needsReconfirm": [
-    "conflict_check",
     "plan"
   ],
   "ownerHistory": [
@@ -310,6 +309,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:54:29.919Z"
+    "at": "2026-12-17T21:54:34.078Z"
   }
 }
