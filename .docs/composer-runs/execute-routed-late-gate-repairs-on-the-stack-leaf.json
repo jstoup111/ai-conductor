@@ -80,7 +80,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T21:50:50.826Z",
+      "at": "2026-12-17T21:54:29.919Z",
       "artifacts": [
         {
           "path": ".docs/stories/a-routed-fix-cannot-be-built-charged-and-reviewed-.md",
@@ -120,7 +120,7 @@
         },
         {
           "path": ".docs/stories/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
-          "sha256": "3a91d64d4625cebef1ba073ba3a63b9f8022d2a66461df26115ca2bf7faa6345"
+          "sha256": "d435fc12be881fe423109ec93e6965df1a983f0964811fe760a3b01d28a86023"
         }
       ]
     },
@@ -237,7 +237,7 @@
       },
       {
         "path": ".docs/stories/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
-        "sha256": "3a91d64d4625cebef1ba073ba3a63b9f8022d2a66461df26115ca2bf7faa6345"
+        "sha256": "d435fc12be881fe423109ec93e6965df1a983f0964811fe760a3b01d28a86023"
       }
     ],
     "conflict_check": [
@@ -254,7 +254,6 @@
     ]
   },
   "needsReconfirm": [
-    "stories",
     "conflict_check",
     "plan"
   ],
@@ -311,6 +310,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:54:26.046Z"
+    "at": "2026-12-17T21:54:29.919Z"
   }
 }
