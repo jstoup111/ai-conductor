@@ -1,5 +1,5 @@
 // Covers: task:14
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   type KickbackLedger,
@@ -27,8 +27,14 @@ const roundId = parseRoundId('r1')!;
 
 describe('verified repair settlement replay', () => {
   it('refuses a fresh threshold-qualified repair after lost-worktree recovery when the retained metered prefix is missing or mismatched', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'verified-repair-cost-refusal-'));
+    const git = makeGitRunner(root);
+    const routing = {
+      cursor: { kind: 'active' },
+      config: { stacked_prs: { route_whole_feature_fixes: true } },
+    } as const;
     let history = 'settled audit receipt\n';
-    const checkpoint = await captureFeatureCostCheckpoint('/lost-worktree', { readEventHistory: async () => history });
+    const checkpoint = await captureFeatureCostCheckpoint(root, { readEventHistory: async () => history });
     const rollup = (): CostRollup => ({
       tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
       costUsd: 1,
@@ -39,17 +45,101 @@ describe('verified repair settlement replay', () => {
       costUnmetered: { count: 0 },
       readErrors: 0,
     });
-    history = 'fresh metered event only\n';
-    const decision = await decideVerifiedRepairCost(
-      { worktreeRoot: '/lost-worktree', thresholdUsd: 10, previousCheckpoint: checkpoint },
-      {
-        readEventHistory: async () => history,
-        computeCostRollup: async () => rollup(),
-      },
-    );
-    expect(decision).toEqual({ kind: 'unavailable' });
-    // Cost refusal happens before settlement: no grant, lap, growth, or dispatch is created.
-    expect({ grants: 0, laps: 0, growth: 0, dispatches: 0 }).toEqual({ grants: 0, laps: 0, growth: 0, dispatches: 0 });
+    try {
+      await git(['init', '-q', '-b', 'main']);
+      await git(['config', 'user.email', 'receipt@example.test']);
+      await git(['config', 'user.name', 'Receipt']);
+      await writeFile(join(root, 'base.txt'), 'base\n');
+      await git(['add', 'base.txt']);
+      await git(['commit', '-qm', 'base']);
+      const made = await createRouteRecord(
+        root,
+        'demo',
+        {
+          roundId,
+          sealedAuthored: 2,
+          kind: 'audit',
+          items: [{ findingId: 'B', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
+          allocation: { [child]: { remTaskIds: ['rem-B'], blockBodies: ['### Task rem-B\n'] } },
+          receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1 }, growth: 1 },
+        },
+        { git },
+      );
+      if (made.kind !== 'created') throw new Error(made.kind);
+      await writeKickbackLedger(root, {
+        version: 1,
+        gates: {
+          prd_audit: {
+            count: 0,
+            cumulative: 0,
+            laps: 2,
+            treeHash: null,
+            lastReason: '',
+            priorVerdict: true,
+            resolvedBefore: 0,
+          },
+        },
+        growth: { authored: 2, added: 0, byGate: {} },
+        previousRepair: {
+          version: 1,
+          featureId: 'feature',
+          repairId: 'repair',
+          reviewedRevision: 'a'.repeat(40),
+          gates: {},
+        },
+      });
+      const before = await readKickbackLedger(root);
+      history = 'fresh metered event only\n';
+      const decision = await decideVerifiedRepairCost(
+        { worktreeRoot: root, thresholdUsd: 10, previousCheckpoint: checkpoint },
+        {
+          readEventHistory: async () => history,
+          computeCostRollup: async () => rollup(),
+        },
+      );
+      expect(decision).toEqual({ kind: 'unavailable' });
+
+      // Resume always reconciles durable receipts. Dispatch would settle the
+      // open round with the extension, so this boundary must remain unopened.
+      await expect(reconcileReceiptLedger(root, 'demo', routing, git)).resolves.toBeUndefined();
+      const dispatch = vi.fn(async () =>
+        settleRoundAtDispatch({
+          projectRoot: root,
+          slug: 'demo',
+          roundId,
+          dispatchingChild: child,
+          budgets: [
+            {
+              gate: 'prd_audit' as const,
+              lapCap: 2,
+              growthCap: 4,
+              growth: { authored: 2, added: 0, byGate: {}, remaining: 4 },
+              authoredSource: 'plan' as const,
+            },
+          ],
+          routing,
+          git,
+          verifiedRepairGrant: {
+            version: 1,
+            featureId: 'feature',
+            repairId: 'repair',
+            settlementId: 'repair',
+            outstandingReferences: ['B'],
+          },
+        }),
+      );
+      if (decision.kind !== 'unavailable') await dispatch();
+
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(await readKickbackLedger(root)).toEqual(before);
+      const route = await readRouteRecord(root, 'demo', roundId, { git });
+      expect(route).toMatchObject({ kind: 'record', record: { phase: 'prepared' } });
+      if (route.kind !== 'record') throw new Error('missing route record');
+      expect(route.record.receipt).not.toHaveProperty('settlementId');
+      expect(route.record.receipt).not.toHaveProperty('verifiedRepairGrant');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('replays a settled routed repair by its original settlement id without a second lap or growth charge', () => {
