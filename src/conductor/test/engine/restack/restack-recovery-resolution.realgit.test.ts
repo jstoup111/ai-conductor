@@ -11,9 +11,20 @@ import { detectStackRestackResolveCommand } from '../../../src/cli.js';
 import { makeGitRunner } from '../../../src/engine/rebase.js';
 import { dispatchStackRestackResolve } from '../../../src/engine/stack-restack-resolve-cli.js';
 import { haltRecordPathFor } from '../../../src/engine/restack/halt-record-bookkeeping.js';
-import { conflictRecordRefFor, readConflictRecord, recordAnswer, resolutionRefFor, writeConflictRecord } from '../../../src/engine/restack/restack-conflict-record.js';
+import {
+  conflictRecordRefFor,
+  readConflictRecord,
+  recordAnswer,
+  resolutionRefFor,
+  writeConflictRecord,
+} from '../../../src/engine/restack/restack-conflict-record.js';
 import { runRestack } from '../../../src/engine/restack/restack-executor.js';
-import { journalRefFor, readRestackJournal, writeRestackJournalBlob, type RestackJournal } from '../../../src/engine/restack/restack-journal.js';
+import {
+  journalRefFor,
+  readRestackJournal,
+  writeRestackJournalBlob,
+  type RestackJournal,
+} from '../../../src/engine/restack/restack-journal.js';
 import { recoverRestackJournal } from '../../../src/engine/restack/restack-recovery.js';
 import { resolveUnenteredLeafOwner } from '../../../src/engine/restack/restack-unentered-leaf.js';
 import { parseCommitSha, type CommitSha, type RestackOpId } from '../../../src/engine/restack/restack-types.js';
@@ -86,16 +97,31 @@ async function baseRefreshConflictFixture() {
   await git(['checkout', '-q', 'main']);
   await commit('default changes shared', 'shared.txt', 'default\n');
   const newDefault = await commit('default adds test', 'tests/a.test.ts', 'parent test\n');
-  await writeSliceTopologyFixture(repo, {
-    version: 1, slug: 'demo', runId: 'run-1', status: 'done', entries: [],
-    sliceMembership: { taskSlices: { '1': 1, '2': 2, '3': 3 }, titles: ['Child one', 'Child two', 'Leaf'] },
-    storyOwnership: { S1: 1, S2: 2, S3: 3 },
-  }, topologyFilesystem);
+  await writeSliceTopologyFixture(
+    repo,
+    {
+      version: 1,
+      slug: 'demo',
+      runId: 'run-1',
+      status: 'done',
+      entries: [],
+      sliceMembership: { taskSlices: { '1': 1, '2': 2, '3': 3 }, titles: ['Child one', 'Child two', 'Leaf'] },
+      storyOwnership: { S1: 1, S2: 2, S3: 3 },
+    },
+    topologyFilesystem,
+  );
   const runner = makeGitRunner(repo);
-  await expect(runRestack({
-    worktree: repo, slug: 'demo', cause: 'base-refresh', newDefault, git: runner,
-    resolver: async () => ({ resolved: false, reason: 'declined' }), resolverCap: 1,
-  })).resolves.toMatchObject({ kind: 'halted' });
+  await expect(
+    runRestack({
+      worktree: repo,
+      slug: 'demo',
+      cause: 'base-refresh',
+      newDefault,
+      git: runner,
+      resolver: async () => ({ resolved: false, reason: 'declined' }),
+      resolverCap: 1,
+    }),
+  ).resolves.toMatchObject({ kind: 'halted' });
   const halt = await readFile(join(repo, '.pipeline', 'HALT'), 'utf8');
   expect(halt).toContain('Restack-Conflict: 2');
   const record = await readConflictRecord(repo, 'demo', { git: runner });
@@ -107,17 +133,28 @@ async function baseRefreshConflictFixture() {
   await git(['commit', '-qm', 'child two']);
   const resolutionTip = sha((await git(['rev-parse', 'HEAD'])).stdout.trim());
   await git(['checkout', '-q', 'feat/daemon-demo']);
-  await expect(dispatchStackRestackResolve(
-    resolveCommand('--slug', 'demo', '--child', '2', '--tip', resolutionTip), resolveDeps(repo),
-  )).resolves.toBe(0);
+  await expect(
+    dispatchStackRestackResolve(
+      resolveCommand('--slug', 'demo', '--child', '2', '--tip', resolutionTip),
+      resolveDeps(repo),
+    ),
+  ).resolves.toBe(0);
   // A move must run from a feature checkout. Give the leaf's working tree the
   // same sealed topology without moving any stack ref.
   await git(['checkout', '-q', 'feat/daemon-demo']);
-  await writeSliceTopologyFixture(repo, {
-    version: 1, slug: 'demo', runId: 'run-1', status: 'done', entries: [],
-    sliceMembership: { taskSlices: { '1': 1, '2': 2, '3': 3 }, titles: ['Child one', 'Child two', 'Leaf'] },
-    storyOwnership: { S1: 1, S2: 2, S3: 3 },
-  }, topologyFilesystem);
+  await writeSliceTopologyFixture(
+    repo,
+    {
+      version: 1,
+      slug: 'demo',
+      runId: 'run-1',
+      status: 'done',
+      entries: [],
+      sliceMembership: { taskSlices: { '1': 1, '2': 2, '3': 3 }, titles: ['Child one', 'Child two', 'Leaf'] },
+      storyOwnership: { S1: 1, S2: 2, S3: 3 },
+    },
+    topologyFilesystem,
+  );
   return { repo, git, runner, firstTip, secondTip, leafTip, newDefault, resolutionTip, second };
 }
 
@@ -131,7 +168,9 @@ async function planRecovery(
   if (!first || !leaf) throw new Error('child ids should parse');
   const base = sha((await subject.git(['rev-parse', `${subject.firstTip}^`])).stdout.trim());
   const journal: RestackJournal = {
-    opId, cause: 'base-refresh', newDefault,
+    opId,
+    cause: 'base-refresh',
+    newDefault,
     committer: { name: 'Restack recovery', email: 'restack@example.test', date: '2030-01-02T03:04:05Z' },
     dirtyPaths: [],
     refs: [
@@ -146,8 +185,13 @@ async function planRecovery(
       { child: subject.second, oldParent: subject.firstTip, oldTip: subject.secondTip, kind: 'closed' },
       { child: leaf, oldParent: subject.secondTip, oldTip: subject.leafTip, kind: 'leaf-active' },
     ],
-    children: [{ child: first, status: 'pending' }, { child: subject.second, status: 'pending' }, { child: leaf, status: 'pending' }],
-    state: 'planned', owner: { host: 'dead-recovery-host', pid: 1, processStartTime: '0' },
+    children: [
+      { child: first, status: 'pending' },
+      { child: subject.second, status: 'pending' },
+      { child: leaf, status: 'pending' },
+    ],
+    state: 'planned',
+    owner: { host: 'dead-recovery-host', pid: 1, processStartTime: '0' },
   };
   const blob = await writeRestackJournalBlob(subject.repo, journal);
   await subject.runner(['update-ref', journalRefFor('demo'), blob]);
@@ -160,9 +204,12 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     if (conflict.kind !== 'record') throw new Error('expected recorded base-refresh conflict');
     await writeFile(join(subject.repo, '.pipeline', 'HALT'), `Restack-Conflict: 2 ${conflict.record.opId}\n`);
     await writeFile(join(subject.repo, '.pipeline', 'HALT.class'), 'needs-human\n');
-    await expect(dispatchStackRestackResolve(
-      resolveCommand('--slug', 'demo', '--child', '2', '--decision', 'keep upstream'), resolveDeps(subject.repo),
-    )).resolves.toBe(0);
+    await expect(
+      dispatchStackRestackResolve(
+        resolveCommand('--slug', 'demo', '--child', '2', '--decision', 'keep upstream'),
+        resolveDeps(subject.repo),
+      ),
+    ).resolves.toBe(0);
     return conflict.record;
   }
 
@@ -188,18 +235,32 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     await subject.git(['checkout', '-q', 'feat/daemon-demo']);
     const events = new ConductorEventEmitter();
     const applied: unknown[] = [];
-    events.on('restack_decision', (event) => { if (event.type === 'restack_decision') applied.push(event); });
+    events.on('restack_decision', (event) => {
+      if (event.type === 'restack_decision') applied.push(event);
+    });
     const resolver = vi.fn(resolvingDecisionResolver());
 
-    await expect(runRestack({
-      worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: advanced,
-      events, git: subject.runner, resolver, resolverCap: 1,
-    })).resolves.toMatchObject({ kind: 'applied' });
+    await expect(
+      runRestack({
+        worktree: subject.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: advanced,
+        events,
+        git: subject.runner,
+        resolver,
+        resolverCap: 1,
+      }),
+    ).resolves.toMatchObject({ kind: 'applied' });
 
-    expect(resolver).toHaveBeenCalledWith(expect.objectContaining({
-      operatorDecision: expect.objectContaining({ answer: 'keep upstream' }),
-    }));
-    expect(applied).toContainEqual(expect.objectContaining({ type: 'restack_decision', action: 'applied', child: subject.second }));
+    expect(resolver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operatorDecision: expect.objectContaining({ answer: 'keep upstream' }),
+      }),
+    );
+    expect(applied).toContainEqual(
+      expect.objectContaining({ type: 'restack_decision', action: 'applied', child: subject.second }),
+    );
   });
 
   // Covers: task:11
@@ -208,18 +269,30 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     await replaceRecordedTipWithDecision(subject);
     const events = new ConductorEventEmitter();
     const consumed: unknown[] = [];
-    events.on('restack_resolution', (event) => { if (event.type === 'restack_resolution' && event.action === 'consumed') consumed.push(event); });
+    events.on('restack_resolution', (event) => {
+      if (event.type === 'restack_resolution' && event.action === 'consumed') consumed.push(event);
+    });
     const resolver = vi.fn(resolvingDecisionResolver());
 
-    await expect(runRestack({
-      worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: subject.newDefault,
-      events, git: subject.runner, resolver, resolverCap: 1,
-    })).resolves.toMatchObject({ kind: 'applied' });
+    await expect(
+      runRestack({
+        worktree: subject.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: subject.newDefault,
+        events,
+        git: subject.runner,
+        resolver,
+        resolverCap: 1,
+      }),
+    ).resolves.toMatchObject({ kind: 'applied' });
 
     expect(consumed).toEqual([]);
-    expect(resolver).toHaveBeenCalledWith(expect.objectContaining({
-      operatorDecision: expect.objectContaining({ answer: 'keep upstream' }),
-    }));
+    expect(resolver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operatorDecision: expect.objectContaining({ answer: 'keep upstream' }),
+      }),
+    );
   });
 
   // Covers: task:12
@@ -257,24 +330,46 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     };
     const blob = await writeRestackJournalBlob(subject.repo, journal);
     const priorJournal = await readRestackJournal(subject.repo, 'demo', { git: subject.runner });
-    await subject.git(['update-ref', journalRefFor('demo'), blob, priorJournal.kind === 'journal' ? priorJournal.blob : '']);
+    await subject.git([
+      'update-ref',
+      journalRefFor('demo'),
+      blob,
+      priorJournal.kind === 'journal' ? priorJournal.blob : '',
+    ]);
     const events = new ConductorEventEmitter();
     new EventPersister(join(subject.repo, '.pipeline/events.jsonl'), events).start();
     const resolver = vi.fn(resolvingDecisionResolver());
 
-    await expect(recoverRestackJournal({
-      worktree: subject.repo, slug: 'demo', git: subject.runner, events, resolver, resolverCap: 1,
-    })).resolves.toEqual({ kind: 'recovered', fromState: 'planned' });
+    await expect(
+      recoverRestackJournal({
+        worktree: subject.repo,
+        slug: 'demo',
+        git: subject.runner,
+        events,
+        resolver,
+        resolverCap: 1,
+      }),
+    ).resolves.toEqual({ kind: 'recovered', fromState: 'planned' });
 
-    expect(resolver).toHaveBeenCalledWith(expect.objectContaining({
-      operatorDecision: expect.objectContaining({ answer: 'keep upstream' }),
-    }));
+    expect(resolver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operatorDecision: expect.objectContaining({ answer: 'keep upstream' }),
+      }),
+    );
     const persisted = (await readFile(join(subject.repo, '.pipeline/events.jsonl'), 'utf8'))
-      .split('\n').filter(Boolean).map((line) => JSON.parse(line));
-    expect(persisted).toContainEqual(expect.objectContaining({ type: 'restack_decision', action: 'applied', child: subject.second }));
-    await expect(subject.git(['rev-parse', '-q', '--verify', 'refs/conductor/demo/restack/decision/c2'])).rejects.toMatchObject({ code: 1 });
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    expect(persisted).toContainEqual(
+      expect.objectContaining({ type: 'restack_decision', action: 'applied', child: subject.second }),
+    );
+    await expect(
+      subject.git(['rev-parse', '-q', '--verify', 'refs/conductor/demo/restack/decision/c2']),
+    ).rejects.toMatchObject({ code: 1 });
     const resolved = (await subject.git(['rev-parse', 'feat/c2/demo'])).stdout.trim();
-    await expect(subject.git(['rev-parse', 'refs/conductor/demo/closed/c2'])).resolves.toMatchObject({ stdout: `${resolved}\n` });
+    await expect(subject.git(['rev-parse', 'refs/conductor/demo/closed/c2'])).resolves.toMatchObject({
+      stdout: `${resolved}\n`,
+    });
   });
 
   // Covers: task:9
@@ -286,19 +381,28 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     events.on('restack_resolution', (event) => {
       if (event.type === 'restack_resolution' && event.action === 'consumed') consumed.push(event.tip);
     });
-    events.on('restack_applied', (event) => { if (event.type === 'restack_applied') applied.push(event); });
+    events.on('restack_applied', (event) => {
+      if (event.type === 'restack_applied') applied.push(event);
+    });
 
     const result = await runRestack({
-      worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: subject.newDefault,
-      events, git: subject.runner,
+      worktree: subject.repo,
+      slug: 'demo',
+      cause: 'base-refresh',
+      newDefault: subject.newDefault,
+      events,
+      git: subject.runner,
     });
     expect(result).toMatchObject({ kind: 'applied' });
 
     const childTip = (await subject.git(['rev-parse', 'feat/c2/demo'])).stdout.trim();
     expect(consumed).toEqual([childTip]);
-    expect(applied).toContainEqual(expect.objectContaining({ child: subject.second, adaptedPaths: ['tests/a.test.ts'] }));
-    await expect(subject.git(['rev-parse', 'refs/conductor/demo/closed/c2']))
-      .resolves.toMatchObject({ stdout: `${childTip}\n` });
+    expect(applied).toContainEqual(
+      expect.objectContaining({ child: subject.second, adaptedPaths: ['tests/a.test.ts'] }),
+    );
+    await expect(subject.git(['rev-parse', 'refs/conductor/demo/closed/c2'])).resolves.toMatchObject({
+      stdout: `${childTip}\n`,
+    });
   });
 
   // Covers: task:9
@@ -311,15 +415,27 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     await subject.git(['commit', '-qm', 'halt record: demo']);
     const tipWithHaltRecord = sha((await subject.git(['rev-parse', 'HEAD'])).stdout.trim());
     await subject.git(['checkout', '-q', 'feat/daemon-demo']);
-    await expect(recordAnswer(subject.repo, 'demo', {
-      kind: 'tip', child: subject.second, tip: tipWithHaltRecord,
-    }, { git: subject.runner })).resolves.toEqual({ kind: 'updated' });
+    await expect(
+      recordAnswer(
+        subject.repo,
+        'demo',
+        {
+          kind: 'tip',
+          child: subject.second,
+          tip: tipWithHaltRecord,
+        },
+        { git: subject.runner },
+      ),
+    ).resolves.toEqual({ kind: 'updated' });
     await subject.git(['checkout', '-q', 'main']);
     await mkdir(join(subject.repo, '.docs', 'halted'), { recursive: true });
     await writeFile(join(subject.repo, haltRecordPathFor('demo')), 'Status: halted\nHalted at: 2031-01-01T00:00:00Z\n');
     await subject.git(['add', haltRecordPathFor('demo')]);
     await subject.git(['commit', '-qm', 'halt record: demo']);
-    await writeFile(join(subject.repo, haltRecordPathFor('demo')), 'Status: resolved\nResolved at: 2032-01-01T00:00:00Z\n');
+    await writeFile(
+      join(subject.repo, haltRecordPathFor('demo')),
+      'Status: resolved\nResolved at: 2032-01-01T00:00:00Z\n',
+    );
     await subject.git(['add', haltRecordPathFor('demo')]);
     await subject.git(['commit', '-qm', 'halt record: demo']);
     const advanced = sha((await subject.git(['rev-parse', 'HEAD'])).stdout.trim());
@@ -359,17 +475,29 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     const events: unknown[] = [];
     const applied: unknown[] = [];
     const emitter = new ConductorEventEmitter();
-    emitter.on('restack_resolution', (event) => { events.push(event); });
-    emitter.on('restack_applied', (event) => { applied.push(event); });
+    emitter.on('restack_resolution', (event) => {
+      events.push(event);
+    });
+    emitter.on('restack_applied', (event) => {
+      applied.push(event);
+    });
 
-    await expect(recoverRestackJournal({
-      worktree: subject.repo, slug: 'demo', git: subject.runner, events: emitter,
-    })).resolves.toEqual({ kind: 'recovered', fromState: 'planned' });
+    await expect(
+      recoverRestackJournal({
+        worktree: subject.repo,
+        slug: 'demo',
+        git: subject.runner,
+        events: emitter,
+      }),
+    ).resolves.toEqual({ kind: 'recovered', fromState: 'planned' });
 
     const rebuilt = sha((await subject.git(['rev-parse', 'feat/c2/demo'])).stdout.trim());
-    await expect(subject.git(['show', `${rebuilt}:${haltRecordPathFor('demo')}`]))
-      .resolves.toMatchObject({ stdout: 'Status: resolved\nResolved at: 2032-01-01T00:00:00Z\n' });
-    expect(events).toContainEqual(expect.objectContaining({ type: 'restack_resolution', action: 'consumed', child: subject.second }));
+    await expect(subject.git(['show', `${rebuilt}:${haltRecordPathFor('demo')}`])).resolves.toMatchObject({
+      stdout: 'Status: resolved\nResolved at: 2032-01-01T00:00:00Z\n',
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'restack_resolution', action: 'consumed', child: subject.second }),
+    );
     const recoveredApplication = applied.find(
       (event) =>
         typeof event === 'object' &&
@@ -397,24 +525,40 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
       return sha((await subject.git(['rev-parse', 'HEAD'])).stdout.trim());
     })();
     const before = await Promise.all([
-      subject.git(['rev-parse', 'feat/c1/demo']), subject.git(['rev-parse', 'feat/c2/demo']),
-      subject.git(['rev-parse', 'feat/daemon-demo']), subject.git(['rev-parse', 'refs/conductor/demo/closed/c1']),
+      subject.git(['rev-parse', 'feat/c1/demo']),
+      subject.git(['rev-parse', 'feat/c2/demo']),
+      subject.git(['rev-parse', 'feat/daemon-demo']),
+      subject.git(['rev-parse', 'refs/conductor/demo/closed/c1']),
       subject.git(['rev-parse', 'refs/conductor/demo/closed/c2']),
     ]);
 
-    await expect(runRestack({
-      worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: advanced, git: subject.runner,
-    })).resolves.toMatchObject({ kind: 'halted' });
+    await expect(
+      runRestack({
+        worktree: subject.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: advanced,
+        git: subject.runner,
+      }),
+    ).resolves.toMatchObject({ kind: 'halted' });
 
     const after = await Promise.all([
-      subject.git(['rev-parse', 'feat/c1/demo']), subject.git(['rev-parse', 'feat/c2/demo']),
-      subject.git(['rev-parse', 'feat/daemon-demo']), subject.git(['rev-parse', 'refs/conductor/demo/closed/c1']),
+      subject.git(['rev-parse', 'feat/c1/demo']),
+      subject.git(['rev-parse', 'feat/c2/demo']),
+      subject.git(['rev-parse', 'feat/daemon-demo']),
+      subject.git(['rev-parse', 'refs/conductor/demo/closed/c1']),
       subject.git(['rev-parse', 'refs/conductor/demo/closed/c2']),
     ]);
     expect(after.map((result) => result.stdout)).toEqual(before.map((result) => result.stdout));
-    await expect(subject.git(['rev-parse', '-q', '--verify', resolutionRefFor('demo', subject.second)])).rejects.toMatchObject({ code: 1 });
-    await expect(subject.git(['rev-parse', 'refs/conductor/demo/restack/conflict/record'])).resolves.toMatchObject({ stdout: expect.any(String) });
-    await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).resolves.toMatchObject(expect.stringContaining('restack-resolution-stale\nparent-tree'));
+    await expect(
+      subject.git(['rev-parse', '-q', '--verify', resolutionRefFor('demo', subject.second)]),
+    ).rejects.toMatchObject({ code: 1 });
+    await expect(subject.git(['rev-parse', 'refs/conductor/demo/restack/conflict/record'])).resolves.toMatchObject({
+      stdout: expect.any(String),
+    });
+    await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).resolves.toMatchObject(
+      expect.stringContaining('restack-resolution-stale\nparent-tree'),
+    );
   });
 
   it('rebuilds an omitted duplicate-subject leaf through the same owner resolution as the executor', async () => {
@@ -448,17 +592,24 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     await commit('duplicate', 'one.txt', 'one\n');
     const resolutionTip = await commit('duplicate', 'two.txt', 'two\n');
     const parentTree = sha((await git(['rev-parse', `${rewrittenFirst}^{tree}`])).stdout.trim());
-    await expect(writeConflictRecord(repo, 'demo', {
-      opId: 'recovery-duplicate-leaf' as RestackOpId,
-      child: second,
-      oldParent: firstBeforeRepair,
-      oldTip: duplicateTwo,
-      newParent: rewrittenFirst,
-      newParentTree: parentTree,
-      candidateSubjects: ['duplicate', 'duplicate'],
-      commit: duplicateOne,
-      paths: ['one.txt', 'two.txt'],
-    }, { git: makeGitRunner(repo) })).resolves.toEqual({ kind: 'updated' });
+    await expect(
+      writeConflictRecord(
+        repo,
+        'demo',
+        {
+          opId: 'recovery-duplicate-leaf' as RestackOpId,
+          child: second,
+          oldParent: firstBeforeRepair,
+          oldTip: duplicateTwo,
+          newParent: rewrittenFirst,
+          newParentTree: parentTree,
+          candidateSubjects: ['duplicate', 'duplicate'],
+          commit: duplicateOne,
+          paths: ['one.txt', 'two.txt'],
+        },
+        { git: makeGitRunner(repo) },
+      ),
+    ).resolves.toEqual({ kind: 'updated' });
     await git(['update-ref', resolutionRefFor('demo', second), resolutionTip]);
     await git(['checkout', '-q', 'feat/c2/demo']);
 
@@ -479,24 +630,34 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
         { child: leaf, oldParent: duplicateOne, oldTip: duplicateOne, kind: 'leaf-unentered' },
       ],
       originatingChildren: [first],
-      children: [{ child: first, status: 'pending' }, { child: second, status: 'pending' }, { child: leaf, status: 'pending' }],
+      children: [
+        { child: first, status: 'pending' },
+        { child: second, status: 'pending' },
+        { child: leaf, status: 'pending' },
+      ],
       state: 'planned',
       owner: { host: 'dead-recovery-host', pid: 1, processStartTime: '0' },
     };
     const blob = await writeRestackJournalBlob(repo, journal);
     await git(['update-ref', journalRefFor('demo'), blob, '']);
 
-    await expect(recoverRestackJournal({ worktree: repo, slug: 'demo', git: makeGitRunner(repo) }))
-      .resolves.toEqual({ kind: 'recovered', fromState: 'planned' });
+    await expect(recoverRestackJournal({ worktree: repo, slug: 'demo', git: makeGitRunner(repo) })).resolves.toEqual({
+      kind: 'recovered',
+      fromState: 'planned',
+    });
 
     const rebuiltSecond = sha((await git(['rev-parse', 'feat/c2/demo'])).stdout.trim());
-    const executorOwner = (await resolveUnenteredLeafOwner(makeGitRunner(repo), duplicateOne, new Map(), [{
-      child: second,
-      oldParent: firstBeforeRepair,
-      oldTip: duplicateTwo,
-      newParent: rewrittenFirst,
-      tip: rebuiltSecond,
-    }])).matches;
+    const executorOwner = (
+      await resolveUnenteredLeafOwner(makeGitRunner(repo), duplicateOne, new Map(), [
+        {
+          child: second,
+          oldParent: firstBeforeRepair,
+          oldTip: duplicateTwo,
+          newParent: rewrittenFirst,
+          tip: rebuiltSecond,
+        },
+      ])
+    ).matches;
     expect(executorOwner).toHaveLength(1);
     expect((await git(['rev-parse', 'feat/daemon-demo'])).stdout.trim()).toBe(executorOwner[0]!.rewritten);
     expect((await git(['merge-base', '--is-ancestor', executorOwner[0]!.rewritten, 'feat/c2/demo'])).stdout).toBe('');
@@ -510,15 +671,28 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     await planRecovery(subject, subject.newDefault, 'malformed-record-recovery' as RestackOpId);
     const events: unknown[] = [];
     const emitter = new ConductorEventEmitter();
-    emitter.on('restack_resolution', (event) => { events.push(event); });
+    emitter.on('restack_resolution', (event) => {
+      events.push(event);
+    });
     const resolver = vi.fn(async () => ({ resolved: false as const, reason: 'ordinary replay reached resolver' }));
 
-    await expect(recoverRestackJournal({
-      worktree: subject.repo, slug: 'demo', git: subject.runner, events: emitter, resolver, resolverCap: 1,
-    })).resolves.toEqual({ kind: 'halted' });
+    await expect(
+      recoverRestackJournal({
+        worktree: subject.repo,
+        slug: 'demo',
+        git: subject.runner,
+        events: emitter,
+        resolver,
+        resolverCap: 1,
+      }),
+    ).resolves.toEqual({ kind: 'halted' });
 
-    await expect(subject.runner(['rev-parse', '-q', '--verify', resolutionRefFor('demo', subject.second)])).resolves.toMatchObject({ exitCode: 1 });
-    expect(events).toContainEqual(expect.objectContaining({ type: 'restack_resolution', child: subject.second, action: 'retired' }));
+    await expect(
+      subject.runner(['rev-parse', '-q', '--verify', resolutionRefFor('demo', subject.second)]),
+    ).resolves.toMatchObject({ exitCode: 1 });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'restack_resolution', child: subject.second, action: 'retired' }),
+    );
     expect(resolver).toHaveBeenCalledTimes(1);
   });
 
@@ -532,17 +706,26 @@ describe('recovery consumed-resolution leaf ownership (real local Git)', () => {
     await planRecovery(subject, base, 'successive-orphan-recovery' as RestackOpId);
     const events: unknown[] = [];
     const emitter = new ConductorEventEmitter();
-    emitter.on('restack_resolution', (event) => { events.push(event); });
+    emitter.on('restack_resolution', (event) => {
+      events.push(event);
+    });
 
-    await expect(recoverRestackJournal({ worktree: subject.repo, slug: 'demo', git: subject.runner, events: emitter }))
-      .resolves.toEqual({ kind: 'recovered', fromState: 'planned' });
+    await expect(
+      recoverRestackJournal({ worktree: subject.repo, slug: 'demo', git: subject.runner, events: emitter }),
+    ).resolves.toEqual({ kind: 'recovered', fromState: 'planned' });
 
-    await expect(subject.runner(['rev-parse', '-q', '--verify', resolutionRefFor('demo', subject.second)])).resolves.toMatchObject({ exitCode: 1 });
-    await expect(subject.runner(['rev-parse', '-q', '--verify', resolutionRefFor('demo', leaf)])).resolves.toMatchObject({ exitCode: 1 });
-    expect(events).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'restack_resolution', child: subject.second, action: 'retired' }),
-      expect.objectContaining({ type: 'restack_resolution', child: leaf, action: 'retired' }),
-    ]));
+    await expect(
+      subject.runner(['rev-parse', '-q', '--verify', resolutionRefFor('demo', subject.second)]),
+    ).resolves.toMatchObject({ exitCode: 1 });
+    await expect(
+      subject.runner(['rev-parse', '-q', '--verify', resolutionRefFor('demo', leaf)]),
+    ).resolves.toMatchObject({ exitCode: 1 });
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'restack_resolution', child: subject.second, action: 'retired' }),
+        expect.objectContaining({ type: 'restack_resolution', child: leaf, action: 'retired' }),
+      ]),
+    );
     expect((await subject.git(['rev-parse', 'feat/c2/demo'])).stdout.trim()).not.toBe(subject.secondTip);
     expect((await subject.git(['rev-parse', 'feat/daemon-demo'])).stdout.trim()).not.toBe(subject.leafTip);
   });
