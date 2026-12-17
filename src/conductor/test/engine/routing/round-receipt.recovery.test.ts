@@ -55,6 +55,14 @@ async function fixture() {
     items: [{ findingId: 'finding', kind: 'audit', owner: child, host: child, reason: 'task-slice', fallback: [] }],
     allocation: { [child]: { remTaskIds: ['rem-prd-audit-T1'], blockBodies: ['### Task rem-prd-audit-T1\n'] } },
     receipt: { ...emptyUnsettledReceipt(), laps: { prd_audit: 1 }, growth: 1 },
+    baseline: {
+      version: 1,
+      featureId: 'demo',
+      repairId: 'r1',
+      reviewedRevision: 'a'.repeat(40),
+      gates: { prd_audit: { provenance: '.pipeline/prd-audit-verdict.json', findings: [] } },
+      costCheckpoint: { kind: 'available', byteLength: 7, sha256: 'b'.repeat(64) },
+    },
   });
   if (made.kind !== 'created') throw new Error(made.kind);
   return { root, git };
@@ -82,6 +90,10 @@ describe('round receipt recovery', () => {
       expect(recovered).toMatchObject({
         gates: { prd_audit: { laps: 1 } }, growth: { added: 1 },
         settlementReceipts: { [crashed.record.receipt.settlementId!]: { gates: ['prd_audit'] } },
+        previousRepair: {
+          featureId: 'demo', repairId: 'r1',
+          costCheckpoint: { kind: 'available', byteLength: 7, sha256: 'b'.repeat(64) },
+        },
       });
     } finally {
       recoverySpies.failNextLedgerWrite = false;

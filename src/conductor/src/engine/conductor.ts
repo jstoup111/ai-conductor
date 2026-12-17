@@ -6584,13 +6584,17 @@ export class Conductor {
                 roundId,
                 receipt.laps as Record<string, { laps: number; growth: number }>,
               );
+              const routeCostCheckpoint = await captureFeatureCostCheckpoint(this.projectRoot);
               const created = await createRouteRecord(this.projectRoot, this.featureSlug, {
                 roundId,
                 kind: 'audit',
                 items: routed.items,
                 allocation: routed.allocation,
                 receipt,
-                costCheckpoint: await captureFeatureCostCheckpoint(this.projectRoot),
+                costCheckpoint: routeCostCheckpoint,
+                ...(routeRepairEvidence.baseline === undefined
+                  ? {}
+                  : { baseline: { ...routeRepairEvidence.baseline, costCheckpoint: routeCostCheckpoint } }),
                 ...(routeRepairEvidence.verifiedRepair === undefined
                   ? {}
                   : { verifiedRepair: routeRepairEvidence.verifiedRepair }),
@@ -6830,6 +6834,9 @@ export class Conductor {
               charges: pendingCharges,
               taskIds: boundTaskIds,
               ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
+              ...(receiptEvidence.baseline === undefined
+                ? {}
+                : { costCheckpoint: await captureFeatureCostCheckpoint(this.projectRoot) }),
               ...receiptEvidence,
             });
           } catch (error) {
@@ -12660,7 +12667,6 @@ export class Conductor {
                 : undefined;
             const routedVerifiedRepair =
               routedRecord?.kind === 'record' ? routedRecord.record.verifiedRepair : undefined;
-            const routedCheckpoint = routedRecord?.kind === 'record' ? routedRecord.record.costCheckpoint : undefined;
             const pendingVerifiedRepair = settlementLedger.pendingRepair?.verifiedRepair ?? routedVerifiedRepair;
             if (pendingVerifiedRepair !== undefined) {
               const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
@@ -12676,7 +12682,9 @@ export class Conductor {
                 const cost = await decideVerifiedRepairCost({
                   worktreeRoot: this.projectRoot,
                   thresholdUsd: policy.thresholdUsd,
-                  previousCheckpoint: settlementLedger.pendingRepair?.costCheckpoint ?? routedCheckpoint,
+                  // The current admission cannot attest to history before it;
+                  // only the prior settled baseline carries that prefix.
+                  previousCheckpoint: baseline.evidence.costCheckpoint,
                 });
                 if (cost.kind === 'not-configured' || cost.kind === 'eligible') {
                   verifiedRepairGrant = {

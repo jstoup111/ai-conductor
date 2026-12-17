@@ -5,7 +5,7 @@ import type { StackedPrsConfig } from '../../types/config.js';
 import type { StepStatus } from '../../types/steps.js';
 import type { ChildId, CommitSha } from '../../types/restack.js';
 import type { HostState, RoundId, RouteKind } from '../../types/routing.js';
-import type { PendingRepair, VerifiedRepairGrant } from '../kickback-ledger.js';
+import { isVerifiedRepairEvidence, type PendingRepair, type PreviousRepairEvidence, type VerifiedRepairGrant } from '../kickback-ledger.js';
 import type { FeatureCostCheckpoint } from '../verified-repair-cost.js';
 export type { HostState, RoundId, RouteKind };
 
@@ -400,6 +400,8 @@ export interface RouteRecord {
   readonly receipt: RoundReceipt;
   /** Admission evidence retained until the routed receipt is settled. */
   readonly verifiedRepair?: NonNullable<PendingRepair['verifiedRepair']>;
+  /** Baseline restored with a settled receipt, including on recovery. */
+  readonly baseline?: PreviousRepairEvidence;
   /** Event-history prefix captured when this ordinary repair was admitted. */
   readonly costCheckpoint?: FeatureCostCheckpoint;
   /** Required only for the `operator` route kind; rejected on every other kind. */
@@ -1160,6 +1162,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
   const outbox = parseOutbox(value.outbox);
   const receipt = parseReceipt(value.receipt);
   const verifiedRepair = value.verifiedRepair === undefined ? undefined : value.verifiedRepair;
+  const baseline = value.baseline === undefined ? undefined : value.baseline;
   const costCheckpoint =
     value.costCheckpoint === undefined ? undefined : parseFeatureCostCheckpoint(value.costCheckpoint);
   const sealedAuthored = value.sealedAuthored === undefined ? undefined : nonNegativeInteger(value.sealedAuthored);
@@ -1200,6 +1203,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     (value.reroute !== undefined && !reroute) ||
     (value.sealedAuthored !== undefined && sealedAuthored === undefined) ||
     (value.pendingAsBuiltFindings !== undefined && pendingAsBuiltFindings === undefined) ||
+    (value.baseline !== undefined && !isVerifiedRepairEvidence(baseline)) ||
     (value.costCheckpoint !== undefined && costCheckpoint === undefined) ||
     (value.leafReturn !== undefined && leafReturn === undefined) ||
     (value.operator !== undefined && operator === undefined) ||
@@ -1234,6 +1238,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     ...(verifiedRepair === undefined
       ? {}
       : { verifiedRepair: verifiedRepair as NonNullable<PendingRepair['verifiedRepair']> }),
+    ...(baseline === undefined ? {} : { baseline: baseline as PreviousRepairEvidence }),
     ...(costCheckpoint === undefined ? {} : { costCheckpoint }),
     ...(operator === undefined ? {} : { operator }),
     ...(sealedAuthored === undefined ? {} : { sealedAuthored }),
