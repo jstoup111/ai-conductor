@@ -10,7 +10,7 @@ import {
   type PendingRepair,
   type PreviousRepairEvidence,
   type VerifiedRepairGrant,
-} from '../kickback-ledger.js';
+} from '../verified-repair-contract.js';
 import type { FeatureCostCheckpoint } from '../verified-repair-cost.js';
 export type { HostState, RoundId, RouteKind };
 

@@ -21,6 +21,22 @@ import { loadConfig } from './config.js';
 import { makeGitRunner } from './rebase.js';
 import { routingEligible } from './routing/route-types.js';
 import { readState } from './state.js';
+import {
+  isVerifiedRepairEvidence,
+  type PendingRepair,
+  type PendingRepairGateCharge,
+  type PreviousRepairEvidence,
+  type VerifiedRepairGrant,
+} from './verified-repair-contract.js';
+
+export {
+  isVerifiedRepairEvidence,
+  type PendingRepair,
+  type PendingRepairGateCharge,
+  type PreviousRepairEvidence,
+  type VerifiedRepairGate,
+  type VerifiedRepairGrant,
+} from './verified-repair-contract.js';
 
 /** The latest infrastructure failure charged to a build-review rubric lap. */
 export interface KickbackLastMechanicalFault {
@@ -120,81 +136,6 @@ export interface PendingAsBuiltRemediationFinding {
   reference?: AsBuiltGoverningReference;
   summary: string;
   outcome: 'remediated';
-}
-
-/** One gate's uncharged authorization in the durable pending repair. */
-export interface PendingRepairGateCharge {
-  laps: number;
-  growth: number;
-}
-
-/** Durable repair authorization that is charged only when BUILD dispatches. */
-export interface PendingRepair {
-  receiptId: string;
-  charges: Partial<Record<'prd_audit' | 'architecture_review_as_built', PendingRepairGateCharge>>;
-  taskIds: string[];
-  /** Event-history prefix captured at ordinary repair admission. */
-  costCheckpoint?: import('./verified-repair-cost.js').FeatureCostCheckpoint;
-  /** Authoritative prd_audit criteria that admitted this repair. */
-  prdAuditCriteria?: string[];
-  /** Frozen review evidence required before the cap exception can be spent. */
-  verifiedRepair?: {
-    featureId: string;
-    repairId: string;
-    reviewedRevision: string;
-    closedReferences: string[];
-    outstandingReferences: string[];
-    closureEvidence?: Record<string, string>;
-    referenceLinks?: Record<string, string>;
-  };
-  /**
-   * The complete review snapshot that admitted ordinary work.  It is retained
-   * only when BUILD actually settles this receipt, so an abandoned plan edit
-   * cannot become the next repair's comparison baseline.
-   */
-  baseline?: PreviousRepairEvidence;
-}
-
-export type VerifiedRepairGate = 'prd_audit' | 'architecture_review_as_built';
-
-/** A previous repair's complete review baseline, owned by one feature. */
-export interface PreviousRepairEvidence {
-  version: 1;
-  featureId: string;
-  repairId: string;
-  reviewedRevision: string;
-  gates: Partial<
-    Record<
-      VerifiedRepairGate,
-      {
-        provenance: string;
-        findings: Array<{ reference: string; summary: string }>;
-      }
-    >
-  >;
-  /** Event-log prefix retained across settlements for future cost continuity. */
-  costCheckpoint?: import('./verified-repair-cost.js').FeatureCostCheckpoint;
-}
-
-/** Immutable feature-wide authorization for the one verified repair extension. */
-export interface VerifiedRepairGrant {
-  version: 1;
-  featureId: string;
-  repairId: string;
-  settlementId: string;
-  /** Gates that consumed the normal lap while admitting this one exception. */
-  gates?: readonly VerifiedRepairGate[];
-  /** Evidence retained for inspection; it is never inferred from task text. */
-  closedReferences?: string[];
-  outstandingReferences?: string[];
-  /** Evidence is retained per closed baseline finding for inspection. */
-  closureEvidence?: Record<string, string>;
-  /**
-   * The admitting review may stamp a fresh finding id (notably as-built
-   * attempt-qualified ids).  Retain its link to the grant's original
-   * outstanding reference so post-repair verification closes the right debt.
-   */
-  referenceLinks?: Record<string, string>;
 }
 
 /** Later verification remains attached to the grant and cannot change its owner. */
@@ -761,52 +702,6 @@ function isSettlementReceipts(value: unknown): value is Record<string, { gates: 
         Array.isArray((receipt as { gates?: unknown }).gates) &&
         (receipt as { gates: unknown[] }).gates.every((gate) => typeof gate === 'string' && gate.trim().length > 0),
     )
-  );
-}
-
-export function isVerifiedRepairEvidence(value: unknown): value is PreviousRepairEvidence {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const evidence = value as Record<string, unknown>;
-  if (
-    evidence.version !== 1 ||
-    !isNonEmptyString(evidence.featureId) ||
-    !isNonEmptyString(evidence.repairId) ||
-    !isNonEmptyString(evidence.reviewedRevision) ||
-    typeof evidence.gates !== 'object' ||
-    evidence.gates === null ||
-    Array.isArray(evidence.gates)
-  )
-    return false;
-  if (evidence.costCheckpoint !== undefined && !isFeatureCostCheckpoint(evidence.costCheckpoint)) return false;
-  return Object.entries(evidence.gates).every(
-    ([gate, entry]) =>
-      (gate === 'prd_audit' || gate === 'architecture_review_as_built') &&
-      typeof entry === 'object' &&
-      entry !== null &&
-      !Array.isArray(entry) &&
-      isNonEmptyString((entry as { provenance?: unknown }).provenance) &&
-      Array.isArray((entry as { findings?: unknown }).findings) &&
-      (entry as { findings: unknown[] }).findings.every(
-        (finding) =>
-          typeof finding === 'object' &&
-          finding !== null &&
-          !Array.isArray(finding) &&
-          isNonEmptyString((finding as { reference?: unknown }).reference) &&
-          isNonEmptyString((finding as { summary?: unknown }).summary),
-      ),
-  );
-}
-
-function isFeatureCostCheckpoint(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const checkpoint = value as Record<string, unknown>;
-  return (
-    (checkpoint.kind === 'unavailable' && Object.keys(checkpoint).length === 1) ||
-    (checkpoint.kind === 'available' &&
-      Number.isSafeInteger(checkpoint.byteLength) &&
-      (checkpoint.byteLength as number) >= 0 &&
-      typeof checkpoint.sha256 === 'string' &&
-      /^[a-f0-9]{64}$/.test(checkpoint.sha256))
   );
 }
 
