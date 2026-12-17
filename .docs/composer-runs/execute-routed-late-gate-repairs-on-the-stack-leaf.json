@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "execute-routed-late-gate-repairs-on-the-stack-leaf",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3653",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "cc424da2fa4a2e3040de1fc4d0ff82f7f365bb52998fa1c330cce6a78523f14e"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T21:47:02.446Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+          "sha256": "d492d4108eca6dc2ad190376e3b54add17375701984ed6153152b81c5d54ef5b"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "cc424da2fa4a2e3040de1fc4d0ff82f7f365bb52998fa1c330cce6a78523f14e"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "d492d4108eca6dc2ad190376e3b54add17375701984ed6153152b81c5d54ef5b"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Technical track. Opt-in audit repairs on the leaf with publication refused pending #3860. Cost reporting belongs to #3861."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Medium technical change, single PR."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
-        "sha256": "cc424da2fa4a2e3040de1fc4d0ff82f7f365bb52998fa1c330cce6a78523f14e"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:46:45.828Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3653"
+    "at": "2026-12-17T21:47:02.446Z"
+  }
 }
