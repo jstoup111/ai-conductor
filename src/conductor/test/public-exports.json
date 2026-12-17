@@ -25,6 +25,7 @@
   "detectDoneWhenAcceptCommand",
   "detectHaltClearCommand",
   "detectKickbackBudgetCommand",
+  "detectPrdPolicyReviseCommand",
   "detectOverlapScanCommand",
   "overlapScanCommand",
   "parseArgs",
