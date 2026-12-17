@@ -14,6 +14,7 @@ import {
   makeGitRunner,
   performRebase,
   resolveRebaseConflicts,
+  verifyAutostashRestoration,
   type GitRunner,
 } from '../../src/engine/rebase.js';
 import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
@@ -153,6 +154,48 @@ describe('engine/rebase — refusal before rebase starts', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  // Covers: S1.1, task:1
+  it('keeps a clean disjoint dirty edit and translates exactly once', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-clean-autostash-'));
+    const g = (args: string[]) => execFile('git', args, { cwd: root });
+    try {
+      await g(['init', '-q', '-b', 'main']);
+      await g(['config', 'user.email', 't@example.test']); await g(['config', 'user.name', 'Test']);
+      await writeFile(join(root, 'feature.txt'), 'initial\n'); await writeFile(join(root, 'base.txt'), 'initial\n'); await writeFile(join(root, 'local.txt'), 'initial\n');
+      await g(['add', '.']); await g(['commit', '-q', '-m', 'initial']);
+      await g(['checkout', '-q', '-b', 'feature']); await writeFile(join(root, 'feature.txt'), 'feature\n'); await g(['commit', '-q', '-am', 'feature']);
+      await g(['checkout', '-q', 'main']); await writeFile(join(root, 'base.txt'), 'base\n'); await g(['commit', '-q', '-am', 'base']);
+      await g(['checkout', '-q', 'feature']); await writeFile(join(root, 'local.txt'), 'local dirty\n');
+      let translated = 0;
+      const outcome = await performRebase(makeGitRunner(root), root, 'main', { translateAfterRebase: async () => { translated += 1; } });
+      expect(outcome.kind).not.toBe('conflict_halt');
+      expect(await readFile(join(root, 'local.txt'), 'utf8')).toBe('local dirty\n');
+      expect(translated).toBe(1);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  // Covers: S1.3, S1.4, S1.5, task:1
+  it('fails closed on retained or unverifiable saved-work evidence without guessing a stash location', async () => {
+    const saved = 'a'.repeat(40);
+    const runner = (overrides: Partial<Record<string, { exitCode: number; stdout: string; stderr: string }>> = {}): GitRunner => async (args) => {
+      const key = args.join(' ');
+      if (overrides[key]) return overrides[key]!;
+      if (key === 'diff --name-only -z --diff-filter=U') return { exitCode: 0, stdout: '', stderr: '' };
+      if (key === `rev-parse --verify deadbeef^{commit}`) return { exitCode: 0, stdout: `${saved}\n`, stderr: '' };
+      if (key === 'stash list --format=%H') return { exitCode: 0, stdout: '', stderr: '' };
+      return { exitCode: 1, stdout: '', stderr: `unexpected ${key}` };
+    };
+    const replay = { exitCode: 0, stdout: '', stderr: 'Created autostash: deadbeef\n' };
+
+    const retained = await verifyAutostashRestoration(runner({ 'stash list --format=%H': { exitCode: 0, stdout: `${saved}\n${'b'.repeat(40)}\n`, stderr: '' } }), replay);
+    expect(retained).toMatchObject({ ok: false, conflicts: [] });
+    expect(retained.ok ? '' : retained.reason).toContain(`saved autostash: ${saved}`);
+    const unreadableIndex = await verifyAutostashRestoration(runner({ 'diff --name-only -z --diff-filter=U': { exitCode: 2, stdout: '', stderr: 'broken index' } }), replay);
+    expect(unreadableIndex.ok ? '' : unreadableIndex.reason).toContain('could not verify autostash restoration index');
+    await expect(verifyAutostashRestoration(runner({ [`rev-parse --verify deadbeef^{commit}`]: { exitCode: 1, stdout: '', stderr: 'missing' } }), replay))
+      .resolves.toMatchObject({ ok: false, reason: 'could not resolve the reported autostash object ID' });
   });
 
   it('conservatively revalidates aggregate gates for a healed review-input delta whose prior PASS lacks evidence', async () => {

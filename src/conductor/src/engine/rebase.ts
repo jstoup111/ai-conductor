@@ -575,7 +575,7 @@ export async function conflictedFiles(git: GitRunner): Promise<string[]> {
  * that is unsafe here: this check decides whether a completed replay may be
  * certified at all.
  */
-async function verifyAutostashRestoration(
+export async function verifyAutostashRestoration(
   git: GitRunner,
   replay: GitResult,
 ): Promise<{ ok: true } | { ok: false; conflicts: string[]; reason: string }> {
