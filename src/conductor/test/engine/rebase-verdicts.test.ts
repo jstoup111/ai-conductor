@@ -326,7 +326,7 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
     ]);
   });
 
-  it('retains replay rejection reasons then reports the accepted scoped audit and as-built assignments', async () => {
+  it('reports the accepted scoped audit and as-built assignments without provisional replay events', async () => {
     const events = new ConductorEventEmitter();
     const observed: unknown[] = [];
     events.on('rebase_gate_invalidated', (event) => {
@@ -369,16 +369,6 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
     );
 
     expect(observed).toEqual([
-      expect.objectContaining({
-        gate: 'prd_audit',
-        scope: 'full',
-        reason: 'missing-or-incompatible-coverage',
-      }),
-      expect.objectContaining({
-        gate: 'architecture_review_as_built',
-        scope: 'full',
-        reason: 'changed reviewed inputs',
-      }),
       expect.objectContaining({
         gate: 'prd_audit',
         scope: 'subset',
