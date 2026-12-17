@@ -6350,13 +6350,17 @@ export class Conductor {
         ]);
         const receiptId = randomUUID();
         const receiptEvidence = await verifiedRepairForPending(receiptId, charges);
-        const costCheckpoint = await captureFeatureCostCheckpoint(this.projectRoot);
         await recordPendingRepair(this.projectRoot, {
           receiptId,
           charges,
           taskIds: appendedTaskIds,
           ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
-          costCheckpoint,
+          // Cost history is authority only for the opt-in verified-repair
+          // extension. Keeping it off ordinary receipts preserves their
+          // schema and avoids making unrelated event timing durable state.
+          ...(receiptEvidence.baseline === undefined
+            ? {}
+            : { costCheckpoint: await captureFeatureCostCheckpoint(this.projectRoot) }),
           ...receiptEvidence,
         });
       }
