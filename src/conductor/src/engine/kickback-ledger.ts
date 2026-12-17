@@ -884,9 +884,11 @@ function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome
     // A passed repair cannot carry a currently blocking defect.  Keeping this
     // at the durable boundary prevents callers from manufacturing a success
     // record that contradicts the review result.
-    !((outcome.status as string) === 'passed' &&
+    !(
+      (outcome.status as string) === 'passed' &&
       ((Array.isArray(outcome.blockers) && outcome.blockers.length > 0) ||
-        (Array.isArray(outcome.outstandingReferences) && outcome.outstandingReferences.length > 0)))
+        (Array.isArray(outcome.outstandingReferences) && outcome.outstandingReferences.length > 0))
+    )
   );
 }
 

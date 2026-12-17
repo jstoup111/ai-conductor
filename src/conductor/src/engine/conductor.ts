@@ -13464,7 +13464,7 @@ export class Conductor {
                     closedReferences: pendingVerifiedRepair.closedReferences,
                     outstandingReferences: pendingVerifiedRepair.outstandingReferences,
                     closureEvidence: pendingVerifiedRepair.closureEvidence,
-                  referenceLinks: pendingVerifiedRepair.referenceLinks,
+                    referenceLinks: pendingVerifiedRepair.referenceLinks,
                   };
                 }
               }
@@ -19375,9 +19375,16 @@ export class Conductor {
     const ledger = await readKickbackLedger(this.projectRoot);
     if (isUnreadableKickbackLedger(ledger)) return;
     const grant = ledger.verifiedRepairGrant;
-    if (grant === undefined || ledger.verifiedRepairOutcome?.status !== 'unverified' || ledger.previousRepair === undefined)
+    if (
+      grant === undefined ||
+      ledger.verifiedRepairOutcome?.status !== 'unverified' ||
+      ledger.previousRepair === undefined
+    )
       return;
-    const [prd, asBuilt] = await Promise.all([readPrdAuditVerdict(this.projectRoot), readAsBuiltVerdict(this.projectRoot)]);
+    const [prd, asBuilt] = await Promise.all([
+      readPrdAuditVerdict(this.projectRoot),
+      readAsBuiltVerdict(this.projectRoot),
+    ]);
     const outcome = deriveVerifiedRepairOutcome({
       grant,
       baseline: ledger.previousRepair,

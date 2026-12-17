@@ -5,7 +5,12 @@ import type { StackedPrsConfig } from '../../types/config.js';
 import type { StepStatus } from '../../types/steps.js';
 import type { ChildId, CommitSha } from '../../types/restack.js';
 import type { HostState, RoundId, RouteKind } from '../../types/routing.js';
-import { isVerifiedRepairEvidence, type PendingRepair, type PreviousRepairEvidence, type VerifiedRepairGrant } from '../kickback-ledger.js';
+import {
+  isVerifiedRepairEvidence,
+  type PendingRepair,
+  type PreviousRepairEvidence,
+  type VerifiedRepairGrant,
+} from '../kickback-ledger.js';
 import type { FeatureCostCheckpoint } from '../verified-repair-cost.js';
 export type { HostState, RoundId, RouteKind };
 
