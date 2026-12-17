@@ -140,11 +140,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T21:53:42.838Z",
+      "at": "2026-12-17T21:54:38.767Z",
       "artifacts": [
         {
           "path": ".docs/plans/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
-          "sha256": "dbb1328881b5d87da4848fb37d3cb0f67f8b223f82b1a0bf7ff6722bd616ffc9"
+          "sha256": "37793f899d5fb1a0d4d59e2a7b621865ea86a4fe7456d46bd4bb4c98d9a2cfd7"
         }
       ]
     }
@@ -249,13 +249,11 @@
     "plan": [
       {
         "path": ".docs/plans/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
-        "sha256": "dbb1328881b5d87da4848fb37d3cb0f67f8b223f82b1a0bf7ff6722bd616ffc9"
+        "sha256": "37793f899d5fb1a0d4d59e2a7b621865ea86a4fe7456d46bd4bb4c98d9a2cfd7"
       }
     ]
   },
-  "needsReconfirm": [
-    "plan"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -309,6 +307,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:54:34.078Z"
+    "at": "2026-12-17T21:54:38.768Z"
   }
 }
