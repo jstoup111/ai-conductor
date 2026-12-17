@@ -34,7 +34,6 @@ export type AsBuiltProviderFinding =
   | { readonly class: 'DESIGN'; readonly reference?: AsBuiltGoverningReference; readonly summary: string };
 
 import {
-  evaluateVerifiedRepairComparison,
   type VerifiedRepairComparison,
   type VerifiedRepairComparisonIdentity,
 } from './verified-repair-comparison.js';
@@ -321,14 +320,10 @@ export function validateVerifiedRepairComparison(input: {
 }): VerifiedRepairComparison | undefined {
   const comparison = parseVerifiedRepairComparison(input.value);
   if (comparison === undefined) return undefined;
-  return evaluateVerifiedRepairComparison({
-    priorReferences: input.priorReferences,
-    currentFindingIds: input.currentFindingIds,
-    expectedIdentity: input.identity,
-    comparison,
-  }).kind === 'eligible'
-    ? comparison
-    : undefined;
+  // Preserve a parsed comparison even if evaluation rejects it for extension
+  // eligibility.  A post-repair outcome must name new/reopened/unmapped
+  // findings instead of silently losing the review evidence.
+  return comparison;
 }
 
 function rejected(field: string, requirement: string): AsBuiltVerdictRejection {

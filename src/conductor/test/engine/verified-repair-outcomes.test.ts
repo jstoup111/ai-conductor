@@ -10,6 +10,7 @@ import {
   settleVerifiedRepairGrant,
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
+import { deriveVerifiedRepairOutcome } from '../../src/engine/verified-repair-outcome.js';
 
 const evidence = {
   version: 1 as const,
@@ -122,5 +123,72 @@ describe('verified repair outcomes', () => {
     await expect(
       recordVerifiedRepairOutcome(root, { ...grant, status: 'passed', closedReferences: ['B', 'C'] }),
     ).resolves.toBe('already-recorded');
+  });
+
+  it('maps attempt-qualified baseline ids back to B and C and passes only when both normal gates approve', () => {
+    const baseline = {
+      ...evidence,
+      repairId: 'admitting-repair',
+      gates: { architecture_review_as_built: { provenance: 'as-built', findings: [] } },
+    };
+    const identity = {
+      featureId: baseline.featureId,
+      repairId: baseline.repairId,
+      reviewedRevision: baseline.reviewedRevision,
+      gate: 'architecture_review_as_built' as const,
+    };
+    expect(
+      deriveVerifiedRepairOutcome({
+        grant: {
+          ...grant,
+          gates: ['architecture_review_as_built'],
+          outstandingReferences: ['B', 'C'],
+          referenceLinks: { 'as-built:admission:1': 'B', 'as-built:admission:2': 'C' },
+        },
+        baseline,
+        comparisons: [
+          {
+            gate: 'architecture_review_as_built',
+            ordinaryPass: true,
+            comparison: {
+              identity,
+              dispositions: [
+                { priorReference: 'as-built:admission:1', kind: 'closed', closure: identity, evidence: 'fixed B' },
+                { priorReference: 'as-built:admission:2', kind: 'closed', closure: identity, evidence: 'fixed C' },
+              ],
+              currentLinks: [],
+            },
+          },
+        ],
+      }),
+    ).toMatchObject({ status: 'passed', closedReferences: ['B', 'C'] });
+  });
+
+  it('records partial, no-progress, and a named new blocker without manufacturing a pass', () => {
+    const baseline = { ...evidence, repairId: 'admitting-repair' };
+    const identity = {
+      featureId: baseline.featureId,
+      repairId: baseline.repairId,
+      reviewedRevision: baseline.reviewedRevision,
+      gate: 'prd_audit' as const,
+    };
+    const outcome = (dispositions: Array<{ priorReference: string; kind: 'closed' | 'still_open' }>, links = []) =>
+      deriveVerifiedRepairOutcome({
+        grant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
+        baseline,
+        comparisons: [{ gate: 'prd_audit', ordinaryPass: true, comparison: { identity, dispositions, currentLinks: links } }],
+      });
+    expect(outcome([{ priorReference: 'B', kind: 'closed' }, { priorReference: 'C', kind: 'still_open' }])).toMatchObject({
+      status: 'partial', closedReferences: ['B'], outstandingReferences: ['C'],
+    });
+    expect(outcome([{ priorReference: 'B', kind: 'still_open' }, { priorReference: 'C', kind: 'still_open' }])).toMatchObject({
+      status: 'no_progress', outstandingReferences: ['B', 'C'],
+    });
+    expect(
+      outcome(
+        [{ priorReference: 'B', kind: 'closed' }, { priorReference: 'C', kind: 'closed' }],
+        [{ findingId: 'D' }],
+      ),
+    ).toMatchObject({ status: 'partial', closedReferences: ['B', 'C'], blockers: ['D'] });
   });
 });

@@ -145,6 +145,7 @@ export interface PendingRepair {
     closedReferences: string[];
     outstandingReferences: string[];
     closureEvidence?: Record<string, string>;
+    referenceLinks?: Record<string, string>;
   };
   /**
    * The complete review snapshot that admitted ordinary work.  It is retained
@@ -186,6 +187,12 @@ export interface VerifiedRepairGrant {
   outstandingReferences?: string[];
   /** Evidence is retained per closed baseline finding for inspection. */
   closureEvidence?: Record<string, string>;
+  /**
+   * The admitting review may stamp a fresh finding id (notably as-built
+   * attempt-qualified ids).  Retain its link to the grant's original
+   * outstanding reference so post-repair verification closes the right debt.
+   */
+  referenceLinks?: Record<string, string>;
 }
 
 /** Later verification remains attached to the grant and cannot change its owner. */
@@ -711,6 +718,13 @@ function isPendingRepair(value: unknown): value is PendingRepair {
           Array.isArray(evidence.closureEvidence) ||
           !Object.entries(evidence.closureEvidence).every(
             ([reference, text]) => isNonEmptyString(reference) && isNonEmptyString(text),
+          ))) ||
+      (evidence.referenceLinks !== undefined &&
+        (typeof evidence.referenceLinks !== 'object' ||
+          evidence.referenceLinks === null ||
+          Array.isArray(evidence.referenceLinks) ||
+          !Object.entries(evidence.referenceLinks).every(
+            ([reference, target]) => isNonEmptyString(reference) && isNonEmptyString(target),
           )))
     )
       return false;
@@ -801,6 +815,13 @@ export function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGr
         !Array.isArray(grant.closureEvidence) &&
         Object.entries(grant.closureEvidence).every(
           ([reference, evidence]) => isNonEmptyString(reference) && isNonEmptyString(evidence),
+        ))) &&
+    (grant.referenceLinks === undefined ||
+      (typeof grant.referenceLinks === 'object' &&
+        grant.referenceLinks !== null &&
+        !Array.isArray(grant.referenceLinks) &&
+        Object.entries(grant.referenceLinks).every(
+          ([reference, target]) => isNonEmptyString(reference) && isNonEmptyString(target),
         )))
   );
 }
@@ -847,7 +868,9 @@ function isVerifiedRepairOutcome(value: unknown): value is VerifiedRepairOutcome
     // A passed repair cannot carry a currently blocking defect.  Keeping this
     // at the durable boundary prevents callers from manufacturing a success
     // record that contradicts the review result.
-    !((outcome.status as string) === 'passed' && Array.isArray(outcome.blockers) && outcome.blockers.length > 0)
+    !((outcome.status as string) === 'passed' &&
+      ((Array.isArray(outcome.blockers) && outcome.blockers.length > 0) ||
+        (Array.isArray(outcome.outstandingReferences) && outcome.outstandingReferences.length > 0)))
   );
 }
 

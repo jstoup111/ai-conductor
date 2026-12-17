@@ -1,6 +1,5 @@
 import { normalizePlanTaskId, resolvePlanTaskReference } from './plan-task-parse.js';
 import {
-  evaluateVerifiedRepairComparison,
   type VerifiedRepairComparison,
   type VerifiedRepairComparisonIdentity,
 } from './verified-repair-comparison.js';
@@ -726,18 +725,11 @@ export function validatePrdAuditJudgment(
       return { ok: true, judgment };
     const comparison = verifiedRepairComparison(input.verifiedRepairComparison);
     if (comparison === undefined) return { ok: true, judgment };
-    const currentFindingIds = judgment.criterionJudgments
-      .filter((entry) => entry.grade !== 'PASS')
-      .map((entry) => entry.criterionId);
-    const compared = evaluateVerifiedRepairComparison({
-      priorReferences: context.verifiedRepairComparison.priorReferences,
-      currentFindingIds,
-      expectedIdentity: context.verifiedRepairComparison.identity,
-      comparison,
-    });
-    return compared.kind === 'eligible'
-      ? { ok: true, judgment, verifiedRepairComparison: comparison }
-      : { ok: true, judgment };
+    // A structurally valid comparison remains review evidence even where it
+    // cannot authorize another extension (for example, a new current
+    // finding).  The settlement/outcome consumer uses the identity and links
+    // to record that blocker; dropping it makes the result look unverified.
+    return { ok: true, judgment, verifiedRepairComparison: comparison };
   }
   return judgment.criterionJudgments.length > 0 || judgment.noOwnerObservations.length > 0
     ? { ok: false, judgment, diagnostics }

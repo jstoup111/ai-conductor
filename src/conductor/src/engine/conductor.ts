@@ -466,6 +466,7 @@ import {
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
 import { resolveVerifiedRepairPolicyForWorktree } from './verified-repair-policy.js';
 import { evaluateVerifiedRepairComparison } from './verified-repair-comparison.js';
+import { deriveVerifiedRepairOutcome } from './verified-repair-outcome.js';
 import {
   evaluateVerifiedRepairEligibility,
   readVerifiedRepairBaseline,
@@ -5680,6 +5681,7 @@ export class Conductor {
         closedReferences: string[];
         outstandingReferences: string[];
         closureEvidence?: Record<string, string>;
+        referenceLinks?: Record<string, string>;
       };
     }> => {
       const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
@@ -5721,6 +5723,7 @@ export class Conductor {
         comparison: 'eligible' | 'missing' | 'ineligible';
         blocker?: 'new' | 'reopened' | 'uncertain';
         closureEvidence?: Readonly<Record<string, string>>;
+        referenceLinks?: Readonly<Record<string, string>>;
       }> = [];
       if (charges.prd_audit !== undefined && prdAuditVerdict?.verifiedRepairComparison !== undefined) {
         const current = prdAuditVerdict.judgment.criterionJudgments
@@ -5747,6 +5750,11 @@ export class Conductor {
                   outstanding: result.outstandingReferences,
                   comparison: 'eligible',
                   closureEvidence: result.closureEvidence,
+                  referenceLinks: Object.fromEntries(
+                    prdAuditVerdict.verifiedRepairComparison.currentLinks
+                      .filter((link) => link.priorReference !== undefined)
+                      .map((link) => [link.findingId, link.priorReference!]),
+                  ),
                 }
               : { gate: 'prd_audit', closed: [], outstanding: [], comparison: 'ineligible', blocker: 'uncertain' },
           );
@@ -5782,6 +5790,11 @@ export class Conductor {
                   outstanding: result.outstandingReferences,
                   comparison: 'eligible',
                   closureEvidence: result.closureEvidence,
+                  referenceLinks: Object.fromEntries(
+                    verdict.value.verifiedRepairComparison.currentLinks
+                      .filter((link) => link.priorReference !== undefined)
+                      .map((link) => [link.findingId, link.priorReference!]),
+                  ),
                 }
               : {
                   gate: 'architecture_review_as_built',
@@ -5827,6 +5840,7 @@ export class Conductor {
               closedReferences: comparisons.flatMap((comparison) => comparison.closed),
               outstandingReferences: [...eligibility.references],
               closureEvidence: Object.assign({}, ...comparisons.map((comparison) => comparison.closureEvidence ?? {})),
+              referenceLinks: Object.assign({}, ...comparisons.map((comparison) => comparison.referenceLinks ?? {})),
             },
           }
         : { baseline };
@@ -11406,6 +11420,10 @@ export class Conductor {
               }
 
               const allGreen = outcomes.every((_, idx) => memberSatisfiedAtJoin(idx));
+              // A completed BLOCKED review is still verification evidence: it
+              // can close prior references while naming a new blocker. Record
+              // that result before the join routes its validation failure.
+              await this.recordVerifiedRepairOutcomeFromShip();
 
               const mechanicalFaultIdx = outcomes.findIndex((outcome) => outcome.kind === 'mechanical-fault');
               if (mechanicalFaultIdx !== -1) {
@@ -12632,6 +12650,7 @@ export class Conductor {
                   closedReferences: string[];
                   outstandingReferences: string[];
                   closureEvidence?: Record<string, string>;
+                  referenceLinks?: Record<string, string>;
                 }
               | undefined;
             const routedRoundId = execution?.source === 'routed-host' ? execution.roundId : undefined;
@@ -12672,6 +12691,7 @@ export class Conductor {
                     closedReferences: pendingVerifiedRepair.closedReferences,
                     outstandingReferences: pendingVerifiedRepair.outstandingReferences,
                     closureEvidence: pendingVerifiedRepair.closureEvidence,
+                  referenceLinks: pendingVerifiedRepair.referenceLinks,
                   };
                 }
               }
@@ -16201,55 +16221,9 @@ export class Conductor {
             process.off('SIGTERM', sigterm);
             return;
           }
-          // A granted lap remains explicitly unverified until the complete
-          // post-repair validation pair has supplied fresh comparison evidence.
-          // This is deliberately at the normal SHIP entry point, rather than a
-          // direct ledger helper test, so replayed reviews retain one result.
-          const repairLedger = await readKickbackLedger(this.projectRoot);
-          const grant = !isUnreadableKickbackLedger(repairLedger) ? repairLedger.verifiedRepairGrant : undefined;
-          if (grant !== undefined && repairLedger.verifiedRepairOutcome?.status === 'unverified') {
-            const [prd, asBuilt] = await Promise.all([
-              readPrdAuditVerdict(this.projectRoot),
-              readAsBuiltVerdict(this.projectRoot),
-            ]);
-            const comparisons = [
-              prd.kind === 'present' ? prd.value.verifiedRepairComparison : undefined,
-              asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison : undefined,
-            ].filter((comparison): comparison is NonNullable<typeof comparison> => comparison !== undefined);
-            if (comparisons.length === grant.gates?.length) {
-              const prior = new Set(grant.outstandingReferences ?? []);
-              const closed = new Set<string>();
-              const blockers = new Set<string>();
-              for (const comparison of comparisons) {
-                for (const row of comparison.dispositions) {
-                  if (row.kind === 'closed' && prior.has(row.priorReference)) closed.add(row.priorReference);
-                  if (row.kind !== 'closed' && prior.has(row.priorReference)) blockers.add(row.priorReference);
-                }
-                for (const link of comparison.currentLinks)
-                  if (link.priorReference === undefined) blockers.add(link.findingId);
-              }
-              const outstanding = [...prior].filter((reference) => !closed.has(reference));
-              const status =
-                blockers.size > 0
-                  ? closed.size === 0
-                    ? ('no_progress' as const)
-                    : ('partial' as const)
-                  : ('passed' as const);
-              await recordVerifiedRepairOutcome(
-                this.projectRoot,
-                {
-                  version: 1,
-                  featureId: grant.featureId,
-                  repairId: grant.repairId,
-                  status,
-                  closedReferences: [...closed],
-                  ...(outstanding.length === 0 ? {} : { outstandingReferences: outstanding }),
-                  ...(blockers.size === 0 ? {} : { blockers: [...blockers] }),
-                },
-                { emit: (event) => this.events.emit(event) },
-              );
-            }
-          }
+          // Both serial SHIP and the validation-group join use this one
+          // authority writer; no path may infer a pass from a comparison count.
+          await this.recordVerifiedRepairOutcomeFromShip();
         }
 
         // An adjudication-settled build_review is a clean PASS for the rest of
@@ -18563,6 +18537,40 @@ export class Conductor {
         await this.emitLoopHalt(reason, prUrl);
       }
     }
+  }
+
+  /** Record a completed verified-repair result from either normal SHIP entry. */
+  private async recordVerifiedRepairOutcomeFromShip(): Promise<void> {
+    const ledger = await readKickbackLedger(this.projectRoot);
+    if (isUnreadableKickbackLedger(ledger)) return;
+    const grant = ledger.verifiedRepairGrant;
+    if (grant === undefined || ledger.verifiedRepairOutcome?.status !== 'unverified' || ledger.previousRepair === undefined)
+      return;
+    const [prd, asBuilt] = await Promise.all([readPrdAuditVerdict(this.projectRoot), readAsBuiltVerdict(this.projectRoot)]);
+    const outcome = deriveVerifiedRepairOutcome({
+      grant,
+      baseline: ledger.previousRepair,
+      comparisons: [
+        {
+          gate: 'prd_audit',
+          comparison: prd.kind === 'present' ? prd.value.verifiedRepairComparison : undefined,
+          ordinaryPass:
+            prd.kind === 'present' &&
+            prd.value.complete &&
+            prd.value.judgment.criterionJudgments.every((judgment) => judgment.grade === 'PASS'),
+        },
+        {
+          gate: 'architecture_review_as_built',
+          comparison: asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison : undefined,
+          ordinaryPass:
+            asBuilt.kind === 'present' &&
+            (asBuilt.value.verdict.verdict === 'APPROVED' ||
+              asBuilt.value.verdict.verdict === 'APPROVED WITH DRIFT NOTES'),
+        },
+      ],
+    });
+    if (outcome !== undefined)
+      await recordVerifiedRepairOutcome(this.projectRoot, outcome, { emit: (event) => this.events.emit(event) });
   }
 
   private async runTestSuiteStep(): Promise<StepRunResult> {
