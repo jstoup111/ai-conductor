@@ -135,6 +135,18 @@
           "sha256": "146009514a8ce2b0edc61b52c8b756ece48753149ea0e62683a6582f694c1ebb"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T21:53:42.838Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+          "sha256": "dbb1328881b5d87da4848fb37d3cb0f67f8b223f82b1a0bf7ff6722bd616ffc9"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -233,6 +245,12 @@
         "path": ".docs/conflicts/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
         "sha256": "146009514a8ce2b0edc61b52c8b756ece48753149ea0e62683a6582f694c1ebb"
       }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "dbb1328881b5d87da4848fb37d3cb0f67f8b223f82b1a0bf7ff6722bd616ffc9"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -278,11 +296,17 @@
         "Reconciled host execution and deferred exit in the affected stories and ADRs."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Seven linked tasks. All 18 coverage claims passed independent review after two corrections. No protected targets."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:51:26.257Z"
+    "at": "2026-12-17T21:53:42.838Z"
   }
 }
