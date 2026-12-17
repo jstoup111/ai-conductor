@@ -17,6 +17,7 @@ import {
   type PlanGrowthEventSink,
 } from '../kickback-ledger.js';
 import { makeGitRunner, type GitRunner } from '../rebase.js';
+import { checkpointsAreContinuous } from '../verified-repair-cost.js';
 import { readRouteRecord, writeRouteRecord } from './route-record-store.js';
 import { routeRecordRefFor } from './routing-refs.js';
 import {
@@ -528,11 +529,23 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         settlementId,
         acks: { [input.dispatchingChild]: true },
       };
+      const ledger = await readKickbackLedger(input.projectRoot);
+      // Do not reject a normal routed settlement merely because a historical
+      // prefix cannot be proven.  Retaining the prior baseline instead keeps
+      // the break visible to the next threshold-qualified admission.
+      const retainPriorBaseline =
+        stored.record.baseline !== undefined &&
+        ledger.previousRepair?.costCheckpoint !== undefined &&
+        !(await checkpointsAreContinuous(
+          input.projectRoot,
+          ledger.previousRepair.costCheckpoint,
+          stored.record.baseline.costCheckpoint,
+        ));
+      const recordForSettlement = retainPriorBaseline ? { ...stored.record, baseline: undefined } : stored.record;
       const unsettledRecord = {
-        ...stored.record,
+        ...recordForSettlement,
         receipt: settledReceipt,
       };
-      const ledger = await readKickbackLedger(input.projectRoot);
       const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, input.verifiedRepairGrant);
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {

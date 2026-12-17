@@ -24,7 +24,8 @@ export function deriveVerifiedRepairOutcome(input: {
     input.comparisons.find(
       (entry) =>
         entry.gate === gate &&
-        entry.comparison!.identity.featureId === input.grant.featureId &&
+        entry.comparison !== undefined &&
+        entry.comparison.identity.featureId === input.grant.featureId &&
         entry.comparison!.identity.repairId === input.grant.repairId &&
         entry.comparison!.identity.reviewedRevision === input.reviewedRevision &&
         entry.descendantOfBaseline === true &&
@@ -48,7 +49,9 @@ export function deriveVerifiedRepairOutcome(input: {
   }
   for (const entry of matched) {
     const comparison = entry!.comparison!;
-    const baselineReferences = new Set(input.baseline.gates[entry!.gate]?.findings.map((finding) => finding.reference) ?? []);
+    const baselineReferences = new Set(
+      input.baseline.gates[entry!.gate]?.findings.map((finding) => finding.reference) ?? [],
+    );
     const verifiedClosed = new Set<string>();
     const rows = new Map<string, (typeof comparison.dispositions)[number]>();
     let valid = true;
@@ -59,7 +62,8 @@ export function deriveVerifiedRepairOutcome(input: {
       }
       rows.set(row.priorReference, row);
     }
-    if (rows.size !== baselineReferences.size || [...baselineReferences].some((reference) => !rows.has(reference))) valid = false;
+    if (rows.size !== baselineReferences.size || [...baselineReferences].some((reference) => !rows.has(reference)))
+      valid = false;
     const currentFindingIds = entry!.currentFindingIds;
     if (
       currentFindingIds !== undefined &&
@@ -70,9 +74,7 @@ export function deriveVerifiedRepairOutcome(input: {
     )
       valid = false;
     const linked = new Set(
-      comparison.currentLinks
-        .filter((link) => link.priorReference !== undefined)
-        .map((link) => link.priorReference!),
+      comparison.currentLinks.filter((link) => link.priorReference !== undefined).map((link) => link.priorReference!),
     );
     for (const [reference, row] of rows) {
       const grantReference = input.grant.referenceLinks?.[reference] ?? reference;

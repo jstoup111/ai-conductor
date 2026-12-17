@@ -143,6 +143,39 @@ describe('verified repair ledger evidence', () => {
     await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: { prd_audit: { laps: 1 } } });
   });
 
+  it('settles an ordinary repair with discontinuous cost history but retains the older checkpoint', async () => {
+    const retained = { ...evidence, costCheckpoint: { kind: 'unavailable' as const } };
+    const replacement = {
+      ...evidence,
+      repairId: 'ordinary-repair',
+      reviewedRevision: 'b'.repeat(40),
+      costCheckpoint: { kind: 'unavailable' as const },
+    };
+    await writeVerifiedRepairBaseline(root, retained);
+    await recordPendingRepair(root, {
+      receiptId: 'ordinary-repair',
+      charges: { prd_audit: { laps: 1, growth: 0 } },
+      taskIds: ['2'],
+      baseline: replacement,
+      costCheckpoint: replacement.costCheckpoint,
+    });
+
+    await expect(
+      settlePendingRepair(root, [
+        {
+          gate: 'prd_audit',
+          lapCap: 3,
+          growthCap: 3,
+          growth: { authored: 1, added: 0, byGate: {}, remaining: 3 },
+          authoredSource: 'plan',
+        },
+      ]),
+    ).resolves.toEqual({ kind: 'settled' });
+
+    await expect(readVerifiedRepairBaseline(root)).resolves.toEqual({ kind: 'ok', evidence: retained });
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: { prd_audit: { laps: 1 } } });
+  });
+
   it('keeps the admitting baseline when a flat settlement spends a grant', async () => {
     await writeVerifiedRepairBaseline(root, evidence);
     await updateKickbackLedger(root, (ledger) => ({
@@ -150,7 +183,15 @@ describe('verified repair ledger evidence', () => {
         ...ledger,
         gates: {
           ...ledger.gates,
-          prd_audit: { count: 0, cumulative: 0, laps: 1, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+          prd_audit: {
+            count: 0,
+            cumulative: 0,
+            laps: 1,
+            treeHash: null,
+            lastReason: '',
+            priorVerdict: true,
+            resolvedBefore: 0,
+          },
         },
       },
       result: undefined,
@@ -166,7 +207,15 @@ describe('verified repair ledger evidence', () => {
     await expect(
       settlePendingRepair(
         root,
-        [{ gate: 'prd_audit', lapCap: 1, growthCap: 3, growth: { authored: 1, added: 0, byGate: {}, remaining: 3 }, authoredSource: 'plan' }],
+        [
+          {
+            gate: 'prd_audit',
+            lapCap: 1,
+            growthCap: 3,
+            growth: { authored: 1, added: 0, byGate: {}, remaining: 3 },
+            authoredSource: 'plan',
+          },
+        ],
         { verifiedRepairGrant: { ...grant, outstandingReferences: ['PRD-4'] } },
       ),
     ).resolves.toEqual({ kind: 'settled' });

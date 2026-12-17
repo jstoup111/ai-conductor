@@ -6,7 +6,9 @@ import { join } from 'node:path';
 
 import {
   readKickbackLedger,
+  recordPendingRepair,
   recordVerifiedRepairOutcome,
+  settlePendingRepair,
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
 import { deriveVerifiedRepairOutcome } from '../../src/engine/verified-repair-outcome.js';
@@ -97,6 +99,122 @@ describe('verified repair outcomes', () => {
         closedReferences: ['B', 'C'],
       },
     });
+  });
+
+  it('derives real settlement-produced grant outcomes without rolling its repair identity', async () => {
+    const productionRoot = await mkdtemp(join(tmpdir(), 'verified-repair-production-outcome-'));
+    try {
+      await writeVerifiedRepairBaseline(productionRoot);
+      await updateKickbackLedger(productionRoot, (ledger) => ({
+        ledger: {
+          ...ledger,
+          gates: {
+            ...ledger.gates,
+            prd_audit: {
+              count: 0,
+              cumulative: 0,
+              laps: 1,
+              treeHash: null,
+              lastReason: '',
+              priorVerdict: true,
+              resolvedBefore: 0,
+            },
+          },
+        },
+        result: undefined,
+      }));
+      await recordPendingRepair(productionRoot, {
+        receiptId: 'receipt-repair',
+        charges: { prd_audit: { laps: 1, growth: 0 } },
+        taskIds: ['16'],
+        baseline: { ...evidence, repairId: 'receipt-repair', reviewedRevision: 'b'.repeat(40) },
+      });
+      await expect(
+        settlePendingRepair(
+          productionRoot,
+          [
+            {
+              gate: 'prd_audit',
+              lapCap: 1,
+              growthCap: 3,
+              growth: { authored: 1, added: 0, byGate: {}, remaining: 3 },
+              authoredSource: 'plan',
+            },
+          ],
+          { verifiedRepairGrant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] } },
+        ),
+      ).resolves.toEqual({ kind: 'settled' });
+      const ledger = await readKickbackLedger(productionRoot);
+      const identity = {
+        featureId: grant.featureId,
+        repairId: grant.repairId,
+        reviewedRevision: 'b'.repeat(40),
+        gate: 'prd_audit' as const,
+      };
+      const derive = (
+        dispositions: Array<{
+          priorReference: string;
+          kind: 'closed' | 'still_open';
+          closure?: typeof identity;
+          evidence?: string;
+        }>,
+        currentLinks: Array<{ findingId: string; priorReference?: string }> = [],
+      ) =>
+        deriveVerifiedRepairOutcome({
+          grant: ledger.verifiedRepairGrant!,
+          baseline: ledger.previousRepair!,
+          reviewedRevision: identity.reviewedRevision,
+          comparisons: [
+            {
+              gate: 'prd_audit',
+              ordinaryPass: true,
+              descendantOfBaseline: true,
+              comparison: { identity, dispositions, currentLinks },
+              currentFindingIds: currentLinks.map((link) => link.findingId),
+            },
+            { gate: 'architecture_review_as_built', ordinaryPass: true, comparison: undefined, currentFindingIds: [] },
+          ],
+        });
+      expect(ledger.previousRepair?.repairId).toBe(grant.repairId);
+      expect(
+        derive([
+          { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+          { priorReference: 'C', kind: 'closed', closure: identity, evidence: 'fixed C' },
+        ]),
+      ).toMatchObject({ status: 'passed' });
+      expect(
+        derive(
+          [
+            { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+            { priorReference: 'C', kind: 'still_open' },
+          ],
+          [{ findingId: 'C-current', priorReference: 'C' }],
+        ),
+      ).toMatchObject({ status: 'partial', outstandingReferences: ['C'] });
+      expect(
+        derive(
+          [
+            { priorReference: 'B', kind: 'still_open' },
+            { priorReference: 'C', kind: 'still_open' },
+          ],
+          [
+            { findingId: 'B-current', priorReference: 'B' },
+            { findingId: 'C-current', priorReference: 'C' },
+          ],
+        ),
+      ).toMatchObject({ status: 'no_progress' });
+      expect(
+        derive(
+          [
+            { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+            { priorReference: 'C', kind: 'closed', closure: identity, evidence: 'fixed C' },
+          ],
+          [{ findingId: 'D' }],
+        ),
+      ).toMatchObject({ status: 'partial', blockers: ['D'] });
+    } finally {
+      await rm(productionRoot, { recursive: true, force: true });
+    }
   });
 
   it('records partial progress when verification closes B while C remains outstanding', async () => {
