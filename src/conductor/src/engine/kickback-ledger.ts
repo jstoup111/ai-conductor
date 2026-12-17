@@ -1937,16 +1937,6 @@ export async function settlePendingRepair(
       requireReadableGrowth(ledger);
       const pendingRepair = ledger.pendingRepair;
       if (pendingRepair === undefined) return { result: { kind: 'none' } as const };
-      if (
-        !(await checkpointsAreContinuous(
-          projectRoot,
-          ledger.previousRepair?.costCheckpoint,
-          pendingRepair.costCheckpoint,
-        ))
-      ) {
-        throw new Error('pending repair cost checkpoint does not continue the retained settlement history');
-      }
-
       const budgetByGate = new Map(budgets.map((budget) => [budget.gate, budget]));
       const charges = Object.entries(pendingRepair.charges) as Array<
         [PendingRepairSettlementBudget['gate'], PendingRepairGateCharge]
@@ -1983,6 +1973,17 @@ export async function settlePendingRepair(
         ) {
           const [gate] = lapExceeded[0]!;
           return { result: { kind: 'exhausted', gate, allowance: 'laps' } as const };
+        }
+        // Continuity qualifies a threshold-dependent exception; it must not
+        // turn an ordinary (or threshold-free) settlement into a new stop.
+        if (
+          !(await checkpointsAreContinuous(
+            projectRoot,
+            ledger.previousRepair?.costCheckpoint,
+            pendingRepair.costCheckpoint,
+          ))
+        ) {
+          throw new Error('pending repair cost checkpoint does not continue the retained settlement history');
         }
         const issued = issueVerifiedRepairGrant(ledger, grant);
         if (issued.kind === 'refused') {
@@ -2051,7 +2052,10 @@ export async function settlePendingRepair(
         // An ordinary opted-in settlement is the only point at which review
         // evidence becomes a future baseline.  Keeping it in this write makes
         // the baseline and its lap charges crash-consistent.
-        ...(pendingRepair.baseline === undefined
+        // A grant is tied to the retained admitting baseline.  Do not roll
+        // that identity forward to the receipt which merely spent the grant:
+        // fresh comparisons must continue to identify the same repair.
+        ...(pendingRepair.baseline === undefined || issuedGrant !== undefined
           ? {}
           : {
               previousRepair: {

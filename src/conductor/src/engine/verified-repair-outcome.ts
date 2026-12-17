@@ -15,6 +15,8 @@ export function deriveVerifiedRepairOutcome(input: {
     readonly ordinaryPass: boolean;
     /** The reviewed checkout must descend from the admission baseline. */
     readonly descendantOfBaseline?: boolean;
+    /** Canonical findings in the completing verdict, supplied by the engine. */
+    readonly currentFindingIds?: readonly string[];
   }[];
 }): VerifiedRepairOutcome | undefined {
   const required = input.grant.gates ?? [];
@@ -22,18 +24,16 @@ export function deriveVerifiedRepairOutcome(input: {
     input.comparisons.find(
       (entry) =>
         entry.gate === gate &&
-        entry.comparison?.identity.featureId === input.baseline.featureId &&
-        entry.comparison.identity.repairId === input.baseline.repairId &&
-        entry.comparison.identity.featureId === input.grant.featureId &&
-        entry.comparison.identity.repairId === input.grant.repairId &&
-        entry.comparison.identity.reviewedRevision === input.reviewedRevision &&
+        entry.comparison!.identity.featureId === input.grant.featureId &&
+        entry.comparison!.identity.repairId === input.grant.repairId &&
+        entry.comparison!.identity.reviewedRevision === input.reviewedRevision &&
         entry.descendantOfBaseline === true &&
-        entry.comparison.identity.gate === gate,
+        entry.comparison!.identity.gate === gate,
     ),
   );
   if (matched.some((entry) => entry === undefined)) return undefined;
 
-  const prior = new Set(input.grant.outstandingReferences ?? []);
+  const outstandingGrantReferences = new Set(input.grant.outstandingReferences ?? []);
   const closed = new Set<string>();
   const blockers = new Set<string>();
   // A passed outcome is a statement about normal verification as a whole, not
@@ -48,24 +48,34 @@ export function deriveVerifiedRepairOutcome(input: {
   }
   for (const entry of matched) {
     const comparison = entry!.comparison!;
+    const baselineReferences = new Set(input.baseline.gates[entry!.gate]?.findings.map((finding) => finding.reference) ?? []);
     const verifiedClosed = new Set<string>();
     const rows = new Map<string, (typeof comparison.dispositions)[number]>();
     let valid = true;
     for (const row of comparison.dispositions) {
-      const reference = input.grant.referenceLinks?.[row.priorReference] ?? row.priorReference;
-      if (!prior.has(reference) || rows.has(reference)) {
+      if (!baselineReferences.has(row.priorReference) || rows.has(row.priorReference)) {
         valid = false;
         continue;
       }
-      rows.set(reference, row);
+      rows.set(row.priorReference, row);
     }
-    if (rows.size !== prior.size || [...prior].some((reference) => !rows.has(reference))) valid = false;
+    if (rows.size !== baselineReferences.size || [...baselineReferences].some((reference) => !rows.has(reference))) valid = false;
+    const currentFindingIds = entry!.currentFindingIds;
+    if (
+      currentFindingIds !== undefined &&
+      (new Set(currentFindingIds).size !== currentFindingIds.length ||
+        new Set(comparison.currentLinks.map((link) => link.findingId)).size !== comparison.currentLinks.length ||
+        comparison.currentLinks.length !== currentFindingIds.length ||
+        comparison.currentLinks.some((link) => !currentFindingIds.includes(link.findingId)))
+    )
+      valid = false;
     const linked = new Set(
       comparison.currentLinks
         .filter((link) => link.priorReference !== undefined)
-        .map((link) => input.grant.referenceLinks?.[link.priorReference!] ?? link.priorReference!),
+        .map((link) => link.priorReference!),
     );
     for (const [reference, row] of rows) {
+      const grantReference = input.grant.referenceLinks?.[reference] ?? reference;
       if (row.kind === 'closed') {
         const closure = row.closure;
         if (
@@ -79,14 +89,14 @@ export function deriveVerifiedRepairOutcome(input: {
           linked.has(reference)
         )
           valid = false;
-        else verifiedClosed.add(reference);
+        else if (outstandingGrantReferences.has(grantReference)) verifiedClosed.add(grantReference);
       } else if (row.kind !== 'still_open' || !linked.has(reference)) valid = false;
     }
     if (!valid) blockers.add(entry!.gate);
     else for (const reference of verifiedClosed) closed.add(reference);
     for (const link of comparison.currentLinks) if (link.priorReference === undefined) blockers.add(link.findingId);
   }
-  const outstanding = [...prior].filter((reference) => !closed.has(reference));
+  const outstanding = [...outstandingGrantReferences].filter((reference) => !closed.has(reference));
   const status =
     blockers.size === 0 && outstanding.length === 0 ? 'passed' : closed.size > 0 ? 'partial' : 'no_progress';
   return {

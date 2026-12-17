@@ -395,7 +395,14 @@ function nextLedgerForReceipt(
     durableGrant = grant;
     if (issued.kind === 'granted') granted = grant;
   }
-  const projection = applySettledReceiptToLedger(settledLedger, record);
+  // Commit and recovery must project the same grant-bearing receipt.  In
+  // particular, the grant keeps ownership of the admitting baseline instead
+  // of briefly advancing it and making later comparisons unmatchable.
+  const grantBearingRecord =
+    durableGrant === undefined
+      ? record
+      : { ...record, receipt: { ...record.receipt, verifiedRepairGrant: durableGrant } };
+  const projection = applySettledReceiptToLedger(settledLedger, grantBearingRecord);
   const next =
     granted === undefined
       ? projection.ledger

@@ -17,7 +17,15 @@ const evidence = {
   featureId: 'feature-one',
   repairId: 'repair-17',
   reviewedRevision: 'a'.repeat(40),
-  gates: {},
+  gates: {
+    prd_audit: {
+      provenance: 'prd-audit',
+      findings: [
+        { reference: 'B', summary: 'B' },
+        { reference: 'C', summary: 'C' },
+      ],
+    },
+  },
 };
 const grant = { version: 1 as const, featureId: 'feature-one', repairId: 'repair-17', settlementId: 'settlement-3' };
 const references = { closed: ['B'], outstanding: ['C'] };
@@ -163,7 +171,15 @@ describe('verified repair outcomes', () => {
     const baseline = {
       ...evidence,
       repairId: 'admitting-repair',
-      gates: { architecture_review_as_built: { provenance: 'as-built', findings: [] } },
+      gates: {
+        architecture_review_as_built: {
+          provenance: 'as-built',
+          findings: [
+            { reference: 'as-built:admission:1', summary: 'B' },
+            { reference: 'as-built:admission:2', summary: 'C' },
+          ],
+        },
+      },
     };
     const identity = {
       featureId: baseline.featureId,

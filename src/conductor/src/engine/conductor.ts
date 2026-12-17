@@ -19418,6 +19418,12 @@ export class Conductor {
         {
           gate: 'prd_audit',
           comparison: prd.kind === 'present' ? prd.value.verifiedRepairComparison : undefined,
+          currentFindingIds:
+            prd.kind === 'present'
+              ? prd.value.judgment.criterionJudgments
+                  .filter((judgment) => judgment.grade !== 'PASS')
+                  .map((judgment) => judgment.criterionId)
+              : undefined,
           descendantOfBaseline: prdDescendsFromBaseline,
           ordinaryPass:
             prd.kind === 'present' &&
@@ -19427,6 +19433,12 @@ export class Conductor {
         {
           gate: 'architecture_review_as_built',
           comparison: asBuilt.kind === 'present' ? asBuilt.value.verifiedRepairComparison : undefined,
+          currentFindingIds:
+            asBuilt.kind === 'present' && asBuilt.value.verdict.verdict === 'BLOCKED'
+              ? asBuilt.value.verdict.findings.map((finding) => finding.id)
+              : asBuilt.kind === 'present'
+                ? []
+                : undefined,
           descendantOfBaseline: asBuiltDescendsFromBaseline,
           ordinaryPass:
             asBuilt.kind === 'present' &&

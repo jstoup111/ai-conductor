@@ -143,6 +143,41 @@ describe('verified repair ledger evidence', () => {
     await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: { prd_audit: { laps: 1 } } });
   });
 
+  it('keeps the admitting baseline when a flat settlement spends a grant', async () => {
+    await writeVerifiedRepairBaseline(root, evidence);
+    await updateKickbackLedger(root, (ledger) => ({
+      ledger: {
+        ...ledger,
+        gates: {
+          ...ledger.gates,
+          prd_audit: { count: 0, cumulative: 0, laps: 1, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+        },
+      },
+      result: undefined,
+    }));
+    const receiptBaseline = { ...evidence, repairId: 'receipt-repair', reviewedRevision: 'b'.repeat(40) };
+    await recordPendingRepair(root, {
+      receiptId: 'receipt-repair',
+      charges: { prd_audit: { laps: 1, growth: 0 } },
+      taskIds: ['16'],
+      baseline: receiptBaseline,
+    });
+
+    await expect(
+      settlePendingRepair(
+        root,
+        [{ gate: 'prd_audit', lapCap: 1, growthCap: 3, growth: { authored: 1, added: 0, byGate: {}, remaining: 3 }, authoredSource: 'plan' }],
+        { verifiedRepairGrant: { ...grant, outstandingReferences: ['PRD-4'] } },
+      ),
+    ).resolves.toEqual({ kind: 'settled' });
+
+    await expect(readKickbackLedger(root)).resolves.toMatchObject({
+      previousRepair: evidence,
+      verifiedRepairGrant: { ...grant, outstandingReferences: ['PRD-4'] },
+      verifiedRepairOutcome: { status: 'unverified', repairId: evidence.repairId },
+    });
+  });
+
   it('fails closed when a grant or outcome has a different feature owner', async () => {
     await mkdir(join(root, '.pipeline'), { recursive: true });
     await writeFile(
