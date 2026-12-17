@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "build-review-halts-needs-human-on-the-first-re-rai",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T00:57:33.038Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/build-review-halts-needs-human-on-the-first-re-rai.md",
+          "sha256": "141f5e077b32e7280cff1d337b1c73c616fcf07f4f5279ab91372cc22c9851d4"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-17T00:57:33.039Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical track. Operator chose A for #3519 with three total applied attempts across linked repairs, explicit narrowing, ordinary charges and visible grants."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/build-review-halts-needs-human-on-the-first-re-rai.md",
+        "sha256": "141f5e077b32e7280cff1d337b1c73c616fcf07f4f5279ab91372cc22c9851d4"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-17T00:57:33.039Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3519"
+}
