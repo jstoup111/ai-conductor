@@ -1,14 +1,67 @@
 # Plan review
 
-Integrity: sha256:d00442e09206cf0897cfef329626218b30aac6b009f5545d6aee9b18c84af2f5
+Integrity: sha256:f9cd35cb700a247690abb571d25d7622a04bd9fcea8e6877fd75f73d3852992f
 
 ```json
 {
-  "round": 1,
+  "round": 2,
   "authoringHost": "codex",
   "reviewerProvider": "claude",
   "independence": "cross-provider",
-  "findings": [],
+  "findings": [
+    {
+      "id": "F1-recurrence-limit-recovery-renderer-absent",
+      "severity": "significant",
+      "lens": "feasibility",
+      "artifact": ".docs/plans/build-review-halts-needs-human-on-the-first-re-rai.md",
+      "reference": "Task 8",
+      "relatedReference": "Story 3 S3.2",
+      "resolvesPrior": null,
+      "summary": "Task 8 tells the builder to \"use the existing recurrence-limit recovery renderer\" and its Done-when requires \"existing recovery guidance\", but no such renderer exists and the current recurrence-limit halt carries no recovery instruction. The only reuse-halt renderer, semanticReuseHaltDetail, handles halt-repeat and halt-regression only. Reusing the current limit path as written would leave Story 3's recovery criterion unmet. The plan should say which guidance the halt renders (the bound owner is still open here, so resolve-case applies) and whether the resolved-owner limit text also changes, since existing tests pin that text exactly.",
+      "evidence": [
+        "Plan Task 8 step 2: \"Keep halting evidence attached to the current authoritative owner and use the existing recurrence-limit recovery renderer.\"",
+        "src/conductor/src/engine/build-review-adjudication-coordinator.ts:1723-1726 builds the limit halt inline as `semantic remediation case recurrence limit ${caseId}: lineage ... has N applied attempts (limit 3)`, with no recovery command.",
+        "src/conductor/src/engine/build-review-adjudication-coordinator.ts:1002-1021: semanticReuseHaltDetail accepts only 'halt-repeat' | 'halt-regression'; it is not used by the recurrence-limit branch.",
+        "Story 3 negative: \"review stops with recurrence-limit evidence, the affected case and existing recovery guidance, without a fourth repair or charge.\"",
+        "src/conductor/test/engine/build-review-adjudication-coordinator.test.ts:2840, 5198 and 5359 pin the full current detail string with no recovery text, so adding guidance to the shared branch changes those expectations.",
+        "docs/runbooks/stalled-or-stuck-feature.md:2164 shows the same halt text without a command; recovery at lines 2174-2192 lives only in the runbook and offers accept or a fix, not resolve-case."
+      ]
+    },
+    {
+      "id": "F2-transferred-predecessor-still-advertised-bindable",
+      "severity": "advisory",
+      "lens": "feasibility",
+      "artifact": ".docs/plans/build-review-halts-needs-human-on-the-first-re-rai.md",
+      "reference": "Task 3",
+      "relatedReference": "Task 9",
+      "resolvesPrior": null,
+      "summary": "After a transfer, the judge's context will show the closed predecessor and the open successor with the same source id, and will still list the predecessor as bindable for act and defer. No task changes bindableDispositions or the prior-case projection to mark transferredTo. The engine would therefore offer bindings that Tasks 3 and 9 make it refuse, and a defer binding would try to reopen the predecessor, which Task 2's invariant rejects at the store. Because the binding is advertised as legal, the one-round inadmissible-binding correction never runs and the lap stops instead. Consider having bindableDispositions exclude transferred rows or projecting transferredTo to the judge.",
+      "evidence": [
+        "src/conductor/src/engine/remediation-case-reconciler.ts:106-122: bindableDispositions returns ['act','defer'] for any act case with an applied action effect, regardless of resolution.",
+        "src/conductor/src/engine/build-review-adjudication-context.ts:712-744: freezePriorCase projects an explicit field list including bindableDispositions and recurrenceOf; a new transferredTo field would not reach the judge, and no plan task lists this file.",
+        "src/conductor/src/engine/remediation-case-reconciler.ts:390-393 and 486-501: a defer binding to an applied act case is admitted without checking resolution and rewrites the row to disposition 'defer', resolution 'open'.",
+        "Plan Task 2 step 2: \"Require a resolved applied predecessor and a different action successor linked back via recurrenceOf.\"",
+        "src/conductor/src/engine/build-review-adjudication-coordinator.ts:1462-1473: the correction round runs only when validation returns 'inadmissible-case-binding', which depends on bindableDispositions.",
+        "Plan Task 3 step 2 covers only carry eligibility, ordinary resolved recurrence reuse and retries referencing an old transfer; it does not mention bindable dispositions."
+      ]
+    },
+    {
+      "id": "F3-remediate-skill-contract-test-unlisted",
+      "severity": "advisory",
+      "lens": "test-impact",
+      "artifact": ".docs/plans/build-review-halts-needs-human-on-the-first-re-rai.md",
+      "reference": "Task 1",
+      "relatedReference": null,
+      "resolvesPrior": null,
+      "summary": "Task 1 edits skills/remediate/SKILL.md, but the contract test that pins its reRaise wording is in no task's file list. The skill's current default, that an absent reRaise is a residual gap, is wrong for open cases under this plan, so that sentence needs qualifying. The test requires the phrase to survive, so the edit must either keep the pinned wording and scope it to resolved cases or update the test in Task 1.",
+      "evidence": [
+        "Plan Task 1 Files list skills/remediate/SKILL.md and remediation-case-validator.test.ts, but not src/conductor/test/engine/remediate-skill-contract.test.ts.",
+        "src/conductor/test/engine/remediate-skill-contract.test.ts:176-182 reads the skill and requires /absent `reRaise` is treated as a residual gap/i, /`repeat` halts the lap/i and the resolved act case wording.",
+        "skills/remediate/SKILL.md:164-167: \"A bound `act` row on a resolved `act` case with an applied action effect may carry `reRaise` ... An absent `reRaise` is treated as a residual gap.\"",
+        "Story 1 negative: \"Given the same open case, when the judge reports a repeat or omits the progress verdict, then review halts as already attempted with the case and recovery guidance.\""
+      ]
+    }
+  ],
   "dispositions": [],
   "reviewedDigest": {
     "planTaskDigests": {

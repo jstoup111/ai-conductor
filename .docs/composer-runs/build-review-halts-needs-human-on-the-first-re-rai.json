@@ -128,7 +128,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-17T01:25:55.107Z",
+      "at": "2026-12-17T01:30:54.018Z",
       "artifacts": []
     }
   },
@@ -207,9 +207,7 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [
-    "plan_review"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -267,7 +265,7 @@
     },
     "plan_review": {
       "decisions": [
-        "Composer plan review clean."
+        "Review passed on revised decision coverage. No findings."
       ],
       "openQuestions": []
     }
@@ -275,6 +273,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T01:27:18.956Z"
+    "at": "2026-12-17T01:30:54.019Z"
   }
 }
