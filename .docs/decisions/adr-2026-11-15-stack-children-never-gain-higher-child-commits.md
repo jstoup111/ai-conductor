@@ -6,6 +6,8 @@
 
 ## Context
 
+> **Amended 2026-12-17 by #3653:** The November 8 fold ADR was withdrawn by #3778. Only opted-in audits execute on the leaf. Actual child branches remain protected. No fold exemption applies until #3860. See adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.
+
 #3676. In gem_miner (PR jstoup111/gem_miner#4, a five-child stack), routed round r7 sent an as-built repair to host 2. The repair's prerequisite code (bosses, chase, projectiles) exists only from child 4 upward.
 
 **What happened.**

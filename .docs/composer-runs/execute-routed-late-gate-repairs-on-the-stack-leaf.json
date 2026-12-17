@@ -39,6 +39,42 @@
           "sha256": "00d397f6257035ce1b23ae818ddf888258074fae6027e65d1a79b21186ccc086"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-17T21:49:29.443Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-10-10-stacked-restack-journaled-replay.md",
+          "sha256": "d1ce7e519946b9eac74e83cea2ba9715bcd375d87931be884dde0c385a6235f7"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md",
+          "sha256": "1f8639155c9c350157aab2c0147e24abce13213d70d026c65b9a2e4993e54654"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-17-stacked-feature-publication-as-native-stack.md",
+          "sha256": "d7730fbc22e8ec021501a1056963a7c071426d9f36c41b4c26f32412815adbd8"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-11-15-accepted-restack-resolution-reuse.md",
+          "sha256": "1402de1dede67905b0785aecddb3356211c91ccb63ca219cbd1e669572cbd8e7"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-11-15-stack-children-never-gain-higher-child-commits.md",
+          "sha256": "8b1085c95dc62424f7ca79bc772b75112a8a36766505f33125cd456c491e3643"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.md",
+          "sha256": "146edad5f0afd4d075ce8fcbe144cbbb94befd2f367b18e710e6f3dd8b9b1511"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-17-execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+          "sha256": "b5b860c1a5f7380fc4fddd231e9865ad82e18c79d250b6bb0b0834a074b0392b"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +94,36 @@
       {
         "path": ".docs/architecture/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
         "sha256": "00d397f6257035ce1b23ae818ddf888258074fae6027e65d1a79b21186ccc086"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-10-10-stacked-restack-journaled-replay.md",
+        "sha256": "d1ce7e519946b9eac74e83cea2ba9715bcd375d87931be884dde0c385a6235f7"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md",
+        "sha256": "1f8639155c9c350157aab2c0147e24abce13213d70d026c65b9a2e4993e54654"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-17-stacked-feature-publication-as-native-stack.md",
+        "sha256": "d7730fbc22e8ec021501a1056963a7c071426d9f36c41b4c26f32412815adbd8"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-11-15-accepted-restack-resolution-reuse.md",
+        "sha256": "1402de1dede67905b0785aecddb3356211c91ccb63ca219cbd1e669572cbd8e7"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-11-15-stack-children-never-gain-higher-child-commits.md",
+        "sha256": "8b1085c95dc62424f7ca79bc772b75112a8a36766505f33125cd456c491e3643"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.md",
+        "sha256": "146edad5f0afd4d075ce8fcbe144cbbb94befd2f367b18e710e6f3dd8b9b1511"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-17-execute-routed-late-gate-repairs-on-the-stack-leaf.md",
+        "sha256": "b5b860c1a5f7380fc4fddd231e9865ad82e18c79d250b6bb0b0834a074b0392b"
       }
     ]
   },
@@ -86,11 +152,17 @@
         "Separate owner and checkout. Keep pending placement visible after closure."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Approved opt-in mode, owner-bound intervals, guarded deferred exit and publication refusal."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T21:48:04.910Z"
+    "at": "2026-12-17T21:49:29.443Z"
   }
 }
