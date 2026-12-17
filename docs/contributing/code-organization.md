@@ -121,6 +121,7 @@ purpose-named engine module:
 | `remediation-hints.ts` | Remediation and retry hints, and remediation target selection. |
 | `remediation-task-append.ts` | `appendConductorRemediationTasks`. |
 | `prd-audit-routing.ts`, `as-built-routing.ts` | `prd_audit` and as-built finding routing. |
+| `prd-audit-history.ts` | `prd_audit` lap history: read, upsert laps and repairs, clear, and digest `.pipeline/prd-audit-history.json`. |
 | `build-review-halt-render.ts` | Operator-facing `build_review` halt text. |
 | `artifact-approvals.ts` | Artifact approval hashing and active-plan recording. |
 | `rate-limit-observation.ts` | The bounded rate-limit deadline and the closed `rate_limit` event payload. |

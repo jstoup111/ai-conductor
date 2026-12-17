@@ -1,10 +1,36 @@
-// Covers: task:1, task:3, task:5, task:6, task:7, task:9, task:rem-prd-audit-rem-s33-1, task:rem-prd-audit-rem-s34-1, task:rem-prd-audit-refusal-b82bb720-5137-4cff-9a14-e5b3b1fd0b12, task:rem-prd-audit-refusal-55e7747c-1e45-46e1-a4b6-a942a2da25c5, S3.3, S3.4, S5.1, S5.2, S5.3, S5.4
+// Covers: task:1, task:3, task:5, task:6, task:7, task:9, task:rem-prd-audit-rem-s33-1, task:rem-prd-audit-rem-s34-1, task:rem-prd-audit-refusal-b82bb720-5137-4cff-9a14-e5b3b1fd0b12, task:rem-prd-audit-refusal-55e7747c-1e45-46e1-a4b6-a942a2da25c5, task:rem-prd-audit-refusal-90547d00-2ee2-4bb7-a3d5-69786b93dc3a, S3.3, S3.4, S5.1, S5.2, S5.3, S5.4
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
+
+const prdAuditHistoryFailure = vi.hoisted(() => ({ failRepairWrite: false }));
+const existingTaskAdmissionFailure = vi.hoisted(() => ({ fail: false }));
+
+vi.mock('../src/engine/prd-audit-history.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/engine/prd-audit-history.js')>();
+  return {
+    ...actual,
+    recordPrdAuditRepair: async (...args: Parameters<typeof actual.recordPrdAuditRepair>) => {
+      if (prdAuditHistoryFailure.failRepairWrite)
+        throw new Error('could not write .pipeline/prd-audit-history.json: injected write failure');
+      return actual.recordPrdAuditRepair(...args);
+    },
+  };
+});
+
+vi.mock('../src/engine/repair-restage.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/engine/repair-restage.js')>();
+  return {
+    ...actual,
+    admitAndRestageRepair: async (...args: Parameters<typeof actual.admitAndRestageRepair>) =>
+      existingTaskAdmissionFailure.fail
+        ? { kind: 'failed' as const, detail: 'injected existing-task admission failure' }
+        : actual.admitAndRestageRepair(...args),
+  };
+});
 
 vi.mock('../src/engine/build-review-effective.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/engine/build-review-effective.js')>()),
@@ -29,11 +55,13 @@ import {
   validationJoinRemediationRoundCap,
   type StepRunner,
 } from '../src/engine/conductor.js';
+import { routedPrdAuditRepairTaskIds } from '../src/engine/prd-audit-history.js';
 import { AcceptedWideningDecisionStore, renderOverScopeDecisionBlock } from '../src/engine/accepted-widenings.js';
 import { renderPrdAuditScopeHalt } from '../src/engine/prd-widening-recovery.js';
 import type { PrdAuditFinding, PrdAuditGrade } from '../src/engine/artifacts.js';
 import { prdWideningSourceId } from '../src/engine/prd-widening-context.js';
-import { readGrowth, readKickbackLedger } from '../src/engine/kickback-ledger.js';
+import { readGrowth, readKickbackLedger, settlePendingRepair } from '../src/engine/kickback-ledger.js';
+import { pendingRepairSettlementBudgets } from '../src/engine/remediation-caps.js';
 import { dispatchKickbackBudgetCommand } from '../src/engine/kickback-budget-cli.js';
 import { ALL_STEPS } from '../src/engine/steps.js';
 import { readState, writeState } from '../src/engine/state.js';
@@ -47,6 +75,7 @@ import * as machineIdentity from '../src/engine/owner-gate/machine-identity.js';
 import { persistAsBuiltVerdict, readAsBuiltVerdict } from '../src/engine/as-built-verdict-store.js';
 import type { AsBuiltPolicy } from '../src/engine/as-built-policy.js';
 import { persistPrdAuditVerdict, readPrdAuditVerdict } from '../src/engine/prd-audit-verdict-store.js';
+import { readPrdAuditHistory, recordPrdAuditLap } from '../src/engine/prd-audit-history.js';
 import type { PrdAuditJudgment } from '../src/engine/prd-audit-contract.js';
 import { persistFixtureProjectedRemediationPlan } from './engine/remediation-plan-fixtures.js';
 
@@ -302,6 +331,12 @@ async function createPrdAuditRemediationFixture(input: {
   complexityTier?: 'S' | 'M' | 'L';
   priorGrowthAdded?: number;
   existingTask?: boolean;
+  plannerGaps?: Array<{
+    id: string;
+    disposition: 'build' | 'existing-task' | 'halt';
+    tasks: Array<{ id: string; title: string }>;
+    boundTaskIds?: string[];
+  }>;
   repairTaskId?: string;
   report?: string;
   beforePlanRemediation?: (root: string) => Promise<void>;
@@ -333,6 +368,12 @@ async function createPrdAuditRemediationFixture(input: {
     ].join('\n'),
   );
   await writeFile(join(root, '.pipeline', 'engine-state.json'), JSON.stringify({ activePlanPath: planPath }));
+  await writeFile(
+    join(root, '.pipeline', 'task-status.json'),
+    JSON.stringify({
+      tasks: Array.from({ length: input.taskCount }, (_, index) => ({ id: String(index + 1), status: 'completed' })),
+    }),
+  );
   const malformed = input.report?.includes('| S2.1 | MAYBE |') ?? false;
   await persistPrdAuditVerdict(
     root,
@@ -403,17 +444,23 @@ async function createPrdAuditRemediationFixture(input: {
         await persistFixtureProjectedRemediationPlan(
           root,
           options,
-          input.criteria.map((criterion) => ({
-            id: criterion,
-            disposition: input.existingTask ? 'existing-task' : 'build',
-            category: null,
-            rationale: `Repair ${criterion}.`,
-            tasks: [
-              {
-                id: input.existingTask ? '1' : (input.repairTaskId ?? `rem-${criterion.toLowerCase()}`),
-                title: `Repair ${criterion}`,
-              },
-            ],
+          (
+            input.plannerGaps ??
+            input.criteria.map((criterion) => ({
+              id: criterion,
+              disposition: input.existingTask ? 'existing-task' : 'build',
+              tasks: [
+                {
+                  id: input.existingTask ? '1' : (input.repairTaskId ?? `rem-${criterion.toLowerCase()}`),
+                  title: `Repair ${criterion}`,
+                },
+              ],
+              ...(input.existingTask ? { boundTaskIds: ['1'] } : {}),
+            }))
+          ).map((gap) => ({
+            ...gap,
+            category: gap.disposition === 'halt' ? 'architectural-clarity' : null,
+            rationale: `Repair ${gap.id}.`,
           })),
         );
       }
@@ -422,10 +469,14 @@ async function createPrdAuditRemediationFixture(input: {
   };
   const events = new ConductorEventEmitter();
   const gateBlocks: Array<{ step: string; reason: string }> = [];
+  const historyEvents: ConductorEvent[] = [];
   events.on('gate_blocked', (event) => {
     if (event.type === 'gate_blocked') {
       gateBlocks.push({ step: event.step, reason: event.reason });
     }
+  });
+  events.on('prd_audit_lap_recorded', (event) => {
+    if (event.type === 'prd_audit_lap_recorded') historyEvents.push(event);
   });
   const conductor = new Conductor({
     stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
@@ -460,7 +511,7 @@ async function createPrdAuditRemediationFixture(input: {
     evidence: [{ gate: 'prd_audit', evidenceFile: '.pipeline/prd-audit.md' }],
   });
 
-  return { outcome, plan, planPath, root, gateBlocks, remediateDispatches };
+  return { outcome, plan, planPath, root, gateBlocks, historyEvents, remediateDispatches };
 }
 
 async function createAsBuiltRemediationCapFixture(input: {
@@ -476,12 +527,17 @@ async function createAsBuiltRemediationCapFixture(input: {
   remediationEnabled?: boolean;
   /** Add a validated prd_audit FIXABLE finding + its evidence, for mixed rounds. */
   withPrdEvidence?: boolean;
+  /** Bind the mixed round's PRD criterion to an existing authored task. */
+  prdExistingTask?: boolean;
   /** Seed prd_audit's own lap counter, to exhaust THAT gate in a mixed round. */
   prdAuditPriorLaps?: number;
   /** Exercise a provider answer the typed contract rejects before persistence. */
   allowUnprojectedFixture?: boolean;
   /** Per-finding planner tasks, e.g. an as-built finding bound to the PRD task. */
   plannerTasks?: Record<string, Array<{ id: string; title: string }>>;
+  /** As-built findings whose repair reopens an authored task instead of appending one. */
+  plannerExistingTaskFindingIds?: string[];
+  beforePlanRemediation?: (root: string) => Promise<void>;
 }) {
   const root = await mkdtemp(join(tmpdir(), 'as-built-remediation-cap-'));
   dirs.push(root);
@@ -605,10 +661,11 @@ async function createAsBuiltRemediationCapFixture(input: {
           ? [
               {
                 id: 'S1.1',
-                disposition: 'build',
+                disposition: input.prdExistingTask ? 'existing-task' : 'build',
                 category: null,
                 rationale: 'Satisfy the criterion.',
-                tasks: [{ id: 'prd-fix', title: 'Satisfy S1.1' }],
+                tasks: [{ id: input.prdExistingTask ? '1' : 'prd-fix', title: 'Satisfy S1.1' }],
+                ...(input.prdExistingTask ? { boundTaskIds: ['1'] } : {}),
               },
             ]
           : []),
@@ -626,9 +683,18 @@ async function createAsBuiltRemediationCapFixture(input: {
           rationale: `${id} contradicts an approved ADR; more BUILD work would keep cycling.`,
           tasks: input.plannerTasks?.[id] ?? [],
         })),
+        ...(input.plannerExistingTaskFindingIds ?? []).map((id) => ({
+          id,
+          disposition: 'existing-task',
+          category: null,
+          rationale: `Repair ${id} with its existing task.`,
+          tasks: input.plannerTasks?.[id] ?? [{ id: '2', title: `Repair ${id}.` }],
+          boundTaskIds: (input.plannerTasks?.[id] ?? [{ id: '2' }]).map((task) => task.id),
+        })),
         ...(input.plannerFindingIds ?? findings.map((finding) => finding.id))
           .filter((id) => !(input.plannerHaltFindingIds ?? []).includes(id))
           .filter((id) => !(id in (input.plannerEscalations ?? {})))
+          .filter((id) => !(input.plannerExistingTaskFindingIds ?? []).includes(id))
           .map((id) => ({
             id,
             disposition: 'build',
@@ -665,6 +731,7 @@ async function createAsBuiltRemediationCapFixture(input: {
       },
     } as never,
   });
+  await input.beforePlanRemediation?.(root);
   const outcome = await (
     conductor as unknown as {
       planRemediation: (
@@ -1136,6 +1203,8 @@ async function runRefusalReworkRun(input: {
 
 describe('prd_audit kickback', () => {
   afterEach(async () => {
+    prdAuditHistoryFailure.failRepairWrite = false;
+    existingTaskAdmissionFailure.fail = false;
     await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
@@ -3139,6 +3208,68 @@ describe('prd_audit kickback', () => {
     await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({ gates: {} });
   });
 
+  it('leaves PRD-audit history byte-identical when an as-built-only pending repair is admitted', async () => {
+    let historyBefore = '';
+    const fixture = await createAsBuiltRemediationCapFixture({
+      beforePlanRemediation: async (root) => {
+        const verdict = await persistPrdAuditVerdict(
+          root,
+          {
+            complete: true,
+            judgment: { version: 'v1', criterionJudgments: [], noOwnerObservations: [] },
+            diagnostics: [],
+            recordedDispositions: [],
+          },
+          { attemptId: 'unrelated-prd-lap', codeStamp: null },
+        );
+        await recordPrdAuditLap(root, verdict);
+        historyBefore = await readFile(join(root, '.pipeline', 'prd-audit-history.json'), 'utf8');
+      },
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const ledger = await readKickbackLedger(fixture.root);
+    expect(ledger.pendingRepair).toMatchObject({
+      charges: { architecture_review_as_built: { laps: 1, growth: 2 } },
+      taskIds: ['rem-as-built-fix-ab-1', 'rem-as-built-fix-ab-2'],
+    });
+    expect(ledger.pendingRepair).not.toHaveProperty('prdAuditCriteria');
+    await expect(readFile(join(fixture.root, '.pipeline', 'prd-audit-history.json'), 'utf8')).resolves.toBe(
+      historyBefore,
+    );
+  });
+
+  it('records the bound task ids of an existing-task-only routed round as its repair tasks', () => {
+    // The router allocates no rem-* block for an existing-task repair: the
+    // host keeps an empty allocation and the binding lives in the route item.
+    const round = {
+      items: [
+        { host: 1, existingTask: true, taskIds: ['3', '6'] },
+        { host: 2, existingTask: true, taskIds: ['6', '9'] },
+      ],
+      allocation: { 1: { remTaskIds: [] }, 2: { remTaskIds: [] } },
+    };
+
+    expect(routedPrdAuditRepairTaskIds(round)).toEqual(['3', '6', '9']);
+  });
+
+  it('records both the allocated and the reopened task ids of a mixed routed round, each once', () => {
+    const round = {
+      items: [{ host: 1 }, { host: 2, existingTask: true, taskIds: ['6'] }, { host: 2 }],
+      allocation: {
+        1: { remTaskIds: ['rem-prd-audit-s1-1'] },
+        2: { remTaskIds: ['rem-prd-audit-s2-1', 'rem-prd-audit-s2-2'] },
+      },
+    };
+
+    expect(routedPrdAuditRepairTaskIds(round)).toEqual([
+      'rem-prd-audit-s1-1',
+      'rem-prd-audit-s2-1',
+      'rem-prd-audit-s2-2',
+      '6',
+    ]);
+  });
+
   it('uses gate-specific configured lap caps without changing the generic cap', () => {
     expect(remediationLapCapForGate('prd_audit', { prd_audit: { max_remediation_laps: 1 } } as never, 0)).toBe(1);
     expect(remediationLapCapForGate('architecture_review_as_built', {} as never, 0)).toBe(3);
@@ -3378,12 +3509,27 @@ describe('prd_audit kickback', () => {
   });
 
   it('dispatches, appends, seeds, and records an exhausted prd_audit repair pending build', async () => {
+    let historyBeforeRemediation: Awaited<ReturnType<typeof readPrdAuditHistory>> | undefined;
     const fixture = await createPrdAuditRemediationFixture({
       taskCount: 12,
       criteria: ['S2.5'],
       priorLaps: 1,
+      beforePlanRemediation: async (root) => {
+        // Simulate a durable verdict whose lap was lost before remediation.
+        // Keep the verdict itself intact: only the history file is removed.
+        await expect(readPrdAuditVerdict(root)).resolves.toMatchObject({
+          kind: 'present',
+          value: { attemptId: 'fixture-remediation' },
+        });
+        await rm(join(root, '.pipeline', 'prd-audit-history.json'));
+        historyBeforeRemediation = await readPrdAuditHistory(root);
+      },
     });
 
+    // The current verdict is already durable, but no lap has been seeded for
+    // its attempt. The repair path must create that lap before recording its
+    // admitted repair.
+    expect(historyBeforeRemediation).toEqual({ kind: 'absent' });
     expect(fixture.remediateDispatches).toEqual(['remediate']);
     expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
     const ledger = await readKickbackLedger(fixture.root);
@@ -3394,6 +3540,36 @@ describe('prd_audit kickback', () => {
       charges: { prd_audit: { laps: 1, growth: 1 } },
     });
     expect(ledger.pendingRepair?.taskIds).toHaveLength(1);
+    const [verdict, history] = await Promise.all([
+      readPrdAuditVerdict(fixture.root),
+      readPrdAuditHistory(fixture.root),
+    ]);
+    expect(verdict).toMatchObject({ kind: 'present' });
+    expect(history).toMatchObject({ kind: 'present' });
+    if (verdict.kind !== 'present' || history.kind !== 'present')
+      throw new Error('fixture did not persist its verdict and lap');
+    const currentLaps = history.value.laps.filter((lap) => lap.attemptId === verdict.value.attemptId);
+    expect(currentLaps).toHaveLength(1);
+    expect(currentLaps[0]).toMatchObject({
+      findings: [
+        {
+          key: 'S2.5',
+          kind: 'criterion',
+          grade: 'FIXABLE',
+          evidence: 'Missing S2.5 behavior',
+          rationale: 'Fixture repair for S2.5.',
+          ownerTaskId: '1',
+          disposition: { decision: 'none' },
+        },
+      ],
+      repairs: [
+        {
+          receiptId: ledger.pendingRepair!.receiptId,
+          criteria: ['S2.5'],
+          taskIds: ledger.pendingRepair!.taskIds,
+        },
+      ],
+    });
     expect(await readFile(fixture.planPath, 'utf8')).toContain('**Criterion:** S2.5');
     expect((await execa('git', ['log', '-1', '--format=%s'], { cwd: fixture.root })).stdout).toBe(
       'chore(plan): record appended remediation tasks',
@@ -3424,6 +3600,184 @@ describe('prd_audit kickback', () => {
     expect(ledger.pendingRepair).toMatchObject({
       charges: { prd_audit: { laps: 1, growth: 1 } },
     });
+  });
+
+  it('records an admitted existing-task repair on the current verdict lap', async () => {
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 12,
+      criteria: ['S2.1'],
+      existingTask: true,
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const ledger = await readKickbackLedger(fixture.root);
+    await expect(readPrdAuditHistory(fixture.root)).resolves.toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            attemptId: 'fixture-remediation',
+            repairs: [
+              expect.objectContaining({
+                receiptId: ledger.pendingRepair!.receiptId,
+                criteria: ['S2.1'],
+                taskIds: ['1'],
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+  });
+
+  it('records only appended criteria when a sibling existing-task admission fails', async () => {
+    existingTaskAdmissionFailure.fail = true;
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 12,
+      criteria: ['S2.1', 'S2.2'],
+      plannerGaps: [
+        { id: 'S2.1', disposition: 'build', tasks: [{ id: 'append-s21', title: 'Repair S2.1' }] },
+        { id: 'S2.2', disposition: 'existing-task', tasks: [{ id: '2', title: 'Repair S2.2' }], boundTaskIds: ['2'] },
+      ],
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'halt', haltClass: 'needs-human' });
+    const ledger = await readKickbackLedger(fixture.root);
+    expect(ledger.pendingRepair).toMatchObject({ prdAuditCriteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] });
+    const history = await readPrdAuditHistory(fixture.root);
+    expect(history).toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            repairs: [expect.objectContaining({ criteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] })],
+          }),
+        ],
+      },
+    });
+  });
+
+  it('records only appended criteria when a sibling gap halts', async () => {
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 12,
+      criteria: ['S2.1', 'S2.2'],
+      plannerGaps: [
+        { id: 'S2.1', disposition: 'build', tasks: [{ id: 'append-s21', title: 'Repair S2.1' }] },
+        { id: 'S2.2', disposition: 'halt', tasks: [] },
+      ],
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'halt' });
+    const ledger = await readKickbackLedger(fixture.root);
+    expect(ledger.pendingRepair).toMatchObject({ prdAuditCriteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] });
+    const history = await readPrdAuditHistory(fixture.root);
+    expect(history).toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            repairs: [expect.objectContaining({ criteria: ['S2.1'], taskIds: ['rem-prd-audit-append-s21'] })],
+          }),
+        ],
+      },
+    });
+  });
+
+  it('extends the one appended receipt after successful sibling existing-task admission', async () => {
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 12,
+      criteria: ['S2.1', 'S2.2'],
+      plannerGaps: [
+        { id: 'S2.1', disposition: 'build', tasks: [{ id: 'append-s21', title: 'Repair S2.1' }] },
+        { id: 'S2.2', disposition: 'existing-task', tasks: [{ id: '2', title: 'Repair S2.2' }], boundTaskIds: ['2'] },
+      ],
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const ledger = await readKickbackLedger(fixture.root);
+    expect(ledger.pendingRepair).toMatchObject({
+      prdAuditCriteria: ['S2.1', 'S2.2'],
+      taskIds: ['rem-prd-audit-append-s21'],
+    });
+    const history = await readPrdAuditHistory(fixture.root);
+    expect(history).toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            repairs: [
+              expect.objectContaining({
+                receiptId: ledger.pendingRepair!.receiptId,
+                criteria: ['S2.1', 'S2.2'],
+                taskIds: ['rem-prd-audit-append-s21', '2'],
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+  });
+
+  it('settles an appended receipt at the four-task default growth cap when a sibling PRD task reopens', async () => {
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 4,
+      criteria: ['S2.1', 'S2.2'],
+      plannerGaps: [
+        { id: 'S2.1', disposition: 'build', tasks: [{ id: 'append-s21', title: 'Repair S2.1' }] },
+        { id: 'S2.2', disposition: 'existing-task', tasks: [{ id: '2', title: 'Repair S2.2' }], boundTaskIds: ['2'] },
+      ],
+    });
+
+    const ledger = await readKickbackLedger(fixture.root);
+    const budgets = await pendingRepairSettlementBudgets(fixture.root, {} as never, ledger);
+    expect(budgets).toEqual(expect.arrayContaining([expect.objectContaining({ growthCap: 1 })]));
+    await expect(settlePendingRepair(fixture.root, budgets)).resolves.toEqual({ kind: 'settled' });
+  });
+
+  it('records a PRD binding on the appended as-built receipt without adding its reopened id to growth accounting', async () => {
+    const fixture = await createAsBuiltRemediationCapFixture({
+      withPrdEvidence: true,
+      prdExistingTask: true,
+      plannerFindingIds: ['AB-1'],
+      plannerExistingTaskFindingIds: ['AB-2'],
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'route', target: 'build' });
+    const ledger = await readKickbackLedger(fixture.root);
+    expect(ledger.pendingRepair).toMatchObject({
+      prdAuditCriteria: ['S1.1'],
+      taskIds: ['rem-as-built-fix-ab-1'],
+    });
+    await expect(readPrdAuditHistory(fixture.root)).resolves.toMatchObject({
+      kind: 'present',
+      value: {
+        laps: [
+          expect.objectContaining({
+            attemptId: 'fixture-prd',
+            repairs: [
+              expect.objectContaining({
+                receiptId: ledger.pendingRepair!.receiptId,
+                criteria: ['S1.1'],
+                taskIds: ['1'],
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+  });
+
+  it('halts an appended PRD repair when recording its lap history fails', async () => {
+    prdAuditHistoryFailure.failRepairWrite = true;
+
+    const fixture = await createPrdAuditRemediationFixture({
+      taskCount: 12,
+      criteria: ['S2.1'],
+    });
+
+    expect(fixture.outcome).toMatchObject({ kind: 'halt', haltClass: 'needs-human' });
+    expect(fixture.outcome.detail).toContain('.pipeline/prd-audit-history.json');
+    expect(fixture.historyEvents).not.toContainEqual(expect.objectContaining({ cause: 'repair' }));
   });
 
   it('records no pending charge when the admitted task cannot be appended', async () => {

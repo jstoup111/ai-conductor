@@ -487,6 +487,17 @@ requirements as context for intent when a PRD exists (FR-7). Each finding carrie
 | `PLAN_GAP` | The criterion is unmet and no plan task owns the repair. | Halts for the operator when the unmet criterion is a happy-path scenario; for a negative-path or edge scenario it is recorded in the verdict and the shipped record and the feature may ship, unless operator configuration requires a halt (FR-14). |
 | `OVER_SCOPE` | Shipped behavior goes beyond the planned implementation, judged against intent — the PRD's Goals/Non-Goals and In/Out Scope when a PRD exists, otherwise the stories plus the plan's stated outcome (FR-9). | A widening within intent is self-accepted and recorded. A widening outside intent with no user-visible effect is recorded in the verdict and the shipped record and the feature ships. Every outside-visible finding is presented in one decision block. An explicit accept applies only through its immutable original source/case reference and a fresh relationship. A refusal remains blocking. When every blocking outside-visible finding is refused and no projection defect exists, a daemon run with `prd_audit` lap allowance left routes the refusals to `/remediate`, which must return removal/rework-only tasks bound to each decision (`rem-prd-audit-refusal-<decisionId>`); the tasks append to the plan and the feature kicks back to `build`, charged to the same `prd_audit` lap and growth caps as `FIXABLE`. Otherwise — a pending finding alongside the refusals, a non-daemon run, a spent lap, a malformed ledger, or an unusable or unbound plan — it halts as “refused — rework required”; a spent growth allowance at dispatch halts as `kickback-cap`. The refused decision block offers an explicit revision linked to that refusal, never an implicit acceptance. Legacy attributed evidence remains available for reconciliation, while malformed or unsupported legacy history stays visible and halts with recovery rather than being treated as absent. |
 
+#### Prior-lap history
+
+Each `prd_audit` lap is recorded in
+[`.pipeline/prd-audit-history.json`](../reference/artifacts.md#verdict-and-evidence-artifacts): its
+non-`PASS` findings, their dispositions, and the remediation repairs admitted for them. The next audit's
+projection carries every earlier lap, each repair task's current status, and the history file's digest,
+so the auditor sees what was found, decided, and repaired before. Prior laps are context only: the
+auditor judges every criterion on current evidence and never carries a prior grade, disposition, or
+repair forward as approval. The history is feature-local and cleared at the start of a fresh feature
+session.
+
 #### Waived PRD requirements
 
 A PRD requirement with no traced story criterion normally needs `PLAN_GAP` evidence. A requirement the

@@ -291,6 +291,7 @@ engine/plugin-manifest.ts -> filesystem
 engine/post-finish-shipped-record.ts -> filesystem
 engine/pr-body-region-store.ts -> filesystem
 engine/pr-labels.ts -> process
+engine/prd-audit-history.ts -> filesystem
 engine/prd-audit-projection.ts -> filesystem
 engine/prd-audit-verdict-store.ts -> filesystem
 engine/prd-widening-offers.ts -> clock

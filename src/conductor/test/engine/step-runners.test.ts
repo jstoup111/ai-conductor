@@ -4365,7 +4365,8 @@ TIER: M`,
     // interactive: false in mode='default'
     it('prd_audit: passes interactive: false in mode default (not in INTERACTIVE_STEPS)', async () => {
       const provider = createMockProvider();
-      const runner = new DefaultStepRunner(provider, 'session-1', '/tmp/project', {
+      const projectRoot = join(process.env.TMPDIR ?? tmpdir(), 'project');
+      const runner = new DefaultStepRunner(provider, 'session-1', projectRoot, {
         mode: 'default',
       });
 
@@ -4377,7 +4378,8 @@ TIER: M`,
 
     it('prd_audit: passes interactive: true in mode interactive (conversational, not one-shot)', async () => {
       const provider = createMockProvider();
-      const runner = new DefaultStepRunner(provider, 'session-1', '/tmp/project', {
+      const projectRoot = join(process.env.TMPDIR ?? tmpdir(), 'project');
+      const runner = new DefaultStepRunner(provider, 'session-1', projectRoot, {
         mode: 'interactive',
       });
 

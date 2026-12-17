@@ -56,6 +56,8 @@ import { toProviderId } from '../../src/execution/provider-catalog.js';
 type AuditedEventType = Exclude<ConductorEvent['type'], 'containment_check_unresolved'>;
 
 const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'not-audited-by-design'> = {
+  // Detailed PRD-audit evidence is persisted in the lap-history artifact, not the audit trail.
+  prd_audit_lap_recorded: 'not-audited-by-design',
   otel_spool_drop: 'not-audited-by-design',
   otel_spool_backlog: 'not-audited-by-design',
   daemon_backlog_snapshot: 'not-audited-by-design',
@@ -316,6 +318,16 @@ it('classifies remediation-closure judgements as intentionally outside the audit
 
 /** One minimally-valid fixture per `ConductorEvent` member, keyed by type. */
 const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, { type: K }> } = {
+  prd_audit_lap_recorded: {
+    type: 'prd_audit_lap_recorded',
+    step: 'prd_audit',
+    attemptId: 'attempt-1',
+    lap: 1,
+    cause: 'verdict',
+    findings: 0,
+    byGrade: { FIXABLE: 0, PLAN_GAP: 0, OVER_SCOPE: 0 },
+    byDisposition: { none: 0, record: 0, accept: 0, refuse: 0 },
+  },
   otel_spool_drop: {
     type: 'otel_spool_drop',
     signal: 'traces',

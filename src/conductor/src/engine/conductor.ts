@@ -389,6 +389,13 @@ import {
   readPrdAuditVerdict,
   type PersistedPrdAuditVerdict,
 } from './prd-audit-verdict-store.js';
+import {
+  clearPrdAuditHistory,
+  prdAuditRepairTaskIds,
+  recordPrdAuditLap,
+  recordPrdAuditRepair,
+  routedPrdAuditRepairTaskIds,
+} from './prd-audit-history.js';
 import { parsePlanTaskBodies, parsePlanTaskDoneWhen, parsePlanTaskPaths } from './plan-task-parse.js';
 import { runRemediationClosurePass } from './remediation-closure-judgement.js';
 import { AS_BUILT_VERDICT_CONTRACT_VERSION } from './as-built-contract.js';
@@ -462,6 +469,7 @@ import {
   countAuthoredTaskHeadings,
   type KickbackGateEntry,
   type chargeBuildReviewEffectInLedger,
+  type PendingRepair,
   type PlanGrowth,
 } from './kickback-ledger.js';
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
@@ -4310,6 +4318,21 @@ export class Conductor {
     return recordGateRepair(this.projectRoot, gate, { ...failure, observedAt: Date.now() });
   }
 
+  /** Record an admitted PRD repair only after its durable admission succeeds. */
+  private async recordAdmittedPrdAuditRepair(repair: {
+    readonly receiptId: string;
+    readonly criteria: readonly string[];
+    readonly taskIds: readonly string[];
+  }): Promise<void> {
+    if (repair.criteria.length === 0) return;
+    const verdict = await readPrdAuditVerdict(this.projectRoot);
+    if (verdict.kind !== 'present') return;
+    await recordPrdAuditLap(this.projectRoot, verdict.value, { emit: (event) => this.events.emit(event) });
+    await recordPrdAuditRepair(this.projectRoot, verdict.value.attemptId, repair, {
+      emit: (event) => this.events.emit(event),
+    });
+  }
+
   /** Read the current verdict and its authoritative story sections as one route decision. */
   private async routeCurrentPrdAuditPlanGaps(
     state: ConductState,
@@ -4384,6 +4407,7 @@ export class Conductor {
           recordedDispositions,
         },
         { attemptId: value.attemptId, codeStamp: value.codeStamp },
+        { events: this.events },
       );
     } catch {
       this.prdAuditProjectionRefusal = `Unable to record accepted PRD-audit PLAN_GAP findings in ${PRD_AUDIT_VERDICT_PATH}.`;
@@ -4970,6 +4994,7 @@ export class Conductor {
             recordedDispositions,
           },
           { attemptId: value.attemptId, codeStamp: value.codeStamp },
+          { events: this.events },
         );
       } catch {
         // D8's projection refusal is an evidentiary defect on the same
@@ -6007,6 +6032,10 @@ export class Conductor {
     // legitimate self-heal on an unrelated append plumbing gap.
     let appendAttempted = allTasks.length === 0;
     let appendedTaskIds: string[] = [];
+    let admittedPrdAuditRepair:
+      | { readonly receiptId: string; readonly criteria: readonly string[]; readonly taskIds: readonly string[] }
+      | undefined;
+    let admittedPendingRepair: PendingRepair | undefined;
 
     let prdAuditBudget: RemediationGateAppendBudget | undefined;
     let asBuiltBudget: RemediationGateAppendBudget | undefined;
@@ -6166,16 +6195,41 @@ export class Conductor {
             }),
       };
       if (Object.keys(charges).length > 0) {
-        const prdAuditCriteria = prdAuditCriteriaForGapIds([
-          ...admittedGaps.map((gap) => gap.id),
-          ...resolvedExistingTaskIdsByGapId.keys(),
-        ]);
-        await recordPendingRepair(this.projectRoot, {
+        // Existing-task bindings have not crossed their own admission boundary
+        // yet.  The append receipt records only the work actually admitted by
+        // this transaction; successful existing-task admission extends this
+        // same receipt below.
+        const prdAuditCriteria = prdAuditCriteriaForGapIds(
+          [...(appendedTaskIdsByGapId ?? new Map<string, readonly string[]>())]
+            .filter(([, taskIds]) => taskIds.length > 0)
+            .map(([gapId]) => gapId),
+        );
+        const pendingRepair = {
           receiptId: randomUUID(),
           charges,
           taskIds: appendedTaskIds,
           ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
-        });
+        };
+        try {
+          await recordPendingRepair(this.projectRoot, pendingRepair);
+          admittedPendingRepair = pendingRepair;
+          if (pendingRepair.prdAuditCriteria !== undefined) {
+            admittedPrdAuditRepair = {
+              receiptId: pendingRepair.receiptId,
+              criteria: pendingRepair.prdAuditCriteria,
+              taskIds: pendingRepair.taskIds,
+            };
+            // A pending receipt is an admitted append. Persist its lap repair
+            // before any sibling, routing, or existing-task path can exit.
+            await this.recordAdmittedPrdAuditRepair(admittedPrdAuditRepair);
+          }
+        } catch (error) {
+          const detail =
+            `appended remediation could not record its pending repair for ${pendingRepair.receiptId}: ` +
+            `${error instanceof Error ? error.message : String(error)}`;
+          await reportRefusal(detail);
+          return { kind: 'halt', haltClass: 'needs-human', detail };
+        }
       }
     }
     if (boundExistingAsBuiltFindings.size > 0) {
@@ -6408,6 +6462,16 @@ export class Conductor {
                   ? routingFenceHalt(admission.detail)
                   : { kind: 'halt', haltClass: 'needs-human', detail: admission.detail };
               }
+              const criteria = prdAuditCriteriaForGapIds(routedFixes.map((gap) => gap.id));
+              if (criteria.length > 0) {
+                await this.recordAdmittedPrdAuditRepair({
+                  // The round identifier is the stable receipt identity until
+                  // dispatch settles the route receipt.
+                  receiptId: roundId,
+                  criteria,
+                  taskIds: routedPrdAuditRepairTaskIds(routed),
+                });
+              }
               return {
                 kind: 'route',
                 target: 'build',
@@ -6615,12 +6679,21 @@ export class Conductor {
         if (Object.keys(pendingCharges).length > 0 && appendedTaskIds.length === 0) {
           try {
             const prdAuditCriteria = prdAuditCriteriaForGapIds(resolvedExistingTaskIdsByGapId.keys());
-            await recordPendingRepair(this.projectRoot, {
+            const pendingRepair = {
               receiptId: admission.obligation.id,
               charges: pendingCharges,
               taskIds: boundTaskIds,
               ...(prdAuditCriteria.length > 0 ? { prdAuditCriteria } : {}),
-            });
+            };
+            await recordPendingRepair(this.projectRoot, pendingRepair);
+            admittedPendingRepair = pendingRepair;
+            if (pendingRepair.prdAuditCriteria !== undefined) {
+              admittedPrdAuditRepair = {
+                receiptId: pendingRepair.receiptId,
+                criteria: pendingRepair.prdAuditCriteria,
+                taskIds: pendingRepair.taskIds,
+              };
+            }
           } catch (error) {
             const detail =
               `existing-task remediation ${refusalContext} could not record its pending repair ` +
@@ -6628,6 +6701,58 @@ export class Conductor {
             await reportRefusal(detail);
             return { kind: 'halt', haltClass: 'needs-human', detail };
           }
+        }
+        const existingPrdAuditCriteria = prdAuditCriteriaForGapIds(resolvedExistingTaskIdsByGapId.keys());
+        const boundPrdAuditTaskIds = prdAuditRepairTaskIds(
+          [],
+          [...resolvedExistingTaskIdsByGapId]
+            .filter(([gapId]) => prdAuditCriteriaForGapIds([gapId]).length > 0)
+            .flatMap(([, taskIds]) => taskIds),
+        );
+        if (existingPrdAuditCriteria.length > 0) {
+          if (admittedPendingRepair !== undefined) {
+            // Receipt task ids define pending plan growth. Reopened tasks are
+            // already authored, so retain appended-only ids here; the lap
+            // history below is the record that names both kinds of repair.
+            admittedPendingRepair = {
+              ...admittedPendingRepair,
+              prdAuditCriteria: [
+                ...new Set([...(admittedPendingRepair.prdAuditCriteria ?? []), ...existingPrdAuditCriteria]),
+              ],
+            };
+            try {
+              await recordPendingRepair(this.projectRoot, admittedPendingRepair);
+            } catch (error) {
+              const detail =
+                `existing-task remediation ${refusalContext} could not extend its pending repair ` +
+                `for ${admission.obligation.id}: ${error instanceof Error ? error.message : String(error)}`;
+              await reportRefusal(detail);
+              return { kind: 'halt', haltClass: 'needs-human', detail };
+            }
+          }
+          admittedPrdAuditRepair =
+            admittedPrdAuditRepair === undefined
+              ? admittedPendingRepair === undefined
+                ? undefined
+                : {
+                    receiptId: admittedPendingRepair.receiptId,
+                    criteria: existingPrdAuditCriteria,
+                    taskIds: boundPrdAuditTaskIds,
+                  }
+              : {
+                  ...admittedPrdAuditRepair,
+                  criteria: [...new Set([...admittedPrdAuditRepair.criteria, ...existingPrdAuditCriteria])],
+                  taskIds: prdAuditRepairTaskIds(admittedPrdAuditRepair.taskIds, boundPrdAuditTaskIds),
+                };
+        }
+        try {
+          if (admittedPrdAuditRepair !== undefined) await this.recordAdmittedPrdAuditRepair(admittedPrdAuditRepair);
+        } catch (error) {
+          const detail =
+            `existing-task remediation ${refusalContext} could not record its pending repair ` +
+            `for ${admission.obligation.id}: ${error instanceof Error ? error.message : String(error)}`;
+          await reportRefusal(detail);
+          return { kind: 'halt', haltClass: 'needs-human', detail };
         }
         // A replay must use the boundary captured before the original
         // re-stage, never the post-re-stage snapshot from this invocation.
@@ -9010,6 +9135,54 @@ export class Conductor {
       await clearKickbackLedger(this.projectRoot).catch(() => {
         // Missing/unwritable ledger file — nothing to clear.
       });
+      try {
+        await clearPrdAuditHistory(this.projectRoot);
+      } catch (error) {
+        const detail =
+          `could not clear .pipeline/prd-audit-history.json before starting a fresh feature session: ` +
+          `${error instanceof Error ? error.message : String(error)}`;
+        // initializeRunState stamps the fresh-session marker before this
+        // boundary. Remove only that stamp so a later dispatch repeats the
+        // isolation cleanup instead of resuming with another feature's laps.
+        const correction = this.stateStore.applyCorrection;
+        if (correction !== undefined) {
+          const result = await correction.call(this.stateStore, {
+            name: 'retry failed PRD audit history cleanup',
+            deletions: [
+              {
+                field: 'run_started_at',
+                expected: state.run_started_at,
+                intent: 'retry failed PRD audit history cleanup',
+              },
+            ],
+            mutations: [],
+            privileged: true,
+          });
+          if ('message' in result) {
+            await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
+            return;
+          }
+          delete state.run_started_at;
+          this.persistedStateSnapshot = { ...state };
+        } else {
+          const retryState = { ...state };
+          delete retryState.run_started_at;
+          const result = await this.stateStore.replace({
+            intent: 'retry failed PRD audit history cleanup',
+            next: retryState,
+            privileged: true,
+          });
+          if ('message' in result) {
+            await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
+            return;
+          }
+          delete state.run_started_at;
+          this.persistedStateSnapshot = { ...state };
+        }
+        await this.writeHaltMarker(detail + '\n', 'needs-human');
+        await this.emitLoopHalt(detail);
+        return;
+      }
     }
 
     // Load task evidence sidecar for durable no-evidence counter (Task 12).
@@ -14967,12 +15140,12 @@ export class Conductor {
                         },
                         dispatchRunId,
                       );
-                    } catch {
+                    } catch (error) {
                       // Append-side mechanical faults (e.g. a decision id that
                       // cannot reduce to an addressable H9 task id) must not
                       // surface as a generic conductor error: keep the round
                       // recoverable through the refused over-scope block below.
-                      outcome = undefined;
+                      outcome = thrownRefusalRoundFault(error);
                     }
                     if (outcome?.kind === 'route') {
                       const route = outcome;
