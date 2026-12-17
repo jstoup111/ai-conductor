@@ -141,7 +141,10 @@ describe('daemon feature provider-event persistence', () => {
           ) => featureEvents.emit({ type: 'provider_attempt', step, ...attempt }),
           warn: (
             _message: string,
-            transition: Extract<ConductorEvent, { type: 'provider_fallback' | 'session_policy' }>,
+            transition: Extract<
+              ConductorEvent,
+              { type: 'provider_fallback' | 'session_policy' | 'ship_validator_fallback' }
+            >,
           ) => featureEvents.emit(transition),
         };
         const statePath = join(featureA, '.pipeline', 'conduct-state.json');

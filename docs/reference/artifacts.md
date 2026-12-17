@@ -602,7 +602,7 @@ Agent-authored, engine-validated. Alphabetized.
 | `intake-outcomes.md` | Staged intake outcomes | `engineer/outcome-staging.ts` |
 | `manual-test-results.md` | Per-story PASS/WARN/FAIL rows. The recorder stamps attempts containing exact `WARN` cells with `<!-- manual-test:warning -->`; WARN is visible but non-blocking. The gate fails on any FAIL row in the latest attempt, and on an mtime older than session start | `manual-test` skill |
 | `manual-test-fail-evidence.json` | Failure detail for the above | engine |
-| `manual-test-code-stamp.json` | The HEAD sha the manual test was formed against when available, plus the engine-stamped `runId` for its latest dispatch | engine |
+| `manual-test-code-stamp.json` | The revision captured when the latest manual-test dispatch was admitted (never re-derived at settlement), plus that dispatch's engine-stamped `runId`. When the stamp no longer preserves the verdict, the gate reports it as formed against invalidated code and its FAIL rows are not routed | engine |
 | `per-task-floor.json` | Per-task commit-floor telemetry | `step-runners.ts` |
 | `prd-audit.json` | Gate authority: `{ attemptId, codeStamp, complete, judgment, diagnostics[], recordedDispositions[] }`. `judgment` is the validated reviewer result, contract `version: 'v1'`: `criterionJudgments[]` (`criterion: { storyId, ordinal }`, engine-resolved `criterionId`, `grade` `PASS`\|`FIXABLE`\|`PLAN_GAP`\|`OVER_SCOPE`, `evidence`, `rationale`, `requirementAssociations[] { path, requirementId }`, `evidenceTaskIds[]`, plus `ownerTaskId` for `FIXABLE` or `intentRelation` `within`\|`outside-harmless`\|`outside-visible` for `OVER_SCOPE`) and `noOwnerObservations[]` (`OVER_SCOPE` only, with an engine-minted `NC-N` `presentationOrdinal`). `complete: false` keeps rejected-judgment `diagnostics`. `codeStamp` is the reviewed `HEAD`; `attemptId` is the dispatch's run identity. `recordedDispositions` are engine-derived routing projections, never reviewer or operator authority. Exact keys are enforced on read; an unknown version or envelope reads as unreadable. Written atomically. | engine (`prd_audit` step) |
 | `prd-audit.md` | Human-readable rendering of `prd-audit.json`: status, attempt, code stamp, criterion judgments, no-owner observations, diagnostics, and recorded dispositions. No reader treats it as a verdict. | engine |
@@ -671,6 +671,8 @@ To clear a halt safely, use the procedure in
 | `audit-trail/events.jsonl` | A separate ledger with a different shape | See below |
 | `transcripts/<step>/<runId>-a<attempt>[-<member>]-<provider>/` | Sanitized, allowlisted provider session transcripts captured before a self-host provider home is removed | Self-host only. Pruned after a step completes with progress; otherwise retained, capped at 20 captures / 1 GiB per worktree. Read with [`ai-conductor transcripts`](cli.md#ai-conductor-transcripts); see [provider transcripts](../guides/self-hosting.md#provider-transcripts) |
 | `validator-residue/<source>-<timestamp>/` | Untracked, non-ignored files that appeared in the product tree during a validation-group dispatch (`manual_test`, `prd_audit`, `architecture_review_as_built`), moved here with their relative paths preserved. `<source>` is the step name for a serial dispatch or `validation` for a grouped round | The engine lists untracked paths before the dispatch and moves only new ones afterwards, emitting `validator_residue_quarantined`. If the baseline or move cannot run (Git unavailable, destination not ignored, a path no longer confirmed untracked), it logs `WARNING: validator residue …` and leaves every file in place; the validator's own result is unchanged. Inspect or delete by hand; nothing reads it |
+| `fallback-validator-handoffs/` | `<id>.json` per captured SHIP-validator product edit set (dispatch revision, ordered binary diffs, untracked entries), plus a `build-inbox/` for the flat BUILD. Routed handoffs are delivered under `children/<host>/fallback-validator-handoffs/<round>/` | Written when a [fallback validator](steps.md#validator-write-protection) leaves product edits; a pending entry blocks every post-BUILD step until BUILD receives it. Do not delete by hand: the edits exist nowhere else |
+| `fallback-validator-recovery/` | `<id>.json` recovery record for a fallback checkout whose capture has not been verified | Written before the validator starts; removed after a verified capture. A remaining record is retried before any validator retry or SHIP progression |
 | `manual-test-evidence/` | Screenshots, reports, and logs written by the [`manual-test`](../../skills/manual-test/SKILL.md) skill | Skill-owned; keeps evidence out of the product tree |
 | `otel.jsonl` | OTLP-JSON, one batch per line | Default file-transport target. Off unless the `otel:` config block is present. For daemon runs, each feature writes its own worktree `.pipeline/otel.jsonl`. Append-only, unbounded |
 | `conduct.log` | Session narrative | Written only by the legacy bash CLI; `ai-conductor` never writes it. Read by `rate-limit-wait.sh` |
@@ -916,7 +918,12 @@ feature without children; `rebase_skipped_for_stack` remains in the union for ol
 longer emitted. Any feature may persist `push_lease_refused` (`ref`, `expected`, `actual`) when an
 engine force push finds the remote tip differs from the recorded pushed tip. Any feature may persist
 `validator_residue_quarantined` (`source`, `paths`, `directory`) when a validation dispatch's new
-untracked files are moved under `.pipeline/validator-residue/`. `EventPersister` writes the event types marked
+untracked files are moved under `.pipeline/validator-residue/`. Any feature may persist
+`ship_validator_fallback` (`step`, `provider`, `reason`) when a SHIP validator launches without
+write protection, and `ship_validator_handoff` (`phase: captured` with `handoffId`, `step`,
+`revision`, `transitions`, `additions`; or `phase: delivered` with `handoffId` and, for a routed
+owner, `host` and `roundId`); see [validator write protection](steps.md#validator-write-protection).
+`EventPersister` writes the event types marked
 `persist: true` in `event-sinks.ts`; common persisted types include:
 
 `land_gate_rejected`, `contained_live_checkout_drift`, `self_host_containment_verdict`, `self_host_boundary_fingerprint`, `containment_check_unresolved`,
@@ -936,7 +943,7 @@ untracked files are moved under `.pipeline/validator-residue/`. `EventPersister`
 `provider_transcripts_captured`, `provider_transcripts_harvest_failed`, `provider_transcripts_retained`,
 `provider_transcripts_pruned`, `provider_transcripts_evicted`, `provider_transcripts_retention_failed`,
 `feature_usage_total`,
-`provider_fallback`, `session_policy`, `step_retry`, `checkpoint_reached`, `recovery_needed`,
+`provider_fallback`, `ship_validator_fallback`, `ship_validator_handoff`, `session_policy`, `step_retry`, `checkpoint_reached`, `recovery_needed`,
 `gate_blocked`, `tier_skip`, `config_skip`, `navigation_back`, `rate_limit`, `provider_suppressed`, `session_reset`,
 `credentials_park`, `operator_park_boundary`, `preemption_boundary`, `credentials_park_progress`,
 `finish_publication_transition`, `finish_publication_blocked`, `finish_publication_disposition`,

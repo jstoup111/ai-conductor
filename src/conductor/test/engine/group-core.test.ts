@@ -552,6 +552,15 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
     const sessions = new ProviderSessionStore({
       createSessionId: () => sessionIds.shift()!,
     });
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'claude',
+        provider,
+        policy: CLAUDE_MODEL_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
+      },
+    ]);
     const runner = new DefaultStepRunner(provider, 'captured-session', '/tmp/project', {
       mode: 'interactive',
       config: {
@@ -564,17 +573,21 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
         },
       },
       sessionStore: sessions,
-      providerRuntimes: new ProviderRuntimeSet([
-        {
-          key: 'claude',
-          provider,
-          policy: CLAUDE_MODEL_POLICY,
-          builtIn: true,
-          availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
-        },
-      ]),
+      providerRuntimes: runtimes,
       configuredProviders: ['claude'],
       providerExecutor,
+      providerExecution: {
+        configuredProviders: ['claude'],
+        runtimes,
+        sessions,
+        prepareCandidateSelfHost: async () => ({
+          executable: 'test-provider',
+          env: {},
+          args: [],
+          shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
+          teardown: async () => {},
+        }),
+      },
     });
 
     await runGroupBranch(
@@ -704,6 +717,24 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
         legacyCreated: await legacySession.isSessionCreated(),
       };
       const beginBranch = vi.spyOn(sessions, 'beginBranch');
+      const runtimes = new ProviderRuntimeSet([
+        {
+          key: 'claude',
+          provider: provider(claudeDispatch),
+          nativeSchemaCapability: { nativeOutputSchema: true },
+          policy: CLAUDE_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
+        },
+        {
+          key: 'codex',
+          provider: provider(codexDispatch),
+          nativeSchemaCapability: { nativeOutputSchema: true },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
       const runner = new DefaultStepRunner(provider(capturedDispatch), 'captured-session', '/tmp/project', {
         mode: 'interactive',
         config: {
@@ -719,25 +750,20 @@ describe('group-core: runGroupBranch (per-branch skill dispatch + fresh sessions
           args[0] === 'rev-parse' && args[1] === 'HEAD'
             ? { exitCode: 0, stdout: 'head\n', stderr: '' }
             : { exitCode: 1, stdout: '', stderr: 'unexpected git command' },
-        providerRuntimes: new ProviderRuntimeSet([
-          {
-            key: 'claude',
-            provider: provider(claudeDispatch),
-            nativeSchemaCapability: { nativeOutputSchema: true },
-            policy: CLAUDE_MODEL_POLICY,
-            builtIn: true,
-            availability: new ModelAvailability(CLAUDE_MODEL_POLICY.modelFallbackLadder),
-          },
-          {
-            key: 'codex',
-            provider: provider(codexDispatch),
-            nativeSchemaCapability: { nativeOutputSchema: true },
-            policy: CODEX_MODEL_POLICY,
-            builtIn: true,
-            availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-          },
-        ]),
+        providerRuntimes: runtimes,
         configuredProviders: ['claude', 'codex'],
+        providerExecution: {
+          configuredProviders: ['claude', 'codex'],
+          runtimes,
+          sessions,
+          prepareCandidateSelfHost: async () => ({
+            executable: 'test-provider',
+            env: {},
+            args: [],
+            shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
+            teardown: async () => {},
+          }),
+        },
       });
       const members = {
         manual: {

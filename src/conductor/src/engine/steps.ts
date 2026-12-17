@@ -348,6 +348,9 @@ export const VALIDATION_GROUP: StepGroup = {
   members: ['manual_test', 'prd_audit', 'architecture_review_as_built'],
 };
 
+/** The registered validators that make up the SHIP validation group. */
+export const SHIP_VALIDATOR_STEPS = new Set<StepName>(VALIDATION_GROUP.members);
+
 /**
  * Registry of built-in concurrent groups, keyed by group name. Ordinary
  * serial steps have no entry here (and no group involvement at all) — only
@@ -465,14 +468,9 @@ export function shouldSkipForTrack(step: StepName, track: Track | undefined): bo
  * sparingly; most steps are still meaningful on a freshly-scaffolded
  * codebase.
  */
-const STEPS_SKIPPED_WHEN_NEW: ReadonlySet<StepName> = new Set<StepName>([
-  'assess',
-]);
+const STEPS_SKIPPED_WHEN_NEW: ReadonlySet<StepName> = new Set<StepName>(['assess']);
 
-export function shouldSkipForBootstrapMode(
-  step: StepName,
-  mode: BootstrapMode | undefined,
-): boolean {
+export function shouldSkipForBootstrapMode(step: StepName, mode: BootstrapMode | undefined): boolean {
   if (mode !== 'new') return false;
   return STEPS_SKIPPED_WHEN_NEW.has(step);
 }
@@ -496,24 +494,17 @@ export function shouldSkipForUpstreamSkip(
 }
 
 export function getSkippableSteps(tier: ComplexityTier): StepName[] {
-  return ALL_STEPS
-    .filter((s) => s.skippableForTiers.includes(tier))
-    .map((s) => s.name);
+  return ALL_STEPS.filter((s) => s.skippableForTiers.includes(tier)).map((s) => s.name);
 }
 
-export type FeatureDeclarabilityResult =
-  | { ok: true }
-  | { ok: false; step: string; reason: 'not-declarable' };
+export type FeatureDeclarabilityResult = { ok: true } | { ok: false; step: string; reason: 'not-declarable' };
 
 /**
  * Returns whether a feature's merged DECIDE marker may declare this step
  * inapplicable. Only explicitly opted-in built-ins qualify; custom steps are
  * always rejected, including before a name could be looked up as a built-in.
  */
-export function isFeatureDeclarable(
-  name: string,
-  customStepNames: readonly string[],
-): FeatureDeclarabilityResult {
+export function isFeatureDeclarable(name: string, customStepNames: readonly string[]): FeatureDeclarabilityResult {
   if (customStepNames.includes(name)) {
     return { ok: false, step: name, reason: 'not-declarable' };
   }

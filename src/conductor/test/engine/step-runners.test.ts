@@ -1509,6 +1509,17 @@ describe('DefaultStepRunner', () => {
       invoke,
     };
     const sessions = new ProviderSessionStore();
+    const runtimes = new ProviderRuntimeSet([
+      {
+        key: 'claude',
+        provider,
+        lifecycleCapability: provider.lifecycleCapability,
+        nativeSchemaCapability: { nativeOutputSchema: true },
+        policy: CLAUDE_POLICY,
+        builtIn: true,
+        availability: new ModelAvailability(CLAUDE_POLICY.modelFallbackLadder),
+      },
+    ]);
     const runner = new DefaultStepRunner(provider, 'session', projectDir, {
       gitRunner: async (args) =>
         args[0] === 'rev-parse' && args[1] === 'HEAD'
@@ -1516,18 +1527,15 @@ describe('DefaultStepRunner', () => {
           : { exitCode: 1, stdout: '', stderr: 'unexpected git command' },
       providerExecution: {
         configuredProviders: ['claude'],
-        runtimes: new ProviderRuntimeSet([
-          {
-            key: 'claude',
-            provider,
-            lifecycleCapability: provider.lifecycleCapability,
-            nativeSchemaCapability: { nativeOutputSchema: true },
-            policy: CLAUDE_POLICY,
-            builtIn: true,
-            availability: new ModelAvailability(CLAUDE_POLICY.modelFallbackLadder),
-          },
-        ]),
+        runtimes,
         sessions,
+        prepareCandidateSelfHost: async () => ({
+          executable: 'test-provider',
+          env: {},
+          args: [],
+          shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
+          teardown: async () => {},
+        }),
       },
     });
 
@@ -2950,6 +2958,18 @@ describe('DefaultStepRunner', () => {
       sessionStore: sessions,
       providerRuntimes: runtimes,
       configuredProviders: ['claude', 'codex'],
+      providerExecution: {
+        configuredProviders: ['claude', 'codex'],
+        runtimes,
+        sessions,
+        prepareCandidateSelfHost: async () => ({
+          executable: 'test-provider',
+          env: {},
+          args: [],
+          shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
+          teardown: async () => {},
+        }),
+      },
     });
     const observed: Array<{ step: StepName; prompt: string }> = [];
 

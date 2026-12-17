@@ -55,7 +55,7 @@ import type {
 import { listCommitsWithTrailers } from './autoheal.js';
 import { readOperatorReseals } from './protected-artifact-seal.js';
 import { parseScopeTrailers } from './scope-trailer.js';
-import { ALL_STEPS, buildStepRegistry, getStepDefinition, tryGetStepIndex } from './steps.js';
+import { ALL_STEPS, buildStepRegistry, getStepDefinition, SHIP_VALIDATOR_STEPS, tryGetStepIndex } from './steps.js';
 import {
   resolveStepConfig,
   phaseForStep,
@@ -301,6 +301,7 @@ import {
 } from './build-review-scoped-run.js';
 import { resolveProviderModelPolicy, type ProviderModelPolicy } from './provider-model-policy.js';
 import type { ProviderSessionScope, ProviderSessionStore } from './provider-session.js';
+import { prepareShipValidatorFallbackCheckout } from './routing/host-region-entry.js';
 import {
   buildProviderAttemptMetadata,
   executeProviderCandidates,
@@ -1188,6 +1189,33 @@ export class DefaultStepRunner implements StepRunner {
     return this.worktreeLifecycle ? this.worktreeLifecycle.run(work) : work();
   }
 
+  /**
+   * The one place a dispatch learns how its SHIP validator falls back.  Every
+   * provider dispatch of this runner — ordinary, structured one-shot, serial,
+   * grouped or retried, self-host or not — spreads this same value, so no path
+   * can launch a validator without a fallback and no other step can obtain one.
+   */
+  private shipValidatorFallbackOption(
+    step: StepName,
+  ): Pick<ExecuteProviderCandidatesInput, 'prepareShipValidatorFallback'> {
+    if (!SHIP_VALIDATOR_STEPS.has(step)) return {};
+    return {
+      prepareShipValidatorFallback: (candidate, identity) =>
+        // Creating and removing the checkout both rewrite the shared .git.
+        this.mutateWorktree(() =>
+          prepareShipValidatorFallbackCheckout({
+            worktree: this.projectDir,
+            step: candidate.step,
+            providerKey: candidate.providerKey,
+            runId: identity.runId ?? this.runId,
+            attempt: identity.attempt,
+            nonce: randomUUID(),
+            ...(this.events === undefined ? {} : { emitter: this.events }),
+          }),
+        ).then((checkout) => ({ ...checkout, release: () => this.mutateWorktree(() => checkout.release()) })),
+    };
+  }
+
   private nextAuxiliaryTranscriptCaptureAttempt(step: StepName): number {
     const next = (this.auxiliaryTranscriptCaptureAttempts.get(step) ?? 0) + 1;
     this.auxiliaryTranscriptCaptureAttempts.set(step, next);
@@ -1661,6 +1689,11 @@ export class DefaultStepRunner implements StepRunner {
       }
       const featurePlanPath =
         this.planPathOverride ?? (await resolveFeaturePlanPath(this.projectDir, this.featureDesc || undefined));
+      const dispatchHeadResult = await this.gitRunner(['rev-parse', 'HEAD']);
+      const dispatchHead =
+        dispatchHeadResult.exitCode === 0 && dispatchHeadResult.stdout.trim().length > 0
+          ? dispatchHeadResult.stdout.trim()
+          : null;
       const projection = await buildAsBuiltProjection(
         this.projectDir,
         undefined,
@@ -1726,6 +1759,7 @@ export class DefaultStepRunner implements StepRunner {
           ) {
             return this.toStepRunResult(step, result);
           }
+          if (!result.success) return this.toStepRunResult(step, result);
           if (result.structuredResultFailure !== undefined || result.finalStructuredResult === undefined) {
             return {
               ...this.toStepRunResult(step, result),
@@ -1750,7 +1784,18 @@ export class DefaultStepRunner implements StepRunner {
             };
           }
           const head = await this.gitRunner(['rev-parse', 'HEAD']);
-          const codeStamp = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
+          const currentHead = head.exitCode === 0 && head.stdout.trim().length > 0 ? head.stdout.trim() : null;
+          // A production dispatch always has a Git revision. Keep the legacy
+          // unstamped fixture/adapter path intact, but never persist an
+          // authority result when a known dispatch revision changed in flight.
+          if (dispatchHead !== null && currentHead !== dispatchHead) {
+            return {
+              ...this.toStepRunResult(step, result),
+              success: false,
+              output: `reviewed HEAD moved during architecture_review_as_built review (projected ${dispatchHead}, current ${currentHead ?? 'unavailable'})`,
+            };
+          }
+          const codeStamp = dispatchHead ?? currentHead;
           const attemptId = opts?.runId ?? this.runId;
           await persistAsBuiltVerdict(this.projectDir, stampAsBuiltFindingIds(references.verdict, attemptId), {
             attemptId,
@@ -2065,6 +2110,7 @@ export class DefaultStepRunner implements StepRunner {
             prepareCandidateSelfHost:
               this.providerExecutionContext?.prepareCandidateSelfHost ?? this.prepareCandidateSelfHost,
             onPreparationRevoked,
+            ...this.shipValidatorFallbackOption(step),
             prepareManagedSessionObservation: this.providerExecutionContext?.prepareManagedSessionObservation,
             onAttempt: this.providerAttempt,
             onCandidateStart: this.providerCandidateStart,
@@ -2177,6 +2223,7 @@ export class DefaultStepRunner implements StepRunner {
           prepareCandidateSelfHost:
             this.providerExecutionContext?.prepareCandidateSelfHost ?? this.prepareCandidateSelfHost,
           onPreparationRevoked,
+          ...this.shipValidatorFallbackOption(request.step),
           prepareManagedSessionObservation: this.providerExecutionContext?.prepareManagedSessionObservation,
           onAttempt: this.providerAttempt,
           onCandidateStart: this.providerCandidateStart,
@@ -2484,11 +2531,21 @@ export class DefaultStepRunner implements StepRunner {
       step === 'finish' && result.success ? parseFinishPrProseJudgment(result.output) : undefined;
     return {
       success: result.success,
-      ...(result.output ? { output: result.output } : {}),
+      ...(result.shipValidatorCaptureFailure
+        ? {
+            output:
+              `SHIP validator ${step} fallback edits could not be captured: ${result.shipValidatorCaptureFailure.reason}. ` +
+              `The fallback checkout is retained at ${result.shipValidatorCaptureFailure.cwd}.`,
+          }
+        : result.output
+          ? { output: result.output }
+          : {}),
       ...(result.providerTimeout ? { providerTimeout: result.providerTimeout } : {}),
       ...(result.exitFacts !== undefined ? { exitFacts: result.exitFacts } : {}),
       provider: result.actualProvider ?? result.preferredProvider,
-      ...(result.finalStructuredResult === undefined ? {} : { finalStructuredResult: result.finalStructuredResult }),
+      ...(result.shipValidatorCaptureFailure || result.finalStructuredResult === undefined
+        ? {}
+        : { finalStructuredResult: result.finalStructuredResult }),
       ...(publicationDisposition !== undefined ? { publicationDisposition } : {}),
       ...(result.authFailure ? { authFailure: true } : {}),
       ...(result.commandUnresolved

@@ -2,9 +2,10 @@ import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
 
 // Covers: task:3, task:5, task:6, task:13, task:14, task:15
 import { execFile } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -102,7 +103,7 @@ function runner(
   root: string,
   result: InvokeResult,
   native = true,
-  providerExecution?: Pick<ProviderExecutionContext, 'prepareCandidateSelfHost'>,
+  providerExecution?: Pick<ProviderExecutionContext, 'prepareCandidateSelfHost' | 'warn'>,
   mode: 'auto' | 'interactive' = 'auto',
   gitRunner?: GitRunner,
   onInvoke?: () => void,
@@ -134,16 +135,28 @@ function runner(
       providerRuntimes: runtimes,
       sessionStore,
       ...(gitRunner === undefined ? {} : { gitRunner }),
-      ...(providerExecution === undefined
-        ? {}
-        : {
-            providerExecution: {
-              configuredProviders: ['claude'],
-              runtimes,
-              sessions: sessionStore,
-              ...providerExecution,
-            },
-          }),
+      providerExecution: {
+        configuredProviders: ['claude'],
+        runtimes,
+        sessions: sessionStore,
+        // Ordinary unit fixtures use the provider seam, not a real child process.
+        // Supply the required SHIP launch boundary explicitly.
+        prepareCandidateSelfHost: async () => {
+          const home = join(root, '.daemon', 'scratch', 'codex');
+          mkdirSync(home, { recursive: true });
+          return {
+            executable: 'test-provider',
+            env: { CODEX_HOME: home },
+            args: [],
+            scratchRoot: root,
+            // The fixture models a launch whose write protection is proven,
+            // so the validator runs in the feature worktree itself.
+            shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
+            teardown: async () => {},
+          };
+        },
+        ...providerExecution,
+      },
     }),
   };
 }
@@ -167,6 +180,23 @@ function codexRunner(root: string, provider: LLMProvider, mode: 'auto' | 'intera
     configuredProviders: ['codex'],
     providerRuntimes: runtimes,
     sessionStore: new ProviderSessionStore(),
+    providerExecution: {
+      configuredProviders: ['codex'],
+      runtimes,
+      sessions: new ProviderSessionStore(),
+      prepareCandidateSelfHost: async () => {
+        const home = join(root, '.daemon', 'scratch', 'codex');
+        mkdirSync(home, { recursive: true });
+        return {
+          executable: 'test-provider',
+          env: { CODEX_HOME: home },
+          args: [],
+          scratchRoot: root,
+          shipValidatorProtection: { kind: 'protected' as const, evidence: 'unit fixture: no child process runs' },
+          teardown: async () => rm(home, { recursive: true, force: true }),
+        };
+      },
+    },
   });
 }
 
@@ -738,6 +768,41 @@ describe('PRD audit typed provider dispatch', () => {
       await expectNoVerdict(root);
     },
   );
+
+  // Covers: task:2
+  it('runs the structured audit in its own checkout when no write protection is proven, and settles its verdict', async () => {
+    const root = await fixture();
+    const order: string[] = [];
+    const { invoke, runner: subject } = runner(
+      root,
+      { success: true, output: 'done', finalStructuredResult: passingJudgment } as InvokeResult,
+      true,
+      {
+        // No candidate preparation at all: the non-self-host default.
+        prepareCandidateSelfHost: undefined,
+        warn: (_message, transition) => {
+          if (transition.type === 'ship_validator_fallback') order.push(`warned ${transition.step}`);
+        },
+      },
+      'auto',
+      undefined,
+      () => order.push('launched'),
+    );
+
+    await expect(subject.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
+
+    // The one-shot dispatch launched once, after its warning, in a checkout
+    // of its own rather than the feature worktree.
+    expect(order).toEqual(['warned prd_audit', 'launched']);
+    expect(invoke).toHaveBeenCalledOnce();
+    const cwd = invoke.mock.calls[0]![0].cwd!;
+    expect(cwd.startsWith(join(root, '.daemon', 'fallback-validators'))).toBe(true);
+    expect(cwd).toContain(`${sep}prd_audit${sep}`);
+    // Its validated verdict is persisted for the group owner in this attempt.
+    await expect(access(join(root, PRD_AUDIT_VERDICT_PATH))).resolves.toBeUndefined();
+    const { stdout } = await execFileAsync('git', ['-C', root, 'worktree', 'list', '--porcelain']);
+    expect(stdout).not.toContain('fallback-validators');
+  });
 
   it('returns typed setup exhaustion without an invocation or accepted audit', async () => {
     const root = await fixture();

@@ -40,9 +40,15 @@ vi.mock('../../../src/engine/routing/route-record-store.js', async (importOrigin
       return {
         kind: 'record' as const,
         record: seams.createdRecord ?? {
-          roundId: 'r1', kind: 'audit' as const, phase: 'prepared' as const,
-          items: [], allocation: {}, hosts: { 1: 'pending' as const }, currentHostIndex: 0,
-          receipt: { laps: {}, growth: 0, taskless: {}, echo: {}, acks: {} }, outbox: [],
+          roundId: 'r1',
+          kind: 'audit' as const,
+          phase: 'prepared' as const,
+          items: [],
+          allocation: {},
+          hosts: { 1: 'pending' as const },
+          currentHostIndex: 0,
+          receipt: { laps: {}, growth: 0, taskless: {}, echo: {}, acks: {} },
+          outbox: [],
         },
       };
     }),
@@ -77,9 +83,11 @@ vi.mock('../../../src/engine/routing/round-receipt.js', async (importOriginal) =
   const actual = await importOriginal<typeof import('../../../src/engine/routing/round-receipt.js')>();
   return {
     ...actual,
-    tasklessAdmissionCapacity: vi.fn(async () => seams.capacity === 'exhausted'
-      ? { kind: 'exhausted' as const, count: 2 }
-      : { kind: 'available' as const, count: 0 }),
+    tasklessAdmissionCapacity: vi.fn(async () =>
+      seams.capacity === 'exhausted'
+        ? { kind: 'exhausted' as const, count: 2 }
+        : { kind: 'available' as const, count: 0 },
+    ),
   };
 });
 
@@ -107,12 +115,10 @@ async function subject(judgedChild = 1) {
   await writeFile(join(root, 'base.txt'), 'base\n');
   await mkdir(join(root, '.pipeline', 'children', '1'), { recursive: true });
   await mkdir(join(root, '.docs', 'plans'), { recursive: true });
-  await writeFile(join(root, '.docs', 'plans', 'demo.md'), [
-    '### Task T1: First authored task',
-    '',
-    '### Task T2: Second authored task',
-    '',
-  ].join('\n'));
+  await writeFile(
+    join(root, '.docs', 'plans', 'demo.md'),
+    ['### Task T1: First authored task', '', '### Task T2: Second authored task', ''].join('\n'),
+  );
   await git(['add', 'base.txt']);
   await git(['commit', '-qm', 'base']);
   await writeSliceTopologyFixture(root, {
@@ -135,10 +141,18 @@ async function subject(judgedChild = 1) {
       const itemId = JSON.parse(prompt.split('\n\n').at(-1)!).items[0].itemId;
       return {
         success: true,
-        output: JSON.stringify({ version: 'v2', items: [{
-          itemId, child: judgedChild, candidates: [judgedChild], rationale: 'fixture',
-          implicatedPaths: judgedChild === 2 ? ['child-2.txt'] : [],
-        }] }),
+        output: JSON.stringify({
+          version: 'v2',
+          items: [
+            {
+              itemId,
+              child: judgedChild,
+              candidates: [judgedChild],
+              rationale: 'fixture',
+              implicatedPaths: judgedChild === 2 ? ['child-2.txt'] : [],
+            },
+          ],
+        }),
       };
     }),
   };
@@ -150,9 +164,14 @@ async function subject(judgedChild = 1) {
     stepRunner: runner,
     config: { stacked_prs: { enabled: true, max_slices: 2, route_whole_feature_fixes: true } } as never,
     childRegionLifecycle: {
-      resolveActiveChild: async () => ({
-        kind: 'active', child: 1, position: 1, isLeaf: true, branch: 'feat/demo',
-      }) as never,
+      resolveActiveChild: async () =>
+        ({
+          kind: 'active',
+          child: 1,
+          position: 1,
+          isLeaf: true,
+          branch: 'feat/demo',
+        }) as never,
     },
   });
   return { conductor, events, root };
@@ -211,9 +230,19 @@ async function fiveChildSubject(judgeOutput?: (prompt: string) => string) {
 
   const dispatchResidueRoutingJudgement = vi.fn(async (prompt: string) => ({
     success: true,
-    output: judgeOutput?.(prompt) ?? JSON.stringify({ version: 'v2', items: [{
-      itemId: 'manual-test-fail', child: 4, candidates: [4], rationale: 'touch controls',
-    }] }),
+    output:
+      judgeOutput?.(prompt) ??
+      JSON.stringify({
+        version: 'v2',
+        items: [
+          {
+            itemId: 'manual-test-fail',
+            child: 4,
+            candidates: [4],
+            rationale: 'touch controls',
+          },
+        ],
+      }),
   }));
   const conductor = new Conductor({
     projectRoot: root,
@@ -223,9 +252,14 @@ async function fiveChildSubject(judgeOutput?: (prompt: string) => string) {
     stepRunner: { run: vi.fn(async () => ({ success: true })), dispatchResidueRoutingJudgement },
     config: { stacked_prs: { enabled: true, max_slices: 5, route_whole_feature_fixes: true } } as never,
     childRegionLifecycle: {
-      resolveActiveChild: async () => ({
-        kind: 'active', child: 5, position: 5, isLeaf: true, branch: leafBranchFor('demo'),
-      }) as never,
+      resolveActiveChild: async () =>
+        ({
+          kind: 'active',
+          child: 5,
+          position: 5,
+          isLeaf: true,
+          branch: leafBranchFor('demo'),
+        }) as never,
     },
   });
   return { conductor, dispatchResidueRoutingJudgement, git, root };
@@ -267,13 +301,64 @@ describe('routed taskless admission failures', () => {
     const routes = await import('../../../src/engine/routing/route-record-store.js');
     vi.mocked(routes.createRouteRecord).mockClear();
 
-    await expect((conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'FAIL: touch control'))
-      .resolves.toEqual({ kind: 'admitted' });
+    await expect(
+      (conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'FAIL: touch control'),
+    ).resolves.toEqual({ kind: 'admitted' });
 
-    expect(routes.createRouteRecord).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({
-      items: [expect.objectContaining({ findingId: 'manual-test-fail', ...expected })],
-      allocation: expect.objectContaining({ [expected.host]: expect.anything() }),
-    }));
+    expect(routes.createRouteRecord).toHaveBeenCalledWith(
+      expect.any(String),
+      'demo',
+      expect.objectContaining({
+        items: [expect.objectContaining({ findingId: 'manual-test-fail', ...expected })],
+        allocation: expect.objectContaining({ [expected.host]: expect.anything() }),
+      }),
+    );
+  });
+
+  // Covers: task:3
+  it('binds every captured validator handoff to the one host its round routes it to', async () => {
+    const { conductor } = await fiveChildSubject((prompt) => {
+      const itemId = JSON.parse(prompt.split('\n\n').at(-1)!).items[0].itemId;
+      return JSON.stringify({
+        version: 'v2',
+        items: [{ itemId, rationale: 'fixture', child: 4, candidates: [4], implicatedPaths: ['src/client/ui/hud.ts'] }],
+      });
+    });
+    const routes = await import('../../../src/engine/routing/route-record-store.js');
+    vi.mocked(routes.createRouteRecord).mockClear();
+
+    await expect(
+      (conductor as any).admitRoutedValidatorHandoffKickback(
+        { feature_desc: 'demo' },
+        ['run-1-1-manual_test-a', 'run-1-1-prd_audit-b'],
+        'manual_test',
+        1,
+      ),
+    ).resolves.toEqual({ kind: 'admitted' });
+
+    // The route record is the ownership authority: one finding per handoff,
+    // all on the same routed BUILD owner, which carries the BUILD hint.
+    const placement = { kind: 'audit', owner: 4, host: 4, reason: 'residue-judged' };
+    expect(routes.createRouteRecord).toHaveBeenCalledWith(
+      expect.any(String),
+      'demo',
+      expect.objectContaining({
+        kind: 'audit',
+        items: [
+          expect.objectContaining({ findingId: 'ship-validator-handoff:run-1-1-manual_test-a', ...placement }),
+          expect.objectContaining({ findingId: 'ship-validator-handoff:run-1-1-prd_audit-b', ...placement }),
+        ],
+        allocation: { 4: expect.objectContaining({ remTaskIds: [], retryHint: expect.stringContaining('handoffs') }) },
+      }),
+    );
+    const { routedFallbackValidatorHandoffIds } = await import('../../../src/engine/routing/host-region-entry.js');
+    expect(routedFallbackValidatorHandoffIds(seams.createdRecord, child(4))).toEqual([
+      'run-1-1-manual_test-a',
+      'run-1-1-prd_audit-b',
+    ]);
+    expect(routedFallbackValidatorHandoffIds(seams.createdRecord, child(5))).toEqual([]);
+    // The admission is charged durably on the round's receipt.
+    expect(seams.createdRecord.receipt.echo).toEqual({ manual_test: 1 });
   });
 
   // Covers: task:8
@@ -285,14 +370,21 @@ describe('routed taskless admission failures', () => {
     const routes = await import('../../../src/engine/routing/route-record-store.js');
     vi.mocked(routes.createRouteRecord).mockClear();
 
-    await expect((conductor as any).admitRoutedCustomStepKickback({ feature_desc: 'demo' }, 'lint-docs', 1))
-      .resolves.toEqual({ kind: 'admitted' });
+    await expect(
+      (conductor as any).admitRoutedCustomStepKickback({ feature_desc: 'demo' }, 'lint-docs', 1),
+    ).resolves.toEqual({ kind: 'admitted' });
 
     const promptItem = JSON.parse(dispatchResidueRoutingJudgement.mock.calls[0]![0].split('\n\n').at(-1)!).items[0];
     expect(promptItem).not.toHaveProperty('evidence');
-    expect(routes.createRouteRecord).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({
-      items: [expect.objectContaining({ findingId: 'custom-lint-docs', owner: 2, host: 5, reason: 'prerequisite-paths' })],
-    }));
+    expect(routes.createRouteRecord).toHaveBeenCalledWith(
+      expect.any(String),
+      'demo',
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({ findingId: 'custom-lint-docs', owner: 2, host: 5, reason: 'prerequisite-paths' }),
+        ],
+      }),
+    );
   });
 
   // Covers: task:7
@@ -303,8 +395,9 @@ describe('routed taskless admission failures', () => {
       'FAIL: touch controls do not respond after rotation',
     ].join('\n');
 
-    await expect((conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, evidence))
-      .resolves.toEqual({ kind: 'admitted' });
+    await expect((conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, evidence)).resolves.toEqual(
+      { kind: 'admitted' },
+    );
 
     expect(dispatchResidueRoutingJudgement).toHaveBeenCalledOnce();
     const prompt = dispatchResidueRoutingJudgement.mock.calls[0]![0];
@@ -327,29 +420,38 @@ describe('routed taskless admission failures', () => {
     vi.mocked(routes.createRouteRecord).mockClear();
     await git(['update-ref', '-d', closureRefFor('demo', child(3))]);
 
-    await expect((conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'FAIL: touch control'))
-      .resolves.toMatchObject({ kind: 'halted', reason: expect.stringContaining('child 3') });
+    await expect(
+      (conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'FAIL: touch control'),
+    ).resolves.toMatchObject({ kind: 'halted', reason: expect.stringContaining('child 3') });
 
     expect(dispatchResidueRoutingJudgement).not.toHaveBeenCalled();
     expect(routes.createRouteRecord).not.toHaveBeenCalled();
-    await expect(git(['rev-parse', '-q', '--verify', routeRecordRefFor('demo', parseRoundId('r1')!)] )).resolves.toMatchObject({ exitCode: 1 });
+    await expect(
+      git(['rev-parse', '-q', '--verify', routeRecordRefFor('demo', parseRoundId('r1')!)]),
+    ).resolves.toMatchObject({ exitCode: 1 });
   });
 
   // Covers: task:7
   it('halts without a route record after two undeclared residue answers', async () => {
     const { conductor, dispatchResidueRoutingJudgement, git } = await fiveChildSubject((prompt) => {
       const itemId = JSON.parse(prompt.split('\n\n').at(-1)!).items[0].itemId;
-      return JSON.stringify({ version: 'v2', items: [{ itemId, child: 9, candidates: [9], rationale: 'bad position' }] });
+      return JSON.stringify({
+        version: 'v2',
+        items: [{ itemId, child: 9, candidates: [9], rationale: 'bad position' }],
+      });
     });
     const routes = await import('../../../src/engine/routing/route-record-store.js');
     vi.mocked(routes.createRouteRecord).mockClear();
 
-    await expect((conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'FAIL: touch control'))
-      .resolves.toMatchObject({ kind: 'halted', reason: expect.stringContaining('manual-test-fail') });
+    await expect(
+      (conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'FAIL: touch control'),
+    ).resolves.toMatchObject({ kind: 'halted', reason: expect.stringContaining('manual-test-fail') });
 
     expect(dispatchResidueRoutingJudgement).toHaveBeenCalledTimes(2);
     expect(routes.createRouteRecord).not.toHaveBeenCalled();
-    await expect(git(['rev-parse', '-q', '--verify', routeRecordRefFor('demo', parseRoundId('r1')!)] )).resolves.toMatchObject({ exitCode: 1 });
+    await expect(
+      git(['rev-parse', '-q', '--verify', routeRecordRefFor('demo', parseRoundId('r1')!)]),
+    ).resolves.toMatchObject({ exitCode: 1 });
   });
 
   // Covers: task:2
@@ -361,39 +463,70 @@ describe('routed taskless admission failures', () => {
     ];
     const parentState = Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done']));
     await mkdir(join(root, '.pipeline', 'children', '4'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({
-      ...parentState, build: 'pending', feature_desc: 'demo',
-    }));
-    await writeFile(join(root, '.pipeline', 'children', '4', 'conduct-state.json'), JSON.stringify({
-      acceptance_specs: 'done', build: 'pending', test_suite: 'skipped', build_review: 'skipped',
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'conduct-state.json'),
+      JSON.stringify({
+        ...parentState,
+        build: 'pending',
+        feature_desc: 'demo',
+      }),
+    );
+    await writeFile(
+      join(root, '.pipeline', 'children', '4', 'conduct-state.json'),
+      JSON.stringify({
+        acceptance_specs: 'done',
+        build: 'pending',
+        test_suite: 'skipped',
+        build_review: 'skipped',
+      }),
+    );
     seams.createdRecord = {
-      roundId: 'r1', kind: 'audit', phase: 'open', sealedAuthored: 2,
+      roundId: 'r1',
+      kind: 'audit',
+      phase: 'open',
+      sealedAuthored: 2,
       items: [{ findingId: 'manual-test-fail', kind: 'audit', owner: 4, host: 4, reason: 'manual-test', fallback: [] }],
       allocation: { 4: { remTaskIds: [], blockBodies: [], retryHint: failRows.join('\n') } },
-      hosts: { 4: 'admitted' }, currentHostIndex: 0,
-      receipt: { laps: {}, growth: 0, taskless: { manual_test: 1 }, echo: {}, acks: {} }, outbox: [],
+      hosts: { 4: 'admitted' },
+      currentHostIndex: 0,
+      receipt: { laps: {}, growth: 0, taskless: { manual_test: 1 }, echo: {}, acks: {} },
+      outbox: [],
     };
-    const runner = { run: vi.fn(async (step: string) => {
-      if (step === 'build') parked = true;
-      return { success: true };
-    }) };
+    const runner = {
+      run: vi.fn(async (step: string) => {
+        if (step === 'build') parked = true;
+        return { success: true };
+      }),
+    };
     let parked = false;
     const events = new ConductorEventEmitter();
     const loopHalts: unknown[] = [];
-    events.on('loop_halt', (event) => { loopHalts.push(event); });
+    events.on('loop_halt', (event) => {
+      loopHalts.push(event);
+    });
     const conductor = new Conductor({
       projectRoot: root,
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
-      featureSlug: 'demo', fromStep: 'build', mode: 'auto', daemon: true, verifyArtifacts: false,
-      events, stepRunner: runner,
+      featureSlug: 'demo',
+      fromStep: 'build',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: false,
+      events,
+      stepRunner: runner,
       config: { stacked_prs: { enabled: true, max_slices: 4, route_whole_feature_fixes: true } } as never,
       operatorParkBoundary: async () => parked,
       childRegionLifecycle: {
-        resolveActiveChild: async () => ({
-          kind: 'repair-pending', child: 4, position: 4, isLeaf: true, branch: 'feat/daemon-demo',
-          repairChildren: [4], routedRepair: { child: 4, roundId: 'r1' },
-        }) as never,
+        resolveActiveChild: async () =>
+          ({
+            kind: 'repair-pending',
+            child: 4,
+            position: 4,
+            isLeaf: true,
+            branch: 'feat/daemon-demo',
+            repairChildren: [4],
+            routedRepair: { child: 4, roundId: 'r1' },
+          }) as never,
         enterHostRegion: async () => {
           seams.createdRecord = { ...seams.createdRecord, hosts: { 4: 'repairing' } };
           return { kind: 'entered' } as never;
@@ -405,22 +538,32 @@ describe('routed taskless admission failures', () => {
     await conductor.run();
 
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(runner.run).toHaveBeenCalledWith('build', expect.anything(), expect.objectContaining({
-      retryReason: expect.stringContaining(failRows[0]),
-    }));
-    expect(runner.run).toHaveBeenCalledWith('build', expect.anything(), expect.objectContaining({
-      retryReason: expect.stringContaining(failRows[1]),
-    }));
+    expect(runner.run).toHaveBeenCalledWith(
+      'build',
+      expect.anything(),
+      expect.objectContaining({
+        retryReason: expect.stringContaining(failRows[0]),
+      }),
+    );
+    expect(runner.run).toHaveBeenCalledWith(
+      'build',
+      expect.anything(),
+      expect.objectContaining({
+        retryReason: expect.stringContaining(failRows[1]),
+      }),
+    );
     expect(seams.createdRecord.hosts[4]).toBe('repairing');
-    expect(loopHalts).not.toContainEqual(expect.objectContaining({ reason: expect.stringContaining('derived-already-complete') }));
+    expect(loopHalts).not.toContainEqual(
+      expect.objectContaining({ reason: expect.stringContaining('derived-already-complete') }),
+    );
   });
 
   // Covers: task:2
   it('admits a post-region custom-step kickback on child 2 and dispatches its taskless BUILD', async () => {
     const { conductor: admittingConductor, root } = await subject(2);
-    await expect((admittingConductor as any).admitRoutedCustomStepKickback(
-      { feature_desc: 'demo' }, 'lint-docs', 1,
-    )).resolves.toEqual({ kind: 'admitted' });
+    await expect(
+      (admittingConductor as any).admitRoutedCustomStepKickback({ feature_desc: 'demo' }, 'lint-docs', 1),
+    ).resolves.toEqual({ kind: 'admitted' });
     expect(seams.createdRecord).toMatchObject({
       items: [expect.objectContaining({ host: 2, owner: 2, findingId: 'custom-lint-docs' })],
       allocation: { 2: { remTaskIds: [] } },
@@ -428,32 +571,58 @@ describe('routed taskless admission failures', () => {
     seams.createdRecord = { ...seams.createdRecord, phase: 'open', hosts: { 2: 'admitted' } };
     const parentState = Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done']));
     await mkdir(join(root, '.pipeline', 'children', '2'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({
-      ...parentState, build: 'pending', feature_desc: 'demo',
-    }));
-    await writeFile(join(root, '.pipeline', 'children', '2', 'conduct-state.json'), JSON.stringify({
-      acceptance_specs: 'done', build: 'pending', test_suite: 'skipped', build_review: 'skipped',
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'conduct-state.json'),
+      JSON.stringify({
+        ...parentState,
+        build: 'pending',
+        feature_desc: 'demo',
+      }),
+    );
+    await writeFile(
+      join(root, '.pipeline', 'children', '2', 'conduct-state.json'),
+      JSON.stringify({
+        acceptance_specs: 'done',
+        build: 'pending',
+        test_suite: 'skipped',
+        build_review: 'skipped',
+      }),
+    );
     let parked = false;
-    const runner = { run: vi.fn(async (step: string) => {
-      if (step === 'build') parked = true;
-      return { success: true };
-    }) };
+    const runner = {
+      run: vi.fn(async (step: string) => {
+        if (step === 'build') parked = true;
+        return { success: true };
+      }),
+    };
     const events = new ConductorEventEmitter();
     const loopHalts: unknown[] = [];
-    events.on('loop_halt', (event) => { loopHalts.push(event); });
+    events.on('loop_halt', (event) => {
+      loopHalts.push(event);
+    });
     const conductor = new Conductor({
       projectRoot: root,
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
-      featureSlug: 'demo', fromStep: 'build', mode: 'auto', daemon: true, verifyArtifacts: false,
-      events, stepRunner: runner,
+      featureSlug: 'demo',
+      fromStep: 'build',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: false,
+      events,
+      stepRunner: runner,
       config: { stacked_prs: { enabled: true, max_slices: 2, route_whole_feature_fixes: true } } as never,
       operatorParkBoundary: async () => parked,
       childRegionLifecycle: {
-        resolveActiveChild: async () => ({
-          kind: 'repair-pending', child: 2, position: 2, isLeaf: true, branch: 'feat/daemon-demo',
-          repairChildren: [2], routedRepair: { child: 2, roundId: 'r1' },
-        }) as never,
+        resolveActiveChild: async () =>
+          ({
+            kind: 'repair-pending',
+            child: 2,
+            position: 2,
+            isLeaf: true,
+            branch: 'feat/daemon-demo',
+            repairChildren: [2],
+            routedRepair: { child: 2, roundId: 'r1' },
+          }) as never,
         enterHostRegion: async () => {
           seams.createdRecord = { ...seams.createdRecord, hosts: { 2: 'repairing' } };
           return { kind: 'entered' } as never;
@@ -464,14 +633,26 @@ describe('routed taskless admission failures', () => {
 
     await conductor.run();
 
-    expect(runner.run).toHaveBeenCalledWith('build', expect.anything(), expect.objectContaining({ retryReason: undefined }));
+    expect(runner.run).toHaveBeenCalledWith(
+      'build',
+      expect.anything(),
+      expect.objectContaining({ retryReason: undefined }),
+    );
     expect(seams.createdRecord.hosts[2]).toBe('repairing');
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(loopHalts).not.toContainEqual(expect.objectContaining({ reason: expect.stringContaining('derived-already-complete') }));
+    expect(loopHalts).not.toContainEqual(
+      expect.objectContaining({ reason: expect.stringContaining('derived-already-complete') }),
+    );
   });
 
   it.each([
-    ['receipt CAS', async () => { throw new Error('CAS refused'); }, /round r1.*receipt mutation failed.*CAS refused/],
+    [
+      'receipt CAS',
+      async () => {
+        throw new Error('CAS refused');
+      },
+      /round r1.*receipt mutation failed.*CAS refused/,
+    ],
     ['record reread', async () => ({ kind: 'charged' as const }), /round r1.*record reread failed: reread seam/],
     ['round admission', async () => ({ kind: 'charged' as const }), /round r1.*admission failed: admission seam/],
   ])('returns a round-named halt without emitting a kickback when %s fails', async (failure, mutateReceipt, reason) => {
@@ -487,17 +668,18 @@ describe('routed taskless admission failures', () => {
 
     expect(result).toMatchObject({ kind: 'halted' });
     expect(result.reason).toMatch(reason);
-    expect(emitted.mock.calls.map(([event]) => event)).not.toContainEqual(expect.objectContaining({ type: 'kickback' }));
+    expect(emitted.mock.calls.map(([event]) => event)).not.toContainEqual(
+      expect.objectContaining({ type: 'kickback' }),
+    );
   });
 
   it('uses the recovered self-heal count and legacy exhaustion reason without creating a route', async () => {
     const { conductor } = await subject();
     seams.capacity = 'exhausted';
 
-    await expect((conductor as any).admitRoutedManualTestKickback(
-      { feature_desc: 'demo' },
-      'first failure\nsecond failure',
-    )).resolves.toEqual({
+    await expect(
+      (conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'first failure\nsecond failure'),
+    ).resolves.toEqual({
       kind: 'exhausted',
       reason: 'manual-test FAIL unresolved after 2 build kickback(s) (cap 2): first failure (+1 more FAIL row(s))',
     });
@@ -508,15 +690,25 @@ describe('routed taskless admission failures', () => {
     const routes = await import('../../../src/engine/routing/route-record-store.js');
     vi.mocked(routes.createRouteRecord).mockClear();
 
-    await expect((conductor as any).admitRoutedTasklessKickback(
-      { feature_desc: 'demo' },
-      { findingId: (host: number) => `fixture-${host}`, reason: 'fixture', mutateReceipt: async () => ({ kind: 'charged' as const }) },
-    )).resolves.toEqual({ kind: 'admitted' });
+    await expect(
+      (conductor as any).admitRoutedTasklessKickback(
+        { feature_desc: 'demo' },
+        {
+          findingId: (host: number) => `fixture-${host}`,
+          reason: 'fixture',
+          mutateReceipt: async () => ({ kind: 'charged' as const }),
+        },
+      ),
+    ).resolves.toEqual({ kind: 'admitted' });
 
-    expect(routes.createRouteRecord).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({
-      items: [expect.objectContaining({ host: 2, owner: 2, findingId: 'fixture-2' })],
-      allocation: expect.objectContaining({ 2: expect.anything() }),
-    }));
+    expect(routes.createRouteRecord).toHaveBeenCalledWith(
+      expect.any(String),
+      'demo',
+      expect.objectContaining({
+        items: [expect.objectContaining({ host: 2, owner: 2, findingId: 'fixture-2' })],
+        allocation: expect.objectContaining({ 2: expect.anything() }),
+      }),
+    );
   });
 
   // Covers: task:rem-prd-audit-rem-prd-audit-S5-1
@@ -525,18 +717,25 @@ describe('routed taskless admission failures', () => {
     const routes = await import('../../../src/engine/routing/route-record-store.js');
     vi.mocked(routes.createRouteRecord).mockClear();
 
-    await expect((conductor as any).admitRoutedManualTestKickback(
-      { feature_desc: 'demo' },
-      'manual-test evidence',
-    )).resolves.toEqual({ kind: 'admitted' });
+    await expect(
+      (conductor as any).admitRoutedManualTestKickback({ feature_desc: 'demo' }, 'manual-test evidence'),
+    ).resolves.toEqual({ kind: 'admitted' });
 
-    expect(routes.createRouteRecord).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({
-      sealedAuthored: 2,
-      items: [expect.objectContaining({ host: 2, owner: 2, findingId: 'manual-test-fail' })],
-    }));
+    expect(routes.createRouteRecord).toHaveBeenCalledWith(
+      expect.any(String),
+      'demo',
+      expect.objectContaining({
+        sealedAuthored: 2,
+        items: [expect.objectContaining({ host: 2, owner: 2, findingId: 'manual-test-fail' })],
+      }),
+    );
     expect(seams.createdRecord).toMatchObject({ sealedAuthored: 2 });
     expect(seams.createdRecord.receipt).toEqual({
-      laps: {}, growth: 0, taskless: { manual_test: 1 }, echo: {}, acks: {},
+      laps: {},
+      growth: 0,
+      taskless: { manual_test: 1 },
+      echo: {},
+      acks: {},
     });
   });
 
@@ -548,22 +747,36 @@ describe('routed taskless admission failures', () => {
     vi.mocked(routes.createRouteRecord).mockClear();
     vi.mocked(ledger.bumpKickbackGateInLedger).mockClear();
 
-    await expect((conductor as any).scanKickbackVerdicts(
-      'lint-docs',
-      { feature_desc: 'demo' },
-      { build: { satisfied: false, checkedAt: Date.now(), kickback: { from: 'lint-docs', evidence: 'lint failed' } } },
-      [],
-      { navigate: false },
-    )).resolves.toBe('kicked');
+    await expect(
+      (conductor as any).scanKickbackVerdicts(
+        'lint-docs',
+        { feature_desc: 'demo' },
+        {
+          build: { satisfied: false, checkedAt: Date.now(), kickback: { from: 'lint-docs', evidence: 'lint failed' } },
+        },
+        [],
+        { navigate: false },
+      ),
+    ).resolves.toBe('kicked');
 
     expect(ledger.bumpKickbackGateInLedger).toHaveBeenCalledOnce();
     expect(ledger.bumpKickbackGateInLedger).toHaveBeenCalledWith(root, 'build', expect.anything(), undefined);
-    expect(routes.createRouteRecord).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({
-      sealedAuthored: 2,
-      items: [expect.objectContaining({ host: 2, owner: 1, findingId: 'custom-lint-docs', reason: 'prerequisite-paths' })],
-    }));
+    expect(routes.createRouteRecord).toHaveBeenCalledWith(
+      expect.any(String),
+      'demo',
+      expect.objectContaining({
+        sealedAuthored: 2,
+        items: [
+          expect.objectContaining({ host: 2, owner: 1, findingId: 'custom-lint-docs', reason: 'prerequisite-paths' }),
+        ],
+      }),
+    );
     expect(seams.createdRecord.receipt).toEqual({
-      laps: {}, growth: 0, taskless: {}, echo: { 'lint-docs': 1 }, acks: {},
+      laps: {},
+      growth: 0,
+      taskless: {},
+      echo: { 'lint-docs': 1 },
+      acks: {},
     });
     await expect(readFile(join(root, '.docs', 'plans', 'demo.md'), 'utf8')).resolves.not.toContain('### Task rem-');
   });

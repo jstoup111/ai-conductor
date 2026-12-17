@@ -133,3 +133,11 @@ Use the existing validator dispatch, repair ownership, verdict stores and single
 | --- | --- | --- | --- |
 | adr-2026-11-19-ship-validator-protection-fallback#D1 | task | task-1, task-2, task-4, task-5 | The gate runs without acknowledgment and produces evidence in that attempt. |
 | adr-2026-11-19-ship-validator-protection-fallback#D2 | task | task-2, task-3 | Recovery verifies a durable copy before cleanup, delivers the exact delta once to the owner and preserves operator bytes and index state. |
+
+### Task rem-as-built-1: In src/conductor/src/engine/routing/host-region-entry.ts, make captureFallbackValidatorHandoff also enumerate ignored untracked files and capture every unclassified one as an addition for BUILD, excluding only .pipeline evidence, engine-provisioned paths and an explicit declared set of runtime scratch or generated output; never return empty or release the checkout while an unclassified ignored addition remains. In src/conductor/test/engine/routing/host-region-entry.realgit.test.ts, prove a new source or config file matching an ignore rule is captured and delivered to BUILD, and that an evidence-only run with provisioned node_modules and declared scratch still captures nothing
+**Gate:** as-built
+**Rationale:** Conforming implementation drift from ADR D2, which already says to preserve ambiguous new files for BUILD classification; no decision is open. Verified: captureFallbackValidatorHandoff in engine/routing/host-region-entry.ts lists additions with 'ls-files --others --exclude-standard', so ignored files are never captured, capture can return 'empty', and release then runs 'worktree remove --force'. Approved task 3 admits the work ('Exclude declared evidence and pass ambiguous files to BUILD for classification'). A specific task is appended because task 3's existing checks do not mention ignored files. The repair must preserve task 3's exact replay and task 4's rule that evidence-only writes schedule no BUILD.
+**Governing clause:** adr-2026-11-19-ship-validator-protection-fallback decision 2
+**Done when:**
+- adr-2026-11-19-ship-validator-protection-fallback decision 2 is satisfied by this task.
+- The repair for task rem-as-built-1 is committed and its targeted tests pass.

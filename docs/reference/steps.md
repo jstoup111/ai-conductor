@@ -182,6 +182,49 @@ branch re-dispatches within the member's ordinary retry budget, and the `step_re
 verdict; …`). A branch that exhausts its budget this way halts naming the branch, the attempt count,
 and the missing verdict; it is not routed to `remediate`.
 
+### Validator write protection
+
+The three members are SHIP validators: they read product code and write only their own
+`.pipeline/` evidence. Every launch — serial, grouped, or retried — takes one of two modes:
+
+| Mode | When | Behavior |
+| --- | --- | --- |
+| Protected | Self-host run with [`live_containment`](configuration.md#harness_self_host) on, and the validator probe passes | The provider runs under `bwrap` with the feature worktree, its Git directory, and the live checkout read-only. `.pipeline/`, the provider home, and runtime scratch stay writable. The probe exercises a product write and a Git ref write from inside the wrapper; both must be refused |
+| Fallback | Any other launch, including every non-self-host run | The engine emits `ship_validator_fallback` (rendered as `⚠ SHIP VALIDATOR FALLBACK: <step> — <provider>: <reason>`) and launches the validator in a detached checkout of the dispatch revision under `<worktree>/.daemon/fallback-validators/`. Its `.pipeline/` links to the feature's evidence. No acknowledgment is required |
+
+After a fallback dispatch settles, the engine compares the checkout against the dispatch revision
+across HEAD, index, and working tree. Product edits — committed, staged, or unstaged, including
+binary files, modes, and deletions — are captured to
+`.pipeline/fallback-validator-handoffs/<id>.json` before the checkout is removed, and
+`ship_validator_handoff` (`phase: captured`) is emitted. Evidence under `.pipeline/`, `.daemon/`,
+`.cache/`, and `.validator-runtime/` is never captured. Validator edits never reach the feature
+branch directly.
+
+While a captured handoff is pending, no step after BUILD runs. The run kicks back to `build` (or
+to the routed child that owns the round), which receives the handoff (`phase: delivered`), applies
+it, and must re-pass `test_suite` and `build_review` before SHIP resumes. Evidence-only writes
+schedule no BUILD and keep existing build proof. After two handoff kickbacks, a third pending
+handoff halts the run. A capture that fails keeps the checkout and a recovery record under
+`.pipeline/fallback-validator-recovery/`; recovery retries that capture before any validator retry,
+group join, or SHIP progression.
+
+### Stale validator evidence
+
+Each member's verdict is stamped with the revision captured when its dispatch was admitted, never
+at settlement. When gate code validity is enabled and a member's stamped revision no longer
+[preserves](configuration.md#gate_code_validity) its verdict — for example because a sibling or a
+handoff changed code mid-round — the join:
+
+1. Restages BUILD verification (`test_suite`, then `build_review`) when its proof no longer covers
+   the new revision.
+2. Keeps siblings whose own evidence is still current.
+3. Re-dispatches only the stale members through the same launch path, within their retry budget. An
+   exhausted budget takes the no-verdict path.
+
+A stale verdict never advances SHIP, and stale `manual_test` FAIL rows never route a repair. Missing
+or malformed evidence, or a wrong run identity without established code drift, still takes the
+no-verdict path above.
+
 ## The build verification group
 
 `test_suite` is the sole BUILD verifier. It runs after `build` and before `build_review`. After a

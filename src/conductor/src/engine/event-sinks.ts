@@ -167,6 +167,8 @@ export const EVENT_SINKS = {
   feature_usage_total: { render: true, persist: true, audit: false, otel: true, otelTrace: false },
   feature_cost_snapshot: { render: false, persist: false, audit: false, otel: true, otelTrace: false },
   provider_fallback: { render: true, persist: true, audit: false, otel: false },
+  ship_validator_fallback: { render: true, persist: true, audit: false, otel: false },
+  ship_validator_handoff: { render: true, persist: true, audit: false, otel: false },
   session_policy: { render: true, persist: true, audit: false, otel: false },
   step_retry: { render: true, persist: true, audit: true, otel: true },
   // Composer CLI transitions are durable in its one-writer sibling ledger;
@@ -344,6 +346,17 @@ export function renderedSessionOccurrenceTypes(): RenderedSessionOccurrence['typ
   return renderedEventTypes().filter((type): type is RenderedSessionOccurrence['type'] =>
     (SESSION_OCCURRENCE_TYPES as readonly ConductorEvent['type'][]).includes(type),
   );
+}
+
+/** One operator line for a captured or delivered fallback-validator handoff. */
+export function describeShipValidatorHandoff(
+  event: Extract<ConductorEvent, { type: 'ship_validator_handoff' }>,
+): string {
+  if (event.phase === 'captured') {
+    return `SHIP validator ${event.step} edits captured for BUILD as handoff ${event.handoffId}`;
+  }
+  const owner = event.host === undefined ? 'the feature BUILD' : `child ${event.host} in round ${event.roundId}`;
+  return `SHIP validator handoff ${event.handoffId} delivered to ${owner}`;
 }
 
 /**

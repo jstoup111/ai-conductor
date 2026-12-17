@@ -1435,6 +1435,39 @@ type ConductorEventBody =
       nextProvider: string;
     }
   | {
+      /** A SHIP validator proceeds after its protected boundary was unavailable. */
+      type: 'ship_validator_fallback';
+      step: StepName;
+      provider: string;
+      reason: string;
+    }
+  | {
+      /** A fallback validator's product edits were captured as a durable handoff. */
+      type: 'ship_validator_handoff';
+      phase: 'captured';
+      handoffId: string;
+      step: StepName;
+      revision: string;
+      transitions: readonly ('committed' | 'staged' | 'unstaged')[];
+      additions: number;
+    }
+  | {
+      /** A fallback handoff reached a flat feature BUILD. */
+      type: 'ship_validator_handoff';
+      phase: 'delivered';
+      handoffId: string;
+      host?: never;
+      roundId?: never;
+    }
+  | {
+      /** A fallback handoff reached its routed BUILD owner. */
+      type: 'ship_validator_handoff';
+      phase: 'delivered';
+      handoffId: string;
+      host: number;
+      roundId: string;
+    }
+  | {
       /** A provider capability suppressed a would-be session resume. */
       type: 'session_policy';
       step: StepName;

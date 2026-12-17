@@ -9,16 +9,52 @@ import { renderedEventTypes } from '../../src/engine/event-sinks.js';
 import { toProviderId } from '../../src/execution/provider-catalog.js';
 
 const DEDICATED_RENDERER_EVENT_TYPES = new Set<ConductorEvent['type']>([
-  'step_started', 'step_completed', 'step_failed', 'step_interrupted', 'step_refused', 'github_operation_refused', 'github_operation_failed', 'github_write_credential_fallback', 'step_retry', 'feature_usage_total', 'test_suite_verification', 'rate_limit', 'session_reset',
-  'credentials_park_progress', 'provider_fallback', 'session_policy', 'when_skip',
+  'step_started',
+  'step_completed',
+  'step_failed',
+  'step_interrupted',
+  'step_refused',
+  'github_operation_refused',
+  'github_operation_failed',
+  'github_write_credential_fallback',
+  'step_retry',
+  'feature_usage_total',
+  'test_suite_verification',
+  'rate_limit',
+  'session_reset',
+  'credentials_park_progress',
+  'provider_fallback',
+  'ship_validator_fallback',
+  'ship_validator_handoff',
+  'session_policy',
+  'when_skip',
   'provider_attempt_started',
-  'parallel_started', 'parallel_completed', 'parallel_failure', 'tier_skip', 'config_skip',
-  'gate_blocked', 'feature_complete', 'dashboard_refresh', 'checkpoint_reached',
-  'build_progress', 'unattributed_progress', 'build_no_progress', 'build_active_stall',
-  'build_stall', 'gate_verdict', 'kickback', 'loop_halt', 'halt_marker_write_failed', 'loop_converged',
-  'renderer_error', 'pipeline_tail_diagnostic',
-  'session_command_refused', 'github_bypass_attempt', 'github_bypass_result',
-  'github_possible_bypass', 'session_event_delivery_diagnostic',
+  'parallel_started',
+  'parallel_completed',
+  'parallel_failure',
+  'tier_skip',
+  'config_skip',
+  'gate_blocked',
+  'feature_complete',
+  'dashboard_refresh',
+  'checkpoint_reached',
+  'build_progress',
+  'unattributed_progress',
+  'build_no_progress',
+  'build_active_stall',
+  'build_stall',
+  'gate_verdict',
+  'kickback',
+  'loop_halt',
+  'halt_marker_write_failed',
+  'loop_converged',
+  'renderer_error',
+  'pipeline_tail_diagnostic',
+  'session_command_refused',
+  'github_bypass_attempt',
+  'github_bypass_result',
+  'github_possible_bypass',
+  'session_event_delivery_diagnostic',
 ]);
 
 class CaptureStream extends Writable {
@@ -95,7 +131,10 @@ describe('TerminalRenderer', () => {
     await renderer.handle({ type: 'step_started', step: 'build', index: 0 });
     await renderer.handle({ type: 'gate_verdict', step: 'build', satisfied: true });
     await renderer.handle({
-      type: 'build_review_outer_verdict', lapId: 'lap-1', rawVerdict: 'PASS', effectiveVerdict: 'PASS',
+      type: 'build_review_outer_verdict',
+      lapId: 'lap-1',
+      rawVerdict: 'PASS',
+      effectiveVerdict: 'PASS',
     });
     await renderer.handle({ type: 'step_completed', step: 'build', status: 'done' });
     await renderer.handle({ type: 'feature_complete' });
@@ -281,9 +320,15 @@ describe('TerminalRenderer', () => {
     async (parserRejection) => {
       const rawDiagnostic = 'sk-live-super-secret-token /private/codex/credentials.json';
       await renderer.handle({
-        type: 'credentials_park_progress', provider: toProviderId('codex'), source: 'cached-login',
-        readiness: 'probe-failed', elapsedSeconds: 3, degradation: 'probe-failure',
-        probeFailureKind: 'unparseable-output', parserRejection, nextDisposition: 'trial-required',
+        type: 'credentials_park_progress',
+        provider: toProviderId('codex'),
+        source: 'cached-login',
+        readiness: 'probe-failed',
+        elapsedSeconds: 3,
+        degradation: 'probe-failure',
+        probeFailureKind: 'unparseable-output',
+        parserRejection,
+        nextDisposition: 'trial-required',
       });
 
       expect(stream.output()).toContain(`probe-failure: unparseable-output, parser-rejection: ${parserRejection}`);
@@ -294,8 +339,12 @@ describe('TerminalRenderer', () => {
   it('renders only closed credential-park progress fields', async () => {
     const rawFragment = 'sk-live-super-secret-token /private/codex/credentials.json';
     await renderer.handle({
-      type: 'credentials_park_progress', provider: toProviderId('codex'), source: 'cached-login',
-      readiness: 'unusable', elapsedSeconds: 60, nextProbeDelaySeconds: 30,
+      type: 'credentials_park_progress',
+      provider: toProviderId('codex'),
+      source: 'cached-login',
+      readiness: 'unusable',
+      elapsedSeconds: 60,
+      nextProbeDelaySeconds: 30,
       degradation: 'credential-failure',
     });
 
@@ -336,11 +385,52 @@ describe('TerminalRenderer', () => {
   });
 
   it('renders bounded managed-session occurrences with feature or project attribution', async () => {
-    await renderer.handle({ type: 'session_command_refused', eventId: 'refusal-1', sourceTime: '2026-10-02T12:00:00.000Z', dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'feature', featureSlug: 'render-feature' }, subcommand: 'finish-record' });
-    await renderer.handle({ type: 'github_bypass_attempt', eventId: 'attempt-1', sourceTime: '2026-10-02T12:00:01.000Z', dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'feature', featureSlug: 'render-feature' }, operation: 'issue-create' });
-    await renderer.handle({ type: 'github_bypass_result', eventId: 'result-1', sourceTime: '2026-10-02T12:00:02.000Z', dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'feature', featureSlug: 'render-feature' }, attemptId: 'attempt-1', outcome: 'cli-succeeded' });
-    await renderer.handle({ type: 'github_possible_bypass', eventId: 'possible-1', sourceTime: '2026-10-02T12:00:03.000Z', dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'project' }, operation: 'graphql' });
-    await renderer.handle({ type: 'session_event_delivery_diagnostic', eventId: 'delivery-1', sourceTime: '2026-10-02T12:00:04.000Z', dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'project' }, code: 'write-failed' });
+    await renderer.handle({
+      type: 'session_command_refused',
+      eventId: 'refusal-1',
+      sourceTime: '2026-10-02T12:00:00.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'feature', featureSlug: 'render-feature' },
+      subcommand: 'finish-record',
+    });
+    await renderer.handle({
+      type: 'github_bypass_attempt',
+      eventId: 'attempt-1',
+      sourceTime: '2026-10-02T12:00:01.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'feature', featureSlug: 'render-feature' },
+      operation: 'issue-create',
+    });
+    await renderer.handle({
+      type: 'github_bypass_result',
+      eventId: 'result-1',
+      sourceTime: '2026-10-02T12:00:02.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'feature', featureSlug: 'render-feature' },
+      attemptId: 'attempt-1',
+      outcome: 'cli-succeeded',
+    });
+    await renderer.handle({
+      type: 'github_possible_bypass',
+      eventId: 'possible-1',
+      sourceTime: '2026-10-02T12:00:03.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'project' },
+      operation: 'graphql',
+    });
+    await renderer.handle({
+      type: 'session_event_delivery_diagnostic',
+      eventId: 'delivery-1',
+      sourceTime: '2026-10-02T12:00:04.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'project' },
+      code: 'write-failed',
+    });
 
     const output = stream.output();
     expect(output).toContain('render-feature');
@@ -361,15 +451,21 @@ describe('TerminalRenderer', () => {
 
   it('renders build tree movement only for build completion', async () => {
     await renderer.handle({
-      type: 'step_completed', step: 'build', status: 'done',
-      treeBefore: 'abc123456', treeAfter: 'abc123456',
+      type: 'step_completed',
+      step: 'build',
+      status: 'done',
+      treeBefore: 'abc123456',
+      treeAfter: 'abc123456',
     });
     expect(stream.output()).toContain('tree abc1234 unchanged');
 
     stream.reset();
     await renderer.handle({
-      type: 'step_completed', step: 'plan', status: 'done',
-      treeBefore: 'abc123456', treeAfter: 'def567890',
+      type: 'step_completed',
+      step: 'plan',
+      status: 'done',
+      treeBefore: 'abc123456',
+      treeAfter: 'def567890',
     });
     expect(stream.output()).not.toContain('tree abc1234');
   });
@@ -385,7 +481,10 @@ describe('TerminalRenderer', () => {
   it('renders kickback and unsatisfied-gate details, including omitted reasons', async () => {
     await renderer.handle({ type: 'kickback', from: 'build_review', to: 'build', count: 2 });
     await renderer.handle({
-      type: 'gate_verdict', step: 'build_review', satisfied: false, reason: 'evidence is stale',
+      type: 'gate_verdict',
+      step: 'build_review',
+      satisfied: false,
+      reason: 'evidence is stale',
     });
     await renderer.handle({ type: 'gate_verdict', step: 'build_review', satisfied: false });
 
@@ -395,9 +494,7 @@ describe('TerminalRenderer', () => {
   });
 
   it('summarizes every renderable event without a dedicated renderer branch', async () => {
-    const fallbackTypes = renderedEventTypes().filter(
-      (type) => !DEDICATED_RENDERER_EVENT_TYPES.has(type),
-    );
+    const fallbackTypes = renderedEventTypes().filter((type) => !DEDICATED_RENDERER_EVENT_TYPES.has(type));
 
     for (const type of fallbackTypes) {
       stream.reset();
@@ -477,7 +574,9 @@ describe('TerminalRenderer', () => {
 
         await r2.handle({ type: 'step_completed', step: 'plan', status: 'done' });
 
-        const planArtifactLines = s.output().split('\n')
+        const planArtifactLines = s
+          .output()
+          .split('\n')
           .map((line) => line.trim())
           .filter((line) => line.includes('.docs/plans/'));
         expect(planArtifactLines).toEqual(['✓ .docs/plans/feature-b.md']);

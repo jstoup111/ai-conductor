@@ -297,7 +297,17 @@ import {
   routedRoundOpen,
   routedWorkOutstanding,
 } from './routing/round-admission.js';
-import { enterHostRegion, hostCarriesTasklessObligation, verifyGreenAcceptance } from './routing/host-region-entry.js';
+import {
+  deliverFallbackValidatorHandoffs,
+  enterHostRegion,
+  hostCarriesTasklessObligation,
+  FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX,
+  heldFallbackValidatorHandoffs,
+  pendingFallbackValidatorHandoffs,
+  recoverRetainedFallbackValidatorHandoffs,
+  retireFlatFallbackValidatorHandoffs,
+  verifyGreenAcceptance,
+} from './routing/host-region-entry.js';
 import { settleDerivedNoOpHost } from './routing/routed-exit.js';
 import type { requestRoutedExit } from './routing/routed-exit.js';
 import { admitQueuedRevalidation } from './routing/queue-admission.js';
@@ -322,6 +332,7 @@ import {
   getGroupForStep,
   isFeatureDeclarable,
   VALIDATION_GROUP,
+  SHIP_VALIDATOR_STEPS,
 } from './steps.js';
 import { checkGate } from './gates.js';
 import { resolvePlanContentScheduling, type PlanContentScheduling } from './plan-content-scheduling.js';
@@ -511,7 +522,13 @@ import { parseReleaseDisposition } from './release-metadata.js';
 import { resolveReleaseMetadataFlow } from './self-host/release-metadata-flow.js';
 import { DispatchLiveBoundary } from './self-host/dispatch-live-boundary.js';
 import { LiveBoundaryCoordinator, type OpenAdmittedWindow } from './self-host/live-boundary-coordinator.js';
-import { deriveBindSet, probeContainment, wrapForContainment } from './self-host/live-containment.js';
+import {
+  deriveBindSet,
+  deriveShipValidatorBindSet,
+  probeContainment,
+  probeShipValidatorContainment,
+  wrapForContainment,
+} from './self-host/live-containment.js';
 import { auditEnvironmentBlockerClaims } from './self-host/environment-claim-audit.js';
 import {
   asTranscriptCaptureDispatchIdentity,
@@ -2697,7 +2714,11 @@ export class Conductor {
    * observable at the engine seam. Provider output is never an identity
    * source: the only value accepted here is the id minted for this dispatch.
    */
-  private async stampVerdictRunIdentity(step: StepName, runId: string | undefined): Promise<void> {
+  private async stampVerdictRunIdentity(
+    step: StepName,
+    runId: string | undefined,
+    dispatchRevision?: string,
+  ): Promise<void> {
     if (!resolveGateCodeValidityConfig(this.config).enabled) return;
 
     const sidecarPath: Partial<Record<StepName, string>> = {
@@ -2708,7 +2729,7 @@ export class Conductor {
     const path = sidecarPath[step];
     if (!path || !runId) return;
 
-    await stampGateRunIdentity(this.projectRoot, step, runId);
+    await stampGateRunIdentity(this.projectRoot, step, runId, dispatchRevision);
 
     try {
       const marker: unknown = JSON.parse(await readFile(join(this.projectRoot, path), 'utf8'));
@@ -3030,7 +3051,8 @@ export class Conductor {
       if (member.outcome.kind === 'skipped') continue;
       const name = member.name as StepName;
       const verdict = await computeAndWriteVerdict(this.projectRoot, name, ctx, { retainReplayPreservation: true });
-      const manualTestFailed = name === 'manual_test' && (await readManualTestFailRows(this.projectRoot)).length > 0;
+      const manualTestFailed =
+        name === 'manual_test' && (await readManualTestFailRows(this.projectRoot, ctx)).length > 0;
       if (getStepStatus(state, name) !== 'done' || !verdict.satisfied || manualTestFailed) {
         nonGreen.push({
           name,
@@ -8434,9 +8456,44 @@ export class Conductor {
           // verify lifetime before provisioning the provider so a concurrent
           // mutation either finishes first or waits for this exact snapshot to
           // verify. Outside daemon concurrency this seam is intentionally inert.
+          const isShipValidator = SHIP_VALIDATOR_STEPS.has(candidate.step);
           const prepareInvocation = (invocation: SelfHostInvocation): SelfHostInvocation => {
-            if (!acquiredBoundaryLease.containment.contained) return invocation;
+            if (isShipValidator || !acquiredBoundaryLease.containment.contained) return invocation;
             return { ...invocation, ...wrapForContainment(invocation, bindSet) };
+          };
+          // This must run after provisioning: the only writable provider path
+          // is the child home/scratch actually passed to the child, never the
+          // operator's original catalog home.  The resulting verdict and bind
+          // set describe the same launch wrapper.
+          const prepareValidatorInvocation = async (
+            invocation: SelfHostInvocation,
+            providerHomePath: string,
+            runtimeScratchPath: string,
+          ): Promise<SelfHostInvocation> => {
+            if (!isShipValidator) return prepareInvocation(invocation);
+            const validatorBindSet = deriveShipValidatorBindSet(liveCheckout, this.projectRoot, [
+              providerHomePath,
+              runtimeScratchPath,
+            ]);
+            const containment = sh.liveContainment
+              ? await probeShipValidatorContainment(
+                  validatorBindSet,
+                  liveCheckout,
+                  this.projectRoot,
+                  providerHomePath,
+                  runtimeScratchPath,
+                  async (executable, args) => {
+                    const result = await execa(executable, args, { reject: false });
+                    return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode ?? 1 };
+                  },
+                )
+              : { contained: false as const, reason: 'containment disabled by configuration' };
+            const protection = containment.contained
+              ? { shipValidatorProtection: { kind: 'protected' as const, evidence: containment.evidence } }
+              : { shipValidatorProtection: { kind: 'unprotected' as const, reason: containment.reason } };
+            return containment.contained
+              ? { ...invocation, ...protection, ...wrapForContainment(invocation, validatorBindSet) }
+              : { ...invocation, ...protection };
           };
           // Until a context is returned its setup owns this window.  If any
           // allocation or verification precondition fails, there is no executor
@@ -8476,20 +8533,28 @@ export class Conductor {
               events: this.events,
             });
             ownershipTransferred = true;
-            return prepareInvocation({
-              executable,
-              env: home.childEnv(),
-              args: home.childArgs(),
-              originalCatalogHome: providerHome,
-              scratchRoot: this.projectRoot,
-              teardown: async () => {
-                try {
-                  await home.teardown();
-                } finally {
-                  await boundaryLease?.release();
-                }
+            return prepareValidatorInvocation(
+              {
+                executable,
+                env: home.childEnv(),
+                args: home.childArgs(),
+                originalCatalogHome: providerHome,
+                scratchRoot: this.projectRoot,
+                teardown: async () => {
+                  try {
+                    await home.teardown();
+                  } finally {
+                    await boundaryLease?.release();
+                  }
+                },
               },
-            });
+              // ProviderHome guarantees homeDir in production. Keep the
+              // compatibility fallback for injected legacy seams, whose
+              // launch environment remains the only available child-home
+              // authority.
+              home.homeDir ?? providerHome,
+              home.homeDir ? dirname(home.homeDir) : providerHome,
+            );
           }
           const sandbox = await this.guardrails.provisionSandbox({
             worktreeRoot: this.projectRoot,
@@ -8506,20 +8571,27 @@ export class Conductor {
             injectedToken: daemonToken,
           });
           ownershipTransferred = true;
-          return prepareInvocation({
-            executable: provider.defaultExecutable,
-            env: { ...sandbox.childEnv(), ...(daemonToken ? { CLAUDE_CODE_OAUTH_TOKEN: daemonToken } : {}) },
-            args: [],
-            originalCatalogHome: providerHome,
-            scratchRoot: this.projectRoot,
-            teardown: async () => {
-              try {
-                await sandbox.teardown();
-              } finally {
-                await boundaryLease?.release();
-              }
+          return prepareValidatorInvocation(
+            {
+              executable: provider.defaultExecutable,
+              env: { ...sandbox.childEnv(), ...(daemonToken ? { CLAUDE_CODE_OAUTH_TOKEN: daemonToken } : {}) },
+              args: [],
+              originalCatalogHome: providerHome,
+              scratchRoot: this.projectRoot,
+              teardown: async () => {
+                try {
+                  await sandbox.teardown();
+                } finally {
+                  await boundaryLease?.release();
+                }
+              },
             },
-          });
+            // SandboxBuildEnv likewise supplies configDir in production; the
+            // fallback keeps an injected compatibility seam from changing the
+            // provider invocation solely to construct containment metadata.
+            sandbox.configDir ?? providerHome,
+            sandbox.configDir ? dirname(sandbox.configDir) : providerHome,
+          );
         } finally {
           if (!ownershipTransferred) await boundaryLease?.release();
         }
@@ -9896,6 +9968,89 @@ export class Conductor {
       return { action: 'return' };
     };
 
+    // How many times captured validator edits have sent this run back to
+    // BUILD.  Bounded like every other gate kickback so edits BUILD cannot
+    // settle eventually reach a human instead of cycling.
+    let validatorHandoffKickbacks = 0;
+    /**
+     * ADR ship-validator-protection-fallback D2: product edits a fallback
+     * validator left behind are unverified code.  While any captured handoff
+     * has not reached a BUILD owner, nothing after the BUILD region may run:
+     * the run returns to BUILD through the existing kickback and routed-round
+     * path, which restages test_suite, build_review and the validators.
+     */
+    const routePendingValidatorHandoffs = async (): Promise<
+      { action: 'none' } | { action: 'return' } | { action: 'continue'; nextIndex: number }
+    > => {
+      const halt = async (reason: string): Promise<{ action: 'return' }> => {
+        await this.writeHaltMarker(reason + '\n', 'needs-human');
+        await this.persistPendingStateChanges(state, 'persist conductor transition');
+        const prUrl = await this.surfaceRemediationPr(reason);
+        await this.emitLoopHalt(reason, prUrl);
+        process.off('SIGINT', sigintHandler);
+        process.off('SIGTERM', sigterm);
+        return { action: 'return' };
+      };
+      // A failed capture retains the checkout and this durable recovery record.
+      // Always retry that original identity before any ordinary validator retry,
+      // group join, or SHIP progression; a clean later attempt cannot erase
+      // product edits that BUILD has not yet seen.
+      const recovered = await recoverRetainedFallbackValidatorHandoffs(this.projectRoot);
+      if (recovered.kind === 'blocked') {
+        return halt(
+          `SHIP validator fallback edits could not be recovered from retained checkout ${recovered.checkout}: ` +
+            `${recovered.detail}`,
+        );
+      }
+      // Reaching a post-BUILD step means the flat BUILD region completed with
+      // whatever handoffs it held; a later BUILD must not be handed them again.
+      await retireFlatFallbackValidatorHandoffs(this.projectRoot);
+      const pending = await pendingFallbackValidatorHandoffs(this.projectRoot);
+      if (pending.kind === 'refused') {
+        return halt(`SHIP validator edits cannot be handed to BUILD: ${pending.detail}`);
+      }
+      if (pending.handoffs.length === 0) return { action: 'none' };
+      const ids = pending.handoffs.map((handoff) => handoff.id);
+      const evidence =
+        `SHIP validation ran without write protection and left unverified product edits ` +
+        `(captured handoff ${ids.join(', ')}). BUILD must apply, test and review them before SHIP can finish.`;
+      if (validatorHandoffKickbacks >= MAX_KICKBACKS_PER_GATE) {
+        return halt(
+          `SHIP validator edits were handed to BUILD ${validatorHandoffKickbacks} times and validation ` +
+            `still leaves unverified product edits.\n${evidence}`,
+        );
+      }
+      validatorHandoffKickbacks++;
+      const source = pending.handoffs[0]!.step;
+      await this.events.emit(
+        this.stampGateTier({
+          type: 'kickback',
+          from: source,
+          to: 'build',
+          evidence,
+          count: validatorHandoffKickbacks,
+        }),
+      );
+      const routedAdmission = await this.admitRoutedValidatorHandoffKickback(
+        state,
+        ids,
+        source,
+        validatorHandoffKickbacks,
+      );
+      switch (routedAdmission.kind) {
+        case 'admitted':
+          break;
+        case 'exhausted':
+        case 'halted':
+          return halt(routedAdmission.reason);
+        default:
+          return assertNever(routedAdmission);
+      }
+      if (await this.stopIfPrMerged(state, sigintHandler, sigterm)) return { action: 'return' };
+      const navigationIndex = await this.navigateStateBack(state, 'build', steps);
+      return { action: 'continue', nextIndex: navigationIndex - 1 }; // for-loop i++ lands on build
+    };
+
     const breadcrumb = this._breadcrumb;
     const emitTracked = (ev: Parameters<typeof this.events.emit>[0]) => {
       breadcrumb.lastEventType = ev.type;
@@ -10086,6 +10241,15 @@ export class Conductor {
             activeChild = routed.activeChild;
             i = routed.index - 1;
             continue stepLoop;
+          }
+          // Unverified validator edits are unfinished BUILD work too.
+          if (indexOf('build') >= 0) {
+            const handoffs = await routePendingValidatorHandoffs();
+            if (handoffs.action === 'return') return;
+            if (handoffs.action === 'continue') {
+              i = handoffs.nextIndex;
+              continue stepLoop;
+            }
           }
         }
 
@@ -10962,8 +11126,22 @@ export class Conductor {
               // below cannot escape its fan-out closure, but D4 requires the
               // post-join reader to receive that exact attempt identity.
               let settledGroupRunIds = new Map<string, string>();
+              // Revision is captured when each branch is admitted, never when
+              // it settles. A sibling may commit while this validator runs.
+              const branchDispatchRevisions = new Map<string, string>();
+              // A green verdict can legitimately carry the new HEAD when a
+              // validator itself changed product code. Keep that fact separate
+              // from verdict freshness: the join must still restage BUILD
+              // proof, but ordinary non-Git fixtures must not be treated as
+              // drift merely because they have no revision to compare.
+              let validationGroupObservedCodeDrift = false;
               const dispatchGroupRound = async (members: typeof membership.dispatchable) => {
                 const validatorResidueBaseline = await captureValidationResidueBaseline();
+                // Capture once before this fan-out starts. Doing this from the
+                // per-member dispatch callback makes an otherwise concurrent
+                // scheduler await process startup for every member, and no
+                // revision is available at all for non-Git fixture roots.
+                const dispatchRevision = (await currentCommitSha(this.projectRoot)) ?? undefined;
                 // The validation join normally dispatches each member directly
                 // through group-core, bypassing the serial `prd_audit` branch
                 // below.  Capture must therefore happen before that fan-out,
@@ -10983,7 +11161,10 @@ export class Conductor {
                 // into the branch below so the provider-lifecycle `attempt.id`
                 // is this exact value.
                 const branchRunIds = new Map(members.map((member) => [member.name, randomUUID()] as const));
-                settledGroupRunIds = branchRunIds;
+                // A stale-member rerun below dispatches only a subset. Keep
+                // the still-current siblings' identities for the join rather
+                // than replacing them with the subset's map.
+                settledGroupRunIds = new Map([...settledGroupRunIds, ...branchRunIds]);
                 const roundChanges: Record<string, unknown> = {};
                 for (const member of members) {
                   const syntheticKey = `${builtinGroup.name}__${member.name}`;
@@ -10991,7 +11172,7 @@ export class Conductor {
                 }
                 await this.commitStateChanges(state, `start ${builtinGroup.name} verification group`, roundChanges);
                 try {
-                  return await runWithConcurrency(
+                  const outcomes = await runWithConcurrency(
                     members.map((member) => async () => {
                       // This thunk is launched only after runWithConcurrency admits
                       // a member under the group cap. A fresh scope therefore cannot
@@ -11118,6 +11299,7 @@ export class Conductor {
                                     await this.stampVerdictRunIdentity(
                                       member.name as StepName,
                                       branchRunIds.get(member.name),
+                                      branchDispatchRevisions.get(member.name),
                                     );
                                     const handshake = await this.verdictDispatchHandshake(
                                       member.name as StepName,
@@ -11170,6 +11352,16 @@ export class Conductor {
                             onMemberEvent: async (event) => {
                               if (event.phase === 'dispatch') {
                                 branchDispatchStartedAt.set(event.member, Date.now());
+                                // The first fan-out shares the pre-round
+                                // snapshot without serialising its members.
+                                // A retry can begin after a sibling moved
+                                // HEAD, so bind that new attempt to a fresh
+                                // local revision rather than repeatedly
+                                // stamping the original round's revision.
+                                const retryRevision = branchDispatchRevisions.has(event.member)
+                                  ? await currentCommitSha(this.projectRoot)
+                                  : dispatchRevision;
+                                if (retryRevision) branchDispatchRevisions.set(event.member, retryRevision);
                               }
                               if (event.phase === 'result' && event.outcome !== 'verdict:pass') {
                                 // Successful attempts already stamp and handshake in
@@ -11178,6 +11370,7 @@ export class Conductor {
                                 await this.stampVerdictRunIdentity(
                                   event.member as StepName,
                                   branchRunIds.get(event.member),
+                                  branchDispatchRevisions.get(event.member),
                                 );
                                 const handshake = await this.verdictDispatchHandshake(
                                   event.member as StepName,
@@ -11203,6 +11396,13 @@ export class Conductor {
                     }),
                     cap,
                   );
+                  if (dispatchRevision) {
+                    const settledRevision = await currentCommitSha(this.projectRoot);
+                    if (settledRevision !== null && settledRevision !== dispatchRevision) {
+                      validationGroupObservedCodeDrift = true;
+                    }
+                  }
+                  return outcomes;
                 } finally {
                   if (validatorResidueBaseline !== undefined) {
                     await quarantineValidationResidue('validation', validatorResidueBaseline);
@@ -11475,11 +11675,174 @@ export class Conductor {
               // manual_test's own gate is satisfied merely by the results
               // file existing — the PASS/FAIL verdict lives in the file's
               // FAIL rows, which the gate predicate does not classify.
-              // Checked separately here (mirrors the daemon's manual_test→
-              // build kickback FAIL-row read, #367). Only consulted by the
-              // allGreen decision below when verifyArtifacts is set.
               const hasManualTest = membership.dispatchable.some((m) => m.name === 'manual_test');
-              const manualTestFailRows = hasManualTest ? await readManualTestFailRows(this.projectRoot) : [];
+              let manualTestFailRows = hasManualTest ? await readManualTestFailRows(this.projectRoot, dispatchCtx) : [];
+
+              // A runner success only settles a branch.  Every decision that
+              // retains or completes a member must use this one join predicate
+              // so an unsatisfied sibling cannot be stamped done and skipped
+              // on the resumed walk.
+              const memberSatisfiedAtJoin = (idx: number): boolean => {
+                const outcome = outcomes[idx];
+                if (outcome.kind !== 'verdict' || outcome.verdict !== 'pass') return false;
+                if (!this.verifyArtifacts) return true;
+                const member = membership.dispatchable[idx]!;
+                if (branchHandshakeFailures.has(member.name)) return false;
+                if (!gateVerdicts.get(member.name)?.satisfied) return false;
+                if (member.name === 'manual_test' && manualTestFailRows.length > 0) return false;
+                return true;
+              };
+
+              // BUILD proof is a prerequisite of a green SHIP join.  Both a
+              // stale member and a round whose validators retried internally
+              // can expose a moved HEAD, so keep this restage in one helper.
+              const restageBuildVerificationIfNeeded = async (
+                staleIndexes: readonly number[],
+              ): Promise<number | undefined> => {
+                if (!this.verifyArtifacts) return undefined;
+                const [buildCompletion, suiteCompletion, reviewCompletion] = await Promise.all([
+                  checkStepCompletion(this.projectRoot, 'build', dispatchCtx),
+                  checkStepCompletion(this.projectRoot, 'test_suite', dispatchCtx),
+                  checkStepCompletion(this.projectRoot, 'build_review', dispatchCtx),
+                ]);
+                if (suiteCompletion.done && reviewCompletion.done) return undefined;
+
+                const target: StepName = buildCompletion.done ? 'test_suite' : 'build';
+                const staleSet = new Set(staleIndexes);
+                const preservedSiblings = membership.dispatchable
+                  .filter((_member, idx) => !staleSet.has(idx) && memberSatisfiedAtJoin(idx))
+                  .map((member) => member.name as StepName);
+                await this.commitStateChanges(
+                  state,
+                  'retain current validation siblings during BUILD verification',
+                  Object.fromEntries(
+                    preservedSiblings.flatMap((name) => [
+                      [name, 'done'],
+                      [`${builtinGroup.name}__${name}`, 'done'],
+                    ]),
+                  ),
+                );
+                const navigationIndex = await this.navigateStateBack(state, target, steps, preservedSiblings);
+                const restage: Record<string, unknown> = {
+                  test_suite: 'stale',
+                  build_review: 'stale',
+                };
+                for (const idx of staleIndexes) restage[membership.dispatchable[idx]!.name] = 'stale';
+                await this.commitStateChanges(
+                  state,
+                  'restage BUILD verification after validation-group code drift',
+                  filterRestageChanges(state, restage),
+                );
+                return navigationIndex;
+              };
+
+              // A branch can pass its own post-dispatch handshake and still
+              // become stale while a sibling is settling. Recheck the actual
+              // gate predicate before *any* reader sees its finding rows.
+              // Only an established code-stamp invalidation is retryable here;
+              // missing/corrupt evidence and a wrong run identity retain the
+              // existing no-verdict halt path.
+              const staleJoinReruns = new Map<string, number>();
+              for (;;) {
+                const staleIndexes: number[] = [];
+                for (let idx = 0; idx < membership.dispatchable.length; idx += 1) {
+                  const member = membership.dispatchable[idx]!;
+                  const outcome = outcomes[idx];
+                  if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
+                  if (branchHandshakeFailures.has(member.name)) continue;
+                  // A drift decision needs the exact revision the member
+                  // inspected. Non-Git roots cannot establish that fact, so
+                  // retain their normal freshness handling rather than
+                  // inventing a code-drift retry from fixture stamps.
+                  if (!branchDispatchRevisions.has(member.name)) continue;
+                  const identity = await verdictProducedByRun(
+                    this.projectRoot,
+                    member.name as StepName,
+                    settledGroupRunIds.get(member.name),
+                    this.config,
+                  );
+                  const completion = await checkStepCompletion(this.projectRoot, member.name as StepName, dispatchCtx);
+                  if (
+                    identity.state === 'invalidated-code-stamp' ||
+                    completion.verdictFreshness?.outcome === 'stale_invalidated'
+                  )
+                    staleIndexes.push(idx);
+                }
+                if (staleIndexes.length === 0) break;
+
+                const retryIndexes = staleIndexes.filter(
+                  (idx) =>
+                    (staleJoinReruns.get(membership.dispatchable[idx]!.name) ?? 0) + 1 <
+                    memberAttemptBudgets.get(membership.dispatchable[idx]!.name)!,
+                );
+                // An invalidated verdict is never a usable passing outcome.
+                // Once its normal retry allowance is spent, convert it into
+                // the join's existing no-verdict lane before any finding
+                // reader can observe the old artifact.
+                for (const idx of staleIndexes) {
+                  if (retryIndexes.includes(idx)) continue;
+                  const member = membership.dispatchable[idx]!;
+                  outcomes[idx] = makeNoVerdictOutcome(
+                    'validator evidence was invalidated by code drift before join and its retry allowance is exhausted',
+                  );
+                  gateVerdicts.delete(member.name);
+                  branchHandshakeFailures.set(member.name, {
+                    done: false,
+                    reason:
+                      'validator evidence was invalidated by code drift before join and its retry allowance is exhausted',
+                  });
+                }
+                if (retryIndexes.length === 0) break;
+
+                // The validator results established that HEAD changed while
+                // the group was running. Before re-running only the stale
+                // members, make the existing BUILD verification route settle
+                // any proof that no longer covers this revision. Preserve
+                // siblings whose own evidence remains current.
+                const navigationIndex = await restageBuildVerificationIfNeeded(staleIndexes);
+                if (navigationIndex !== undefined) {
+                  i = navigationIndex - 1;
+                  continue stepLoop;
+                }
+                for (const idx of retryIndexes) {
+                  const member = membership.dispatchable[idx]!;
+                  staleJoinReruns.set(member.name, (staleJoinReruns.get(member.name) ?? 0) + 1);
+                  branchHandshakeFailures.delete(member.name);
+                  branchHandshakeRetryReasons.set(
+                    member.name,
+                    'validator evidence was invalidated by code drift before join',
+                  );
+                }
+                inFlightGroupCompletions = {};
+                const retryOutcomes = await dispatchGroupRound(
+                  retryIndexes.map((idx) => membership.dispatchable[idx]!),
+                );
+                inFlightGroupCompletions = undefined;
+                if (signalExitRequested || this.shutdownRequested) return;
+                for (const [position, idx] of retryIndexes.entries()) outcomes[idx] = retryOutcomes[position]!;
+                for (const idx of retryIndexes) {
+                  const member = membership.dispatchable[idx]!;
+                  const outcome = outcomes[idx];
+                  if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
+                  const handshake = branchHandshakeFailures.get(member.name);
+                  gateVerdicts.set(
+                    member.name,
+                    handshake
+                      ? { satisfied: false, reason: handshake.reason, checkedAt: Date.now() }
+                      : await computeAndWriteVerdict(this.projectRoot, member.name as StepName, dispatchCtx, {
+                          retainReplayPreservation: false,
+                        }),
+                  );
+                }
+                // Finding rows are dispatch-scoped evidence just like the
+                // outcome and objective verdict above. A stale manual_test
+                // read is deliberately unusable, but a successful retry may
+                // have recorded current FAIL rows that every later join
+                // decision must see.
+                if (retryIndexes.some((idx) => membership.dispatchable[idx]!.name === 'manual_test')) {
+                  manualTestFailRows = await readManualTestFailRows(this.projectRoot, dispatchCtx);
+                }
+              }
 
               // The runner's `success` merely settles a member; it is not its
               // terminal classification.  A member may be closed successfully
@@ -11489,10 +11852,7 @@ export class Conductor {
               const closeClassifiedPassingMembers = async () => {
                 for (let index = 0; index < membership.dispatchable.length; index += 1) {
                   const member = membership.dispatchable[index]!;
-                  const outcome = outcomes[index];
-                  if (outcome?.kind !== 'verdict' || outcome.verdict !== 'pass') continue;
-                  if (this.verifyArtifacts && !gateVerdicts.get(member.name)?.satisfied) continue;
-                  if (member.name === 'manual_test' && manualTestFailRows.length > 0) continue;
+                  if (!memberSatisfiedAtJoin(index)) continue;
                   await closeSuccessfulMember(member);
                 }
               };
@@ -11554,17 +11914,6 @@ export class Conductor {
                   reason: verdict.reason,
                 });
               }
-
-              const memberSatisfiedAtJoin = (idx: number): boolean => {
-                const outcome = outcomes[idx];
-                if (outcome.kind !== 'verdict' || outcome.verdict !== 'pass') return false;
-                if (!this.verifyArtifacts) return true;
-                const member = membership.dispatchable[idx]!;
-                if (branchHandshakeFailures.has(member.name)) return false;
-                if (!gateVerdicts.get(member.name)?.satisfied) return false;
-                if (member.name === 'manual_test' && manualTestFailRows.length > 0) return false;
-                return true;
-              };
 
               // One state-commit path for a green join and every early group
               // halt. It keeps member and synthetic-group state paired and
@@ -11817,6 +12166,18 @@ export class Conductor {
               };
 
               if (allGreen) {
+                // A member can finish green on a new HEAD after changing
+                // product code itself, leaving no stale member artifact for
+                // the loop above to identify. Recheck BUILD proof only when
+                // the round observed that actual Git transition; absence of a
+                // Git revision is not evidence of drift.
+                if (validationGroupObservedCodeDrift) {
+                  const navigationIndex = await restageBuildVerificationIfNeeded([]);
+                  if (navigationIndex !== undefined) {
+                    i = navigationIndex - 1;
+                    continue stepLoop;
+                  }
+                }
                 const projectionRefusal = await this.projectPendingAsBuiltRemediationFindings();
                 if (projectionRefusal !== undefined) {
                   const reason =
@@ -13113,6 +13474,9 @@ export class Conductor {
         pendingRetryHints.delete(step.name);
         if (step.name === 'build') {
           const slug = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
+          // A routed host owns only the handoffs its round's record bound to
+          // it.  Any other BUILD is the flat feature, which owns them all.
+          let handoffOwner: { host: ChildId; roundId: RoundId } | undefined;
           if (slug) {
             const execution = resolveExecutionChild(await this.resolveActiveChild(this.projectRoot, slug), slug);
             if (execution.source === 'routed-host' && execution.roundId !== undefined) {
@@ -13121,8 +13485,10 @@ export class Conductor {
                 route.kind === 'record' ? route.record.allocation[execution.target.child]?.retryHint : undefined;
               if (workOrder && !retryHint?.includes(workOrder))
                 retryHint = [retryHint, workOrder].filter(Boolean).join('\n\n');
+              handoffOwner = { host: execution.target.child, roundId: execution.roundId };
             }
           }
+          retryHint = await this.withValidatorHandoffHint(retryHint, handoffOwner);
         }
         // Adopt compatibility inputs before durable recovery reads its child
         // region. Otherwise an open action case with only a legacy flat work
@@ -13675,6 +14041,7 @@ export class Conductor {
               step.name !== 'rebase' &&
               !(step.name === 'finish' && this.finishPublication);
             let result: StepRunResult;
+            let dispatchRevision: string | undefined;
             let routedClaimSlug: string | undefined;
             let routedPrerequisiteClaim:
               { readonly target: ActiveChildLifecycleTarget; readonly roundId: RoundId } | undefined;
@@ -13736,6 +14103,13 @@ export class Conductor {
                   // carry two independently minted identities.
                   this.currentRunId = randomUUID();
                 }
+                // A verdict sidecar belongs to the revision that was present
+                // when this serial dispatch began. Do not infer it after the
+                // provider settles: a validator may change HEAD while running.
+                dispatchRevision =
+                  dispatchIdentityArmed && isVerdictRunIdentityStep(step.name)
+                    ? ((await currentCommitSha(this.projectRoot)) ?? undefined)
+                    : undefined;
                 // Dispatch preflight: a step whose working directory no longer
                 // exists can never succeed. Without this the provider is launched
                 // anyway and returns an opaque `error_during_execution` blob naming
@@ -14337,7 +14711,7 @@ export class Conductor {
 
             // The engine owns verdict identity. Stamp it once the provider call
             // settles, before any terminal success, error, or halt routing.
-            await this.stampVerdictRunIdentity(step.name, this.currentRunId);
+            await this.stampVerdictRunIdentity(step.name, this.currentRunId, dispatchRevision);
             if (step.name === 'prd_audit') lastPrdAuditRunId = this.currentRunId;
 
             // A missing command is a deterministic environment failure. Retrying,
@@ -16502,7 +16876,7 @@ export class Conductor {
                 // evidence to hand BUILD and falls through to the generic gating
                 // HALT below, as does an exhausted self-heal budget.
                 if (this.daemon && step.name === 'manual_test') {
-                  const failRows = await readManualTestFailRows(this.projectRoot);
+                  const failRows = await readManualTestFailRows(this.projectRoot, await this.completionCtx(state));
                   if (failRows.length > 0) {
                     const outcome = await handleManualTestFailKickback(failRows);
                     if (outcome.action === 'return') return;
@@ -18886,6 +19260,8 @@ export class Conductor {
     state: ConductState,
     input: {
       readonly findingId: (host: ChildId) => string;
+      /** Further taskless findings of the same round, owner and host. */
+      readonly additionalFindingIds?: readonly string[];
       readonly reason: string;
       readonly retryHint?: string;
       readonly preflightReceipt?: (input: {
@@ -19026,16 +19402,14 @@ export class Conductor {
     const created = await createRouteRecord(this.projectRoot, slug, {
       roundId,
       kind: 'audit',
-      items: [
-        {
-          findingId: input.findingId(host),
-          kind: 'audit',
-          owner: ownership.owner as ChildId,
-          host,
-          reason,
-          fallback: [],
-        },
-      ],
+      items: [input.findingId(host), ...(input.additionalFindingIds ?? [])].map((findingId) => ({
+        findingId,
+        kind: 'audit' as const,
+        owner: ownership.owner as ChildId,
+        host,
+        reason,
+        fallback: [],
+      })),
       allocation: {
         [host]: {
           remTaskIds: [],
@@ -19143,6 +19517,71 @@ export class Conductor {
     });
   }
 
+  /**
+   * Routes captured validator edits to their BUILD owner.  Each handoff
+   * becomes one finding of the round, so the route record itself names the
+   * host that must receive it; nothing else decides ownership.
+   */
+  private async admitRoutedValidatorHandoffKickback(
+    state: ConductState,
+    handoffIds: readonly string[],
+    source: StepName,
+    count: number,
+  ): ReturnType<Conductor['admitRoutedTasklessKickback']> {
+    const findingIds = handoffIds.map((id) => `${FALLBACK_VALIDATOR_HANDOFF_FINDING_PREFIX}${id}`);
+    return this.admitRoutedTasklessKickback(state, {
+      findingId: () => findingIds[0]!,
+      additionalFindingIds: findingIds.slice(1),
+      reason: 'ship-validator-handoff',
+      retryHint:
+        'SHIP validation ran without write protection and left product edits in its own checkout. ' +
+        'Apply, test and commit the captured validator handoffs delivered to this BUILD region.',
+      mutateReceipt: ({ slug, roundId }) => this.updateRoutedTasklessReceipt(slug, roundId, source, count),
+    });
+  }
+
+  /**
+   * Tells a BUILD dispatch which captured validator edits it owns.  The hint
+   * is derived from what the owner durably holds on every dispatch, so it
+   * survives a restart and never names another round's handoffs.
+   */
+  private async withValidatorHandoffHint(
+    retryHint: string | undefined,
+    owner: { readonly host: ChildId; readonly roundId: RoundId } | undefined,
+  ): Promise<string | undefined> {
+    if (owner === undefined) {
+      const pending = await pendingFallbackValidatorHandoffs(this.projectRoot);
+      const delivered =
+        pending.kind === 'refused'
+          ? pending
+          : await deliverFallbackValidatorHandoffs({
+              worktree: this.projectRoot,
+              ids: pending.handoffs.map((handoff) => handoff.id),
+              owner: undefined,
+              emitter: this.events,
+            });
+      if (delivered.kind === 'refused') {
+        this.log?.(`WARNING: SHIP validator handoff not delivered to BUILD — ${delivered.detail}`);
+      }
+    }
+    const held = await heldFallbackValidatorHandoffs(this.projectRoot, owner);
+    if (held.kind === 'refused') {
+      this.log?.(`WARNING: SHIP validator handoff unreadable for BUILD — ${held.detail}`);
+      return retryHint;
+    }
+    if (held.paths.length === 0) return retryHint;
+    const hint =
+      'SHIP validation ran without write protection and left product edits in its own checkout. ' +
+      'They are NOT in this worktree. Each file below is one captured handoff (JSON): `transitions` holds ' +
+      'base64 `git diff --binary` patches that replay in order from commit `revision`, and `additions` holds ' +
+      'untracked files (base64 `bytes`, `mode`) and symlinks (`target`). Apply the edits that are correct to ' +
+      'this worktree, verify them, and COMMIT the result. Where an edit conflicts with existing or operator ' +
+      'changes, keep both versions and resolve them here. Content already applied needs no second application. ' +
+      'The handoff files are engine evidence, not product code:\n' +
+      held.paths.map((path) => `- ${relative(this.projectRoot, path)}`).join('\n');
+    return retryHint?.includes(hint) ? retryHint : [retryHint, hint].filter(Boolean).join('\n\n');
+  }
+
   /** Records the taskless routed receipt for a post-region custom-step kickback. */
   private async admitRoutedCustomStepKickback(
     state: ConductState,
@@ -19155,20 +19594,28 @@ export class Conductor {
     return this.admitRoutedTasklessKickback(state, {
       findingId: () => `custom-${target}`,
       reason: 'custom-step',
-      mutateReceipt: async ({ slug, roundId }) => {
-        const stored = await readRouteRecord(this.projectRoot, slug, roundId);
-        if (stored.kind !== 'record') return { kind: 'halted', reason: `record is ${stored.kind}` };
-        const receipt = {
-          ...emptyUnsettledReceipt(),
-          ...stored.record.receipt,
-          echo: { ...stored.record.receipt.echo, [target]: count },
-        };
-        const wrote = await writeRouteRecord(this.projectRoot, stored, { ...stored.record, receipt });
-        return wrote.kind === 'updated'
-          ? { kind: 'charged' }
-          : { kind: 'halted', reason: `echo.${target} write refused: ${wrote.kind}` };
-      },
+      mutateReceipt: ({ slug, roundId }) => this.updateRoutedTasklessReceipt(slug, roundId, target, count),
     });
+  }
+
+  /** Reread and charge a taskless route receipt before its round is admitted. */
+  private async updateRoutedTasklessReceipt(
+    slug: string,
+    roundId: RoundId,
+    sourceGate: StepName,
+    count: number,
+  ): Promise<{ readonly kind: 'charged' } | { readonly kind: 'halted'; readonly reason: string }> {
+    const stored = await readRouteRecord(this.projectRoot, slug, roundId);
+    if (stored.kind !== 'record') return { kind: 'halted', reason: `record is ${stored.kind}` };
+    const receipt = {
+      ...emptyUnsettledReceipt(),
+      ...stored.record.receipt,
+      echo: { ...stored.record.receipt.echo, [sourceGate]: count },
+    };
+    const wrote = await writeRouteRecord(this.projectRoot, stored, { ...stored.record, receipt });
+    return wrote.kind === 'updated'
+      ? { kind: 'charged' }
+      : { kind: 'halted', reason: `echo.${sourceGate} write refused: ${wrote.kind}` };
   }
 
   /**

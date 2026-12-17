@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { execa } from 'execa';
 import { Conductor } from '../../src/engine/conductor.js';
 import type { StepRunner, StepRunResult } from '../../src/engine/conductor.js';
 import type { ProviderExecutionContext } from '../../src/engine/provider-execution.js';
@@ -65,6 +66,12 @@ describe('self-host live-boundary events', () => {
       mkdir(join(projectRoot, '.pipeline'), { recursive: true }),
       mkdir(join(liveCheckout, '.claude')),
     ]);
+    await execa('git', ['init', '-b', 'main'], { cwd: projectRoot });
+    await execa('git', ['config', 'user.email', 'test@example.com'], { cwd: projectRoot });
+    await execa('git', ['config', 'user.name', 'Test'], { cwd: projectRoot });
+    await writeFile(join(projectRoot, 'fixture.txt'), 'original\n');
+    await execa('git', ['add', 'fixture.txt'], { cwd: projectRoot });
+    await execa('git', ['commit', '-m', 'fixture'], { cwd: projectRoot });
     await writeFile(join(liveCheckout, 'VERSION'), '0.1.0\n');
     await writeFile(join(liveCheckout, '.claude', 'settings.local.json'), '{}\n');
     await writeFile(
@@ -91,10 +98,23 @@ describe('self-host live-boundary events', () => {
     );
   });
 
-  let lastPrepared: { originalCatalogHome?: string; scratchRoot?: string; env: NodeJS.ProcessEnv } | undefined;
+  let lastPrepared:
+    | {
+        originalCatalogHome?: string;
+        scratchRoot?: string;
+        shipValidatorProtection?: { kind: 'protected' | 'unprotected' };
+        env: NodeJS.ProcessEnv;
+      }
+    | undefined;
   function harness(
     work: () => Promise<StepRunResult>,
-    options: { selfHost?: boolean; maxRetries?: number; candidateAttempts?: number } = {},
+    options: {
+      selfHost?: boolean;
+      maxRetries?: number;
+      candidateAttempts?: number;
+      containment?: boolean;
+      fromStep?: StepName;
+    } = {},
   ) {
     const runtimes = new ProviderRuntimeSet([
       {
@@ -153,7 +173,7 @@ describe('self-host live-boundary events', () => {
         stepRunner: runner,
         events,
         projectRoot,
-        fromStep: 'build',
+        fromStep: options.fromStep ?? 'build',
         mode: 'auto',
         daemon: true,
         selfHost: options.selfHost ?? true,
@@ -165,11 +185,14 @@ describe('self-host live-boundary events', () => {
         providerExecution,
         fullSuiteVerifier: fullSuiteVerifierStub(),
         sleepFn: vi.fn(async () => {}),
-        config: { harness_self_host: { build_auth: { mode: 'api-key' } } } as never,
+        config: {
+          harness_self_host: { build_auth: { mode: 'api-key' }, live_containment: options.containment ?? true },
+        } as never,
       }),
       eventEmitter: events,
       persister,
       guardrails,
+      providerExecution,
     };
   }
 
@@ -466,4 +489,59 @@ describe('self-host live-boundary events', () => {
     // not the invocation cwd (a review snapshot for build_review rubrics).
     expect(lastPrepared?.scratchRoot).toBe(projectRoot);
   });
+
+  // Covers: task:1, task:2
+  it.each([
+    [true, 'containment unavailable: validator probe produced unparseable or incomplete output'],
+    [false, 'containment disabled by configuration'],
+  ] as const)(
+    'falls back when the validator-specific protection probe is unavailable (contained: %s)',
+    async (contained, reason) => {
+      // The generic containment probe is deliberately insufficient: this fake
+      // bwrap does not enforce mounts, so the validator probe must decline a
+      // protected verdict and preserve the fallback path.
+      if (contained) await chmod(liveCheckout, 0o555);
+      const prepared: Array<{ step: string; protection: unknown }> = [];
+      const { conductor, persister, providerExecution } = harness(
+        async () => {
+          prepared.push({ step: 'build', protection: lastPrepared?.shipValidatorProtection });
+          for (const [index, step] of (
+            ['manual_test', 'prd_audit', 'architecture_review_as_built'] as const
+          ).entries()) {
+            const validator = await providerExecution.prepareCandidateSelfHost!(
+              { step, providerKey: 'claude', model: 'opus', effort: 'high' } as never,
+              {} as never,
+              { step, runId: 'live-boundary-events', attempt: index + 2 },
+            );
+            try {
+              prepared.push({ step, protection: validator?.shipValidatorProtection });
+            } finally {
+              await validator?.teardown();
+            }
+          }
+          return { success: true, output: 'done' };
+        },
+        { containment: contained },
+      );
+
+      await conductor.run();
+      persister.stop();
+
+      // Asserted after the run, so a preparation that never happened fails
+      // here. Every SHIP validator retains a reason fit for the existing
+      // warned fallback; BUILD carries no such verdict.
+      const unprotected = { kind: 'unprotected', reason };
+      expect(prepared).toEqual([
+        { step: 'build', protection: undefined },
+        { step: 'manual_test', protection: unprotected },
+        { step: 'prd_audit', protection: unprotected },
+        { step: 'architecture_review_as_built', protection: unprotected },
+      ]);
+      if (contained) {
+        expect((await events()).filter((event) => event.type === 'self_host_containment_verdict')).toEqual([
+          expect.objectContaining({ contained: true }),
+        ]);
+      }
+    },
+  );
 });

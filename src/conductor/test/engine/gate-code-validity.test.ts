@@ -38,10 +38,16 @@ import {
   writeVerdict,
   type ReplayPreservationRecord,
 } from '../../src/engine/gate-verdicts.js';
-import {
-  PRD_AUDIT_VERDICT_PATH,
-  persistPrdAuditVerdict,
-} from '../../src/engine/prd-audit-verdict-store.js';
+import { PRD_AUDIT_VERDICT_PATH, persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
+import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
+import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
+
+const AS_BUILT_TEST_POLICY: AsBuiltPolicy = {
+  reachability: { enabled: true, reason: 'test fixture' },
+  planGap: { enabled: true, reason: 'test fixture' },
+  adrCompliance: { enabled: false, reason: 'test fixture' },
+  diagramDrift: { enabled: false, reason: 'test fixture' },
+};
 
 interface Scratch {
   repo: string;
@@ -58,11 +64,7 @@ async function makeRepo(): Promise<Scratch> {
   return { repo, git };
 }
 
-async function commit(
-  { repo, git }: Scratch,
-  files: Record<string, string>,
-  message: string,
-): Promise<string> {
+async function commit({ repo, git }: Scratch, files: Record<string, string>, message: string): Promise<string> {
   for (const [rel, content] of Object.entries(files)) {
     const dest = join(repo, rel);
     await mkdir(join(dest, '..'), { recursive: true });
@@ -118,24 +120,30 @@ afterEach(async () => {
 });
 
 async function writePrdAuditIdentity(dir: string, attemptId: string): Promise<void> {
-  await persistPrdAuditVerdict(dir, {
-    complete: true,
-    judgment: {
-      version: 'v1',
-      criterionJudgments: [{
-        criterion: { storyId: '1', ordinal: 1 },
-        criterionId: 'S1.1',
-        grade: 'PASS',
-        evidence: 'Fixture evidence.',
-        rationale: 'Fixture rationale.',
-        requirementAssociations: [],
-        evidenceTaskIds: [],
-      }],
-      noOwnerObservations: [],
+  await persistPrdAuditVerdict(
+    dir,
+    {
+      complete: true,
+      judgment: {
+        version: 'v1',
+        criterionJudgments: [
+          {
+            criterion: { storyId: '1', ordinal: 1 },
+            criterionId: 'S1.1',
+            grade: 'PASS',
+            evidence: 'Fixture evidence.',
+            rationale: 'Fixture rationale.',
+            requirementAssociations: [],
+            evidenceTaskIds: [],
+          },
+        ],
+        noOwnerObservations: [],
+      },
+      diagnostics: [],
+      recordedDispositions: [],
     },
-    diagnostics: [],
-    recordedDispositions: [],
-  }, { attemptId, codeStamp: null });
+    { attemptId, codeStamp: null },
+  );
 }
 
 // Covers: task:1
@@ -223,12 +231,14 @@ describe('classifyRebaseOperation', () => {
     [
       'preservation evidence that does not match the transition',
       {
-        preservationEvidence: [{
-          gate: 'build_review',
-          original: { artifactDigest: 'digest', attemptId: 'attempt', runId: 'run', codeStamp: 'stamp' },
-          originalVerdictDigest: `sha256:${'a'.repeat(64)}`,
-          relevantInputIdentities: [],
-        }],
+        preservationEvidence: [
+          {
+            gate: 'build_review',
+            original: { artifactDigest: 'digest', attemptId: 'attempt', runId: 'run', codeStamp: 'stamp' },
+            originalVerdictDigest: `sha256:${'a'.repeat(64)}`,
+            relevantInputIdentities: [],
+          },
+        ],
       },
     ],
   ] as const)('classifies an applying operation with %s as an integrity fault', async (_name, malformed) => {
@@ -274,8 +284,16 @@ describe('classifyRebaseOperation', () => {
 
   it.each([
     ['missing preserved verdict', undefined, { kind: 'integrity-fault', gate: 'prd_audit', reason: 'missing-verdict' }],
-    ['failed verdict at applied-at time', { satisfied: false, checkedAt: 100 }, { kind: 'integrity-fault', gate: 'prd_audit', reason: 'pre-applied-unsatisfied' }],
-    ['unstamped satisfied verdict at applied-at time', { satisfied: true, checkedAt: 100 }, { kind: 'integrity-fault', gate: 'prd_audit', reason: 'missing-authority' }],
+    [
+      'failed verdict at applied-at time',
+      { satisfied: false, checkedAt: 100 },
+      { kind: 'integrity-fault', gate: 'prd_audit', reason: 'pre-applied-unsatisfied' },
+    ],
+    [
+      'unstamped satisfied verdict at applied-at time',
+      { satisfied: true, checkedAt: 100 },
+      { kind: 'integrity-fault', gate: 'prd_audit', reason: 'missing-authority' },
+    ],
   ] as const)('classifies %s as an integrity fault', async (_name, verdict, expected) => {
     const s = await makeRepo();
     scratches.push(s.repo);
@@ -313,12 +331,38 @@ describe('verdictProducedByRun', () => {
     ['manual_test', MANUAL_TEST_CODE_STAMP],
   ] as const;
 
+  async function writeGateIdentity(
+    dir: string,
+    gate: (typeof verdictGates)[number][0],
+    sidecar: string,
+    runId: string,
+  ): Promise<void> {
+    if (gate === 'architecture_review_as_built') {
+      await persistAsBuiltVerdict(
+        dir,
+        {
+          version: 'v2',
+          verdict: 'APPROVED',
+          reachability: [],
+          driftNotes: [],
+        },
+        {
+          attemptId: runId,
+          codeStamp: null,
+          policy: AS_BUILT_TEST_POLICY,
+        },
+      );
+      return;
+    }
+    await writeFile(join(dir, sidecar), JSON.stringify({ runId }));
+  }
+
   for (const [gate, sidecar] of verdictGates) {
     it(`returns match for ${gate} when its sidecar carries the expected run id`, async () => {
       const dir = await mkdtemp(join(tmpdir(), 'verdict-run-identity-'));
       scratches.push(dir);
       await mkdir(join(dir, '.pipeline'), { recursive: true });
-      await writeFile(join(dir, sidecar), JSON.stringify({ runId: 'run-current' }));
+      await writeGateIdentity(dir, gate, sidecar, 'run-current');
 
       const result = await verdictProducedByRun(dir, gate, 'run-current');
 
@@ -329,7 +373,7 @@ describe('verdictProducedByRun', () => {
       const dir = await mkdtemp(join(tmpdir(), 'verdict-run-identity-'));
       scratches.push(dir);
       await mkdir(join(dir, '.pipeline'), { recursive: true });
-      await writeFile(join(dir, sidecar), JSON.stringify({ runId: 'run-prior' }));
+      await writeGateIdentity(dir, gate, sidecar, 'run-prior');
 
       const result = await verdictProducedByRun(dir, gate, 'run-current');
 
@@ -367,33 +411,52 @@ describe('verdictProducedByRun', () => {
     await writePrdAuditIdentity(dir, 'run-current');
 
     await expect(verdictProducedByRun(dir, 'prd_audit', 'run-current')).resolves.toEqual({
-      state: 'match', runId: 'run-current',
+      state: 'match',
+      runId: 'run-current',
     });
   });
 
   it('does not report match for a matching PRD attempt whose stamped gate surface changed', async () => {
     const s = await makeRepo();
     scratches.push(s.repo);
-    const reviewed = await commit(s, {
-      '.docs/specs/active.md': '# Original PRD\n',
-      'src/feature.ts': 'export const feature = true;\n',
-    }, 'feat: reviewed');
-    await persistPrdAuditVerdict(s.repo, {
-      complete: true,
-      judgment: {
-        version: 'v1',
-        criterionJudgments: [{
-          criterion: { storyId: '1', ordinal: 1 }, criterionId: 'S1.1', grade: 'PASS',
-          evidence: 'Current.', rationale: 'Current.', requirementAssociations: [], evidenceTaskIds: [],
-        }],
-        noOwnerObservations: [],
+    const reviewed = await commit(
+      s,
+      {
+        '.docs/specs/active.md': '# Original PRD\n',
+        'src/feature.ts': 'export const feature = true;\n',
       },
-      diagnostics: [], recordedDispositions: [],
-    }, { attemptId: 'run-current', codeStamp: reviewed });
+      'feat: reviewed',
+    );
+    await persistPrdAuditVerdict(
+      s.repo,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 1 },
+              criterionId: 'S1.1',
+              grade: 'PASS',
+              evidence: 'Current.',
+              rationale: 'Current.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
+      },
+      { attemptId: 'run-current', codeStamp: reviewed },
+    );
     await commit(s, { '.docs/specs/active.md': '# Changed PRD\n' }, 'docs: change reviewed PRD');
 
     await expect(verdictProducedByRun(s.repo, 'prd_audit', 'run-current')).resolves.toEqual({
-      state: 'invalidated-code-stamp', runId: 'run-current', reason: 'gate-code-validity-rerun',
+      state: 'invalidated-code-stamp',
+      runId: 'run-current',
+      reason: 'gate-code-validity-rerun',
     });
   });
 
@@ -484,7 +547,9 @@ describe('gateVerdictStillValid', () => {
       },
     });
 
-    await expect(gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original)).resolves.toBe('preserve');
+    await expect(gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original)).resolves.toBe(
+      'preserve',
+    );
   });
 
   it('allows an applied operation to record completed BUILD without inventing a build verdict', async () => {
@@ -754,10 +819,13 @@ describe('gateVerdictStillValid', () => {
       },
     });
     await mkdir(join(s.repo, '.pipeline'), { recursive: true });
-    await writeFile(join(s.repo, BUILD_REVIEW_VERDICT), JSON.stringify({
-      verdict: 'PASS',
-      rubric: { testQuality: false, security: false },
-    }));
+    await writeFile(
+      join(s.repo, BUILD_REVIEW_VERDICT),
+      JSON.stringify({
+        verdict: 'PASS',
+        rubric: { testQuality: false, security: false },
+      }),
+    );
     await writeVerdict(s.repo, 'build_review', {
       satisfied: true,
       checkedAt: 100,
@@ -912,7 +980,13 @@ describe('gateVerdictStillValid', () => {
     const original = await commit(s, { 'src/shared.ts': 'original\n' }, 'original reviewed work');
     const completed = await commit(s, { 'src/shared.ts': 'upstream plus replay\n' }, 'completed clean replay');
     const expectedTree = (await s.git(['rev-parse', `${completed}^{tree}`])).stdout.trim();
-    const replay = { preRebaseHead: original, mergeBase: original, target: original, completedHead: completed, expectedTree };
+    const replay = {
+      preRebaseHead: original,
+      mergeBase: original,
+      target: original,
+      completedHead: completed,
+      expectedTree,
+    };
     const identity = await writeBuildReviewIdentity(s, original);
     const preservation: ReplayPreservationRecord = {
       gate: 'build_review',
@@ -921,13 +995,19 @@ describe('gateVerdictStillValid', () => {
       relevantInputIdentities: ['.docs/plans/feature.md@sha256:plan'],
       operationId: 'rebase-1',
     };
-    const writeApplied = async (preserved: ReplayPreservationRecord = preservation, status: 'applying' | 'applied' = 'applied') => {
+    const writeApplied = async (
+      preserved: ReplayPreservationRecord = preservation,
+      status: 'applying' | 'applied' = 'applied',
+    ) => {
       await writeVerdict(s.repo, 'build_review', { satisfied: true, checkedAt: 1, preservation: preserved });
       await writeVerdict(s.repo, 'rebase', {
         satisfied: true,
         checkedAt: 1,
         rebaseOperation: {
-          id: 'rebase-1', status, transition: { preserved: ['build_review'], invalidated: [], reverified: [] }, replay,
+          id: 'rebase-1',
+          status,
+          transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+          replay,
         },
       });
     };
@@ -1003,7 +1083,10 @@ describe('gateVerdictStillValid', () => {
       satisfied: true,
       checkedAt: 1,
       rebaseOperation: {
-        id: 'rebase-1', status: 'applied', transition: { preserved: ['build_review'], invalidated: [], reverified: [] }, replay,
+        id: 'rebase-1',
+        status: 'applied',
+        transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+        replay,
       },
     });
     await writeVerdict(s.repo, 'test_suite', {
@@ -1012,7 +1095,9 @@ describe('gateVerdictStillValid', () => {
       kickback: { from: 'rebase', evidence: 'aggregate suite repair required' },
     });
 
-    await expect(gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original)).resolves.toBe('rerun');
+    await expect(gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original)).resolves.toBe(
+      'rerun',
+    );
   });
 
   it('returns rerun when codeStamp is absent', async () => {
@@ -1020,11 +1105,7 @@ describe('gateVerdictStillValid', () => {
     scratches.push(s.repo);
     await commit(s, { 'src/a.ts': 'a\n' }, 'init');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      undefined,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', undefined);
     expect(result).toBe('rerun');
   });
 
@@ -1033,11 +1114,7 @@ describe('gateVerdictStillValid', () => {
     scratches.push(s.repo);
     await commit(s, { 'src/a.ts': 'a\n' }, 'init');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      null,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', null);
     expect(result).toBe('rerun');
   });
 
@@ -1046,11 +1123,7 @@ describe('gateVerdictStillValid', () => {
     scratches.push(s.repo);
     const baseline = await commit(s, { 'src/a.ts': 'a\n' }, 'init');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', baseline);
     expect(result).toBe('preserve');
   });
 
@@ -1081,14 +1154,16 @@ describe('gateVerdictStillValid', () => {
     await writeFile(artifact, JSON.stringify(aggregate));
     await utimes(artifact, new Date(0), new Date(0));
 
-    await expect(checkGateCompletion(s.repo, 'build_review', {
-      git: s.git,
-      sessionStartedAt: Date.now(),
-      buildReviewEffectiveResolver: async () => ({
-        ok: false as const,
-        reason: 'disposition state is unavailable',
+    await expect(
+      checkGateCompletion(s.repo, 'build_review', {
+        git: s.git,
+        sessionStartedAt: Date.now(),
+        buildReviewEffectiveResolver: async () => ({
+          ok: false as const,
+          reason: 'disposition state is unavailable',
+        }),
       }),
-    })).resolves.toMatchObject({
+    ).resolves.toMatchObject({
       done: false,
       routeClass: 'named-route',
       reason: expect.stringMatching(/disposition resolution failed/i),
@@ -1101,11 +1176,7 @@ describe('gateVerdictStillValid', () => {
     const baseline = await commit(s, { 'src/a.ts': 'a\n' }, 'init');
     await commit(s, { 'src/a.ts': 'a2\n' }, 'kickback fix');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', baseline);
     expect(result).toBe('rerun');
   });
 
@@ -1117,11 +1188,7 @@ describe('gateVerdictStillValid', () => {
     const isAncestor = await s.git(['merge-base', '--is-ancestor', orphaned, 'HEAD']);
     expect(isAncestor.exitCode).not.toBe(0); // sanity: fixture really orphaned it
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      orphaned,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', orphaned);
     expect(result).toBe('rerun');
   });
 
@@ -1157,11 +1224,7 @@ describe('gateVerdictStillValid', () => {
     scratches.push(s.repo);
     await commit(s, { 'src/a.ts': 'a\n' }, 'init');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      '0'.repeat(40),
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', '0'.repeat(40));
     expect(result).toBe('rerun');
   });
 
@@ -1178,11 +1241,7 @@ describe('gateVerdictStillValid', () => {
     const baseline = await commit(s, { 'src/feature.ts': 'f2\n' }, 'feature work');
     await commit(s, { 'docs/notes.md': 'notes\n' }, 'docs only');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'manual_test',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'manual_test', baseline);
     expect(result).toBe('preserve');
   });
 
@@ -1198,11 +1257,7 @@ describe('gateVerdictStillValid', () => {
     // gate even though it's not the feature's own surface.
     await commit(s, { 'src/other.ts': 'o2\n' }, 'foreign runtime change');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'manual_test',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'manual_test', baseline);
     expect(result).toBe('rerun');
   });
 
@@ -1214,11 +1269,7 @@ describe('gateVerdictStillValid', () => {
     const baseline = await commit(s, { 'src/feature.ts': 'f2\n' }, 'feature work');
     await commit(s, { 'docs/notes.md': 'notes\n' }, 'docs only');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'prd_audit',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'prd_audit', baseline);
     expect(result).toBe('preserve');
   });
 
@@ -1232,11 +1283,7 @@ describe('gateVerdictStillValid', () => {
       const baseline = await commit(s, { 'src/feature.ts': 'f2\n' }, 'feature work');
       await commit(s, { [documentInput]: 'changed\n' }, 'update prd audit input');
 
-      const result = await gateVerdictStillValid(
-        { projectRoot: s.repo, git: s.git },
-        'prd_audit',
-        baseline,
-      );
+      const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'prd_audit', baseline);
       expect(result).toBe('rerun');
     },
   );
@@ -1250,12 +1297,20 @@ describe('gateVerdictStillValid', () => {
     const s = await makeRepo();
     scratches.push(s.repo);
     const plan = '**Stories:** .docs/stories/referenced-story.md\n';
-    const baseline = await commit(s, {
-      '.docs/plans/active.md': plan,
-      '.docs/stories/referenced-story.md': '# original criteria\n',
-      '.pipeline/conduct-state.json': JSON.stringify({ feature_desc: 'active' }),
-    }, 'approved inputs');
-    await commit(s, { [path]: path.includes('/plans/') ? `${plan}Updated Done when.\n` : 'updated input\n' }, 'input update');
+    const baseline = await commit(
+      s,
+      {
+        '.docs/plans/active.md': plan,
+        '.docs/stories/referenced-story.md': '# original criteria\n',
+        '.pipeline/conduct-state.json': JSON.stringify({ feature_desc: 'active' }),
+      },
+      'approved inputs',
+    );
+    await commit(
+      s,
+      { [path]: path.includes('/plans/') ? `${plan}Updated Done when.\n` : 'updated input\n' },
+      'input update',
+    );
 
     expect(await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'prd_audit', baseline)).toBe(expected);
   });
@@ -1263,11 +1318,15 @@ describe('gateVerdictStillValid', () => {
   it('architecture_review_as_built re-runs when a governing decision input changes', async () => {
     const s = await makeRepo();
     scratches.push(s.repo);
-    const baseline = await commit(s, {
-      '.docs/plans/active.md': '# plan\n\nGoverned by adr-governing.\n',
-      '.pipeline/conduct-state.json': JSON.stringify({ feature_desc: 'active' }),
-      'src/feature.ts': 'f\n',
-    }, 'approved inputs');
+    const baseline = await commit(
+      s,
+      {
+        '.docs/plans/active.md': '# plan\n\nGoverned by adr-governing.\n',
+        '.pipeline/conduct-state.json': JSON.stringify({ feature_desc: 'active' }),
+        'src/feature.ts': 'f\n',
+      },
+      'approved inputs',
+    );
     await commit(s, { '.docs/decisions/adr-governing.md': 'updated authority\n' }, 'update governing decision');
 
     await expect(
@@ -1287,11 +1346,15 @@ describe('gateVerdictStillValid', () => {
   ])('%s with no rebase involved: a change at %s resolves %s', async (gate, path, expected) => {
     const s = await makeRepo();
     scratches.push(s.repo);
-    const baseline = await commit(s, {
-      '.docs/plans/active.md': '# plan\n\nGoverned by `.docs/decisions/adr-governing.md`.\n',
-      '.pipeline/conduct-state.json': JSON.stringify({ feature_desc: 'active' }),
-      'src/feature.ts': 'f\n',
-    }, 'approved inputs');
+    const baseline = await commit(
+      s,
+      {
+        '.docs/plans/active.md': '# plan\n\nGoverned by `.docs/decisions/adr-governing.md`.\n',
+        '.pipeline/conduct-state.json': JSON.stringify({ feature_desc: 'active' }),
+        'src/feature.ts': 'f\n',
+      },
+      'approved inputs',
+    );
     await commit(s, { [path]: 'updated\n' }, 'document update');
 
     await expect(gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, gate, baseline)).resolves.toBe(expected);
@@ -1318,11 +1381,7 @@ describe('gateVerdictStillValid', () => {
     await s.git(['checkout', '-q', 'feature']);
     await s.git(['merge', '-q', '--no-edit', 'main']);
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', baseline);
     expect(result).toBe('preserve');
   });
 
@@ -1331,20 +1390,12 @@ describe('gateVerdictStillValid', () => {
     scratches.push(s.repo);
     await commit(s, { 'src/feature.ts': 'f\n' }, 'init');
     await addOriginRemote(s);
-    const baseline = await commit(
-      s,
-      { 'src/feature.ts': 'f2\n', 'src/feature.test.ts': 't\n' },
-      'feature work',
-    );
+    const baseline = await commit(s, { 'src/feature.ts': 'f2\n', 'src/feature.test.ts': 't\n' }, 'feature work');
     // The feature's own test file is in F but partitions into `test`, not
     // `featureSrc` — plain feature-runtime would wrongly preserve here.
     await commit(s, { 'src/feature.test.ts': 't2\n' }, 'feature test change');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', baseline);
     expect(result).toBe('rerun');
   });
 
@@ -1356,15 +1407,11 @@ describe('gateVerdictStillValid', () => {
     const baseline = await commit(s, { 'src/a.ts': 'a\n' }, 'init');
     await commit(s, { 'src/a.ts': 'a2\n' }, 'kickback fix');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'build_review',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', baseline);
     expect(result).toBe('rerun');
   });
 
-  it('feature-runtime (prd_audit): returns rerun when the delta since baseline touches the feature\'s own surface (surface hit)', async () => {
+  it("feature-runtime (prd_audit): returns rerun when the delta since baseline touches the feature's own surface (surface hit)", async () => {
     const s = await makeRepo();
     scratches.push(s.repo);
     await commit(s, { 'src/feature.ts': 'f\n' }, 'init');
@@ -1375,11 +1422,7 @@ describe('gateVerdictStillValid', () => {
     // this is a featureSrc hit, not a foreign-only change.
     await commit(s, { 'src/feature.ts': 'f3\n' }, 'more feature work');
 
-    const result = await gateVerdictStillValid(
-      { projectRoot: s.repo, git: s.git },
-      'prd_audit',
-      baseline,
-    );
+    const result = await gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'prd_audit', baseline);
     expect(result).toBe('rerun');
   });
 });

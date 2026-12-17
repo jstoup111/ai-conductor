@@ -1660,7 +1660,27 @@ export function latestAttemptRegion(content: string): string {
  * evidence to hand BUILD (no evidence → no kickback, the gate's own reason
  * halts the run instead).
  */
-export async function readManualTestFailRows(dir: string): Promise<string[]> {
+export async function readManualTestFailRows(dir: string, ctx: CompletionContext = {}): Promise<string[]> {
+  // Never route findings from a manual-test verdict whose inspected code is
+  // known to be obsolete. The dispatch sidecar, rather than the #367
+  // whitewash marker, owns this revision: a prior clean-pass marker remains
+  // present when a later dispatch writes FAIL rows. Keep the marker fallback
+  // below for current evidence; this guard merely prevents an invalidated
+  // dispatch from entering any consumer (join, serial kickback, or finish
+  // fence).
+  if (resolveGateCodeValidityConfig(ctx.config).enabled) {
+    try {
+      const marker = await readGateCodeStampMarker(join(dir, MANUAL_TEST_CODE_STAMP));
+      if (marker.codeStamp != null) {
+        const git = ctx.git ?? makeGitRunner(dir);
+        if ((await gateVerdictStillValid({ projectRoot: dir, git }, 'manual_test', marker.codeStamp)) !== 'preserve') {
+          return [];
+        }
+      }
+    } catch {
+      // A missing marker retains the existing file-based behavior.
+    }
+  }
   let content: string;
   try {
     content = await readFile(join(dir, '.pipeline/manual-test-results.md'), 'utf-8');
@@ -2774,7 +2794,12 @@ async function readGateCodeStampMarker(path: string): Promise<GateCodeStampMarke
 }
 
 /** Records the engine-owned identity of a verdict dispatch at settle. */
-export async function stampGateRunIdentity(dir: string, step: StepName, runId: string | undefined): Promise<void> {
+export async function stampGateRunIdentity(
+  dir: string,
+  step: StepName,
+  runId: string | undefined,
+  dispatchRevision?: string,
+): Promise<void> {
   const sidecarPath = VERDICT_RUN_ID_SIDECARS[step];
   if (!sidecarPath || !runId) return;
 
@@ -2784,7 +2809,26 @@ export async function stampGateRunIdentity(dir: string, step: StepName, runId: s
     await mkdir(dirname(path), { recursive: true });
     await writeFile(
       path,
-      JSON.stringify({ ...existing, runId } satisfies GateCodeStampMarker, null, 2) + '\n',
+      // A sidecar belongs to one dispatch.  Do not retain a preceding
+      // attempt's revision when a new run id settles, and never infer this
+      // revision at settlement after a concurrent validator may have changed
+      // HEAD.
+      JSON.stringify(
+        {
+          // Dispatch code is captured by the caller before the provider starts.
+          // Legacy/direct callers without that capture must retain an existing
+          // stamp: clearing it here would make otherwise-current evidence look
+          // stale at the group join.
+          ...(dispatchRevision
+            ? { codeStamp: dispatchRevision }
+            : existing.codeStamp
+              ? { codeStamp: existing.codeStamp }
+              : {}),
+          runId,
+        } satisfies GateCodeStampMarker,
+        null,
+        2,
+      ) + '\n',
       'utf-8',
     );
   } catch {
@@ -3496,6 +3540,18 @@ export const CUSTOM_COMPLETION_PREDICATES: Partial<
     const markerPath = join(dir, MANUAL_TEST_FAIL_EVIDENCE);
     const runIdentity = await completionVerdictRunIdentity(dir, 'manual_test', ctx);
 
+    // A code-stamp invalidation is a stale verdict regardless of whether the
+    // old content says PASS, SKIP, or FAIL. Do this before every preservation
+    // and marker-write path so old evidence cannot be restamped as HEAD.
+    if (runIdentity.state === 'invalidated-code-stamp') {
+      return {
+        done: false,
+        routeClass: 'absent',
+        reason:
+          '.pipeline/manual-test-results.md was formed against invalidated code — manual-test must re-run for the current feature',
+      };
+    }
+
     // gate-code-validity-on-redispatch (#817, Task 6): before falling into
     // the mtime-freshness check below, see if a stamped FAIL-free marker
     // can be trusted as-is because the code hasn't changed in manual_test's
@@ -3605,9 +3661,24 @@ export const CUSTOM_COMPLETION_PREDICATES: Partial<
       // Record the whitewash-guard evidence: the sha this FAIL was observed at.
       // A later FAIL-free file is only accepted once HEAD moves past it.
       if (headSha && !ctx.preserveProbe) {
+        let existing: ManualTestFailEvidence = {};
+        try {
+          existing = JSON.parse(await readFile(markerPath, 'utf-8')) as ManualTestFailEvidence;
+        } catch {
+          // The FAIL verdict remains authoritative if its additive marker is absent.
+        }
         await writeFile(
           markerPath,
-          JSON.stringify({ observedAt: Date.now(), headSha, failRows: failRows.slice(0, 20) }, null, 2),
+          JSON.stringify(
+            (({ codeStamp: _previousPassCodeStamp, ...failEvidence }) => ({
+              ...failEvidence,
+              observedAt: Date.now(),
+              headSha,
+              failRows: failRows.slice(0, 20),
+            }))(existing),
+            null,
+            2,
+          ),
           'utf-8',
         ).catch(() => {
           /* best-effort evidence — the FAIL verdict below stands regardless */

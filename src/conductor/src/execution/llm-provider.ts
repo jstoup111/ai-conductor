@@ -85,6 +85,14 @@ export type AuthenticationReadiness =
   | UnusableAuthenticationReadiness
   | ProbeFailedAuthenticationReadiness;
 
+/**
+ * The verified answer to "can this validator process write product files or
+ * Git state in the feature worktree?".  `protected` requires the evidence of
+ * the probe that established it; anything else is unprotected.
+ */
+export type ShipValidatorProtection =
+  { readonly kind: 'protected'; readonly evidence: string } | { readonly kind: 'unprotected'; readonly reason: string };
+
 /** Opaque, child-only invocation settings prepared by a selected provider. */
 export interface SelfHostInvocation {
   executable: string;
@@ -108,6 +116,13 @@ export interface SelfHostInvocation {
    * snapshot), so scratch confinement checks the home against this owner.
    */
   scratchRoot?: string;
+  /**
+   * What this preparation proved about SHIP validator write protection.  Only
+   * a `protected` verdict carrying the probe's evidence lets a SHIP validator
+   * launch in the authoritative feature worktree; an absent or `unprotected`
+   * verdict sends it to a dispatch-owned fallback checkout instead.
+   */
+  shipValidatorProtection?: ShipValidatorProtection;
   teardown(): Promise<void>;
 }
 
