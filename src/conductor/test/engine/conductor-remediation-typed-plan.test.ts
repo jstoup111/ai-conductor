@@ -581,10 +581,8 @@ describe('Conductor typed remediation-plan admission', () => {
     expect(call?.prompt).toContain('`dispositions`: array of ({');
     expect(result.outcome).toMatchObject({ kind: 'route', target: 'build' });
     expect(result.provider.invocationCount).toBe(1);
-    expect(await readFile(result.planPath, 'utf8')).toContain('### Task rem-prd-audit-refusal-decision-refused-9:');
-    expect(
-      (await readFile(result.planPath, 'utf8')).match(/### Task rem-prd-audit-refusal-decision-refused-9:/g),
-    ).toHaveLength(1);
+    const plan = await readFile(result.planPath, 'utf8');
+    expect(plan.match(/### Task rem-prd-audit-refusal-decision-refused-9:/g)).toHaveLength(1);
   });
 
   // Covers: task:29
