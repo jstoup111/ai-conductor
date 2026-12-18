@@ -156,6 +156,83 @@ describe('engine/rebase — refusal before rebase starts', () => {
     }
   });
 
+  // Covers: S1.2, task:1
+  it('halts a flattened replay reported as zero when autostash restoration leaves an unmerged index', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-flattened-autostash-'));
+    const g = (args: string[]) => execFile('git', args, { cwd: root });
+    try {
+      await g(['init', '-q', '-b', 'main']);
+      await g(['config', 'user.email', 't@example.test']); await g(['config', 'user.name', 'Test']);
+      await writeFile(join(root, 'shared.txt'), 'initial\n'); await g(['add', '.']); await g(['commit', '-qm', 'initial']);
+      await g(['checkout', '-qb', 'feature']);
+      await writeFile(join(root, 'feature.txt'), 'feature\n'); await g(['add', '.']); await g(['commit', '-qm', 'feature']);
+      await g(['branch', 'side']); await g(['checkout', '-q', 'side']);
+      await writeFile(join(root, 'side.txt'), 'side\n'); await g(['add', '.']); await g(['commit', '-qm', 'side']);
+      await g(['checkout', '-q', 'feature']); await g(['merge', '--no-ff', '-m', 'merge side', 'side']);
+      await g(['checkout', '-q', 'main']); await writeFile(join(root, 'shared.txt'), 'base\n'); await g(['commit', '-qam', 'base']);
+      await g(['checkout', '-q', 'feature']); await writeFile(join(root, 'shared.txt'), 'local dirty\n');
+
+      const real = makeGitRunner(root);
+      const git: GitRunner = async (args, opts) => {
+        const result = await real(args, opts);
+        return args.includes('rebase') ? { ...result, exitCode: 0 } : result;
+      };
+      let translated = 0;
+      const outcome = await performRebase(git, root, 'main', { translateAfterRebase: async () => { translated += 1; } });
+      const stash = (await g(['rev-parse', 'refs/stash'])).stdout.trim();
+
+      expect(outcome).toMatchObject({
+        kind: 'conflict_halt', conflicts: ['shared.txt'], resumeShape: 'completed-rebase', flatten: expect.any(Object),
+      });
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).toContain(`saved autostash: ${stash}`);
+      expect(translated).toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: S1.2, task:1
+  it('halts a zero-exit quarantine retry when autostash restoration fails, retaining quarantine details', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-retry-autostash-'));
+    const g = (args: string[]) => execFile('git', args, { cwd: root });
+    try {
+      await g(['init', '-q', '-b', 'main']);
+      await g(['config', 'user.email', 't@example.test']); await g(['config', 'user.name', 'Test']);
+      await writeFile(join(root, 'shared.txt'), 'initial\n'); await g(['add', '.']); await g(['commit', '-qm', 'initial']);
+      await g(['checkout', '-qb', 'feature']);
+      await writeFile(join(root, 'feature.txt'), 'feature\n'); await g(['add', '.']); await g(['commit', '-qm', 'feature']);
+      await g(['checkout', '-q', 'main']);
+      await writeFile(join(root, 'shared.txt'), 'base\n'); await writeFile(join(root, 'generated.txt'), 'base generated\n');
+      await g(['add', '.']); await g(['commit', '-qm', 'base']);
+      await g(['checkout', '-q', 'feature']);
+      await writeFile(join(root, 'shared.txt'), 'local dirty\n'); await writeFile(join(root, 'generated.txt'), 'untracked\n');
+
+      const real = makeGitRunner(root);
+      let replayCalls = 0;
+      const git: GitRunner = async (args, opts) => {
+        const result = await real(args, opts);
+        if (args.includes('rebase') && ++replayCalls === 2) return { ...result, exitCode: 0 };
+        return result;
+      };
+      let translated = 0;
+      const outcome = await performRebase(git, root, 'main', { translateAfterRebase: async () => { translated += 1; } });
+      const stash = (await g(['rev-parse', 'refs/stash'])).stdout.trim();
+      const quarantine = join(root, REBASE_UNTRACKED_QUARANTINE_DIR);
+
+      expect(replayCalls).toBe(2);
+      expect(outcome).toMatchObject({
+        kind: 'conflict_halt', conflicts: ['shared.txt'], resumeShape: 'completed-rebase',
+        quarantine: { paths: ['generated.txt'], directory: quarantine },
+      });
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).toContain(`saved autostash: ${stash}`);
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).toContain(`quarantine directory: ${quarantine}`);
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).toContain('quarantined paths: generated.txt');
+      expect(translated).toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   // Covers: S1.1, task:1
   it('keeps a clean disjoint dirty edit and translates exactly once', async () => {
     const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-clean-autostash-'));
