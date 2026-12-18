@@ -92,4 +92,53 @@ describe('compose checkpoint CLI', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  // Covers: S1.3
+  it('refuses an empty stories acceptance through the production checkpoint command without success output', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'engineer-cli-checkpoint-empty-'));
+    const registryPath = join(root, 'registry.json');
+    const output: string[] = [];
+    const errors: string[] = [];
+    try {
+      await mkdir(join(root, '.docs', 'track'), { recursive: true });
+      await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
+      await writeFile(
+        registryPath,
+        JSON.stringify([
+          {
+            schemaVersion: 1,
+            name: 'demo',
+            path: root,
+            status: 'registered',
+            registeredAt: '2026-11-20T00:00:00.000Z',
+          },
+        ]),
+      );
+      const git = vi.fn(async (args: string[]) => {
+        if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
+        if (args[0] === 'status') return { stdout: '', stderr: '', exitCode: 0 };
+        return { stdout: '', stderr: '', exitCode: 0 };
+      });
+
+      const code = await dispatchEngineer(
+        { kind: 'checkpoint', worktree: root, step: 'stories', state: 'accepted' },
+        {
+          registryPath,
+          git,
+          resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
+          print: (line) => output.push(line),
+          printErr: (line) => errors.push(line),
+          probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
+        },
+      );
+
+      expect(code).toBe(1);
+      expect(output).toEqual([]);
+      expect(errors.join('\n')).toMatch(/stories.*no eligible stories work.*no approval was recorded/);
+      await expect(readFile(join(root, '.docs', 'composer-runs', 'demo.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(join(root, '.pipeline', 'composer-events.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
