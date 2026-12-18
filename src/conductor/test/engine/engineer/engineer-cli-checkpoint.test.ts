@@ -9,6 +9,35 @@ import { initTestRepo } from '../../fixtures/git-repo.js';
 
 const argv = (...args: string[]) => ['node', 'ai-conductor', 'compose', ...args];
 
+async function registeredRepositoryFixture(prefix: string, options: { commitTrack?: boolean } = {}) {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  const registryPath = join(root, 'registry.json');
+  await initTestRepo(root);
+  await writeFile(join(root, 'README.md'), 'fixture\n');
+  await execa('git', ['add', 'README.md'], { cwd: root });
+  await execa('git', ['commit', '-m', 'test: initialize checkpoint fixture'], { cwd: root });
+  await mkdir(join(root, '.docs', 'track'), { recursive: true });
+  await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
+  if (options.commitTrack) {
+    await execa('git', ['add', '.docs/track/demo.md'], { cwd: root });
+    await execa('git', ['commit', '-m', 'docs: add track'], { cwd: root });
+  }
+  await writeFile(
+    registryPath,
+    JSON.stringify([{ schemaVersion: 1, name: 'demo', path: root, status: 'registered', registeredAt: '2026-11-20T00:00:00.000Z' }]),
+  );
+  return {
+    root,
+    registryPath,
+    deps: {
+      registryPath,
+      resolveCheckpointOwner: async () => ({ resolved: true as const, id: 'owner' }),
+      probeGhVersion: async () => ({ kind: 'ok' as const, version: { major: 2, minor: 73, patch: 0 } }),
+    },
+    dispose: async () => rm(root, { recursive: true, force: true }),
+  };
+}
+
 describe('compose checkpoint CLI', () => {
   it('Covers: Task 3 parses --worktree, --step, exactly one state flag, and optional notes file', () => {
     expect(
@@ -47,27 +76,9 @@ describe('compose checkpoint CLI', () => {
   });
 
   it('Covers: Task 3 persists composer_run_checkpointed before compose checkpoint --accept resolves', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'engineer-cli-checkpoint-event-'));
-    const registryPath = join(root, 'registry.json');
+    const fixture = await registeredRepositoryFixture('engineer-cli-checkpoint-event-');
+    const { root } = fixture;
     try {
-      await initTestRepo(root);
-      await writeFile(join(root, 'README.md'), 'fixture\n');
-      await execa('git', ['add', 'README.md'], { cwd: root });
-      await execa('git', ['commit', '-m', 'test: initialize checkpoint fixture'], { cwd: root });
-      await mkdir(join(root, '.docs', 'track'), { recursive: true });
-      await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
-      await writeFile(
-        registryPath,
-        JSON.stringify([
-          {
-            schemaVersion: 1,
-            name: 'demo',
-            path: root,
-            status: 'registered',
-            registeredAt: '2026-11-20T00:00:00.000Z',
-          },
-        ]),
-      );
       const git = vi.fn(async (args: string[]) => {
         if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
         if (args[0] === 'status') return { stdout: ' M .docs/track/demo.md\n', stderr: '', exitCode: 0 };
@@ -79,12 +90,10 @@ describe('compose checkpoint CLI', () => {
         dispatchEngineer(
           { kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' },
           {
-            registryPath,
+            ...fixture.deps,
             git,
-            resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
             print: () => {},
             printErr: () => {},
-            probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
           },
         ),
       ).resolves.toBe(0);
@@ -95,35 +104,17 @@ describe('compose checkpoint CLI', () => {
         .map((line) => JSON.parse(line));
       expect(ledger).toEqual([expect.objectContaining({ type: 'composer_run_checkpointed', slug: 'demo' })]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await fixture.dispose();
     }
   });
 
   // Covers: S1.3
   it('refuses an empty stories acceptance through the production checkpoint command without success output', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'engineer-cli-checkpoint-empty-'));
-    const registryPath = join(root, 'registry.json');
+    const fixture = await registeredRepositoryFixture('engineer-cli-checkpoint-empty-');
+    const { root } = fixture;
     const output: string[] = [];
     const errors: string[] = [];
     try {
-      await initTestRepo(root);
-      await writeFile(join(root, 'README.md'), 'fixture\n');
-      await execa('git', ['add', 'README.md'], { cwd: root });
-      await execa('git', ['commit', '-m', 'test: initialize checkpoint fixture'], { cwd: root });
-      await mkdir(join(root, '.docs', 'track'), { recursive: true });
-      await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
-      await writeFile(
-        registryPath,
-        JSON.stringify([
-          {
-            schemaVersion: 1,
-            name: 'demo',
-            path: root,
-            status: 'registered',
-            registeredAt: '2026-11-20T00:00:00.000Z',
-          },
-        ]),
-      );
       const git = vi.fn(async (args: string[]) => {
         if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
         if (args[0] === 'status') return { stdout: '', stderr: '', exitCode: 0 };
@@ -133,12 +124,10 @@ describe('compose checkpoint CLI', () => {
       const code = await dispatchEngineer(
         { kind: 'checkpoint', worktree: root, step: 'stories', state: 'accepted' },
         {
-          registryPath,
+          ...fixture.deps,
           git,
-          resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
           print: (line) => output.push(line),
           printErr: (line) => errors.push(line),
-          probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
         },
       );
 
@@ -152,15 +141,15 @@ describe('compose checkpoint CLI', () => {
         code: 'ENOENT',
       });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await fixture.dispose();
     }
   });
 
   // Covers: S2.1, S2.2
   it('refuses unavailable branch changes without acceptance side effects, then accepts after branch recovery', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'engineer-cli-checkpoint-branch-recovery-'));
+    const fixture = await registeredRepositoryFixture('engineer-cli-checkpoint-branch-recovery-', { commitTrack: true });
+    const { root } = fixture;
     const worktree = join(root, '.worktrees', 'demo');
-    const registryPath = join(root, 'registry.json');
     const output: string[] = [];
     const errors: string[] = [];
     const git = async (args: string[], options?: { cwd?: string }) => {
@@ -168,37 +157,18 @@ describe('compose checkpoint CLI', () => {
       return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode };
     };
     try {
-      await initTestRepo(root);
-      await mkdir(join(root, '.docs', 'track'), { recursive: true });
-      await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
-      await execa('git', ['add', '.docs/track/demo.md'], { cwd: root });
-      await execa('git', ['commit', '-m', 'docs: add track'], { cwd: root });
       await mkdir(join(root, '.worktrees'), { recursive: true });
       await execa('git', ['worktree', 'add', '-b', 'spec/demo', worktree, 'main'], { cwd: root });
       await mkdir(join(worktree, '.docs', 'stories'), { recursive: true });
       await writeFile(join(worktree, '.docs', 'stories', 'committed.md'), '# Stories\n\nStatus: Accepted\n');
-      await writeFile(
-        registryPath,
-        JSON.stringify([
-          {
-            schemaVersion: 1,
-            name: 'demo',
-            path: root,
-            status: 'registered',
-            registeredAt: '2026-11-20T00:00:00.000Z',
-          },
-        ]),
-      );
       const dispatch = () =>
         dispatchEngineer(
           { kind: 'checkpoint', worktree, step: 'stories', state: 'accepted' },
           {
-            registryPath,
+            ...fixture.deps,
             git,
-            resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
             print: (line) => output.push(line),
             printErr: (line) => errors.push(line),
-            probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
           },
         );
 
@@ -242,7 +212,7 @@ describe('compose checkpoint CLI', () => {
         ]),
       );
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await fixture.dispose();
     }
   });
 });
