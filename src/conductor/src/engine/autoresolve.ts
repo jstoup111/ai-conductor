@@ -1104,6 +1104,11 @@ export async function resolveConflictingPr(
     events?: ConductorEventEmitter;
     /** Injectable preservation guard boundary for resolution-flow tests. */
     runAcceptanceGuards?: typeof runAcceptanceGuards;
+    /**
+     * Resolver-worktree preparation seam. Production retains the standard
+     * preparation; tests use it to model worktree-local saved work.
+     */
+    prepareWorktree?: (worktreePath: string) => Promise<void>;
   },
 ): Promise<{ kind: 'refreshed' | 'escalated' | 'setup-stop' | 'published-stack' }> {
   const { prUrl, slug, repoCwd } = entry;
@@ -1497,5 +1502,5 @@ export async function resolveConflictingPr(
     // Success
     logOutcome(log, prUrl, 'lease-push', 'refreshed');
     return { kind: 'refreshed' };
-  }, undefined, { isFeatureInFlight: deps.isFeatureInFlight, log, worktreeLifecycle: deps.worktreeLifecycle });
+  }, deps.prepareWorktree, { isFeatureInFlight: deps.isFeatureInFlight, log, worktreeLifecycle: deps.worktreeLifecycle });
 }

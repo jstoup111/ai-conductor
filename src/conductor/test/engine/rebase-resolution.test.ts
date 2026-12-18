@@ -1,4 +1,4 @@
-// Covers: S1.1, S1.2, S1.3, S1.4, S1.5, S2.1, S2.2, S2.3, S2.4, task:1, task:2, task:4
+// Covers: S1.1, S1.2, S1.3, S1.4, S1.5, S2.1, S2.2, S2.3, S2.4, task:1, task:2, task:3, task:4
 /**
  * Acceptance (RED) spec for the gated rebase-conflict resolution sub-loop.
  *
