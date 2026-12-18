@@ -1099,6 +1099,8 @@ export async function resolveConflictingPr(
      * preparation; tests use it to model worktree-local saved work.
      */
     prepareWorktree?: (worktreePath: string) => Promise<void>;
+    /** Injectable paused-state capture boundary for resolution-flow tests. */
+    capturePausedAutostash?: typeof capturePausedAutostash;
   },
 ): Promise<{ kind: 'refreshed' | 'escalated' | 'setup-stop' | 'published-stack' }> {
   const { prUrl, slug, repoCwd } = entry;
@@ -1302,9 +1304,9 @@ export async function resolveConflictingPr(
         // The autostash state is removed by a successful --continue.  Keep the
         // identity before deterministic resolution so a completed continuation
         // cannot reach Tier 2, guards, suite, or publication unchecked.
-        const pausedAutostash = await capturePausedAutostash(git, worktreePath);
-        if (pausedAutostash.failure) {
-          await escalate(prUrl, 'rebase-error', pausedAutostash.failure, {
+        const pausedAutostash = await (deps.capturePausedAutostash ?? capturePausedAutostash)(git, worktreePath);
+        if (pausedAutostash.kind === 'failed') {
+          await escalate(prUrl, 'rebase-error', pausedAutostash.check, {
             runGh: deps.runGh,
             operations,
             cwd: repoCwd,
@@ -1322,7 +1324,7 @@ export async function resolveConflictingPr(
           const restoration = await verifyAutostashRestoration(
             git,
             { exitCode: 0, stdout: '', stderr: '' },
-            pausedAutostash.stashId,
+            pausedAutostash.kind === 'captured' ? pausedAutostash.stashId : undefined,
           );
           if (await escalateRestorationFailure(restoration)) return { kind: 'escalated' };
         }
