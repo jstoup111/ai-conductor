@@ -375,7 +375,8 @@ export async function checkpointComposerRun(
   const committedPaths = [...currentArtifacts.values()]
     .filter((artifact) => artifact.sha256 !== recorded.get(artifact.path))
     .map((artifact) => artifact.path);
-  if (request.state === 'accepted' && currentArtifacts.size === 0) throw noEligibleArtifactError(request.worktree, step);
+  if (request.state === 'accepted' && currentArtifacts.size === 0)
+    throw noEligibleArtifactError(request.worktree, step);
   // A clean retry must still publish the previously committed checkpoint.  A
   // clean reconfirmation is the one exception: it changes the run record only.
   if (dirtyDocs.length === 0 && savedDraftPaths.length === 0 && committedPaths.length === 0 && !reconfirming) {

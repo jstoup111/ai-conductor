@@ -145,8 +145,12 @@ describe('compose checkpoint CLI', () => {
       expect(code).toBe(1);
       expect(output).toEqual([]);
       expect(errors.join('\n')).toMatch(/stories.*no eligible stories work.*no approval was recorded/);
-      await expect(readFile(join(root, '.docs', 'composer-runs', 'demo.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-      await expect(readFile(join(root, '.pipeline', 'composer-events.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(join(root, '.docs', 'composer-runs', 'demo.json'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await expect(readFile(join(root, '.pipeline', 'composer-events.jsonl'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -175,19 +179,28 @@ describe('compose checkpoint CLI', () => {
       await writeFile(join(worktree, '.docs', 'stories', 'committed.md'), '# Stories\n\nStatus: Accepted\n');
       await writeFile(
         registryPath,
-        JSON.stringify([{ schemaVersion: 1, name: 'demo', path: root, status: 'registered', registeredAt: '2026-11-20T00:00:00.000Z' }]),
+        JSON.stringify([
+          {
+            schemaVersion: 1,
+            name: 'demo',
+            path: root,
+            status: 'registered',
+            registeredAt: '2026-11-20T00:00:00.000Z',
+          },
+        ]),
       );
-      const dispatch = () => dispatchEngineer(
-        { kind: 'checkpoint', worktree, step: 'stories', state: 'accepted' },
-        {
-          registryPath,
-          git,
-          resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
-          print: (line) => output.push(line),
-          printErr: (line) => errors.push(line),
-          probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
-        },
-      );
+      const dispatch = () =>
+        dispatchEngineer(
+          { kind: 'checkpoint', worktree, step: 'stories', state: 'accepted' },
+          {
+            registryPath,
+            git,
+            resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
+            print: (line) => output.push(line),
+            printErr: (line) => errors.push(line),
+            probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
+          },
+        );
 
       await expect(dispatch()).resolves.toBe(0);
       await writeFile(join(worktree, '.docs', 'stories', 'local.md'), '# Local stories\n\nStatus: Accepted\n');
@@ -206,8 +219,12 @@ describe('compose checkpoint CLI', () => {
       expect(output).toEqual([]);
       expect(errors.join('\n')).toMatch(/stories.*branch changes.*unavailable.*no approval was recorded.*retry/i);
       await expect(readFile(join(worktree, '.docs', 'stories', 'local.md'), 'utf8')).resolves.toBe(before.localStories);
-      await expect(readFile(join(worktree, '.docs', 'composer-runs', 'demo.json'), 'utf8')).resolves.toBe(before.record);
-      await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: worktree })).resolves.toMatchObject({ stdout: before.head });
+      await expect(readFile(join(worktree, '.docs', 'composer-runs', 'demo.json'), 'utf8')).resolves.toBe(
+        before.record,
+      );
+      await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: worktree })).resolves.toMatchObject({
+        stdout: before.head,
+      });
       await expect(readFile(join(root, '.pipeline', 'composer-events.jsonl'), 'utf8')).resolves.toBe(before.events);
 
       await execa('git', ['switch', 'main'], { cwd: root });
@@ -218,10 +235,12 @@ describe('compose checkpoint CLI', () => {
       expect(errors).toEqual([]);
       expect(output.join('\n')).toMatch(/"state":"accepted"/);
       const recovered = JSON.parse(await readFile(join(worktree, '.docs', 'composer-runs', 'demo.json'), 'utf8'));
-      expect(recovered.steps.stories.artifacts).toEqual(expect.arrayContaining([
-        expect.objectContaining({ path: '.docs/stories/committed.md', sha256: expect.any(String) }),
-        expect.objectContaining({ path: '.docs/stories/local.md', sha256: expect.any(String) }),
-      ]));
+      expect(recovered.steps.stories.artifacts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: '.docs/stories/committed.md', sha256: expect.any(String) }),
+          expect.objectContaining({ path: '.docs/stories/local.md', sha256: expect.any(String) }),
+        ]),
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

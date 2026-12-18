@@ -1382,7 +1382,7 @@ async function prepareCheckpointDeps(input: {
       } catch {
         throw new Error(
           `compose checkpoint: cannot accept ${input.step ?? 'this step'} because branch changes are unavailable; ` +
-          'no approval was recorded for the current branch changes. Restore the branch and retry compose checkpoint.',
+            'no approval was recorded for the current branch changes. Restore the branch and retry compose checkpoint.',
         );
       }
     },
