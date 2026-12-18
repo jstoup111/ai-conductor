@@ -110,6 +110,7 @@ describe('engine git pin travels only in the environment (sweep G1)', () => {
       ['rev-parse', 'main'],
       ['rev-list', '--merges', 'main..HEAD'],
       ['rebase', '--autostash', 'main'],
+      ['diff', '--name-only', '-z', '--diff-filter=U'],
       ['diff', '--name-only', OLD, 'HEAD'],
       ['rev-parse', 'HEAD'],
     ]);
