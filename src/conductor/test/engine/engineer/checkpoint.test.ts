@@ -249,7 +249,10 @@ describe('checkpointComposerRun', () => {
     f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
     const recorded = committedRunRecord({
       stories: {
-        state: 'accepted', actor: 'machine-owner', provider: 'codex', at: '2026-11-08T11:00:00.000Z',
+        state: 'accepted',
+        actor: 'machine-owner',
+        provider: 'codex',
+        at: '2026-11-08T11:00:00.000Z',
         artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
       },
     });
@@ -274,7 +277,8 @@ describe('checkpointComposerRun', () => {
     await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'draft' }, { ...f.deps, fs });
 
     expect(JSON.parse(f.files.get('.docs/composer-runs/demo.json')!).steps.stories).toEqual({
-      state: 'draft', artifacts: ['.docs/stories/unreadable.md'],
+      state: 'draft',
+      artifacts: ['.docs/stories/unreadable.md'],
     });
   });
 
@@ -282,15 +286,21 @@ describe('checkpointComposerRun', () => {
     const f = fixture({ dirty: [] });
     f.files.set('.docs/stories/kept.md', '# Stories\n\nStatus: Accepted\n');
     const gone = createHash('sha256').update('# Deleted\n').digest('hex');
-    f.files.set('.docs/composer-runs/demo.json', committedRunRecord({
-      stories: {
-        state: 'accepted', actor: 'machine-owner', provider: 'codex', at: '2026-11-08T11:00:00.000Z',
-        artifacts: [
-          { path: '.docs/stories/kept.md', sha256: STORIES_SHA256 },
-          { path: '.docs/stories/deleted.md', sha256: gone },
-        ],
-      },
-    }));
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      committedRunRecord({
+        stories: {
+          state: 'accepted',
+          actor: 'machine-owner',
+          provider: 'codex',
+          at: '2026-11-08T11:00:00.000Z',
+          artifacts: [
+            { path: '.docs/stories/kept.md', sha256: STORIES_SHA256 },
+            { path: '.docs/stories/deleted.md', sha256: gone },
+          ],
+        },
+      }),
+    );
 
     await checkpointComposerRun(
       { worktree: '/worktree', step: 'stories', state: 'accepted' },
