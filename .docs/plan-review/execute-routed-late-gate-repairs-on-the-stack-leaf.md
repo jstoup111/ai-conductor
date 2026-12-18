@@ -1,0 +1,103 @@
+# Plan review
+
+Integrity: sha256:b9365538981512cae3954dbba81c3f9b535febab9a90694ebf5d1a01cb5b71a5
+
+```json
+{
+  "round": 1,
+  "authoringHost": "codex",
+  "reviewerProvider": "claude",
+  "independence": "cross-provider",
+  "findings": [],
+  "dispositions": [],
+  "reviewedDigest": {
+    "planTaskDigests": {
+      "1": "sha256:2b36b49f253b91b90ebdcd5a0c53c4a10fadbd82b43dfa63050180264454e73b",
+      "2": "sha256:a51d003211c7f8d313b99098ab43744d1e8656452da4d596fd443ccda093b50d",
+      "3": "sha256:1efc37159639dc12392fb228a5972ff8dbb3a9b1a897abb7f3505fd54a380a61",
+      "4": "sha256:a94e0efe9da7247ee690b00740c5ce4025387019d2eb23b0551abc9443a889eb",
+      "5": "sha256:37690f2405cae19a519f232b51f60683a93cc109202ba0498e96d2e965075e45",
+      "6": "sha256:ff076edb8707ff833a4b2fbcc5a1cacf8d9a01ac4103b6c212d4b26368bd67fb",
+      "7": "sha256:cbe749703df476efb41cf8fbf43b802b57952eca0dc21e3479078980e5f1263e"
+    },
+    "storyDigests": {
+      "1": "sha256:6cc882b1798dd04c83848794f0f349abdb35a32d7b7830be3193eee741c88678",
+      "2": "sha256:20d12a85fbdb06ab7c503c7eea0b9c145b468e6a2f00d335808a6e78b0b14c11",
+      "3": "sha256:febfad0b884c80391824539e6ac682d057631bfcf1c173a37e8b331b72a11583",
+      "4": "sha256:19a9220c57c010128452a176d269a6d6b845126340f3ce05ac5e80a5187dfe5c",
+      "5": "sha256:b678ee81d07307ef89f1c0444337baf6b17b30f504b2c4a50a2e1f41e809e781",
+      "6": "sha256:4222aac67fc1e62eacb044596a0665365ef3cf84aca262d7ab6ec93f84796d6c"
+    },
+    "adrDecisionDigests": {
+      "adr-2026-10-10-stacked-restack-journaled-replay#D1": "sha256:e5085ae119a070f1f34cd264dd446ba113cf0a220a2315f627cb05e0133b90fa",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D10": "sha256:a7e4072e533dbf9f43b2b1d68356c3b8dd9ea68383bd39359f2237884b272c02",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D11": "sha256:c510e8972faf76c09b07273b66cba61eb29b6d17d8c7c4136561c14d1d12b765",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D12": "sha256:6b9d7c62b8020bf1b37f0c8d8fb6d191d5e496d4e62c82f98867fb265d0e02fe",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D13": "sha256:901aa7cb3e4f1cbca89dd1cb2b4f4c51d5374448d0bf22ccefcc67c7232ffded",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D2": "sha256:ca5adf99a10f3915ede865731771a3f06d1c3ae25f566c07ce1210cba7d87102",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D3": "sha256:3faeb9f495c7aed11f13cc079251dac06d174cb4a8e9fcb056d65cfbebe95122",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D4": "sha256:9f866230d6f48f522f53d4b05aa665fc7bee84634afb3317d5ef752ff653c4e2",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D5": "sha256:49b3c944c26697817006d7c33d27959bfb84f54644901d71d1c10f7910e4d61d",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D6": "sha256:d75a795aa3777093ae8bec128a53122d792aca43bf593e3cc2ac7564c7442029",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D7": "sha256:bb747eae263db4ffbc15de3b89b6569cc7a690bcf575c86c04faf5995954f0bc",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D8": "sha256:2553f5fee20deaddf16b111d1f93cd655b173a55eab771f266314835ca53d285",
+      "adr-2026-10-10-stacked-restack-journaled-replay#D9": "sha256:7465a98c8cd668d659fe22d7befd7169652886146d0c13bedf3676dc634f947c",
+      "adr-2026-10-12-routed-whole-feature-repair#D1": "sha256:1d35f55b123a9dc5cf2f120d837a13b6bd7ec25a8a1366602409a65569878051",
+      "adr-2026-10-12-routed-whole-feature-repair#D10": "sha256:9dd1e625f5b166ce7a4b0e605f2815f0db9dd80ff60a1ecba92409c5686fee08",
+      "adr-2026-10-12-routed-whole-feature-repair#D11": "sha256:7a3e624138d03e92ef82316e9f890e6ffe4d3ff872572785193e8ed8cecd64dc",
+      "adr-2026-10-12-routed-whole-feature-repair#D12": "sha256:b4e5d4d2498431e83768b4819250246dafafe6a87bc0faa39fe256362ad8dd57",
+      "adr-2026-10-12-routed-whole-feature-repair#D13": "sha256:5dde6826da83affb06d824879d7538c0d0edb1bde744c6790a0f64ee597cb541",
+      "adr-2026-10-12-routed-whole-feature-repair#D14": "sha256:faea4b31ce985c80bb97fa3c2ab3523ee9b87ce8fc89ada301498fce14a05695",
+      "adr-2026-10-12-routed-whole-feature-repair#D15": "sha256:e7a46d5df9bae395beaf227a076a084ee2fd9e69a0dbe7d5bfbae6f10762b77a",
+      "adr-2026-10-12-routed-whole-feature-repair#D16": "sha256:189f24bd99f65506b8d5070a8005736d37a8f20e64cd44e78ca33e3b981cdbb6",
+      "adr-2026-10-12-routed-whole-feature-repair#D17": "sha256:2d1dcd4bd0f8b6ffa4e5beca1b401bb3b21cd14b4586917acb5a191d1025d318",
+      "adr-2026-10-12-routed-whole-feature-repair#D18": "sha256:5371265bb5c84784e81fc237243c1cb34723de59d3767da98bb1a23a177b002b",
+      "adr-2026-10-12-routed-whole-feature-repair#D2": "sha256:22b02dced6402b08fcdab709edcce97a6a7cffdd154ac0f9be26468cb71115a3",
+      "adr-2026-10-12-routed-whole-feature-repair#D3": "sha256:0d2c3c3c9153c5290983f92a3152baf6bc24213830ef3b35aa8d532abf0aabba",
+      "adr-2026-10-12-routed-whole-feature-repair#D4": "sha256:5e41f9a04fd0300a6b25acc7d58ee3c725b122a364fb0bbd6a73e05048fcde81",
+      "adr-2026-10-12-routed-whole-feature-repair#D5": "sha256:003df099cc402f7e3ae975dddf3cddd9c60f59c9df4dcc435eaabd0667587806",
+      "adr-2026-10-12-routed-whole-feature-repair#D6": "sha256:d30dabdbc03333215beaac052bfd46c8da6b32bd93397ba0eb77d4488c8fce93",
+      "adr-2026-10-12-routed-whole-feature-repair#D7": "sha256:3a1557e64af48544f27ea14504883292f4681d349b2387bf41a4da87d05f2953",
+      "adr-2026-10-12-routed-whole-feature-repair#D8": "sha256:6f6c139e862bfc88cd6020779362683c99dd2c1713df58d34fafcf2bb4ea1560",
+      "adr-2026-10-12-routed-whole-feature-repair#D9": "sha256:ebea57693d1b2f339dbf314fb3b9fdafc22fa5b8120190553ca736c68bae7e6a",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D1": "sha256:1d5116b809261fb615b543cb8dd424f07efafe13d3ee0126c29e928aa0160254",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D10": "sha256:7e5b412d0b15158062abc5191eba1c73755aefb26c888aa9868f3b7809eb22db",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D11": "sha256:c76e4c26e3a9c87ce65f9891a482b55fed18b1b7035a821a14f4ccbd7b972bfe",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D12": "sha256:caa624bd1b72c095cf44500b2b7f199d8344b203c8f6ea0ab7726a7babea95a7",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D13": "sha256:ee167cf5f314e1957657cf765c143690fe02cb8ca5bd7f36d1e80bc47137960b",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D14": "sha256:9aa453fbce88146c4b54d1e6ddf48f5c87afff83139a3a905290ac14e5e98b2b",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D2": "sha256:d3d61c132b2ef1ab8094f3fc3a58d4e500d8b8d523c6277f580387b62a8dc24d",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D3": "sha256:8e6c347c7b795d3311caa172121da849b5be43390ce2347182c8234edc80d990",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D4": "sha256:d10ef0403ce8b11010ad474c8086c63346f7fb5939a4ac97573daab23ac334c0",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D5": "sha256:196066e081fd3ed5a3b38956a0d492c69d5f8fd79efb02b31d7dadc7f0427d7b",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D6": "sha256:41bdb83afd379867216fc52d5a53469c9508db8455b44df8af93a65a3a92ea77",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D7": "sha256:7530b589692fc05f0113de99ba086849f4565a7d6591f46fb7e2eba0cbea35e2",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D8": "sha256:623634b1b080ab4ef662412fd5d20d47bfdc5e1c59be230791873232303833e1",
+      "adr-2026-10-17-stacked-feature-publication-as-native-stack#D9": "sha256:3db6669593b94bcf8d47d12d86b8f148b399070400af5eea7416da455aae8ba6",
+      "adr-2026-11-15-accepted-restack-resolution-reuse#D1": "sha256:cd42d88cf8ed8660a7ddebdee6ed929e3720d0fe2b0b76bbfd21e535087d36c9",
+      "adr-2026-11-15-accepted-restack-resolution-reuse#D2": "sha256:f2168e4307068f96f3f0866e504824407c2e1395b470a608e51ecc2638bdcee0",
+      "adr-2026-11-15-accepted-restack-resolution-reuse#D3": "sha256:5b97c13d48a6f72ded78a326abb4a4fd684f6a9f0999722dc53edd4fc76ab4e9",
+      "adr-2026-11-15-accepted-restack-resolution-reuse#D4": "sha256:00820d2e7e109ee77149834a83730b4dec0a8e803fa97bc6508d004682c3c5e7",
+      "adr-2026-11-15-accepted-restack-resolution-reuse#D5": "sha256:62ab149d90a65de0036d3e7af29be064bf3c7b5a550860c614dc99a0c40c97b1",
+      "adr-2026-11-15-accepted-restack-resolution-reuse#D6": "sha256:d1b09b1bb4c7c009dc1892e8230f5ffebc99ca1926726d56d3ea459f814a51be",
+      "adr-2026-11-15-accepted-restack-resolution-reuse#D7": "sha256:d13490f69fbd78bd6d3d7de1eb4ab84fb1b6b5f2f3af7dd6222099a6cb0a0a54",
+      "adr-2026-11-15-stack-children-never-gain-higher-child-commits#D1": "sha256:27992447ae5a8818260c4131f5ba9addec1808c0dbf34b44a9c163ff2512de45",
+      "adr-2026-11-15-stack-children-never-gain-higher-child-commits#D2": "sha256:db20fcab7dbdd6c9a92060bee7b6eb7148116484ef7943e5680883e508fd0d64",
+      "adr-2026-11-15-stack-children-never-gain-higher-child-commits#D3": "sha256:f332361cc94928e9c76b0b0a513c2d39549ac632fcffcd34f53a9adbe638c06e",
+      "adr-2026-11-15-stack-children-never-gain-higher-child-commits#D4": "sha256:9a48c6df4bc48664b650a079ccc2503ffe08865a117d1f7ca2244cd748dc35c5",
+      "adr-2026-11-15-stack-children-never-gain-higher-child-commits#D5": "sha256:dd411474f4e28590f3c785b5ae1e8e21055fd081ed142f4caf0e7a7dad95057b",
+      "adr-2026-11-15-stack-children-never-gain-higher-child-commits#D6": "sha256:0491dbd6d565f24d7c5a8228db18f93a4efaedb90472d17ccdec7b1e7abbd870",
+      "adr-2026-11-15-stack-children-never-gain-higher-child-commits#D7": "sha256:94c64777fa18b885d0d69424a65470ecc3108671d5bf751fe8e4a06b224f4661",
+      "adr-2026-12-17-opt-in-leaf-execution-for-routed-audits#D1": "sha256:aab04b063263fca80ba161a276aec004855312ba3e8679f02ff595f5bec9a698",
+      "adr-2026-12-17-opt-in-leaf-execution-for-routed-audits#D2": "sha256:347514026910989a6f7b370ca0577e179264964e4129d4118693205712aacc55",
+      "adr-2026-12-17-opt-in-leaf-execution-for-routed-audits#D3": "sha256:3fd5e08a63a7e69294ac06050cb2ee90466d4750682b2c73dc459ee4d250bbde",
+      "adr-2026-12-17-opt-in-leaf-execution-for-routed-audits#D4": "sha256:779975d46acbe4a21927afb74ac591f8aa326d604b2be79eb3375a4cd8c35a9e",
+      "adr-2026-12-17-opt-in-leaf-execution-for-routed-audits#D5": "sha256:6753c9827a4c8da5527fe6b27b8dd3b37156cc5b2c4bd93ce221760886e3d6f9"
+    },
+    "artifactDigests": {
+      ".docs/coherence/execute-routed-late-gate-repairs-on-the-stack-leaf.md": "sha256:60be208aff920917a9c31ab6e2b9137f503129d5eb04dd03448b0aebcf092c81"
+    },
+    "digest": "sha256:470367af2bd7a0d715c413175bc11a18ed8391327ac852b172979ab8342778a0"
+  }
+}
+```

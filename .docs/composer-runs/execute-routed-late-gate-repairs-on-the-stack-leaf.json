@@ -163,6 +163,13 @@
           "sha256": "60be208aff920917a9c31ab6e2b9137f503129d5eb04dd03448b0aebcf092c81"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-18T00:03:24.008Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -277,7 +284,8 @@
         "path": ".docs/coherence/execute-routed-late-gate-repairs-on-the-stack-leaf.md",
         "sha256": "60be208aff920917a9c31ab6e2b9137f503129d5eb04dd03448b0aebcf092c81"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -334,11 +342,17 @@
         "Operator approved deferral of outcomes 2, 3, the placement part of 5 and 6 to #3860 and #3861. Ownership and blocking publication remain required."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Cross-provider review clean on round one. No findings."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-17T23:59:01.667Z"
+    "at": "2026-12-18T00:03:24.008Z"
   }
 }
