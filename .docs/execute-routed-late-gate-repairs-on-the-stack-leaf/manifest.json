@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "slug": "execute-routed-late-gate-repairs-on-the-stack-leaf",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "coherence-waiver",
+      "path": ".docs/coherence-waivers/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-10-stacked-restack-journaled-replay.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-17-stacked-feature-publication-as-native-stack.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-11-15-accepted-restack-resolution-reuse.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-11-15-stack-children-never-gain-higher-child-commits.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/execute-routed-late-gate-repairs-on-the-stack-leaf.md"
+    }
+  ]
+}
