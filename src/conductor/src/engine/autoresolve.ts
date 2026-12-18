@@ -1251,14 +1251,16 @@ export async function resolveConflictingPr(
     }
     const rebaseAttempt = replayStart.result;
     const replaySubjects = replayStart.expectedSubjects ?? subjectsBefore;
+    const escalateRestorationFailure = async (restoration: Awaited<ReturnType<typeof verifyAutostashRestoration>>) => {
+      if (restoration.ok) return false;
+      const reason = `autostash restoration could not be verified after replay completed: ${restoration.reason}`;
+      await escalate(prUrl, 'rebase-error', reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
+      logOutcome(log, prUrl, 'rebase-error', 'escalated');
+      return true;
+    };
     if (rebaseAttempt.exitCode === 0) {
       const restoration = await verifyAutostashRestoration(git, rebaseAttempt);
-      if (!restoration.ok) {
-        const reason = `autostash restoration could not be verified after replay completed: ${restoration.reason}`;
-        await escalate(prUrl, 'rebase-error', reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
-        logOutcome(log, prUrl, 'rebase-error', 'escalated');
-        return { kind: 'escalated' };
-      }
+      if (await escalateRestorationFailure(restoration)) return { kind: 'escalated' };
       log(`${prUrl}: rebase completed without conflicts; verifying before publication`);
     } else {
       // Check for actual conflicted files
@@ -1300,12 +1302,7 @@ export async function resolveConflictingPr(
           { exitCode: 0, stdout: '', stderr: '' },
           pausedAutostash.stashId,
         );
-        if (!restoration.ok) {
-          const reason = `autostash restoration could not be verified after replay completed: ${restoration.reason}`;
-          await escalate(prUrl, 'rebase-error', reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
-          logOutcome(log, prUrl, 'rebase-error', 'escalated');
-          return { kind: 'escalated' };
-        }
+        if (await escalateRestorationFailure(restoration)) return { kind: 'escalated' };
       }
 
       // Stage 2: Assistant dispatch for remaining conflicts

@@ -2570,22 +2570,25 @@ async function resolveRebaseConflictsInner(
     // repair a completed replay with saved-work residue.
     const stillActive = await rebaseStateActive(git, projectRoot);
     const currentConflicts = await conflictedFiles(git);
-    if (!result.resolved) {
-      if (!stillActive) {
-        const restoration = await verifyAutostashRestoration(
-          git,
-          { exitCode: 0, stdout: '', stderr: '' },
-          pausedAutostash.stashId,
-        );
-        if (!restoration.ok) {
-          return {
+    const completedRestorationHalt = async (): Promise<RebaseOutcome | undefined> => {
+      if (stillActive) return undefined;
+      const restoration = await verifyAutostashRestoration(
+        git,
+        { exitCode: 0, stdout: '', stderr: '' },
+        pausedAutostash.stashId,
+      );
+      return restoration.ok
+        ? undefined
+        : {
             kind: 'conflict_halt',
             conflicts: restoration.conflicts,
             reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}`,
             resumeShape: 'completed-rebase',
           };
-        }
-      }
+    };
+    if (!result.resolved) {
+      const restorationHalt = await completedRestorationHalt();
+      if (restorationHalt) return restorationHalt;
       if (result.providerSetupExhaustion) {
         return {
           kind: 'setup_stop',
@@ -2602,21 +2605,8 @@ async function resolveRebaseConflictsInner(
     }
 
     // result.resolved === true — check whether the rebase actually finished.
-    if (!stillActive) {
-      const restoration = await verifyAutostashRestoration(
-        git,
-        { exitCode: 0, stdout: '', stderr: '' },
-        pausedAutostash.stashId,
-      );
-      if (!restoration.ok) {
-        return {
-          kind: 'conflict_halt',
-          conflicts: restoration.conflicts,
-          reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}`,
-          resumeShape: 'completed-rebase',
-        };
-      }
-    }
+    const restorationHalt = await completedRestorationHalt();
+    if (restorationHalt) return restorationHalt;
     if (stillActive || currentConflicts.length > 0) {
       // Rebase did NOT complete — count as a failed attempt and retry.
       continue;
