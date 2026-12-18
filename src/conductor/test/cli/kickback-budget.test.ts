@@ -260,7 +260,10 @@ describe('kickback-budget malformed CLI requests', () => {
       const tsxLoader = join(conductorRoot, 'node_modules', 'tsx', 'dist', 'loader.mjs');
       await expect(execFileP(process.execPath, [
         '--import', tsxLoader, entry, 'kickback-budget', 'inspect', '--feature', 'feature', '--gate', 'prd_audit',
-      ], { cwd: fixture.root })).rejects.toMatchObject({
+      ], {
+        cwd: fixture.root,
+        env: { ...process.env, CONDUCT_DAEMON_SESSION_UNSAFE_ALLOW: '1' },
+      })).rejects.toMatchObject({
         code: 1,
         stderr: expect.stringMatching(/--gate.*only supported.*raise.*reset/i),
       });
