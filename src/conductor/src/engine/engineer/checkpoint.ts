@@ -356,19 +356,24 @@ export async function checkpointComposerRun(
   const priorArtifacts =
     record.lastAcceptedArtifacts?.[step] ??
     (record.steps[step]?.state === 'accepted' ? record.steps[step].artifacts : []);
-  const recorded = new Map(priorArtifacts.map((artifact) => [artifact.path, artifact.sha256]));
+  // Historical snapshots can outlive a draft and must not authorize an
+  // artifact from another DECIDE step.
+  const eligiblePriorArtifacts = priorArtifacts.filter((artifact) => isStepArtifact(artifact.path));
+  const recorded = new Map(eligiblePriorArtifacts.map((artifact) => [artifact.path, artifact.sha256]));
   // Draft checkpoints only save paths. They deliberately do not inspect the
   // artifacts or revise an established acceptance.
   const candidatePaths =
     request.state === 'accepted'
-      ? new Set<string>([
-          // A clean retry still needs to verify the already-recorded approval before
-          // it can enter the publication-only path.
-          ...priorArtifacts.map((artifact) => artifact.path),
-          ...savedDraftPaths,
-          ...dirtyDocs.filter(isStepArtifact),
-          ...((await deps.changeSet?.()) ?? []).filter(isStepArtifact),
-        ])
+      ? new Set<string>(
+          [
+            // A clean retry still needs to verify the already-recorded approval before
+            // it can enter the publication-only path.
+            ...eligiblePriorArtifacts.map((artifact) => artifact.path),
+            ...savedDraftPaths,
+            ...dirtyDocs.filter(isStepArtifact),
+            ...((await deps.changeSet?.()) ?? []).filter(isStepArtifact),
+          ].filter(isStepArtifact),
+        )
       : new Set<string>();
   const currentArtifacts = new Map<string, ReturnType<typeof digestArtifact>>();
   for (const path of candidatePaths) {
@@ -389,14 +394,22 @@ export async function checkpointComposerRun(
           ...[...currentArtifacts.values()]
             .filter((artifact) => artifact.sha256 !== recorded.get(artifact.path))
             .map((artifact) => artifact.path),
-          ...priorArtifacts.filter((artifact) => !currentArtifacts.has(artifact.path)).map((artifact) => artifact.path),
+          ...eligiblePriorArtifacts
+            .filter((artifact) => !currentArtifacts.has(artifact.path))
+            .map((artifact) => artifact.path),
         ]
       : dirtyDocs.filter(isStepArtifact);
   if (request.state === 'accepted' && currentArtifacts.size === 0)
     throw noEligibleArtifactError(request.worktree, step);
   // A clean retry must still publish the previously committed checkpoint.  A
   // clean reconfirmation is the one exception: it changes the run record only.
-  if (dirtyDocs.length === 0 && savedDraftPaths.length === 0 && committedPaths.length === 0 && !reconfirming) {
+  if (
+    dirtyDocs.length === 0 &&
+    savedDraftPaths.length === 0 &&
+    committedPaths.length === 0 &&
+    !reconfirming &&
+    (request.state !== 'accepted' || savedStep?.state === 'accepted')
+  ) {
     if (!recordExists) {
       await deps.emit(event);
       return { slug, state: request.state, committed: false, published: false };
