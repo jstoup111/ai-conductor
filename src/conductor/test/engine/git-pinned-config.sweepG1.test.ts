@@ -23,10 +23,12 @@ const PINS: readonly (readonly [string, string])[] = [
 ];
 
 function pinsAt(offset: number): Record<string, string> {
-  return Object.fromEntries(PINS.flatMap(([key, value], index) => [
-    [`GIT_CONFIG_KEY_${offset + index}`, key],
-    [`GIT_CONFIG_VALUE_${offset + index}`, value],
-  ]));
+  return Object.fromEntries(
+    PINS.flatMap(([key, value], index) => [
+      [`GIT_CONFIG_KEY_${offset + index}`, key],
+      [`GIT_CONFIG_VALUE_${offset + index}`, value],
+    ]),
+  );
 }
 
 interface RecordedCall {
@@ -89,12 +91,17 @@ describe('engine git pin travels only in the environment (sweep G1)', () => {
     scriptGit(calls);
     const git = makeGitRunner('/fixture-worktree');
 
-    await expect(performRebase(git, '/fixture-worktree', 'main')).resolves.toMatchObject({ replay: { preRebaseHead: OLD, completedHead: NEW } });
+    await expect(performRebase(git, '/fixture-worktree', 'main')).resolves.toMatchObject({
+      replay: { preRebaseHead: OLD, completedHead: NEW },
+    });
     const performRebaseCalls = [...calls];
     const performRebaseArgv = performRebaseCalls.map(({ args }) => args);
     calls.length = 0;
     scriptGit(calls);
-    await expect(startFeatureReplay(git, 'main', BASE)).resolves.toMatchObject({ kind: 'started', rebaseArgs: ['rebase', '--autostash', 'main'] });
+    await expect(startFeatureReplay(git, 'main', BASE)).resolves.toMatchObject({
+      kind: 'started',
+      rebaseArgs: ['rebase', '--autostash', 'main'],
+    });
     const replayArgv = calls.map(({ args }) => args);
 
     expect(performRebaseArgv).toEqual([
@@ -116,7 +123,8 @@ describe('engine git pin travels only in the environment (sweep G1)', () => {
     ]);
     const rebaseCalls = [...performRebaseCalls, ...calls].filter(({ args }) => args[0] === 'rebase');
     expect(rebaseCalls).toHaveLength(2);
-    for (const call of rebaseCalls) expect(call.env).toMatchObject({ GIT_CONFIG_COUNT: String(PINS.length), ...pinsAt(0) });
+    for (const call of rebaseCalls)
+      expect(call.env).toMatchObject({ GIT_CONFIG_COUNT: String(PINS.length), ...pinsAt(0) });
     expect(replayArgv).toEqual([
       ['rev-list', '--merges', 'main..HEAD'],
       ['rebase', '--autostash', 'main'],
@@ -147,19 +155,31 @@ describe('engine git pin travels only in the environment (sweep G1)', () => {
     // autoresolve's open-PR replay and ci-fix's worktree fix both obtain their
     // git process runner from makeGitRunner and never start rebase, merge or
     // merge-tree through another process boundary.
-    for (const [file, owner] of [['engine/autoresolve.ts', 'resolveConflictingPr'], ['engine/ci-fix.ts', undefined]] as const) {
+    for (const [file, owner] of [
+      ['engine/autoresolve.ts', 'resolveConflictingPr'],
+      ['engine/ci-fix.ts', undefined],
+    ] as const) {
       const source = await readFile(join(sourceDirectory, file), 'utf8');
       const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
       const runners: string[] = [];
       const rawReplayCalls: string[] = [];
       const visit = (node: ts.Node): void => {
-        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'git' && node.initializer !== undefined) {
+        if (
+          ts.isVariableDeclaration(node) &&
+          ts.isIdentifier(node.name) &&
+          node.name.text === 'git' &&
+          node.initializer !== undefined
+        ) {
           runners.push(node.initializer.getText(sourceFile).replace(/\(.*\)$/s, ''));
         }
         if (ts.isCallExpression(node) && node.expression.getText(sourceFile) === 'execa') {
           const argv = node.arguments[1];
           const first = argv !== undefined && ts.isArrayLiteralExpression(argv) ? argv.elements[0] : undefined;
-          if (first !== undefined && ts.isStringLiteral(first) && ['rebase', 'merge', 'merge-tree'].includes(first.text)) {
+          if (
+            first !== undefined &&
+            ts.isStringLiteral(first) &&
+            ['rebase', 'merge', 'merge-tree'].includes(first.text)
+          ) {
             rawReplayCalls.push(node.getText(sourceFile));
           }
         }
