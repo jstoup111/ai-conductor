@@ -783,41 +783,44 @@ describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', (
       report: { resolved: false, reason: 'resolver reported failure after continuing' } as ResolutionAttempt,
       label: 'failure after replay ended',
     },
-  ])('stops after one resolver report (%s) when completion leaves the captured autostash conflicted', async ({ report }) => {
-    await g(['checkout', '-q', 'main']);
-    await writeFile(join(repo, 'saved.ts'), 'upstream\n');
-    await g(['commit', '-q', '-am', 'main: change saved work']);
-    await g(['checkout', '-q', 'feat']);
-    await writeFile(join(repo, 'saved.ts'), 'local dirty work\n');
-    const { git, pre } = await intoConflict();
-    const captured = await capturePausedAutostash(git, repo);
-    expect(captured).toMatchObject({ kind: 'captured', stashId: expect.stringMatching(/^[0-9a-f]{40}$/) });
-    let calls = 0;
-    let translated = 0;
-    const out = await runGatedRebaseResolution({
-      git,
-      projectRoot: repo,
-      outcome: pre,
-      cap: 2,
-      resolve: async (): Promise<ResolutionAttempt> => {
-        calls++;
-        await writeFile(join(repo, 'a.ts'), 'merged\n');
-        await g(['add', 'a.ts']);
-        await gc(['rebase', '--continue']);
-        return report;
-      },
-      translateAfterRebase: async () => {
-        translated++;
-      },
-    });
-    expect(calls).toBe(1);
-    expect(translated).toBe(0);
-    expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'completed-rebase', conflicts: ['saved.ts'] });
-    if (out.kind === 'conflict_halt') {
-      expect(captured.kind).toBe('captured');
-      if (captured.kind === 'captured') expect(out.reason).toContain(`saved autostash: ${captured.stashId}`);
-    }
-  });
+  ])(
+    'stops after one resolver report (%s) when completion leaves the captured autostash conflicted',
+    async ({ report }) => {
+      await g(['checkout', '-q', 'main']);
+      await writeFile(join(repo, 'saved.ts'), 'upstream\n');
+      await g(['commit', '-q', '-am', 'main: change saved work']);
+      await g(['checkout', '-q', 'feat']);
+      await writeFile(join(repo, 'saved.ts'), 'local dirty work\n');
+      const { git, pre } = await intoConflict();
+      const captured = await capturePausedAutostash(git, repo);
+      expect(captured).toMatchObject({ kind: 'captured', stashId: expect.stringMatching(/^[0-9a-f]{40}$/) });
+      let calls = 0;
+      let translated = 0;
+      const out = await runGatedRebaseResolution({
+        git,
+        projectRoot: repo,
+        outcome: pre,
+        cap: 2,
+        resolve: async (): Promise<ResolutionAttempt> => {
+          calls++;
+          await writeFile(join(repo, 'a.ts'), 'merged\n');
+          await g(['add', 'a.ts']);
+          await gc(['rebase', '--continue']);
+          return report;
+        },
+        translateAfterRebase: async () => {
+          translated++;
+        },
+      });
+      expect(calls).toBe(1);
+      expect(translated).toBe(0);
+      expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'completed-rebase', conflicts: ['saved.ts'] });
+      if (out.kind === 'conflict_halt') {
+        expect(captured.kind).toBe('captured');
+        if (captured.kind === 'captured') expect(out.reason).toContain(`saved autostash: ${captured.stashId}`);
+      }
+    },
+  );
 
   it.each(['empty', 'unreadable', 'invalid', 'unresolvable'] as const)(
     'treats a %s paused autostash state as a failed capture before resolver continuation',
@@ -832,8 +835,15 @@ describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', (
         await Promise.all(
           ['rebase-merge/autostash', 'rebase-apply/autostash'].map(async (name) => {
             const pathResult = await git(['rev-parse', '--git-path', name]);
-            const path = isAbsolute(pathResult.stdout.trim()) ? pathResult.stdout.trim() : join(repo, pathResult.stdout.trim());
-            return (await access(path).then(() => true, () => false)) ? path : undefined;
+            const path = isAbsolute(pathResult.stdout.trim())
+              ? pathResult.stdout.trim()
+              : join(repo, pathResult.stdout.trim());
+            return (await access(path).then(
+              () => true,
+              () => false,
+            ))
+              ? path
+              : undefined;
           }),
         )
       ).find((path): path is string => path !== undefined);
@@ -848,10 +858,16 @@ describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', (
       if (state === 'unresolvable') await writeFile(statePath, '0000000000000000000000000000000000000000\n');
 
       let calls = 0;
-      const out = await resolveRebaseConflicts(git, repo, pre, async () => {
-        calls++;
-        return { resolved: true };
-      }, 2);
+      const out = await resolveRebaseConflicts(
+        git,
+        repo,
+        pre,
+        async () => {
+          calls++;
+          return { resolved: true };
+        },
+        2,
+      );
 
       expect(calls).toBe(0);
       expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'paused-rebase' });
@@ -872,10 +888,16 @@ describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', (
         : git(args);
     let calls = 0;
 
-    const out = await resolveRebaseConflicts(failingGit, repo, pre, async () => {
-      calls++;
-      return { resolved: true };
-    }, 2);
+    const out = await resolveRebaseConflicts(
+      failingGit,
+      repo,
+      pre,
+      async () => {
+        calls++;
+        return { resolved: true };
+      },
+      2,
+    );
 
     expect(calls).toBe(0);
     expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'paused-rebase' });

@@ -649,11 +649,7 @@ export async function verifyAutostashRestoration(
 export async function capturePausedAutostash(
   git: GitRunner,
   projectRoot: string,
-): Promise<
-  | { kind: 'absent' }
-  | { kind: 'captured'; stashId: string }
-  | { kind: 'failed'; check: string }
-> {
+): Promise<{ kind: 'absent' } | { kind: 'captured'; stashId: string } | { kind: 'failed'; check: string }> {
   for (const name of ['rebase-merge/autostash', 'rebase-apply/autostash']) {
     const pathResult = await git(['rev-parse', '--git-path', name]);
     if (pathResult.exitCode !== 0 || !pathResult.stdout.trim()) {
@@ -664,7 +660,8 @@ export async function capturePausedAutostash(
       const candidate = (
         await readFile(isAbsolute(candidatePath) ? candidatePath : join(projectRoot, candidatePath), 'utf8')
       ).trim();
-      if (!candidate) return { kind: 'failed', check: `could not read saved autostash from ${name} before continuation` };
+      if (!candidate)
+        return { kind: 'failed', check: `could not read saved autostash from ${name} before continuation` };
       if (!/^[0-9a-f]+$/i.test(candidate)) {
         return { kind: 'failed', check: 'could not verify the saved autostash object ID before continuation' };
       }
