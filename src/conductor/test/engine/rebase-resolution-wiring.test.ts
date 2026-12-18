@@ -37,7 +37,7 @@ import { readState, writeState } from '../../src/engine/state.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { writeVerdict } from '../../src/engine/gate-verdicts.js';
 import type { ConductState } from '../../src/types/index.js';
-import type { ResolutionContext, ResolutionAttempt, RebaseOutcome } from '../../src/engine/rebase.js';
+import type { RebaseResolver, ResolutionContext, ResolutionAttempt, RebaseOutcome } from '../../src/engine/rebase.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { createProtectedArtifactSeal } from '../../src/engine/protected-artifact-seal.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
@@ -515,15 +515,23 @@ describe('runRebaseStep wiring — gated resolution sub-loop (daemon:true, real 
   });
 
   it('keeps an exit-zero autostash restoration halt out of both finish and re-kick resolvers', async () => {
-    const resolver = vi.fn<StepRunner['resolveRebaseConflict']>();
+    const resolver = vi.fn<RebaseResolver>();
     const runDriver = async (driver: 'finish' | 'rekick') => {
       const fixture = await buildRestorationFailureRepo();
       const driverEvents = new ConductorEventEmitter();
       const traces: Array<{ type: string; reason?: string }> = [];
-      driverEvents.on('rebase_conflict_halt', (event) => traces.push(event));
-      driverEvents.on('rebase_resolution_attempt', (event) => traces.push(event));
-      driverEvents.on('rebase_resolution_exhausted', (event) => traces.push(event));
-      driverEvents.on('rebase_resolution_succeeded', (event) => traces.push(event));
+      driverEvents.on('rebase_conflict_halt', (event) => {
+        traces.push(event);
+      });
+      driverEvents.on('rebase_resolution_attempt', (event) => {
+        traces.push(event);
+      });
+      driverEvents.on('rebase_resolution_exhausted', (event) => {
+        traces.push(event);
+      });
+      driverEvents.on('rebase_resolution_succeeded', (event) => {
+        traces.push(event);
+      });
       const laterStep = vi.fn<StepRunner['run']>().mockResolvedValue({ success: true });
       try {
         const fixtureState = join(fixture.repo, 'conduct-state.json');
@@ -545,14 +553,16 @@ describe('runRebaseStep wiring — gated resolution sub-loop (daemon:true, real 
         } else {
           await mkdir(join(fixture.repo, '.pipeline'), { recursive: true });
           await writeFile(join(fixture.repo, REKICK_SENTINEL), 'rekick\n');
-          await expect(resumeRebaseFirst({
-            worktreePath: fixture.repo,
-            localBase: 'main',
-            events: driverEvents,
-            ranManualTest: false,
-            resolveAttempts: 3,
-            resolveConflict: resolver,
-          })).resolves.toBe('halted');
+          await expect(
+            resumeRebaseFirst({
+              worktreePath: fixture.repo,
+              localBase: 'main',
+              events: driverEvents,
+              ranManualTest: false,
+              resolveAttempts: 3,
+              resolveConflict: resolver,
+            }),
+          ).resolves.toBe('halted');
         }
         const halt = await readFile(join(fixture.repo, '.pipeline/HALT'), 'utf8');
         expect(halt).toContain('affected paths: saved.ts');
