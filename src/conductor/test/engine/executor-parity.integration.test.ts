@@ -19,6 +19,8 @@ import { WorktreeLifecycleQueue } from '../../src/engine/worktree.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import type { ExecutorIpcPort } from '../../src/engine/executor-proxies.js';
 import type { WorkOrder } from '../../src/engine/work-order.js';
+import { EXECUTOR_PROTOCOL_VERSION } from '../../src/engine/executor-protocol.js';
+import { forwardedFeatureOf } from '../../src/engine/event-persister.js';
 
 const VERSION = '20261020T120000Z-aaaaaaaaaaaa' as WorkOrder['engineVersionId'];
 const ORDER: WorkOrder = {
@@ -50,6 +52,8 @@ function deferred<T = void>(): Deferred<T> {
 
 class FixtureChild implements ForkedExecutor {
   pid = 4102;
+  readonly lifecycle: string[] = [];
+  onLifecycle: ((entry: string) => void) | undefined;
   private readonly supervisorListeners = new Map<'message' | 'disconnect', Array<(value?: unknown) => void>>();
   private readonly childListeners = new Map<'message' | 'disconnect', Array<(value?: unknown) => void>>();
   private exitListener: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
@@ -67,6 +71,7 @@ class FixtureChild implements ForkedExecutor {
     },
   };
   send(message: unknown): boolean {
+    if ((message as { kind?: unknown }).kind === 'stop') this.recordLifecycle('stop');
     for (const listener of this.childListeners.get('message') ?? []) listener(message);
     return true;
   }
@@ -82,8 +87,14 @@ class FixtureChild implements ForkedExecutor {
     this.exitListener?.(null, signal);
     return true;
   }
-  exit(): void {
+  exit(keepChannelOpen = false): void {
+    if (!keepChannelOpen) this.port.disconnect?.();
+    this.recordLifecycle('exit');
     this.exitListener?.(0, null);
+  }
+  private recordLifecycle(entry: string): void {
+    this.lifecycle.push(entry);
+    this.onLifecycle?.(entry);
   }
 }
 
@@ -158,7 +169,13 @@ async function runChildProcess(
                 rateLimitEpisode: input.rateLimitEpisode,
                 worktree: join(root, '.worktrees', ORDER.slug),
               }),
-            exit: () => child.exit(),
+            // The fixture models Node's normal IPC teardown explicitly. The
+            // exit-before-disconnect cases below keep this channel open on
+            // purpose to exercise the drain boundary.
+            exit: () => {
+              child.port.disconnect?.();
+              child.exit(true);
+            },
           }),
         );
       });
@@ -295,5 +312,130 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
       status: 'halted',
       terminalEffects: { engineerSignal: { outcome: { status: 'halted', reason } }, sweep: true },
     });
+  });
+
+  // Covers: S1.1
+  it('keeps the feature bus and visualizer attached for events queued before child exit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'executor-child-'));
+    roots.push(root);
+    const rootEvents = new ConductorEventEmitter();
+    const featureSteps: string[] = [];
+    const visualizerSteps: string[] = [];
+    const order: string[] = [];
+    rootEvents.on('step_started', (event) => {
+      if (forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
+    });
+    rootEvents.on('feature_dispatch_ended', () => order.push('dispatch-ended'));
+    const broker = createExecutorBroker({
+      rateLimitEpisode: episodeFixture().episode,
+      providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+      worktreeLifecycle: new WorktreeLifecycleQueue(),
+      rootEvents,
+      featureLogFor: () => () => {},
+      attachFeatureOtelVisualizer: (_context, events) => {
+        events.on('step_started', (event) => {
+          visualizerSteps.push(event.step);
+          order.push(`event:${event.step}`);
+        });
+        return () => {
+          order.push('visualizer-stopped');
+        };
+      },
+    });
+    let child!: FixtureChild;
+    const executor = createChildProcessFeatureExecutor({
+      projectRoot: root,
+      engineDirForOrder: () => join(root, 'engine'),
+      supervisorEngineVersionId: VERSION,
+      rootEvents,
+      attachBroker: (slug, port, workOrder) => broker.attach(slug, port, workOrder),
+      fork: () => (child = new FixtureChild()),
+    });
+
+    const result = executor.execute(ORDER);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    child.port.send({ kind: 'hello', protocolVersion: EXECUTOR_PROTOCOL_VERSION, engineVersionId: VERSION });
+    child.exit(true);
+    child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'build', index: 0 } });
+    child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'test_suite', index: 1 } });
+    child.port.disconnect?.();
+
+    await expect(result).resolves.toMatchObject({ status: 'error', reason: 'executor exited before outcome (code 0, signal none)' });
+    expect(featureSteps).toEqual(['build', 'test_suite']);
+    expect(visualizerSteps).toEqual(['build', 'test_suite']);
+    expect(order).toEqual(['event:build', 'event:test_suite', 'visualizer-stopped', 'dispatch-ended']);
+  });
+
+  // Covers: S1.2
+  it('collects a disconnected channel only after the child exits', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'executor-child-'));
+    roots.push(root);
+    const rootEvents = new ConductorEventEmitter();
+    let dispatchEnds = 0;
+    rootEvents.on('feature_dispatch_ended', () => {
+      dispatchEnds += 1;
+    });
+    const broker = createExecutorBroker({
+      rateLimitEpisode: episodeFixture().episode,
+      providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+      worktreeLifecycle: new WorktreeLifecycleQueue(),
+      rootEvents,
+      featureLogFor: () => () => {},
+    });
+    let child!: FixtureChild;
+    const executor = createChildProcessFeatureExecutor({
+      projectRoot: root,
+      engineDirForOrder: () => join(root, 'engine'),
+      supervisorEngineVersionId: VERSION,
+      rootEvents,
+      attachBroker: (slug, port, workOrder) => broker.attach(slug, port, workOrder),
+      fork: () => (child = new FixtureChild()),
+    });
+    const result = executor.execute(ORDER);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    child.port.disconnect?.();
+    await Promise.resolve();
+    expect(dispatchEnds).toBe(0);
+    child.exit(true);
+    await expect(result).resolves.toMatchObject({ status: 'error', reason: 'executor exited before outcome (code 0, signal none)' });
+    expect(dispatchEnds).toBe(1);
+  });
+
+  // Covers: S1.1
+  it('closes the visualizer and sends stop before exiting with a live outcome', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'executor-child-'));
+    roots.push(root);
+    const rootEvents = new ConductorEventEmitter();
+    const lifecycle: string[] = [];
+    const broker = createExecutorBroker({
+      rateLimitEpisode: episodeFixture().episode,
+      providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+      worktreeLifecycle: new WorktreeLifecycleQueue(),
+      rootEvents,
+      featureLogFor: () => () => {},
+      attachFeatureOtelVisualizer: () => () => {
+        lifecycle.push('visualizer-closed');
+      },
+    });
+    let child!: FixtureChild;
+    const executor = createChildProcessFeatureExecutor({
+      projectRoot: root,
+      engineDirForOrder: () => join(root, 'engine'),
+      supervisorEngineVersionId: VERSION,
+      rootEvents,
+      attachBroker: (slug, port, workOrder) => broker.attach(slug, port, workOrder),
+      fork: () => (child = new FixtureChild()),
+    });
+    const expected = { slug: ORDER.slug, status: 'done' as const, reason: 'completed' };
+    const result = executor.execute(ORDER);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    child.onLifecycle = (entry) => lifecycle.push(entry);
+    child.port.send({ kind: 'hello', protocolVersion: EXECUTOR_PROTOCOL_VERSION, engineVersionId: VERSION });
+    child.port.send({ kind: 'outcome', outcome: expected });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    child.exit();
+
+    await expect(result).resolves.toEqual(expected);
+    expect(lifecycle).toEqual(['visualizer-closed', 'stop', 'exit']);
   });
 });
