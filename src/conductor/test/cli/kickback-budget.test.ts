@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { detectKickbackBudgetCommand } from '../../src/cli.js';
+import { routeSubcommandHelp } from '../../src/cli-pre-dispatch.js';
 import { resolveMachineOperatorIdentity } from '../../src/engine/cli-operator-authority.js';
 import { dispatchKickbackBudgetCommand } from '../../src/engine/kickback-budget-cli.js';
 import { createConductStateLease } from '../../src/engine/conduct-state-lease.js';
@@ -209,6 +210,65 @@ describe('detectKickbackBudgetCommand', () => {
         '2',
       ]),
     ).toMatchObject({ action: 'reset', child: '2' });
+  });
+
+  it.each([
+    ['missing action', ['node', 'conduct', 'kickback-budget'], /missing action/i],
+    ['unknown action', ['node', 'conduct', 'kickback-budget', 'drop'], /unknown action/i],
+    ['stray argument', ['node', 'conduct', 'kickback-budget', 'inspect', 'extra'], /unexpected argument.*extra/i],
+    ['unknown option', ['node', 'conduct', 'kickback-budget', 'inspect', '--unknown', 'x'], /unknown option.*--unknown/i],
+    ['repeated option', ['node', 'conduct', 'kickback-budget', 'inspect', '--feature', 'f', '--feature', 'g'], /repeated option.*--feature/i],
+    ['missing option value', ['node', 'conduct', 'kickback-budget', 'inspect', '--feature'], /missing value.*--feature/i],
+    ['missing feature', ['node', 'conduct', 'kickback-budget', 'inspect'], /missing required.*--feature/i],
+    ['incompatible gate', ['node', 'conduct', 'kickback-budget', 'inspect', '--feature', 'f', '--gate', 'prd_audit'], /--gate.*only supported.*raise.*reset/i],
+    ['invalid feature', ['node', 'conduct', 'kickback-budget', 'inspect', '--feature', '../f'], /invalid --feature/i],
+    ['invalid format', ['node', 'conduct', 'kickback-budget', 'inspect', '--feature', 'f', '--format', 'xml'], /invalid --format/i],
+    ['invalid child', ['node', 'conduct', 'kickback-budget', 'inspect', '--feature', 'f', '--child', 'zero'], /invalid --child/i],
+    ['missing gate', ['node', 'conduct', 'kickback-budget', 'reset', '--feature', 'f', '--rationale', 'reason'], /missing required.*--gate/i],
+    ['unknown gate', ['node', 'conduct', 'kickback-budget', 'reset', '--feature', 'f', '--gate', 'bad', '--rationale', 'reason'], /invalid --gate/i],
+    ['missing raise amount', ['node', 'conduct', 'kickback-budget', 'raise', '--feature', 'f', '--gate', 'prd_audit', '--rationale', 'reason'], /missing required.*--by/i],
+    ['invalid raise amount', ['node', 'conduct', 'kickback-budget', 'raise', '--feature', 'f', '--gate', 'prd_audit', '--by', '0', '--rationale', 'reason'], /invalid --by/i],
+    ['missing rationale', ['node', 'conduct', 'kickback-budget', 'reset', '--feature', 'f', '--gate', 'prd_audit'], /missing required.*--rationale/i],
+    ['invalid rationale', ['node', 'conduct', 'kickback-budget', 'reset', '--feature', 'f', '--gate', 'prd_audit', '--rationale', '  '], /invalid --rationale/i],
+  ])('reports %s through the diagnostic sink', (_name, argv, expected) => {
+    const diagnostics: string[] = [];
+    expect(detectKickbackBudgetCommand(argv, (message) => diagnostics.push(message))).toBeNull();
+    expect(diagnostics).toEqual([expect.stringMatching(expected)]);
+  });
+
+  it('leaves unrelated commands silent', () => {
+    const diagnostics: string[] = [];
+    expect(detectKickbackBudgetCommand(['node', 'conduct', 'not-a-command'], (message) => diagnostics.push(message))).toBeNull();
+    expect(diagnostics).toEqual([]);
+  });
+});
+
+describe('kickback-budget malformed CLI requests', () => {
+  it('routes help that limits --gate to raise and reset', () => {
+    expect(routeSubcommandHelp(['node', 'conduct', 'kickback-budget', '--help'])).toMatchObject(
+      expect.stringMatching(/--gate <gate>.*raise and reset only/is),
+    );
+  });
+
+  it('reports an incompatible inspect gate before fallback or state changes', async () => {
+    const fixture = await makeFeature({ version: 1, gates: {} });
+    try {
+      const ledgerPath = join(fixture.worktree, '.pipeline', 'kickback-ledger.json');
+      const before = await readFile(ledgerPath);
+      const conductorRoot = resolve(import.meta.dirname, '../..');
+      const entry = join(conductorRoot, 'src', 'index.ts');
+      const tsxLoader = join(conductorRoot, 'node_modules', 'tsx', 'dist', 'loader.mjs');
+      await expect(execFileP(process.execPath, [
+        '--import', tsxLoader, entry, 'kickback-budget', 'inspect', '--feature', 'feature', '--gate', 'prd_audit',
+      ], { cwd: fixture.root })).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringMatching(/--gate.*only supported.*raise.*reset/i),
+      });
+      expect(await readFile(ledgerPath)).toEqual(before);
+      await expect(access(join(fixture.root, '.daemon'))).rejects.toThrow();
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
   });
 });
 
