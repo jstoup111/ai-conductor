@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { execa } from 'execa';
 
 import { detectKickbackBudgetCommand } from '../../src/cli.js';
-import { routeSubcommandHelp } from '../../src/cli-pre-dispatch.js';
 import { resolveMachineOperatorIdentity } from '../../src/engine/cli-operator-authority.js';
 import { dispatchKickbackBudgetCommand } from '../../src/engine/kickback-budget-cli.js';
 import { createConductStateLease } from '../../src/engine/conduct-state-lease.js';
@@ -23,6 +23,16 @@ import type { GhRunner } from '../../src/engine/tracker-client.js';
 
 const execFileP = promisify(execFile);
 const baseEntry = { count: 1, cumulative: 1, treeHash: null, lastReason: 'cap', priorVerdict: true, resolvedBefore: 0 };
+const conductorRoot = resolve(import.meta.dirname, '../..');
+const cliEntry = join(conductorRoot, 'src', 'index.ts');
+const tsxLoader = join(conductorRoot, 'node_modules', 'tsx', 'dist', 'loader.mjs');
+
+function runKickbackBudget(args: readonly string[], cwd: string) {
+  return execFileP(process.execPath, ['--import', tsxLoader, cliEntry, 'kickback-budget', ...args], {
+    cwd,
+    env: { ...process.env, CONDUCT_DAEMON_SESSION_UNSAFE_ALLOW: '1' },
+  });
+}
 
 async function makeFeature(ledger: unknown): Promise<{ root: string; worktree: string }> {
   const root = await mkdtemp(join(tmpdir(), 'kickback-budget-cli-'));
@@ -57,7 +67,7 @@ async function expectRefusalIsInert(
 }
 
 describe('detectKickbackBudgetCommand', () => {
-  it('accepts the three supported command shapes', () => {
+  it('accepts the three supported command shapes', async () => {
     expect(
       detectKickbackBudgetCommand([
         'node',
@@ -100,6 +110,28 @@ describe('detectKickbackBudgetCommand', () => {
         'fresh review',
       ]),
     ).toMatchObject({ action: 'reset', feature: 'feature', gate: 'prd_audit', rationale: 'fresh review' });
+
+    const fixture = await makeFeature({ version: 1, gates: { build_review: baseEntry } });
+    try {
+      const ledgerPath = join(fixture.worktree, '.pipeline', 'kickback-ledger.json');
+      const before = await readFile(ledgerPath);
+      const inspect = await runKickbackBudget(['inspect', '--feature', 'feature'], fixture.root);
+      expect(inspect.stdout).toContain('build_review');
+      const jsonInspect = await runKickbackBudget(['inspect', '--feature', 'feature', '--format', 'json'], fixture.root);
+      expect(JSON.parse(jsonInspect.stdout)).toMatchObject({ gates: expect.any(Array) });
+      for (const args of [
+        ['raise', '--feature', 'feature', '--gate', 'build_review', '--by', '2', '--rationale', 'evidence'],
+        ['reset', '--feature', 'feature', '--gate', 'prd_audit', '--rationale', 'fresh review'],
+      ]) {
+        await expect(runKickbackBudget(args, fixture.root)).rejects.toMatchObject({
+          code: 2,
+          stdout: expect.stringContaining('mutations require an interactive local operator terminal'),
+        });
+      }
+      expect(await readFile(ledgerPath)).toEqual(before);
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
   });
 
   it.each([
@@ -230,10 +262,24 @@ describe('detectKickbackBudgetCommand', () => {
     ['invalid raise amount', ['node', 'conduct', 'kickback-budget', 'raise', '--feature', 'f', '--gate', 'prd_audit', '--by', '0', '--rationale', 'reason'], /invalid --by/i],
     ['missing rationale', ['node', 'conduct', 'kickback-budget', 'reset', '--feature', 'f', '--gate', 'prd_audit'], /missing required.*--rationale/i],
     ['invalid rationale', ['node', 'conduct', 'kickback-budget', 'reset', '--feature', 'f', '--gate', 'prd_audit', '--rationale', '  '], /invalid --rationale/i],
-  ])('reports %s through the diagnostic sink', (_name, argv, expected) => {
-    const diagnostics: string[] = [];
-    expect(detectKickbackBudgetCommand(argv, (message) => diagnostics.push(message))).toBeNull();
-    expect(diagnostics).toEqual([expect.stringMatching(expected)]);
+  ])('reports %s through the diagnostic sink', async (_name, argv, expected) => {
+    const fixture = await makeFeature({ version: 1, gates: {} });
+    try {
+      const ledgerPath = join(fixture.worktree, '.pipeline', 'kickback-ledger.json');
+      const before = await readFile(ledgerPath);
+      await expect(runKickbackBudget(argv.slice(3), fixture.root)).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringMatching(expected),
+      });
+      await expect(runKickbackBudget(argv.slice(3), fixture.root)).rejects.toMatchObject({
+        stderr: expect.not.stringMatching(/unknown command|inline SDLC pipeline/i),
+      });
+      expect(await readFile(ledgerPath)).toEqual(before);
+      await expect(access(join(fixture.root, '.daemon'))).rejects.toThrow();
+      await expect(access(join(fixture.root, 'conduct-state.json'))).rejects.toThrow();
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
   });
 
   it('leaves unrelated commands silent', () => {
@@ -244,10 +290,15 @@ describe('detectKickbackBudgetCommand', () => {
 });
 
 describe('kickback-budget malformed CLI requests', () => {
-  it('routes help that limits --gate to raise and reset', () => {
-    expect(routeSubcommandHelp(['node', 'conduct', 'kickback-budget', '--help'])).toMatchObject(
-      expect.stringMatching(/--gate <gate>.*raise and reset only/is),
-    );
+  it('routes help that limits --gate to raise and reset', async () => {
+    const result = await execa(process.execPath, ['--import', tsxLoader, cliEntry, 'kickback-budget', '--help'], {
+      cwd: conductorRoot,
+      env: { ...process.env, CONDUCT_DAEMON_SESSION_UNSAFE_ALLOW: '1' },
+      reject: false,
+    });
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(result.stdout).toMatch(/--gate <gate>.*raise and reset only/is);
   });
 
   it('reports an incompatible inspect gate before fallback or state changes', async () => {
@@ -255,17 +306,12 @@ describe('kickback-budget malformed CLI requests', () => {
     try {
       const ledgerPath = join(fixture.worktree, '.pipeline', 'kickback-ledger.json');
       const before = await readFile(ledgerPath);
-      const conductorRoot = resolve(import.meta.dirname, '../..');
-      const entry = join(conductorRoot, 'src', 'index.ts');
-      const tsxLoader = join(conductorRoot, 'node_modules', 'tsx', 'dist', 'loader.mjs');
-      await expect(execFileP(process.execPath, [
-        '--import', tsxLoader, entry, 'kickback-budget', 'inspect', '--feature', 'feature', '--gate', 'prd_audit',
-      ], {
-        cwd: fixture.root,
-        env: { ...process.env, CONDUCT_DAEMON_SESSION_UNSAFE_ALLOW: '1' },
-      })).rejects.toMatchObject({
+      await expect(runKickbackBudget(['inspect', '--feature', 'feature', '--gate', 'prd_audit'], fixture.root)).rejects.toMatchObject({
         code: 1,
         stderr: expect.stringMatching(/--gate.*only supported.*raise.*reset/i),
+      });
+      await expect(runKickbackBudget(['inspect', '--feature', 'feature', '--gate', 'prd_audit'], fixture.root)).rejects.toMatchObject({
+        stderr: expect.not.stringMatching(/unknown command|inline SDLC pipeline/i),
       });
       expect(await readFile(ledgerPath)).toEqual(before);
       await expect(access(join(fixture.root, '.daemon'))).rejects.toThrow();
