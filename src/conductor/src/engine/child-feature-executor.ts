@@ -127,6 +127,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
     let ended = false;
     let terminationTimer: ReturnType<typeof setTimeout> | undefined;
     const requestTermination = () => {
+      if (ended) return;
       entry.terminationRequested = true;
       child.kill('SIGTERM');
       // A record publication failure is no less terminal than a failed
@@ -153,13 +154,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
     let childProjectionPending = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = async (result: FeatureExecutionOutcome): Promise<FeatureExecutionOutcome> => {
-      if (ended) return outcome ?? result;
-      ended = true;
       outcome = result;
-      if (timer) clearTimeout(timer);
-      if (terminationTimer) clearTimeout(terminationTimer);
-      await attachment.close();
-      running.delete(entry);
       // A record write started at fork may complete after an early child exit.
       // Serialize removal after it so records only disappear following the
       // actual exit and cannot be resurrected by that racing write.
@@ -171,6 +166,13 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
     const done = new Promise<FeatureExecutionOutcome>((resolve) => {
       child.once('exit', (code, signal) => {
         void (async () => {
+          if (ended) return;
+          ended = true;
+          if (timer) clearTimeout(timer);
+          if (terminationTimer) clearTimeout(terminationTimer);
+          // No caller may send or signal this child after exit, even while its
+          // queued telemetry remains collectible on the IPC channel.
+          running.delete(entry);
           let reason = outcome?.reason;
           const heapExhaustion = code === 134 || signal === 'SIGABRT';
           const unexpectedKill = signal === 'SIGKILL' && !entry.terminationRequested && outcome === undefined;
@@ -213,6 +215,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
             }
           }
           reason ??= `executor exited before outcome (code ${code ?? 'null'}, signal ${signal ?? 'none'})`;
+          await (attachment.drainAfterExit?.(teardownTimeoutMs) ?? attachment.close());
           resolve(await finish(outcome ?? errorOutcome(order, reason)));
         })();
       });
@@ -296,6 +299,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
         // Close the supervisor visualizer while the child still owns its
         // feature persister; shutdown-time renderer errors must be durable.
         void Promise.resolve(attachment.close()).finally(() => {
+          if (ended) return;
           child.send({ kind: 'stop', reason: 'supervisor visualizer closed' });
           void delay(teardownTimeoutMs).then(() => {
             if (!ended) requestTermination();

@@ -196,9 +196,9 @@ describe('child feature executor dispatch lifecycle', () => {
     await expect(execution).resolves.toEqual(outcome);
     expect(executor.runningChildren()).toEqual([]);
     expect(executor.requestYield('a')).toBe(false);
-    // The only post-outcome message is the visualizer-closed stop; a finished
-    // child never receives a yield.
-    expect(sent.slice(2)).toEqual([{ kind: 'stop', reason: 'supervisor visualizer closed' }]);
+    // Exit closes the child-side send boundary. A finished child receives
+    // neither a yield nor the visualizer-close acknowledgement.
+    expect(sent.slice(2)).toEqual([]);
   });
 
   // Covers: task:3
