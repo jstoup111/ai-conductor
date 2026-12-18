@@ -244,6 +244,37 @@ describe('checkpointComposerRun', () => {
     expect(f.calls.some(([command]) => command === 'add' || command === 'commit')).toBe(false);
   });
 
+  it('records a draft acceptance when its historical snapshot still matches', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        slug: 'demo',
+        track: 'technical',
+        steps: { stories: { state: 'draft', artifacts: [] } },
+        lastAcceptedArtifacts: {
+          stories: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+        },
+        needsReconfirm: [],
+        ownerHistory: [],
+        notes: {},
+      }),
+    );
+
+    const result = await checkpointComposerRun(
+      { worktree: '/worktree', step: 'stories', state: 'accepted' },
+      { ...f.deps, changeSet: async () => ['.docs/stories/demo.md'] },
+    );
+
+    expect(result).toMatchObject({ state: 'accepted', committed: true });
+    expect(JSON.parse(f.files.get('.docs/composer-runs/demo.json')!).steps.stories).toMatchObject({
+      state: 'accepted',
+      artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+    });
+  });
+
   it('keeps an accepted revision unchanged when a clean draft checkpoint is retried', async () => {
     const f = fixture({ dirty: [] });
     f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
@@ -379,6 +410,32 @@ describe('checkpointComposerRun', () => {
   ])('refuses stories acceptance with %s', async (_caseName, record, dirty) => {
     const f = fixture({ dirty });
     if (record) f.files.set('.docs/composer-runs/demo.json', record);
+    const before = new Map(f.files);
+
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'accepted' }, f.deps),
+    ).rejects.toThrow(/no eligible stories work.*no approval was recorded/);
+
+    expect(f.files).toEqual(before);
+    expect(f.events).toEqual([]);
+    expect(f.calls.some(([command]) => command === 'add' || command === 'commit' || command === 'push')).toBe(false);
+  });
+
+  it('refuses a draft stories record that only names a plan artifact', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/plans/demo.md', '# Plan\n');
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        slug: 'demo',
+        track: 'technical',
+        steps: { stories: { state: 'draft', artifacts: ['.docs/plans/demo.md'] } },
+        needsReconfirm: [],
+        ownerHistory: [],
+        notes: {},
+      }),
+    );
     const before = new Map(f.files);
 
     await expect(
