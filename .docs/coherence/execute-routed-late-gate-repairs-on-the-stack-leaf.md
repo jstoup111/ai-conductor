@@ -9,7 +9,7 @@ Technical track, Medium. The mapping covers the new execution path. Publication 
 | outcome | outcome-3 | story-6 | gap | After fixes are moved to their owning children, each child still passes its own gates. A child that only passes because of a fix owned by a higher child is caught before publish and never reaches review. |
 | outcome | outcome-4 | story-3 | covered | The owner choice routing makes for each finding is still the authority for where a fix ends up, and is visible per fix (for example, in the round record or in commit metadata). |
 | outcome | outcome-5 | story-3, story-6 | gap | Negative path: a fix whose correct owner is unclear, or that can't move cleanly onto its owner, halts with the specific fix and child named. It's never silently left in a higher PR. |
-| outcome | outcome-6 | none | gap | Restack spend is reported per feature and per round, so the reduction can be measured against this feature's baseline (33 resolver runs, $68.55). |
+| outcome | outcome-6 |  | gap | Restack spend is reported per feature and per round, so the reduction can be measured against this feature's baseline (33 resolver runs, $68.55). |
 | story | story-1 | task-2 | covered | Opt in at admission |
 | story | story-2 | task-1 | covered | Run the right gate on the right branch |
 | story | story-3 | task-3, task-5 | covered | Keep repair ownership verifiable |
