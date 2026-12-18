@@ -107,6 +107,7 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       let portDead = false;
       let closePromise: Promise<void> | undefined;
       let drainTimer: ReturnType<typeof setTimeout> | undefined;
+      let resolveDrain: (() => void) | undefined;
       let childReadyForSupervisorEvents = false;
       const pendingSupervisorRendererErrors: ConductorEvent[] = [];
       const featureEvents = createForwardingFeatureEventEmitter(deps.rootEvents, slug);
@@ -114,7 +115,7 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       // visualizer failure on the existing IPC event spine for persistence.
       const persistSupervisorRendererError = (event: ConductorEvent) => {
         if (event.type === 'renderer_error') {
-          if (childReadyForSupervisorEvents) {
+          if (childReadyForSupervisorEvents && !portDead) {
             port.send({ kind: 'event', scope: 'feature', payload: event });
           } else {
             pendingSupervisorRendererErrors.push(event);
@@ -323,6 +324,10 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
           return;
         }
         const message = parsed.message;
+        // After child exit, only queued telemetry remains eligible.  A late
+        // hello or request must not restart outbound coordination or mutate
+        // supervisor state for a dead process.
+        if (portDead && (message.kind === 'hello' || message.kind === 'request')) return;
         if (detached) {
           if (message.kind === 'request') void request(message.requestId, message.method, message.params);
           return;
@@ -363,6 +368,8 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
           detachFeatureEventRenderer?.();
           ports.delete(port);
           attachments.delete(abortCoordination);
+          resolveDrain?.();
+          resolveDrain = undefined;
         })();
         return closePromise;
       };
@@ -374,15 +381,11 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
         portDead = true;
         ports.delete(port);
         abortCoordination('executor process exited');
-        drainTimer = setTimeout(() => {
-          void close('executor telemetry drain timed out');
-        }, timeoutMs);
         return new Promise((resolve) => {
-          const awaitClose = () => {
-            if (closePromise) void closePromise.then(resolve);
-            else queueMicrotask(awaitClose);
-          };
-          awaitClose();
+          resolveDrain = resolve;
+          drainTimer = setTimeout(() => {
+            void close('executor telemetry drain timed out');
+          }, timeoutMs);
         });
       };
       port.on('message', onMessage);
