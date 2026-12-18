@@ -1,10 +1,10 @@
 # Plan review
 
-Integrity: sha256:b9365538981512cae3954dbba81c3f9b535febab9a90694ebf5d1a01cb5b71a5
+Integrity: sha256:72037f97f48cbc3f68838c6b72fd6477ec2006424fef0306fa383a32b81e5033
 
 ```json
 {
-  "round": 1,
+  "round": 2,
   "authoringHost": "codex",
   "reviewerProvider": "claude",
   "independence": "cross-provider",
@@ -95,9 +95,9 @@ Integrity: sha256:b9365538981512cae3954dbba81c3f9b535febab9a90694ebf5d1a01cb5b71
       "adr-2026-12-17-opt-in-leaf-execution-for-routed-audits#D5": "sha256:6753c9827a4c8da5527fe6b27b8dd3b37156cc5b2c4bd93ce221760886e3d6f9"
     },
     "artifactDigests": {
-      ".docs/coherence/execute-routed-late-gate-repairs-on-the-stack-leaf.md": "sha256:60be208aff920917a9c31ab6e2b9137f503129d5eb04dd03448b0aebcf092c81"
+      ".docs/coherence/execute-routed-late-gate-repairs-on-the-stack-leaf.md": "sha256:653ce942709857c54e8abe16eb268c033b0c41a8ee2babd8f0cc21109aa619d4"
     },
-    "digest": "sha256:470367af2bd7a0d715c413175bc11a18ed8391327ac852b172979ab8342778a0"
+    "digest": "sha256:f3c846587c5f27288fb9124d0c787245d0b2997c35586a6e9e1c130ec6250116"
   }
 }
 ```
