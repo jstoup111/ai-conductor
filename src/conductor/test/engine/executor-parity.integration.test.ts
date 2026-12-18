@@ -327,9 +327,11 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
     const visualizerSteps: string[] = [];
     const order: string[] = [];
     rootEvents.on('step_started', (event) => {
-      if (forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
+      if (event.type === 'step_started' && forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
     });
-    rootEvents.on('feature_dispatch_ended', () => order.push('dispatch-ended'));
+    rootEvents.on('feature_dispatch_ended', () => {
+      order.push('dispatch-ended');
+    });
     const broker = createExecutorBroker({
       rateLimitEpisode: episodeFixture().episode,
       providerAvailability: createProviderAvailability({ now: () => 1_000 }),
@@ -338,8 +340,10 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
       featureLogFor: () => () => {},
       attachFeatureOtelVisualizer: (_context, events) => {
         events.on('step_started', (event) => {
-          visualizerSteps.push(event.step);
-          order.push(`event:${event.step}`);
+          if (event.type === 'step_started') {
+            visualizerSteps.push(event.step);
+            order.push(`event:${event.step}`);
+          }
         });
         return () => {
           order.push('visualizer-stopped');
@@ -361,10 +365,17 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
     child.port.send({ kind: 'hello', protocolVersion: EXECUTOR_PROTOCOL_VERSION, engineVersionId: VERSION });
     child.exit(true);
     child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'build', index: 0 } });
-    child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'test_suite', index: 1 } });
+    child.port.send({
+      kind: 'event',
+      scope: 'feature',
+      payload: { type: 'step_started', step: 'test_suite', index: 1 },
+    });
     child.port.disconnect?.();
 
-    await expect(result).resolves.toMatchObject({ status: 'error', reason: 'executor exited before outcome (code 0, signal none)' });
+    await expect(result).resolves.toMatchObject({
+      status: 'error',
+      reason: 'executor exited before outcome (code 0, signal none)',
+    });
     expect(featureSteps).toEqual(['build', 'test_suite']);
     expect(visualizerSteps).toEqual(['build', 'test_suite']);
     expect(order).toEqual(['event:build', 'event:test_suite', 'visualizer-stopped', 'dispatch-ended']);
@@ -401,7 +412,10 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
     await Promise.resolve();
     expect(dispatchEnds).toBe(0);
     child.exit(true);
-    await expect(result).resolves.toMatchObject({ status: 'error', reason: 'executor exited before outcome (code 0, signal none)' });
+    await expect(result).resolves.toMatchObject({
+      status: 'error',
+      reason: 'executor exited before outcome (code 0, signal none)',
+    });
     expect(dispatchEnds).toBe(1);
   });
 
@@ -452,7 +466,7 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
       const featureSteps: string[] = [];
       let dispatchEnds = 0;
       rootEvents.on('step_started', (event) => {
-        if (forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
+        if (event.type === 'step_started' && forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
       });
       rootEvents.on('feature_dispatch_ended', () => {
         dispatchEnds += 1;
@@ -520,9 +534,11 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
       let dispatchEnds = 0;
       let visualizerStops = 0;
       rootEvents.on('step_started', (event) => {
-        if (forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
+        if (event.type === 'step_started' && forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
       });
-      rootEvents.on('feature_dispatch_ended', () => dispatchEnds += 1);
+      rootEvents.on('feature_dispatch_ended', () => {
+        dispatchEnds += 1;
+      });
       const broker = createExecutorBroker({
         rateLimitEpisode: episodeFixture().episode,
         providerAvailability: createProviderAvailability({ now: () => 1_000 }),
@@ -530,8 +546,12 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
         rootEvents,
         featureLogFor: () => () => {},
         attachFeatureOtelVisualizer: (_context, events) => {
-          events.on('step_started', (event) => visualizerSteps.push(event.step));
-          return () => { visualizerStops += 1; };
+          events.on('step_started', (event) => {
+            if (event.type === 'step_started') visualizerSteps.push(event.step);
+          });
+          return () => {
+            visualizerStops += 1;
+          };
         },
       });
       let child!: FixtureChild;
@@ -563,7 +583,11 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
         await vi.advanceTimersByTimeAsync(20);
       }
       await result;
-      child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'test_suite', index: 1 } });
+      child.port.send({
+        kind: 'event',
+        scope: 'feature',
+        payload: { type: 'step_started', step: 'test_suite', index: 1 },
+      });
       child.port.disconnect?.();
       if (mode === 'timeout') await vi.advanceTimersByTimeAsync(20);
       expect(featureSteps).toEqual(['build']);
