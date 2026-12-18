@@ -2564,7 +2564,28 @@ async function resolveRebaseConflictsInner(
       for (const sha of result.verdict?.superseded ?? []) declaredSuperseded.add(sha);
     }
 
+    // A resolver can report failure after its own continuation command has
+    // already completed the replay. Check restoration before treating that
+    // report as an ordinary paused-rebase failure, because retrying cannot
+    // repair a completed replay with saved-work residue.
+    const stillActive = await rebaseStateActive(git, projectRoot);
+    const currentConflicts = await conflictedFiles(git);
     if (!result.resolved) {
+      if (!stillActive) {
+        const restoration = await verifyAutostashRestoration(
+          git,
+          { exitCode: 0, stdout: '', stderr: '' },
+          pausedAutostash.stashId,
+        );
+        if (!restoration.ok) {
+          return {
+            kind: 'conflict_halt',
+            conflicts: restoration.conflicts,
+            reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}`,
+            resumeShape: 'completed-rebase',
+          };
+        }
+      }
       if (result.providerSetupExhaustion) {
         return {
           kind: 'setup_stop',
@@ -2581,8 +2602,6 @@ async function resolveRebaseConflictsInner(
     }
 
     // result.resolved === true — check whether the rebase actually finished.
-    const stillActive = await rebaseStateActive(git, projectRoot);
-    const currentConflicts = await conflictedFiles(git);
     if (!stillActive) {
       const restoration = await verifyAutostashRestoration(
         git,

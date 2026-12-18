@@ -64,6 +64,7 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     repo = await mkdtemp(join(tmpdir(), 'rebase-resolution-'));
     await initTestRepo(repo);
     await writeFile(join(repo, 'a.ts'), 'base\n');
+    await writeFile(join(repo, 'b.ts'), 'base one\nbase two\nbase three\n');
     await g(['add', '.']);
     await g(['commit', '-q', '-m', 'init']);
 
@@ -226,6 +227,30 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     if (outcome.kind === 'conflict_halt') {
       expect(outcome.reason).toMatch(/3/); // attempt count surfaced
     }
+  });
+
+  it('keeps a two-attempt budget available across two paused patches', async () => {
+    const { git, pre } = await intoConflict();
+    const attempts: number[] = [];
+
+    const outcome = await runGatedRebaseResolution({
+      git,
+      projectRoot: repo,
+      outcome: pre,
+      cap: 2,
+      resolve: async (ctx): Promise<ResolutionAttempt> => {
+        attempts.push(ctx.conflicts.length);
+        if (attempts.length === 2) {
+          await writeFile(join(repo, 'a.ts'), 'merged a.ts\n');
+          await g(['add', 'a.ts']);
+          await gc(['rebase', '--continue']);
+        }
+        return { resolved: true };
+      },
+    });
+
+    expect(attempts).toEqual([1, 1]);
+    expect(outcome.kind).toBe('changed');
   });
 
   it('FR-8: a completed rebase that leaves the branch NOT current is rejected → HALT', async () => {
@@ -709,6 +734,39 @@ describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', (
     expect(translated).toBe(0);
     expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'completed-rebase', conflicts: ['saved.ts'] });
     if (out.kind === 'conflict_halt') expect(out.reason).toContain('saved autostash:');
+  });
+
+  it('stops after one failed resolver report when replay completed with captured autostash conflicts', async () => {
+    await g(['checkout', '-q', 'main']);
+    await writeFile(join(repo, 'saved.ts'), 'upstream\n');
+    await g(['commit', '-q', '-am', 'main: change saved work']);
+    await g(['checkout', '-q', 'feat']);
+    await writeFile(join(repo, 'saved.ts'), 'local dirty work\n');
+    const { git, pre } = await intoConflict();
+    const captured = await capturePausedAutostash(git, repo);
+    expect(captured.stashId).toMatch(/^[0-9a-f]{40}$/);
+    let calls = 0;
+    let translated = 0;
+    const out = await runGatedRebaseResolution({
+      git,
+      projectRoot: repo,
+      outcome: pre,
+      cap: 2,
+      resolve: async (): Promise<ResolutionAttempt> => {
+        calls++;
+        await writeFile(join(repo, 'a.ts'), 'merged\n');
+        await g(['add', 'a.ts']);
+        await gc(['rebase', '--continue']);
+        return { resolved: false, reason: 'resolver reported failure after continuing' };
+      },
+      translateAfterRebase: async () => { translated++; },
+    });
+    expect(calls).toBe(1);
+    expect(translated).toBe(0);
+    expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'completed-rebase', conflicts: ['saved.ts'] });
+    if (out.kind === 'conflict_halt') {
+      expect(out.reason).toContain(`saved autostash: ${captured.stashId}`);
+    }
   });
 
   it('resolver throws → caught as {resolved:false}, short-circuits to HALT, onSettled(exhausted)', async () => {
