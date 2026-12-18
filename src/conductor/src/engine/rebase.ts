@@ -582,7 +582,11 @@ export async function verifyAutostashRestoration(
 ): Promise<{ ok: true } | { ok: false; conflicts: string[]; reason: string }> {
   const index = await git(['diff', '--name-only', '-z', '--diff-filter=U']);
   if (index.exitCode !== 0) {
-    return { ok: false, conflicts: [], reason: `could not verify autostash restoration index (git diff exit ${index.exitCode})` };
+    return {
+      ok: false,
+      conflicts: [],
+      reason: `could not verify autostash restoration index (git diff exit ${index.exitCode})`,
+    };
   }
   const conflicts = index.stdout.split('\0').filter(Boolean);
   const output = `${replay.stdout}\n${replay.stderr}`;
@@ -605,18 +609,26 @@ export async function verifyAutostashRestoration(
   if (!/^[0-9a-f]+$/i.test(created)) {
     return { ok: false, conflicts, reason: 'could not verify the reported autostash object ID' };
   }
-  const resolved = savedAutostash === undefined
-    ? await git(['rev-parse', '--verify', `${created}^{commit}`])
-    : { exitCode: 0, stdout: savedAutostash, stderr: '' };
+  const resolved =
+    savedAutostash === undefined
+      ? await git(['rev-parse', '--verify', `${created}^{commit}`])
+      : { exitCode: 0, stdout: savedAutostash, stderr: '' };
   const stashId = resolved.exitCode === 0 ? resolved.stdout.trim() : '';
   if (!/^[0-9a-f]{40,}$/i.test(stashId)) {
     return { ok: false, conflicts, reason: 'could not resolve the reported autostash object ID' };
   }
   const stashes = await git(['stash', 'list', '--format=%H']);
   if (stashes.exitCode !== 0) {
-    return { ok: false, conflicts, reason: `could not verify whether saved autostash ${stashId} remains (git stash list exit ${stashes.exitCode})` };
+    return {
+      ok: false,
+      conflicts,
+      reason: `could not verify whether saved autostash ${stashId} remains (git stash list exit ${stashes.exitCode})`,
+    };
   }
-  const retained = stashes.stdout.split(/\r?\n/).map((line) => line.trim()).includes(stashId);
+  const retained = stashes.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .includes(stashId);
   if (conflicts.length > 0 || restorationFailed || retained) {
     const details = [
       conflicts.length > 0 ? `affected paths: ${conflicts.join(', ')}` : undefined,
@@ -643,7 +655,9 @@ export async function capturePausedAutostash(
     if (pathResult.exitCode !== 0 || !pathResult.stdout.trim()) continue;
     const candidatePath = pathResult.stdout.trim();
     try {
-      const candidate = (await readFile(isAbsolute(candidatePath) ? candidatePath : join(projectRoot, candidatePath), 'utf8')).trim();
+      const candidate = (
+        await readFile(isAbsolute(candidatePath) ? candidatePath : join(projectRoot, candidatePath), 'utf8')
+      ).trim();
       if (!candidate) continue;
       if (!/^[0-9a-f]+$/i.test(candidate)) {
         return { failure: 'could not verify the saved autostash object ID before continuation' };
@@ -1898,9 +1912,7 @@ export async function performRebase(
       reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}${quarantineDetail}`,
       resumeShape: 'completed-rebase',
       ...(quarantine === undefined ? {} : { quarantine }),
-      ...(replayStart.flatten
-        ? { flatten: replayStart.flatten, expectedSubjects: replayStart.expectedSubjects }
-        : {}),
+      ...(replayStart.flatten ? { flatten: replayStart.flatten, expectedSubjects: replayStart.expectedSubjects } : {}),
     });
   };
   if (rebase.exitCode === 0) {
