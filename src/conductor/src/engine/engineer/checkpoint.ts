@@ -355,6 +355,9 @@ export async function checkpointComposerRun(
   // be committed and clean. Accept those whose digest is not yet recorded (#3799).
   const recorded = new Map((savedStep?.state === 'accepted' ? savedStep.artifacts : []).map((a) => [a.path, a.sha256]));
   const candidatePaths = new Set<string>([
+    // A clean retry still needs to verify the already-recorded approval before
+    // it can enter the publication-only path.
+    ...(savedStep?.state === 'accepted' ? savedStep.artifacts.map((artifact) => artifact.path) : []),
     ...savedDraftPaths,
     ...dirtyDocs.filter(isStepArtifact),
     ...(request.state === 'accepted' ? ((await deps.changeSet?.()) ?? []).filter(isStepArtifact) : []),
