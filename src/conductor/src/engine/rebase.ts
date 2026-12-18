@@ -649,29 +649,38 @@ export async function verifyAutostashRestoration(
 export async function capturePausedAutostash(
   git: GitRunner,
   projectRoot: string,
-): Promise<{ stashId?: string; failure?: string }> {
+): Promise<
+  | { kind: 'absent' }
+  | { kind: 'captured'; stashId: string }
+  | { kind: 'failed'; check: string }
+> {
   for (const name of ['rebase-merge/autostash', 'rebase-apply/autostash']) {
     const pathResult = await git(['rev-parse', '--git-path', name]);
-    if (pathResult.exitCode !== 0 || !pathResult.stdout.trim()) continue;
+    if (pathResult.exitCode !== 0 || !pathResult.stdout.trim()) {
+      return { kind: 'failed', check: `could not locate ${name} before continuation` };
+    }
     const candidatePath = pathResult.stdout.trim();
     try {
       const candidate = (
         await readFile(isAbsolute(candidatePath) ? candidatePath : join(projectRoot, candidatePath), 'utf8')
       ).trim();
-      if (!candidate) continue;
+      if (!candidate) return { kind: 'failed', check: `could not read saved autostash from ${name} before continuation` };
       if (!/^[0-9a-f]+$/i.test(candidate)) {
-        return { failure: 'could not verify the saved autostash object ID before continuation' };
+        return { kind: 'failed', check: 'could not verify the saved autostash object ID before continuation' };
       }
       const resolved = await git(['rev-parse', '--verify', `${candidate}^{commit}`]);
       const stashId = resolved.exitCode === 0 ? resolved.stdout.trim() : '';
       return /^[0-9a-f]{40,}$/i.test(stashId)
-        ? { stashId }
-        : { failure: 'could not resolve the saved autostash object ID before continuation' };
-    } catch {
+        ? { kind: 'captured', stashId }
+        : { kind: 'failed', check: 'could not resolve the saved autostash object ID before continuation' };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        return { kind: 'failed', check: `could not read saved autostash from ${name} before continuation` };
+      }
       // A missing state file is normal for the other rebase backend.
     }
   }
-  return {};
+  return { kind: 'absent' };
 }
 
 /**
@@ -2507,12 +2516,12 @@ async function resolveRebaseConflictsInner(
   // identity now so the completed-replay postcondition can still prove that
   // saved work was restored before any retry, translation, or guard.
   const pausedAutostash = await capturePausedAutostash(git, projectRoot);
-  if (pausedAutostash.failure) {
+  if (pausedAutostash.kind === 'failed') {
     return {
       kind: 'conflict_halt',
       conflicts: conflictOutcome.kind === 'conflict_halt' ? conflictOutcome.conflicts : [],
-      reason: pausedAutostash.failure,
-      resumeShape: 'completed-rebase',
+      reason: pausedAutostash.check,
+      resumeShape: 'paused-rebase',
     };
   }
 
@@ -2580,14 +2589,13 @@ async function resolveRebaseConflictsInner(
     // already completed the replay. Check restoration before treating that
     // report as an ordinary paused-rebase failure, because retrying cannot
     // repair a completed replay with saved-work residue.
-    const stillActive = await rebaseStateActive(git, projectRoot);
-    const currentConflicts = await conflictedFiles(git);
+    const replayCompleted = !(await rebaseStateActive(git, projectRoot));
     const completedRestorationHalt = async (): Promise<RebaseOutcome | undefined> => {
-      if (stillActive) return undefined;
+      if (!replayCompleted) return undefined;
       const restoration = await verifyAutostashRestoration(
         git,
         { exitCode: 0, stdout: '', stderr: '' },
-        pausedAutostash.stashId,
+        pausedAutostash.kind === 'captured' ? pausedAutostash.stashId : undefined,
       );
       return restoration.ok
         ? undefined
@@ -2619,7 +2627,7 @@ async function resolveRebaseConflictsInner(
     // result.resolved === true — check whether the rebase actually finished.
     const restorationHalt = await completedRestorationHalt();
     if (restorationHalt) return restorationHalt;
-    if (stillActive || currentConflicts.length > 0) {
+    if (!replayCompleted) {
       // Rebase did NOT complete — count as a failed attempt and retry.
       continue;
     }

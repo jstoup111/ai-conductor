@@ -119,6 +119,56 @@ describe('resolveConflictingPr flattened replay (Tasks 11–12)', () => {
 });
 
 describe('resolveConflictingPr — saved-work restoration (Task 4)', () => {
+  it('escalates a failed paused-autostash capture before deterministic or provider continuation', async () => {
+    const fx = await buildPrFixture({
+      initial: { 'a.ts': 'base\n' },
+      feature: [{ subject: 'feat: replay work', files: { 'a.ts': 'feature\n' } }],
+      main: { 'a.ts': 'upstream\n' },
+    });
+    try {
+      let captures = 0;
+      let resolverCalls = 0;
+      let guardCalls = 0;
+      let suiteCalls = 0;
+      const outcome = await resolveConflictingPr(
+        { prUrl: fx.prUrl, slug: 'feature', repoCwd: fx.repo },
+        'feature',
+        { enabled: true, suiteCommand: 'npm test', cooldownMinutes: 0, attemptCap: 2 },
+        {
+          ...fx.deps,
+          capturePausedAutostash: async () => {
+            captures++;
+            return { kind: 'failed', check: 'could not locate rebase-merge/autostash before continuation' };
+          },
+          resolver: async () => {
+            resolverCalls++;
+            return { resolved: false, reason: 'unreachable' };
+          },
+          runAcceptanceGuards: async () => {
+            guardCalls++;
+            return { ok: true, excused: [] };
+          },
+          runSuite: async () => {
+            suiteCalls++;
+            return PASSING_SUITE();
+          },
+          log: fx.log,
+          events: fx.events,
+        },
+      );
+
+      expect(outcome).toEqual({ kind: 'escalated' });
+      expect(captures).toBe(1);
+      expect(resolverCalls).toBe(0);
+      expect(guardCalls).toBe(0);
+      expect(suiteCalls).toBe(0);
+      expect(await fx.pushes()).toBe(0);
+      expect(fx.commentBodies().join('\n')).toContain('could not locate rebase-merge/autostash before continuation');
+    } finally {
+      await fx.cleanup();
+    }
+  });
+
   async function assertRestorationEscalates(mode: 'initial' | 'deterministic' | 'provider'): Promise<void> {
     const conflictPath = mode === 'deterministic' ? '.docs/conflict.md' : 'a.ts';
     const fx = await buildPrFixture({
