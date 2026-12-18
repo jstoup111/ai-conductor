@@ -1484,6 +1484,11 @@ unrelated base-branch advance. Supported gates are `build_review`, `prd_audit`,
 `adjustments` array for a valid gate with no adjustment history. Inspect also performs that
 reconciliation, so it is safe as the first command after an interrupted `raise` or `reset`.
 
+`inspect` accepts `--feature`, optional `--child`, and optional `--format` only. It does not accept
+`--gate`: the command already renders every inspectable budget. `--gate` is required only by `raise`
+and `reset`; a repeated `--child`, a missing `--child` value, or any other malformed budget argument
+is refused before the CLI dispatches recovery work or falls back to the general command parser.
+
 For `prd_audit` and `architecture_review_as_built`, `remaining` also subtracts the laps of an
 appended [pending repair](../explanation/gates.md#remediation-caps-settle-at-the-build-transition)
 that `build` has not yet charged, so it reads `0` as soon as the next `build` dispatch would exhaust

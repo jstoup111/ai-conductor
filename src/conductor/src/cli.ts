@@ -946,7 +946,7 @@ export function createProgram(): Command {
     .command('kickback-budget <action>')
     .description('Inspect, raise or reset a halted feature\'s kickback budget (action: inspect | raise | reset)')
     .option('--feature <slug>', 'Feature worktree slug')
-    .option('--gate <gate>', `Gate to adjust: ${KICKBACK_BUDGET_GATES.join(' | ')} (restack requires --child)`)
+    .option('--gate <gate>', `Gate to adjust (raise and reset only): ${KICKBACK_BUDGET_GATES.join(' | ')} (restack requires --child)`)
     .option('--child <k>', 'Child id; for restack, the originating child named by the cascade-cap halt')
     .option('--by <n>', 'Positive amount to raise the limit by (raise only)')
     .option('--rationale <text>', 'Operator rationale (raise and reset)')
