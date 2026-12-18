@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createChildProcessFeatureExecutor, type ForkedExecutor } from '../../src/engine/child-feature-executor.js';
 import {
   runExecutorChild,
@@ -53,6 +53,8 @@ function deferred<T = void>(): Deferred<T> {
 class FixtureChild implements ForkedExecutor {
   pid = 4102;
   readonly lifecycle: string[] = [];
+  readonly supervisorMessages: unknown[] = [];
+  readonly signals: NodeJS.Signals[] = [];
   onLifecycle: ((entry: string) => void) | undefined;
   private readonly supervisorListeners = new Map<'message' | 'disconnect', Array<(value?: unknown) => void>>();
   private readonly childListeners = new Map<'message' | 'disconnect', Array<(value?: unknown) => void>>();
@@ -71,6 +73,7 @@ class FixtureChild implements ForkedExecutor {
     },
   };
   send(message: unknown): boolean {
+    this.supervisorMessages.push(message);
     if ((message as { kind?: unknown }).kind === 'stop') this.recordLifecycle('stop');
     for (const listener of this.childListeners.get('message') ?? []) listener(message);
     return true;
@@ -84,13 +87,14 @@ class FixtureChild implements ForkedExecutor {
     return this;
   }
   kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+    this.signals.push(signal);
     this.exitListener?.(null, signal);
     return true;
   }
-  exit(keepChannelOpen = false): void {
+  exit(keepChannelOpen = false, code: number | null = 0, signal: NodeJS.Signals | null = null): void {
     if (!keepChannelOpen) this.port.disconnect?.();
     this.recordLifecycle('exit');
-    this.exitListener?.(0, null);
+    this.exitListener?.(code, signal);
   }
   private recordLifecycle(entry: string): void {
     this.lifecycle.push(entry);
@@ -437,5 +441,71 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
 
     await expect(result).resolves.toEqual(expected);
     expect(lifecycle).toEqual(['visualizer-closed', 'stop', 'exit']);
+  });
+
+  // Covers: S1.3
+  it('bounds a missing disconnect while refusing all post-exit outbound work', async () => {
+    try {
+      const root = await mkdtemp(join(tmpdir(), 'executor-child-'));
+      roots.push(root);
+      const rootEvents = new ConductorEventEmitter();
+      const featureSteps: string[] = [];
+      let dispatchEnds = 0;
+      rootEvents.on('step_started', (event) => {
+        if (forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
+      });
+      rootEvents.on('feature_dispatch_ended', () => {
+        dispatchEnds += 1;
+      });
+      const broker = createExecutorBroker({
+        rateLimitEpisode: episodeFixture().episode,
+        providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+        worktreeLifecycle: new WorktreeLifecycleQueue(),
+        rootEvents,
+        featureLogFor: () => () => {},
+      });
+      let child!: FixtureChild;
+      const executor = createChildProcessFeatureExecutor({
+        projectRoot: root,
+        engineDirForOrder: () => join(root, 'engine'),
+        supervisorEngineVersionId: VERSION,
+        rootEvents,
+        teardownTimeoutMs: 20,
+        attachBroker: (slug, port, workOrder) => broker.attach(slug, port, workOrder),
+        fork: () => (child = new FixtureChild()),
+      });
+
+      const result = executor.execute(ORDER);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      child.port.send({ kind: 'hello', protocolVersion: EXECUTOR_PROTOCOL_VERSION, engineVersionId: VERSION });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      vi.useFakeTimers();
+      const sentBeforeExit = child.supervisorMessages.length;
+      child.exit(true, 37);
+      // The exit listener starts collection asynchronously; let it install
+      // the bounded drain timer before advancing the virtual clock.
+      await Promise.resolve();
+      child.port.send({ kind: 'hello', protocolVersion: EXECUTOR_PROTOCOL_VERSION, engineVersionId: VERSION });
+      child.port.send({ kind: 'request', requestId: 'late', method: 'rate-limit.next-wait', params: {} });
+      child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'build', index: 0 } });
+      expect(executor.requestYield(ORDER.slug)).toBe(false);
+      expect(child.supervisorMessages).toHaveLength(sentBeforeExit);
+      expect(child.signals).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(19);
+      expect(featureSteps).toEqual(['build']);
+      expect(dispatchEnds).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(result).resolves.toMatchObject({
+        status: 'error',
+        reason: 'executor exited before outcome (code 37, signal none)',
+      });
+      expect(dispatchEnds).toBe(1);
+      expect(child.supervisorMessages).toHaveLength(sentBeforeExit);
+      expect(child.signals).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
