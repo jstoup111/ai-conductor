@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { checkpointComposerRun } from '../../../src/engine/engineer/checkpoint.js';
+import { classifyArtifacts, digestArtifact, parseRunRecord } from '../../../src/engine/engineer/run-record.js';
 
 type FileMap = Map<string, string>;
 
@@ -33,7 +34,11 @@ function fixture(options: { dirty?: string[]; owner?: string; provider?: string;
       fs: {
         readFile: async (path: string) => {
           const content = files.get(path.replace('/worktree/', ''));
-          if (content === undefined) throw new Error(`ENOENT ${path}`);
+          if (content === undefined) {
+            const error = new Error(`missing ${path}`) as NodeJS.ErrnoException;
+            error.code = 'ENOENT';
+            throw error;
+          }
           return content;
         },
         writeFile: async (path: string, content: string) => {
@@ -178,6 +183,7 @@ describe('checkpointComposerRun', () => {
     );
   });
 
+  // Covers: S1.1
   it('accepts a step artifact that an earlier checkpoint already committed (#3799)', async () => {
     const f = fixture({ dirty: [] });
     f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
@@ -195,6 +201,25 @@ describe('checkpointComposerRun', () => {
       artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
     });
     expect(f.calls).toContainEqual(['commit', '-m', 'composer checkpoint: demo stories']);
+  });
+
+  // Covers: S1.1, S1.4
+  it('replaces an approval digest when a committed stories artifact is edited and accepted again', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    f.files.set('.docs/composer-runs/demo.json', committedRunRecord({}));
+    const deps = { ...f.deps, changeSet: async () => ['.docs/stories/demo.md'] };
+
+    await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'accepted' }, deps);
+    const first = JSON.parse(f.files.get('.docs/composer-runs/demo.json')!).steps.stories.artifacts[0].sha256;
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n\nEdited\n');
+
+    const result = await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'accepted' }, deps);
+    const second = JSON.parse(f.files.get('.docs/composer-runs/demo.json')!).steps.stories.artifacts[0].sha256;
+
+    expect(result).toMatchObject({ state: 'accepted', committed: true });
+    expect(second).not.toBe(first);
+    expect(f.calls.filter(([command]) => command === 'commit')).toHaveLength(2);
   });
 
   it('keeps an identical clean retry of an already-recorded committed artifact a no-op (#3799)', async () => {
@@ -217,5 +242,236 @@ describe('checkpointComposerRun', () => {
     expect(result.committed).toBe(false);
     expect(f.files.get('.docs/composer-runs/demo.json')).toBe(recorded);
     expect(f.calls.some(([command]) => command === 'add' || command === 'commit')).toBe(false);
+  });
+
+  it('records a draft acceptance when its historical snapshot still matches', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        slug: 'demo',
+        track: 'technical',
+        steps: { stories: { state: 'draft', artifacts: [] } },
+        lastAcceptedArtifacts: {
+          stories: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+        },
+        needsReconfirm: [],
+        ownerHistory: [],
+        notes: {},
+      }),
+    );
+
+    const result = await checkpointComposerRun(
+      { worktree: '/worktree', step: 'stories', state: 'accepted' },
+      { ...f.deps, changeSet: async () => ['.docs/stories/demo.md'] },
+    );
+
+    expect(result).toMatchObject({ state: 'accepted', committed: true });
+    expect(JSON.parse(f.files.get('.docs/composer-runs/demo.json')!).steps.stories).toMatchObject({
+      state: 'accepted',
+      artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+    });
+  });
+
+  it('keeps an accepted revision unchanged when a clean draft checkpoint is retried', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    const recorded = committedRunRecord({
+      stories: {
+        state: 'accepted',
+        actor: 'machine-owner',
+        provider: 'codex',
+        at: '2026-11-08T11:00:00.000Z',
+        artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+      },
+    });
+    f.files.set('.docs/composer-runs/demo.json', recorded);
+
+    await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'draft' }, f.deps);
+
+    expect(f.files.get('.docs/composer-runs/demo.json')).toBe(recorded);
+    expect(f.calls.some(([command]) => command === 'add' || command === 'commit')).toBe(false);
+  });
+
+  it('saves a draft for an unreadable artifact without reading it', async () => {
+    const f = fixture({ dirty: [' M .docs/stories/unreadable.md'] });
+    const fs = {
+      ...f.deps.fs,
+      readFile: async (path: string) => {
+        if (path.endsWith('.docs/stories/unreadable.md')) throw new Error('EACCES');
+        return f.deps.fs!.readFile(path);
+      },
+    };
+
+    await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'draft' }, { ...f.deps, fs });
+
+    expect(JSON.parse(f.files.get('.docs/composer-runs/demo.json')!).steps.stories).toEqual({
+      state: 'draft',
+      artifacts: ['.docs/stories/unreadable.md'],
+    });
+  });
+
+  it('removes a deleted artifact from a multi-artifact approval', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/kept.md', '# Stories\n\nStatus: Accepted\n');
+    const gone = createHash('sha256').update('# Deleted\n').digest('hex');
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      committedRunRecord({
+        stories: {
+          state: 'accepted',
+          actor: 'machine-owner',
+          provider: 'codex',
+          at: '2026-11-08T11:00:00.000Z',
+          artifacts: [
+            { path: '.docs/stories/kept.md', sha256: STORIES_SHA256 },
+            { path: '.docs/stories/deleted.md', sha256: gone },
+          ],
+        },
+      }),
+    );
+
+    await checkpointComposerRun(
+      { worktree: '/worktree', step: 'stories', state: 'accepted' },
+      { ...f.deps, changeSet: async () => ['.docs/stories/kept.md'] },
+    );
+
+    const saved = JSON.parse(f.files.get('.docs/composer-runs/demo.json')!);
+    expect(saved.steps.stories.artifacts).toEqual([{ path: '.docs/stories/kept.md', sha256: STORIES_SHA256 }]);
+    expect(
+      classifyArtifacts(parseRunRecord(f.files.get('.docs/composer-runs/demo.json')!), [
+        digestArtifact('.docs/stories/kept.md', Buffer.from('# Stories\n\nStatus: Accepted\n')),
+      ]),
+    ).toMatchObject({ draft: [], needsReconfirm: [] });
+  });
+
+  // Covers: S1.2
+  it('publishes an identical accepted retry without changing its saved approval', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    const recorded = committedRunRecord({
+      stories: {
+        state: 'accepted',
+        actor: 'machine-owner',
+        provider: 'codex',
+        at: '2026-11-08T11:00:00.000Z',
+        artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
+      },
+    });
+    f.files.set('.docs/composer-runs/demo.json', recorded);
+    const publication = {
+      push: vi.fn(async () => {}),
+      findOpenPullRequest: vi.fn(async () => undefined),
+      createDraftPullRequest: vi.fn(async () => ({ url: 'https://example.test/pr/1', body: '' })),
+    };
+
+    const result = await checkpointComposerRun(
+      { worktree: '/worktree', step: 'stories', state: 'accepted' },
+      { ...f.deps, changeSet: async () => ['.docs/stories/demo.md'], publication },
+    );
+
+    expect(result).toMatchObject({ committed: false, published: true, prUrl: 'https://example.test/pr/1' });
+    expect(f.files.get('.docs/composer-runs/demo.json')).toBe(recorded);
+    expect(publication.push).toHaveBeenCalledWith('spec/demo');
+  });
+
+  // Covers: S1.3
+  it.each([
+    ['no record', undefined, []],
+    [
+      'another accepted step',
+      committedRunRecord({
+        explore: {
+          state: 'accepted',
+          actor: 'machine-owner',
+          provider: 'codex',
+          at: '2026-11-08T11:00:00.000Z',
+          artifacts: [],
+        },
+      }),
+      [],
+    ],
+    [
+      'an empty prior approval',
+      committedRunRecord({
+        stories: {
+          state: 'accepted',
+          actor: 'machine-owner',
+          provider: 'codex',
+          at: '2026-11-08T11:00:00.000Z',
+          artifacts: [],
+        },
+      }),
+      [],
+    ],
+    ['unrelated dirty documentation', committedRunRecord({}), [' M .docs/track/demo.md']],
+  ])('refuses stories acceptance with %s', async (_caseName, record, dirty) => {
+    const f = fixture({ dirty });
+    if (record) f.files.set('.docs/composer-runs/demo.json', record);
+    const before = new Map(f.files);
+
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'accepted' }, f.deps),
+    ).rejects.toThrow(/no eligible stories work.*no approval was recorded/);
+
+    expect(f.files).toEqual(before);
+    expect(f.events).toEqual([]);
+    expect(f.calls.some(([command]) => command === 'add' || command === 'commit' || command === 'push')).toBe(false);
+  });
+
+  it('refuses a draft stories record that only names a plan artifact', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/plans/demo.md', '# Plan\n');
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        slug: 'demo',
+        track: 'technical',
+        steps: { stories: { state: 'draft', artifacts: ['.docs/plans/demo.md'] } },
+        needsReconfirm: [],
+        ownerHistory: [],
+        notes: {},
+      }),
+    );
+    const before = new Map(f.files);
+
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'accepted' }, f.deps),
+    ).rejects.toThrow(/no eligible stories work.*no approval was recorded/);
+
+    expect(f.files).toEqual(before);
+    expect(f.events).toEqual([]);
+    expect(f.calls.some(([command]) => command === 'add' || command === 'commit' || command === 'push')).toBe(false);
+  });
+
+  // Covers: S1.3
+  it('refuses an unreadable current stories artifact before recording acceptance', async () => {
+    const f = fixture({ dirty: [] });
+    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
+    f.files.set('.docs/composer-runs/demo.json', committedRunRecord({}));
+    const fs = {
+      ...f.deps.fs,
+      readFile: async (path: string) => {
+        if (path.endsWith('.docs/stories/demo.md')) {
+          const error = new Error('ENOENT is in this path, but it is unreadable') as NodeJS.ErrnoException;
+          error.code = 'EACCES';
+          throw error;
+        }
+        return f.deps.fs!.readFile(path);
+      },
+    };
+
+    await expect(
+      checkpointComposerRun(
+        { worktree: '/worktree', step: 'stories', state: 'accepted' },
+        { ...f.deps, fs, changeSet: async () => ['.docs/stories/demo.md'] },
+      ),
+    ).rejects.toThrow('.docs/stories/demo.md');
+
+    expect(f.events).toEqual([]);
+    expect(f.calls.some(([command]) => command === 'add' || command === 'commit' || command === 'push')).toBe(false);
   });
 });

@@ -225,7 +225,7 @@ async function trackForCheckpoint(worktree: string, slug: string, fs: Checkpoint
   try {
     contents = await fs.readFile(join(worktree, '.docs', 'track', `${slug}.md`));
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('ENOENT')) {
+    if (isMissingArtifact(error)) {
       throw new Error('compose checkpoint: Explore track marker is required before saving a DECIDE checkpoint');
     }
     throw error;
@@ -283,6 +283,17 @@ function requireStep(step: string): RunStepId {
   return step as RunStepId;
 }
 
+function isMissingArtifact(error: unknown): boolean {
+  return error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+function noEligibleArtifactError(worktree: string, step: RunStepId): Error {
+  return new Error(
+    `compose checkpoint: cannot accept ${step}: no eligible ${step} work was found and no approval was recorded. ` +
+      `Save or restore the ${step} artifact, then retry compose checkpoint --worktree ${worktree} --step ${step} --accept.`,
+  );
+}
+
 async function resolveSlug(git: CheckpointGitRunner): Promise<string> {
   const branch = await git(['branch', '--show-current']);
   const name = branch.stdout.trim();
@@ -329,7 +340,7 @@ export async function checkpointComposerRun(
     record = parseRunRecord(await fs.readFile(recordPath));
   } catch (error) {
     recordExists = false;
-    if (!(error instanceof Error) || !error.message.startsWith('ENOENT')) throw error;
+    if (!isMissingArtifact(error)) throw error;
   }
   const savedStep = record.steps[step];
   const acceptingSavedDraft = request.state === 'accepted' && savedStep?.state === 'draft';
@@ -342,16 +353,63 @@ export async function checkpointComposerRun(
     stepForArtifactPath(path) === step && path !== '.docs/coherence/.gitkeep' && !path.startsWith('.docs/plan-review/');
   // Every checkpoint commits all of `.docs`, so this step's artifacts may already
   // be committed and clean. Accept those whose digest is not yet recorded (#3799).
-  const recorded = new Map((savedStep?.state === 'accepted' ? savedStep.artifacts : []).map((a) => [a.path, a.sha256]));
-  const committedPaths: string[] = [];
-  for (const path of request.state === 'accepted' ? ((await deps.changeSet?.()) ?? []).filter(isStepArtifact) : []) {
-    const contents = await fs.readFile(join(request.worktree, path)).catch(() => undefined);
-    if (contents !== undefined && digestArtifact(path, Buffer.from(contents)).sha256 !== recorded.get(path))
-      committedPaths.push(path);
+  const priorArtifacts =
+    record.lastAcceptedArtifacts?.[step] ??
+    (record.steps[step]?.state === 'accepted' ? record.steps[step].artifacts : []);
+  // Historical snapshots can outlive a draft and must not authorize an
+  // artifact from another DECIDE step.
+  const eligiblePriorArtifacts = priorArtifacts.filter((artifact) => isStepArtifact(artifact.path));
+  const recorded = new Map(eligiblePriorArtifacts.map((artifact) => [artifact.path, artifact.sha256]));
+  // Draft checkpoints only save paths. They deliberately do not inspect the
+  // artifacts or revise an established acceptance.
+  const candidatePaths =
+    request.state === 'accepted'
+      ? new Set<string>(
+          [
+            // A clean retry still needs to verify the already-recorded approval before
+            // it can enter the publication-only path.
+            ...eligiblePriorArtifacts.map((artifact) => artifact.path),
+            ...savedDraftPaths,
+            ...dirtyDocs.filter(isStepArtifact),
+            ...((await deps.changeSet?.()) ?? []).filter(isStepArtifact),
+          ].filter(isStepArtifact),
+        )
+      : new Set<string>();
+  const currentArtifacts = new Map<string, ReturnType<typeof digestArtifact>>();
+  for (const path of candidatePaths) {
+    try {
+      const contents = await fs.readFile(join(request.worktree, path));
+      currentArtifacts.set(path, digestArtifact(path, Buffer.from(contents)));
+    } catch (error) {
+      if (isMissingArtifact(error)) continue;
+      throw new Error(
+        `compose checkpoint: cannot accept ${step}: could not read current artifact ${path}. ` +
+          `Restore the artifact and retry compose checkpoint --worktree ${request.worktree} --step ${step} --accept.`,
+      );
+    }
   }
+  const committedPaths =
+    request.state === 'accepted'
+      ? [
+          ...[...currentArtifacts.values()]
+            .filter((artifact) => artifact.sha256 !== recorded.get(artifact.path))
+            .map((artifact) => artifact.path),
+          ...eligiblePriorArtifacts
+            .filter((artifact) => !currentArtifacts.has(artifact.path))
+            .map((artifact) => artifact.path),
+        ]
+      : dirtyDocs.filter(isStepArtifact);
+  if (request.state === 'accepted' && currentArtifacts.size === 0)
+    throw noEligibleArtifactError(request.worktree, step);
   // A clean retry must still publish the previously committed checkpoint.  A
   // clean reconfirmation is the one exception: it changes the run record only.
-  if (dirtyDocs.length === 0 && savedDraftPaths.length === 0 && committedPaths.length === 0 && !reconfirming) {
+  if (
+    dirtyDocs.length === 0 &&
+    savedDraftPaths.length === 0 &&
+    committedPaths.length === 0 &&
+    !reconfirming &&
+    (request.state !== 'accepted' || savedStep?.state === 'accepted')
+  ) {
     if (!recordExists) {
       await deps.emit(event);
       return { slug, state: request.state, committed: false, published: false };
@@ -360,31 +418,23 @@ export async function checkpointComposerRun(
   }
   const notes = await notesFor(request, fs);
   if (request.state === 'accepted') {
-    const paths = [...new Set([...savedDraftPaths, ...dirtyDocs, ...committedPaths])];
-    const priorArtifacts =
-      record.lastAcceptedArtifacts?.[step] ??
-      (record.steps[step]?.state === 'accepted' ? record.steps[step].artifacts : []);
-    const changedArtifacts = await Promise.all(
-      paths
-        .filter(isStepArtifact)
-        .map(async (path) => digestArtifact(path, Buffer.from(await fs.readFile(join(request.worktree, path))))),
-    );
-    // A checkpoint often carries one changed file from a multi-artifact step. Keep
-    // the unchanged accepted digests instead of silently dropping them.
-    const byPath = new Map(priorArtifacts.map((artifact) => [artifact.path, artifact]));
-    for (const artifact of changedArtifacts) byPath.set(artifact.path, artifact);
-    const artifacts = changedArtifacts.length > 0 ? [...byPath.values()] : priorArtifacts;
     record = recordAcceptance(record, {
       step,
       actor: owner.id,
       provider,
       at: (deps.now ?? (() => new Date().toISOString()))(),
-      artifacts,
+      // The candidate set includes every prior approval, so this is a complete
+      // current snapshot. Missing files are intentionally absent: retaining
+      // their old digest makes the land gate see a phantom approval.
+      artifacts: [...currentArtifacts.values()],
       ...notes,
     });
   } else {
     const draftArtifacts = dirtyDocs.filter(isStepArtifact);
-    record = { ...recordDraft(record, step, draftArtifacts), notes: { ...record.notes, [step]: notes } };
+    record =
+      savedStep?.state === 'accepted'
+        ? { ...record, notes: { ...record.notes, [step]: notes } }
+        : { ...recordDraft(record, step, draftArtifacts), notes: { ...record.notes, [step]: notes } };
   }
 
   const checkpointAt = (deps.now ?? (() => new Date().toISOString()))();
