@@ -1,0 +1,227 @@
+import { createHash } from 'node:crypto';
+import { join, relative } from 'node:path';
+import { createEngineStateStore, readEngineState } from './engine-state-store.js';
+import { resolveBuildReviewFeatureIdentity } from './build-review-effective.js';
+
+/** A positive, terminal-originated approval of exactly the displayed bytes. */
+export interface DirectPolicyArtifactApproval {
+  version: 1;
+  repository: string;
+  feature: string;
+  step: string;
+  path: string;
+  sha256: string;
+  targetRevision: string;
+  operator: string;
+  approvedAt: string;
+}
+
+/** A clause is authority only after its immutable baseline bytes and receipt agree. */
+export interface ResolvedPolicyEvidence {
+  readonly sourceId: string;
+  readonly subject: string;
+  readonly passage: string;
+  readonly limit?: number;
+  readonly unit?: string;
+  readonly issuer: string;
+  readonly revision: string;
+  readonly conditions: readonly string[];
+  readonly scope: string;
+}
+
+export interface TrustedPolicySource {
+  readonly sourceId: string;
+  readonly path: string;
+  readonly revision: string;
+  readonly subject: string;
+  readonly scope: string;
+  readonly conditions?: readonly string[];
+}
+
+/** Local git is deliberately injected: authority resolution never reaches a network or candidate file. */
+export interface TrustedPolicyGit {
+  read(revision: string, path: string): Promise<string | undefined>;
+  isAncestor(ancestor: string, descendant: string): Promise<boolean>;
+}
+
+interface DirectPolicyApprovalDocument {
+  version: 1;
+  approvals: DirectPolicyArtifactApproval[];
+}
+
+/**
+ * Direct approvals deliberately live under the daemon-owned main checkout,
+ * never in the candidate worktree's mutable approval cache.
+ */
+type FeatureIdentityResolver = typeof resolveBuildReviewFeatureIdentity;
+
+/**
+ * The one identity a terminal approval is recorded under: the receipt's
+ * repository and feature, and the store those fields select. Resolve it once
+ * per approval so eligibility, the store path and the receipt cannot disagree.
+ */
+export interface DirectPolicyApprovalTarget {
+  readonly repository: string;
+  readonly feature: string;
+  readonly storePath: string;
+}
+
+export async function resolveDirectPolicyApprovalTarget(
+  projectRoot: string,
+  resolveIdentity: FeatureIdentityResolver = resolveBuildReviewFeatureIdentity,
+): Promise<DirectPolicyApprovalTarget | null> {
+  const identity = await resolveIdentity(projectRoot);
+  return identity
+    ? {
+        repository: identity.repository,
+        feature: identity.feature,
+        storePath: join(identity.repository, '.daemon', 'policy-approvals', `${identity.feature}.json`),
+      }
+    : null;
+}
+
+export async function directPolicyApprovalStorePath(
+  projectRoot: string,
+  resolveIdentity: FeatureIdentityResolver = resolveBuildReviewFeatureIdentity,
+): Promise<string | null> {
+  return (await resolveDirectPolicyApprovalTarget(projectRoot, resolveIdentity))?.storePath ?? null;
+}
+
+function parseDocument(value: Record<string, unknown>): DirectPolicyApprovalDocument | null {
+  if (value.version !== 1 || !Array.isArray(value.approvals)) return null;
+  const approvals: DirectPolicyArtifactApproval[] = [];
+  for (const approval of value.approvals) {
+    if (
+      typeof approval !== 'object' ||
+      approval === null ||
+      (approval as { version?: unknown }).version !== 1 ||
+      !['repository', 'feature', 'step', 'path', 'sha256', 'targetRevision', 'operator', 'approvedAt'].every(
+        (key) => typeof (approval as Record<string, unknown>)[key] === 'string',
+      )
+    )
+      return null;
+    approvals.push(approval as DirectPolicyArtifactApproval);
+  }
+  return { version: 1, approvals };
+}
+
+export async function recordDirectPolicyArtifactApproval(input: {
+  projectRoot: string;
+  step: string;
+  file: string;
+  content: string;
+  operator: string;
+  targetRevision: string;
+  now: Date;
+  resolveIdentity?: FeatureIdentityResolver;
+  /** The identity already resolved for this approval; resolved here once when omitted. */
+  target?: DirectPolicyApprovalTarget;
+}): Promise<DirectPolicyArtifactApproval | null> {
+  const target = input.target ?? (await resolveDirectPolicyApprovalTarget(input.projectRoot, input.resolveIdentity));
+  const path = relative(input.projectRoot, input.file);
+  if (target === null || path === '' || path.startsWith('..')) return null;
+  const receipt: DirectPolicyArtifactApproval = {
+    version: 1,
+    repository: target.repository,
+    feature: target.feature,
+    step: input.step,
+    path,
+    sha256: createHash('sha256').update(input.content).digest('hex'),
+    targetRevision: input.targetRevision,
+    operator: input.operator,
+    approvedAt: input.now.toISOString(),
+  };
+  const store = createEngineStateStore(target.storePath);
+  const updated = await store.update((current) => {
+    const document =
+      Object.keys(current).length === 0 ? { version: 1 as const, approvals: [] } : parseDocument(current);
+    if (!document) throw new Error('Direct policy approval store is malformed');
+    return { ...document, approvals: [...document.approvals, receipt] };
+  });
+  if (!updated.ok) throw new Error(`Failed to persist direct policy approval: ${updated.message}`);
+  return receipt;
+}
+
+function explicitClauses(
+  content: string,
+  subject: string,
+): Array<{ passage: string; limit?: number; unit?: string }> {
+  // A deliberately conservative line parser.  Defaults and prose without an
+  // explicit limiting/granting verb are not policy clauses.
+  const lines = content
+    .split(/\r?\n/)
+    .filter(
+      (candidate) =>
+        candidate.includes(subject) && /\b(must not exceed|maximum|may|must|shall not|prohibited)\b/i.test(candidate),
+    )
+    .map((candidate) => candidate.trim());
+  // Do not match the fractional tail of a quantity ("1.5 hours" must never
+  // become "5 hours"). Unsupported precision remains unquantified.
+  return lines.map((line) => {
+    const numeric = line.match(/(?<![\d.])(\d+)(?!\.\d)\s*(tasks?|minutes?|hours?|items?)\b/i);
+    return { passage: line, ...(numeric ? { limit: Number(numeric[1]), unit: numeric[2].toLowerCase() } : {}) };
+  });
+}
+
+/**
+ * Resolve evidence exclusively from a pre-change trusted revision.  A receipt
+ * is necessary but not sufficient: repository/feature, target ancestry,
+ * digest, actor and exact passage must all bind before a clause is returned.
+ */
+export async function resolveTrustedPolicyEvidence(input: {
+  readonly projectRoot: string;
+  readonly repository: string;
+  readonly feature: string;
+  readonly targetRevision: string;
+  readonly actor: string;
+  readonly sources: readonly TrustedPolicySource[];
+  readonly git: TrustedPolicyGit;
+  readonly approvals?: readonly DirectPolicyArtifactApproval[];
+  readonly resolveIdentity?: FeatureIdentityResolver;
+}): Promise<ResolvedPolicyEvidence[]> {
+  const approvals =
+    input.approvals ?? (await readDirectPolicyArtifactApprovals(input.projectRoot, input.resolveIdentity));
+  const evidence: ResolvedPolicyEvidence[] = [];
+  for (const source of input.sources) {
+    if (!(await input.git.isAncestor(source.revision, input.targetRevision))) continue;
+    const content = await input.git.read(source.revision, source.path);
+    // Never substitute candidate content for an unavailable trusted blob.
+    if (content === undefined) continue;
+    const matching = approvals.find(
+      (approval) =>
+        approval.repository === input.repository &&
+        approval.feature === input.feature &&
+        approval.operator === input.actor &&
+        approval.path === source.path &&
+        approval.targetRevision === source.revision &&
+        approval.sha256 === createHash('sha256').update(content).digest('hex'),
+    );
+    if (!matching) continue;
+    for (const clause of explicitClauses(content, source.subject)) {
+      evidence.push({
+        sourceId: source.sourceId,
+        subject: source.subject,
+        passage: clause.passage,
+        ...(clause.limit === undefined ? {} : { limit: clause.limit }),
+        ...(clause.unit === undefined ? {} : { unit: clause.unit }),
+        issuer: matching.operator,
+        revision: source.revision,
+        conditions: source.conditions ?? [],
+        scope: source.scope,
+      });
+    }
+  }
+  return evidence;
+}
+
+/** Malformed or unavailable durable approval evidence authorizes nothing. */
+export async function readDirectPolicyArtifactApprovals(
+  projectRoot: string,
+  resolveIdentity: FeatureIdentityResolver = resolveBuildReviewFeatureIdentity,
+): Promise<DirectPolicyArtifactApproval[]> {
+  const storePath = await directPolicyApprovalStorePath(projectRoot, resolveIdentity);
+  if (storePath === null) return [];
+  const state = await readEngineState(storePath);
+  if (!state.ok) return [];
+  return parseDocument(state.value)?.approvals ?? [];
+}

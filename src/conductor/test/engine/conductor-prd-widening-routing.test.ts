@@ -1,4 +1,4 @@
-// Covers: task:21, task:25, task:4, task:5, task:6, task:7, task:8
+// Covers: task:21, task:25, task:4, task:5, task:6, task:7, task:8, task:15, task:19
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 vi.mock('../../src/engine/build-review-effective.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../src/engine/build-review-effective.js')>(),
+  ...(await importOriginal<typeof import('../../src/engine/build-review-effective.js')>()),
   resolveBuildReviewFeatureIdentity: vi.fn(async () => ({
     version: 'v1' as const,
     repository: '/fixture/repository',
@@ -16,17 +16,32 @@ vi.mock('../../src/engine/build-review-effective.js', async (importOriginal) => 
 
 // These fixtures model a cleared operator decision, not an unowned machine.
 vi.mock('../../src/engine/owner-gate/machine-identity.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../src/engine/owner-gate/machine-identity.js')>(),
+  ...(await importOriginal<typeof import('../../src/engine/owner-gate/machine-identity.js')>()),
   readMachineOwnerConfig: vi.fn(async () => ({ spec_owner: 'fixture-operator' })),
 }));
 
-import { Conductor, routeTypedPrdAuditOverScope, type PrdAuditOverScopeRoute, type StepRunner } from '../../src/engine/conductor.js';
-import { AcceptedWideningDecisionStore, renderOverScopeDecisionBlock, type AcceptedWideningDecision, type IntentRelation } from '../../src/engine/accepted-widenings.js';
+import {
+  Conductor,
+  routeTypedPrdAuditOverScope,
+  type PrdAuditOverScopeRoute,
+  type StepRunner,
+} from '../../src/engine/conductor.js';
+import {
+  AcceptedWideningDecisionStore,
+  policyFindingIdentity,
+  renderOverScopeDecisionBlock,
+  type AcceptedWideningHumanDecision,
+  type AcceptedWideningPolicyDecision,
+  type IntentRelation,
+} from '../../src/engine/accepted-widenings.js';
 import { capturePrdWideningDecisions } from '../../src/engine/prd-widening-capture.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { writeState } from '../../src/engine/state.js';
 import { persistPrdWideningOffers } from '../../src/engine/prd-widening-offers.js';
-import { RemediationCaseStore, type RemediationCasePrdWideningRecord } from '../../src/engine/remediation-case-store.js';
+import {
+  RemediationCaseStore,
+  type RemediationCasePrdWideningRecord,
+} from '../../src/engine/remediation-case-store.js';
 import { prdWideningSourceId } from '../../src/engine/prd-widening-context.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { validatePrdAuditJudgment } from '../../src/engine/prd-audit-contract.js';
@@ -66,8 +81,8 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
 
   const refuseDecision = (
     criterion: string,
-    overrides: Partial<AcceptedWideningDecision> = {},
-  ): AcceptedWideningDecision => ({
+    overrides: Partial<AcceptedWideningHumanDecision> = {},
+  ): AcceptedWideningHumanDecision => ({
     id: 'dec-1',
     criterion,
     authority: 'refuse',
@@ -97,15 +112,21 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     );
 
     if (route.kind !== 'refusal-rework') throw new Error(`expected refusal-rework, got ${route.kind}`);
-    expect(route.findings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ criterion: 'S1.1', decision: 'refuse', accepted: false }),
-      expect.objectContaining({ criterion: 'NC.1', decision: 'refuse', accepted: false }),
-    ]));
+    expect(route.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ criterion: 'S1.1', decision: 'refuse', accepted: false }),
+        expect.objectContaining({ criterion: 'NC.1', decision: 'refuse', accepted: false }),
+      ]),
+    );
     expect(route.refusals).toEqual([
       { key: 'S1.1', decisionId: 'dec-story-1', revision: 1, rationale: 'The operator refused this behavior.' },
       {
-        key: 'NC.1', decisionId: 'dec-nc-1', revision: 1, rationale: 'The operator refused this behavior.',
-        caseId: 'case-1', snapshot: 'The original user-visible widening.',
+        key: 'NC.1',
+        decisionId: 'dec-nc-1',
+        revision: 1,
+        rationale: 'The operator refused this behavior.',
+        caseId: 'case-1',
+        snapshot: 'The original user-visible widening.',
       },
     ]);
   });
@@ -119,14 +140,13 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     const route = routeTypedPrdAuditOverScope(
       { prd: 'present', findings: [finding('NC.1', ncRefused), finding('NC.2', ncPending)], rejectedRows: [] },
       relation(['NC.1', 'NC.2']),
-      [refuseDecision('NC.1', {
-        originalSource: { id: 'src-original', snapshot: 'The original user-visible widening.' },
-        originalCaseId: 'case-1',
-      })],
       [
-        ncCase('case-1', refusedId, ncRefused, 'NC.1'),
-        ncCase('case-2', pendingId, ncPending, 'NC.2'),
+        refuseDecision('NC.1', {
+          originalSource: { id: 'src-original', snapshot: 'The original user-visible widening.' },
+          originalCaseId: 'case-1',
+        }),
       ],
+      [ncCase('case-1', refusedId, ncRefused, 'NC.1'), ncCase('case-2', pendingId, ncPending, 'NC.2')],
     );
 
     if (route.kind !== 'halt') throw new Error(`expected halt, got ${route.kind}`);
@@ -141,21 +161,55 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     const route = routeTypedPrdAuditOverScope(
       { prd: 'present', findings: [finding('NC.1', ncEvidence)], rejectedRows: [] },
       relation(['NC.1']),
-      [{
-        ...refuseDecision('NC.1', {
-          originalSource: { id: 'src-original', snapshot: 'The original user-visible widening.' },
-          originalCaseId: 'case-1',
-        }),
-        authority: 'accept',
-        rationale: 'The operator accepted this behavior.',
-      }],
+      [
+        {
+          ...refuseDecision('NC.1', {
+            originalSource: { id: 'src-original', snapshot: 'The original user-visible widening.' },
+            originalCaseId: 'case-1',
+          }),
+          authority: 'accept',
+          rationale: 'The operator accepted this behavior.',
+        },
+      ],
       [ncCase('case-1', ncId, ncEvidence)],
     );
 
     if (route.kind !== 'record') throw new Error(`expected record, got ${route.kind}`);
-    expect(route.findings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ criterion: 'NC.1', decision: 'accept', accepted: true }),
-    ]));
+    expect(route.findings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ criterion: 'NC.1', decision: 'accept', accepted: true })]),
+    );
+  });
+
+  it('does not let a policy result authorize a different behavior under the same story criterion', () => {
+    const permitted = 'Permitted local notice.';
+    const different = 'Export raw diagnostics.';
+    const policy: AcceptedWideningPolicyDecision = {
+      id: 'policy-accept',
+      criterion: 'S1.1',
+      authority: 'accept',
+      rationale: 'local notice permitted',
+      operator: 'ai-conductor-policy-engine',
+      revision: 1,
+      actor: 'policy',
+      origin: 'explicit-policy',
+      finding: permitted,
+      findingId: policyFindingIdentity('S1.1', permitted),
+      evidence: { sourceId: 'plan', revision: 'base', passage: 'May display the local notice.', scope: 'local' },
+    };
+    const pending = routeTypedPrdAuditOverScope(
+      { prd: 'present', findings: [finding('S1.1', different)], rejectedRows: [] },
+      relation(['S1.1']),
+      [policy],
+      [],
+    );
+    expect(pending.kind).toBe('halt');
+    const human = routeTypedPrdAuditOverScope(
+      { prd: 'present', findings: [finding('S1.1', different)], rejectedRows: [] },
+      relation(['S1.1']),
+      [{ ...refuseDecision('S1.1'), authority: 'accept' }],
+      [],
+    );
+    expect(human.kind).toBe('record');
   });
 
   it('halts with persistence-failed when a refused NC decision lacks its snapshot', () => {
@@ -189,10 +243,12 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     const route = routeTypedPrdAuditOverScope(
       { prd: 'present', findings: [finding('NC.1', ncEvidence)], rejectedRows: [] },
       relation(['NC.1']),
-      [refuseDecision('NC.1', {
-        originalSource: { id: 'src-original', snapshot: 'The original user-visible widening.' },
-        originalCaseId: 'case-1',
-      })],
+      [
+        refuseDecision('NC.1', {
+          originalSource: { id: 'src-original', snapshot: 'The original user-visible widening.' },
+          originalCaseId: 'case-1',
+        }),
+      ],
       [legacyCase],
     );
 
@@ -211,15 +267,25 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
       relation(['NC.1']),
       [
         refuseDecision('NC.1', { id: 'dec-refuse-1', originalSource: source, originalCaseId: 'case-1', revision: 1 }),
-        { ...refuseDecision('NC.1', { id: 'dec-accept-1', originalSource: source, originalCaseId: 'case-1', revision: 2 }), authority: 'accept', rationale: 'The operator reversed the refusal.', supersedes: { id: 'dec-refuse-1', revision: 1 } },
+        {
+          ...refuseDecision('NC.1', {
+            id: 'dec-accept-1',
+            originalSource: source,
+            originalCaseId: 'case-1',
+            revision: 2,
+          }),
+          authority: 'accept',
+          rationale: 'The operator reversed the refusal.',
+          supersedes: { id: 'dec-refuse-1', revision: 1 },
+        },
       ],
       [ncCase('case-1', ncId, ncEvidence)],
     );
 
     if (route.kind !== 'record') throw new Error(`expected record, got ${route.kind}`);
-    expect(route.findings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ criterion: 'NC.1', decision: 'accept', accepted: true }),
-    ]));
+    expect(route.findings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ criterion: 'NC.1', decision: 'accept', accepted: true })]),
+    );
   });
 
   it('keeps an all-pending machine-cleared set as the same halt without refusal-rework', () => {
@@ -241,32 +307,48 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
 
 describe('typed PRD widening routing', () => {
   it('routes a complete typed OVER_SCOPE judgment when its derived report is altered', async () => {
-    await persistPrdAuditVerdict(projectRoot, {
-      complete: true,
-      judgment: {
-        version: 'v1',
-        criterionJudgments: [{
-          criterion: { storyId: '1', ordinal: 1 }, criterionId: 'S1.1', grade: 'OVER_SCOPE',
-          evidence: 'The change exposes an unapproved behavior.',
-          rationale: 'The behavior lies outside the approved intent.',
-          requirementAssociations: [], evidenceTaskIds: [], intentRelation: 'outside-visible',
-        }],
-        noOwnerObservations: [],
+    await persistPrdAuditVerdict(
+      projectRoot,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 1 },
+              criterionId: 'S1.1',
+              grade: 'OVER_SCOPE',
+              evidence: 'The change exposes an unapproved behavior.',
+              rationale: 'The behavior lies outside the approved intent.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+              intentRelation: 'outside-visible',
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
       },
-      diagnostics: [],
-      recordedDispositions: [],
-    }, { attemptId: 'typed-over-scope', codeStamp: null });
+      { attemptId: 'typed-over-scope', codeStamp: null },
+    );
     await writeFile(join(projectRoot, '.pipeline', 'prd-audit.md'), 'Presentation was independently edited.');
 
     const conductor = new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: { run: vi.fn(async () => ({ success: true })) }, events: new ConductorEventEmitter(),
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async () => ({ success: true })) },
+      events: new ConductorEventEmitter(),
     });
     const entry = conductor as unknown as {
       routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<unknown>;
     };
 
-    await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', {} as ConductState)).resolves.toMatchObject({
-      kind: 'halt', findings: [{ criterion: 'S1.1', grade: 'OVER_SCOPE' }],
+    await expect(
+      entry.routeCurrentPrdAuditOverScope('prd-widening-routing', {} as ConductState),
+    ).resolves.toMatchObject({
+      kind: 'halt',
+      findings: [{ criterion: 'S1.1', grade: 'OVER_SCOPE' }],
     });
   });
 
@@ -277,24 +359,44 @@ describe('typed PRD widening routing', () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'prd-widening-routing-'));
     statePath = join(projectRoot, 'conduct-state.json');
     await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
-    const offers = await persistPrdWideningOffers(projectRoot, {
-      version: 'v1', repository: '/fixture/repository', feature: 'prd-widening-routing',
-    }, [{
-      criterion: 'NC.1', sourceId: sourceId('The original user-visible widening.'),
-      evidence: 'The original user-visible widening.',
-      reportSnapshot: 'original report', relation: 'outside-visible',
-    }]);
+    const offers = await persistPrdWideningOffers(
+      projectRoot,
+      {
+        version: 'v1',
+        repository: '/fixture/repository',
+        feature: 'prd-widening-routing',
+      },
+      [
+        {
+          criterion: 'NC.1',
+          sourceId: sourceId('The original user-visible widening.'),
+          evidence: 'The original user-visible widening.',
+          reportSnapshot: 'original report',
+          relation: 'outside-visible',
+        },
+      ],
+    );
     if (!offers.ok) throw new Error('fixture offer did not persist');
     const offer = offers.offers[0]!;
-    await writeFile(join(projectRoot, '.pipeline', 'HALT.cleared'), [
-      '```json over-scope-decisions',
-      JSON.stringify([{
-        criterion: offer.criterion, summary: offer.summary, relation: offer.relation, offerEntryId: offer.offerEntryId,
-        originalCaseId: offer.originalCaseId, originalSource: offer.originalSource,
-        decision: 'accept', rationale: 'The operator accepted the original behavior.',
-      }]),
-      '```',
-    ].join('\n'));
+    await writeFile(
+      join(projectRoot, '.pipeline', 'HALT.cleared'),
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: offer.criterion,
+            summary: offer.summary,
+            relation: offer.relation,
+            offerEntryId: offer.offerEntryId,
+            originalCaseId: offer.originalCaseId,
+            originalSource: offer.originalSource,
+            decision: 'accept',
+            rationale: 'The operator accepted the original behavior.',
+          },
+        ]),
+        '```',
+      ].join('\n'),
+    );
   });
 
   afterEach(async () => {
@@ -302,63 +404,103 @@ describe('typed PRD widening routing', () => {
   });
 
   function stateWithPending(...pending: StepName[]): ConductState {
-    return Object.fromEntries(ALL_STEPS.map((step) => [
-      step.name, pending.includes(step.name) ? 'pending' : 'done',
-    ])) as ConductState;
+    return Object.fromEntries(
+      ALL_STEPS.map((step) => [step.name, pending.includes(step.name) ? 'pending' : 'done']),
+    ) as ConductState;
   }
 
   async function writeTypedOverScope(evidence: string, criterion = 'NC.1'): Promise<void> {
-    await persistPrdAuditVerdict(projectRoot, {
-      complete: true,
-      judgment: {
-        version: 'v1', criterionJudgments: [],
-        noOwnerObservations: [{
-          presentationOrdinal: criterion, grade: 'OVER_SCOPE', evidence,
-          rationale: 'The fixture supplies typed outside-visible scope evidence.', intentRelation: 'outside-visible',
-        }],
+    await persistPrdAuditVerdict(
+      projectRoot,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [],
+          noOwnerObservations: [
+            {
+              presentationOrdinal: criterion,
+              grade: 'OVER_SCOPE',
+              evidence,
+              rationale: 'The fixture supplies typed outside-visible scope evidence.',
+              intentRelation: 'outside-visible',
+            },
+          ],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
       },
-      diagnostics: [],
-      recordedDispositions: [],
-    }, { attemptId: `typed-${criterion}`, codeStamp: null });
+      { attemptId: `typed-${criterion}`, codeStamp: null },
+    );
   }
 
   async function writeTypedStoryOverScope(criterionId: string, evidence: string): Promise<void> {
     const match = /^S(\d+)\.(\d+)$/.exec(criterionId);
     if (!match) throw new Error(`expected a story criterion, got ${criterionId}`);
-    await persistPrdAuditVerdict(projectRoot, {
-      complete: true,
-      judgment: {
-        version: 'v1',
-        criterionJudgments: [{
-          criterion: { storyId: match[1]!, ordinal: Number(match[2]) }, criterionId, grade: 'OVER_SCOPE', evidence,
-          rationale: 'Fixture scope evidence.', requirementAssociations: [], evidenceTaskIds: [], intentRelation: 'outside-visible',
-        }],
-        noOwnerObservations: [],
+    await persistPrdAuditVerdict(
+      projectRoot,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: match[1]!, ordinal: Number(match[2]) },
+              criterionId,
+              grade: 'OVER_SCOPE',
+              evidence,
+              rationale: 'Fixture scope evidence.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+              intentRelation: 'outside-visible',
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
       },
-      diagnostics: [], recordedDispositions: [],
-    }, { attemptId: `typed-${criterionId}`, codeStamp: null });
+      { attemptId: `typed-${criterionId}`, codeStamp: null },
+    );
   }
 
   async function writeTypedMixedOverScope(
     ncCriterion = 'NC.1',
     ncEvidence = 'The original user-visible widening.',
   ): Promise<void> {
-    await persistPrdAuditVerdict(projectRoot, {
-      complete: true,
-      judgment: {
-        version: 'v1',
-        criterionJudgments: [{
-          criterion: { storyId: '3', ordinal: 17 }, criterionId: 'S3.17', grade: 'OVER_SCOPE',
-          evidence: 'The story widening is outside visible scope.', rationale: 'Fixture scope evidence.',
-          requirementAssociations: [], evidenceTaskIds: [], intentRelation: 'outside-visible',
-        }],
-        noOwnerObservations: [{
-          presentationOrdinal: ncCriterion, grade: 'OVER_SCOPE', evidence: ncEvidence,
-          rationale: 'Fixture scope evidence.', intentRelation: 'outside-visible',
-        }],
+    await persistPrdAuditVerdict(
+      projectRoot,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '3', ordinal: 17 },
+              criterionId: 'S3.17',
+              grade: 'OVER_SCOPE',
+              evidence: 'The story widening is outside visible scope.',
+              rationale: 'Fixture scope evidence.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+              intentRelation: 'outside-visible',
+            },
+          ],
+          noOwnerObservations: [
+            {
+              presentationOrdinal: ncCriterion,
+              grade: 'OVER_SCOPE',
+              evidence: ncEvidence,
+              rationale: 'Fixture scope evidence.',
+              intentRelation: 'outside-visible',
+            },
+          ],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
       },
-      diagnostics: [], recordedDispositions: [],
-    }, { attemptId: 'typed-mixed', codeStamp: null });
+      { attemptId: 'typed-mixed', codeStamp: null },
+    );
   }
 
   function prdAuditEntry(): { preparePrdWideningBeforeAudit(): Promise<string | undefined> } {
@@ -374,182 +516,328 @@ describe('typed PRD widening routing', () => {
     await writeTypedMixedOverScope('NC-2', ncEvidence);
     const events = new ConductorEventEmitter();
     const imported: Array<{ readonly decisionId?: string }> = [];
-    events.on('prd_widening_reconciled', event => {
+    events.on('prd_widening_reconciled', (event) => {
       if (event.type === 'prd_widening_reconciled' && event.outcome === 'imported') imported.push(event);
     });
     const entry = new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: { run: vi.fn(async () => ({ success: true })) }, events,
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async () => ({ success: true })) },
+      events,
     }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> };
 
     await expect(entry.preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
     const feature = { version: 1 as const, repository: '/fixture/repository', feature: 'prd-widening-routing' };
     const decisions = await new AcceptedWideningDecisionStore(projectRoot, feature).read();
     const cases = await new RemediationCaseStore(projectRoot, { ...feature, version: 'v1' }).read();
-    if (decisions.kind !== 'valid' || !cases.ok || cases.state.version !== 'v4') throw new Error('expected captured authority');
+    if (decisions.kind !== 'valid' || !cases.ok || cases.state.version !== 'v4')
+      throw new Error('expected captured authority');
     expect(imported).toHaveLength(2);
-    expect(imported.map(({ decisionId }) => decisions.state.decisions.find((decision) => decision.id === decisionId)?.criterion)
-      .sort()).toEqual(['NC-2', 'S3.17']);
+    expect(
+      imported
+        .map(({ decisionId }) => decisions.state.decisions.find((decision) => decision.id === decisionId)?.criterion)
+        .sort(),
+    ).toEqual(['NC-2', 'S3.17']);
     const ncDecision = decisions.state.decisions.find((decision) => decision.criterion === 'NC-2');
     if (!ncDecision?.originalCaseId) throw new Error('expected captured NC-2 authority');
-    const routedCases = cases.state.prdWideningCases.map((candidate) => candidate.id !== ncDecision.originalCaseId ? candidate : {
-      ...candidate,
-      currentSources: [{
-        sourceId: sourceId(ncEvidence, 'NC-2'), snapshot: ncEvidence, recordedAt: '2026-01-01T00:00:00.000Z',
-      }],
-      relationships: [{
-        currentSourceId: sourceId(ncEvidence, 'NC-2'), kind: 'same-case' as const,
-        caseId: candidate.id, reason: 'The current observation is the persisted offer.',
-      }],
-      reconciliationDigest: 'fixture-3548-publication',
-    });
+    const routedCases = cases.state.prdWideningCases.map((candidate) =>
+      candidate.id !== ncDecision.originalCaseId
+        ? candidate
+        : {
+            ...candidate,
+            currentSources: [
+              {
+                sourceId: sourceId(ncEvidence, 'NC-2'),
+                snapshot: ncEvidence,
+                recordedAt: '2026-01-01T00:00:00.000Z',
+              },
+            ],
+            relationships: [
+              {
+                currentSourceId: sourceId(ncEvidence, 'NC-2'),
+                kind: 'same-case' as const,
+                caseId: candidate.id,
+                reason: 'The current observation is the persisted offer.',
+              },
+            ],
+            reconciliationDigest: 'fixture-3548-publication',
+          },
+    );
     const route = routeTypedPrdAuditOverScope(
-      { prd: 'present', findings: [
-        { criterion: 'S3.17', grade: 'OVER_SCOPE' as const, prdIds: [], evidence: 'The story widening is outside visible scope.' },
-        { criterion: 'NC-2', grade: 'OVER_SCOPE' as const, prdIds: [], evidence: ncEvidence },
-      ], rejectedRows: [] },
-      new Map([['S3.17', 'outside-visible' as const], ['NC-2', 'outside-visible' as const]]),
-      decisions.state.decisions, routedCases,
+      {
+        prd: 'present',
+        findings: [
+          {
+            criterion: 'S3.17',
+            grade: 'OVER_SCOPE' as const,
+            prdIds: [],
+            evidence: 'The story widening is outside visible scope.',
+          },
+          { criterion: 'NC-2', grade: 'OVER_SCOPE' as const, prdIds: [], evidence: ncEvidence },
+        ],
+        rejectedRows: [],
+      },
+      new Map([
+        ['S3.17', 'outside-visible' as const],
+        ['NC-2', 'outside-visible' as const],
+      ]),
+      decisions.state.decisions,
+      routedCases,
     );
     if (route.kind !== 'refusal-rework') throw new Error(`expected refusal-rework, got ${route.kind}`);
-    expect(route.findings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ criterion: 'S3.17', decision: 'refuse' }),
-      expect.objectContaining({ criterion: 'NC-2', decision: 'accept', accepted: true }),
-    ]));
+    expect(route.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ criterion: 'S3.17', decision: 'refuse' }),
+        expect.objectContaining({ criterion: 'NC-2', decision: 'accept', accepted: true }),
+      ]),
+    );
   }
 
   it('keeps the offerless-NC mixed block on the legacy whole-block capture path', async () => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
     const ncEvidence = 'The second visible widening is outside approved scope.';
-    await writeFile(clearPath, [
-      '```json over-scope-decisions', JSON.stringify([
-        {
-          criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse',
-          rationale: 'The operator refuses this newly raised story criterion.',
-        },
-        {
-          criterion: 'NC-2', summary: ncEvidence, decision: 'accept',
-          rationale: 'The operator accepts this newly raised no-owner criterion.',
-        },
-      ]), '```',
-    ].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: 'The operator refuses this newly raised story criterion.',
+          },
+          {
+            criterion: 'NC-2',
+            summary: ncEvidence,
+            decision: 'accept',
+            rationale: 'The operator accepts this newly raised no-owner criterion.',
+          },
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await verifyMixedStoryAndNcReproduction(ncEvidence);
   });
 
   it('proves the #3548 mixed story and offer-backed NC reproduction through PRD-audit entry', async () => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
     const ncEvidence = 'The second visible widening is outside approved scope.';
-    const offers = await persistPrdWideningOffers(projectRoot, {
-      version: 'v1', repository: '/fixture/repository', feature: 'prd-widening-routing',
-    }, [{
-      criterion: 'NC-2', sourceId: sourceId(ncEvidence, 'NC-2'), evidence: ncEvidence,
-      reportSnapshot: 'second original report', relation: 'outside-visible',
-    }]);
+    const offers = await persistPrdWideningOffers(
+      projectRoot,
+      {
+        version: 'v1',
+        repository: '/fixture/repository',
+        feature: 'prd-widening-routing',
+      },
+      [
+        {
+          criterion: 'NC-2',
+          sourceId: sourceId(ncEvidence, 'NC-2'),
+          evidence: ncEvidence,
+          reportSnapshot: 'second original report',
+          relation: 'outside-visible',
+        },
+      ],
+    );
     if (!offers.ok) throw new Error('fixture NC-2 offer did not persist');
     const nc = JSON.parse(offers.block.match(/\[.*\]/s)?.[0] ?? '[]')[0];
-    await writeFile(clearPath, ['```json over-scope-decisions', JSON.stringify([
-      {
-        criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse',
-        rationale: 'The operator refuses this newly raised story criterion.',
-      },
-      { ...nc, decision: 'accept', rationale: 'The operator accepts this newly raised no-owner criterion.' },
-    ]), '```'].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: 'The operator refuses this newly raised story criterion.',
+          },
+          { ...nc, decision: 'accept', rationale: 'The operator accepts this newly raised no-owner criterion.' },
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await verifyMixedStoryAndNcReproduction(ncEvidence);
   });
 
   it('records an accepted offerless S4.2 beside a pending offer-backed NC.1', async () => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
     const nc = JSON.parse((await readFile(clearPath, 'utf8')).match(/\[.*\]/s)?.[0] ?? '[]')[0];
-    await writeFile(clearPath, ['```json over-scope-decisions', JSON.stringify([
-      {
-        criterion: 'S4.2', summary: 'The story widening is outside visible scope.', decision: 'accept',
-        rationale: 'The operator accepts this newly raised story criterion.',
-      },
-      { ...nc, decision: 'pending' },
-    ]), '```'].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S4.2',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'accept',
+            rationale: 'The operator accepts this newly raised story criterion.',
+          },
+          { ...nc, decision: 'pending' },
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await writeTypedStoryOverScope('S4.2', 'The story widening is outside visible scope.');
 
     await expect(prdAuditEntry().preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
     const decisions = await new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     }).read();
     if (decisions.kind !== 'valid') throw new Error('expected captured S4.2 decision');
     const route = routeTypedPrdAuditOverScope(
-      { prd: 'present', findings: [{ criterion: 'S4.2', grade: 'OVER_SCOPE', prdIds: [], evidence: 'The story widening is outside visible scope.' }], rejectedRows: [] },
-      new Map([['S4.2', 'outside-visible' as const]]), decisions.state.decisions, [],
+      {
+        prd: 'present',
+        findings: [
+          {
+            criterion: 'S4.2',
+            grade: 'OVER_SCOPE',
+            prdIds: [],
+            evidence: 'The story widening is outside visible scope.',
+          },
+        ],
+        rejectedRows: [],
+      },
+      new Map([['S4.2', 'outside-visible' as const]]),
+      decisions.state.decisions,
+      [],
     );
 
     expect(route).toMatchObject({
-      kind: 'record', findings: [expect.objectContaining({ criterion: 'S4.2', decision: 'accept', accepted: true })],
+      kind: 'record',
+      findings: [expect.objectContaining({ criterion: 'S4.2', decision: 'accept', accepted: true })],
     });
   });
 
   it('keeps a pending story criterion in the next halt after recording its decided sibling', async () => {
-    await writeFile(join(projectRoot, '.pipeline', 'HALT.cleared'), ['```json over-scope-decisions', JSON.stringify([
+    await writeFile(
+      join(projectRoot, '.pipeline', 'HALT.cleared'),
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S1.2',
+            summary: 'The first story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: 'The operator refuses this newly raised story criterion.',
+          },
+          { criterion: 'S1.3', summary: 'The second story widening is outside visible scope.', decision: 'pending' },
+        ]),
+        '```',
+      ].join('\n'),
+    );
+    await persistPrdAuditVerdict(
+      projectRoot,
       {
-        criterion: 'S1.2', summary: 'The first story widening is outside visible scope.', decision: 'refuse',
-        rationale: 'The operator refuses this newly raised story criterion.',
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 2 },
+              criterionId: 'S1.2',
+              grade: 'OVER_SCOPE',
+              evidence: 'The first story widening is outside visible scope.',
+              rationale: 'Fixture scope evidence.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+              intentRelation: 'outside-visible',
+            },
+            {
+              criterion: { storyId: '1', ordinal: 3 },
+              criterionId: 'S1.3',
+              grade: 'OVER_SCOPE',
+              evidence: 'The second story widening is outside visible scope.',
+              rationale: 'Fixture scope evidence.',
+              requirementAssociations: [],
+              evidenceTaskIds: [],
+              intentRelation: 'outside-visible',
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
       },
-      { criterion: 'S1.3', summary: 'The second story widening is outside visible scope.', decision: 'pending' },
-    ]), '```'].join('\n'));
-    await persistPrdAuditVerdict(projectRoot, {
-      complete: true,
-      judgment: {
-        version: 'v1',
-        criterionJudgments: [
-          {
-            criterion: { storyId: '1', ordinal: 2 }, criterionId: 'S1.2', grade: 'OVER_SCOPE',
-            evidence: 'The first story widening is outside visible scope.', rationale: 'Fixture scope evidence.',
-            requirementAssociations: [], evidenceTaskIds: [], intentRelation: 'outside-visible',
-          },
-          {
-            criterion: { storyId: '1', ordinal: 3 }, criterionId: 'S1.3', grade: 'OVER_SCOPE',
-            evidence: 'The second story widening is outside visible scope.', rationale: 'Fixture scope evidence.',
-            requirementAssociations: [], evidenceTaskIds: [], intentRelation: 'outside-visible',
-          },
-        ],
-        noOwnerObservations: [],
-      },
-      diagnostics: [], recordedDispositions: [],
-    }, { attemptId: 'typed-story-only', codeStamp: null });
+      { attemptId: 'typed-story-only', codeStamp: null },
+    );
 
     await expect(prdAuditEntry().preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
     const decisions = await new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     }).read();
     if (decisions.kind !== 'valid') throw new Error('expected captured S1.2 decision');
     expect(decisions.state.decisions).toHaveLength(1);
     expect(decisions.state.decisions[0]).toMatchObject({ criterion: 'S1.2', authority: 'refuse' });
     const route = routeTypedPrdAuditOverScope(
       {
-        prd: 'present', findings: [
-          { criterion: 'S1.2', grade: 'OVER_SCOPE', prdIds: [], evidence: 'The first story widening is outside visible scope.' },
-          { criterion: 'S1.3', grade: 'OVER_SCOPE', prdIds: [], evidence: 'The second story widening is outside visible scope.' },
-        ], rejectedRows: [],
+        prd: 'present',
+        findings: [
+          {
+            criterion: 'S1.2',
+            grade: 'OVER_SCOPE',
+            prdIds: [],
+            evidence: 'The first story widening is outside visible scope.',
+          },
+          {
+            criterion: 'S1.3',
+            grade: 'OVER_SCOPE',
+            prdIds: [],
+            evidence: 'The second story widening is outside visible scope.',
+          },
+        ],
+        rejectedRows: [],
       },
-      new Map([['S1.2', 'outside-visible' as const], ['S1.3', 'outside-visible' as const]]), decisions.state.decisions, [],
+      new Map([
+        ['S1.2', 'outside-visible' as const],
+        ['S1.3', 'outside-visible' as const],
+      ]),
+      decisions.state.decisions,
+      [],
     );
 
     if (route.kind !== 'halt') throw new Error(`expected halt, got ${route.kind}`);
-    expect(JSON.parse(renderOverScopeDecisionBlock(route.undecided, route.refused).match(/\[.*\]/s)?.[0] ?? '[]')).toEqual([
-      expect.objectContaining({ criterion: 'S1.3', decision: 'pending' }),
-    ]);
+    expect(
+      JSON.parse(renderOverScopeDecisionBlock(route.undecided, route.refused).match(/\[.*\]/s)?.[0] ?? '[]'),
+    ).toEqual([expect.objectContaining({ criterion: 'S1.3', decision: 'pending' })]);
   });
 
   it('renders one criterion-named recovery per capture-defect reason at PRD-audit entry', async () => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
     const nc = JSON.parse((await readFile(clearPath, 'utf8')).match(/\[.*\]/s)?.[0] ?? '[]')[0];
-    await writeFile(clearPath, [
-      '```json over-scope-decisions', JSON.stringify([
-        { ...nc, criterion: 'NC.1', offerEntryId: undefined },
-        { criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse', rationale: '' },
-      ]), '```',
-    ].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          { ...nc, criterion: 'NC.1', offerEntryId: undefined },
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: '',
+          },
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await writeTypedMixedOverScope();
     const events = new ConductorEventEmitter();
     const rejected: unknown[] = [];
-    events.on('prd_widening_reconciled', event => { if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event); });
+    events.on('prd_widening_reconciled', (event) => {
+      if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event);
+    });
     const entry = new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: { run: vi.fn(async () => ({ success: true })) }, events,
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: { run: vi.fn(async () => ({ success: true })) },
+      events,
     }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> };
 
     const recovery = await entry.preparePrdWideningBeforeAudit();
@@ -558,69 +846,151 @@ describe('typed PRD widening routing', () => {
     expect(recovery).toContain('missing-rationale');
     expect(recovery).toContain('S3.17');
     expect(recovery).not.toMatch(/malformed-history|known-good copy|no specific record/);
-    expect(rejected).toEqual(expect.arrayContaining([
-      expect.objectContaining({ sourceId: 'NC.1', reason: 'changed-offer-reference' }),
-      expect.objectContaining({ sourceId: 'S3.17', reason: 'missing-rationale' }),
-    ]));
+    expect(rejected).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sourceId: 'NC.1', reason: 'changed-offer-reference' }),
+        expect.objectContaining({ sourceId: 'S3.17', reason: 'missing-rationale' }),
+      ]),
+    );
   });
 
   it.each([
-    ['changed offer reference', async (nc: Record<string, unknown>) => [{ ...nc, criterion: 'NC-2', offerEntryId: undefined }], 'changed-offer-reference', 'NC-2', 'correct that entry against the latest halt'],
-    ['missing rationale', async () => [{ criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse', rationale: '' }], 'missing-rationale', 'S3.17', 'provide a rationale for that entry'],
-    ['duplicated offer entry', async (nc: Record<string, unknown>) => [nc, nc], 'duplicate-decision-entry', 'NC.1', 'keep one entry per criterion'],
+    [
+      'changed offer reference',
+      async (nc: Record<string, unknown>) => [{ ...nc, criterion: 'NC-2', offerEntryId: undefined }],
+      'changed-offer-reference',
+      'NC-2',
+      'correct that entry against the latest halt',
+    ],
+    [
+      'missing rationale',
+      async () => [
+        {
+          criterion: 'S3.17',
+          summary: 'The story widening is outside visible scope.',
+          decision: 'refuse',
+          rationale: '',
+        },
+      ],
+      'missing-rationale',
+      'S3.17',
+      'provide a rationale for that entry',
+    ],
+    [
+      'duplicated offer entry',
+      async (nc: Record<string, unknown>) => [nc, nc],
+      'duplicate-decision-entry',
+      'NC.1',
+      'keep one entry per criterion',
+    ],
     ['unparsable block', async () => '{not-json', 'unreadable-decision-block', undefined, "repair the block's JSON"],
-    ['non-object entry', async (nc: Record<string, unknown>) => [nc, null], 'unreadable-decision-entry', undefined, 'repair the named decision entry'],
-    ['unoffered story criterion', async () => [{ criterion: 'S9.9', summary: 'An unoffered story criterion.', decision: 'accept', rationale: 'It was not offered.' }], 'unknown-criterion', 'S9.9', 'remove the unoffered criterion'],
-  ] as const)('returns its own recovery and rejection source for a %s', async (_name, entries, reason, criterion, action) => {
-    const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
-    const nc = JSON.parse((await readFile(clearPath, 'utf8')).match(/\[.*\]/s)?.[0] ?? '[]')[0] as Record<string, unknown>;
-    const body = await entries(nc);
-    await writeFile(clearPath, typeof body === 'string'
-      ? `\`\`\`json over-scope-decisions\n${body}\n\`\`\``
-      : ['```json over-scope-decisions', JSON.stringify(body), '```'].join('\n'));
-    await writeTypedMixedOverScope();
-    const events = new ConductorEventEmitter();
-    const rejected: unknown[] = [];
-    events.on('prd_widening_reconciled', event => { if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event); });
+    [
+      'non-object entry',
+      async (nc: Record<string, unknown>) => [nc, null],
+      'unreadable-decision-entry',
+      undefined,
+      'repair the named decision entry',
+    ],
+    [
+      'unoffered story criterion',
+      async () => [
+        {
+          criterion: 'S9.9',
+          summary: 'An unoffered story criterion.',
+          decision: 'accept',
+          rationale: 'It was not offered.',
+        },
+      ],
+      'unknown-criterion',
+      'S9.9',
+      'remove the unoffered criterion',
+    ],
+  ] as const)(
+    'returns its own recovery and rejection source for a %s',
+    async (_name, entries, reason, criterion, action) => {
+      const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
+      const nc = JSON.parse((await readFile(clearPath, 'utf8')).match(/\[.*\]/s)?.[0] ?? '[]')[0] as Record<
+        string,
+        unknown
+      >;
+      const body = await entries(nc);
+      await writeFile(
+        clearPath,
+        typeof body === 'string'
+          ? `\`\`\`json over-scope-decisions\n${body}\n\`\`\``
+          : ['```json over-scope-decisions', JSON.stringify(body), '```'].join('\n'),
+      );
+      await writeTypedMixedOverScope();
+      const events = new ConductorEventEmitter();
+      const rejected: unknown[] = [];
+      events.on('prd_widening_reconciled', (event) => {
+        if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event);
+      });
 
-    const recovery = await (new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: { run: vi.fn(async () => ({ success: true })) }, events,
-    }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> }).preparePrdWideningBeforeAudit();
+      const recovery = await (
+        new Conductor({
+          projectRoot,
+          stateFilePath: statePath,
+          stepRunner: { run: vi.fn(async () => ({ success: true })) },
+          events,
+        }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> }
+      ).preparePrdWideningBeforeAudit();
 
-    expect(recovery).toContain(reason);
-    expect(recovery).toContain(action);
-    if (criterion !== undefined) {
-      expect(recovery).toContain(criterion);
-      expect(rejected).toContainEqual(expect.objectContaining({ sourceId: criterion }));
-    }
-    expect(recovery).not.toMatch(/malformed-history|known-good copy|no specific record/);
-  });
+      expect(recovery).toContain(reason);
+      expect(recovery).toContain(action);
+      if (criterion !== undefined) {
+        expect(recovery).toContain(criterion);
+        expect(rejected).toContainEqual(expect.objectContaining({ sourceId: criterion }));
+      }
+      expect(recovery).not.toMatch(/malformed-history|known-good copy|no specific record/);
+    },
+  );
 
   it.each(['absent', 'non-json'] as const)('keeps S3.17 pending when its verdict file is %s', async (verdictState) => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
-    await writeFile(clearPath, [
-      '```json over-scope-decisions', JSON.stringify([{
-        criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse',
-        rationale: 'The operator refuses the offered story criterion.',
-      }]), '```',
-    ].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: 'The operator refuses the offered story criterion.',
+          },
+        ]),
+        '```',
+      ].join('\n'),
+    );
     const verdictPath = join(projectRoot, '.pipeline', 'prd-audit-verdict.json');
     if (verdictState === 'absent') await rm(verdictPath, { force: true });
     else await writeFile(verdictPath, '{not-json');
     const events = new ConductorEventEmitter();
     const rejected: unknown[] = [];
-    events.on('prd_widening_reconciled', event => { if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event); });
-    const recovery = await (new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: { run: vi.fn(async () => ({ success: true })) }, events,
-    }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> }).preparePrdWideningBeforeAudit();
+    events.on('prd_widening_reconciled', (event) => {
+      if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event);
+    });
+    const recovery = await (
+      new Conductor({
+        projectRoot,
+        stateFilePath: statePath,
+        stepRunner: { run: vi.fn(async () => ({ success: true })) },
+        events,
+      }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> }
+    ).preparePrdWideningBeforeAudit();
 
     expect(recovery).toContain('offered-set-unavailable');
     expect(recovery).toContain('S3.17');
     expect(recovery).toContain('leave the named entry pending so the next audit offers it again');
     expect(rejected).toContainEqual(expect.objectContaining({ sourceId: 'S3.17', reason: 'offered-set-unavailable' }));
-    await expect(new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
-    }).read()).resolves.toMatchObject({ kind: 'absent' });
+    await expect(
+      new AcceptedWideningDecisionStore(projectRoot, {
+        version: 1,
+        repository: '/fixture/repository',
+        feature: 'prd-widening-routing',
+      }).read(),
+    ).resolves.toMatchObject({ kind: 'absent' });
   });
 
   it.each([
@@ -630,52 +1000,103 @@ describe('typed PRD widening routing', () => {
     await writeFile(join(projectRoot, '.pipeline', 'HALT.cleared'), clear);
     const recovery = await prdAuditEntry().preparePrdWideningBeforeAudit();
     expect(recovery).toContain('unsupported-history');
-    await expect(new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
-    }).read()).resolves.toMatchObject({ kind: 'absent' });
+    await expect(
+      new AcceptedWideningDecisionStore(projectRoot, {
+        version: 1,
+        repository: '/fixture/repository',
+        feature: 'prd-widening-routing',
+      }).read(),
+    ).resolves.toMatchObject({ kind: 'absent' });
   });
 
   it('records an offered sibling while rejecting unoffered S9.9', async () => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
     const nc = JSON.parse((await readFile(clearPath, 'utf8')).match(/\[.*\]/s)?.[0] ?? '[]')[0];
-    await writeFile(clearPath, ['```json over-scope-decisions', JSON.stringify([
-      { criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse', rationale: 'The operator refuses it.' },
-      { criterion: 'S9.9', summary: 'An unoffered story criterion.', decision: 'accept', rationale: 'It was not offered.' }, nc,
-    ]), '```'].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: 'The operator refuses it.',
+          },
+          {
+            criterion: 'S9.9',
+            summary: 'An unoffered story criterion.',
+            decision: 'accept',
+            rationale: 'It was not offered.',
+          },
+          nc,
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await writeTypedMixedOverScope();
     await expect(prdAuditEntry().preparePrdWideningBeforeAudit()).resolves.toContain('unknown-criterion');
     const decisions = await new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     }).read();
     expect(decisions).toMatchObject({ kind: 'valid' });
     if (decisions.kind !== 'valid') throw new Error('expected captured sibling decisions');
-    expect(decisions.state.decisions.map((decision) => decision.criterion)).toEqual(expect.arrayContaining(['S3.17', 'NC.1']));
+    expect(decisions.state.decisions.map((decision) => decision.criterion)).toEqual(
+      expect.arrayContaining(['S3.17', 'NC.1']),
+    );
     expect(decisions.state.decisions.map((decision) => decision.criterion)).not.toContain('S9.9');
   });
 
   async function persistedNc2(): Promise<Record<string, unknown>> {
-    const offers = await persistPrdWideningOffers(projectRoot, {
-      version: 'v1', repository: '/fixture/repository', feature: 'prd-widening-routing',
-    }, [{
-      criterion: 'NC.2', sourceId: sourceId('A second original visible widening.', 'NC.2'),
-      evidence: 'A second original visible widening.', reportSnapshot: 'second original report', relation: 'outside-visible',
-    }]);
+    const offers = await persistPrdWideningOffers(
+      projectRoot,
+      {
+        version: 'v1',
+        repository: '/fixture/repository',
+        feature: 'prd-widening-routing',
+      },
+      [
+        {
+          criterion: 'NC.2',
+          sourceId: sourceId('A second original visible widening.', 'NC.2'),
+          evidence: 'A second original visible widening.',
+          reportSnapshot: 'second original report',
+          relation: 'outside-visible',
+        },
+      ],
+    );
     if (!offers.ok) throw new Error('fixture NC.2 offer did not persist');
     return JSON.parse(offers.block.match(/\[.*\]/s)?.[0] ?? '[]')[0];
   }
 
   it('records NC.2 while an empty S3.17 rationale halts capture', async () => {
     const nc2 = await persistedNc2();
-    await writeFile(join(projectRoot, '.pipeline', 'HALT.cleared'), ['```json over-scope-decisions', JSON.stringify([
-      { criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse', rationale: '' },
-      { ...nc2, decision: 'accept', rationale: 'The operator accepts the offered NC.2 behavior.' },
-    ]), '```'].join('\n'));
+    await writeFile(
+      join(projectRoot, '.pipeline', 'HALT.cleared'),
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: '',
+          },
+          { ...nc2, decision: 'accept', rationale: 'The operator accepts the offered NC.2 behavior.' },
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await writeTypedMixedOverScope();
     const recovery = await prdAuditEntry().preparePrdWideningBeforeAudit();
     expect(recovery).toContain('missing-rationale');
     expect(recovery).toContain('S3.17');
     const decisions = await new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     }).read();
     expect(decisions).toMatchObject({ kind: 'valid' });
     if (decisions.kind !== 'valid') throw new Error('expected captured NC.2 sibling');
@@ -684,16 +1105,35 @@ describe('typed PRD widening routing', () => {
 
   it('records S3.17 while a stripped NC.2 offer reference halts capture', async () => {
     const nc2 = await persistedNc2();
-    await writeFile(join(projectRoot, '.pipeline', 'HALT.cleared'), ['```json over-scope-decisions', JSON.stringify([
-      { criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse', rationale: 'The operator refuses it.' },
-      { ...nc2, decision: 'accept', rationale: 'The operator accepts the offered NC.2 behavior.', offerEntryId: undefined },
-    ]), '```'].join('\n'));
+    await writeFile(
+      join(projectRoot, '.pipeline', 'HALT.cleared'),
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: 'The operator refuses it.',
+          },
+          {
+            ...nc2,
+            decision: 'accept',
+            rationale: 'The operator accepts the offered NC.2 behavior.',
+            offerEntryId: undefined,
+          },
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await writeTypedMixedOverScope();
     const recovery = await prdAuditEntry().preparePrdWideningBeforeAudit();
     expect(recovery).toContain('changed-offer-reference');
     expect(recovery).toContain('NC.2');
     const decisions = await new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     }).read();
     expect(decisions).toMatchObject({ kind: 'valid' });
     if (decisions.kind !== 'valid') throw new Error('expected captured S3.17 sibling');
@@ -703,34 +1143,61 @@ describe('typed PRD widening routing', () => {
   it('halts missing-operator for S3.17 without recording either entry', async () => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
     const nc = JSON.parse((await readFile(clearPath, 'utf8')).match(/\[.*\]/s)?.[0] ?? '[]')[0];
-    await writeFile(clearPath, ['```json over-scope-decisions', JSON.stringify([
-      { criterion: 'S3.17', summary: 'The story widening is outside visible scope.', decision: 'refuse', rationale: 'The operator refuses it.' },
-      nc,
-    ]), '```'].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          {
+            criterion: 'S3.17',
+            summary: 'The story widening is outside visible scope.',
+            decision: 'refuse',
+            rationale: 'The operator refuses it.',
+          },
+          nc,
+        ]),
+        '```',
+      ].join('\n'),
+    );
     await writeTypedMixedOverScope();
     vi.mocked(readMachineOwnerConfig).mockResolvedValueOnce({ spec_owner: null });
     const events = new ConductorEventEmitter();
     const rejected: unknown[] = [];
-    events.on('prd_widening_reconciled', event => { if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event); });
-    const recovery = await (new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: { run: vi.fn(async () => ({ success: true })) }, events,
-    }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> }).preparePrdWideningBeforeAudit();
+    events.on('prd_widening_reconciled', (event) => {
+      if (event.type === 'prd_widening_reconciled' && event.outcome === 'rejected') rejected.push(event);
+    });
+    const recovery = await (
+      new Conductor({
+        projectRoot,
+        stateFilePath: statePath,
+        stepRunner: { run: vi.fn(async () => ({ success: true })) },
+        events,
+      }) as unknown as { preparePrdWideningBeforeAudit(): Promise<string | undefined> }
+    ).preparePrdWideningBeforeAudit();
     expect(recovery).toContain('missing-operator');
     expect(recovery).toContain('S3.17');
     expect(rejected).toContainEqual(expect.objectContaining({ sourceId: 'S3.17', reason: 'missing-operator' }));
-    await expect(new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
-    }).read()).resolves.toMatchObject({ kind: 'absent' });
+    await expect(
+      new AcceptedWideningDecisionStore(projectRoot, {
+        version: 1,
+        repository: '/fixture/repository',
+        feature: 'prd-widening-routing',
+      }).read(),
+    ).resolves.toMatchObject({ kind: 'absent' });
   });
 
   it.each([
     ['accepted-widenings.json', '{not-json', 'malformed-history'],
     ['accepted-widenings.json', '{"version":999,"decisions":[]}', 'unsupported-history'],
-    ['accepted-widenings.json', JSON.stringify({
-      version: 2,
-      feature: { version: 1, repository: '/fixture/repository', feature: 'another-feature' },
-      decisions: [],
-    }), 'foreign-feature'],
+    [
+      'accepted-widenings.json',
+      JSON.stringify({
+        version: 2,
+        feature: { version: 1, repository: '/fixture/repository', feature: 'another-feature' },
+        decisions: [],
+      }),
+      'foreign-feature',
+    ],
   ] as const)('halts the PRD-audit entry as %s for %s without changing either history', async (file, raw, recovery) => {
     const acceptedPath = join(projectRoot, '.pipeline', 'accepted-widenings.json');
     const casesPath = join(projectRoot, '.pipeline', 'remediation-cases.json');
@@ -748,18 +1215,38 @@ describe('typed PRD widening routing', () => {
   });
 
   it.each([
-    ['decision authority', () => vi.spyOn(AcceptedWideningDecisionStore.prototype, 'append')
-      .mockResolvedValue({ ok: false, reason: 'atomic-replace-failed' } as never)],
-    ['remediation case', () => vi.spyOn(RemediationCaseStore.prototype, 'mutate')
-      .mockResolvedValue({ ok: false, reason: 'atomic-replace-failed' } as never)],
+    [
+      'decision authority',
+      () =>
+        vi
+          .spyOn(AcceptedWideningDecisionStore.prototype, 'append')
+          .mockResolvedValue({ ok: false, reason: 'atomic-replace-failed' } as never),
+    ],
+    [
+      'remediation case',
+      () =>
+        vi
+          .spyOn(RemediationCaseStore.prototype, 'mutate')
+          .mockResolvedValue({ ok: false, reason: 'atomic-replace-failed' } as never),
+    ],
   ] as const)('maps an injected %s migration persistence failure to persistence-failed', async (_store, fail) => {
-    await writeFile(join(projectRoot, '.pipeline', 'accepted-widenings.json'), JSON.stringify({
-      version: 1,
-      decisions: [{
-        criterion: 'NC.1', summary: 'The original user-visible widening.', decision: 'accept',
-        rationale: 'The legacy decision was accepted.', operator: 'fixture-operator', decidedAt: '2026-10-01T00:00:00.000Z',
-      }],
-    }), 'utf8');
+    await writeFile(
+      join(projectRoot, '.pipeline', 'accepted-widenings.json'),
+      JSON.stringify({
+        version: 1,
+        decisions: [
+          {
+            criterion: 'NC.1',
+            summary: 'The original user-visible widening.',
+            decision: 'accept',
+            rationale: 'The legacy decision was accepted.',
+            operator: 'fixture-operator',
+            decidedAt: '2026-10-01T00:00:00.000Z',
+          },
+        ],
+      }),
+      'utf8',
+    );
     const spy = fail();
     try {
       await expect(prdAuditEntry().preparePrdWideningBeforeAudit()).resolves.toContain('persistence-failed');
@@ -773,32 +1260,53 @@ describe('typed PRD widening routing', () => {
     const casesPath = join(projectRoot, '.pipeline', 'remediation-cases.json');
     const casesBefore = await readFile(casesPath, 'utf8');
     const valid = JSON.parse((await readFile(clearPath, 'utf8')).match(/\[.*\]/s)?.[0] ?? '[]')[0];
-    await writeFile(clearPath, [
-      '```json over-scope-decisions',
-      JSON.stringify([
-        valid,
-        {
-          criterion: 'S9.9', summary: 'An unoffered story criterion.', decision: 'accept',
-          rationale: 'This entry must be rejected because it was never offered.',
-        },
-      ]),
-      '```',
-    ].join('\n'));
+    await writeFile(
+      clearPath,
+      [
+        '```json over-scope-decisions',
+        JSON.stringify([
+          valid,
+          {
+            criterion: 'S9.9',
+            summary: 'An unoffered story criterion.',
+            decision: 'accept',
+            rationale: 'This entry must be rejected because it was never offered.',
+          },
+        ]),
+        '```',
+      ].join('\n'),
+    );
 
     await prdAuditEntry().preparePrdWideningBeforeAudit();
-    await expect(new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
-    }).read()).resolves.toMatchObject({
-      kind: 'valid', state: { decisions: [{ criterion: 'NC.1', authority: 'accept' }] },
+    await expect(
+      new AcceptedWideningDecisionStore(projectRoot, {
+        version: 1,
+        repository: '/fixture/repository',
+        feature: 'prd-widening-routing',
+      }).read(),
+    ).resolves.toMatchObject({
+      kind: 'valid',
+      state: { decisions: [{ criterion: 'NC.1', authority: 'accept' }] },
     });
     await expect(readFile(casesPath, 'utf8')).resolves.toBe(casesBefore);
   });
 
   it('uses the validator-emitted NC-1 presentation ordinal in the typed contract', () => {
-    const result = validatePrdAuditJudgment({
-      version: 'v1', criterionJudgments: [],
-      noOwnerObservations: [{ grade: 'OVER_SCOPE', evidence: 'A distinct visible widening.', rationale: 'The finding has no owning criterion.', intentRelation: 'outside-visible' }],
-    }, { criteria: [], requirements: [] });
+    const result = validatePrdAuditJudgment(
+      {
+        version: 'v1',
+        criterionJudgments: [],
+        noOwnerObservations: [
+          {
+            grade: 'OVER_SCOPE',
+            evidence: 'A distinct visible widening.',
+            rationale: 'The finding has no owning criterion.',
+            intentRelation: 'outside-visible',
+          },
+        ],
+      },
+      { criteria: [], requirements: [] },
+    );
     expect(result).toMatchObject({ ok: true, judgment: { noOwnerObservations: [{ presentationOrdinal: 'NC-1' }] } });
   });
 
@@ -810,37 +1318,63 @@ describe('typed PRD widening routing', () => {
     const originalCaseId = before.state.prdWideningCases[0]!.id;
     const state = { session_started_at: Date.now(), feature_desc: feature.feature } as ConductState;
     const runner: StepRunner = {
-      run: vi.fn(async (step) => step === 'remediate' ? {
-        success: true,
-        finalStructuredResult: {
-          version: 'v1',
-          results: [{
-            sourceId: sourceId('A semantically different visible behavior.', 'NC-1'),
-            kind: 'different',
-            reason: 'The later observation describes an independent behavior.',
-          }],
-        },
-      } : { success: true }),
+      run: vi.fn(async (step) =>
+        step === 'remediate'
+          ? {
+              success: true,
+              finalStructuredResult: {
+                version: 'v1',
+                results: [
+                  {
+                    sourceId: sourceId('A semantically different visible behavior.', 'NC-1'),
+                    kind: 'different',
+                    reason: 'The later observation describes an independent behavior.',
+                  },
+                ],
+              },
+            }
+          : { success: true },
+      ),
     };
-    const conductor = new Conductor({ projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter() });
+    const conductor = new Conductor({
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    });
     const entry = conductor as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
       routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<PrdAuditOverScopeRoute>;
     };
 
     await expect(entry.preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
-    const validation = validatePrdAuditJudgment({
-      version: 'v1', criterionJudgments: [],
-      noOwnerObservations: [{
-        grade: 'OVER_SCOPE', evidence: 'A semantically different visible behavior.',
-        rationale: 'The later observation has no owning criterion.', intentRelation: 'outside-visible',
-      }],
-    }, { criteria: [], requirements: [] });
+    const validation = validatePrdAuditJudgment(
+      {
+        version: 'v1',
+        criterionJudgments: [],
+        noOwnerObservations: [
+          {
+            grade: 'OVER_SCOPE',
+            evidence: 'A semantically different visible behavior.',
+            rationale: 'The later observation has no owning criterion.',
+            intentRelation: 'outside-visible',
+          },
+        ],
+      },
+      { criteria: [], requirements: [] },
+    );
     if (!validation.ok) throw new Error(validation.diagnostics.join('; '));
     expect(validation.judgment.noOwnerObservations[0]!.presentationOrdinal).toBe('NC-1');
-    await persistPrdAuditVerdict(projectRoot, {
-      complete: true, judgment: validation.judgment, diagnostics: [], recordedDispositions: [],
-    }, { attemptId: 'validator-emitted-nc-1', codeStamp: null });
+    await persistPrdAuditVerdict(
+      projectRoot,
+      {
+        complete: true,
+        judgment: validation.judgment,
+        diagnostics: [],
+        recordedDispositions: [],
+      },
+      { attemptId: 'validator-emitted-nc-1', codeStamp: null },
+    );
 
     const route = await entry.routeCurrentPrdAuditOverScope(feature.feature, state);
     expect(route).toMatchObject({
@@ -849,15 +1383,20 @@ describe('typed PRD widening routing', () => {
     });
     expect(runner.run).toHaveBeenCalledTimes(1);
     expect(runner.run).toHaveBeenCalledWith('remediate', state, expect.any(Object));
-    await expect(new AcceptedWideningDecisionStore(projectRoot, { ...feature, version: 1 }).read()).resolves.toMatchObject({
-      kind: 'valid', state: { decisions: [expect.objectContaining({ originalCaseId, authority: 'accept' })] },
+    await expect(
+      new AcceptedWideningDecisionStore(projectRoot, { ...feature, version: 1 }).read(),
+    ).resolves.toMatchObject({
+      kind: 'valid',
+      state: { decisions: [expect.objectContaining({ originalCaseId, authority: 'accept' })] },
     });
     await expect(caseStore.read()).resolves.toMatchObject({
       state: {
         prdWideningCases: expect.arrayContaining([
           expect.objectContaining({ id: originalCaseId }),
           expect.objectContaining({
-            currentSources: [expect.objectContaining({ sourceId: sourceId('A semantically different visible behavior.', 'NC-1') })],
+            currentSources: [
+              expect.objectContaining({ sourceId: sourceId('A semantically different visible behavior.', 'NC-1') }),
+            ],
             relationships: [expect.objectContaining({ kind: 'different' })],
           }),
         ]),
@@ -873,19 +1412,36 @@ describe('typed PRD widening routing', () => {
     const caseId = original.state.prdWideningCases[0]!.id;
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
     await writeFile(clearPath, (await readFile(clearPath, 'utf8')).replace('"accept"', '"refuse"'));
-    const runner: StepRunner = { run: vi.fn(async () => ({ success: true, finalStructuredResult: {
-      version: 'v1', results: [{ sourceId: sourceId('Reworded current behavior.', 'NC.2'), kind,
-        ...(kind === 'same-case' ? { caseId } : {}),
-        reason: 'Fixture semantic judgement.',
-      }],
-    } })) };
-    const entry = new Conductor({ projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter() }) as unknown as {
+    const runner: StepRunner = {
+      run: vi.fn(async () => ({
+        success: true,
+        finalStructuredResult: {
+          version: 'v1',
+          results: [
+            {
+              sourceId: sourceId('Reworded current behavior.', 'NC.2'),
+              kind,
+              ...(kind === 'same-case' ? { caseId } : {}),
+              reason: 'Fixture semantic judgement.',
+            },
+          ],
+        },
+      })),
+    };
+    const entry = new Conductor({
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    }) as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
       routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<PrdAuditOverScopeRoute>;
     };
     await expect(entry.preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
     await writeTypedOverScope('Reworded current behavior.', 'NC.2');
-    const route = await entry.routeCurrentPrdAuditOverScope(feature.feature, { feature_desc: feature.feature } as ConductState);
+    const route = await entry.routeCurrentPrdAuditOverScope(feature.feature, {
+      feature_desc: feature.feature,
+    } as ConductState);
     if (route.kind === 'none') throw new Error('expected a findings-bearing route');
     expect(route.findings).toEqual(expect.arrayContaining([expect.objectContaining({ criterion: 'NC.2' })]));
     if (kind === 'same-case') {
@@ -896,9 +1452,13 @@ describe('typed PRD widening routing', () => {
     } else {
       if (route.kind !== 'halt') throw new Error('expected an operator offer');
       const rendered = renderOverScopeDecisionBlock([...route.undecided, ...route.refused]);
-      const cleared = rendered.replaceAll('"decision": "pending"', '"decision": "accept", "rationale": "Explicit operator reversal."');
+      const cleared = rendered.replaceAll(
+        '"decision": "pending"',
+        '"decision": "accept", "rationale": "Explicit operator reversal."',
+      );
       const result = await capturePrdWideningDecisions(cleared, {
-        operator: 'operator', offerStore: caseStore,
+        operator: 'operator',
+        offerStore: caseStore,
         decisionStore: new AcceptedWideningDecisionStore(projectRoot, { ...feature, version: 1 }),
         offeredStoryCriteria: { kind: 'available', criteria: new Set() },
       });
@@ -911,7 +1471,9 @@ describe('typed PRD widening routing', () => {
   it('reports the actual context size and limit through recovery and the event spine', async () => {
     const events = new ConductorEventEmitter();
     const emitted: unknown[] = [];
-    events.on('prd_widening_reconciled', event => { emitted.push(event); });
+    events.on('prd_widening_reconciled', (event) => {
+      emitted.push(event);
+    });
     const runner: StepRunner = { run: vi.fn() };
     const entry = new Conductor({ projectRoot, stateFilePath: statePath, stepRunner: runner, events }) as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
@@ -919,10 +1481,17 @@ describe('typed PRD widening routing', () => {
     };
     await expect(entry.preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
     await writeTypedOverScope('x'.repeat(8001));
-    await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', {} as ConductState)).resolves.toMatchObject({
-      kind: 'halt', detail: expect.stringContaining('context-overflow:proseBytes actual=8001 limit=8000'),
+    await expect(
+      entry.routeCurrentPrdAuditOverScope('prd-widening-routing', {} as ConductState),
+    ).resolves.toMatchObject({
+      kind: 'halt',
+      detail: expect.stringContaining('context-overflow:proseBytes actual=8001 limit=8000'),
     });
-    expect(emitted).toEqual(expect.arrayContaining([expect.objectContaining({ reason: 'context-overflow:proseBytes actual=8001 limit=8000' })]));
+    expect(emitted).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: 'context-overflow:proseBytes actual=8001 limit=8000' }),
+      ]),
+    );
     expect(runner.run).not.toHaveBeenCalled();
   });
 
@@ -943,8 +1512,12 @@ describe('typed PRD widening routing', () => {
 
     await writeState(statePath, stateWithPending('prd_audit'));
     await new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: runner,
-      events: new ConductorEventEmitter(), fromStep: 'prd_audit', maxRetries: 1,
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      fromStep: 'prd_audit',
+      maxRetries: 1,
     }).run();
 
     // Repeat the pre-audit boundary through the concurrent validation path;
@@ -952,16 +1525,27 @@ describe('typed PRD widening routing', () => {
     await unlink(join(projectRoot, '.pipeline', 'accepted-widenings.json'));
     await writeState(statePath, stateWithPending('manual_test', 'prd_audit', 'architecture_review_as_built'));
     await new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: runner,
-      events: new ConductorEventEmitter(), fromStep: 'manual_test', mode: 'auto', maxRetries: 1,
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      fromStep: 'manual_test',
+      mode: 'auto',
+      maxRetries: 1,
       verifyArtifacts: false,
     }).run();
 
     expect(contexts).toEqual([
       expect.objectContaining({
-        decisions: [expect.objectContaining({
-          authority: 'accept', originalSource: { id: sourceId('The original user-visible widening.'), snapshot: 'The original user-visible widening.' },
-        })],
+        decisions: [
+          expect.objectContaining({
+            authority: 'accept',
+            originalSource: {
+              id: sourceId('The original user-visible widening.'),
+              snapshot: 'The original user-visible widening.',
+            },
+          }),
+        ],
       }),
       expect.objectContaining({
         decisions: [expect.objectContaining({ authority: 'accept' })],
@@ -973,28 +1557,39 @@ describe('typed PRD widening routing', () => {
   it('reconciles a replacement report against the captured offer before routing accepted authority', async () => {
     const coordinate = vi.spyOn(coordinatorModule, 'coordinatePrdWidening');
     const caseStore = new RemediationCaseStore(projectRoot, {
-      version: 'v1', repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 'v1',
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     });
     const stored = await caseStore.read();
     if (!stored.ok || stored.state.version !== 'v4') throw new Error('expected v4 fixture store');
     const originalCaseId = stored.state.prdWideningCases[0]!.id;
     const state = { session_started_at: Date.now(), feature_desc: 'prd-widening-routing' } as ConductState;
     const runner: StepRunner = {
-      run: vi.fn(async (step) => step === 'remediate'
-        ? {
-            success: true,
-            finalStructuredResult: {
-              version: 'v1',
-              results: [{
-                sourceId: sourceId('Replacement wording for the same behavior.'), kind: 'same-case', caseId: originalCaseId,
-                reason: 'The replacement report describes the accepted original behavior.',
-              }],
-            },
-          }
-        : { success: true }),
+      run: vi.fn(async (step) =>
+        step === 'remediate'
+          ? {
+              success: true,
+              finalStructuredResult: {
+                version: 'v1',
+                results: [
+                  {
+                    sourceId: sourceId('Replacement wording for the same behavior.'),
+                    kind: 'same-case',
+                    caseId: originalCaseId,
+                    reason: 'The replacement report describes the accepted original behavior.',
+                  },
+                ],
+              },
+            }
+          : { success: true },
+      ),
     };
     const conductor = new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter(),
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
     });
     const entry = conductor as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
@@ -1004,39 +1599,61 @@ describe('typed PRD widening routing', () => {
     await writeTypedOverScope('Replacement wording for the same behavior.');
 
     await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state)).resolves.toMatchObject({
-      kind: 'record', findings: [{ criterion: 'NC.1', decision: 'accept' }],
+      kind: 'record',
+      findings: [{ criterion: 'NC.1', decision: 'accept' }],
     });
     await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state)).resolves.toMatchObject({
-      kind: 'record', findings: [{ criterion: 'NC.1', decision: 'accept' }],
+      kind: 'record',
+      findings: [{ criterion: 'NC.1', decision: 'accept' }],
     });
     expect(runner.run).toHaveBeenCalledTimes(1);
-    expect(coordinate).toHaveBeenCalledWith(expect.objectContaining({
-      freshness: expect.objectContaining({ sample: expect.any(Function) }),
-      decisionStore: expect.objectContaining({ read: expect.any(Function) }),
-      codeDigest: expect.any(String),
-      readCodeDigest: expect.any(Function),
-    }));
+    expect(coordinate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        freshness: expect.objectContaining({ sample: expect.any(Function) }),
+        decisionStore: expect.objectContaining({ read: expect.any(Function) }),
+        codeDigest: expect.any(String),
+        readCodeDigest: expect.any(Function),
+      }),
+    );
     coordinate.mockRestore();
   });
 
   it('sends a renumbered current NC through reconciliation instead of minting a second pending offer', async () => {
     const caseStore = new RemediationCaseStore(projectRoot, {
-      version: 'v1', repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 'v1',
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     });
     const stored = await caseStore.read();
     if (!stored.ok || stored.state.version !== 'v4') throw new Error('expected v4 fixture store');
     const originalCaseId = stored.state.prdWideningCases[0]!.id;
     const state = { session_started_at: Date.now(), feature_desc: 'prd-widening-routing' } as ConductState;
     const runner: StepRunner = {
-      run: vi.fn(async (step) => step === 'remediate' ? {
-        success: true,
-        finalStructuredResult: {
-          version: 'v1',
-          results: [{ sourceId: sourceId('The original user-visible widening.', 'NC.2'), kind: 'same-case', caseId: originalCaseId, reason: 'The renumbered source is the original behavior.' }],
-        },
-      } : { success: true }),
+      run: vi.fn(async (step) =>
+        step === 'remediate'
+          ? {
+              success: true,
+              finalStructuredResult: {
+                version: 'v1',
+                results: [
+                  {
+                    sourceId: sourceId('The original user-visible widening.', 'NC.2'),
+                    kind: 'same-case',
+                    caseId: originalCaseId,
+                    reason: 'The renumbered source is the original behavior.',
+                  },
+                ],
+              },
+            }
+          : { success: true },
+      ),
     };
-    const conductor = new Conductor({ projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter() });
+    const conductor = new Conductor({
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    });
     const entry = conductor as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
       routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<unknown>;
@@ -1045,15 +1662,20 @@ describe('typed PRD widening routing', () => {
     await writeTypedOverScope('The original user-visible widening.', 'NC.2');
 
     await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state)).resolves.toMatchObject({
-      kind: 'record', findings: [{ criterion: 'NC.2', decision: 'accept' }],
+      kind: 'record',
+      findings: [{ criterion: 'NC.2', decision: 'accept' }],
     });
     expect(runner.run).toHaveBeenCalledTimes(1);
-    await expect(caseStore.read()).resolves.toMatchObject({ state: { prdWideningCases: [expect.objectContaining({ id: originalCaseId })] } });
+    await expect(caseStore.read()).resolves.toMatchObject({
+      state: { prdWideningCases: [expect.objectContaining({ id: originalCaseId })] },
+    });
   });
 
   it('rejects a report change made during the production reconciliation boundary as stale', async () => {
     const stored = await new RemediationCaseStore(projectRoot, {
-      version: 'v1', repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 'v1',
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     }).read();
     if (!stored.ok || stored.state.version !== 'v4') throw new Error('expected v4 fixture store');
     const originalCaseId = stored.state.prdWideningCases[0]!.id;
@@ -1066,12 +1688,24 @@ describe('typed PRD widening routing', () => {
           success: true,
           finalStructuredResult: {
             version: 'v1',
-            results: [{ sourceId: sourceId('Replacement wording needs reconciliation.'), kind: 'same-case', caseId: originalCaseId, reason: 'Original result.' }],
+            results: [
+              {
+                sourceId: sourceId('Replacement wording needs reconciliation.'),
+                kind: 'same-case',
+                caseId: originalCaseId,
+                reason: 'Original result.',
+              },
+            ],
           },
         };
       }),
     };
-    const conductor = new Conductor({ projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter() });
+    const conductor = new Conductor({
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    });
     const entry = conductor as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
       routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<unknown>;
@@ -1080,7 +1714,8 @@ describe('typed PRD widening routing', () => {
     await writeTypedOverScope('Replacement wording needs reconciliation.');
 
     await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state)).resolves.toMatchObject({
-      kind: 'halt', detail: expect.stringContaining('stale-relation'),
+      kind: 'halt',
+      detail: expect.stringContaining('stale-relation'),
     });
     expect(runner.run).toHaveBeenCalledTimes(1);
   });
@@ -1088,12 +1723,17 @@ describe('typed PRD widening routing', () => {
   it('surfaces an exhausted unavailable reconciliation allowance without creating work', async () => {
     const state = { session_started_at: Date.now(), feature_desc: 'prd-widening-routing' } as ConductState;
     const runner: StepRunner = {
-      run: vi.fn(async (step) => step === 'remediate'
-        ? { success: false, output: 'Provider selected for reconciliation is unavailable.' }
-        : { success: true }),
+      run: vi.fn(async (step) =>
+        step === 'remediate'
+          ? { success: false, output: 'Provider selected for reconciliation is unavailable.' }
+          : { success: true },
+      ),
     };
     const conductor = new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter(),
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
     });
     const entry = conductor as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
@@ -1103,60 +1743,87 @@ describe('typed PRD widening routing', () => {
     await writeTypedOverScope('Replacement wording needs reconciliation.');
 
     await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state)).resolves.toMatchObject({
-      kind: 'halt', detail: expect.stringContaining('attempts-exhausted'),
+      kind: 'halt',
+      detail: expect.stringContaining('attempts-exhausted'),
     });
     expect(runner.run).toHaveBeenCalledTimes(3);
-    expect(runner.run).toHaveBeenCalledWith('remediate', state, expect.objectContaining({
-      remediationRequest: expect.objectContaining({ mode: 'prd-widening-reconciliation' }),
-    }));
+    expect(runner.run).toHaveBeenCalledWith(
+      'remediate',
+      state,
+      expect.objectContaining({
+        remediationRequest: expect.objectContaining({ mode: 'prd-widening-reconciliation' }),
+      }),
+    );
   });
 
   it.each([
     ['the unconfigured remediate default', undefined, undefined, 3],
     ['a SHIP tier override', { phases: { SHIP: { by_tier: { M: { max_retries: 2 } } } } }, 'M', 2],
-  ] as const)('passes %s to the reconciliation coordinator', async (_description, config, complexityTier, expectedAttempts) => {
-    const coordinate = vi.spyOn(coordinatorModule, 'coordinatePrdWidening');
-    const state = {
-      session_started_at: Date.now(),
-      feature_desc: 'prd-widening-routing',
-      ...(complexityTier === undefined ? {} : { complexity_tier: complexityTier }),
-    } as ConductState;
-    const runner: StepRunner = {
-      run: vi.fn(async (step) => step === 'remediate'
-        ? { success: false, output: 'Provider selected for reconciliation is unavailable.' }
-        : { success: true }),
-    };
-    const conductor = new Conductor({
-      projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter(), config,
-    });
-    const entry = conductor as unknown as {
-      preparePrdWideningBeforeAudit(): Promise<string | undefined>;
-      routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<unknown>;
-    };
-    await expect(entry.preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
-    await writeTypedOverScope('Replacement wording needs reconciliation.');
+  ] as const)(
+    'passes %s to the reconciliation coordinator',
+    async (_description, config, complexityTier, expectedAttempts) => {
+      const coordinate = vi.spyOn(coordinatorModule, 'coordinatePrdWidening');
+      const state = {
+        session_started_at: Date.now(),
+        feature_desc: 'prd-widening-routing',
+        ...(complexityTier === undefined ? {} : { complexity_tier: complexityTier }),
+      } as ConductState;
+      const runner: StepRunner = {
+        run: vi.fn(async (step) =>
+          step === 'remediate'
+            ? { success: false, output: 'Provider selected for reconciliation is unavailable.' }
+            : { success: true },
+        ),
+      };
+      const conductor = new Conductor({
+        projectRoot,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events: new ConductorEventEmitter(),
+        config,
+      });
+      const entry = conductor as unknown as {
+        preparePrdWideningBeforeAudit(): Promise<string | undefined>;
+        routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<unknown>;
+      };
+      await expect(entry.preparePrdWideningBeforeAudit()).resolves.toBeUndefined();
+      await writeTypedOverScope('Replacement wording needs reconciliation.');
 
-    await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state)).resolves.toMatchObject({
-      kind: 'halt', detail: expect.stringContaining('attempts-exhausted'),
-    });
-    expect(coordinate).toHaveBeenCalledWith(expect.objectContaining({
-      mechanicalFailure: expect.objectContaining({ remainingAttempts: expectedAttempts }),
-    }));
-    expect(runner.run).toHaveBeenCalledTimes(expectedAttempts);
-    coordinate.mockRestore();
-  });
+      await expect(entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state)).resolves.toMatchObject({
+        kind: 'halt',
+        detail: expect.stringContaining('attempts-exhausted'),
+      });
+      expect(coordinate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mechanicalFailure: expect.objectContaining({ remainingAttempts: expectedAttempts }),
+        }),
+      );
+      expect(runner.run).toHaveBeenCalledTimes(expectedAttempts);
+      coordinate.mockRestore();
+    },
+  );
 
   it('harvests an empty-rationale refusal as pending, never as refusal-rework', async () => {
     const clearPath = join(projectRoot, '.pipeline', 'HALT.cleared');
-    await writeFile(clearPath, (await readFile(clearPath, 'utf8'))
-      .replace('"accept"', '"refuse"')
-      .replace('The operator accepted the original behavior.', ''));
+    await writeFile(
+      clearPath,
+      (await readFile(clearPath, 'utf8'))
+        .replace('"accept"', '"refuse"')
+        .replace('The operator accepted the original behavior.', ''),
+    );
 
     const decisionStore = new AcceptedWideningDecisionStore(projectRoot, {
-      version: 1, repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     });
     const runner: StepRunner = { run: vi.fn(async () => ({ success: true })) };
-    const entry = new Conductor({ projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter() }) as unknown as {
+    const entry = new Conductor({
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    }) as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
       routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<PrdAuditOverScopeRoute>;
     };
@@ -1164,7 +1831,9 @@ describe('typed PRD widening routing', () => {
     const prepared = await entry.preparePrdWideningBeforeAudit();
     expect(prepared).toBeDefined();
     await writeTypedOverScope('The original user-visible widening.', 'NC.1');
-    const route = await entry.routeCurrentPrdAuditOverScope('prd-widening-routing', { feature_desc: 'prd-widening-routing' } as ConductState);
+    const route = await entry.routeCurrentPrdAuditOverScope('prd-widening-routing', {
+      feature_desc: 'prd-widening-routing',
+    } as ConductState);
 
     if (route.kind !== 'halt') throw new Error(`expected pending halt, got ${route.kind}`);
     expect(route.undecided.map((entry) => entry.criterion)).toEqual(['NC.1']);
@@ -1179,24 +1848,40 @@ describe('typed PRD widening routing', () => {
     await writeFile(clearPath, (await readFile(clearPath, 'utf8')).replace('"accept"', '"refuse"'));
 
     const caseStore = new RemediationCaseStore(projectRoot, {
-      version: 'v1', repository: '/fixture/repository', feature: 'prd-widening-routing',
+      version: 'v1',
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
     });
     const stored = await caseStore.read();
     if (!stored.ok || stored.state.version !== 'v4') throw new Error('expected v4 fixture store');
     const originalCaseId = stored.state.prdWideningCases[0]!.id;
     const state = { session_started_at: Date.now(), feature_desc: 'prd-widening-routing' } as ConductState;
     const runner: StepRunner = {
-      run: vi.fn(async (step) => step === 'remediate'
-        ? {
-            success: true,
-            finalStructuredResult: {
-              version: 'v1',
-              results: [{ sourceId: sourceId('The original user-visible widening.', 'NC.1'), kind: 'same-case', caseId: originalCaseId, reason: 'Fixture semantic judgement.' }],
-            },
-          }
-        : { success: true }),
+      run: vi.fn(async (step) =>
+        step === 'remediate'
+          ? {
+              success: true,
+              finalStructuredResult: {
+                version: 'v1',
+                results: [
+                  {
+                    sourceId: sourceId('The original user-visible widening.', 'NC.1'),
+                    kind: 'same-case',
+                    caseId: originalCaseId,
+                    reason: 'Fixture semantic judgement.',
+                  },
+                ],
+              },
+            }
+          : { success: true },
+      ),
     };
-    const entry = new Conductor({ projectRoot, stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter() }) as unknown as {
+    const entry = new Conductor({
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    }) as unknown as {
       preparePrdWideningBeforeAudit(): Promise<string | undefined>;
       routeCurrentPrdAudit(state: ConductState): Promise<{ kind: string; route?: { refusals?: readonly unknown[] } }>;
     };

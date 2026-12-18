@@ -7,7 +7,11 @@ import { isPrdAuditNoOwnerOrdinal } from './prd-audit-contract.js';
 import { offeredCaseToPersistedOffer } from './prd-widening-offers.js';
 import { prdWideningSourceId } from './prd-widening-context.js';
 import { renderPrdWideningRecovery } from './prd-widening-recovery.js';
-import { classifyPrdWideningProjection, type PrdWideningClassification } from './prd-widening-classification.js';
+import {
+  classifyPrdWideningProjection,
+  selectEffectivePrdWideningDecision,
+  type PrdWideningClassification,
+} from './prd-widening-classification.js';
 import { renderRefusalReworkContext, type RefusalReworkEvidence } from './prd-widening-refusal-rework.js';
 import type { RemediationCasePrdWideningRecord } from './remediation-case-store.js';
 import type { AcceptedWideningDecision } from './accepted-widenings.js';
@@ -17,9 +21,7 @@ export function withRefusalReworkContext(
   dispatchContext: string,
   refusals: readonly RefusalReworkEvidence[] | undefined,
 ): string {
-  return refusals === undefined
-    ? dispatchContext
-    : `${dispatchContext}\n\n${renderRefusalReworkContext(refusals)}`;
+  return refusals === undefined ? dispatchContext : `${dispatchContext}\n\n${renderRefusalReworkContext(refusals)}`;
 }
 
 export interface RecordedPrdAuditFinding {
@@ -43,10 +45,7 @@ export type PrdAuditPlanGapRoute =
   | { kind: 'record'; findings: RecordedPrdAuditFinding[] }
   | { kind: 'halt'; haltClass: 'plan-gap'; detail: string; findings: RecordedPrdAuditFinding[] };
 
-export function criterionStorySection(
-  storiesText: string,
-  criterion: string,
-): 'happy' | 'negative' | undefined {
+export function criterionStorySection(storiesText: string, criterion: string): 'happy' | 'negative' | undefined {
   // The story id uses the stories parser's heading alphabet (`[A-Za-z0-9.-]`,
   // see `story-criteria.ts`): the
   // trailing `.<digits>` is the criterion ordinal and everything before it is
@@ -74,14 +73,22 @@ export function criterionStorySection(
 export type PrdAuditOverScopeRoute =
   | { kind: 'none' }
   | { kind: 'record'; findings: RecordedPrdAuditFinding[] }
-  | { kind: 'halt'; haltClass: OverScopeHaltClass; detail: string; findings: RecordedPrdAuditFinding[]; undecided: Array<RecordedPrdAuditFinding & { relation: IntentRelation }>; refused: Array<RecordedPrdAuditFinding & { relation: IntentRelation }>; defects?: Array<{ kind: string; criterion?: string; message?: string }> }
   | {
-    kind: 'refusal-rework';
-    refusals: RefusalReworkEvidence[];
-    findings: RecordedPrdAuditFinding[];
-    refused: Array<RecordedPrdAuditFinding & { relation: IntentRelation }>;
-    detail: string;
-  };
+      kind: 'halt';
+      haltClass: OverScopeHaltClass;
+      detail: string;
+      findings: RecordedPrdAuditFinding[];
+      undecided: Array<RecordedPrdAuditFinding & { relation: IntentRelation }>;
+      refused: Array<RecordedPrdAuditFinding & { relation: IntentRelation }>;
+      defects?: Array<{ kind: string; criterion?: string; message?: string }>;
+    }
+  | {
+      kind: 'refusal-rework';
+      refusals: RefusalReworkEvidence[];
+      findings: RecordedPrdAuditFinding[];
+      refused: Array<RecordedPrdAuditFinding & { relation: IntentRelation }>;
+      detail: string;
+    };
 
 /**
  * One PRD-audit route result shared by the serial SHIP walk and the
@@ -100,8 +107,6 @@ export type CurrentPrdAuditRoute =
   // other route — an unrenderable decision must not be settled as satisfied.
   | { kind: 'projection-halt'; reason: string };
 
-
-
 /**
  * Adapt the validated verdict to the existing widening domain without
  * re-reading its derived Markdown report.  Presentation ordinals remain only
@@ -117,9 +122,10 @@ function buildRefusalReworkEvidence(
   const refusals: RefusalReworkEvidence[] = [];
   for (const finding of refused) {
     const classification = classifications.get(finding.criterion);
-    const decision = classification?.kind === 'refused'
-      ? decisions.find((candidate) => candidate.id === classification.decisionId)
-      : undefined;
+    const decision =
+      classification?.kind === 'refused'
+        ? decisions.find((candidate) => candidate.id === classification.decisionId)
+        : undefined;
     if (!decision) return { ok: false, criterion: finding.criterion };
     const key = finding.criterion;
     const decisionId = decision.id;
@@ -161,14 +167,38 @@ export function routeTypedPrdAuditOverScope(
     const relation = relations.get(finding.criterion) as IntentRelation;
     const summary = finding.evidence.trim() || `Unplanned behavior for ${finding.criterion}.`;
     if (relation !== 'outside-visible') {
-      return { gate: 'prd_audit' as const, grade: 'OVER_SCOPE' as const, criterion: finding.criterion, summary, relation, accepted: true, classification: 'not-blocking' as const };
+      return {
+        gate: 'prd_audit' as const,
+        grade: 'OVER_SCOPE' as const,
+        criterion: finding.criterion,
+        summary,
+        relation,
+        accepted: true,
+        classification: 'not-blocking' as const,
+      };
     }
     if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) {
-      const decision = decisions.filter((candidate) => candidate.criterion === finding.criterion).at(-1);
+      // Story criteria retain ordinary criterion scope for human decisions,
+      // while policy decisions additionally bind to this exact finding.  Use
+      // the same selector as classification so routing cannot accidentally
+      // authorize a sibling behavior that shares an S-number.
+      const decision = selectEffectivePrdWideningDecision(undefined, decisions, finding);
       return {
-        gate: 'prd_audit' as const, grade: 'OVER_SCOPE' as const, criterion: finding.criterion, summary, relation,
-        accepted: decision?.authority === 'accept', classification: decision?.authority === 'accept' ? 'accepted' as const : decision?.authority === 'refuse' ? 'blocking-refused' as const : 'blocking-undecided' as const,
-        ...(decision ? { decision: decision.authority, rationale: decision.rationale, operator: decision.operator } : {}),
+        gate: 'prd_audit' as const,
+        grade: 'OVER_SCOPE' as const,
+        criterion: finding.criterion,
+        summary,
+        relation,
+        accepted: decision?.authority === 'accept',
+        classification:
+          decision?.authority === 'accept'
+            ? ('accepted' as const)
+            : decision?.authority === 'refuse'
+              ? ('blocking-refused' as const)
+              : ('blocking-undecided' as const),
+        ...(decision
+          ? { decision: decision.authority, rationale: decision.rationale, operator: decision.operator }
+          : {}),
       };
     }
     const sourceId = prdWideningSourceId(finding);
@@ -177,27 +207,42 @@ export function routeTypedPrdAuditOverScope(
     // A validated renamed/reworded same-case relation must render the
     // original editable offer as well.  Otherwise a stored refusal becomes
     // an anonymous pending item and an operator cannot explicitly revise it.
-    const relationCase = published?.kind === 'same-case'
-      ? cases.find((candidate) => candidate.id === published.caseId)
-      : undefined;
-    const offer = cases.find((candidate) => candidate.originalSources.some((source) => source.sourceId === sourceId)) ?? relationCase;
+    const relationCase =
+      published?.kind === 'same-case' ? cases.find((candidate) => candidate.id === published.caseId) : undefined;
+    const offer =
+      cases.find((candidate) => candidate.originalSources.some((source) => source.sourceId === sourceId)) ??
+      relationCase;
     const original = offer?.originalSources.find((source) => source.sourceId === sourceId) ?? offer?.originalSources[0];
     const projected = classifications.get(finding.criterion)!;
     const classification = projected;
-    const decision = classification.kind === 'accepted' || classification.kind === 'refused'
-      ? decisions.find((candidate) => candidate.id === classification.decisionId)
-      : undefined;
+    const decision =
+      classification.kind === 'accepted' || classification.kind === 'refused'
+        ? decisions.find((candidate) => candidate.id === classification.decisionId)
+        : undefined;
     return {
-      gate: 'prd_audit' as const, grade: 'OVER_SCOPE' as const, criterion: finding.criterion, summary, relation,
+      gate: 'prd_audit' as const,
+      grade: 'OVER_SCOPE' as const,
+      criterion: finding.criterion,
+      summary,
+      relation,
       accepted: classification.kind === 'accepted',
-      classification: classification.kind === 'refused' ? 'blocking-refused' as const : classification.kind === 'accepted' || classification.kind === 'not-blocking' ? 'accepted' as const : 'blocking-undecided' as const,
+      classification:
+        classification.kind === 'refused'
+          ? ('blocking-refused' as const)
+          : classification.kind === 'accepted' || classification.kind === 'not-blocking'
+            ? ('accepted' as const)
+            : ('blocking-undecided' as const),
       ...(decision ? { decision: decision.authority, rationale: decision.rationale, operator: decision.operator } : {}),
-      ...(offer && original ? {
-        offerEntryId: offer.id,
-        originalSource: { id: original.sourceId, snapshot: original.snapshot },
-        originalCaseId: offer.id,
-        ...(classification.kind === 'refused' && decision ? { kind: 'revise-decision' as const, priorDecision: { id: decision.id, revision: decision.revision } } : { kind: 'pending' as const }),
-      } : {}),
+      ...(offer && original
+        ? {
+            offerEntryId: offer.id,
+            originalSource: { id: original.sourceId, snapshot: original.snapshot },
+            originalCaseId: offer.id,
+            ...(classification.kind === 'refused' && decision
+              ? { kind: 'revise-decision' as const, priorDecision: { id: decision.id, revision: decision.revision } }
+              : { kind: 'pending' as const }),
+          }
+        : {}),
     };
   });
   if (!findings.length) return { kind: 'none' };
@@ -206,22 +251,28 @@ export function routeTypedPrdAuditOverScope(
   const recorded = findings.map(({ relation: _relation, classification: _classification, ...finding }) => finding);
   if (undecided.length || refused.length) {
     const defects: Array<{ kind: string; criterion: string }> = [];
-    const editable = (items: typeof findings) => items.flatMap(({ classification: _classification, ...finding }) => {
-      if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) return [finding];
-      const record = 'offerEntryId' in finding
-        ? cases.find((candidate) => candidate.id === finding.offerEntryId)
-        : undefined;
-      const offer = record && offeredCaseToPersistedOffer(record);
-      if (!offer) {
-        defects.push({ kind: 'projection-failed', criterion: finding.criterion });
-        return [];
-      }
-      // Verdict rows keep current report identities; editable offers retain
-      // their persisted identities, even after renumbering or wording drift.
-      return [{ ...finding, ...offer,
-        ...('kind' in finding && finding.kind === 'revise-decision' ? { kind: finding.kind, priorDecision: finding.priorDecision } : {}),
-      }];
-    });
+    const editable = (items: typeof findings) =>
+      items.flatMap(({ classification: _classification, ...finding }) => {
+        if (!isPrdAuditNoOwnerOrdinal(finding.criterion)) return [finding];
+        const record =
+          'offerEntryId' in finding ? cases.find((candidate) => candidate.id === finding.offerEntryId) : undefined;
+        const offer = record && offeredCaseToPersistedOffer(record);
+        if (!offer) {
+          defects.push({ kind: 'projection-failed', criterion: finding.criterion });
+          return [];
+        }
+        // Verdict rows keep current report identities; editable offers retain
+        // their persisted identities, even after renumbering or wording drift.
+        return [
+          {
+            ...finding,
+            ...offer,
+            ...('kind' in finding && finding.kind === 'revise-decision'
+              ? { kind: finding.kind, priorDecision: finding.priorDecision }
+              : {}),
+          },
+        ];
+      });
     const pendingOffers = editable(undecided);
     const refusedOffers = editable(refused);
     // Refusals with nothing left to decide and no projection defect route to
@@ -232,7 +283,8 @@ export function routeTypedPrdAuditOverScope(
       const refusalEvidence = buildRefusalReworkEvidence(refused, classifications, decisions);
       if (!refusalEvidence.ok) {
         return {
-          kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
+          kind: 'halt',
+          haltClass: OVER_SCOPE_HALT_CLASS,
           detail: renderPrdWideningRecovery('persistence-failed', [refusalEvidence.criterion]),
           findings: recorded,
           undecided: [],
@@ -248,9 +300,13 @@ export function routeTypedPrdAuditOverScope(
       };
     }
     return {
-      kind: 'halt', haltClass: OVER_SCOPE_HALT_CLASS,
+      kind: 'halt',
+      haltClass: OVER_SCOPE_HALT_CLASS,
       detail: defects.length
-        ? renderPrdWideningRecovery('projection-failed', defects.map((defect) => defect.criterion))
+        ? renderPrdWideningRecovery(
+            'projection-failed',
+            defects.map((defect) => defect.criterion),
+          )
         : `OVER_SCOPE visible behavior on ${[...undecided, ...refused].map((finding) => finding.criterion).join(', ')}.`,
       findings: recorded,
       undecided: pendingOffers,
@@ -258,7 +314,9 @@ export function routeTypedPrdAuditOverScope(
       ...(defects.length ? { defects } : {}),
     };
   }
-  const hasOtherBlockingGrade = report.findings.some((finding) => finding.grade !== 'PASS' && finding.grade !== 'OVER_SCOPE');
+  const hasOtherBlockingGrade = report.findings.some(
+    (finding) => finding.grade !== 'PASS' && finding.grade !== 'OVER_SCOPE',
+  );
   return hasOtherBlockingGrade ? { kind: 'none' } : { kind: 'record', findings: recorded };
 }
 

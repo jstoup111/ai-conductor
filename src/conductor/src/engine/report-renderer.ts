@@ -10,10 +10,7 @@ import { DispatchMeteringTracker } from './dispatch-metering.js';
  */
 export class ReportError extends Error {
   constructor(filePath: string, cause?: unknown) {
-    super(
-      `No event log found at ${filePath}` +
-        (cause instanceof Error ? `: ${cause.message}` : ''),
-    );
+    super(`No event log found at ${filePath}` + (cause instanceof Error ? `: ${cause.message}` : ''));
     this.name = 'ReportError';
   }
 }
@@ -51,9 +48,11 @@ function renderedEventIdentity(event: ParsedEvent): RenderedEventIdentity | unde
 
 function activeIntervalDuration(event: ParsedEvent): number | undefined {
   const activeInterval = event.activeInterval;
-  return typeof activeInterval === 'object' && activeInterval !== null
-    && 'durationMs' in activeInterval && typeof activeInterval.durationMs === 'number'
-    && Number.isFinite(activeInterval.durationMs)
+  return typeof activeInterval === 'object' &&
+    activeInterval !== null &&
+    'durationMs' in activeInterval &&
+    typeof activeInterval.durationMs === 'number' &&
+    Number.isFinite(activeInterval.durationMs)
     ? activeInterval.durationMs
     : undefined;
 }
@@ -327,8 +326,26 @@ export function renderReport(eventsJsonlPath: string): string {
   const landGateRejections = renderLandGateRejections(events);
   if (landGateRejections !== undefined) sections.push(landGateRejections);
   sections.push(renderBuildReviewMetrics(events));
+  const policyCoverage = renderPrdPolicyCoverage(events);
+  if (policyCoverage !== undefined) sections.push(policyCoverage);
 
   return sections.join('\n\n');
+}
+
+/** Policy coverage is keyed by stable finding identity, never presentation ordinal. */
+function renderPrdPolicyCoverage(events: ParsedEvent[]): string | undefined {
+  const findings = new Map<string, { automatic: boolean; stops: number }>();
+  for (const event of events) {
+    if (event.type !== 'prd_policy_finding_observed' || typeof event.findingId !== 'string') continue;
+    const row = findings.get(event.findingId) ?? { automatic: false, stops: 0 };
+    if (event.outcome === 'policy-accept' || event.outcome === 'policy-refuse') row.automatic = true;
+    if (event.outcome === 'pending') row.stops++;
+    findings.set(event.findingId, row);
+  }
+  if (findings.size === 0) return undefined;
+  const automatic = [...findings.values()].filter((finding) => finding.automatic).length;
+  const stops = [...findings.values()].reduce((total, finding) => total + finding.stops, 0);
+  return `## PRD Policy Coverage\n\nAutomatic resolutions: ${automatic}/${findings.size}\nOperator stops: ${stops}`;
 }
 
 /**
@@ -394,12 +411,9 @@ function renderKickbacks(events: ParsedEvent[]): string {
     padRow(['-----------', '-----------', '-----------', '--------------']),
   ];
   for (const kickback of summary.pairs) {
-    lines.push(padRow([
-      kickback.from || '—',
-      kickback.to || '—',
-      String(kickback.occurrences),
-      kickback.kickbackOutcome ?? '—',
-    ]));
+    lines.push(
+      padRow([kickback.from || '—', kickback.to || '—', String(kickback.occurrences), kickback.kickbackOutcome ?? '—']),
+    );
   }
   return lines.join('\n');
 }
@@ -409,10 +423,13 @@ function renderBuildReviewMetrics(events: ParsedEvent[]): string {
   const results = events.filter((event) => event.type === 'build_review_rubric_result');
   const skips = events.filter((event) => event.type === 'build_review_rubric_skipped');
   const cacheHits = events.filter((event) => event.type === 'build_review_cache_hit').length;
-  const infrastructureFailures = events.filter((event) => event.type === 'build_review_rubric_infrastructure_failure').length;
+  const infrastructureFailures = events.filter(
+    (event) => event.type === 'build_review_rubric_infrastructure_failure',
+  ).length;
   const verdicts = events.filter((event) => event.type === 'build_review_outer_verdict');
   const firstPass = verdicts.findIndex((event) => event.effectiveVerdict === 'PASS');
-  if (results.length === 0 && skips.length === 0 && cacheHits === 0 && firstPass === -1) return `${lines.join('\n')}No build-review metrics recorded`;
+  if (results.length === 0 && skips.length === 0 && cacheHits === 0 && firstPass === -1)
+    return `${lines.join('\n')}No build-review metrics recorded`;
   lines.push(`Effective laps-to-pass: ${firstPass === -1 ? 'not reached' : firstPass + 1}`);
   const skipReasons = new Map<string, number>();
   for (const skip of skips) {
@@ -451,21 +468,19 @@ function renderOperatorParkBoundaries(events: ParsedEvent[]): string {
     const boundary = event.boundary as Record<string, unknown>;
     if (boundary.kind === 'pre-first-unit') {
       rows.push([event.featureSlug, 'pre-first-unit', '—']);
-    } else if (
-      (boundary.kind === 'step' || boundary.kind === 'group') &&
-      typeof boundary.name === 'string'
-    ) {
+    } else if ((boundary.kind === 'step' || boundary.kind === 'group') && typeof boundary.name === 'string') {
       rows.push([event.featureSlug, boundary.kind, boundary.name]);
     } else if (
       boundary.kind === 'attempt' &&
       typeof boundary.step === 'string' &&
       typeof boundary.attempt === 'number'
     ) {
-      const settledUnit = boundary.member === undefined
-        ? `attempt ${boundary.attempt} for step ${boundary.step}`
-        : typeof boundary.member === 'string'
-          ? `attempt ${boundary.attempt} for group step ${boundary.step} member ${boundary.member}`
-          : undefined;
+      const settledUnit =
+        boundary.member === undefined
+          ? `attempt ${boundary.attempt} for step ${boundary.step}`
+          : typeof boundary.member === 'string'
+            ? `attempt ${boundary.attempt} for group step ${boundary.step} member ${boundary.member}`
+            : undefined;
       if (settledUnit !== undefined) rows.push([event.featureSlug, 'attempt', settledUnit]);
     }
   }
@@ -513,9 +528,7 @@ function renderDurations(events: ParsedEvent[]): string {
     const completed = completeTimes.get(key);
     rows.push({
       step: start.label,
-      durationMs: completed !== undefined
-        ? completed.activeDurationMs ?? completed.at - start.at
-        : null,
+      durationMs: completed !== undefined ? (completed.activeDurationMs ?? completed.at - start.at) : null,
     });
   }
 
@@ -584,9 +597,7 @@ function renderRetries(events: ParsedEvent[]): string {
   // A refusal is a first-attempt outcome: needs-human and validation-verdict
   // refusals commonly carry zero retries. Seeding rows from retry counts alone
   // dropped them from the report entirely, so a refused step read as absent.
-  const refusedWithoutRetries = [...refusedSteps].filter(
-    (key) => !retryCounts.has(key) && !completedSteps.has(key),
-  );
+  const refusedWithoutRetries = [...refusedSteps].filter((key) => !retryCounts.has(key) && !completedSteps.has(key));
   if (retryCounts.size === 0 && refusedWithoutRetries.length === 0) {
     lines.push('No retries recorded');
     return lines.join('\n');
@@ -652,14 +663,8 @@ function renderTokenSpend(events: ParsedEvent[]): string {
       const usage = dispatch.tokenUsage;
       rows.push({
         step: identity.subjectLabel,
-        preferredProvider:
-          typeof evt.preferredProvider === 'string'
-            ? evt.preferredProvider
-            : undefined,
-        actualProvider:
-          typeof evt.actualProvider === 'string'
-            ? evt.actualProvider
-            : dispatch.provider,
+        preferredProvider: typeof evt.preferredProvider === 'string' ? evt.preferredProvider : undefined,
+        actualProvider: typeof evt.actualProvider === 'string' ? evt.actualProvider : dispatch.provider,
         input: usage.input,
         output: usage.output,
         cacheRead: usage.cacheRead ?? 0,
@@ -675,38 +680,28 @@ function renderTokenSpend(events: ParsedEvent[]): string {
     return lines.join('\n');
   }
 
-  lines.push(padRow([
-    'Step',
-    'Preferred Provider',
-    'Actual Provider',
-    'Input',
-    'Output',
-    'CacheRead',
-    'CacheCreation',
-  ]));
-  lines.push(padRow([
-    '----',
-    '------------------',
-    '---------------',
-    '-----',
-    '------',
-    '---------',
-    '-------------',
-  ]));
+  lines.push(
+    padRow(['Step', 'Preferred Provider', 'Actual Provider', 'Input', 'Output', 'CacheRead', 'CacheCreation']),
+  );
+  lines.push(
+    padRow(['----', '------------------', '---------------', '-----', '------', '---------', '-------------']),
+  );
 
   // Sort by total tokens descending
-  rows.sort((a, b) => (b.input + b.output) - (a.input + a.output));
+  rows.sort((a, b) => b.input + b.output - (a.input + a.output));
 
   for (const row of rows) {
-    lines.push(padRow([
-      row.step,
-      row.preferredProvider ?? '—',
-      row.actualProvider ?? '—',
-      String(row.input),
-      String(row.output),
-      String(row.cacheRead),
-      String(row.cacheCreation),
-    ]));
+    lines.push(
+      padRow([
+        row.step,
+        row.preferredProvider ?? '—',
+        row.actualProvider ?? '—',
+        String(row.input),
+        String(row.output),
+        String(row.cacheRead),
+        String(row.cacheCreation),
+      ]),
+    );
   }
 
   return lines.join('\n');
@@ -715,5 +710,8 @@ function renderTokenSpend(events: ParsedEvent[]): string {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function padRow(cols: string[]): string {
-  return cols.map((c) => c.padEnd(20)).join('  ').trimEnd();
+  return cols
+    .map((c) => c.padEnd(20))
+    .join('  ')
+    .trimEnd();
 }

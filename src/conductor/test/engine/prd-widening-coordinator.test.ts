@@ -1,4 +1,4 @@
-// Covers: task:18, task:19
+// Covers: task:12, task:18, task:19
 import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
@@ -6,13 +6,24 @@ import { describe, expect, it } from 'vitest';
 import { coordinatePrdWidening, type PrdWideningCoordinatorResult } from '../../src/engine/prd-widening-coordinator.js';
 import type { AcceptedWideningDecision } from '../../src/engine/accepted-widenings.js';
 import { buildPrdWideningContext, type PrdWideningContext } from '../../src/engine/prd-widening-context.js';
-import type { RemediationCaseStoreMutation, RemediationCaseStoreState } from '../../src/engine/remediation-case-store.js';
+import type {
+  RemediationCaseStoreMutation,
+  RemediationCaseStoreState,
+} from '../../src/engine/remediation-case-store.js';
 import type { RemediationCasePrdWideningRecord } from '../../src/engine/remediation-case-store.js';
 
 const context = {
   version: 'v2' as const,
   digest: '',
-  currentSources: [{ id: 'prd-audit:NC.1', criterion: 'NC.1', grade: 'OVER_SCOPE' as const, evidence: 'A new public behavior.', prdIds: [] }],
+  currentSources: [
+    {
+      id: 'prd-audit:NC.1',
+      criterion: 'NC.1',
+      grade: 'OVER_SCOPE' as const,
+      evidence: 'A new public behavior.',
+      prdIds: [],
+    },
+  ],
   cases: [],
   decisions: [],
 };
@@ -20,20 +31,50 @@ const context = {
 describe('PRD widening coordinator', () => {
   it('publishes then replays unchanged mixed criterion and NC history without rematching the criterion case', async () => {
     const criterionCase: RemediationCasePrdWideningRecord = {
-      id: 'criterion-case', domain: 'prd_widening', originalSources: [{ sourceId: 'S1.1', snapshot: 'Criterion history.' }], currentSources: [], relationships: [],
+      id: 'criterion-case',
+      domain: 'prd_widening',
+      originalSources: [{ sourceId: 'S1.1', snapshot: 'Criterion history.' }],
+      currentSources: [],
+      relationships: [],
     };
     const ncCase: RemediationCasePrdWideningRecord = {
-      id: 'nc-case', domain: 'prd_widening', originalSources: [{ sourceId: 'NC.1', snapshot: 'Original NC history.' }], currentSources: [], relationships: [],
+      id: 'nc-case',
+      domain: 'prd_widening',
+      originalSources: [{ sourceId: 'NC.1', snapshot: 'Original NC history.' }],
+      currentSources: [],
+      relationships: [],
     };
-    const decisions: readonly AcceptedWideningDecision[] = [{
-      id: 'criterion-decision', criterion: 'S1.1', authority: 'accept', rationale: 'Criterion authority.', operator: 'operator', revision: 1, originalCaseId: criterionCase.id,
-    }];
-    const report = { prd: 'present' as const, rejectedRows: [], findings: [{ criterion: 'NC.7', grade: 'OVER_SCOPE' as const, evidence: 'Reworded no-criterion widening.', prdIds: [] }] };
+    const decisions: readonly AcceptedWideningDecision[] = [
+      {
+        id: 'criterion-decision',
+        criterion: 'S1.1',
+        authority: 'accept',
+        rationale: 'Criterion authority.',
+        operator: 'operator',
+        revision: 1,
+        originalCaseId: criterionCase.id,
+      },
+    ];
+    const report = {
+      prd: 'present' as const,
+      rejectedRows: [],
+      findings: [
+        { criterion: 'NC.7', grade: 'OVER_SCOPE' as const, evidence: 'Reworded no-criterion widening.', prdIds: [] },
+      ],
+    };
     let state: RemediationCaseStoreState = {
-      version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' }, cases: [], suppressions: [], prdWideningCases: [criterionCase, ncCase],
+      version: 'v2',
+      feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+      cases: [],
+      suppressions: [],
+      prdWideningCases: [criterionCase, ncCase],
     };
     const store = {
-      mutate: async (operation: (current: RemediationCaseStoreState) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>) => {
+      mutate: async (
+        operation: (
+          current: RemediationCaseStoreState,
+        ) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>,
+      ) => {
         const mutation = await operation(state);
         if (mutation.nextState !== undefined) state = mutation.nextState;
         return { ok: true as const, value: mutation.value };
@@ -48,13 +89,25 @@ describe('PRD widening coordinator', () => {
     const judge = async (value: PrdWideningContext) => {
       calls += 1;
       expect(value.cases.map((item) => item.id)).toEqual(['nc-case']);
-      return { version: 'v1' as const, results: [{ sourceId: value.currentSources[0]!.id, kind: 'same-case' as const, caseId: ncCase.id, reason: 'Same NC widening.' }] };
+      return {
+        version: 'v1' as const,
+        results: [
+          {
+            sourceId: value.currentSources[0]!.id,
+            kind: 'same-case' as const,
+            caseId: ncCase.id,
+            reason: 'Same NC widening.',
+          },
+        ],
+      };
     };
 
-    await expect(coordinatePrdWidening({ store, context: currentContext(), judge, now: '2026-09-10T00:00:00.000Z' }))
-      .resolves.toMatchObject({ kind: 'published', reused: false });
-    await expect(coordinatePrdWidening({ store, context: currentContext(), judge, now: '2026-09-10T00:00:00.000Z' }))
-      .resolves.toMatchObject({ kind: 'published', reused: true });
+    await expect(
+      coordinatePrdWidening({ store, context: currentContext(), judge, now: '2026-09-10T00:00:00.000Z' }),
+    ).resolves.toMatchObject({ kind: 'published', reused: false });
+    await expect(
+      coordinatePrdWidening({ store, context: currentContext(), judge, now: '2026-09-10T00:00:00.000Z' }),
+    ).resolves.toMatchObject({ kind: 'published', reused: true });
     expect(calls).toBe(1);
   });
 
@@ -64,14 +117,16 @@ describe('PRD widening coordinator', () => {
         id: 'prd-audit:NC.20',
         criterion: 'NC.20',
         grade: 'OVER_SCOPE',
-        evidence: 'Commit 4f2e9a edits src/conductor/src/engine/lease.ts: the reviewer says the 1000ms-to-5000ms lease wait now blocks a different recovery path.',
+        evidence:
+          'Commit 4f2e9a edits src/conductor/src/engine/lease.ts: the reviewer says the 1000ms-to-5000ms lease wait now blocks a different recovery path.',
         prdIds: ['PRD-lease'],
       },
       {
         id: 'prd-audit:NC.21',
         criterion: 'NC.21',
         grade: 'OVER_SCOPE',
-        evidence: 'Commit 4f2e9a edits src/conductor/src/engine/lease.ts: the reviewer says the 1000ms-to-5000ms lease wait may instead describe the older recovery path.',
+        evidence:
+          'Commit 4f2e9a edits src/conductor/src/engine/lease.ts: the reviewer says the 1000ms-to-5000ms lease wait may instead describe the older recovery path.',
         prdIds: ['PRD-lease'],
       },
     ];
@@ -114,7 +169,11 @@ describe('PRD widening coordinator', () => {
       prdWideningCases: [legacyCase],
     };
     const store = {
-      mutate: async (operation: (current: RemediationCaseStoreState) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>) => {
+      mutate: async (
+        operation: (
+          current: RemediationCaseStoreState,
+        ) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>,
+      ) => {
         const mutation = await operation(state);
         if (mutation.nextState !== undefined) state = mutation.nextState;
         return { ok: true as const, value: mutation.value };
@@ -150,13 +209,14 @@ describe('PRD widening coordinator', () => {
       };
     };
     const ids = ['different-case', 'uncertain-case'];
-    const reconcile = async () => coordinatePrdWidening({
-      store,
-      context: rebuildContext(),
-      judge,
-      now: '2026-09-09T00:00:00.000Z',
-      createId: () => ids.shift()!,
-    });
+    const reconcile = async () =>
+      coordinatePrdWidening({
+        store,
+        context: rebuildContext(),
+        judge,
+        now: '2026-09-09T00:00:00.000Z',
+        createId: () => ids.shift()!,
+      });
 
     await expect(reconcile()).resolves.toMatchObject({ kind: 'published', reused: false });
     expect(judgeCalls).toBe(1);
@@ -169,25 +229,41 @@ describe('PRD widening coordinator', () => {
         domain: 'prd_widening',
         offeredCriterion: 'NC.20',
         originalSources: [{ sourceId: currentSources[0].id, snapshot: currentSources[0].evidence }],
-        currentSources: [{ sourceId: currentSources[0].id, snapshot: currentSources[0].evidence, recordedAt: '2026-09-09T00:00:00.000Z' }],
-        relationships: [{
-          currentSourceId: currentSources[0].id,
-          kind: 'different',
-          reason: 'Despite the shared commit, path, and lease-wait wording, this is a different recovery behavior.',
-        }],
+        currentSources: [
+          {
+            sourceId: currentSources[0].id,
+            snapshot: currentSources[0].evidence,
+            recordedAt: '2026-09-09T00:00:00.000Z',
+          },
+        ],
+        relationships: [
+          {
+            currentSourceId: currentSources[0].id,
+            kind: 'different',
+            reason: 'Despite the shared commit, path, and lease-wait wording, this is a different recovery behavior.',
+          },
+        ],
       },
       {
         id: 'prd-widening-uncertain-case',
         domain: 'prd_widening',
         offeredCriterion: 'NC.21',
         originalSources: [{ sourceId: currentSources[1].id, snapshot: currentSources[1].evidence }],
-        currentSources: [{ sourceId: currentSources[1].id, snapshot: currentSources[1].evidence, recordedAt: '2026-09-09T00:00:00.000Z' }],
-        relationships: [{
-          currentSourceId: currentSources[1].id,
-          kind: 'uncertain',
-          candidateCaseIds: [legacyCase.id],
-          reason: 'The shared commit, path, and wording leave the historical relation uncertain.',
-        }],
+        currentSources: [
+          {
+            sourceId: currentSources[1].id,
+            snapshot: currentSources[1].evidence,
+            recordedAt: '2026-09-09T00:00:00.000Z',
+          },
+        ],
+        relationships: [
+          {
+            currentSourceId: currentSources[1].id,
+            kind: 'uncertain',
+            candidateCaseIds: [legacyCase.id],
+            reason: 'The shared commit, path, and wording leave the historical relation uncertain.',
+          },
+        ],
       },
     ]);
 
@@ -200,7 +276,8 @@ describe('PRD widening coordinator', () => {
       id: 'prd-audit:NC.9',
       criterion: 'NC.9',
       grade: 'OVER_SCOPE' as const,
-      evidence: 'The lease wait is expanded from 1000ms to 5000ms, so a concurrent worker can remain blocked for five seconds.',
+      evidence:
+        'The lease wait is expanded from 1000ms to 5000ms, so a concurrent worker can remain blocked for five seconds.',
       prdIds: [],
     };
     const decidedCase: RemediationCasePrdWideningRecord = {
@@ -229,7 +306,11 @@ describe('PRD widening coordinator', () => {
       prdWideningCases: [decidedCase],
     };
     const store = {
-      mutate: async (operation: (current: RemediationCaseStoreState) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>) => {
+      mutate: async (
+        operation: (
+          current: RemediationCaseStoreState,
+        ) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>,
+      ) => {
         const mutation = await operation(state);
         if (mutation.nextState !== undefined) state = mutation.nextState;
         return { ok: true as const, value: mutation.value };
@@ -246,34 +327,41 @@ describe('PRD widening coordinator', () => {
       expect(judged).toMatchObject({ currentSources: [source], cases: [decidedCase], decisions: [decision] });
       return {
         version: 'v1' as const,
-        results: [{
-          sourceId: source.id,
-          kind: 'same-case' as const,
-          caseId: decidedCase.id,
-          reason: 'The expanded reviewer summary describes the already decided 1000ms-to-5000ms lease-wait widening.',
-        }],
+        results: [
+          {
+            sourceId: source.id,
+            kind: 'same-case' as const,
+            caseId: decidedCase.id,
+            reason: 'The expanded reviewer summary describes the already decided 1000ms-to-5000ms lease-wait widening.',
+          },
+        ],
       };
     };
-    const reconcile = async () => coordinatePrdWidening({
-      store,
-      context: rebuildContext(),
-      judge,
-      now: '2026-09-09T00:00:00.000Z',
-    });
+    const reconcile = async () =>
+      coordinatePrdWidening({
+        store,
+        context: rebuildContext(),
+        judge,
+        now: '2026-09-09T00:00:00.000Z',
+      });
 
     await expect(reconcile()).resolves.toMatchObject({ kind: 'published', reused: false });
     expect(judgeCalls).toBe(1);
     expect(state).toMatchObject({
-      prdWideningCases: [{
-        id: decidedCase.id,
-        originalSources: decidedCase.originalSources,
-        currentSources: [{ sourceId: source.id, snapshot: source.evidence, recordedAt: '2026-09-09T00:00:00.000Z' }],
-        relationships: [{
-          currentSourceId: source.id,
-          kind: 'same-case',
-          caseId: decidedCase.id,
-        }],
-      }],
+      prdWideningCases: [
+        {
+          id: decidedCase.id,
+          originalSources: decidedCase.originalSources,
+          currentSources: [{ sourceId: source.id, snapshot: source.evidence, recordedAt: '2026-09-09T00:00:00.000Z' }],
+          relationships: [
+            {
+              currentSourceId: source.id,
+              kind: 'same-case',
+              caseId: decidedCase.id,
+            },
+          ],
+        },
+      ],
     });
 
     await expect(reconcile()).resolves.toMatchObject({ kind: 'published', reused: true });
@@ -295,12 +383,14 @@ describe('PRD widening coordinator', () => {
       domain: 'prd_widening',
       originalSources: [{ sourceId: source.id, snapshot: previousEvidence }],
       currentSources: [{ sourceId: source.id, snapshot: previousEvidence, recordedAt: '2026-09-08T00:00:00.000Z' }],
-      relationships: [{
-        currentSourceId: source.id,
-        kind: 'same-case',
-        caseId: 'prd-case-approved-cli-flag',
-        reason: 'The original reviewer wording describes the approved CLI-flag widening.',
-      }],
+      relationships: [
+        {
+          currentSourceId: source.id,
+          kind: 'same-case',
+          caseId: 'prd-case-approved-cli-flag',
+          reason: 'The original reviewer wording describes the approved CLI-flag widening.',
+        },
+      ],
     };
     let state: RemediationCaseStoreState = {
       version: 'v2',
@@ -310,7 +400,11 @@ describe('PRD widening coordinator', () => {
       prdWideningCases: [decidedCase],
     };
     const store = {
-      mutate: async (operation: (current: RemediationCaseStoreState) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>) => {
+      mutate: async (
+        operation: (
+          current: RemediationCaseStoreState,
+        ) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>,
+      ) => {
         const mutation = await operation(state);
         if (mutation.nextState !== undefined) state = mutation.nextState;
         return { ok: true as const, value: mutation.value };
@@ -326,34 +420,42 @@ describe('PRD widening coordinator', () => {
       judgeCalls += 1;
       return {
         version: 'v1' as const,
-        results: [{
-          sourceId: source.id,
-          kind: 'same-case' as const,
-          caseId: decidedCase.id,
-          reason: 'The reworded review still describes the approved CLI-flag widening.',
-        }],
+        results: [
+          {
+            sourceId: source.id,
+            kind: 'same-case' as const,
+            caseId: decidedCase.id,
+            reason: 'The reworded review still describes the approved CLI-flag widening.',
+          },
+        ],
       };
     };
 
-    await expect(coordinatePrdWidening({
-      store,
-      context: rebuildContext(),
-      judge,
-      now: '2026-09-09T00:00:00.000Z',
-    })).resolves.toMatchObject({ kind: 'published', reused: false });
+    await expect(
+      coordinatePrdWidening({
+        store,
+        context: rebuildContext(),
+        judge,
+        now: '2026-09-09T00:00:00.000Z',
+      }),
+    ).resolves.toMatchObject({ kind: 'published', reused: false });
     expect(judgeCalls).toBe(1);
     expect(state.version).toBe('v2');
     if (state.version !== 'v2') throw new Error('expected v2 state');
-    expect(state.prdWideningCases).toEqual([{
-      ...decidedCase,
-      currentSources: [{ sourceId: source.id, snapshot: rewordedEvidence, recordedAt: '2026-09-09T00:00:00.000Z' }],
-      relationships: [{
-        currentSourceId: source.id,
-        kind: 'same-case',
-        caseId: decidedCase.id,
-        reason: 'The reworded review still describes the approved CLI-flag widening.',
-      }],
-    }]);
+    expect(state.prdWideningCases).toEqual([
+      {
+        ...decidedCase,
+        currentSources: [{ sourceId: source.id, snapshot: rewordedEvidence, recordedAt: '2026-09-09T00:00:00.000Z' }],
+        relationships: [
+          {
+            currentSourceId: source.id,
+            kind: 'same-case',
+            caseId: decidedCase.id,
+            reason: 'The reworded review still describes the approved CLI-flag widening.',
+          },
+        ],
+      },
+    ]);
   });
 
   it('creates a store-valid independent case for a different result', async () => {
@@ -361,33 +463,49 @@ describe('PRD widening coordinator', () => {
     // enters the mutation.  This local store runs that production callback
     // against exactly that empty v2 state.
     const crypto = await import('node:crypto');
-    const digest = crypto.createHash('sha256').update(JSON.stringify({
-      version: context.version,
-      currentSources: context.currentSources,
-      cases: [],
-      decisions: [],
-    })).digest('hex');
+    const digest = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          version: context.version,
+          currentSources: context.currentSources,
+          cases: [],
+          decisions: [],
+        }),
+      )
+      .digest('hex');
     let next: any;
     const result = await coordinatePrdWidening({
       store: {
         mutate: async (operation) => {
-          const mutation = await operation({ version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' }, cases: [], suppressions: [], prdWideningCases: [] });
+          const mutation = await operation({
+            version: 'v2',
+            feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+            cases: [],
+            suppressions: [],
+            prdWideningCases: [],
+          });
           next = mutation.nextState;
           return { ok: true, value: mutation.value };
         },
       },
       context: { ...context, digest },
-      rawResult: { version: 'v1', results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent behavior.' }] },
+      rawResult: {
+        version: 'v1',
+        results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent behavior.' }],
+      },
       now: '2026-09-09T00:00:00.000Z',
       createId: () => 'independent-case',
     });
 
     expect(result).toMatchObject({ kind: 'published', reused: false });
-    expect(next.prdWideningCases).toMatchObject([{
-      id: 'prd-widening-independent-case',
-      originalSources: [{ sourceId: 'prd-audit:NC.1', snapshot: 'A new public behavior.' }],
-      relationships: [{ kind: 'different', currentSourceId: 'prd-audit:NC.1' }],
-    }]);
+    expect(next.prdWideningCases).toMatchObject([
+      {
+        id: 'prd-widening-independent-case',
+        originalSources: [{ sourceId: 'prd-audit:NC.1', snapshot: 'A new public behavior.' }],
+        relationships: [{ kind: 'different', currentSourceId: 'prd-audit:NC.1' }],
+      },
+    ]);
   });
 
   it('rejects a relation when an operator reversal changes the sampled decision revision during judgment', async () => {
@@ -406,13 +524,28 @@ describe('PRD widening coordinator', () => {
         mutate: async (operation) => {
           published += 1;
           const mutation = await operation({
-            version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
-            cases: [], suppressions: [], prdWideningCases: [],
+            version: 'v2',
+            feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+            cases: [],
+            suppressions: [],
+            prdWideningCases: [],
           });
           return { ok: true, value: mutation.value };
         },
       },
-      context: { ...context, digest: createHash('sha256').update(JSON.stringify({ version: context.version, currentSources: context.currentSources, cases: [], decisions: [] })).digest('hex') },
+      context: {
+        ...context,
+        digest: createHash('sha256')
+          .update(
+            JSON.stringify({
+              version: context.version,
+              currentSources: context.currentSources,
+              cases: [],
+              decisions: [],
+            }),
+          )
+          .digest('hex'),
+      },
       judge: async () => ({
         version: 'v1',
         results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'A distinct widening.' }],
@@ -430,19 +563,39 @@ describe('PRD widening coordinator', () => {
   });
 
   it('does not replay when decision authority advances between its sample and replay lease', async () => {
-    const decisions: readonly AcceptedWideningDecision[] = [{
-      id: 'decision-4', criterion: 'NC.9', authority: 'accept', rationale: 'Prior authority.', operator: 'operator', revision: 4,
-      originalSource: { id: 'prd-audit:NC.9', snapshot: 'Prior evidence.' }, originalCaseId: 'prior-case',
-    }];
+    const decisions: readonly AcceptedWideningDecision[] = [
+      {
+        id: 'decision-4',
+        criterion: 'NC.9',
+        authority: 'accept',
+        rationale: 'Prior authority.',
+        operator: 'operator',
+        revision: 4,
+        originalSource: { id: 'prd-audit:NC.9', snapshot: 'Prior evidence.' },
+        originalCaseId: 'prior-case',
+      },
+    ];
     const freshness = {
-      reportDigest: 'report-a', sourceDigest: 'source-a', codeDigest: 'code-a',
-      feature: 'acme/repo#feature', decisionRevision: 4, contractVersion: 'prd-widening-v1',
+      reportDigest: 'report-a',
+      sourceDigest: 'source-a',
+      codeDigest: 'code-a',
+      feature: 'acme/repo#feature',
+      decisionRevision: 4,
+      contractVersion: 'prd-widening-v1',
     };
     let state: RemediationCaseStoreState = {
-      version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' }, cases: [], suppressions: [], prdWideningCases: [],
+      version: 'v2',
+      feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+      cases: [],
+      suppressions: [],
+      prdWideningCases: [],
     };
     const store = {
-      mutate: async (operation: (current: RemediationCaseStoreState) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>) => {
+      mutate: async (
+        operation: (
+          current: RemediationCaseStoreState,
+        ) => Promise<RemediationCaseStoreMutation<PrdWideningCoordinatorResult>>,
+      ) => {
         const mutation = await operation(state);
         if (mutation.nextState !== undefined) state = mutation.nextState;
         return { ok: true as const, value: mutation.value };
@@ -462,15 +615,20 @@ describe('PRD widening coordinator', () => {
       },
     });
 
-    await expect(coordinatePrdWidening({
-      store,
-      context: rebuildContext(),
-      rawResult: { version: 'v1', results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent behavior.' }] },
-      freshness: { sample: async () => freshness },
-      decisionStore: { read: async () => decisionRead(4) },
-      now: '2026-09-09T00:00:00.000Z',
-      createId: () => 'replay-race',
-    })).resolves.toMatchObject({ kind: 'published', reused: false });
+    await expect(
+      coordinatePrdWidening({
+        store,
+        context: rebuildContext(),
+        rawResult: {
+          version: 'v1',
+          results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent behavior.' }],
+        },
+        freshness: { sample: async () => freshness },
+        decisionStore: { read: async () => decisionRead(4) },
+        now: '2026-09-09T00:00:00.000Z',
+        createId: () => 'replay-race',
+      }),
+    ).resolves.toMatchObject({ kind: 'published', reused: false });
 
     let decisionReads = 0;
     let judgeCalls = 0;
@@ -479,7 +637,10 @@ describe('PRD widening coordinator', () => {
       context: rebuildContext(),
       judge: async () => {
         judgeCalls += 1;
-        return { version: 'v1', results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent behavior.' }] };
+        return {
+          version: 'v1',
+          results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent behavior.' }],
+        };
       },
       freshness: { sample: async () => freshness },
       decisionStore: { read: async () => decisionRead(++decisionReads === 1 ? 4 : 5) },
@@ -498,23 +659,45 @@ describe('PRD widening coordinator', () => {
     ['contractVersion', 'prd-widening-v2'],
   ] as const)('rejects a relation when %s drifts after the judge returns', async (field, changed) => {
     const snapshot = {
-      reportDigest: 'report-a', sourceDigest: 'source-a', codeDigest: 'code-a',
-      feature: 'acme/repo#feature', decisionRevision: 4, contractVersion: 'prd-widening-v1',
+      reportDigest: 'report-a',
+      sourceDigest: 'source-a',
+      codeDigest: 'code-a',
+      feature: 'acme/repo#feature',
+      decisionRevision: 4,
+      contractVersion: 'prd-widening-v1',
     };
     let samples = 0;
     const result = await coordinatePrdWidening({
       store: {
         mutate: async (operation) => {
           const mutation = await operation({
-            version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
-            cases: [], suppressions: [], prdWideningCases: [],
+            version: 'v2',
+            feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+            cases: [],
+            suppressions: [],
+            prdWideningCases: [],
           });
           return { ok: true as const, value: mutation.value };
         },
       },
-      context: { ...context, digest: createHash('sha256').update(JSON.stringify({ version: context.version, currentSources: context.currentSources, cases: [], decisions: [] })).digest('hex') },
-      judge: async () => ({ version: 'v1', results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent.' }] }),
-      freshness: { sample: async () => ++samples === 1 ? snapshot : { ...snapshot, [field]: changed } },
+      context: {
+        ...context,
+        digest: createHash('sha256')
+          .update(
+            JSON.stringify({
+              version: context.version,
+              currentSources: context.currentSources,
+              cases: [],
+              decisions: [],
+            }),
+          )
+          .digest('hex'),
+      },
+      judge: async () => ({
+        version: 'v1',
+        results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent.' }],
+      }),
+      freshness: { sample: async () => (++samples === 1 ? snapshot : { ...snapshot, [field]: changed }) },
       now: '2026-09-09T00:00:00.000Z',
     });
 
@@ -526,54 +709,99 @@ describe('PRD widening coordinator', () => {
     ['unavailable', 'unavailable'],
     ['invalid', 'invalid'],
     ['exhausted', undefined],
-  ] as const)('reports %s as a bounded mechanical failure without publishing', async (providerFailure, lastMechanicalFailure) => {
-    let writes = 0;
-    const result = await coordinatePrdWidening({
-      store: {
-        mutate: async (operation) => {
-          const mutation = await operation({
-            version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
-            cases: [], suppressions: [], prdWideningCases: [],
-          });
-          if (mutation.nextState) writes += 1;
-          return { ok: true, value: mutation.value };
+  ] as const)(
+    'reports %s as a bounded mechanical failure without publishing',
+    async (providerFailure, lastMechanicalFailure) => {
+      let writes = 0;
+      const result = await coordinatePrdWidening({
+        store: {
+          mutate: async (operation) => {
+            const mutation = await operation({
+              version: 'v2',
+              feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+              cases: [],
+              suppressions: [],
+              prdWideningCases: [],
+            });
+            if (mutation.nextState) writes += 1;
+            return { ok: true, value: mutation.value };
+          },
         },
-      },
-      context: { ...context, digest: createHash('sha256').update(JSON.stringify({ version: context.version, currentSources: context.currentSources, cases: [], decisions: [] })).digest('hex') },
-      judge: async () => { throw new Error(providerFailure); },
-      mechanicalFailure: {
-        // Exhaustion is decided before the provider boundary, so it is never
-        // a classifier result. Keep the injected adapter contract closed.
-        classify: () => providerFailure === 'exhausted' ? 'invalid' : providerFailure,
-        remainingAttempts: providerFailure === 'exhausted' ? 0 : 1,
-      },
-      now: '2026-09-09T00:00:00.000Z',
-    });
+        context: {
+          ...context,
+          digest: createHash('sha256')
+            .update(
+              JSON.stringify({
+                version: context.version,
+                currentSources: context.currentSources,
+                cases: [],
+                decisions: [],
+              }),
+            )
+            .digest('hex'),
+        },
+        judge: async () => {
+          throw new Error(providerFailure);
+        },
+        mechanicalFailure: {
+          // Exhaustion is decided before the provider boundary, so it is never
+          // a classifier result. Keep the injected adapter contract closed.
+          classify: () => (providerFailure === 'exhausted' ? 'invalid' : providerFailure),
+          remainingAttempts: providerFailure === 'exhausted' ? 0 : 1,
+        },
+        now: '2026-09-09T00:00:00.000Z',
+      });
 
-    expect(result).toEqual({
-      kind: 'failed', reason: 'attempts-exhausted',
-      ...(lastMechanicalFailure === undefined ? {} : { lastMechanicalFailure }),
-    });
-    expect(writes).toBe(0);
-  });
+      expect(result).toEqual({
+        kind: 'failed',
+        reason: 'attempts-exhausted',
+        ...(lastMechanicalFailure === undefined ? {} : { lastMechanicalFailure }),
+      });
+      expect(writes).toBe(0);
+    },
+  );
 
   it('consumes mechanical failures before accepting a later validated result', async () => {
     let calls = 0;
     const result = await coordinatePrdWidening({
       store: {
         mutate: async (operation) => {
-          const mutation = await operation({ version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' }, cases: [], suppressions: [], prdWideningCases: [] });
+          const mutation = await operation({
+            version: 'v2',
+            feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+            cases: [],
+            suppressions: [],
+            prdWideningCases: [],
+          });
           return { ok: true as const, value: mutation.value };
         },
       },
-      context: { ...context, digest: createHash('sha256').update(JSON.stringify({ version: context.version, currentSources: context.currentSources, cases: [], decisions: [] })).digest('hex') },
+      context: {
+        ...context,
+        digest: createHash('sha256')
+          .update(
+            JSON.stringify({
+              version: context.version,
+              currentSources: context.currentSources,
+              cases: [],
+              decisions: [],
+            }),
+          )
+          .digest('hex'),
+      },
       judge: async () => {
         calls += 1;
         if (calls === 1) throw new Error('timeout');
         if (calls === 2) return { version: 'v1', results: [] };
-        return { version: 'v1', results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent widening.' }] };
+        return {
+          version: 'v1',
+          results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent widening.' }],
+        };
       },
-      mechanicalFailure: { remainingAttempts: 3, classify: (error) => /timeout/.test(String(error)) ? 'timeout' : 'invalid' },
+      mechanicalFailure: {
+        remainingAttempts: 3,
+        classify: (error) => (/timeout/.test(String(error)) ? 'timeout' : 'invalid'),
+      },
       now: '2026-09-10T00:00:00.000Z',
     });
 
@@ -592,8 +820,11 @@ describe('PRD widening coordinator', () => {
           caseLeaseHeld = true;
           try {
             const mutation = await operation({
-              version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
-              cases: [], suppressions: [], prdWideningCases: [],
+              version: 'v2',
+              feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+              cases: [],
+              suppressions: [],
+              prdWideningCases: [],
             });
             return { ok: true as const, value: mutation.value };
           } finally {
@@ -611,7 +842,19 @@ describe('PRD widening coordinator', () => {
           return { kind: 'absent' };
         },
       },
-      context: { ...context, digest: createHash('sha256').update(JSON.stringify({ version: context.version, currentSources: context.currentSources, cases: [], decisions: [] })).digest('hex') },
+      context: {
+        ...context,
+        digest: createHash('sha256')
+          .update(
+            JSON.stringify({
+              version: context.version,
+              currentSources: context.currentSources,
+              cases: [],
+              decisions: [],
+            }),
+          )
+          .digest('hex'),
+      },
       judge: async () => {
         expect(caseLeaseHeld).toBe(false);
         expect(decisionLeaseHeld).toBe(false);
@@ -623,10 +866,17 @@ describe('PRD widening coordinator', () => {
 
     expect(result).toMatchObject({ kind: 'published' });
     expect(order).toEqual([
-      'decision-acquire', 'decision-release',
-      'case-acquire', 'decision-acquire', 'decision-release', 'case-release',
+      'decision-acquire',
+      'decision-release',
+      'case-acquire',
+      'decision-acquire',
+      'decision-release',
+      'case-release',
       'judge',
-      'case-acquire', 'decision-acquire', 'decision-release', 'case-release',
+      'case-acquire',
+      'decision-acquire',
+      'decision-release',
+      'case-release',
     ]);
   });
 
@@ -634,12 +884,19 @@ describe('PRD widening coordinator', () => {
     const authority = {
       version: 2 as const,
       feature: { version: 1 as const, repository: 'acme/repo', feature: 'feature' },
-      decisions: [{
-        id: 'decision-refusal', criterion: 'NC.9', authority: 'refuse' as const,
-        rationale: 'This earlier widening remains refused.', operator: 'operator', revision: 3,
-        originalSource: { id: 'prd-audit:NC.9', snapshot: 'Earlier evidence.' },
-        originalCaseId: 'prior-case', offerEntryId: 'prior-offer',
-      }],
+      decisions: [
+        {
+          id: 'decision-refusal',
+          criterion: 'NC.9',
+          authority: 'refuse' as const,
+          rationale: 'This earlier widening remains refused.',
+          operator: 'operator',
+          revision: 3,
+          originalSource: { id: 'prd-audit:NC.9', snapshot: 'Earlier evidence.' },
+          originalCaseId: 'prior-case',
+          offerEntryId: 'prior-offer',
+        },
+      ],
     };
     const snapshot = {
       version: context.version,
@@ -653,8 +910,11 @@ describe('PRD widening coordinator', () => {
       store: {
         mutate: async (operation) => {
           const mutation = await operation({
-            version: 'v2', feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
-            cases: [], suppressions: [], prdWideningCases: [],
+            version: 'v2',
+            feature: { version: 'v1', repository: 'acme/repo', feature: 'feature' },
+            cases: [],
+            suppressions: [],
+            prdWideningCases: [],
           });
           storeCalls += 1;
           // The initial replay probe is a read-only, healthy operation. The
@@ -667,7 +927,11 @@ describe('PRD widening coordinator', () => {
         },
       },
       decisionStore: { read: async () => ({ kind: 'valid' as const, state: authority }) },
-      context: { ...context, decisions: authority.decisions, digest: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') },
+      context: {
+        ...context,
+        decisions: authority.decisions,
+        digest: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'),
+      },
       judge: async () => ({
         version: 'v1',
         results: [{ sourceId: 'prd-audit:NC.1', kind: 'different', reason: 'Independent widening.' }],
@@ -677,8 +941,12 @@ describe('PRD widening coordinator', () => {
 
     expect(result).toEqual({ kind: 'failed', reason: 'store-failed' });
     expect(publicationAttempts).toBe(1);
-    expect(authority.decisions).toEqual([expect.objectContaining({
-      id: 'decision-refusal', authority: 'refuse', revision: 3,
-    })]);
+    expect(authority.decisions).toEqual([
+      expect.objectContaining({
+        id: 'decision-refusal',
+        authority: 'refuse',
+        revision: 3,
+      }),
+    ]);
   });
 });

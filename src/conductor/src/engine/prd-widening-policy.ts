@@ -1,0 +1,81 @@
+export type PolicyRule = {
+  readonly id: string;
+  readonly kind: 'ceiling' | 'prohibition' | 'requirement' | 'permission';
+  readonly subject: string;
+  readonly scope: string;
+  readonly passage: string;
+  readonly limit?: number;
+  readonly unit?: string;
+  readonly supersedes?: string;
+};
+export interface PolicyFinding {
+  readonly subject: string;
+  readonly behaviors: readonly string[];
+  readonly scope: string;
+  readonly proposed?: number;
+  readonly unit?: string;
+  readonly removal?: boolean;
+}
+export type PolicyEvaluation =
+  | {
+      readonly kind: 'accept' | 'refuse';
+      readonly rule: PolicyRule;
+      readonly rationale: string;
+      readonly scope: string;
+    }
+  | { readonly kind: 'pending'; readonly reason: string };
+
+/** Deterministic policy layer: absence, ambiguity, and cross-unit comparison stay with the operator. */
+export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonly PolicyRule[]): PolicyEvaluation {
+  // A finding may describe more than its headline subject.  Rules governing a
+  // named behavior are just as applicable as rules governing the headline;
+  // otherwise a secondary prohibition could be silently discarded.
+  const subjects = new Set([finding.subject, ...finding.behaviors]);
+  const applicable = rules.filter(
+    (rule) =>
+      subjects.has(rule.subject) &&
+      rule.scope === finding.scope &&
+      !rules.some((other) => other.supersedes === rule.id),
+  );
+  if (!applicable.length) return { kind: 'pending', reason: 'No applicable explicit policy rule.' };
+  const ceilings = applicable.filter(
+    (rule) => rule.kind === 'ceiling' && rule.unit === finding.unit && rule.limit !== undefined,
+  );
+  if (ceilings.length > 1 && new Set(ceilings.map((rule) => rule.limit)).size > 1)
+    return {
+      kind: 'pending',
+      reason: `Conflicting ceilings: ${ceilings.map((rule) => `${rule.limit} ${rule.unit}`).join(' and ')}.`,
+    };
+  const ceiling = ceilings[0];
+  if (ceiling && finding.proposed !== undefined && finding.proposed > ceiling.limit!)
+    return {
+      kind: 'refuse',
+      rule: ceiling,
+      scope: ceiling.scope,
+      rationale: `Proposed ${finding.proposed} ${finding.unit} exceeds governing ${ceiling.limit} ${ceiling.unit}: ${ceiling.passage}`,
+    };
+  const contradiction = applicable.find(
+    (rule) =>
+      (rule.kind === 'prohibition' && finding.behaviors.some((behavior) => behavior === rule.subject)) ||
+      (rule.kind === 'requirement' && finding.removal),
+  );
+  if (contradiction)
+    return {
+      kind: 'refuse',
+      rule: contradiction,
+      scope: contradiction.scope,
+      rationale: `${contradiction.passage}; finding contradicts the named behavior.`,
+    };
+  const permissions = applicable.filter((rule) => rule.kind === 'permission');
+  if (
+    finding.behaviors.length > 0 &&
+    permissions.length &&
+    finding.behaviors.every((behavior) =>
+      permissions.some((rule) => rule.subject === behavior && rule.scope === finding.scope),
+    )
+  ) {
+    const rule = permissions[0];
+    return { kind: 'accept', rule, scope: rule.scope, rationale: rule.passage };
+  }
+  return { kind: 'pending', reason: 'No affirmative permission covers the entire finding.' };
+}

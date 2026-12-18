@@ -15,6 +15,9 @@ const MAX_DECISION_REFERENCE_LENGTH = 256;
 const MAX_DECISION_TEXT_LENGTH = 8_000;
 const MAX_DECISIONS = 512;
 
+/** Reserved attribution for decisions made by the verified policy engine. */
+export const POLICY_DECISION_ACTOR = 'ai-conductor-policy-engine';
+
 /** The separately versioned feature identity that decision authority belongs to. */
 export interface AcceptedWideningFeatureIdentity {
   readonly version: 1;
@@ -34,6 +37,14 @@ export interface AcceptedWideningDecisionReference {
   readonly revision: number;
 }
 
+/** The independently verified rule that governed an automated outcome. */
+export interface AcceptedWideningPolicyEvidence {
+  readonly sourceId: string;
+  readonly revision: string;
+  readonly passage: string;
+  readonly scope: string;
+}
+
 /** Immutable row evidence retained when a legacy authority document is migrated. */
 export interface AcceptedWideningLegacyRowEvidence {
   readonly summary: string;
@@ -45,7 +56,7 @@ export interface AcceptedWideningLegacyRowEvidence {
  * references; NC decisions carry the original offer's source and case rather
  * than a lap-local ordinal or later reviewer wording.
  */
-export interface AcceptedWideningDecision {
+interface AcceptedWideningDecisionBase {
   readonly id: string;
   readonly criterion: string;
   readonly authority: 'accept' | 'refuse';
@@ -56,10 +67,28 @@ export interface AcceptedWideningDecision {
   readonly originalCaseId?: string;
   /** Immutable identity of the editable offer entry that created this decision. */
   readonly offerEntryId?: string;
-  /** Original row evidence and attribution retained from v1 migration. */
-  readonly legacyRow?: AcceptedWideningLegacyRowEvidence;
   readonly supersedes?: AcceptedWideningDecisionReference;
 }
+
+/** A direct operator choice. Version-two rows intentionally remain this shape. */
+export interface AcceptedWideningHumanDecision extends AcceptedWideningDecisionBase {
+  readonly actor?: undefined;
+  /** Original row evidence and attribution retained from v1 migration. */
+  readonly legacyRow?: AcceptedWideningLegacyRowEvidence;
+}
+
+/** A decision made by deterministic policy application, never by an operator. */
+export interface AcceptedWideningPolicyDecision extends AcceptedWideningDecisionBase {
+  readonly actor: 'policy';
+  readonly operator: typeof POLICY_DECISION_ACTOR;
+  readonly origin: 'explicit-policy';
+  /** Canonical finding content; retained so its identity can be re-verified on every read. */
+  readonly finding: string;
+  readonly findingId: string;
+  readonly evidence: AcceptedWideningPolicyEvidence;
+}
+
+export type AcceptedWideningDecision = AcceptedWideningHumanDecision | AcceptedWideningPolicyDecision;
 
 export interface AcceptedWideningDecisionState {
   readonly version: typeof ACCEPTED_WIDENINGS_STORE_VERSION;
@@ -67,7 +96,7 @@ export interface AcceptedWideningDecisionState {
   readonly decisions: readonly AcceptedWideningDecision[];
 }
 
-export interface AcceptedWideningDecisionInput {
+export interface AcceptedWideningHumanDecisionInput {
   readonly criterion: string;
   readonly authority: 'accept' | 'refuse';
   readonly rationale: string;
@@ -75,9 +104,18 @@ export interface AcceptedWideningDecisionInput {
   readonly originalSource?: AcceptedWideningOriginalSource;
   readonly originalCaseId?: string;
   readonly offerEntryId?: string;
-  readonly legacyRow?: AcceptedWideningLegacyRowEvidence;
   readonly supersedes?: AcceptedWideningDecisionReference;
 }
+
+export interface AcceptedWideningPolicyDecisionInput extends Omit<AcceptedWideningHumanDecisionInput, 'legacyRow'> {
+  readonly actor: 'policy';
+  readonly operator: typeof POLICY_DECISION_ACTOR;
+  readonly origin: 'explicit-policy';
+  readonly finding: string;
+  readonly evidence: AcceptedWideningPolicyEvidence;
+}
+
+export type AcceptedWideningDecisionInput = AcceptedWideningHumanDecisionInput | AcceptedWideningPolicyDecisionInput;
 
 export interface AcceptedWideningDecisionStoreFilesystem {
   readFile(path: string): Promise<string>;
@@ -105,7 +143,19 @@ export type AcceptedWideningDecisionReadResult =
 
 export type AcceptedWideningDecisionAppendResult =
   | { readonly ok: true; readonly decision: AcceptedWideningDecision }
-  | { readonly ok: false; readonly reason: 'invalid-decision' | 'malformed-state' | 'unsupported-version' | 'foreign-feature' | 'lock-timeout' | 'lock-failed' | 'unreadable' | 'atomic-replace-failed' | 'lease-operation-failed' };
+  | {
+      readonly ok: false;
+      readonly reason:
+        | 'invalid-decision'
+        | 'malformed-state'
+        | 'unsupported-version'
+        | 'foreign-feature'
+        | 'lock-timeout'
+        | 'lock-failed'
+        | 'unreadable'
+        | 'atomic-replace-failed'
+        | 'lease-operation-failed';
+    };
 
 /** A version-one authority row retained only long enough to migrate it safely. */
 export interface LegacyOverScopeDecision {
@@ -133,7 +183,19 @@ export type LegacyOverScopeDecisionReadResult =
 
 export type AcceptedWideningLegacyMigrationResult =
   | { readonly ok: true; readonly kind: 'migrated' | 'already-migrated' }
-  | { readonly ok: false; readonly reason: 'legacy-changed' | 'malformed-state' | 'unsupported-version' | 'foreign-feature' | 'lock-timeout' | 'lock-failed' | 'unreadable' | 'atomic-replace-failed' | 'lease-operation-failed' };
+  | {
+      readonly ok: false;
+      readonly reason:
+        | 'legacy-changed'
+        | 'malformed-state'
+        | 'unsupported-version'
+        | 'foreign-feature'
+        | 'lock-timeout'
+        | 'lock-failed'
+        | 'unreadable'
+        | 'atomic-replace-failed'
+        | 'lease-operation-failed';
+    };
 
 const decisionStoreFilesystem: AcceptedWideningDecisionStoreFilesystem = {
   readFile: (path) => readFile(path, 'utf8'),
@@ -156,9 +218,14 @@ function boundedDecisionString(value: unknown, maxLength = MAX_DECISION_TEXT_LEN
 }
 
 function parseDecisionFeature(value: unknown): AcceptedWideningFeatureIdentity | undefined {
-  if (!isObjectRecord(value) || !hasExactKeys(value, ['version', 'repository', 'feature']) || value.version !== 1 ||
+  if (
+    !isObjectRecord(value) ||
+    !hasExactKeys(value, ['version', 'repository', 'feature']) ||
+    value.version !== 1 ||
     !boundedDecisionString(value.repository, MAX_DECISION_REFERENCE_LENGTH) ||
-    !boundedDecisionString(value.feature, MAX_DECISION_REFERENCE_LENGTH)) return undefined;
+    !boundedDecisionString(value.feature, MAX_DECISION_REFERENCE_LENGTH)
+  )
+    return undefined;
   return { version: 1, repository: value.repository, feature: value.feature };
 }
 
@@ -167,27 +234,94 @@ function sameDecisionFeature(left: AcceptedWideningFeatureIdentity, right: Accep
 }
 
 function parseOriginalSource(value: unknown): AcceptedWideningOriginalSource | undefined {
-  if (!isObjectRecord(value) || !hasExactKeys(value, ['id', 'snapshot']) ||
-    !boundedDecisionString(value.id, MAX_DECISION_REFERENCE_LENGTH) || !boundedDecisionString(value.snapshot)) return undefined;
+  if (
+    !isObjectRecord(value) ||
+    !hasExactKeys(value, ['id', 'snapshot']) ||
+    !boundedDecisionString(value.id, MAX_DECISION_REFERENCE_LENGTH) ||
+    !boundedDecisionString(value.snapshot)
+  )
+    return undefined;
   return { id: value.id, snapshot: value.snapshot };
 }
 
 function parseDecisionReference(value: unknown): AcceptedWideningDecisionReference | undefined {
-  if (!isObjectRecord(value) || !hasExactKeys(value, ['id', 'revision']) ||
+  if (
+    !isObjectRecord(value) ||
+    !hasExactKeys(value, ['id', 'revision']) ||
     !boundedDecisionString(value.id, MAX_DECISION_REFERENCE_LENGTH) ||
-    typeof value.revision !== 'number' || !Number.isInteger(value.revision) || value.revision < 1) return undefined;
+    typeof value.revision !== 'number' ||
+    !Number.isInteger(value.revision) ||
+    value.revision < 1
+  )
+    return undefined;
   return { id: value.id, revision: value.revision };
 }
 
+export function policyFindingIdentity(criterion: string, finding: string): string {
+  return `policy-finding-${createHash('sha256').update(criterion.trim()).update('\0').update(finding.trim()).digest('hex')}`;
+}
+
+function parsePolicyEvidence(value: unknown): AcceptedWideningPolicyEvidence | undefined {
+  if (
+    !isObjectRecord(value) ||
+    !hasExactKeys(value, ['sourceId', 'revision', 'passage', 'scope']) ||
+    !boundedDecisionString(value.sourceId, MAX_DECISION_REFERENCE_LENGTH) ||
+    !boundedDecisionString(value.revision, MAX_DECISION_REFERENCE_LENGTH) ||
+    !boundedDecisionString(value.passage) ||
+    !boundedDecisionString(value.scope)
+  )
+    return undefined;
+  return {
+    sourceId: value.sourceId,
+    revision: value.revision,
+    passage: value.passage,
+    scope: value.scope,
+  };
+}
+
 function parseLegacyRowEvidence(value: unknown): AcceptedWideningLegacyRowEvidence | undefined {
-  if (!isObjectRecord(value) || !hasExactKeys(value, [
-    'summary',
-    ...(Object.hasOwn(value, 'decidedAt') ? ['decidedAt'] : []),
-  ]) || !boundedDecisionString(value.summary) ||
-    (Object.hasOwn(value, 'decidedAt') && !boundedDecisionString(value.decidedAt, MAX_DECISION_REFERENCE_LENGTH))) return undefined;
+  if (
+    !isObjectRecord(value) ||
+    !hasExactKeys(value, ['summary', ...(Object.hasOwn(value, 'decidedAt') ? ['decidedAt'] : [])]) ||
+    !boundedDecisionString(value.summary) ||
+    (Object.hasOwn(value, 'decidedAt') && !boundedDecisionString(value.decidedAt, MAX_DECISION_REFERENCE_LENGTH))
+  )
+    return undefined;
   return {
     summary: value.summary,
     ...(Object.hasOwn(value, 'decidedAt') ? { decidedAt: value.decidedAt as string } : {}),
+  };
+}
+
+type ParsedPolicyFields = Pick<
+  AcceptedWideningPolicyDecision,
+  'actor' | 'operator' | 'origin' | 'finding' | 'evidence'
+> & { readonly findingId?: string };
+
+/** Validates and assembles the policy-only half of both policy codecs. */
+function parsePolicyFields(
+  value: Record<string, unknown>,
+  criterion: string,
+  options: { readonly stored: boolean },
+): ParsedPolicyFields | undefined {
+  const evidence = parsePolicyEvidence(value.evidence);
+  if (
+    value.operator !== POLICY_DECISION_ACTOR ||
+    value.origin !== 'explicit-policy' ||
+    !boundedDecisionString(value.finding) ||
+    !evidence ||
+    (options.stored &&
+      (!boundedDecisionString(value.findingId, MAX_DECISION_REFERENCE_LENGTH) ||
+        value.findingId !== policyFindingIdentity(criterion, value.finding)))
+  )
+    return undefined;
+  return {
+    actor: 'policy',
+    operator: POLICY_DECISION_ACTOR,
+    origin: 'explicit-policy',
+    finding: options.stored ? value.finding : value.finding.trim(),
+    evidence,
+    ...(options.stored ? { findingId: value.findingId as string } : {}),
   };
 }
 
@@ -195,20 +329,42 @@ function sameDecisionCase(
   left: Pick<AcceptedWideningDecision, 'originalCaseId' | 'originalSource'>,
   right: Pick<AcceptedWideningDecision, 'originalCaseId' | 'originalSource'>,
 ): boolean {
-  return left.originalCaseId !== undefined && right.originalCaseId !== undefined &&
-    left.originalCaseId === right.originalCaseId && left.originalSource?.id === right.originalSource?.id &&
-    left.originalSource?.snapshot === right.originalSource?.snapshot;
+  return (
+    left.originalCaseId !== undefined &&
+    right.originalCaseId !== undefined &&
+    left.originalCaseId === right.originalCaseId &&
+    left.originalSource?.id === right.originalSource?.id &&
+    left.originalSource?.snapshot === right.originalSource?.snapshot
+  );
+}
+
+/** Story decisions are criterion-scoped; NC decisions are scoped to the immutable offer case. */
+function sameDecisionScope(
+  left: Pick<AcceptedWideningDecision, 'criterion' | 'originalCaseId' | 'originalSource'>,
+  right: Pick<AcceptedWideningDecision, 'criterion' | 'originalCaseId' | 'originalSource'>,
+): boolean {
+  return left.originalCaseId !== undefined || right.originalCaseId !== undefined
+    ? sameDecisionCase(left, right)
+    : left.criterion === right.criterion;
 }
 
 function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecision[]): boolean {
   const offerEntries = new Set<string>();
   for (const decision of decisions) {
-    const prior = decisions.slice(0, decision.revision - 1).filter((candidate) => sameDecisionCase(candidate, decision)).at(-1);
+    const prior = decisions
+      .slice(0, decision.revision - 1)
+      .filter((candidate) => sameDecisionCase(candidate, decision))
+      .at(-1);
     if (decision.offerEntryId !== undefined && offerEntries.has(decision.offerEntryId)) {
       // A rendered revision names the immutable offer that produced the
       // immediately preceding decision.  No other offer-id reuse is valid.
-      if (!prior || prior.offerEntryId !== decision.offerEntryId || decision.supersedes?.id !== prior.id ||
-        decision.supersedes.revision !== prior.revision) return false;
+      if (
+        !prior ||
+        prior.offerEntryId !== decision.offerEntryId ||
+        decision.supersedes?.id !== prior.id ||
+        decision.supersedes.revision !== prior.revision
+      )
+        return false;
     }
     if (decision.offerEntryId !== undefined) offerEntries.add(decision.offerEntryId);
     if (decision.supersedes === undefined) {
@@ -217,65 +373,130 @@ function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecis
     }
     // A legacy row with the same authority retains distinct attribution but
     // does not change the effective authority.
-    if (decision.offerEntryId === undefined || !prior || decision.supersedes.id !== prior.id ||
-      decision.supersedes.revision !== prior.revision) return false;
+    if (
+      decision.offerEntryId === undefined ||
+      !prior ||
+      decision.supersedes.id !== prior.id ||
+      decision.supersedes.revision !== prior.revision
+    )
+      return false;
   }
   return true;
 }
 
-function parseDecision(value: unknown): AcceptedWideningDecision | undefined {
+type ParsedDecisionInput =
+  | Omit<AcceptedWideningHumanDecision, 'id' | 'revision'>
+  | Omit<AcceptedWideningPolicyDecision, 'id' | 'revision' | 'findingId'>;
+
+/**
+ * The one owner of decision-row validation. A stored row additionally carries
+ * its id, revision and (for policy) finding identity and is kept verbatim; an
+ * append input is normalized by trimming. The policy variant is recognized,
+ * key-checked and assembled here once for both entry points.
+ */
+function parseDecisionRow(value: unknown, options: { readonly stored: true }): AcceptedWideningDecision | undefined;
+function parseDecisionRow(value: unknown, options: { readonly stored: false }): ParsedDecisionInput | undefined;
+function parseDecisionRow(
+  value: unknown,
+  options: { readonly stored: boolean },
+): AcceptedWideningDecision | ParsedDecisionInput | undefined {
   if (!isObjectRecord(value)) return undefined;
+  const { stored } = options;
+  const isPolicy = value.actor === 'policy';
+  if (Object.hasOwn(value, 'actor') && !isPolicy) return undefined;
   const hasSource = Object.hasOwn(value, 'originalSource');
   const hasCase = Object.hasOwn(value, 'originalCaseId');
+  const hasOffer = Object.hasOwn(value, 'offerEntryId');
+  const hasLegacyRow = Object.hasOwn(value, 'legacyRow');
+  const hasSupersedes = Object.hasOwn(value, 'supersedes');
   if (hasSource !== hasCase) return undefined;
+  // A policy row never carries migrated operator provenance: `legacyRow` is
+  // not an allowed policy key, so the exact-key check rejects it.
   const keys = [
-    'id', 'criterion', 'authority', 'rationale', 'operator', 'revision',
+    ...(stored ? ['id', 'revision'] : []),
+    'criterion',
+    'authority',
+    'rationale',
+    'operator',
+    ...(isPolicy ? ['actor', 'origin', 'finding', 'evidence', ...(stored ? ['findingId'] : [])] : []),
     ...(hasSource ? ['originalSource', 'originalCaseId'] : []),
-    ...(Object.hasOwn(value, 'offerEntryId') ? ['offerEntryId'] : []),
-    ...(Object.hasOwn(value, 'legacyRow') ? ['legacyRow'] : []),
-    ...(Object.hasOwn(value, 'supersedes') ? ['supersedes'] : []),
+    ...(hasOffer ? ['offerEntryId'] : []),
+    ...(!isPolicy && hasLegacyRow ? ['legacyRow'] : []),
+    ...(hasSupersedes ? ['supersedes'] : []),
   ];
-  if (!hasExactKeys(value, keys) || !boundedDecisionString(value.id, MAX_DECISION_REFERENCE_LENGTH) ||
+  if (
+    !hasExactKeys(value, keys) ||
     !boundedDecisionString(value.criterion, MAX_DECISION_REFERENCE_LENGTH) ||
     (value.authority !== 'accept' && value.authority !== 'refuse') ||
-    !boundedDecisionString(value.rationale) || !boundedDecisionString(value.operator, MAX_DECISION_REFERENCE_LENGTH) ||
-    typeof value.revision !== 'number' || !Number.isInteger(value.revision) || value.revision < 1 ||
-    (Object.hasOwn(value, 'offerEntryId') && !boundedDecisionString(value.offerEntryId, MAX_DECISION_REFERENCE_LENGTH))) return undefined;
+    !boundedDecisionString(value.rationale) ||
+    !boundedDecisionString(value.operator, MAX_DECISION_REFERENCE_LENGTH) ||
+    (hasOffer && !boundedDecisionString(value.offerEntryId, MAX_DECISION_REFERENCE_LENGTH)) ||
+    (!isPolicy && value.operator === POLICY_DECISION_ACTOR)
+  )
+    return undefined;
   const originalSource = hasSource ? parseOriginalSource(value.originalSource) : undefined;
-  const legacyRow = Object.hasOwn(value, 'legacyRow') ? parseLegacyRowEvidence(value.legacyRow) : undefined;
-  const supersedes = Object.hasOwn(value, 'supersedes') ? parseDecisionReference(value.supersedes) : undefined;
-  if (hasSource && (!originalSource || !boundedDecisionString(value.originalCaseId, MAX_DECISION_REFERENCE_LENGTH)) ||
-    (Object.hasOwn(value, 'legacyRow') && !legacyRow) ||
-    (Object.hasOwn(value, 'offerEntryId') && !hasSource) ||
-    (Object.hasOwn(value, 'supersedes') && (!supersedes || !hasSource || !Object.hasOwn(value, 'offerEntryId')))) return undefined;
-  return {
-    id: value.id,
-    criterion: value.criterion,
-    authority: value.authority,
-    rationale: value.rationale,
-    operator: value.operator,
-    revision: value.revision,
-    ...(originalSource === undefined ? {} : { originalSource, originalCaseId: value.originalCaseId as string }),
-    ...(Object.hasOwn(value, 'offerEntryId') ? { offerEntryId: value.offerEntryId as string } : {}),
-    ...(legacyRow === undefined ? {} : { legacyRow }),
+  const legacyRow = hasLegacyRow ? parseLegacyRowEvidence(value.legacyRow) : undefined;
+  const supersedes = hasSupersedes ? parseDecisionReference(value.supersedes) : undefined;
+  const policy = isPolicy ? parsePolicyFields(value, value.criterion, { stored }) : undefined;
+  if (
+    (hasSource && (!originalSource || !boundedDecisionString(value.originalCaseId, MAX_DECISION_REFERENCE_LENGTH))) ||
+    (hasLegacyRow && !legacyRow) ||
+    (hasOffer && !hasSource) ||
+    (hasSupersedes && (!supersedes || !hasSource || !hasOffer)) ||
+    (isPolicy && !policy)
+  )
+    return undefined;
+  const text = (field: string): string => (stored ? field : field.trim());
+  const common = {
+    criterion: text(value.criterion),
+    authority: value.authority as 'accept' | 'refuse',
+    rationale: text(value.rationale),
+    operator: text(value.operator),
+    ...(originalSource === undefined ? {} : { originalSource, originalCaseId: text(value.originalCaseId as string) }),
+    ...(hasOffer ? { offerEntryId: text(value.offerEntryId as string) } : {}),
+    ...(legacyRow !== undefined ? { legacyRow } : {}),
     ...(supersedes === undefined ? {} : { supersedes }),
   };
+  if (!stored) return policy === undefined ? common : { ...common, ...policy };
+  if (
+    !boundedDecisionString(value.id, MAX_DECISION_REFERENCE_LENGTH) ||
+    typeof value.revision !== 'number' ||
+    !Number.isInteger(value.revision) ||
+    value.revision < 1
+  )
+    return undefined;
+  const identified = { id: value.id, ...common, revision: value.revision };
+  return policy === undefined ? identified : { ...identified, ...policy, findingId: policy.findingId! };
 }
 
-function parseDecisionState(value: unknown):
+function parseDecision(value: unknown): AcceptedWideningDecision | undefined {
+  return parseDecisionRow(value, { stored: true });
+}
+
+function parseDecisionState(
+  value: unknown,
+):
   | { readonly kind: 'valid'; readonly state: AcceptedWideningDecisionState }
   | { readonly kind: 'malformed' }
   | { readonly kind: 'unsupported'; readonly version: unknown } {
   if (!isObjectRecord(value)) return { kind: 'malformed' };
   if (value.version !== ACCEPTED_WIDENINGS_STORE_VERSION) return { kind: 'unsupported', version: value.version };
-  if (!hasExactKeys(value, ['version', 'feature', 'decisions']) || !Array.isArray(value.decisions) ||
-    value.decisions.length > MAX_DECISIONS) return { kind: 'malformed' };
+  if (
+    !hasExactKeys(value, ['version', 'feature', 'decisions']) ||
+    !Array.isArray(value.decisions) ||
+    value.decisions.length > MAX_DECISIONS
+  )
+    return { kind: 'malformed' };
   const feature = parseDecisionFeature(value.feature);
   const decisions = value.decisions.map(parseDecision);
   if (!feature || decisions.some((decision) => decision === undefined)) return { kind: 'malformed' };
   const accepted = decisions as AcceptedWideningDecision[];
-  if (new Set(accepted.map((decision) => decision.id)).size !== accepted.length ||
-    accepted.some((decision, index) => decision.revision !== index + 1) || !hasValidDecisionRelationships(accepted)) return { kind: 'malformed' };
+  if (
+    new Set(accepted.map((decision) => decision.id)).size !== accepted.length ||
+    accepted.some((decision, index) => decision.revision !== index + 1) ||
+    !hasValidDecisionRelationships(accepted)
+  )
+    return { kind: 'malformed' };
   return { kind: 'valid', state: { version: ACCEPTED_WIDENINGS_STORE_VERSION, feature, decisions: accepted } };
 }
 
@@ -297,17 +518,28 @@ export class AcceptedWideningDecisionStore {
   ) {
     this.filesystem = options.filesystem ?? decisionStoreFilesystem;
     this.path = join(projectRoot, ACCEPTED_WIDENINGS_PATH);
-    this.lock = options.lock ?? createConductStateLease(this.path, {
-      ...options.leaseOptions,
-      label: 'accepted-widening-decision-store',
-    });
+    this.lock =
+      options.lock ??
+      createConductStateLease(this.path, {
+        ...options.leaseOptions,
+        label: 'accepted-widening-decision-store',
+      });
     this.newDecisionId = options.newDecisionId ?? randomUUID;
   }
 
-  private async acquire(): Promise<{ readonly ok: true; readonly release: () => Promise<void> } | Extract<AcceptedWideningDecisionReadResult, { readonly kind: 'lease-failed' }>> {
+  private async acquire(): Promise<
+    | { readonly ok: true; readonly release: () => Promise<void> }
+    | Extract<AcceptedWideningDecisionReadResult, { readonly kind: 'lease-failed' }>
+  > {
     const acquired = await this.lock.acquire();
-    if (!acquired.ok) return { kind: 'lease-failed', reason: acquired.kind === 'timeout' ? 'lock-timeout' : 'lock-failed' };
-    return { ok: true, release: async () => { await acquired.handle.release(); } };
+    if (!acquired.ok)
+      return { kind: 'lease-failed', reason: acquired.kind === 'timeout' ? 'lock-timeout' : 'lock-failed' };
+    return {
+      ok: true,
+      release: async () => {
+        await acquired.handle.release();
+      },
+    };
   }
 
   private async load(): Promise<AcceptedWideningDecisionReadResult> {
@@ -325,9 +557,7 @@ export class AcceptedWideningDecisionStore {
     }
     const parsed = parseDecisionState(raw);
     if (parsed.kind !== 'valid') return parsed;
-    return sameDecisionFeature(parsed.state.feature, this.feature)
-      ? parsed
-      : { kind: 'foreign-feature' };
+    return sameDecisionFeature(parsed.state.feature, this.feature) ? parsed : { kind: 'foreign-feature' };
   }
 
   private async atomicReplace(state: AcceptedWideningDecisionState): Promise<boolean> {
@@ -387,10 +617,14 @@ export class AcceptedWideningDecisionStore {
       }
       if (!isObjectRecord(raw)) return { ok: false, reason: 'malformed-state' };
       if (raw.version === 1) {
-        if (!hasExactKeys(raw, ['version', 'decisions']) || !Array.isArray(raw.decisions) ||
-          !raw.decisions.every(isOverScopeDecision)) return { ok: false, reason: 'malformed-state' };
+        if (
+          !hasExactKeys(raw, ['version', 'decisions']) ||
+          !Array.isArray(raw.decisions) ||
+          !raw.decisions.every(isOverScopeDecision)
+        )
+          return { ok: false, reason: 'malformed-state' };
         if (legacyDocumentId(serialized) !== document.documentId) return { ok: false, reason: 'legacy-changed' };
-        return await this.atomicReplace(next.state)
+        return (await this.atomicReplace(next.state))
           ? { ok: true, kind: 'migrated' }
           : { ok: false, reason: 'atomic-replace-failed' };
       }
@@ -419,39 +653,87 @@ export class AcceptedWideningDecisionStore {
       if (loaded.kind === 'unsupported') return { ok: false, reason: 'unsupported-version' };
       if (loaded.kind === 'foreign-feature') return { ok: false, reason: 'foreign-feature' };
       if (loaded.kind === 'lease-failed') return { ok: false, reason: loaded.reason };
-      const state = loaded.kind === 'absent'
-        ? { version: ACCEPTED_WIDENINGS_STORE_VERSION, feature: this.feature, decisions: [] as readonly AcceptedWideningDecision[] }
-        : loaded.state;
+      const state =
+        loaded.kind === 'absent'
+          ? {
+              version: ACCEPTED_WIDENINGS_STORE_VERSION,
+              feature: this.feature,
+              decisions: [] as readonly AcceptedWideningDecision[],
+            }
+          : loaded.state;
+      // Policy is an automatic first pass, never a revision mechanism.  Keep
+      // an operator choice effective even if a delayed policy worker replays.
+      if (parsedInput.actor === 'policy') {
+        const human = state.decisions.find(
+          (decision) => decision.actor !== 'policy' && sameDecisionScope(decision, parsedInput),
+        );
+        if (human !== undefined) return { ok: true, decision: human };
+      }
+      const policyReplay =
+        parsedInput.actor === 'policy'
+          ? state.decisions.find(
+              (decision): decision is AcceptedWideningPolicyDecision =>
+                decision.actor === 'policy' &&
+                decision.authority === parsedInput.authority &&
+                decision.findingId === policyFindingIdentity(parsedInput.criterion, parsedInput.finding) &&
+                decision.origin === parsedInput.origin &&
+                decision.evidence.sourceId === parsedInput.evidence.sourceId &&
+                decision.evidence.revision === parsedInput.evidence.revision &&
+                decision.evidence.passage === parsedInput.evidence.passage &&
+                decision.evidence.scope === parsedInput.evidence.scope &&
+                // The case, source, offer and supersession references are part
+                // of the reviewed outcome: a decision bound to another case is
+                // a different decision even when its evidence is identical.
+                decision.originalCaseId === parsedInput.originalCaseId &&
+                decision.originalSource?.id === parsedInput.originalSource?.id &&
+                decision.originalSource?.snapshot === parsedInput.originalSource?.snapshot &&
+                decision.offerEntryId === parsedInput.offerEntryId &&
+                decision.supersedes?.id === parsedInput.supersedes?.id &&
+                decision.supersedes?.revision === parsedInput.supersedes?.revision,
+            )
+          : undefined;
+      if (policyReplay !== undefined) return { ok: true, decision: policyReplay };
       // Pre-offer legacy clears have no offer entry. Their deterministic
       // source/case reference is their replay key; an exact replay is inert
       // while a different authority still requires an explicit revision.
-      const legacyReplay = parsedInput.offerEntryId === undefined && parsedInput.supersedes === undefined
-        ? state.decisions.find((decision) =>
-          decision.offerEntryId === undefined &&
-          decision.criterion === parsedInput.criterion &&
-          decision.authority === parsedInput.authority &&
-          decision.rationale === parsedInput.rationale &&
-          decision.operator === parsedInput.operator &&
-          decision.originalCaseId === parsedInput.originalCaseId &&
-          decision.originalSource?.id === parsedInput.originalSource?.id &&
-          decision.originalSource?.snapshot === parsedInput.originalSource?.snapshot)
-        : undefined;
+      const legacyReplay =
+        parsedInput.actor !== 'policy' && parsedInput.offerEntryId === undefined && parsedInput.supersedes === undefined
+          ? state.decisions.find(
+              (decision) =>
+                decision.offerEntryId === undefined &&
+                decision.criterion === parsedInput.criterion &&
+                decision.authority === parsedInput.authority &&
+                decision.rationale === parsedInput.rationale &&
+                decision.operator === parsedInput.operator &&
+                decision.originalCaseId === parsedInput.originalCaseId &&
+                decision.originalSource?.id === parsedInput.originalSource?.id &&
+                decision.originalSource?.snapshot === parsedInput.originalSource?.snapshot,
+            )
+          : undefined;
       if (legacyReplay !== undefined) return { ok: true, decision: legacyReplay };
       // A revision deliberately reuses the immutable offer entry.  It is not
       // an old-clear replay: supersession validation below must see it.
-      const replay = parsedInput.offerEntryId === undefined || parsedInput.supersedes !== undefined
-        ? undefined
-        : state.decisions.find((decision) => decision.offerEntryId === parsedInput.offerEntryId);
-      if (replay !== undefined) return { ok: true, decision: replay };
+      const replay =
+        parsedInput.actor === 'policy' || parsedInput.offerEntryId === undefined || parsedInput.supersedes !== undefined
+          ? undefined
+          : state.decisions.find((decision) => decision.offerEntryId === parsedInput.offerEntryId);
+      // Policy decisions have a content-bound finding identity and evidence.
+      // A different policy outcome for the same offer is not an old clear to
+      // replay: it must continue into supersession validation below.
+      if (replay !== undefined && parsedInput.actor !== 'policy') return { ok: true, decision: replay };
       const prior = state.decisions.filter((decision) => sameDecisionCase(decision, parsedInput)).at(-1);
       if (parsedInput.supersedes !== undefined) {
         // Re-capturing the same persisted revision (an unchanged HALT.cleared
         // read again) is a replay of the recorded supersession, not a new one.
-        if (prior !== undefined && prior.supersedes !== undefined &&
+        if (
+          prior !== undefined &&
+          prior.supersedes !== undefined &&
           prior.supersedes.id === parsedInput.supersedes.id &&
           prior.supersedes.revision === parsedInput.supersedes.revision &&
           prior.offerEntryId === parsedInput.offerEntryId &&
-          prior.authority === parsedInput.authority) return { ok: true, decision: prior };
+          prior.authority === parsedInput.authority
+        )
+          return { ok: true, decision: prior };
         if (!prior || parsedInput.supersedes.id !== prior.id || parsedInput.supersedes.revision !== prior.revision) {
           return { ok: false, reason: 'invalid-decision' };
         }
@@ -460,17 +742,25 @@ export class AcceptedWideningDecisionStore {
         return { ok: false, reason: 'invalid-decision' };
       }
       const id = this.newDecisionId();
-      if (!boundedDecisionString(id, MAX_DECISION_REFERENCE_LENGTH) || state.decisions.some((decision) => decision.id === id)) {
+      if (
+        !boundedDecisionString(id, MAX_DECISION_REFERENCE_LENGTH) ||
+        state.decisions.some((decision) => decision.id === id)
+      ) {
         return { ok: false, reason: 'invalid-decision' };
       }
-      const decision: AcceptedWideningDecision = {
-        id,
-        ...parsedInput,
-        revision: state.decisions.length + 1,
-      };
+      const revision = state.decisions.length + 1;
+      const decision: AcceptedWideningDecision =
+        parsedInput.actor === 'policy'
+          ? {
+              id,
+              ...parsedInput,
+              findingId: policyFindingIdentity(parsedInput.criterion, parsedInput.finding),
+              revision,
+            }
+          : { id, ...parsedInput, revision };
       const nextState: AcceptedWideningDecisionState = { ...state, decisions: [...state.decisions, decision] };
       if (parseDecisionState(nextState).kind !== 'valid') return { ok: false, reason: 'invalid-decision' };
-      return await this.atomicReplace(nextState)
+      return (await this.atomicReplace(nextState))
         ? { ok: true, decision }
         : { ok: false, reason: 'atomic-replace-failed' };
     } catch {
@@ -481,39 +771,8 @@ export class AcceptedWideningDecisionStore {
   }
 }
 
-function parseDecisionInput(value: unknown): Omit<AcceptedWideningDecision, 'id' | 'revision'> | undefined {
-  if (!isObjectRecord(value)) return undefined;
-  const hasSource = Object.hasOwn(value, 'originalSource');
-  const hasCase = Object.hasOwn(value, 'originalCaseId');
-  if (hasSource !== hasCase) return undefined;
-  const keys = [
-    'criterion', 'authority', 'rationale', 'operator',
-    ...(hasSource ? ['originalSource', 'originalCaseId'] : []),
-    ...(Object.hasOwn(value, 'offerEntryId') ? ['offerEntryId'] : []),
-    ...(Object.hasOwn(value, 'legacyRow') ? ['legacyRow'] : []),
-    ...(Object.hasOwn(value, 'supersedes') ? ['supersedes'] : []),
-  ];
-  if (!hasExactKeys(value, keys) || !boundedDecisionString(value.criterion, MAX_DECISION_REFERENCE_LENGTH) ||
-    (value.authority !== 'accept' && value.authority !== 'refuse') || !boundedDecisionString(value.rationale) ||
-    !boundedDecisionString(value.operator, MAX_DECISION_REFERENCE_LENGTH) ||
-    (Object.hasOwn(value, 'offerEntryId') && !boundedDecisionString(value.offerEntryId, MAX_DECISION_REFERENCE_LENGTH))) return undefined;
-  const originalSource = hasSource ? parseOriginalSource(value.originalSource) : undefined;
-  const legacyRow = Object.hasOwn(value, 'legacyRow') ? parseLegacyRowEvidence(value.legacyRow) : undefined;
-  const supersedes = Object.hasOwn(value, 'supersedes') ? parseDecisionReference(value.supersedes) : undefined;
-  if ((hasSource && (!originalSource || !boundedDecisionString(value.originalCaseId, MAX_DECISION_REFERENCE_LENGTH))) ||
-    (Object.hasOwn(value, 'legacyRow') && !legacyRow) ||
-    (Object.hasOwn(value, 'offerEntryId') && !hasSource) ||
-    (Object.hasOwn(value, 'supersedes') && (!supersedes || !hasSource || !Object.hasOwn(value, 'offerEntryId')))) return undefined;
-  return {
-    criterion: value.criterion.trim(),
-    authority: value.authority,
-    rationale: value.rationale.trim(),
-    operator: value.operator.trim(),
-    ...(originalSource === undefined ? {} : { originalSource, originalCaseId: (value.originalCaseId as string).trim() }),
-    ...(Object.hasOwn(value, 'offerEntryId') ? { offerEntryId: (value.offerEntryId as string).trim() } : {}),
-    ...(legacyRow === undefined ? {} : { legacyRow }),
-    ...(supersedes === undefined ? {} : { supersedes }),
-  };
+function parseDecisionInput(value: unknown): ParsedDecisionInput | undefined {
+  return parseDecisionRow(value, { stored: false });
 }
 
 export type IntentRelation = 'within' | 'outside-harmless' | 'outside-visible';
@@ -521,7 +780,19 @@ export type IntentRelation = 'within' | 'outside-harmless' | 'outside-visible';
 function isOverScopeDecision(value: unknown): value is LegacyOverScopeDecision {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const entry = value as Record<string, unknown>;
-  return typeof entry.criterion === 'string' && entry.criterion.trim().length > 0 && typeof entry.summary === 'string' && entry.summary.trim().length > 0 && (entry.decision === 'accept' || entry.decision === 'refuse') && typeof entry.rationale === 'string' && entry.rationale.trim().length > 0 && typeof entry.operator === 'string' && entry.operator.trim().length > 0 && typeof entry.decidedAt === 'string' && entry.decidedAt.trim().length > 0;
+  return (
+    typeof entry.criterion === 'string' &&
+    entry.criterion.trim().length > 0 &&
+    typeof entry.summary === 'string' &&
+    entry.summary.trim().length > 0 &&
+    (entry.decision === 'accept' || entry.decision === 'refuse') &&
+    typeof entry.rationale === 'string' &&
+    entry.rationale.trim().length > 0 &&
+    typeof entry.operator === 'string' &&
+    entry.operator.trim().length > 0 &&
+    typeof entry.decidedAt === 'string' &&
+    entry.decidedAt.trim().length > 0
+  );
 }
 
 function legacyDocumentId(serialized: string): string {
@@ -550,8 +821,12 @@ export async function readLegacyOverScopeDecisionDocument(
   }
   if (!isObjectRecord(parsed)) return { kind: 'malformed' };
   if (parsed.version !== 1) return { kind: 'unsupported', version: parsed.version };
-  if (!hasExactKeys(parsed, ['version', 'decisions']) || !Array.isArray(parsed.decisions) ||
-    parsed.decisions.length > MAX_DECISIONS || !parsed.decisions.every(isOverScopeDecision)) {
+  if (
+    !hasExactKeys(parsed, ['version', 'decisions']) ||
+    !Array.isArray(parsed.decisions) ||
+    parsed.decisions.length > MAX_DECISIONS ||
+    !parsed.decisions.every(isOverScopeDecision)
+  ) {
     return { kind: 'malformed' };
   }
   return {
@@ -560,7 +835,11 @@ export async function readLegacyOverScopeDecisionDocument(
   };
 }
 
-export interface OverScopeRenderableFinding { criterion: string; summary: string; relation: IntentRelation }
+export interface OverScopeRenderableFinding {
+  criterion: string;
+  summary: string;
+  relation: IntentRelation;
+}
 
 /** An editable operator offer reconstructed only from engine-persisted case state. */
 export type OverScopePersistedOffer =
@@ -584,24 +863,38 @@ export type OverScopePersistedOffer =
       readonly priorDecision: AcceptedWideningDecisionReference;
     };
 
-function isPersistedOffer(value: OverScopeRenderableFinding | OverScopePersistedOffer): value is OverScopePersistedOffer {
+function isPersistedOffer(
+  value: OverScopeRenderableFinding | OverScopePersistedOffer,
+): value is OverScopePersistedOffer {
   return 'offerEntryId' in value;
 }
 
 /** Names the sanctioned clear: `halt clear` renames HALT to HALT.cleared, the only file the next lap harvests. */
 // ai-conductor:session-command-context=operator-only
-const OVER_SCOPE_CLEAR_INSTRUCTION = 'run `ai-conductor halt clear --feature <slug> --rationale "<why>"`, which preserves this block for the next audit lap. Do not delete this file: deleting it discards every decision recorded here.';
+const OVER_SCOPE_CLEAR_INSTRUCTION =
+  'run `ai-conductor halt clear --feature <slug> --rationale "<why>"`, which preserves this block for the next audit lap. Do not delete this file: deleting it discards every decision recorded here.';
 // /ai-conductor:session-command-context
 
-export function renderOverScopeDecisionBlock(undecided: readonly (OverScopeRenderableFinding | OverScopePersistedOffer)[], refused: readonly OverScopeRenderableFinding[] = [], defects: readonly { kind: string; criterion?: string; message?: string }[] = []): string {
+export function renderOverScopeDecisionBlock(
+  undecided: readonly (OverScopeRenderableFinding | OverScopePersistedOffer)[],
+  refused: readonly OverScopeRenderableFinding[] = [],
+  defects: readonly { kind: string; criterion?: string; message?: string }[] = [],
+): string {
   const parts: string[] = [];
   const editable = undecided.filter((finding) => finding.relation === 'outside-visible');
   const pending = editable.filter((finding) => !isPersistedOffer(finding) || finding.kind === 'pending');
-  const revisions = editable.filter((finding): finding is Extract<OverScopePersistedOffer, { kind: 'revise-decision' }> =>
-    isPersistedOffer(finding) && finding.kind === 'revise-decision');
+  const revisions = editable.filter(
+    (finding): finding is Extract<OverScopePersistedOffer, { kind: 'revise-decision' }> =>
+      isPersistedOffer(finding) && finding.kind === 'revise-decision',
+  );
   const renderOffer = (finding: OverScopeRenderableFinding | OverScopePersistedOffer) => {
     if (!isPersistedOffer(finding)) {
-      return { criterion: finding.criterion, summary: finding.summary, relation: finding.relation, decision: 'pending' };
+      return {
+        criterion: finding.criterion,
+        summary: finding.summary,
+        relation: finding.relation,
+        decision: 'pending',
+      };
     }
     return {
       ...(finding.kind === 'revise-decision' ? { kind: 'revise-decision', priorDecision: finding.priorDecision } : {}),
@@ -616,16 +909,23 @@ export function renderOverScopeDecisionBlock(undecided: readonly (OverScopeRende
   };
   if (pending.length) {
     parts.push(`Blocking criteria awaiting a decision: ${pending.map((f) => f.criterion).join(', ')}.`);
-    parts.push(`Edit each \`decision\` to \`accept\` or \`refuse\` with a \`rationale\`, then ${OVER_SCOPE_CLEAR_INSTRUCTION}`);
+    parts.push(
+      `Edit each \`decision\` to \`accept\` or \`refuse\` with a \`rationale\`, then ${OVER_SCOPE_CLEAR_INSTRUCTION}`,
+    );
     parts.push(`\`\`\`json over-scope-decisions\n${JSON.stringify(pending.map(renderOffer), null, 2)}\n\`\`\``);
   }
   if (revisions.length || refused.length) {
     parts.push(`Refused — rework required: ${[...revisions, ...refused].map((f) => f.criterion).join(', ')}.`);
   }
   if (revisions.length) {
-    parts.push(`To revise a refusal, edit each \`decision\` to \`accept\` or \`refuse\` with a \`rationale\`; leaving \`decision\` as \`pending\` keeps the prior decision unchanged. Then ${OVER_SCOPE_CLEAR_INSTRUCTION}`);
+    parts.push(
+      `To revise a refusal, edit each \`decision\` to \`accept\` or \`refuse\` with a \`rationale\`; leaving \`decision\` as \`pending\` keeps the prior decision unchanged. Then ${OVER_SCOPE_CLEAR_INSTRUCTION}`,
+    );
     parts.push(`\`\`\`json over-scope-decisions\n${JSON.stringify(revisions.map(renderOffer), null, 2)}\n\`\`\``);
   }
-  if (defects.length) parts.push(`Unreadable scope decisions: ${defects.map((d) => d.message ? `${d.kind} (${d.message})` : d.criterion ? `${d.kind} (${d.criterion})` : d.kind).join(', ')}.`);
+  if (defects.length)
+    parts.push(
+      `Unreadable scope decisions: ${defects.map((d) => (d.message ? `${d.kind} (${d.message})` : d.criterion ? `${d.kind} (${d.criterion})` : d.kind)).join(', ')}.`,
+    );
   return parts.join('\n\n');
 }

@@ -1138,6 +1138,15 @@ type ConductorEventBody =
       reason?: string;
     }
   | {
+      /** One current PRD-audit finding was observed by the shared authority route. */
+      type: 'prd_policy_finding_observed';
+      /** Hash of immutable criterion and reviewer evidence, never a display ordinal alone. */
+      findingId: string;
+      criterion: string;
+      outcome: 'pending' | 'manual-accept' | 'manual-refuse' | 'policy-accept' | 'policy-refuse';
+      decisionId?: string;
+    }
+  | {
       /** One idempotent remediation effect was reserved before execution. */
       type: 'remediation_effect_reserved';
       domain: 'build_review';

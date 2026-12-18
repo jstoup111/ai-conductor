@@ -424,9 +424,12 @@ import {
 } from './halt-classification.js';
 import {
   renderOverScopeDecisionBlock,
+  POLICY_DECISION_ACTOR,
   type IntentRelation,
   type OverScopeRenderableFinding,
 } from './accepted-widenings.js';
+import { evaluatePrdWideningPolicy, type PolicyRule } from './prd-widening-policy.js';
+import { parsePrdPolicyApplicability, PRD_POLICY_APPLICABILITY_SCHEMA } from './prd-policy-applicability.js';
 import { selfHealAcceptanceRed, type AcceptanceRedExec } from './acceptance-red-runner.js';
 import {
   bypassesAcceptanceDispatch,
@@ -617,6 +620,12 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
+import {
+  readDirectPolicyArtifactApprovals,
+  recordDirectPolicyArtifactApproval,
+  resolveDirectPolicyApprovalTarget,
+  resolveTrustedPolicyEvidence,
+} from './prd-policy-evidence.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -1848,7 +1857,11 @@ export class Conductor {
   /** Breadcrumb of the last step index reached in the main loop, for terminal-verdict diagnostics. */
   private _breadcrumb: { lastAdvancedStep?: string; exitIndex?: number; lastEventType?: string } = {};
   private sleep: (ms: number) => Promise<void>;
-  private onReviewArtifacts: (step: StepName, files: string[]) => Promise<ArtifactReviewResult>;
+  private onReviewArtifacts: (
+    step: StepName,
+    files: string[],
+    onApprovedArtifact?: (file: string, content: string) => Promise<void>,
+  ) => Promise<ArtifactReviewResult>;
   private onRecovery?: (step: StepName, isGating: boolean, context?: RecoveryContext) => Promise<RecoveryOption>;
   private onComplexityAssessment?: (recommended: ComplexityTier | null) => Promise<ComplexityTier>;
   /** Escalation function — see ConductorOptions.escalateBuildFailure. */
@@ -5155,11 +5168,200 @@ export class Conductor {
         refused: [],
       };
     }
+    const caseRows = prdWideningCasesForState(cases.state);
+    // Policy authority is deliberately resolved here, after reconciliation and
+    // before the common router.  The approval receipt belongs to the daemon
+    // baseline; never infer authority from the mutable candidate worktree.
+    const directPolicyApprovals = await readDirectPolicyArtifactApprovals(this.projectRoot);
+    const eligible = typed.report.findings.filter(
+      (finding) => finding.grade === 'OVER_SCOPE' && typed.relations.get(finding.criterion) === 'outside-visible',
+    );
+    if (eligible.length && directPolicyApprovals.length) {
+      const target = await this.git(['rev-parse', 'HEAD'], { cwd: this.projectRoot }).then(
+        (result) => result.stdout.trim(),
+        () => '',
+      );
+      const evidence = target
+        ? await resolveTrustedPolicyEvidence({
+            projectRoot: this.projectRoot,
+            repository: feature.repository,
+            feature: feature.feature,
+            targetRevision: target,
+            actor: directPolicyApprovals[0]!.operator,
+            // A source is a baseline blob identified by its independently
+            // approved receipt.  The empty selector asks the conservative
+            // resolver for an explicit clause only; it never reads candidate
+            // bytes as a fallback.
+            sources: directPolicyApprovals.map((approval) => ({
+              sourceId: `${approval.path}@${approval.targetRevision}`,
+              path: approval.path,
+              revision: approval.targetRevision,
+              subject: '',
+              scope: 'prd-audit',
+            })),
+            approvals: directPolicyApprovals,
+            git: {
+              read: async (revision, path) => {
+                const result = await this.git(['show', `${revision}:${path}`], { cwd: this.projectRoot });
+                return result.exitCode === 0 ? result.stdout : undefined;
+              },
+              isAncestor: async (ancestor, descendant) => {
+                const result = await this.git(['merge-base', '--is-ancestor', ancestor, descendant], {
+                  cwd: this.projectRoot,
+                });
+                return result.exitCode === 0;
+              },
+            },
+          })
+        : [];
+      const ruleKind = (passage: string): PolicyRule['kind'] =>
+        /\b(prohibited|shall not|must not)\b/i.test(passage)
+          ? 'prohibition'
+          : /\b(must not exceed|maximum)\b/i.test(passage)
+            ? 'ceiling'
+            : /\b(must|shall)\b/i.test(passage)
+            ? 'requirement'
+            : /\b(may|permitted|allowed)\b/i.test(passage)
+              ? 'permission'
+              : 'requirement';
+      const baseRules = evidence.map((item, index): PolicyRule => ({
+        id: `${item.sourceId}:${index}`,
+        kind: ruleKind(item.passage),
+        subject: item.subject,
+        scope: item.scope,
+        passage: item.passage,
+        ...(item.limit === undefined ? {} : { limit: item.limit }),
+        ...(item.unit === undefined ? {} : { unit: item.unit }),
+      }));
+      let matched = new Map<string, Set<string>>();
+      if (baseRules.length) {
+        const assessment = await this.stepRunner.run('remediate', state ?? ({} as ConductState), {
+          remediationRequest: {
+            mode: 'prd-policy-applicability',
+            projection: JSON.stringify({
+              findings: eligible.map((finding) => ({ id: finding.criterion, behaviors: [finding.evidence] })),
+              rules: baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
+            }),
+            nativeSchema: PRD_POLICY_APPLICABILITY_SCHEMA,
+          },
+        });
+        const parsed = assessment.success
+          ? parsePrdPolicyApplicability(
+              assessment.finalStructuredResult,
+              eligible.map((finding) => ({ id: finding.criterion, behaviors: [finding.evidence] })),
+              baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
+            )
+          : { ok: false as const };
+        if (parsed.ok)
+          matched = new Map(
+            eligible.map((finding) => [
+              finding.criterion,
+              new Set(
+                parsed.value.links
+                  .filter((link) => link.findingId === finding.criterion && link.relation === 'matches')
+                  .map((link) => link.ruleId),
+              ),
+            ]),
+          );
+      }
+      for (const finding of eligible) {
+        const numeric = [...finding.evidence.matchAll(/\b(to|from)\s+(\d+)\s+(tasks?|minutes?|hours?|items?)\b/gi)].find(
+          (match) => match[1].toLowerCase() === 'to',
+        );
+        const behaviors = [finding.evidence];
+        const rules = baseRules
+          .filter((rule) => matched.get(finding.criterion)?.has(rule.id))
+          .map((rule) => ({ ...rule, subject: finding.evidence, scope: 'prd-audit' }));
+        const evaluation = evaluatePrdWideningPolicy(
+          {
+            subject: finding.evidence,
+            behaviors,
+            scope: 'prd-audit',
+            ...(numeric ? { proposed: Number(numeric[2]), unit: numeric[3]!.toLowerCase() } : {}),
+            ...(/\b(remove|removes|removed|delete|deletes)\b/i.test(finding.evidence) ? { removal: true } : {}),
+          },
+          rules,
+        );
+        if (evaluation.kind === 'pending') continue;
+        const resolved = evidence.find((item) => item.passage === evaluation.rule.passage);
+        if (!resolved) continue;
+        const sourceId = prdWideningSourceId(finding);
+        const relationRecord = caseRows.find((candidate) =>
+          candidate.relationships.some((relationship) => relationship.currentSourceId === sourceId),
+        );
+        const relation = relationRecord?.relationships.filter((relationship) => relationship.currentSourceId === sourceId).at(-1);
+        const caseRecord =
+          relation?.kind === 'same-case' ? caseRows.find((candidate) => candidate.id === relation.caseId) : undefined;
+        const original =
+          caseRecord?.originalSources.find((source) => source.sourceId === sourceId) ?? caseRecord?.originalSources[0];
+        const policyCase = isPrdAuditNoOwnerOrdinal(finding.criterion)
+          ? caseRecord && original
+            ? {
+                originalCaseId: caseRecord.id,
+                originalSource: { id: original.sourceId, snapshot: original.snapshot },
+              }
+            : undefined
+          : {};
+        // An automatic result must never become a substitute for an existing
+        // operator decision, and an NC row is meaningless without its offer.
+        if (
+          policyCase === undefined ||
+          decisions.kind === 'valid' &&
+            decisions.state.decisions.some(
+              (decision) =>
+                decision.actor !== 'policy' &&
+                (isPrdAuditNoOwnerOrdinal(finding.criterion)
+                  ? decision.originalCaseId === policyCase.originalCaseId
+                  : decision.criterion === finding.criterion),
+            )
+        )
+          continue;
+        const appended = await decisionStore.append({
+          criterion: finding.criterion,
+          authority: evaluation.kind,
+          rationale: evaluation.rationale,
+          actor: 'policy',
+          operator: POLICY_DECISION_ACTOR,
+          origin: 'explicit-policy',
+          finding: finding.evidence,
+          evidence: {
+            sourceId: resolved.sourceId,
+            revision: resolved.revision,
+            passage: resolved.passage,
+            scope: resolved.scope,
+          },
+          ...policyCase,
+        });
+        if (!appended.ok) {
+          return {
+            kind: 'halt',
+            haltClass: OVER_SCOPE_HALT_CLASS,
+            detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
+            findings: [],
+            undecided: [],
+            refused: [],
+          };
+        }
+      }
+    }
+    // Re-read after publication: classification must consume the durable row,
+    // not the evaluator's transient result.
+    const refreshedDecisions = await decisionStore.read();
+    if (refreshedDecisions.kind !== 'absent' && refreshedDecisions.kind !== 'valid') {
+      return {
+        kind: 'halt',
+        haltClass: OVER_SCOPE_HALT_CLASS,
+        detail: renderPrdWideningRecovery('persistence-failed', [...blockingFindings.keys()]),
+        findings: [],
+        undecided: [],
+        refused: [],
+      };
+    }
     const route = routeTypedPrdAuditOverScope(
       typed.report,
       typed.relations,
-      decisions.kind === 'valid' ? decisions.state.decisions : [],
-      prdWideningCasesForState(cases.state),
+      refreshedDecisions.kind === 'valid' ? refreshedDecisions.state.decisions : [],
+      caseRows,
     );
     // D8: recorded decisions project into the verdict artifact whichever way
     // the route went. A halted route carries the same findings — including the
@@ -5232,6 +5434,33 @@ export class Conductor {
           defects,
         };
       }
+    }
+    // Emit only after the derived disposition is durably projected.  The
+    // identity binds criterion plus immutable evidence, so reused display
+    // numbers cannot collapse independent behaviors in reporting.
+    const pendingCriteria =
+      route.kind === 'halt' ? new Set(route.undecided.map((finding) => finding.criterion)) : new Set<string>();
+    for (const finding of route.kind === 'none' ? [] : route.findings) {
+      const decision = finding.decision;
+      // Within-intent and outside-harmless observations are recorded by the
+      // router as non-blocking. They are not operator stops and therefore do
+      // not participate in the policy-observation coverage denominator.
+      if (decision === undefined && !pendingCriteria.has(finding.criterion)) continue;
+      await this.events.emit({
+        type: 'prd_policy_finding_observed',
+        findingId: createHash('sha256').update(`${finding.criterion}\u0000${finding.summary}`).digest('hex'),
+        criterion: finding.criterion,
+        outcome:
+          decision === 'accept'
+            ? finding.operator === 'ai-conductor-policy-engine'
+              ? 'policy-accept'
+              : 'manual-accept'
+            : decision === 'refuse'
+              ? finding.operator === 'ai-conductor-policy-engine'
+                ? 'policy-refuse'
+                : 'manual-refuse'
+              : 'pending',
+      });
     }
     return route;
   }
@@ -18554,7 +18783,33 @@ export class Conductor {
                 // review === 'auto' → shouldPrompt stays false.
 
                 if (shouldPrompt) {
-                  reviewResult = await this.onReviewArtifacts(step.name, unapproved);
+                  reviewResult = await this.onReviewArtifacts(step.name, unapproved, async (file, content) => {
+                    // Foreground checkouts do not necessarily have a linked
+                    // worktree identity. Receipt capture is supplementary to
+                    // approval, so an ineligible store must not change the
+                    // operator's terminal decision.
+                    const approvalTarget = await resolveDirectPolicyApprovalTarget(this.projectRoot);
+                    if (approvalTarget === null) return;
+                    const identity = await resolveDaemonOwner(
+                      await readMachineOwnerConfig(),
+                      this.gh,
+                      this.projectRoot,
+                    );
+                    const targetRevision = await currentCommitSha(this.projectRoot);
+                    if (!identity.resolved || !targetRevision) {
+                      throw new Error('Direct artifact approval requires a resolved operator and target revision.');
+                    }
+                    await recordDirectPolicyArtifactApproval({
+                      projectRoot: this.projectRoot,
+                      step: step.name,
+                      file,
+                      content,
+                      operator: identity.id,
+                      targetRevision,
+                      now: new Date(),
+                      target: approvalTarget,
+                    });
+                  });
                 }
 
                 if (reviewResult === 'rejected') {
