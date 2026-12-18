@@ -10,6 +10,8 @@ and child 5 (the leaf, `feat/daemon-demo`) first adds `src/client/art/manifest.t
 n's position in a routing round. A "taskless obligation" is a `manual_test` FAIL or a post-region
 custom-step kickback, which appends no task.
 
+For stacked repairs, the host-branch checkout, commit authorization, host exit restack and prerequisite reroute criteria below apply to host-executed rounds. In opted-in audit rounds the same host keeps its gates on the leaf, with owner-bound commits and deferred exit as specified in [leaf execution](execute-routed-late-gate-repairs-on-the-stack-leaf.md). Pending leaf placement blocks base refresh, rebase and publication. Other criteria remain in force.
+
 ## Story 1: A routed host whose only work is a taskless obligation runs BUILD with its retry hint
 
 **Requirement:** Desired outcome 2; `adr-2026-10-12-routed-whole-feature-repair` decisions 1 and 7; `adr-2026-07-13-kickback-build-no-op-escalation` D1

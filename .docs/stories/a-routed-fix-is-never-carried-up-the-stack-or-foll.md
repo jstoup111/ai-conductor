@@ -48,6 +48,8 @@ Terms used below:
 - **Leaf gates:** the leaf's whole-feature gates: `prd_audit`, `architecture_review_as_built`,
   `manual_test`, and post-region custom steps.
 
+For stacked repairs, the host-branch checkout, commit authorization, host exit restack and prerequisite reroute criteria below apply to host-executed rounds. In opted-in audit rounds the same host keeps its gates on the leaf, with owner-bound commits and deferred exit as specified in [leaf execution](execute-routed-late-gate-repairs-on-the-stack-leaf.md). Pending leaf placement blocks base refresh, rebase and publication. Other criteria remain in force.
+
 ## Story 1: A passing host leaves through one exit restack that carries its fix up
 
 **Requirement:** Scope outcome 1; ADR decision 13

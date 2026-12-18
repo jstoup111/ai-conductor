@@ -5,6 +5,8 @@
 Hotfix, technical track. The silent exit #3436 reported was removed by #3470; this story closes the
 remaining gap, an undetected disagreement that drops the routed repair.
 
+For stacked repairs, the host-branch checkout, commit authorization, host exit restack and prerequisite reroute criteria below apply to host-executed rounds. In opted-in audit rounds the same host keeps its gates on the leaf, with owner-bound commits and deferred exit as specified in [leaf execution](execute-routed-late-gate-repairs-on-the-stack-leaf.md). Pending leaf placement blocks base refresh, rebase and publication. Other criteria remain in force.
+
 ## Story 1: A host closure moved off its round's pin halts with a working recovery
 
 **Requirement:** #3436 desired outcomes 1, 2 and 4; adr-2026-10-12-routed-whole-feature-repair (routed repair base pinned at region entry)

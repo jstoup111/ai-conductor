@@ -91,6 +91,8 @@ Verified facts at the spec base (paths relative to `src/conductor/src/engine/`):
 
 ## Decision
 
+> **Amended 2026-12-17 by #3653:** Decisions 5–13 retain the host-branch flow for ordinary rounds. Opted-in audit rounds instead pin the leaf, retain the host region and close with deferred placement without restack. See adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.
+
 Option B′. Machinery does the bookkeeping, and judgement is used only where the question is one
 (CLAUDE.md design principle).
 

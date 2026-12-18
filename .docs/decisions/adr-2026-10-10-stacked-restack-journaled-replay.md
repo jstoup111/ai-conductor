@@ -106,6 +106,8 @@ Operator decisions (2026-10-10):
 
 ## Decision
 
+> **Amended 2026-12-17 by #3653:** Deferred audit exits request no restack. Pending intervals prevent base refresh and replay from changing their history. See adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.
+
 1. **Only stacked features enter the restack. N=1 keeps `performRebase`.**
    - **Scope.** The restack planner runs only when the feature has durable child state
      (`hasDurableChildState`).

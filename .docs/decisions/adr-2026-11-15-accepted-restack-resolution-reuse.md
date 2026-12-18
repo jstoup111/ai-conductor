@@ -6,6 +6,8 @@
 
 ## Context
 
+> **Amended 2026-12-17 by #3653:** The November 8 fold ADR was withdrawn by #3778. Only opted-in audit rounds skip exit restacks here. #3860 owns publication placement. See adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.
+
 #3632 requests comprehensive conflict prevention, reuse, safe deterministic resolution, and reporting. The operator selected Approach A without a small-model tier and approved the component boundaries and six architecture-review conditions. #3599 remains open and describes reuse across an aborted operation; this work covers that outcome. #3628 is closed; its scheduling concern is governed by `adr-2026-11-08-routed-audit-fixes-fold-onto-owners-before-publish` and is not reimplemented here.
 
 Verified source: `resumePlanned` already skips non-pending journal children; `consumeRecordedResolution` handles operator-recorded tips and checks range and parent-tree identity; `replayChildRange` applies selected bookkeeping rules; `checkResolvedTipOwnership` constrains paths but does not prove semantic equivalence. The uncovered architectural concern is automatic accepted-result persistence beyond an individual journal's abort, and a shared acceptance boundary for normal execution and recovery.

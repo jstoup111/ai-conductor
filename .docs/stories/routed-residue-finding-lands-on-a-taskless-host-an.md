@@ -1,5 +1,9 @@
 **Status:** Accepted
 
+For stacked repairs, the host-branch checkout, commit authorization, host exit restack and prerequisite reroute criteria below apply to host-executed rounds. In opted-in audit rounds the same host keeps its gates on the leaf, with owner-bound commits and deferred exit as specified in [leaf execution](execute-routed-late-gate-repairs-on-the-stack-leaf.md). Pending leaf placement blocks base refresh, rebase and publication. Other criteria remain in force.
+
+
+
 # Stories: A routed finding lands on the host that owns its task, and a no-op host does not stop the round (#3590)
 
 Technical track; no PRD. Acceptance criteria derive from #3590's desired outcomes, the

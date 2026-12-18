@@ -157,6 +157,8 @@ unreachable, because a merge needs an approval and green checks first, but top-d
 
 ## Decision
 
+> **Amended 2026-12-17 by #3653:** Before any publication transition or retry, refuse active or deferred leaf repairs and unreadable placement evidence. See adr-2026-12-17-opt-in-leaf-execution-for-routed-audits.
+
 Option B, with engine-rendered child bodies and the leaf draft opened at SHIP entry as today.
 
 1. **Durable child state, not the flag, decides stack publication; every other feature is
