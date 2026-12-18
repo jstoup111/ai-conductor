@@ -1855,10 +1855,13 @@ export async function performRebase(
   ): Promise<RebaseOutcome | undefined> => {
     const restoration = await verifyAutostashRestoration(git, result);
     if (restoration.ok) return undefined;
+    const quarantineDetail = quarantine
+      ? `; quarantine directory: ${quarantine.directory}; quarantined paths: ${quarantine.paths.join(', ')}`
+      : '';
     return attachReplaySeed({
       kind: 'conflict_halt',
       conflicts: restoration.conflicts,
-      reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}`,
+      reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}${quarantineDetail}`,
       resumeShape: 'completed-rebase',
       ...(quarantine === undefined ? {} : { quarantine }),
       ...(replayStart.flatten
