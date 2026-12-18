@@ -508,4 +508,76 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
       vi.useRealTimers();
     }
   });
+
+  // Covers: S1.4
+  it('rejects feature events after collection by disconnect or drain timeout', async () => {
+    const collect = async (mode: 'disconnect' | 'timeout') => {
+      const root = await mkdtemp(join(tmpdir(), 'executor-child-'));
+      roots.push(root);
+      const rootEvents = new ConductorEventEmitter();
+      const featureSteps: string[] = [];
+      const visualizerSteps: string[] = [];
+      let dispatchEnds = 0;
+      let visualizerStops = 0;
+      rootEvents.on('step_started', (event) => {
+        if (forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
+      });
+      rootEvents.on('feature_dispatch_ended', () => dispatchEnds += 1);
+      const broker = createExecutorBroker({
+        rateLimitEpisode: episodeFixture().episode,
+        providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+        worktreeLifecycle: new WorktreeLifecycleQueue(),
+        rootEvents,
+        featureLogFor: () => () => {},
+        attachFeatureOtelVisualizer: (_context, events) => {
+          events.on('step_started', (event) => visualizerSteps.push(event.step));
+          return () => { visualizerStops += 1; };
+        },
+      });
+      let child!: FixtureChild;
+      const executor = createChildProcessFeatureExecutor({
+        projectRoot: root,
+        engineDirForOrder: () => join(root, 'engine'),
+        supervisorEngineVersionId: VERSION,
+        rootEvents,
+        teardownTimeoutMs: 20,
+        attachBroker: (slug, port, workOrder) => broker.attach(slug, port, workOrder),
+        fork: () => (child = new FixtureChild()),
+      });
+      const result = executor.execute(ORDER);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      child.port.send({ kind: 'hello', protocolVersion: EXECUTOR_PROTOCOL_VERSION, engineVersionId: VERSION });
+      child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'build', index: 0 } });
+      await Promise.resolve();
+      expect(featureSteps).toEqual(['build']);
+      expect(visualizerSteps).toEqual(['build']);
+
+      if (mode === 'disconnect') {
+        child.exit(true);
+        await Promise.resolve();
+        child.port.disconnect?.();
+      } else {
+        vi.useFakeTimers();
+        child.exit(true);
+        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(20);
+      }
+      await result;
+      child.port.send({ kind: 'event', scope: 'feature', payload: { type: 'step_started', step: 'test_suite', index: 1 } });
+      child.port.disconnect?.();
+      if (mode === 'timeout') await vi.advanceTimersByTimeAsync(20);
+      expect(featureSteps).toEqual(['build']);
+      expect(visualizerSteps).toEqual(['build']);
+      expect(visualizerStops).toBe(1);
+      expect(dispatchEnds).toBe(1);
+      if (mode === 'timeout') vi.useRealTimers();
+    };
+
+    try {
+      await collect('disconnect');
+      await collect('timeout');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
