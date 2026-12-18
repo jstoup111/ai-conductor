@@ -24,7 +24,9 @@ async function registeredRepositoryFixture(prefix: string, options: { commitTrac
   }
   await writeFile(
     registryPath,
-    JSON.stringify([{ schemaVersion: 1, name: 'demo', path: root, status: 'registered', registeredAt: '2026-11-20T00:00:00.000Z' }]),
+    JSON.stringify([
+      { schemaVersion: 1, name: 'demo', path: root, status: 'registered', registeredAt: '2026-11-20T00:00:00.000Z' },
+    ]),
   );
   return {
     root,
@@ -147,7 +149,9 @@ describe('compose checkpoint CLI', () => {
 
   // Covers: S2.1, S2.2
   it('refuses unavailable branch changes without acceptance side effects, then accepts after branch recovery', async () => {
-    const fixture = await registeredRepositoryFixture('engineer-cli-checkpoint-branch-recovery-', { commitTrack: true });
+    const fixture = await registeredRepositoryFixture('engineer-cli-checkpoint-branch-recovery-', {
+      commitTrack: true,
+    });
     const { root } = fixture;
     const worktree = join(root, '.worktrees', 'demo');
     const output: string[] = [];
