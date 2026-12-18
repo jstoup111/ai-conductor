@@ -36,6 +36,8 @@ import {
   runTier1,
   makeGitRunner,
   assertNeverRebaseOutcome,
+  capturePausedAutostash,
+  verifyAutostashRestoration,
 } from './rebase.js';
 import { execa } from 'execa';
 import type { WorktreeLifecycleQueue } from './worktree.js';
@@ -1250,6 +1252,13 @@ export async function resolveConflictingPr(
     const rebaseAttempt = replayStart.result;
     const replaySubjects = replayStart.expectedSubjects ?? subjectsBefore;
     if (rebaseAttempt.exitCode === 0) {
+      const restoration = await verifyAutostashRestoration(git, rebaseAttempt);
+      if (!restoration.ok) {
+        const reason = `autostash restoration could not be verified after replay completed: ${restoration.reason}`;
+        await escalate(prUrl, 'rebase-error', reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
+        logOutcome(log, prUrl, 'rebase-error', 'escalated');
+        return { kind: 'escalated' };
+      }
       log(`${prUrl}: rebase completed without conflicts; verifying before publication`);
     } else {
       // Check for actual conflicted files
@@ -1269,9 +1278,35 @@ export async function resolveConflictingPr(
 
       // Rebase paused with conflicts — enter resolution pipeline
 
+      // The autostash state is removed by a successful --continue.  Keep the
+      // identity before deterministic resolution so a completed continuation
+      // cannot reach Tier 2, guards, suite, or publication unchecked.
+      const pausedAutostash = await capturePausedAutostash(git, worktreePath);
+      if (pausedAutostash.failure) {
+        await escalate(prUrl, 'rebase-error', pausedAutostash.failure, {
+          runGh: deps.runGh, operations, cwd: repoCwd, log,
+        });
+        logOutcome(log, prUrl, 'rebase-error', 'escalated');
+        return { kind: 'escalated' };
+      }
+
       // Stage 1: Deterministic .docs/ resolution
       const tier1Result = await runTier1(git, worktreePath);
       log(`${prUrl}: tier1 resolved ${tier1Result.resolved.length} file(s); ${tier1Result.remaining.length} remain`);
+
+      if (!(await rebaseStateActive(git, worktreePath))) {
+        const restoration = await verifyAutostashRestoration(
+          git,
+          { exitCode: 0, stdout: '', stderr: '' },
+          pausedAutostash.stashId,
+        );
+        if (!restoration.ok) {
+          const reason = `autostash restoration could not be verified after replay completed: ${restoration.reason}`;
+          await escalate(prUrl, 'rebase-error', reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
+          logOutcome(log, prUrl, 'rebase-error', 'escalated');
+          return { kind: 'escalated' };
+        }
+      }
 
       // Stage 2: Assistant dispatch for remaining conflicts
       let tier2Outcome: RebaseOutcome | null = null;

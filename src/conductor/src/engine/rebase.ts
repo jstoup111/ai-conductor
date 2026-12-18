@@ -578,6 +578,7 @@ export async function conflictedFiles(git: GitRunner): Promise<string[]> {
 export async function verifyAutostashRestoration(
   git: GitRunner,
   replay: GitResult,
+  savedAutostash?: string,
 ): Promise<{ ok: true } | { ok: false; conflicts: string[]; reason: string }> {
   const index = await git(['diff', '--name-only', '-z', '--diff-filter=U']);
   if (index.exitCode !== 0) {
@@ -585,7 +586,7 @@ export async function verifyAutostashRestoration(
   }
   const conflicts = index.stdout.split('\0').filter(Boolean);
   const output = `${replay.stdout}\n${replay.stderr}`;
-  const created = [...output.matchAll(/^Created autostash:\s*([0-9a-f]+)\s*$/gim)].at(-1)?.[1];
+  const created = savedAutostash ?? [...output.matchAll(/^Created autostash:\s*([0-9a-f]+)\s*$/gim)].at(-1)?.[1];
   const restorationFailed = /(?:Applying autostash resulted in conflicts|could not apply autostash)/i.test(output);
 
   if (!created) {
@@ -604,7 +605,9 @@ export async function verifyAutostashRestoration(
   if (!/^[0-9a-f]+$/i.test(created)) {
     return { ok: false, conflicts, reason: 'could not verify the reported autostash object ID' };
   }
-  const resolved = await git(['rev-parse', '--verify', `${created}^{commit}`]);
+  const resolved = savedAutostash === undefined
+    ? await git(['rev-parse', '--verify', `${created}^{commit}`])
+    : { exitCode: 0, stdout: savedAutostash, stderr: '' };
   const stashId = resolved.exitCode === 0 ? resolved.stdout.trim() : '';
   if (!/^[0-9a-f]{40,}$/i.test(stashId)) {
     return { ok: false, conflicts, reason: 'could not resolve the reported autostash object ID' };
@@ -624,6 +627,37 @@ export async function verifyAutostashRestoration(
     return { ok: false, conflicts, reason: details.join('; ') };
   }
   return { ok: true };
+}
+
+/**
+ * Capture the autostash identity while a rebase is paused.  `autostash` is
+ * removed with the rebase state, so continuation must read it before asking a
+ * resolver to run `git rebase --continue`.
+ */
+export async function capturePausedAutostash(
+  git: GitRunner,
+  projectRoot: string,
+): Promise<{ stashId?: string; failure?: string }> {
+  for (const name of ['rebase-merge/autostash', 'rebase-apply/autostash']) {
+    const pathResult = await git(['rev-parse', '--git-path', name]);
+    if (pathResult.exitCode !== 0 || !pathResult.stdout.trim()) continue;
+    const candidatePath = pathResult.stdout.trim();
+    try {
+      const candidate = (await readFile(isAbsolute(candidatePath) ? candidatePath : join(projectRoot, candidatePath), 'utf8')).trim();
+      if (!candidate) continue;
+      if (!/^[0-9a-f]+$/i.test(candidate)) {
+        return { failure: 'could not verify the saved autostash object ID before continuation' };
+      }
+      const resolved = await git(['rev-parse', '--verify', `${candidate}^{commit}`]);
+      const stashId = resolved.exitCode === 0 ? resolved.stdout.trim() : '';
+      return /^[0-9a-f]{40,}$/i.test(stashId)
+        ? { stashId }
+        : { failure: 'could not resolve the saved autostash object ID before continuation' };
+    } catch {
+      // A missing state file is normal for the other rebase backend.
+    }
+  }
+  return {};
 }
 
 /**
@@ -2457,6 +2491,19 @@ async function resolveRebaseConflictsInner(
     return conflictOutcome;
   }
 
+  // This file disappears when a resolver completes the rebase.  Capture its
+  // identity now so the completed-replay postcondition can still prove that
+  // saved work was restored before any retry, translation, or guard.
+  const pausedAutostash = await capturePausedAutostash(git, projectRoot);
+  if (pausedAutostash.failure) {
+    return {
+      kind: 'conflict_halt',
+      conflicts: conflictOutcome.kind === 'conflict_halt' ? conflictOutcome.conflicts : [],
+      reason: pausedAutostash.failure,
+      resumeShape: 'completed-rebase',
+    };
+  }
+
   // The rebase state retains ORIG_HEAD while paused: it is the feature tip
   // before replay began (the clean path's `preTree`). Its merge-base with
   // `onto` is the base before the advance (the clean path's `mergeBase`), so
@@ -2536,6 +2583,21 @@ async function resolveRebaseConflictsInner(
     // result.resolved === true — check whether the rebase actually finished.
     const stillActive = await rebaseStateActive(git, projectRoot);
     const currentConflicts = await conflictedFiles(git);
+    if (!stillActive) {
+      const restoration = await verifyAutostashRestoration(
+        git,
+        { exitCode: 0, stdout: '', stderr: '' },
+        pausedAutostash.stashId,
+      );
+      if (!restoration.ok) {
+        return {
+          kind: 'conflict_halt',
+          conflicts: restoration.conflicts,
+          reason: `autostash restoration could not be verified after replay completed: ${restoration.reason}`,
+          resumeShape: 'completed-rebase',
+        };
+      }
+    }
     if (stillActive || currentConflicts.length > 0) {
       // Rebase did NOT complete — count as a failed attempt and retry.
       continue;
@@ -2726,6 +2788,9 @@ export async function runGatedRebaseResolution(opts: {
 }): Promise<RebaseOutcome> {
   const { git, projectRoot, outcome, cap, resolve, translateAfterRebase, onAttempt, onSettled } = opts;
   if (outcome.kind !== 'conflict_halt') return outcome;
+  // A replay which has already completed but failed its restoration
+  // postcondition has no paused rebase for a resolver to advance.
+  if (outcome.resumeShape === 'completed-rebase') return outcome;
   if (cap <= 0 || !resolve) return outcome;
 
   let attempt = 0;

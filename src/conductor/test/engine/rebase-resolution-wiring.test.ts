@@ -491,6 +491,43 @@ describe('runRebaseStep wiring — gated resolution sub-loop (daemon:true, real 
     expect(halt).not.toContain('git rebase --continue');
   });
 
+  it('keeps a completed autostash restoration halt out of both finish and re-kick resolvers', async () => {
+    const restorationHalt: RebaseOutcome = {
+      kind: 'conflict_halt',
+      conflicts: ['saved.ts'],
+      reason: `autostash restoration could not be verified after replay completed: affected paths: saved.ts; saved autostash: ${'a'.repeat(40)}`,
+      resumeShape: 'completed-rebase',
+    };
+    const resolver = vi.fn<StepRunner['resolveRebaseConflict']>();
+    const resolutionEvents: string[] = [];
+    events.on('rebase_resolution_attempt', () => resolutionEvents.push('attempt'));
+    events.on('rebase_resolution_exhausted', () => resolutionEvents.push('exhausted'));
+    events.on('rebase_resolution_succeeded', () => resolutionEvents.push('succeeded'));
+    const runner: StepRunner = { run: vi.fn().mockResolvedValue({ success: true }), resolveRebaseConflict: resolver };
+    const conductor = new Conductor({
+      stateFilePath: statePath, stepRunner: runner, events, projectRoot: repo, daemon: true, mode: 'auto', fromStep: 'rebase',
+      performRebase: vi.fn().mockResolvedValue(restorationHalt),
+    });
+    await conductor.run();
+    const finishHalt = await readFile(join(repo, '.pipeline/HALT'), 'utf8');
+    expect(finishHalt).toContain(`saved autostash: ${'a'.repeat(40)}`);
+    expect(finishHalt).not.toContain('git rebase --continue');
+    expect(resolver).not.toHaveBeenCalled();
+    expect(resolutionEvents).toEqual([]);
+
+    await rm(join(repo, '.pipeline/HALT'), { force: true });
+    await writeFile(join(repo, REKICK_SENTINEL), 'rekick\n');
+    await expect(resumeRebaseFirst({
+      worktreePath: repo, localBase: 'main', events, ranManualTest: false, resolveAttempts: 3,
+      resolveConflict: resolver, performRebase: vi.fn().mockResolvedValue(restorationHalt),
+    })).resolves.toBe('halted');
+    const rekickHalt = await readFile(join(repo, '.pipeline/HALT'), 'utf8');
+    expect(rekickHalt).toContain(`saved autostash: ${'a'.repeat(40)}`);
+    expect(rekickHalt).not.toContain('git rebase --continue');
+    expect(resolver).not.toHaveBeenCalled();
+    expect(resolutionEvents).toEqual([]);
+  });
+
   // ── Test 4 ───────────────────────────────────────────────────────────────
 
   it('rebase_resolution_attempt event emitted with correct {index, cap} on at least one attempt', async () => {
