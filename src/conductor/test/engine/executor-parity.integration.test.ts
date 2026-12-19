@@ -380,7 +380,9 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
         rootEvents.on('step_started', (event) => {
           if (event.type === 'step_started' && forwardedFeatureOf(event) === ORDER.slug) featureSteps.push(event.step);
         });
-        rootEvents.on('feature_dispatch_ended', () => order.push('dispatch-ended'));
+        rootEvents.on('feature_dispatch_ended', () => {
+          order.push('dispatch-ended');
+        });
         return {
           attachFeatureOtelVisualizer: (_context, events) => {
             events.on('step_started', (event) => {
@@ -389,7 +391,9 @@ describe('child executor lifecycle with literal clean, rate-limited, and halted 
                 order.push(`event:${event.step}`);
               }
             });
-            return () => order.push('visualizer-stopped');
+            return () => {
+              order.push('visualizer-stopped');
+            };
           },
         };
       },
