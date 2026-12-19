@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "daemon-exits-with-code-1-and-leaves-no-error-in-an",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:19:49.881Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+          "sha256": "3736cd159ee4c0a139785701373688d3a1711257a0c485acb2f3af545527888c"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-19T18:19:49.881Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Product, running supervisor only. Operator approved pre-lock waiver on all three outcomes."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "3736cd159ee4c0a139785701373688d3a1711257a0c485acb2f3af545527888c"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-19T18:19:49.881Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3763"
+}
