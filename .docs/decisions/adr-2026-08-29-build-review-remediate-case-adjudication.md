@@ -282,6 +282,8 @@ of an adjudicated case rather than reopening an unbounded route.
 
 > **Amended 2026-10-20 by #3271:** A binding to a carry-eligible case classifies as `carry` before any repeat, regression, deferral-reuse or decision-stop rule applies, including the 2026-10-19 (#3292) explicit-rebind regression halt. It settles with no halt, no effect and no charge (adr-2026-10-20-operator-acceptance-is-durable-case-state D3). An act case whose effect is `failed` or `reserved` may now retire when every source is covered or no longer raised on a mechanically healthy lap (adr-2026-10-20-operator-acceptance-is-durable-case-state D5).
 
+> **Amended 2026-12-16 by #3519:** The successor mixed-lap decision D5 now permits a normally charged successor for an explicitly narrowed attempted open repair. The original counts toward the same three applied attempts. All other open repeats retain D7. This cross-reference leaves the superseded status unchanged.
+
 ### D8 — The effective verdict is derived only after required effects settle
 
 The effective result is:

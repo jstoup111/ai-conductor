@@ -330,6 +330,12 @@ actual first-time BUILD route still increments the cumulative convergence bound.
 > and cannot reach the D5.10 recurrence-limit halt or the D5.14 repeat halt. Exact-id settlement and
 > every recurrence rule are unchanged for findings that are still live (D7 below).
 
+> **Amended 2026-12-16 by #3519:** D5.12–D5.15 also admit a narrowly defined open-case transfer. The operator approved the following scope.
+>
+> - **D5.16 — Evidence.** After ordinary admission, an explicit act binding to an open act case with applied action and recorded BUILD attempt may retain the existing reRaise declaration. The judge must identify the repaired portion and the strictly smaller remainder of the same complaint in the reason for residual-gap. Only that explicit verdict with a nonblank bounded reason permits transfer. Validate structure mechanically. Never infer progress from text matching or changed identifiers. Missing or repeat verdicts keep the already-attempted halt. Malformed input follows validation. Preserve resolved-case defaults and regression handling, carry, deferral, refutation and ordinary unbound recurrence.
+> - **D5.17 — Transfer.** Count distinct applied actions across the bound owner and required exact-source ancestry, including the original. At three, keep the recurrence-limit halt with binding evidence and recovery. Below three, use the October 20 D5 atomic handoff. A lease recheck must prevent stale or competing transfers. The linked successor uses normal action reservation, work order, charge and cumulative limits. Replaying the same transfer reuses its successor and effect. A superseded owner cannot start a competing successor or reset the count.
+> - **D5.18 — Grants.** Commit the retry grant occurrence with successful action application through the existing case outbox. Extend remediation_effect_applied for these actions with predecessor ID, successor case ID, one-based applied lineage count and stable event identity. Drain through the existing event spine. Suppress duplicate direct emission for these grants. Reservation, refusal and exhausted budgets grant nothing.
+
 ### D6 — Deferred-finding issue filing is opt-in; an unfiled deferral finalizes as recorded
 
 > **Amended 2026-11-21 by #3265:** The predecessor's D6 **Defer** effect filed every deferral as a
