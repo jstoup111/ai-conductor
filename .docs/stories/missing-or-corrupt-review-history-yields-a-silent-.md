@@ -1,6 +1,6 @@
-# Review history recovery
-
 **Status:** Accepted
+
+# Review history recovery
 
 ## Story 1: Prove first use
 

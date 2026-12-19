@@ -68,7 +68,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T18:21:12.878Z",
+      "at": "2026-12-19T18:21:34.227Z",
       "artifacts": [
         {
           "path": ".docs/stories/as-built-review-receives-bounded-inputs-and-return.md",
@@ -80,7 +80,7 @@
         },
         {
           "path": ".docs/stories/missing-or-corrupt-review-history-yields-a-silent-.md",
-          "sha256": "e4249060e3950a8723135e6121abb70f03fe3d19b757cde1f2b78ef32c618210"
+          "sha256": "3b303d656797eaceb7565e685507c1f77efbe16baacba316377ac8cbaa96ec0d"
         }
       ]
     }
@@ -133,7 +133,7 @@
       },
       {
         "path": ".docs/stories/missing-or-corrupt-review-history-yields-a-silent-.md",
-        "sha256": "e4249060e3950a8723135e6121abb70f03fe3d19b757cde1f2b78ef32c618210"
+        "sha256": "3b303d656797eaceb7565e685507c1f77efbe16baacba316377ac8cbaa96ec0d"
       }
     ]
   },
@@ -179,6 +179,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:21:12.879Z"
+    "at": "2026-12-19T18:21:34.227Z"
   }
 }
