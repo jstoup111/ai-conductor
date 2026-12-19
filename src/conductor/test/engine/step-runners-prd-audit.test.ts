@@ -415,7 +415,7 @@ describe('PRD audit typed provider dispatch', () => {
   });
 
   // Covers: task:11
-  it('reports a replay-driven full audit dispatch with its full scope and reason', async () => {
+  it('does not replace the replay transition full audit outcome', async () => {
     const root = await fixture();
     const events = new ConductorEventEmitter();
     const assignments: unknown[] = [];
@@ -446,14 +446,7 @@ describe('PRD audit typed provider dispatch', () => {
     const result = await full.runner.run('prd_audit', { complexity_tier: 'S' });
 
     expect(result.success, result.output).toBe(true);
-    expect(assignments).toEqual([
-      expect.objectContaining({
-        gate: 'prd_audit',
-        owner: { kind: 'feature' },
-        scope: 'full',
-        reason: 'no complete prior audit',
-      }),
-    ]);
+    expect(assignments).toEqual([]);
   });
 
   it('regrades every requirement-dependent criterion then persists unowned intent findings from a full audit', async () => {

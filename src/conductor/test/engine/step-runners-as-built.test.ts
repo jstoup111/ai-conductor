@@ -175,7 +175,7 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     });
   });
 
-  it('reports a replay-driven full as-built dispatch with its full scope and reason', async () => {
+  it('does not replace the replay transition full as-built outcome', async () => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-full-replay-'));
     dirs.push(projectDir);
     buildProjection.mockResolvedValue({ ok: true, projection });
@@ -210,14 +210,7 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       complexity_tier: 'M',
     });
 
-    expect(assignments).toEqual([
-      expect.objectContaining({
-        gate: 'architecture_review_as_built',
-        owner: { kind: 'feature' },
-        scope: 'full',
-        reason: 'no retainable prior approval',
-      }),
-    ]);
+    expect(assignments).toEqual([]);
   });
 
   it('writes the Codex schema under the invocation scratch home and removes it after dispatch', async () => {

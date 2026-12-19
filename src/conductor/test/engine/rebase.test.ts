@@ -1423,9 +1423,15 @@ describe('engine/rebase — applyRebaseVerdicts (FR-4/FR-5)', () => {
     });
 
     expect(invalidated).not.toContain('build');
-    // Audit/as-built publish only after their runner accepts the actual
-    // assignment; the transition must not claim a provisional full scope.
-    expect(invalidated.sort()).toEqual(['build_review', 'test_suite']);
+    // The applied transition reports every invalidation and its rejection
+    // reason. A runner may add a later subset event only after it accepts a
+    // bounded inventory.
+    expect(invalidated.sort()).toEqual([
+      'architecture_review_as_built',
+      'build_review',
+      'prd_audit',
+      'test_suite',
+    ]);
   });
 
   it('Task 9: emits rebase_gate_preserved for each preserved gate with its non-empty declared surface and empty matched delta', async () => {
@@ -1494,8 +1500,7 @@ describe('engine/rebase — applyRebaseVerdicts (FR-4/FR-5)', () => {
     await emitGateInvalidationEvents(events, outcome, true);
 
     const byGate = Object.fromEntries(invalidated.map((event) => [event.gate, event.matchedPaths]));
-    // The PRD runner reports these inputs with its accepted assignment.
-    expect(byGate.prd_audit).toBeUndefined();
+    expect(byGate.prd_audit).toEqual(['.docs/stories/feature.md', '.docs/specs/feature.md']);
   });
 
   it('emits the applied replay decision rather than recomputing a legacy preservation set', async () => {
@@ -1627,7 +1632,12 @@ describe('engine/rebase — applyRebaseVerdicts (FR-4/FR-5)', () => {
       reverified: [],
     });
 
-    expect(seen.sort()).toEqual(['build_review', 'test_suite']);
+    expect(seen.sort()).toEqual([
+      'architecture_review_as_built',
+      'build_review',
+      'prd_audit',
+      'test_suite',
+    ]);
   });
 
   it('Task 6: delta-aware — feature runtime source changed → all judged gates invalidated including audits', async () => {

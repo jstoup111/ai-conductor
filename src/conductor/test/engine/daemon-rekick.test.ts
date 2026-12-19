@@ -4122,6 +4122,22 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
       {
         type: 'rebase_gate_invalidated',
         gate: 'prd_audit',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'missing-or-incompatible-coverage',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'architecture_review_as_built',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'missing-or-incompatible-coverage',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'prd_audit',
         matchedPaths: ['<scoped prd_audit assignment>'],
         owner: { kind: 'feature' },
         reason: 'replay retained independent criteria',

@@ -3407,16 +3407,15 @@ export type RebaseReplayEventOwner = { readonly kind: 'feature' | 'child'; reado
 /**
  * Record the assignment a replay-invalidated review gate actually dispatched.
  *
- * The rebase path defers these two gates because only their runner knows
- * whether the reopening narrows to a subset or covers the whole inventory.
- * The runner therefore reports every replay-driven dispatch, full or subset,
- * exactly once, with the scope and reason it applied.
+ * The replay transition has already reported its full-scope applied decision
+ * and evidence reason. A runner can add one correlated event only after it
+ * proves that the current inventory permits a narrower assignment.
  */
-export async function emitAcceptedReplayAssignment(
+export async function emitAcceptedScopedReplayAssignment(
   events: ConductorEventEmitter | undefined,
   projectRoot: string,
   gate: 'prd_audit' | 'architecture_review_as_built',
-  assignment: { readonly scope: 'subset' | 'full'; readonly reason: string },
+  reason: 'replay retained independent criteria' | 'replay retained independent obligations',
 ): Promise<void> {
   const pendingReplay = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
   if (pendingReplay?.status !== 'applied' || !pendingReplay.transition.invalidated.includes(gate)) return;
@@ -3424,20 +3423,10 @@ export async function emitAcceptedReplayAssignment(
     type: 'rebase_gate_invalidated',
     gate,
     owner: { kind: 'feature' },
-    matchedPaths: [`<${assignment.scope === 'subset' ? 'scoped' : 'full'} ${gate} assignment>`],
-    scope: assignment.scope,
-    reason: assignment.reason,
+    matchedPaths: [`<scoped ${gate} assignment>`],
+    scope: 'subset',
+    reason,
   });
-}
-
-/** Record that a replay-invalidated review gate accepted a bounded assignment. */
-export async function emitAcceptedScopedReplayAssignment(
-  events: ConductorEventEmitter | undefined,
-  projectRoot: string,
-  gate: 'prd_audit' | 'architecture_review_as_built',
-  reason: 'replay retained independent criteria' | 'replay retained independent obligations',
-): Promise<void> {
-  await emitAcceptedReplayAssignment(events, projectRoot, gate, { scope: 'subset', reason });
 }
 
 function isAppliedRebaseGateDecision(
@@ -3495,7 +3484,7 @@ export async function emitGateInvalidationEvents(
     // surface projection is not.  Reuse the preservation placeholder rather
     // than creating a parallel observability channel.
     for (const gate of (application?.kickedBack ?? []).filter(
-      (gate) => GATE_SURFACE[gate] !== undefined && gate !== 'prd_audit' && gate !== 'architecture_review_as_built',
+      (gate) => GATE_SURFACE[gate] !== undefined,
     )) {
       if (!preverifiedPreserved.some((preserved) => preserved.gate === gate)) {
         await events.emit({
@@ -3538,16 +3527,7 @@ export async function emitGateInvalidationEvents(
   // therefore no rebase_gate_invalidated event shape. Emit only surface-map
   // gates here; attempting to project BUILD used an undefined key and turned
   // an otherwise successful rebase into a HALT.
-  for (const gate of invalidated.filter(
-    (gate) =>
-      GATE_SURFACE[gate] !== undefined &&
-      // Review assignments can narrow only when their runner accepts the
-      // current inventory. Let that dispatch publish the actual scope rather
-      // than reporting a provisional full transition followed by a second,
-      // uncorrelated subset event.
-      gate !== 'prd_audit' &&
-      gate !== 'architecture_review_as_built',
-  )) {
+  for (const gate of invalidated.filter((gate) => GATE_SURFACE[gate] !== undefined)) {
     if (preservationBases.has(gate as StepName)) continue;
     // The generic kickback is the lifecycle occurrence consumed by existing
     // kickback observers; emit it from this shared applied-result path so
