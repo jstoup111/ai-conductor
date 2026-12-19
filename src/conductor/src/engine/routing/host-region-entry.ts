@@ -47,6 +47,7 @@ import {
   assertNever,
   isDerivedAlreadyCompleteHost,
   type RouteRecord,
+  type RouteExecution,
   type RoutedObligation,
   type RoundId,
 } from './route-types.js';
@@ -899,6 +900,7 @@ export async function resolveHostEntryTarget(
   git: GitRunner,
   slug: string,
   host: ChildId,
+  execution: RouteExecution = 'host',
 ): Promise<
   | { readonly target: ChildLifecycleTarget; readonly pinnedBase: CommitSha; readonly tree: CommitSha }
   | { readonly detail: string }
@@ -915,8 +917,10 @@ export async function resolveHostEntryTarget(
   } catch {
     return { detail: `cannot resolve host ${host} closure` };
   }
-  const isLeaf = closure === undefined;
-  const resolvedBase = closure ?? (await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`));
+  const isLeaf = execution === 'leaf' || closure === undefined;
+  const resolvedBase = execution === 'leaf'
+    ? await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`)
+    : closure ?? (await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`));
   if (typeof resolvedBase !== 'string') return { detail: `cannot resolve host ${host} closure or leaf tip` };
   const pinnedBase = resolvedBase;
   const resolvedTree = await resolveGitRef(git, `${pinnedBase}^{tree}`);
@@ -1077,7 +1081,7 @@ export async function pinHostEntry(
   host: ChildId,
   git: GitRunner,
 ): Promise<PinHostEntryResult> {
-  const resolved = await resolveHostEntryTarget(git, slug, host);
+  const resolved = await resolveHostEntryTarget(git, slug, host, stored.record.execution ?? 'host');
   if ('detail' in resolved) return { kind: 'refused', detail: resolved.detail };
   let current = stored;
   let pinnedBase = current.record.entry?.host === host ? current.record.entry.pinnedBase : undefined;

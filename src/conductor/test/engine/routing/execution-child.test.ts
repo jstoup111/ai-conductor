@@ -25,6 +25,18 @@ describe('resolveExecutionChild', () => {
     expect(revalidating).toMatchObject({ source: 'revalidating', generation: 2, target: { child: 2, branch: 'feat/c2/demo' } });
   });
 
+  it('keeps a non-leaf routed host logical while executing an admitted leaf route on the leaf branch', () => {
+    const routed = resolveExecutionChild({
+      kind: 'repair-pending', child: c3, position: c3, isLeaf: true, branch: 'feat/demo', repairChildren: [c1],
+      routedRepair: { child: c1, roundId, execution: 'leaf' },
+    }, 'demo');
+
+    expect(routed).toMatchObject({
+      source: 'routed-host', roundId,
+      target: { child: c1, position: c1, isLeaf: false, branch: 'feat/daemon-demo' },
+    });
+  });
+
   it('retains the cursor child and preserves a flat feature as none', () => {
     expect(resolveExecutionChild({ kind: 'active', child: c2, position: c2, isLeaf: false, branch: 'feat/c2/demo' }, 'demo'))
       .toMatchObject({ source: 'cursor', target: { child: 2, branch: 'feat/c2/demo' } });

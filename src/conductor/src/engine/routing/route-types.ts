@@ -13,6 +13,9 @@ export const MAX_ROUTE_ROUNDS = 999;
 /** A validated route-record namespace segment (`r1` through `r999`). */
 export type RoundPhase = 'prepared' | 'open' | 'closed';
 
+/** The physical branch on which a routed audit host executes. */
+export type RouteExecution = 'host' | 'leaf';
+
 /** Makes routing-union consumers fail closed when their union gains a member. */
 export function assertNever(value: never): never {
   throw new Error(`Unhandled routing value: ${JSON.stringify(value)}`);
@@ -312,6 +315,11 @@ export interface RouteRecord {
   readonly hostReasons?: Readonly<Partial<Record<ChildId, 'derived-already-complete'>>>;
   readonly currentHostIndex: number;
   readonly receipt: RoundReceipt;
+  /**
+   * Durable execution placement for an admitted audit.  Older records have
+   * no value and retain their historical host-branch execution.
+   */
+  readonly execution?: RouteExecution;
   /** Required only for the `operator` route kind; rejected on every other kind. */
   readonly operator?: OperatorRouteSection;
   /** Immutable authored-task denominator captured when the route was admitted. */
@@ -890,6 +898,11 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
   const hostReasons = value.hostReasons === undefined || hosts === undefined ? undefined : parseHostReasons(value.hostReasons, hosts);
   const outbox = parseOutbox(value.outbox);
   const receipt = parseReceipt(value.receipt);
+  const execution = value.execution === undefined
+    ? undefined
+    : value.execution === 'host' || value.execution === 'leaf'
+      ? value.execution
+      : undefined;
   const sealedAuthored = value.sealedAuthored === undefined ? undefined : nonNegativeInteger(value.sealedAuthored);
   const pendingAsBuiltFindings = value.pendingAsBuiltFindings === undefined
     ? undefined
@@ -903,7 +916,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
   if (!roundId || !kind || !phase || !Array.isArray(value.items) || !allocation || !hosts || typeof currentHostIndex !== 'number' || !Number.isInteger(currentHostIndex)
     || currentHostIndex < 0 || currentHostIndex >= Object.keys(hosts).length || !receipt || !outbox
     || (receipt.settlementId !== undefined && (Object.keys(receipt.acks).length === 0 || Object.keys(receipt.acks).some((ack) => hosts[Number(ack) as ChildId] === undefined)))
-    || (value.entry !== undefined && !entry) || (fallback?.some((item) => item === undefined) ?? false)
+    || (value.entry !== undefined && !entry) || (value.execution !== undefined && execution === undefined) || (fallback?.some((item) => item === undefined) ?? false)
     || (value.fallback !== undefined && fallback === undefined) || (value.reroute !== undefined && !reroute)
     || (value.sealedAuthored !== undefined && sealedAuthored === undefined)
     || (value.pendingAsBuiltFindings !== undefined && pendingAsBuiltFindings === undefined)
@@ -927,6 +940,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     ...(hostReasons === undefined ? {} : { hostReasons }),
     currentHostIndex,
     receipt,
+    ...(execution === undefined ? {} : { execution }),
     ...(operator === undefined ? {} : { operator }),
     ...(sealedAuthored === undefined ? {} : { sealedAuthored }),
     ...(pendingAsBuiltFindings === undefined ? {} : { pendingAsBuiltFindings }),

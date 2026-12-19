@@ -20,6 +20,7 @@ import {
   parseFallbackValidatorHandoff,
   pendingFallbackValidatorHandoffs,
   prepareShipValidatorFallbackCheckout,
+  resolveHostEntryTarget,
   retireFlatFallbackValidatorHandoffs,
   routedFallbackValidatorHandoffIds,
 } from '../../../src/engine/routing/host-region-entry.js';
@@ -144,6 +145,19 @@ function entered(subject: Awaited<ReturnType<typeof fixture>>, git: GitRunner = 
     planPath,
   });
 }
+
+describe('leaf execution entry target', () => {
+  // Covers: task:1
+  it('pins a non-leaf host to the leaf branch and tip when the admitted route executes on leaf', async () => {
+    const subject = await fixture();
+    const leafTip = (await subject.git(['rev-parse', leafBranchFor('demo')])).stdout.trim();
+
+    await expect(resolveHostEntryTarget(subject.git, 'demo', subject.host, 'leaf')).resolves.toMatchObject({
+      target: { child: subject.host, position: subject.host, branch: leafBranchFor('demo') },
+      pinnedBase: leafTip,
+    });
+  });
+});
 
 async function queueRevalidation(subject: Awaited<ReturnType<typeof fixture>>) {
   const closure = (await subject.git(['rev-parse', closureRefFor('demo', subject.host)])).stdout.trim();

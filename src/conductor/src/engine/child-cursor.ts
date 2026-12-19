@@ -10,7 +10,7 @@ export { hasDurableChildState } from './slice-topology.js';
 import { resolveThroughMap } from './rebase-translate.js';
 import { readRepairMarker, readRevalidationQueue, readRouteRecord } from './routing/route-record-store.js';
 import { repairMarkerRefFor, revalidationQueueRefFor, routeRecordRefFor } from './routing/routing-refs.js';
-import type { RoundId } from './routing/route-types.js';
+import type { RoundId, RouteExecution } from './routing/route-types.js';
 import { assertNever, routingSettingOn } from './routing/route-types.js';
 
 type ActiveChildTarget = {
@@ -23,13 +23,13 @@ type ActiveChildTarget = {
   /** Pending revalidation entries do not change the cursor kind. */
   revalidating?: { child: ChildId; generation: number };
   /** A routed host does not change the active stack range. */
-  routedRepair?: { child: ChildId; roundId: RoundId };
+  routedRepair?: { child: ChildId; roundId: RoundId; execution?: RouteExecution };
 };
 
 export type RepairPendingChildResolution = ActiveChildTarget & {
   kind: 'repair-pending';
   repairChildren: ChildId[];
-  routedRepair?: { child: ChildId; roundId: RoundId };
+  routedRepair?: { child: ChildId; roundId: RoundId; execution?: RouteExecution };
   coOrigins?: readonly ChildId[];
   foreignRoundChildren?: readonly ChildId[];
   foreignRounds?: Readonly<Record<number, string>>;
@@ -395,7 +395,13 @@ export async function resolveActiveChild(
     })();
   if (active === undefined) return { kind: 'git-error' };
   const routingFields = {
-    ...(repair.kind === 'marker' ? { routedRepair: { child: repair.marker.host, roundId: repair.marker.roundId } } : {}),
+    ...(repair.kind === 'marker'
+      ? { routedRepair: {
+          child: repair.marker.host,
+          roundId: repair.marker.roundId,
+          ...(route?.kind === 'record' ? { execution: route.record.execution ?? 'host' } : {}),
+        } }
+      : {}),
     ...(queue.kind === 'queue' && queue.queue.entries[0] !== undefined ? { revalidating: { child: queue.queue.entries[0].child, generation: queue.queue.generation } } : {}),
   };
   if (repairChildren.length > 0) return {
