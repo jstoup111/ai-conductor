@@ -17,7 +17,7 @@ afterEach(async () => {
   );
 });
 
-async function history(feature = 'feature') {
+async function history(feature = 'feature', automaticOffer: boolean = true) {
   const root = await mkdtemp(join(tmpdir(), 'prd-policy-revise-'));
   roots.push(root);
   await mkdir(join(root, '.pipeline'), { recursive: true });
@@ -41,7 +41,7 @@ async function history(feature = 'feature') {
           evidence: { sourceId: 'plan', revision: 'base', passage: 'permit', scope: 'local' },
           originalSource: { id: 'source', snapshot: 'notice' },
           originalCaseId: 'case',
-          offerEntryId: 'offer',
+          ...(automaticOffer ? { offerEntryId: 'offer' } : {}),
         },
       ],
     }),
@@ -132,6 +132,48 @@ describe('prd-policy-revise CLI', () => {
     expect(stored.decisions[1]).toMatchObject({
       authority: 'refuse',
       operator: 'operator',
+      supersedes: { id: 'automatic', revision: 1 },
+    });
+  });
+
+  it('reverses an automatic no-owner outcome recorded without an offer entry', async () => {
+    // The conductor records automatic NC decisions with their case binding but
+    // no offer entry; the reversal must still be a valid human row.
+    const root = await history('feature', false);
+    const command = detectPrdPolicyReviseCommand([
+      'node',
+      'bin',
+      'prd-policy-revise',
+      '--feature',
+      'feature',
+      '--decision',
+      'automatic',
+      '--revision',
+      '1',
+      '--outcome',
+      'refuse',
+      '--rationale',
+      'operator reversal',
+    ])!;
+    const messages: string[] = [];
+
+    expect(
+      await dispatchPrdPolicyReviseCommand(command, {
+        isInteractive: () => true,
+        resolveWorktree: async () => root,
+        resolveOperator: async () => 'operator',
+        resolveFeature: async () => ({ version: 'v1', repository: 'repo', feature: 'feature' }),
+        print: (m) => messages.push(m),
+      }),
+    ).toBe(0);
+    const stored = JSON.parse(
+      await (await import('node:fs/promises')).readFile(join(root, '.pipeline', 'accepted-widenings.json'), 'utf8'),
+    );
+    expect(stored.decisions[1]).toMatchObject({
+      authority: 'refuse',
+      operator: 'operator',
+      offerEntryId: 'case',
+      originalCaseId: 'case',
       supersedes: { id: 'automatic', revision: 1 },
     });
   });

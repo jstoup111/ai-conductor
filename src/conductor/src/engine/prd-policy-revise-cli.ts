@@ -110,7 +110,14 @@ export async function dispatchPrdPolicyReviseCommand(
     operator,
     ...(prior.originalSource ? { originalSource: prior.originalSource } : {}),
     ...(prior.originalCaseId ? { originalCaseId: prior.originalCaseId } : {}),
-    ...(prior.offerEntryId ? { offerEntryId: prior.offerEntryId } : {}),
+    // Automatic no-owner decisions are recorded without an offer entry, but a
+    // human revision bound to an original source must name its offer. The
+    // offer of an NC case is that case, so derive it from the binding.
+    ...(prior.offerEntryId
+      ? { offerEntryId: prior.offerEntryId }
+      : prior.originalSource && prior.originalCaseId
+        ? { offerEntryId: prior.originalCaseId }
+        : {}),
     supersedes: { id: prior.id, revision: prior.revision },
   });
   if (!result.ok) {
