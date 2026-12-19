@@ -23,6 +23,7 @@ import {
   type RemediationCaseTransitionViolation,
   RemediationCaseStore,
   appendRemediationCaseOutbox,
+  buildReviewRecurrenceLineage,
 } from './remediation-case-store.js';
 import { retireOpenBuildReviewCase, retiresOpenBuildReviewCase } from './remediation-case-reconciler.js';
 
@@ -454,6 +455,8 @@ export async function applyBuildReviewActionEffects(input: {
   /** Testable I/O boundaries; production defaults retain the durable adapters. */
   readonly publishWorkOrder?: typeof publishBuildReviewWorkOrder;
   readonly chargeEffect?: typeof chargeBuildReviewEffectInLedger;
+  /** The review lap recorded on a durable transferred-retry grant. */
+  readonly lapId?: string;
 }): Promise<RemediationEffectResult> {
   const mutation = await input.store.mutate<RemediationEffectResult>(async (state) => {
     // The coordinator's authority read may suppress a newly accepted case
@@ -593,11 +596,28 @@ export async function applyBuildReviewActionEffects(input: {
       }
       return { value: { ok: false as const, reason: diagnostic, failedCaseIds }, nextState: failPending(diagnostic) };
     }
-    const next = replaceCases(state, (record) =>
+    const applied = replaceCases(state, (record) =>
       isSettling(record)
         ? { ...record, effect: { id: record.effect.id, kind: 'action', status: 'applied', workOrderId } }
         : record,
     );
+    const grants = pending.flatMap((record) => {
+      const predecessor = record.recurrenceOf?.length === 1 ? record.recurrenceOf[0] : undefined;
+      if (!predecessor || !state.cases.some((candidate) => candidate.id === predecessor && candidate.transferredTo === record.id)) return [];
+      const appliedAttempts = buildReviewRecurrenceLineage(applied.cases, [record.id]).appliedAttempts;
+      const eventId = randomUUID();
+      return [{
+        eventId, occurredAt: new Date().toISOString(), event: {
+          type: 'remediation_effect_applied' as const, eventId, domain: 'build_review' as const,
+          lapId: input.lapId ?? '', caseId: record.id, effectId: record.effect.id,
+          effectKind: 'action' as const, boundCaseId: predecessor, appliedAttempts,
+        },
+      }];
+    });
+    const next = grants.length === 0 ? applied : {
+      ...appendRemediationCaseOutbox(applied, grants[0]!),
+      outbox: [...appendRemediationCaseOutbox(applied, grants[0]!).outbox, ...grants.slice(1)],
+    };
     return { value: { ok: true as const, status: 'applied' as const, effectId: primaryEffectId }, nextState: next };
   });
   return mutation.ok ? mutation.value : { ok: false, reason: `case store ${mutation.reason}` };

@@ -1160,6 +1160,12 @@ type ConductorEventBody =
       caseId: string;
       effectId: string;
       effectKind: 'action' | 'deferral';
+      /** Stable identity when this application grants a transferred retry. */
+      eventId?: string;
+      /** The predecessor action case for a transferred retry grant. */
+      boundCaseId?: string;
+      /** One-based applied lineage count for a transferred retry grant. */
+      appliedAttempts?: number;
       /**
        * Deferrals only: `filed` when a follow-up issue was filed or reused;
        * `unfiled` when filing is off (`build_review.fileDeferredFindingIssues`)

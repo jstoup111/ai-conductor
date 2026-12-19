@@ -2040,6 +2040,7 @@ export async function coordinateBuildReviewAdjudication(
       store,
       tasksByCaseId: workOrderTasksByCaseId,
       chargeInput: input.chargeInput,
+      lapId: input.aggregate.lapId,
       ...(input.child === undefined ? {} : { child: input.child }),
       ...(input.chargeEffect === undefined ? {} : { chargeEffect: input.chargeEffect }),
     });
