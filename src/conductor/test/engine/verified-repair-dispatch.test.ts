@@ -92,6 +92,28 @@ describe('verified repair BUILD dispatch settlement', () => {
     },
   );
 
+  it('requalifies an exhausted extension from the pending receipt and exact tasks inside the lease', async () => {
+    const project = await root();
+    await seed(project, 'prd_audit');
+    await recordPendingRepair(project, {
+      receiptId: 'dispatch-1',
+      charges: { prd_audit: { laps: 1, growth: 1 } },
+      taskIds: ['rem-C'],
+      baseline: evidence,
+    });
+    await expect(
+      settlePendingRepair(project, [gateBudget('prd_audit')], {
+        revalidateVerifiedRepairGrant: async ({ pendingRepair }) => {
+          expect(pendingRepair).toMatchObject({ receiptId: 'dispatch-1', taskIds: ['rem-C'] });
+          return { ...extension('prd_audit'), taskIds: [...pendingRepair.taskIds] };
+        },
+      }),
+    ).resolves.toEqual({ kind: 'settled' });
+    await expect(readKickbackLedger(project)).resolves.toMatchObject({
+      verifiedRepairGrant: { taskIds: ['rem-C'] },
+    });
+  });
+
   it('uses an operator-raised ordinary lap and leaves the extension available', async () => {
     const project = await root();
     await seed(project, 'prd_audit');

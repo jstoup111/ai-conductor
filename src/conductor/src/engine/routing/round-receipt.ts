@@ -190,6 +190,12 @@ export interface SettleRoundAtDispatchInput {
   readonly budgets: readonly PendingRepairSettlementBudget[];
   readonly routing: ReceiptRoutingScope;
   readonly verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant;
+  /** Re-evaluate extension eligibility from the route record read under the feature lease. */
+  readonly revalidateVerifiedRepairGrant?: (input: {
+    readonly ledger: KickbackLedger;
+    readonly record: RouteRecord;
+    readonly settlementId: string;
+  }) => Promise<import('../kickback-ledger.js').VerifiedRepairGrant | undefined>;
   /** Emit only after the receipt CAS and feature-ledger projection commit. */
   readonly events?: PlanGrowthEventSink;
   readonly git?: GitRunner;
@@ -546,7 +552,10 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         ...recordForSettlement,
         receipt: settledReceipt,
       };
-      const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, input.verifiedRepairGrant);
+      const verifiedRepairGrant = input.revalidateVerifiedRepairGrant === undefined
+        ? input.verifiedRepairGrant
+        : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
+      const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, verifiedRepairGrant);
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {
         ...unsettledRecord,

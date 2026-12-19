@@ -76,6 +76,14 @@ export function deriveVerifiedRepairOutcome(input: {
     const linked = new Set(
       comparison.currentLinks.filter((link) => link.priorReference !== undefined).map((link) => link.priorReference!),
     );
+    // A link is evidence about a retained finding, not merely a label supplied
+    // by the current verdict.  Keep the current blocker visible even when its
+    // claimed target is unknown, while making that malformed comparison unable
+    // to prove a closure or an ordinary pass.
+    const linksUnknownBaseline = comparison.currentLinks.some(
+      (link) => link.priorReference !== undefined && !baselineReferences.has(link.priorReference),
+    );
+    if (linksUnknownBaseline) valid = false;
     for (const [reference, row] of rows) {
       const grantReference = input.grant.referenceLinks?.[reference] ?? reference;
       if (row.kind === 'closed') {
@@ -96,7 +104,8 @@ export function deriveVerifiedRepairOutcome(input: {
     }
     if (!valid) blockers.add(entry!.gate);
     else for (const reference of verifiedClosed) closed.add(reference);
-    for (const link of comparison.currentLinks) if (link.priorReference === undefined) blockers.add(link.findingId);
+    for (const link of comparison.currentLinks)
+      if (link.priorReference === undefined || !baselineReferences.has(link.priorReference)) blockers.add(link.findingId);
   }
   const outstanding = [...outstandingGrantReferences].filter((reference) => !closed.has(reference));
   const status =

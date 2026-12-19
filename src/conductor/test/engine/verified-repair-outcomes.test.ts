@@ -463,5 +463,14 @@ describe('verified repair outcomes', () => {
         [{ findingId: 'D' }],
       ),
     ).toMatchObject({ status: 'partial', closedReferences: ['B', 'C'], blockers: ['D'] });
+    expect(
+      outcome(
+        [
+          { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+          { priorReference: 'C', kind: 'closed', closure: identity, evidence: 'fixed C' },
+        ],
+        [{ findingId: 'D', priorReference: 'unknown-X' }],
+      ),
+    ).toMatchObject({ status: 'no_progress', blockers: expect.arrayContaining(['D']) });
   });
 });

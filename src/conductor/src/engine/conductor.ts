@@ -480,9 +480,11 @@ import {
   recordKickbackCapEvidence,
   countAuthoredTaskHeadings,
   type KickbackGateEntry,
+  type KickbackLedger,
   type chargeBuildReviewEffectInLedger,
   type PendingRepair,
   type PlanGrowth,
+  type VerifiedRepairGrant,
 } from './kickback-ledger.js';
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
 import { resolveVerifiedRepairPolicyForWorktree } from './verified-repair-policy.js';
@@ -13412,55 +13414,40 @@ export class Conductor {
             // permission, cost and ownership are re-read under the dispatch
             // path so a withdrawn main-checkout policy cannot be bypassed by
             // an old worktree copy or a resumed process.
-            let verifiedRepairGrant:
-              | {
-                  version: 1;
-                  featureId: string;
-                  repairId: string;
-                  settlementId: string;
-                  gates: readonly ('prd_audit' | 'architecture_review_as_built')[];
-                  closedReferences: string[];
-                  outstandingReferences: string[];
-                  closureEvidence?: Record<string, string>;
-                  referenceLinks?: Record<string, string>;
-                }
-              | undefined;
-            const routedRoundId = execution?.source === 'routed-host' ? execution.roundId : undefined;
-            const routedRecord =
-              slug !== undefined && routedRoundId !== undefined
-                ? await readRouteRecord(this.projectRoot, slug, routedRoundId)
-                : undefined;
-            const routedVerifiedRepair =
-              routedRecord?.kind === 'record' ? routedRecord.record.verifiedRepair : undefined;
-            const pendingVerifiedRepair = settlementLedger.pendingRepair?.verifiedRepair ?? routedVerifiedRepair;
-            if (pendingVerifiedRepair !== undefined) {
+            const qualifyVerifiedRepairGrant = async (input: {
+              readonly ledger: KickbackLedger;
+              readonly verifiedRepair: NonNullable<PendingRepair['verifiedRepair']> | undefined;
+              readonly charges: readonly ('prd_audit' | 'architecture_review_as_built')[];
+              readonly taskIds: readonly string[];
+              readonly settlementId: string;
+            }): Promise<VerifiedRepairGrant | undefined> => {
+              const pendingVerifiedRepair = input.verifiedRepair;
+              if (pendingVerifiedRepair === undefined) return undefined;
               const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
-              const baseline = policy.enabled ? await readVerifiedRepairBaseline(this.projectRoot) : undefined;
+              const baseline = input.ledger.previousRepair;
               if (
                 policy.enabled &&
-                baseline?.kind === 'ok' &&
-                baseline.grant === undefined &&
-                baseline.evidence.featureId === pendingVerifiedRepair.featureId &&
-                baseline.evidence.repairId === pendingVerifiedRepair.repairId &&
-                baseline.evidence.reviewedRevision === pendingVerifiedRepair.reviewedRevision
+                input.ledger.verifiedRepairGrant === undefined &&
+                baseline !== undefined &&
+                baseline.featureId === pendingVerifiedRepair.featureId &&
+                baseline.repairId === pendingVerifiedRepair.repairId &&
+                baseline.reviewedRevision === pendingVerifiedRepair.reviewedRevision
               ) {
                 const cost = await decideVerifiedRepairCost({
                   worktreeRoot: this.projectRoot,
                   thresholdUsd: policy.thresholdUsd,
                   // The current admission cannot attest to history before it;
                   // only the prior settled baseline carries that prefix.
-                  previousCheckpoint: baseline.evidence.costCheckpoint,
+                  previousCheckpoint: baseline.costCheckpoint,
                 });
                 if (cost.kind === 'not-configured' || cost.kind === 'eligible') {
-                  verifiedRepairGrant = {
+                  return {
                     version: 1,
                     featureId: pendingVerifiedRepair.featureId,
                     repairId: pendingVerifiedRepair.repairId,
-                    settlementId:
-                      settlementLedger.pendingRepair?.receiptId ?? routedRoundId ?? pendingVerifiedRepair.repairId,
-                    gates: Object.keys(settlementLedger.pendingRepair?.charges ?? {}) as Array<
-                      'prd_audit' | 'architecture_review_as_built'
-                    >,
+                    settlementId: input.settlementId,
+                    gates: input.charges,
+                    taskIds: [...input.taskIds],
                     closedReferences: pendingVerifiedRepair.closedReferences,
                     outstandingReferences: pendingVerifiedRepair.outstandingReferences,
                     closureEvidence: pendingVerifiedRepair.closureEvidence,
@@ -13468,7 +13455,8 @@ export class Conductor {
                   };
                 }
               }
-            }
+              return undefined;
+            };
             if (
               slug &&
               cursor !== undefined &&
@@ -13483,7 +13471,17 @@ export class Conductor {
                 budgets,
                 routing: { cursor, config: this.config },
                 events: { emit: (event) => this.events.emit(event) },
-                ...(verifiedRepairGrant === undefined ? {} : { verifiedRepairGrant }),
+                revalidateVerifiedRepairGrant: ({ ledger, record, settlementId }) =>
+                  qualifyVerifiedRepairGrant({
+                    ledger,
+                    verifiedRepair: record.verifiedRepair,
+                    charges: Object.keys(record.receipt.laps ?? {}) as Array<'prd_audit' | 'architecture_review_as_built'>,
+                    taskIds: [
+                      ...record.items.flatMap((item) => (item.existingTask ? item.taskIds : [])),
+                      ...Object.values(record.allocation).flatMap((allocation) => allocation.remTaskIds),
+                    ].sort(),
+                    settlementId,
+                  }),
               });
               switch (routed.kind) {
                 case 'settled':
@@ -13499,7 +13497,14 @@ export class Conductor {
             } else {
               settlement = await settlePendingRepair(this.projectRoot, budgets, {
                 events: { emit: (event) => this.events.emit(event) },
-                ...(verifiedRepairGrant === undefined ? {} : { verifiedRepairGrant }),
+                revalidateVerifiedRepairGrant: ({ ledger, pendingRepair }) =>
+                  qualifyVerifiedRepairGrant({
+                    ledger,
+                    verifiedRepair: pendingRepair.verifiedRepair,
+                    charges: Object.keys(pendingRepair.charges) as Array<'prd_audit' | 'architecture_review_as_built'>,
+                    taskIds: [...pendingRepair.taskIds].sort(),
+                    settlementId: pendingRepair.receiptId,
+                  }),
               });
             }
           } catch (error) {

@@ -717,6 +717,7 @@ export function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGr
     (grant.gates === undefined ||
       (Array.isArray(grant.gates) &&
         grant.gates.every((gate) => gate === 'prd_audit' || gate === 'architecture_review_as_built'))) &&
+    (grant.taskIds === undefined || (Array.isArray(grant.taskIds) && grant.taskIds.every(isNonEmptyString))) &&
     (grant.closedReferences === undefined ||
       (Array.isArray(grant.closedReferences) && grant.closedReferences.every(isNonEmptyString))) &&
     (grant.outstandingReferences === undefined ||
@@ -1928,7 +1929,15 @@ export async function discardPendingRepair(projectRoot: string): Promise<void> {
 export async function settlePendingRepair(
   projectRoot: string,
   budgets: readonly PendingRepairSettlementBudget[],
-  options: { events?: PlanGrowthEventSink; verifiedRepairGrant?: VerifiedRepairGrant } = {},
+  options: {
+    events?: PlanGrowthEventSink;
+    /** Re-evaluate the extension from the ledger snapshot held by this lease. */
+    revalidateVerifiedRepairGrant?: (input: {
+      readonly ledger: KickbackLedger;
+      readonly pendingRepair: PendingRepair;
+    }) => Promise<VerifiedRepairGrant | undefined>;
+    verifiedRepairGrant?: VerifiedRepairGrant;
+  } = {},
 ): Promise<PendingRepairSettlementResult> {
   const settled: { result: PendingRepairSettlementResult; growth?: PlanGrowth; grant?: VerifiedRepairGrant } =
     await withKickbackLedgerLease(projectRoot, async () => {
@@ -1962,7 +1971,12 @@ export async function settlePendingRepair(
         return (current.laps ?? 0) + charge.laps > budgetByGate.get(gate)!.lapCap;
       });
       if (lapExceeded.length > 0) {
-        const grant = options.verifiedRepairGrant;
+        // Eligibility computed before acquiring this lease is advisory only:
+        // policy, receipt evidence, tasks, and the reviewed identity can all
+        // change while dispatch waits for the feature budget.
+        const grant = options.revalidateVerifiedRepairGrant === undefined
+          ? options.verifiedRepairGrant
+          : await options.revalidateVerifiedRepairGrant({ ledger, pendingRepair });
         if (
           grant === undefined ||
           lapExceeded.some(([gate, charge]) => {

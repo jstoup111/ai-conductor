@@ -58,6 +58,8 @@ export interface VerifiedRepairGrant {
   settlementId: string;
   /** Gates that consumed the normal lap while admitting this one exception. */
   gates?: readonly VerifiedRepairGate[];
+  /** Exact authorized repair tasks rebound at the settlement lease. */
+  taskIds?: readonly string[];
   /** Evidence retained for inspection; it is never inferred from task text. */
   closedReferences?: string[];
   outstandingReferences?: string[];
