@@ -52,7 +52,7 @@ As the engine, I want the decision recorded for a finding and the repair admitte
 - Given a finding whose disposition is refuse, when a later accept decision for the same criterion and grade is persisted, then the finding's disposition is accept with the new authority and the lap holds one disposition for that finding.
 - Given a lap that already holds a repair for a receipt id, when a pending repair with that receipt id is recorded again, then the lap still holds exactly one repair for that receipt id.
 - Given a pending repair that names no PRD-audit criteria, when it is recorded, then the lap history is unchanged.
-- Given a current verdict whose attempt has no lap in the history, when a pending repair naming PRD-audit criteria is recorded, then the history first gains that attempt's lap with the verdict's findings and that lap holds the repair.
+- Given a current verdict whose attempt has verified expected absence of its lap in the history, when a pending repair naming PRD-audit criteria is recorded, then the history first gains that attempt's lap with the verdict's findings and that lap holds the repair.
 - Given a pending repair naming PRD-audit criteria and a lap history write that fails, when the repair is recorded, then the remediation round does not complete successfully, its failure names the history file, and no `prd_audit_lap_recorded` event with cause repair is emitted.
 
 ### Done When
@@ -77,8 +77,8 @@ As the PRD-audit reviewer, I want the prior laps' findings, dispositions and rep
 - Given the same recorded lap history, when the `prd_audit` step dispatches through a Claude provider and through a Codex provider, then the engine-owned evidence text in both prompts is identical.
 
 #### Negative Paths
-- Given no lap history file and no widening history, when the input is prepared, then `history` is absent and the audit dispatches.
-- Given no lap history file and existing widening decisions, when the input is prepared, then `history.laps` is empty and the audit dispatches.
+- Given verified expected absence of the lap history file and no widening history, when the input is prepared, then `history` is absent and the audit dispatches.
+- Given verified expected absence of the lap history file and existing widening decisions, when the input is prepared, then `history.laps` is empty and the audit dispatches.
 - Given a lap history that already holds a lap for the dispatching attempt's own id, when the input is prepared, then that lap is not in `history.laps`.
 - Given a repair whose task id the task-status record does not hold, when the input is prepared, then that task's status is unknown and the audit dispatches.
 - Given a lap history file that is corrupt or of an unsupported version, when the input is prepared, then no audit dispatches, the input fault names the `history` dimension and the history file, and the file's bytes are unchanged.

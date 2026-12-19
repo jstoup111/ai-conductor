@@ -63,6 +63,26 @@
           "sha256": "ee507da3b089d3159eb4c46202bf1252ad2759e41e3c74987aabe4231d2262c7"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:21:12.878Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/as-built-review-receives-bounded-inputs-and-return.md",
+          "sha256": "3757b67774ef51a406e08ea8f7c85cf9e408fe16a933c13a616be43ef8e738bb"
+        },
+        {
+          "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+          "sha256": "0b13c37d3713b4c4018bc8bb4282fd5aa0ab34c04d48a50e16f54a321f394b58"
+        },
+        {
+          "path": ".docs/stories/missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "e4249060e3950a8723135e6121abb70f03fe3d19b757cde1f2b78ef32c618210"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -101,6 +121,20 @@
         "path": ".docs/decisions/architecture-review-2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
         "sha256": "ee507da3b089d3159eb4c46202bf1252ad2759e41e3c74987aabe4231d2262c7"
       }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/as-built-review-receives-bounded-inputs-and-return.md",
+        "sha256": "3757b67774ef51a406e08ea8f7c85cf9e408fe16a933c13a616be43ef8e738bb"
+      },
+      {
+        "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+        "sha256": "0b13c37d3713b4c4018bc8bb4282fd5aa0ab34c04d48a50e16f54a321f394b58"
+      },
+      {
+        "path": ".docs/stories/missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "e4249060e3950a8723135e6121abb70f03fe3d19b757cde1f2b78ef32c618210"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -134,11 +168,17 @@
         "Independent admission authority, verified restoration and explicit fresh review."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Four stories cover first use, consistency, faults and verified restart."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:20:37.223Z"
+    "at": "2026-12-19T18:21:12.879Z"
   }
 }
