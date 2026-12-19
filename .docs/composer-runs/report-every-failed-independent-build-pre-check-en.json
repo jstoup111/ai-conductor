@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "slug": "report-every-failed-independent-build-pre-check-en",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T17:50:19.787Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/report-every-failed-independent-build-pre-check-en.md",
+          "sha256": "a8809c43657d932306128126a7a42df44a544b54f900c55ad0e0f1e1974b4c5a"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-19T17:50:19.787Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Product. Use operator-approved position plus full command within a bounded declaration."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/report-every-failed-independent-build-pre-check-en.md",
+        "sha256": "a8809c43657d932306128126a7a42df44a544b54f900c55ad0e0f1e1974b4c5a"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-19T17:50:19.787Z"
+  }
+}
