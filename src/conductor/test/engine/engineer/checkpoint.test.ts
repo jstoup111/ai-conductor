@@ -533,11 +533,13 @@ describe('checkpointComposerRun', () => {
         createDraftPullRequest: created,
       },
     };
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
-      /draft creation refused/,
-    );
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+    ).rejects.toThrow(/draft creation refused/);
     dirty.length = 0;
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).resolves.toMatchObject({
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+    ).resolves.toMatchObject({
       committed: false,
       published: true,
       prUrl: 'https://github.com/acme/demo/pull/8',
@@ -563,11 +565,13 @@ describe('checkpointComposerRun', () => {
         createDraftPullRequest: created,
       },
     };
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
-      /remote rejected/,
-    );
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+    ).rejects.toThrow(/remote rejected/);
     dirty.length = 0;
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).resolves.toMatchObject({
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+    ).resolves.toMatchObject({
       committed: false,
       published: true,
       prUrl: 'https://github.com/acme/demo/pull/8',

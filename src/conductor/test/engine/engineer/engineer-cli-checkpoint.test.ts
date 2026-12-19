@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { execa } from 'execa';
 import { detectEngineerCommand, dispatchEngineer } from '../../../src/engine/engineer-cli.js';
 import { CheckpointPublicationError, CheckpointPushError } from '../../../src/engine/engineer/checkpoint.js';
+import type { GitRunner } from '../../../src/engine/pr-labels.js';
+import type { GhRunner } from '../../../src/engine/tracker-client.js';
 import { initTestRepo } from '../../fixtures/git-repo.js';
 
 const argv = (...args: string[]) => ['node', 'ai-conductor', 'compose', ...args];
@@ -46,8 +48,8 @@ describe('compose checkpoint CLI', () => {
     exercise: (input: {
       root: string;
       registryPath: string;
-      git: ReturnType<typeof vi.fn>;
-      gh: ReturnType<typeof vi.fn>;
+      git: ReturnType<typeof vi.fn<GitRunner>>;
+      gh: ReturnType<typeof vi.fn<GhRunner>>;
       output: string[];
       errors: string[];
     }) => Promise<void>,
@@ -56,18 +58,20 @@ describe('compose checkpoint CLI', () => {
     const registryPath = join(root, 'registry.json');
     const output: string[] = [];
     const errors: string[] = [];
-    const git = vi.fn(async (args: string[]) => {
+    const git = vi.fn<GitRunner>(async (args) => {
       if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
       if (args[0] === 'status') return { stdout: ' M .docs/track/demo.md\n', stderr: '', exitCode: 0 };
       if (args[0] === 'show') return { stdout: 'Owner: owner\n', stderr: '', exitCode: 0 };
       if (args[0] === 'diff') return { stdout: '.docs/track/demo.md\n', stderr: '', exitCode: 0 };
-      if (args[0] === 'remote' && args[1] === 'get-url') return { stdout: 'https://github.com/acme/demo.git\n', stderr: '', exitCode: 0 };
+      if (args[0] === 'remote' && args[1] === 'get-url')
+        return { stdout: 'https://github.com/acme/demo.git\n', stderr: '', exitCode: 0 };
       return { stdout: '', stderr: '', exitCode: 0 };
     });
-    const gh = vi.fn(async (args: string[]) => {
+    const gh = vi.fn<GhRunner>(async (args) => {
       if (args[0] === 'api' && args[1] === 'user') return { stdout: 'owner\n' };
       if (args[0] === 'pr' && args[1] === 'view') throw new Error('no pull requests found');
-      if (args[0] === 'repo' && args[1] === 'view') return { stdout: JSON.stringify({ defaultBranchRef: { name: 'main' } }) };
+      if (args[0] === 'repo' && args[1] === 'view')
+        return { stdout: JSON.stringify({ defaultBranchRef: { name: 'main' } }) };
       if (args[0] === 'pr' && args[1] === 'create') return { stdout: 'https://github.com/acme/demo/pull/8\n' };
       throw new Error(`unexpected gh: ${args.join(' ')}`);
     });
@@ -81,7 +85,16 @@ describe('compose checkpoint CLI', () => {
       await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
       await writeFile(
         registryPath,
-        JSON.stringify([{ schemaVersion: 1, name: 'demo', path: root, remote: 'https://github.com/acme/demo.git', status: 'registered', registeredAt: '2026-11-20T00:00:00.000Z' }]),
+        JSON.stringify([
+          {
+            schemaVersion: 1,
+            name: 'demo',
+            path: root,
+            remote: 'https://github.com/acme/demo.git',
+            status: 'registered',
+            registeredAt: '2026-11-20T00:00:00.000Z',
+          },
+        ]),
       );
       await exercise({ root, registryPath, git, gh, output, errors });
     } finally {
@@ -93,13 +106,26 @@ describe('compose checkpoint CLI', () => {
   it('dispatches through the real guarded publication adapter and reports the created draft URL', async () => {
     await withPublishedCheckpointFixture(async ({ root, registryPath, git, gh, output, errors }) => {
       const code = await dispatchEngineer(
-          { kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' },
-          { registryPath, git, gh, resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }), print: (line) => output.push(line), printErr: (line) => errors.push(line), probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }) },
-        );
+        { kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' },
+        {
+          registryPath,
+          git,
+          gh,
+          resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
+          print: (line) => output.push(line),
+          printErr: (line) => errors.push(line),
+          probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
+        },
+      );
       expect(errors).toEqual([]);
       expect(code).toBe(0);
       expect(output.join('\n')).toMatch(/"published":true.*https:\/\/github\.com\/acme\/demo\/pull\/8/);
-      expect(git.mock.calls.map(([args]) => args)).toContainEqual(['push', '-u', 'origin', 'HEAD:refs/heads/spec/demo']);
+      expect(git.mock.calls.map(([args]) => args)).toContainEqual([
+        'push',
+        '-u',
+        'origin',
+        'HEAD:refs/heads/spec/demo',
+      ]);
       expect(gh.mock.calls.map(([args]) => args.slice(0, 2))).toContainEqual(['pr', 'create']);
     });
   });
@@ -112,12 +138,23 @@ describe('compose checkpoint CLI', () => {
         if (args[0] === 'status') return { stdout: ' M .docs/track/demo.md\n', stderr: '', exitCode: 0 };
         if (args[0] === 'show') return { stdout: 'Owner: owner\n', stderr: '', exitCode: 0 };
         if (args[0] === 'diff') return { stdout: '.docs/track/demo.md\n', stderr: '', exitCode: 0 };
-        if (args[0] === 'remote' && args[1] === 'get-url') return { stdout: 'https://github.com/acme/demo.git\n', stderr: '', exitCode: 0 };
+        if (args[0] === 'remote' && args[1] === 'get-url')
+          return { stdout: 'https://github.com/acme/demo.git\n', stderr: '', exitCode: 0 };
         if (args[0] === 'push') throw new Error('remote rejected');
         return { stdout: '', stderr: '', exitCode: 0 };
       });
-      const opts = { registryPath, git, gh, resolveCheckpointOwner: async () => ({ resolved: true as const, id: 'owner' }), print: (line: string) => output.push(line), printErr: (line: string) => errors.push(line), probeGhVersion: async () => ({ kind: 'ok' as const, version: { major: 2, minor: 73, patch: 0 } }) };
-      await expect(dispatchEngineer({ kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' }, opts)).resolves.toBe(1);
+      const opts = {
+        registryPath,
+        git,
+        gh,
+        resolveCheckpointOwner: async () => ({ resolved: true as const, id: 'owner' }),
+        print: (line: string) => output.push(line),
+        printErr: (line: string) => errors.push(line),
+        probeGhVersion: async () => ({ kind: 'ok' as const, version: { major: 2, minor: 73, patch: 0 } }),
+      };
+      await expect(
+        dispatchEngineer({ kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' }, opts),
+      ).resolves.toBe(1);
       expect(errors.join('\n')).toMatch(/this attempt saved nothing remotely.*remote rejected/i);
       expect(gh.mock.calls.map(([args]) => args.slice(0, 2))).not.toContainEqual(['pr', 'create']);
 
@@ -128,7 +165,8 @@ describe('compose checkpoint CLI', () => {
         if (args[0] === 'status') return { stdout: ' M .docs/track/demo.md\n', stderr: '', exitCode: 0 };
         if (args[0] === 'show') return { stdout: 'Owner: owner\n', stderr: '', exitCode: 0 };
         if (args[0] === 'diff') return { stdout: '.docs/track/demo.md\n', stderr: '', exitCode: 0 };
-        if (args[0] === 'remote' && args[1] === 'get-url') return { stdout: 'https://github.com/acme/demo.git\n', stderr: '', exitCode: 0 };
+        if (args[0] === 'remote' && args[1] === 'get-url')
+          return { stdout: 'https://github.com/acme/demo.git\n', stderr: '', exitCode: 0 };
         return { stdout: '', stderr: '', exitCode: 0 };
       });
       gh.mockImplementation(async (args: string[]) => {
@@ -136,7 +174,9 @@ describe('compose checkpoint CLI', () => {
         if (args[0] === 'pr' && args[1] === 'view') throw new Error('draft lookup offline');
         throw new Error(`unexpected gh: ${args.join(' ')}`);
       });
-      await expect(dispatchEngineer({ kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' }, opts)).resolves.toBe(1);
+      await expect(
+        dispatchEngineer({ kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' }, opts),
+      ).resolves.toBe(1);
       expect(errors.join('\n')).toMatch(/spec\/demo.*draft lookup.*draft lookup offline.*did not complete/i);
       expect(errors.join('\n')).not.toMatch(/this attempt saved nothing remotely/i);
     });
@@ -186,7 +226,10 @@ describe('compose checkpoint CLI', () => {
         { kind: 'checkpoint', worktree: '/w', step: 'explore', state: 'accepted' },
         {
           checkpoint: async () => ({
-            slug: 'demo', state: 'accepted' as const, committed: false, published: true,
+            slug: 'demo',
+            state: 'accepted' as const,
+            committed: false,
+            published: true,
             prUrl: 'https://github.com/acme/demo/pull/8',
           }),
           print: (line) => output.push(line),
@@ -210,7 +253,18 @@ describe('compose checkpoint CLI', () => {
     try {
       await mkdir(join(root, '.docs', 'track'), { recursive: true });
       await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
-      await writeFile(registryPath, JSON.stringify([{ schemaVersion: 1, name: 'demo', path: root, status: 'registered', registeredAt: '2026-11-20T00:00:00.000Z' }]));
+      await writeFile(
+        registryPath,
+        JSON.stringify([
+          {
+            schemaVersion: 1,
+            name: 'demo',
+            path: root,
+            status: 'registered',
+            registeredAt: '2026-11-20T00:00:00.000Z',
+          },
+        ]),
+      );
       const git = vi.fn(async (args: string[]) => {
         if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
         if (args[0] === 'status') return { stdout: '', stderr: '', exitCode: 0 };
@@ -219,7 +273,14 @@ describe('compose checkpoint CLI', () => {
       await expect(
         dispatchEngineer(
           { kind: 'checkpoint', worktree: root, step: 'explore', state: 'draft' },
-          { registryPath, git, resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }), print: (line) => output.push(line), printErr: () => {}, probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }) },
+          {
+            registryPath,
+            git,
+            resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }),
+            print: (line) => output.push(line),
+            printErr: () => {},
+            probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
+          },
         ),
       ).resolves.toBe(0);
       expect(output).toEqual([
@@ -240,7 +301,9 @@ describe('compose checkpoint CLI', () => {
         { kind: 'checkpoint', worktree: '/w', step: 'explore', state: 'accepted' },
         {
           checkpoint: async () => {
-            throw new CheckpointPushError('compose checkpoint: checkpoint was not saved remotely (it is saved locally): remote rejected');
+            throw new CheckpointPushError(
+              'compose checkpoint: checkpoint was not saved remotely (it is saved locally): remote rejected',
+            );
           },
           print: () => {},
           printErr: (line) => prePushOutput.push(line),

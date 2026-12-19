@@ -1,7 +1,7 @@
 // Covers: task:4
 // Covers: task:5
 import { describe, expect, it, vi } from 'vitest';
-import { checkpointComposerRun } from '../../../src/engine/engineer/checkpoint.js';
+import { checkpointComposerRun, type CheckpointDeps } from '../../../src/engine/engineer/checkpoint.js';
 import { isStaleClaim } from '../../../src/engine/engineer/intake/stale-claim.js';
 
 function missingFile(path: string): NodeJS.ErrnoException {
@@ -56,30 +56,54 @@ describe('draft publication checkpoint', () => {
         createDraftPullRequest,
       },
     });
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
-      /not saved remotely.*non-fast-forward.*compose resume spec\/demo/i,
-    );
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+    ).rejects.toThrow(/not saved remotely.*non-fast-forward.*compose resume spec\/demo/i);
     expect(createDraftPullRequest).not.toHaveBeenCalled();
   });
 
   // Covers: task:1
   it('reports which post-push draft operation did not complete', async () => {
-    const cases = [
-      ['draft lookup', { findOpenPullRequest: async () => { throw new Error('lookup offline'); } }],
-      ['default base resolution', { findOpenPullRequest: async () => undefined, resolveDefaultBase: async () => { throw new Error('base unavailable'); } }],
-      ['draft creation', { findOpenPullRequest: async () => undefined, createDraftPullRequest: async () => { throw new Error('creation refused'); } }],
+    const cases: ReadonlyArray<readonly [string, Partial<NonNullable<CheckpointDeps['publication']>>]> = [
+      [
+        'draft lookup',
+        {
+          findOpenPullRequest: async () => {
+            throw new Error('lookup offline');
+          },
+        },
+      ],
+      [
+        'default base resolution',
+        {
+          findOpenPullRequest: async () => undefined,
+          resolveDefaultBase: async () => {
+            throw new Error('base unavailable');
+          },
+        },
+      ],
+      [
+        'draft creation',
+        {
+          findOpenPullRequest: async () => undefined,
+          createDraftPullRequest: async () => {
+            throw new Error('creation refused');
+          },
+        },
+      ],
     ] as const;
     for (const [operation, partial] of cases) {
       const { deps } = checkpointDeps({
         publication: {
           push: async () => {},
           ...partial,
-          createDraftPullRequest: partial.createDraftPullRequest ?? (async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' })),
+          createDraftPullRequest:
+            partial.createDraftPullRequest ?? (async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' })),
         },
       });
-      await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
-        new RegExp(`spec/demo.*${operation}.*did not complete`, 'i'),
-      );
+      await expect(
+        checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+      ).rejects.toThrow(new RegExp(`spec/demo.*${operation}.*did not complete`, 'i'));
     }
   });
 
@@ -90,10 +114,14 @@ describe('draft publication checkpoint', () => {
       publication: {
         push: async () => {},
         findOpenPullRequest: async () => ({ url: existingUrl, body: 'body' }),
-        editPullRequest: async () => { throw new Error('edit denied'); },
+        editPullRequest: async () => {
+          throw new Error('edit denied');
+        },
       },
     });
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, refreshed.deps)).resolves.toMatchObject({
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, refreshed.deps),
+    ).resolves.toMatchObject({
       published: true,
       prUrl: existingUrl,
       warnings: [expect.stringMatching(/refresh.*spec\/demo.*edit denied/i)],
@@ -104,12 +132,14 @@ describe('draft publication checkpoint', () => {
         push: async () => {},
         findOpenPullRequest: async () => undefined,
         createDraftPullRequest: async () => ({ url: existingUrl, body: '' }),
-        published: async () => { throw new Error('ledger unavailable'); },
+        published: async () => {
+          throw new Error('ledger unavailable');
+        },
       },
     });
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, recording.deps)).rejects.toThrow(
-      new RegExp(`spec/demo.*recording.*ledger unavailable.*${existingUrl}`, 'i'),
-    );
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, recording.deps),
+    ).rejects.toThrow(new RegExp(`spec/demo.*recording.*ledger unavailable.*${existingUrl}`, 'i'));
 
     const eventFailure = checkpointDeps({
       publication: {
@@ -121,9 +151,9 @@ describe('draft publication checkpoint', () => {
     eventFailure.deps.emit = async () => {
       throw new Error('event ledger unavailable');
     };
-    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, eventFailure.deps)).rejects.toThrow(
-      new RegExp(`spec/demo.*checkpoint event.*event ledger unavailable.*${existingUrl}`, 'i'),
-    );
+    await expect(
+      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, eventFailure.deps),
+    ).rejects.toThrow(new RegExp(`spec/demo.*checkpoint event.*event ledger unavailable.*${existingUrl}`, 'i'));
   });
 
   it('Covers: Task 5 creates one draft PR with release metadata, a non-closing ref, and records its durable publication', async () => {
