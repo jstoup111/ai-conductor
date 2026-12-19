@@ -107,6 +107,18 @@
           "sha256": "a78ffd0c70769c5c99e686c6ab863aa4a0aa0fc9cf1e5cb8fd76727885d8959c"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:24:31.182Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+          "sha256": "6b19c0efd63f311bf92495180a7e988b264272fa4ee9314a6f3ae9ec2bc98a66"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -165,6 +177,12 @@
         "path": ".docs/plans/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
         "sha256": "a78ffd0c70769c5c99e686c6ab863aa4a0aa0fc9cf1e5cb8fd76727885d8959c"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "6b19c0efd63f311bf92495180a7e988b264272fa4ee9314a6f3ae9ec2bc98a66"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -222,11 +240,17 @@
         "Six tasks, nine criteria passed independent coverage judgement. No protected targets."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "All nine criteria achievable. Approved waiver for pre-lock startup diagnostics retained."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:24:08.163Z"
+    "at": "2026-12-19T18:24:31.182Z"
   }
 }
