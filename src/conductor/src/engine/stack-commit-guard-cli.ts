@@ -107,9 +107,10 @@ export async function runStackCommitGuard(deps: StackCommitGuardDependencies): P
   }
   if (stored.record.kind !== 'operator' && stored.record.kind !== 'audit') return 0;
 
-  // The top position is built on the leaf branch, so a round hosted there
-  // commits on the leaf rather than on a child branch.
-  const hostIsLeaf = marker.marker.host === topology.positions[topology.positions.length - 1];
+  // Leaf execution is a durable admission decision, not a current config
+  // lookup.  In that mode every routed host commits on the canonical leaf.
+  const hostIsLeaf = stored.record.execution === 'leaf'
+    || marker.marker.host === topology.positions[topology.positions.length - 1];
   const host = childBranchFor(identity.slug, marker.marker.host);
   const hostBranch = hostIsLeaf ? leafBranchFor(identity.slug) : host.ok ? host.branch : `child ${marker.marker.host}`;
   const isHost = hostIsLeaf

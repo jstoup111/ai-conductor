@@ -210,6 +210,8 @@ export interface RoutedObligation {
 export interface HostEntry {
   /** The only host permitted to consume this entry baseline. */
   readonly host: ChildId;
+  /** The single routed item owner whose commits this entry may carry. */
+  readonly owner?: ChildId;
   readonly pinnedBase: CommitSha;
   readonly tree: CommitSha;
   /** Revalidation admission pins the exact queue generation and closure it may acknowledge. */
@@ -530,6 +532,7 @@ function parseReceipt(value: unknown): RoundReceipt | undefined {
 function parseHostEntry(value: unknown): HostEntry | undefined {
   if (!isRecord(value)) return undefined;
   const host = parseChild(value.host);
+  const owner = parseChild(value.owner);
   const pinnedBase = typeof value.pinnedBase === 'string' ? parseCommitSha(value.pinnedBase) : undefined;
   const tree = typeof value.tree === 'string' ? parseCommitSha(value.tree) : undefined;
   const revalidation = value.revalidation;
@@ -540,9 +543,9 @@ function parseHostEntry(value: unknown): HostEntry | undefined {
     const queueBlob = parseCommitSha(revalidation.queueBlob);
     const closureSha = parseCommitSha(revalidation.closureSha);
     if (!host || !pinnedBase || !tree || !queueBlob || !closureSha) return undefined;
-    return { host, pinnedBase, tree, revalidation: { queueBlob, generation, closureSha } };
+    return { host, ...(owner === undefined ? {} : { owner }), pinnedBase, tree, revalidation: { queueBlob, generation, closureSha } };
   }
-  return host && pinnedBase && tree ? { host, pinnedBase, tree } : undefined;
+  return host && pinnedBase && tree ? { host, ...(owner === undefined ? {} : { owner }), pinnedBase, tree } : undefined;
 }
 
 function parseRoutedObligation(value: unknown): RoutedObligation | undefined {

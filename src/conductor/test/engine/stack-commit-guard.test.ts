@@ -161,6 +161,17 @@ describe('stack-commit-guard', () => {
     }).run()).resolves.toBe(0);
   });
 
+  it('authorizes a non-leaf audit host only on the leaf when leaf execution was admitted', async () => {
+    const admittedOnLeaf = { ...route('audit'), execution: 'leaf' as const };
+    await expect(guard({
+      branch: 'feat/daemon-demo', record: admittedOnLeaf, host: 1,
+    }).run()).resolves.toBe(0);
+
+    const wrongChild = guard({ branch: 'feat/c1/demo', record: admittedOnLeaf, host: 1 });
+    await expect(wrongChild.run()).resolves.toBe(1);
+    expect(wrongChild.output.join('\n')).toContain('hosted on feat/daemon-demo');
+  });
+
   // Covers: task:14
   it.each(['feat/c1/demo', 'feat/c3/demo', 'feat/daemon-demo'])(
     'refuses an unreadable marker on %s without suggesting recovery',

@@ -1083,6 +1083,15 @@ export async function pinHostEntry(
 ): Promise<PinHostEntryResult> {
   const resolved = await resolveHostEntryTarget(git, slug, host, stored.record.execution ?? 'host');
   if ('detail' in resolved) return { kind: 'refused', detail: resolved.detail };
+  const owners = [...new Set(stored.record.items.filter((item) => item.host === host).map((item) => item.owner))];
+  if (owners.length !== 1) {
+    const candidates = owners.length === 0 ? '[]' : `[${owners.join(', ')}]`;
+    return {
+      kind: 'refused',
+      detail: `routing host ${host} requires exactly one routed owner; candidates ${candidates}`,
+    };
+  }
+  const owner = owners[0]!;
   let current = stored;
   let pinnedBase = current.record.entry?.host === host ? current.record.entry.pinnedBase : undefined;
   if (current.record.entry?.host !== host) {
@@ -1122,6 +1131,7 @@ export async function pinHostEntry(
       ...current.record,
       entry: {
         host,
+        owner,
         pinnedBase: resolved.pinnedBase,
         tree: resolved.tree,
         ...(revalidation === undefined ? {} : { revalidation }),

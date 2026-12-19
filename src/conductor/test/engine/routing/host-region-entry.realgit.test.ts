@@ -19,6 +19,7 @@ import {
   hostCarriesTasklessObligation,
   parseFallbackValidatorHandoff,
   pendingFallbackValidatorHandoffs,
+  pinHostEntry,
   prepareShipValidatorFallbackCheckout,
   resolveHostEntryTarget,
   retireFlatFallbackValidatorHandoffs,
@@ -155,6 +156,30 @@ describe('leaf execution entry target', () => {
     await expect(resolveHostEntryTarget(subject.git, 'demo', subject.host, 'leaf')).resolves.toMatchObject({
       target: { child: subject.host, position: subject.host, branch: leafBranchFor('demo') },
       pinnedBase: leafTip,
+    });
+  });
+});
+
+describe('routed entry ownership', () => {
+  it('refuses entry when a host has no unique routed owner', async () => {
+    const subject = await fixture();
+    const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (stored.kind !== 'record') throw new Error('route record unavailable');
+    const record = {
+      ...stored.record,
+      items: [...stored.record.items, {
+        findingId: 'second-owner', kind: 'audit' as const, owner: child2, host: subject.host,
+        reason: 'shared-host', fallback: [],
+      }],
+    };
+    await expect(writeRoutingTransaction(subject.repo, 'demo', [
+      { kind: 'update-record', previous: stored, record },
+    ], { git: subject.git })).resolves.toMatchObject({ kind: 'updated' });
+    const changed = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (changed.kind !== 'record') throw new Error('changed route unavailable');
+
+    await expect(pinHostEntry(subject.repo, 'demo', changed, subject.host, subject.git)).resolves.toMatchObject({
+      kind: 'refused', detail: expect.stringContaining('exactly one routed owner'),
     });
   });
 });
