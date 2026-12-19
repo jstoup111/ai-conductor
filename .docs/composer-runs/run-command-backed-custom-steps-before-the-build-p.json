@@ -83,7 +83,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T16:19:47.318Z",
+      "at": "2026-12-19T16:28:44.298Z",
       "artifacts": [
         {
           "path": ".docs/conflicts/run-command-backed-custom-steps-before-the-build-p.md",
@@ -185,7 +185,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "conflict_check",
     "plan",
     "coherence_check",
     "plan_review"
@@ -261,6 +260,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:28:40.246Z"
+    "at": "2026-12-19T16:28:44.298Z"
   }
 }
