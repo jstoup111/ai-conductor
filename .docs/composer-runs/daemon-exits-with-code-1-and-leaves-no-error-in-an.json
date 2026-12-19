@@ -83,6 +83,18 @@
           "sha256": "271a507f48b30fd6b98d4d41311ee51f7be39db865a795dcaee5137a3e8ed1a0"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:22:41.391Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+          "sha256": "279e727de7da30e53500769f5a4e9612ba169225fe27c9e64639c9f8f4110e01"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -129,6 +141,12 @@
         "path": ".docs/stories/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
         "sha256": "271a507f48b30fd6b98d4d41311ee51f7be39db865a795dcaee5137a3e8ed1a0"
       }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "279e727de7da30e53500769f5a4e9612ba169225fe27c9e64639c9f8f4110e01"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -174,11 +192,17 @@
         "Three accepted stories clarify current health versus history in earlier daemon story"
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Clean after clarifying separate historical output and live row"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:22:19.095Z"
+    "at": "2026-12-19T18:22:41.391Z"
   }
 }
