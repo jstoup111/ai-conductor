@@ -114,6 +114,13 @@
           "sha256": "23c339a306df1942cfb22d90270bbedae567c7bc64db39a2d55f1961993d8f58"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:27:59.878Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -174,7 +181,8 @@
         "path": ".docs/coherence/run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "23c339a306df1942cfb22d90270bbedae567c7bc64db39a2d55f1961993d8f58"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -237,11 +245,17 @@
         "Seven requirements, eight stories, twenty tasks, five ADR decisions and twenty criteria covered."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Source-grounded plan review clean without waivers."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:22:49.399Z"
+    "at": "2026-12-19T16:27:59.879Z"
   }
 }
