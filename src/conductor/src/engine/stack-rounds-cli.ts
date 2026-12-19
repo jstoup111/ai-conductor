@@ -27,6 +27,8 @@ export interface DescribedRoutingRound {
 export interface RoutingRoundsDescription {
   readonly rounds: readonly DescribedRoutingRound[];
   readonly marker: ReadRepairMarkerResult;
+  /** Exact commits in durable leaf-placement intervals, never inferred from trailers. */
+  readonly deferredCommits?: readonly { readonly sha: string; readonly roundId: RoundId; readonly host: ChildId; readonly owner: ChildId }[];
   readonly readable: boolean;
 }
 
@@ -309,10 +311,25 @@ export async function describeRoutingRounds(
     stored: await readRecord(worktree, slug, roundId, { git }),
   })));
   const marker = await readMarker(worktree, slug, { git });
+  const deferredCommits: { sha: string; roundId: RoundId; host: ChildId; owner: ChildId }[] = [];
+  let deferredReadable = true;
+  for (const { roundId, stored } of rounds) {
+    if (stored.kind !== 'record') continue;
+    for (const interval of Object.values(stored.record.deferred ?? {})) {
+      const listed = await git(['rev-list', '--first-parent', `${interval.base}..${interval.tip}`]);
+      if (listed.exitCode !== 0) {
+        deferredReadable = false;
+        continue;
+      }
+      for (const sha of listed.stdout.split('\n').filter(Boolean)) {
+        deferredCommits.push({ sha, roundId, host: interval.host, owner: interval.owner });
+      }
+    }
+  }
   return {
-    rounds,
+    rounds, deferredCommits,
     marker,
-    readable: listedReadable && rounds.every((round) => round.stored.kind === 'record')
+    readable: listedReadable && deferredReadable && rounds.every((round) => round.stored.kind === 'record')
       && (marker.kind === 'absent' || marker.kind === 'marker'),
   };
 }
@@ -353,6 +370,9 @@ export function renderRoutingRounds(slug: string, description: RoutingRoundsDesc
     }
     return `${roundId} ${stored.kind}${stored.kind === 'unreadable' && stored.blob !== undefined ? ` ${stored.blob}` : ''}`;
   });
+  for (const commit of description.deferredCommits ?? []) {
+    lines.push(`commit ${commit.sha} round ${commit.roundId} host ${commit.host} owner ${commit.owner}`);
+  }
   switch (description.marker.kind) {
     case 'marker': lines.push(`repair marker: host ${description.marker.marker.host} round ${description.marker.marker.roundId}`); break;
     case 'absent': lines.push('repair marker: absent'); break;
