@@ -4,6 +4,13 @@ spec_hash: c2b0f27407a8e737553eda22ddbbecb0b2dd4abfb107c0797442a6d7a2fa9ee2
 pr: https://github.com/jstoup111/ai-conductor/pull/3867
 shipped: 2026-12-19
 engine_version: 20261219T132855Z-b9d117088a11
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "These changes only alter whitespace, line wrapping and parentheses. Behavior, output and persisted state are unchanged, and no story or task asks for them. The cost is a larger diff for review. This is the same finding the prior lap raised against the same unchanged code, judged again on the current diff."
+    accepted: false
+    authority: engine
 ---
 
 ## Cost
