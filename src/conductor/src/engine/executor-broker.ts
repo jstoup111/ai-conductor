@@ -107,7 +107,8 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       let portDead = false;
       let closePromise: Promise<void> | undefined;
       let drainTimer: ReturnType<typeof setTimeout> | undefined;
-      let resolveDrain: (() => void) | undefined;
+      let drainPromise: Promise<void> | undefined;
+      let followClose: ((closing: Promise<void>) => void) | undefined;
       let childReadyForSupervisorEvents = false;
       const pendingSupervisorRendererErrors: ConductorEvent[] = [];
       const featureEvents = createForwardingFeatureEventEmitter(deps.rootEvents, slug);
@@ -368,28 +369,42 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
           detachFeatureEventRenderer?.();
           ports.delete(port);
           attachments.delete(abortCoordination);
-          resolveDrain?.();
-          resolveDrain = undefined;
         })();
+        // A pending drain settles exactly as teardown does, including when an
+        // asynchronous visualizer detach rejects.
+        followClose?.(closePromise);
+        followClose = undefined;
         return closePromise;
       };
       const drainAfterExit = (timeoutMs: number): Promise<void> => {
-        if (closePromise) return closePromise;
         // Process exit makes every outbound IPC operation invalid, but Node
         // may still deliver messages it accepted immediately before exit.
-        // Keep the inbound feature bus attached until the channel closes.
-        portDead = true;
-        ports.delete(port);
-        abortCoordination('executor process exited');
-        return new Promise((resolve) => {
-          resolveDrain = resolve;
+        // Retire the port synchronously, even when teardown is already in
+        // progress, and keep the inbound feature bus attached until the
+        // channel closes.
+        if (!portDead) {
+          portDead = true;
+          ports.delete(port);
+          abortCoordination('executor process exited');
+        }
+        if (closePromise) return closePromise;
+        drainPromise ??= new Promise<void>((resolve, reject) => {
+          followClose = (closing) => closing.then(resolve, reject);
           drainTimer = setTimeout(() => {
-            void close('executor telemetry drain timed out');
+            // The drain promise carries any teardown failure to its caller.
+            close('executor telemetry drain timed out').catch(() => {});
           }, timeoutMs);
         });
+        return drainPromise;
       };
       port.on('message', onMessage);
-      port.on('disconnect', () => close('executor supervisor channel disconnected'));
+      port.on('disconnect', () => {
+        close('executor supervisor channel disconnected').catch((error: unknown) => {
+          deps.log?.(
+            `[executor ${slug}] broker teardown failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      });
       attachments.add(abortCoordination);
       broadcastState();
       if (!deps.instrumentHost) attachSupervisorVisualizer();

@@ -284,6 +284,79 @@ describe('executor broker', () => {
     expect(proxy.active()).toBe(true);
   });
 
+  function visualizedBroker(detach: () => Promise<void>) {
+    const episode = createRateLimitEpisode({ now: () => 1_000 });
+    const log = vi.fn();
+    const broker = createExecutorBroker({
+      rateLimitEpisode: episode,
+      providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+      worktreeLifecycle: new WorktreeLifecycleQueue(),
+      rootEvents: new ConductorEventEmitter(),
+      featureLogFor: () => () => {},
+      attachFeatureOtelVisualizer: () => detach,
+      log,
+    });
+    return { broker, episode, log };
+  }
+
+  it('stops broadcasting to an exited child even while its teardown is already in progress', () => {
+    const { broker, episode } = visualizedBroker(() => new Promise<void>(() => {}));
+    const channel = pair();
+    const received: unknown[] = [];
+    channel.child.on('message', (message) => {
+      received.push(message);
+    });
+    const attachment = broker.attach('feature', channel.supervisor, {
+      engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+    });
+    channel.flush();
+    void attachment.close();
+    void attachment.drainAfterExit?.(1_000);
+    received.length = 0;
+
+    episode.enter(2_000);
+    channel.flush();
+
+    expect(received).toEqual([]);
+  });
+
+  it('shares one drain across repeated calls and settles it when teardown rejects', async () => {
+    vi.useFakeTimers();
+    try {
+      const { broker } = visualizedBroker(() => Promise.reject(new Error('detach failed')));
+      const channel = pair();
+      const attachment = broker.attach('feature', channel.supervisor, {
+        engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+      });
+      const first = attachment.drainAfterExit?.(10);
+      const second = attachment.drainAfterExit?.(10);
+      expect(second).toBe(first);
+      const settled = expect(first).rejects.toThrow('detach failed');
+
+      await vi.advanceTimersByTimeAsync(10);
+
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('settles a pending drain when the exited channel disconnects', async () => {
+    const { broker, log } = visualizedBroker(() => Promise.reject(new Error('detach failed')));
+    const channel = pair();
+    const attachment = broker.attach('feature', channel.supervisor, {
+      engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+    });
+    const drain = attachment.drainAfterExit?.(60_000);
+
+    channel.supervisor.emit('disconnect');
+
+    await expect(drain).rejects.toThrow('detach failed');
+    await vi.waitFor(() =>
+      expect(log).toHaveBeenCalledWith('[executor feature] broker teardown failed: detach failed'),
+    );
+  });
+
   it('rejects a child rate-limit clear when the supervisor aborts all executors', async () => {
     const fixture = brokerFixture();
     const channel = pair();

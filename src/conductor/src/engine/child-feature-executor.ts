@@ -173,6 +173,14 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
           // No caller may send or signal this child after exit, even while its
           // queued telemetry remains collectible on the IPC channel.
           running.delete(entry);
+          // Retire the broker port before death attribution awaits, so no
+          // supervisor broadcast or response targets the exited process.
+          const logTeardownFailure = (error: unknown) => {
+            deps.log?.(
+              `[executor ${order.slug}] broker teardown failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          };
+          const drained = attachment.drainAfterExit?.(teardownTimeoutMs).catch(logTeardownFailure);
           let reason = outcome?.reason;
           const heapExhaustion = code === 134 || signal === 'SIGABRT';
           const unexpectedKill = signal === 'SIGKILL' && !entry.terminationRequested && outcome === undefined;
@@ -215,7 +223,7 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
             }
           }
           reason ??= `executor exited before outcome (code ${code ?? 'null'}, signal ${signal ?? 'none'})`;
-          await (attachment.drainAfterExit?.(teardownTimeoutMs) ?? attachment.close());
+          await (drained ?? Promise.resolve(attachment.close()).catch(logTeardownFailure));
           resolve(await finish(outcome ?? errorOutcome(order, reason)));
         })();
       });
@@ -296,6 +304,9 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
           return;
         }
         outcome = message.outcome;
+        // After exit the drain owns teardown: closing here would detach the
+        // broker before the telemetry queued behind this outcome arrives.
+        if (ended) return;
         // Close the supervisor visualizer while the child still owns its
         // feature persister; shutdown-time renderer errors must be durable.
         void Promise.resolve(attachment.close()).finally(() => {
