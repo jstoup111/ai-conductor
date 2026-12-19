@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "missing-or-corrupt-review-history-yields-a-silent-",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3128",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "bf61f3ca760e2091ba661b897312e40290ce2d25c565540035e209850034e809"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:18:42.314Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "2c0483f62b899a2b990cd09cffa1cfc76be5b0f1ed2dde02bde10aca4a8d02d0"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "bf61f3ca760e2091ba661b897312e40290ce2d25c565540035e209850034e809"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "2c0483f62b899a2b990cd09cffa1cfc76be5b0f1ed2dde02bde10aca4a8d02d0"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Operator approved recorded restart of reviewer context only after verification of enforcement state. Technical track."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "M approved by operator, limited to review recovery."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/missing-or-corrupt-review-history-yields-a-silent-.md",
-        "sha256": "bf61f3ca760e2091ba661b897312e40290ce2d25c565540035e209850034e809"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:18:29.710Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3128"
+    "at": "2026-12-19T18:18:42.315Z"
+  }
 }
