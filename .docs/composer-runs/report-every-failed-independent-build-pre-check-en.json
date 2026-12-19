@@ -26,6 +26,18 @@
           "sha256": "1b758df9f6712ed9f8511b61b5409d06a01e4143c26b4da0eb2d5aad65c22e6c"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T17:50:52.620Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-19-report-every-failed-independent-build-pre-check-en.md",
+          "sha256": "39d4fd7448cfd9d70efa0b46914f387ec87017368b8b1e24c9e3f9e0276a3ecb"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -39,6 +51,12 @@
       {
         "path": ".docs/complexity/report-every-failed-independent-build-pre-check-en.md",
         "sha256": "1b758df9f6712ed9f8511b61b5409d06a01e4143c26b4da0eb2d5aad65c22e6c"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-19-report-every-failed-independent-build-pre-check-en.md",
+        "sha256": "39d4fd7448cfd9d70efa0b46914f387ec87017368b8b1e24c9e3f9e0276a3ecb"
       }
     ]
   },
@@ -61,11 +79,17 @@
         "Small, four stories and one existing configuration contract."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Four requirements. The compact daemon preview remains a preview."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T17:50:34.350Z"
+    "at": "2026-12-19T17:50:52.621Z"
   }
 }
