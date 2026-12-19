@@ -596,7 +596,6 @@ import {
   writeSealHalt,
   assertNeverRebaseOutcome,
   ProtectedArtifactSealRejection,
-  originDefaultBranch,
   resolveBase,
   filterCodeOrTestPaths,
   classifyMergeableSkip,
@@ -626,15 +625,9 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
-import {
-  loadTrustedComposerPolicyEvidence,
-  readDirectPolicyArtifactApprovals,
-  recordDirectPolicyArtifactApproval,
-  resolveDirectPolicyApprovalTarget,
-  resolveTrustedPolicyEvidence,
-} from './prd-policy-evidence.js';
+import { recordDirectPolicyArtifactApproval, resolveDirectPolicyApprovalTarget } from './prd-policy-evidence.js';
+import { discoverLocalBaseBranch, resolveCurrentPolicyAuthority } from './prd-policy-authority.js';
 import { extractProposedPolicyQuantity } from './prd-policy-quantity.js';
-import { evaluatePolicyGrantValidity } from './prd-policy-validity.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -5214,7 +5207,6 @@ export class Conductor {
     // Policy authority is deliberately resolved here, after reconciliation and
     // before the common router.  The approval receipt belongs to the daemon
     // baseline; never infer authority from the mutable candidate worktree.
-    const directPolicyApprovals = await readDirectPolicyArtifactApprovals(this.projectRoot);
     const eligible = typed.report.findings.filter(
       (finding) => finding.grade === 'OVER_SCOPE' && typed.relations.get(finding.criterion) === 'outside-visible',
     );
@@ -5226,120 +5218,18 @@ export class Conductor {
       // Keep all authority probes on the conductor's Git seam. Besides
       // making the read boundary injectable, a failed probe remains simply
       // untrusted evidence rather than an exception from the policy route.
-      const trustedRunner = this.prdAuditGit();
-      const candidateResult = await trustedRunner(['rev-parse', 'HEAD']);
-      const candidate = candidateResult.exitCode === 0 ? candidateResult.stdout.trim() : '';
-      // Composer authority must come from history shared with the trusted
-      // default branch. A candidate cannot amend both terms and acceptance.
-      const defaultBranch = await this.discoverLocalBase(trustedRunner);
-      const target =
-        candidate && defaultBranch
-          ? await trustedRunner(['merge-base', candidate, defaultBranch]).then((result) =>
-              result.exitCode === 0 ? result.stdout.trim() : '',
-            )
-          : '';
-      const trustedGit = {
-        read: async (revision: string, path: string) => {
-          const result = await trustedRunner(['show', `${revision}:${path}`]);
-          return result.exitCode === 0 ? result.stdout : undefined;
-        },
-        isAncestor: async (ancestor: string, descendant: string) => {
-          const result = await trustedRunner(['merge-base', '--is-ancestor', ancestor, descendant]);
-          return result.exitCode === 0;
-        },
-      };
-      const composer = target
-        ? await loadTrustedComposerPolicyEvidence({ feature: feature.feature, targetRevision: target, git: trustedGit })
-        : { approvals: [], sources: [] };
-      const evidence = target
-        ? await resolveTrustedPolicyEvidence({
-            projectRoot: this.projectRoot,
-            repository: feature.repository,
-            feature: feature.feature,
-            targetRevision: target,
-            // Each source carries its own accepting operator.  A receipt for
-            // one artifact cannot lend its actor to another source.
-            actor: '',
-            // A source is a baseline blob identified by its independently
-            // approved receipt.  The empty selector asks the conservative
-            // resolver for an explicit clause only; it never reads candidate
-            // bytes as a fallback.
-            sources: [
-              ...directPolicyApprovals.map((approval) => ({
-                sourceId: `${approval.path}@${approval.targetRevision}`,
-                path: approval.path,
-                revision: approval.targetRevision,
-                subject: '',
-                scope: 'prd-audit',
-                actor: approval.operator,
-              })),
-              ...composer.sources,
-            ],
-            approvals: directPolicyApprovals,
-            composerApprovals: composer.approvals,
-            git: trustedGit,
-          })
-        : [];
-      // An authority's lifetime is part of its authority, not a hint for the
-      // evaluator.  There are no candidate-controlled completion witnesses at
-      // this boundary, so a temporary grant with an unverified condition is
-      // deliberately removed from automatic consideration.
-      // Retire a grant only from independently trusted history.  Receipts for
-      // the same artifact form a revision chain; an incomparable chain is not
-      // authority.  A clause removed from the currently trusted artifact is
-      // likewise withdrawn rather than allowed to live forever in a receipt.
-      const currentEvidence = (
-        await Promise.all(
-          evidence.map(async (item) => {
-            const path = item.sourceId.replace(/^(?:composer:)?(.+)@[^@]+$/, '$1');
-            const peers = evidence.filter(
-              (candidate) => candidate.sourceId.replace(/^(?:composer:)?(.+)@[^@]+$/, '$1') === path,
-            );
-            const comparisons = await Promise.all(
-              peers.map(async (candidate) => ({
-                candidate,
-                ancestor:
-                  candidate.revision === item.revision ||
-                  (await trustedGit.isAncestor(item.revision, candidate.revision)),
-                reverse:
-                  candidate.revision === item.revision ||
-                  (await trustedGit.isAncestor(candidate.revision, item.revision)),
-              })),
-            );
-            const historyVerified = comparisons.every((comparison) => comparison.ancestor || comparison.reverse);
-            const successors = comparisons.filter(
-              (comparison) => comparison.candidate.revision !== item.revision && comparison.ancestor,
-            );
-            // The durable receipt ledger is append ordered; with comparability
-            // established above its last descendant is the effective successor.
-            const successor = successors.at(-1);
-            const trustedContent = await trustedGit.read(target, path);
-            const withdrawn = trustedContent !== undefined && !trustedContent.includes(item.passage);
-            const validity = evaluatePolicyGrantValidity({
-              revision: item.revision,
-              now: this.now(),
-              expiresAt: item.expiresAt,
-              endsWhenAll: item.endsWhenAll,
-              unverifiableLifetime: item.unverifiableLifetime,
-              approvalHistoryVerified: historyVerified,
-              ...(successor
-                ? { supersededBy: successor.candidate.revision }
-                : withdrawn
-                  ? { supersededBy: target }
-                  : {}),
-            });
-            if (validity.kind === 'valid') return item;
-            const reason =
-              validity.kind === 'unresolved'
-                ? `Policy authority cannot be verified: ${validity.missing.join(', ')}.`
-                : validity.kind === 'expired'
-                  ? `Policy authority is ${validity.reason}.`
-                  : `Policy authority was superseded by ${validity.revision}.`;
-            for (const finding of eligible) pendingPolicyReasons.set(finding.criterion, reason);
-            return undefined;
-          }),
-        )
-      ).filter((item): item is (typeof evidence)[number] => item !== undefined);
+      const resolveAuthority = () =>
+        resolveCurrentPolicyAuthority({
+          projectRoot: this.projectRoot,
+          repository: feature.repository,
+          feature: feature.feature,
+          git: this.prdAuditGit(),
+          now: this.now(),
+        });
+      const authority = await resolveAuthority();
+      for (const reason of authority.setAside)
+        for (const finding of eligible) pendingPolicyReasons.set(finding.criterion, reason);
+      const currentEvidence = authority.evidence;
       currentPolicyAuthority = currentEvidence.map((item) => ({
         sourceId: item.sourceId,
         revision: item.revision,
@@ -5364,6 +5254,7 @@ export class Conductor {
         return fragments.length > 1 ? fragments : [evidence];
       };
       let applicability = new Map<string, readonly PolicyApplicabilityLink[]>();
+      let assessedSnapshotStale = false;
       if (baseRules.length) {
         const applicabilityFindings = eligible.map((finding) => ({
           id: finding.criterion,
@@ -5393,8 +5284,32 @@ export class Conductor {
               parsed.value.links.filter((link) => link.findingId === finding.criterion),
             ]),
           );
+        // The assessment is a provider call, so the report, code, authority
+        // (including expiry), cases and decisions can all move while it runs.
+        // Publish only against the snapshot that was assessed; otherwise every
+        // finding stays with the operator until the next evaluation.
+        const reportNow = await readCurrentPrdAuditVerdict(this.projectRoot, {
+          attemptRunId,
+          config: this.config,
+          git: this.prdAuditGit(),
+        });
+        const [casesNow, decisionsNow] = await Promise.all([caseStore.read(), decisionStore.read()]);
+        assessedSnapshotStale =
+          reportNow.kind !== 'present' ||
+          JSON.stringify({ judgment: reportNow.value.judgment, diagnostics: reportNow.value.diagnostics }) !==
+            typedSnapshot ||
+          (await resolveAuthority()).fingerprint !== authority.fingerprint ||
+          !casesNow.ok ||
+          JSON.stringify(casesNow.state) !== JSON.stringify(cases.state) ||
+          JSON.stringify(decisionsNow) !== JSON.stringify(decisions);
+        if (assessedSnapshotStale)
+          for (const finding of eligible)
+            pendingPolicyReasons.set(
+              finding.criterion,
+              'Policy evidence changed during the applicability assessment; it will be re-evaluated.',
+            );
       }
-      for (const finding of eligible) {
+      for (const finding of assessedSnapshotStale ? [] : eligible) {
         const links = applicability.get(finding.criterion) ?? [];
         // An uncertain governing rule is not a mismatch. It remains an
         // operator question even if another rule would otherwise permit it.
@@ -21570,20 +21485,7 @@ export class Conductor {
    * current HEAD. Returns 'main' only as a last resort when nothing is found.
    */
   private async discoverLocalBase(git: ReturnType<typeof makeGitRunner>): Promise<string> {
-    // origin default (name only) — works even if we later fall back to local.
-    const fromOrigin = await originDefaultBranch(git);
-    if (fromOrigin) return fromOrigin;
-    const current = (await git(['symbolic-ref', '--short', 'HEAD'])).stdout.trim();
-    const branchesOut = await git(['branch', '--format=%(refname:short)']);
-    const branches = branchesOut.stdout
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    for (const candidate of ['main', 'master', 'trunk']) {
-      if (branches.includes(candidate) && candidate !== current) return candidate;
-    }
-    const other = branches.find((b) => b !== current);
-    return other ?? 'main';
+    return discoverLocalBaseBranch(git);
   }
 
   /**
