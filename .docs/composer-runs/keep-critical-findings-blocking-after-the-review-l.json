@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "keep-critical-findings-blocking-after-the-review-l",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3749",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "affa95e68deb2fccf45573bdd7769255126341c48948f0cb4a7d8c756e8fad1b"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T15:50:20.601Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/keep-critical-findings-blocking-after-the-review-l.md",
+          "sha256": "447ecdd6f96a870d8ed2160e8676c009605d504e536539039005866df3083ecb"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/keep-critical-findings-blocking-after-the-review-l.md",
+        "sha256": "affa95e68deb2fccf45573bdd7769255126341c48948f0cb4a7d8c756e8fad1b"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/keep-critical-findings-blocking-after-the-review-l.md",
+        "sha256": "447ecdd6f96a870d8ed2160e8676c009605d504e536539039005866df3083ecb"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Technical track. Operator chose A for #3749, critical by default after the limit, stricter floor wins and normal recurrence continues."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Small under all five complexity signals."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/keep-critical-findings-blocking-after-the-review-l.md",
-        "sha256": "affa95e68deb2fccf45573bdd7769255126341c48948f0cb4a7d8c756e8fad1b"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T15:50:01.394Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3749"
+    "at": "2026-12-19T15:50:20.601Z"
+  }
 }
