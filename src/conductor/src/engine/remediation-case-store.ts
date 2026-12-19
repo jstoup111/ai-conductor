@@ -277,6 +277,24 @@ export interface BuildReviewRecurrenceLineage {
   readonly appliedAttempts: number;
 }
 
+/**
+ * Returns the sole former owner of a transferred successor.  A transfer is a
+ * one-to-one identity, not merely one of several recurrence edges: consumers
+ * that deliver retry grants and suppress the ordinary application event must
+ * make exactly the same decision as persistence validation.
+ */
+export function transferredPredecessorId(
+  cases: readonly RemediationCaseRecord[],
+  successor: RemediationCaseRecord,
+): string | undefined {
+  const predecessors = successor.recurrenceOf ?? [];
+  if (predecessors.length !== 1) return undefined;
+  const predecessorId = predecessors[0]!;
+  return cases.some((record) => record.id === predecessorId && record.transferredTo === successor.id)
+    ? predecessorId
+    : undefined;
+}
+
 /** Walk recurrence ancestry once per case and count applied action attempts. */
 export function buildReviewRecurrenceLineage(
   cases: readonly RemediationCaseRecord[],
@@ -1523,8 +1541,8 @@ function parseBuildReviewCases(value: unknown):
       predecessor.disposition !== 'act' ||
       predecessor.effect.kind !== 'action' ||
       predecessor.effect.status !== 'applied' ||
-      successor.disposition !== 'act' ||
-      !(successor.recurrenceOf ?? []).includes(predecessor.id) ||
+      (successor.disposition !== 'act' && successor.disposition !== 'defer' && successor.disposition !== 'refute') ||
+      transferredPredecessorId(cases, successor) !== predecessor.id ||
       successorOwners.has(successor.id)
     )
       return { ok: false, reason: 'malformed-state' };

@@ -12,6 +12,7 @@ import {
   buildReviewRecurrenceLineage,
   classifyBuildReviewRecurrence,
   RemediationCaseStore,
+  transferredPredecessorId,
 } from './remediation-case-store.js';
 import type { RemediationCaseGraph } from './remediation-case-validator.js';
 
@@ -96,7 +97,12 @@ export type ReconcileRemediationCasesResult =
        */
       readonly resolvedAbsentCaseIds: readonly string[];
     }
-  | { readonly ok: false; readonly reason: RemediationCaseReconciliationRejection }
+  | {
+      readonly ok: false;
+      readonly reason: RemediationCaseReconciliationRejection;
+      readonly recurrenceCaseId?: string;
+      readonly lineage?: ReturnType<typeof buildReviewRecurrenceLineage>;
+    }
   | {
       readonly ok: false;
       readonly reason: 'store-failure';
@@ -256,7 +262,7 @@ type Reconciliation =
       readonly caseIdsByRef: ReadonlyMap<string, string>;
       readonly resolvedAbsentCaseIds: readonly string[];
     }
-  | { readonly ok: false; readonly reason: RemediationCaseReconciliationRejection };
+  | { readonly ok: false; readonly reason: RemediationCaseReconciliationRejection; readonly recurrenceCaseId?: string; readonly lineage?: ReturnType<typeof buildReviewRecurrenceLineage> };
 
 function isDurableId(value: string): boolean {
   return value.trim().length > 0 && value.length <= 256;
@@ -346,7 +352,7 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
         const acceptedSourceIds = input.effectiveAcceptedSourceIds ?? new Set<string>();
         const existingSuccessor = state.cases.find(
           (record) =>
-            record.recurrenceOf?.includes(transfer.predecessorCaseId) &&
+            transferredPredecessorId(state.cases, record) === transfer.predecessorCaseId &&
             record.resolution === 'open' &&
             record.disposition === 'act' &&
             record.sources.length === sources.length &&
@@ -385,7 +391,12 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
           buildReviewRecurrenceLineage(state.cases, [predecessor.id]).appliedAttempts >=
           BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT
         ) {
-          return { ok: false, reason: 'recurrence-limit' };
+          return {
+            ok: false,
+            reason: 'recurrence-limit',
+            recurrenceCaseId: predecessor.id,
+            lineage: buildReviewRecurrenceLineage(state.cases, [predecessor.id]),
+          };
         }
         const caseId = takeId(input.generateId, usedIds);
         const effectId = typeof caseId === 'string' ? takeId(input.generateId, usedIds) : caseId;

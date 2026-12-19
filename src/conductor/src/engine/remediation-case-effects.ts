@@ -24,6 +24,7 @@ import {
   RemediationCaseStore,
   appendRemediationCaseOutbox,
   buildReviewRecurrenceLineage,
+  transferredPredecessorId,
 } from './remediation-case-store.js';
 import { retireOpenBuildReviewCase, retiresOpenBuildReviewCase } from './remediation-case-reconciler.js';
 
@@ -602,10 +603,10 @@ export async function applyBuildReviewActionEffects(input: {
         : record,
     );
     const grants = pending.flatMap((record) => {
-      const predecessor = record.recurrenceOf?.length === 1 ? record.recurrenceOf[0] : undefined;
+      const predecessor = transferredPredecessorId(state.cases, record);
       if (
         !predecessor ||
-        !state.cases.some((candidate) => candidate.id === predecessor && candidate.transferredTo === record.id)
+        !state.cases.some((candidate) => candidate.id === predecessor)
       )
         return [];
       const appliedAttempts = buildReviewRecurrenceLineage(applied.cases, [record.id]).appliedAttempts;
