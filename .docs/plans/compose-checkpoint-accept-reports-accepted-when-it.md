@@ -75,3 +75,11 @@ Task 1 owns the missing-artifact CLI refusal and the checkpoint state permutatio
 - [test] NC-1 is satisfied by this task.
 - Refused NC-1 (decision 3e343784-5f20-4b6c-865f-7eb6d4157903 r1) is satisfied by this task.
 - The repair for task rem-prd-audit-refusal-3e343784-5f20-4b6c-865f-7eb6d4157903 is committed and its targeted tests pass.
+
+### Task rem-as-built-rem-as-built-plan-review-digest-exempt: In src/conductor/src/engine/engineer/checkpoint.ts exempt the digest-exempt plan_review step from the accepted-with-no-eligible-artifact guard (currentArtifacts.size === 0) so plan_review acceptance and clean publication retries behave as on main; add regression tests in src/conductor/test/engine/engineer/checkpoint.test.ts covering plan_review --accept (first accept and clean retry) succeeding and an artifact-bearing step with no eligible artifact still rejecting
+**Gate:** as-built
+**Rationale:** Verified in src/conductor/src/engine/engineer/checkpoint.ts: isStepArtifact excludes every .docs/plan-review/ path, so for step plan_review candidatePaths is always empty and the new `request.state === 'accepted' && currentArtifacts.size === 0` guard throws noEligibleArtifactError on every plan_review acceptance, including clean publication retries. This is implementation drift from approved ADR D3 and plan Task 1 step 3, which explicitly says to preserve plan_review as a digest-exempt step. No architectural decision is needed; Task 1 admits the repair. Fix: exempt plan_review from the no-eligible-artifact guard so it keeps its prior (main) accept/publish behavior, and add a regression test in src/conductor/test/engine/engineer/checkpoint.test.ts proving plan_review --accept (fresh and clean retry) succeeds while other artifact-bearing steps with no eligible artifact still throw. Preserves Task 1's completed no-evidence rejection coverage for artifact-bearing steps.
+**Governing clause:** adr-2026-11-07-composer-run-checkpoint-resume-handoff decision 3
+**Done when:**
+- adr-2026-11-07-composer-run-checkpoint-resume-handoff decision 3 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-plan-review-digest-exempt is committed and its targeted tests pass.
