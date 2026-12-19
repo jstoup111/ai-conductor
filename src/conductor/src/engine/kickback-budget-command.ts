@@ -35,13 +35,16 @@ export function detectKickbackBudgetCommand(
     return null;
   }
   if (!(ACTIONS as readonly string[]).includes(actionToken)) {
-    reportInvalid?.(`kickback-budget: unknown action ${JSON.stringify(actionToken)}; expected inspect, raise, or reset.`);
+    reportInvalid?.(
+      `kickback-budget: unknown action ${JSON.stringify(actionToken)}; expected inspect, raise, or reset.`,
+    );
     return null;
   }
   const action = actionToken as KickbackBudgetDispatch['action'];
   const values = new Map<string, string>();
   for (let i = 4; i < argv.length; i += 2) {
-    const flag = argv[i]; const value = argv[i + 1];
+    const flag = argv[i];
+    const value = argv[i + 1];
     if (!flag?.startsWith('--')) {
       reportInvalid?.(`kickback-budget: unexpected argument ${JSON.stringify(flag)}.`);
       return null;
@@ -87,7 +90,8 @@ export function detectKickbackBudgetCommand(
   if (action === 'inspect') {
     return { kind: 'kickback-budget', action, feature, format, ...(child === undefined ? {} : { child }) };
   }
-  const gate = values.get('--gate'); const rationale = values.get('--rationale');
+  const gate = values.get('--gate');
+  const rationale = values.get('--rationale');
   if (!gate) {
     reportInvalid?.('kickback-budget: missing required --gate.');
     return null;
@@ -119,10 +123,24 @@ export function detectKickbackBudgetCommand(
       reportInvalid?.('kickback-budget: invalid --by; expected a positive safe integer.');
       return null;
     }
-    return { kind: 'kickback-budget', action, feature, gate, by, rationale, format, ...(child === undefined ? {} : { child }) };
+    return {
+      kind: 'kickback-budget',
+      action,
+      feature,
+      gate,
+      by,
+      rationale,
+      format,
+      ...(child === undefined ? {} : { child }),
+    };
   }
   return {
-    kind: 'kickback-budget', action, feature, gate, rationale, format,
+    kind: 'kickback-budget',
+    action,
+    feature,
+    gate,
+    rationale,
+    format,
     ...(child === undefined ? {} : { child }),
   };
 }
