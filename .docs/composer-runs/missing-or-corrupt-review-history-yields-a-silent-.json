@@ -95,6 +95,18 @@
           "sha256": "eec2881b7511606d2c5f15edd74c1ba5007d213939de0b5425535ed622101cba"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:23:32.396Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "71d21f42eeb2f444b9e5a39ca56d947c8f5163bd745043f5e996724ed440ab99"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -153,6 +165,12 @@
         "path": ".docs/conflicts/2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
         "sha256": "eec2881b7511606d2c5f15edd74c1ba5007d213939de0b5425535ed622101cba"
       }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "71d21f42eeb2f444b9e5a39ca56d947c8f5163bd745043f5e996724ed440ab99"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -198,11 +216,17 @@
         "Prior story contradictions corrected and verified clean."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Eight tasks with ten coverage claims accepted by independent judge."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:21:52.489Z"
+    "at": "2026-12-19T18:23:32.397Z"
   }
 }
