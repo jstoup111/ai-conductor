@@ -1083,15 +1083,16 @@ export async function pinHostEntry(
 ): Promise<PinHostEntryResult> {
   const resolved = await resolveHostEntryTarget(git, slug, host, stored.record.execution ?? 'host');
   if ('detail' in resolved) return { kind: 'refused', detail: resolved.detail };
-  const owners = [...new Set(stored.record.items.filter((item) => item.host === host).map((item) => item.owner))];
-  if (owners.length !== 1) {
+  // Only leaf execution needs an immutable item owner: host execution retains
+  // its established completion-derived no-op path, which has no hosted item.
+  const owner = (() => {
+    if (stored.record.execution !== 'leaf') return undefined;
+    const owners = [...new Set(stored.record.items.filter((item) => item.host === host).map((item) => item.owner))];
+    if (owners.length === 1) return owners[0]!;
     const candidates = owners.length === 0 ? '[]' : `[${owners.join(', ')}]`;
-    return {
-      kind: 'refused',
-      detail: `routing host ${host} requires exactly one routed owner; candidates ${candidates}`,
-    };
-  }
-  const owner = owners[0]!;
+    return `routing host ${host} requires exactly one routed owner; candidates ${candidates}`;
+  })();
+  if (typeof owner === 'string') return { kind: 'refused', detail: owner };
   let current = stored;
   let pinnedBase = current.record.entry?.host === host ? current.record.entry.pinnedBase : undefined;
   if (current.record.entry?.host !== host) {
@@ -1131,7 +1132,7 @@ export async function pinHostEntry(
       ...current.record,
       entry: {
         host,
-        owner,
+        ...(owner === undefined ? {} : { owner }),
         pinnedBase: resolved.pinnedBase,
         tree: resolved.tree,
         ...(revalidation === undefined ? {} : { revalidation }),

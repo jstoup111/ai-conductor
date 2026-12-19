@@ -167,6 +167,7 @@ describe('routed entry ownership', () => {
     if (stored.kind !== 'record') throw new Error('route record unavailable');
     const record = {
       ...stored.record,
+      execution: 'leaf' as const,
       items: [...stored.record.items, {
         findingId: 'second-owner', kind: 'audit' as const, owner: child2, host: subject.host,
         reason: 'shared-host', fallback: [],
