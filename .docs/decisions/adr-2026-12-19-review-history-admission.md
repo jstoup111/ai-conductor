@@ -26,3 +26,11 @@ Legacy or damaged runs without independent proof may require manual recovery. No
 ## Verify-claims ledger
 
 Verified 99% at 763c9e3 in worktree-shared.ts, conductor.ts fresh cleanup, kickback-ledger.ts pending reader and routing/route-record-store.ts. No assumption of available backups. CLEAR.
+
+## Assumptions
+
+| # | Assumption | Basis | Confidence | Load-bearing | Impact if wrong | Approval |
+|---|---|---|---|---|---|---|
+| A1 | worktree-shared.ts distinguishes new feature branch creation from attach, reuse and fetch. | verified | 99% | yes | No automatic seed on that path. | n/a |
+| A2 | routing/route-record-store.ts uses the existing Git runner for conditional ref transactions. | verified | 99% | yes | The admission transaction would need another adapter. | n/a |
+| A3 | kickback-ledger.ts joins local pending findings and routed obligations. | verified | 99% | yes | Admission would miss a pending source. | n/a |

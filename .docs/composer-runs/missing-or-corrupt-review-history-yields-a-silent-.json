@@ -44,7 +44,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T18:20:37.223Z",
+      "at": "2026-12-19T18:29:49.311Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-08-25-as-built-remediable-findings-bounded-build-route.md",
@@ -56,7 +56,7 @@
         },
         {
           "path": ".docs/decisions/adr-2026-12-19-review-history-admission.md",
-          "sha256": "0cb7c3cd5bad88260272f38b9bdfbb3c43169fec678c055e6241a3ea8dffc60e"
+          "sha256": "27a0b190971685e0bc4599469dfca9f81bb2e67d185158c6af594308d7e11602"
         },
         {
           "path": ".docs/decisions/architecture-review-2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
@@ -151,7 +151,7 @@
       },
       {
         "path": ".docs/decisions/adr-2026-12-19-review-history-admission.md",
-        "sha256": "0cb7c3cd5bad88260272f38b9bdfbb3c43169fec678c055e6241a3ea8dffc60e"
+        "sha256": "27a0b190971685e0bc4599469dfca9f81bb2e67d185158c6af594308d7e11602"
       },
       {
         "path": ".docs/decisions/architecture-review-2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
@@ -191,7 +191,12 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "stories",
+    "conflict_check",
+    "plan",
+    "coherence_check"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -219,7 +224,7 @@
     },
     "architecture_review": {
       "decisions": [
-        "Independent admission authority, verified restoration and explicit fresh review."
+        "Express verified assumptions in the required ledger format. No decision changed."
       ],
       "openQuestions": []
     },
@@ -251,6 +256,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:23:53.275Z"
+    "at": "2026-12-19T18:29:49.311Z"
   }
 }
