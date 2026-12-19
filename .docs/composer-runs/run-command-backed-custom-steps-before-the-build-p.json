@@ -43,11 +43,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T16:11:16.481Z",
+      "at": "2026-12-19T16:28:32.406Z",
       "artifacts": [
         {
           "path": ".docs/architecture/run-command-backed-custom-steps-before-the-build-p.md",
-          "sha256": "1e14a413bb0d6b3cb8b91a6a8b19c502fa6e766ae3b292ade9f91ed4f36bfea0"
+          "sha256": "ddc52b95f8acf3498b01896c7a94390ad9ec3d324244dd58f287b89f322907c0"
         }
       ]
     },
@@ -145,7 +145,7 @@
     "architecture_diagram": [
       {
         "path": ".docs/architecture/run-command-backed-custom-steps-before-the-build-p.md",
-        "sha256": "1e14a413bb0d6b3cb8b91a6a8b19c502fa6e766ae3b292ade9f91ed4f36bfea0"
+        "sha256": "ddc52b95f8acf3498b01896c7a94390ad9ec3d324244dd58f287b89f322907c0"
       }
     ],
     "architecture_review": [
@@ -184,7 +184,14 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "architecture_review",
+    "stories",
+    "conflict_check",
+    "plan",
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -256,6 +263,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:27:59.879Z"
+    "at": "2026-12-19T16:28:32.407Z"
   }
 }
