@@ -50,6 +50,18 @@
           "sha256": "8d2d4ae9dc96e6061f8981b491b2642084b58ad6cbd6c422d7393b802de5eef6"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T17:52:40.889Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/report-every-failed-independent-build-pre-check-en.md",
+          "sha256": "a8aea8b46a7c95874a5ca3b8bdcda5944f42cb124f77beeca2132997790d6c29"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -75,6 +87,12 @@
       {
         "path": ".docs/stories/report-every-failed-independent-build-pre-check-en.md",
         "sha256": "8d2d4ae9dc96e6061f8981b491b2642084b58ad6cbd6c422d7393b802de5eef6"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/report-every-failed-independent-build-pre-check-en.md",
+        "sha256": "a8aea8b46a7c95874a5ca3b8bdcda5944f42cb124f77beeca2132997790d6c29"
       }
     ]
   },
@@ -109,11 +127,17 @@
         "Four stories and nine criteria. Bound reports at 4096 UTF-8 bytes, eight entries, 1024 combined command bytes."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Independent coverage and contradiction checks passed all nine criteria. Protected-target check passed."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T17:51:31.306Z"
+    "at": "2026-12-19T17:52:40.889Z"
   }
 }
