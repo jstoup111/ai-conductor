@@ -367,6 +367,7 @@ const REMEDIATION_CASE_OCCURRENCE_TYPES = new Set<ConductorEvent['type']>([
   'build_review_acceptance_carried',
   'remediation_case_operator_resolved',
   'remediation_case_reconciled',
+  'remediation_effect_applied',
   'as_built_finding_reconciled',
 ]);
 

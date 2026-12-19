@@ -45,6 +45,15 @@ const OUTBOX = [
   },
 ] satisfies readonly RemediationCaseOutboxEntry[];
 
+const RETRY_GRANT = {
+  eventId: 'retry-grant-1', occurredAt: '2026-10-21T12:04:00.000Z',
+  event: {
+    type: 'remediation_effect_applied', eventId: 'retry-grant-1', domain: 'build_review', lapId: 'lap-2',
+    caseId: 'case-successor', boundCaseId: 'case-predecessor', effectId: 'effect-successor',
+    effectKind: 'action', appliedAttempts: 2,
+  },
+} satisfies RemediationCaseOutboxEntry;
+
 async function fixture(outbox: readonly RemediationCaseOutboxEntry[] = OUTBOX) {
   const projectRoot = await mkdtemp(join(tmpdir(), 'remediation-case-outbox-'));
   temporaryDirectories.push(projectRoot);
@@ -113,5 +122,19 @@ describe('remediation case outbox', () => {
       expect.objectContaining({ eventId: OUTBOX[0].eventId, occurredAt: OUTBOX[0].occurredAt }),
     ]);
     await expect(subject.store.read()).resolves.toMatchObject({ ok: true, state: { outbox: [] } });
+  });
+
+  it('refuses incomplete retry grant evidence and mismatched occurrence identities', async () => {
+    const subject = await fixture([RETRY_GRANT]);
+    await expect(subject.store.read()).resolves.toMatchObject({ ok: true });
+    const path = remediationCaseStorePath(subject.projectRoot);
+    const stored = JSON.parse(await readFile(path, 'utf8')) as { outbox: Array<{ event: Record<string, unknown>; eventId: string }> };
+    stored.outbox[0]!.event.appliedAttempts = 0;
+    await import('node:fs/promises').then(({ writeFile }) => writeFile(path, JSON.stringify(stored)));
+    await expect(subject.store.read()).resolves.toEqual({ ok: false, reason: 'malformed-state' });
+    stored.outbox[0]!.event.appliedAttempts = 2;
+    stored.outbox[0]!.eventId = 'mismatched-id';
+    await import('node:fs/promises').then(({ writeFile }) => writeFile(path, JSON.stringify(stored)));
+    await expect(subject.store.read()).resolves.toEqual({ ok: false, reason: 'malformed-state' });
   });
 });

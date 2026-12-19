@@ -368,6 +368,26 @@ describe('EventPersister', () => {
     expect((await readFile(eventsPath, 'utf8')).trim().split('\n')).toHaveLength(1);
   });
 
+  it('deduplicates a replayed retry grant by stable id while ordinary effects still append', async () => {
+    const persister = new EventPersister(eventsPath, emitter);
+    const grant = {
+      type: 'remediation_effect_applied', eventId: 'retry-grant-1', domain: 'build_review', lapId: 'lap-2',
+      caseId: 'case-successor', boundCaseId: 'case-predecessor', effectId: 'effect-successor',
+      effectKind: 'action', appliedAttempts: 2,
+    } as const satisfies ConductorEvent;
+    const ordinary = { type: 'remediation_effect_applied', domain: 'build_review', lapId: 'lap-2', caseId: 'case-ordinary', effectId: 'effect-ordinary', effectKind: 'action' } as const satisfies ConductorEvent;
+
+    await expect(persister.persistDurably(grant)).resolves.toBe('persisted');
+    await expect(persister.persistDurably(grant)).resolves.toBe('duplicate');
+    await expect(persister.persistDurably(ordinary)).resolves.toBe('persisted');
+
+    const events = (await readFile(eventsPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    expect(events).toEqual([
+      expect.objectContaining({ eventId: 'retry-grant-1', boundCaseId: 'case-predecessor', caseId: 'case-successor', effectId: 'effect-successor', lapId: 'lap-2', appliedAttempts: 2 }),
+      expect.objectContaining({ caseId: 'case-ordinary', effectId: 'effect-ordinary' }),
+    ]);
+  });
+
   it('continues to persist reconciliation occurrences without an eventId', async () => {
     const persister = new EventPersister(eventsPath, emitter);
     const event = {

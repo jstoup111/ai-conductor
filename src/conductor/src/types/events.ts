@@ -1145,6 +1145,12 @@ type ConductorEventBody =
       caseId: string;
       effectId: string;
       effectKind: 'action' | 'deferral';
+      /** Stable outbox identity for an at-least-once retry grant. */
+      eventId?: string;
+      /** The predecessor action case when this action is a transferred retry. */
+      boundCaseId?: string;
+      /** One-based applied attempt count for a transferred retry. */
+      appliedAttempts?: number;
     }
   | {
       /** One reserved remediation effect completed successfully. */

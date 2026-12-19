@@ -442,6 +442,7 @@ type RemediationCaseOutboxEvent = Extract<
       | 'build_review_acceptance_carried'
       | 'remediation_case_operator_resolved'
       | 'remediation_case_reconciled'
+      | 'remediation_effect_applied'
       | 'as_built_finding_reconciled';
   }
 >;
@@ -1342,6 +1343,31 @@ function parseOutboxEvent(value: unknown): RemediationCaseOutboxEvent | undefine
       lapId: value.lapId,
       caseId: value.caseId,
       resolution: value.resolution,
+    };
+  }
+  if (
+    value.type === 'remediation_effect_applied' &&
+    exactKeys(
+      value,
+      value.boundCaseId === undefined && value.appliedAttempts === undefined
+        ? ['type', 'eventId', 'domain', 'lapId', 'caseId', 'effectId', 'effectKind']
+        : ['type', 'eventId', 'domain', 'lapId', 'caseId', 'effectId', 'effectKind', 'boundCaseId', 'appliedAttempts'],
+    ) &&
+    value.domain === 'build_review' &&
+    boundedString(value.lapId, MAX_REFERENCE_LENGTH) &&
+    boundedString(value.caseId, MAX_REFERENCE_LENGTH) &&
+    boundedString(value.effectId, MAX_REFERENCE_LENGTH) &&
+    oneOf(value.effectKind, ['action', 'deferral'] as const) &&
+    ((value.boundCaseId === undefined && value.appliedAttempts === undefined) || (
+      value.effectKind === 'action' &&
+      boundedString(value.boundCaseId, MAX_REFERENCE_LENGTH) &&
+      Number.isInteger(value.appliedAttempts) && value.appliedAttempts > 0
+    ))
+  ) {
+    return {
+      type: value.type, eventId: value.eventId, domain: 'build_review', lapId: value.lapId,
+      caseId: value.caseId, effectId: value.effectId, effectKind: value.effectKind,
+      ...(value.boundCaseId === undefined ? {} : { boundCaseId: value.boundCaseId, appliedAttempts: value.appliedAttempts! }),
     };
   }
   if (
