@@ -437,9 +437,10 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
 
     const state = await readState(subject.statePath);
     expect(state.ok && state.value).toMatchObject({ architecture_review_as_built: 'pending' });
-    // The restack transition only marks the assignment due. Its runner emits
-    // the replay event after accepting a concrete review inventory.
-    expect(seen.filter((event) => event.type === 'rebase_gate_invalidated').map((event) => event.gate)).not.toContain(
+    // The restack transition reports its applied full reopening. Its runner
+    // may later add a correlated subset event after accepting a bounded
+    // review inventory.
+    expect(seen.filter((event) => event.type === 'rebase_gate_invalidated').map((event) => event.gate)).toContain(
       'architecture_review_as_built',
     );
     expect(seen.some((event) => JSON.stringify(event).includes('coverage_binding'))).toBe(false);
