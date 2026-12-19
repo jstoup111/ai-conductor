@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-19T14:13:19.357Z
 Slug: kickback-budget-inspect-gate-fails-as-unknown-comm
 Class: needs-human
 Halting step: unknown
