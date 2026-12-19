@@ -178,6 +178,60 @@ describe('compose checkpoint CLI', () => {
     );
   });
 
+  // Covers: task:2
+  it('reports an unchanged successful checkpoint while preserving its remote result', async () => {
+    const output: string[] = [];
+    await expect(
+      dispatchEngineer(
+        { kind: 'checkpoint', worktree: '/w', step: 'explore', state: 'accepted' },
+        {
+          checkpoint: async () => ({
+            slug: 'demo', state: 'accepted' as const, committed: false, published: true,
+            prUrl: 'https://github.com/acme/demo/pull/8',
+          }),
+          print: (line) => output.push(line),
+          printErr: () => {},
+          probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
+        },
+      ),
+    ).resolves.toBe(0);
+    expect(output).toEqual([
+      'compose checkpoint: no new local changes to publish.',
+      expect.stringContaining('"published":true'),
+    ]);
+    expect(output[1]).toContain('https://github.com/acme/demo/pull/8');
+  });
+
+  // Covers: task:2
+  it('reports nothing new for a clean command-level checkpoint with no prior record', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'engineer-cli-checkpoint-clean-'));
+    const registryPath = join(root, 'registry.json');
+    const output: string[] = [];
+    try {
+      await mkdir(join(root, '.docs', 'track'), { recursive: true });
+      await writeFile(join(root, '.docs', 'track', 'demo.md'), '# Track\n\nTrack: technical\n');
+      await writeFile(registryPath, JSON.stringify([{ schemaVersion: 1, name: 'demo', path: root, status: 'registered', registeredAt: '2026-11-20T00:00:00.000Z' }]));
+      const git = vi.fn(async (args: string[]) => {
+        if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
+        if (args[0] === 'status') return { stdout: '', stderr: '', exitCode: 0 };
+        return { stdout: '', stderr: '', exitCode: 0 };
+      });
+      await expect(
+        dispatchEngineer(
+          { kind: 'checkpoint', worktree: root, step: 'explore', state: 'draft' },
+          { registryPath, git, resolveCheckpointOwner: async () => ({ resolved: true, id: 'owner' }), print: (line) => output.push(line), printErr: () => {}, probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }) },
+        ),
+      ).resolves.toBe(0);
+      expect(output).toEqual([
+        'compose checkpoint: no new local changes to publish.',
+        JSON.stringify({ kind: 'checkpoint', slug: 'demo', state: 'draft', committed: false, published: false }),
+      ]);
+      expect(git.mock.calls.filter(([args]) => args[0] === 'commit')).toHaveLength(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   // Covers: task:1
   it('distinguishes a failed push from a failure after the branch was pushed', async () => {
     const prePushOutput: string[] = [];

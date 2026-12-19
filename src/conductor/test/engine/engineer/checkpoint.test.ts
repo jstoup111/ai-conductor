@@ -479,4 +479,101 @@ describe('checkpointComposerRun', () => {
     expect(f.events).toEqual([]);
     expect(f.calls.some(([command]) => command === 'add' || command === 'commit' || command === 'push')).toBe(false);
   });
+
+  // Covers: task:2
+  it('retries remote publication for an unchanged recorded checkpoint without another commit', async () => {
+    const f = fixture({ dirty: [] });
+    const pushed = vi.fn(async () => {});
+    const created = vi.fn(async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' }));
+    const track = '.docs/track/demo.md';
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      committedRunRecord({
+        explore: {
+          state: 'accepted',
+          actor: 'machine-owner',
+          provider: 'codex',
+          at: '2026-11-08T11:00:00.000Z',
+          artifacts: [digestArtifact(track, Buffer.from(f.files.get(track)!))],
+        },
+      }),
+    );
+    const result = await checkpointComposerRun(
+      { worktree: '/worktree', step: 'explore', state: 'accepted' },
+      {
+        ...f.deps,
+        publication: {
+          push: pushed,
+          findOpenPullRequest: async () => undefined,
+          createDraftPullRequest: created,
+        },
+      },
+    );
+    expect(result).toMatchObject({ committed: false, published: true, prUrl: 'https://github.com/acme/demo/pull/8' });
+    expect(pushed).toHaveBeenCalledWith('spec/demo');
+    expect(created).toHaveBeenCalledOnce();
+    expect(f.calls.some(([command]) => command === 'commit')).toBe(false);
+  });
+
+  // Covers: task:2
+  it('finishes a clean retry after draft creation failed without duplicating its commit or draft', async () => {
+    const dirty = ['?? .docs/track/demo.md'];
+    const f = fixture({ dirty });
+    let attempts = 0;
+    const created = vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('draft creation refused');
+      return { url: 'https://github.com/acme/demo/pull/8', body: '' };
+    });
+    const deps = {
+      ...f.deps,
+      publication: {
+        push: async () => {},
+        findOpenPullRequest: async () => undefined,
+        createDraftPullRequest: created,
+      },
+    };
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
+      /draft creation refused/,
+    );
+    dirty.length = 0;
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).resolves.toMatchObject({
+      committed: false,
+      published: true,
+      prUrl: 'https://github.com/acme/demo/pull/8',
+    });
+    expect(created).toHaveBeenCalledTimes(2);
+    expect(f.calls.filter(([command]) => command === 'commit')).toHaveLength(1);
+  });
+
+  // Covers: task:2
+  it('finishes a clean retry after push failed without duplicating its commit or draft', async () => {
+    const dirty = ['?? .docs/track/demo.md'];
+    const f = fixture({ dirty });
+    let pushes = 0;
+    const created = vi.fn(async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' }));
+    const deps = {
+      ...f.deps,
+      publication: {
+        push: async () => {
+          pushes += 1;
+          if (pushes === 1) throw new Error('remote rejected');
+        },
+        findOpenPullRequest: async () => undefined,
+        createDraftPullRequest: created,
+      },
+    };
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
+      /remote rejected/,
+    );
+    dirty.length = 0;
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).resolves.toMatchObject({
+      committed: false,
+      published: true,
+      prUrl: 'https://github.com/acme/demo/pull/8',
+    });
+    expect(pushes).toBe(2);
+    expect(created).toHaveBeenCalledOnce();
+    expect(f.calls.filter(([command]) => command === 'commit')).toHaveLength(1);
+  });
 });

@@ -1503,6 +1503,7 @@ async function runCheckpointCommand(input: {
     const result = input.opts.checkpoint
       ? await input.opts.checkpoint({ worktree, step, state, ...(notesFile ? { notesFile } : {}) })
       : await runLocalCheckpoint({ ...input, worktree, step, state, notesFile });
+    if (!result.committed) input.print('compose checkpoint: no new local changes to publish.');
     input.print(JSON.stringify({ kind: 'checkpoint', ...result }));
     return 0;
   } catch (error: unknown) {
