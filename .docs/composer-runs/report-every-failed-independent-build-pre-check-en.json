@@ -38,6 +38,18 @@
           "sha256": "39d4fd7448cfd9d70efa0b46914f387ec87017368b8b1e24c9e3f9e0276a3ecb"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T17:51:31.305Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/report-every-failed-independent-build-pre-check-en.md",
+          "sha256": "8d2d4ae9dc96e6061f8981b491b2642084b58ad6cbd6c422d7393b802de5eef6"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -57,6 +69,12 @@
       {
         "path": ".docs/specs/2026-12-19-report-every-failed-independent-build-pre-check-en.md",
         "sha256": "39d4fd7448cfd9d70efa0b46914f387ec87017368b8b1e24c9e3f9e0276a3ecb"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/report-every-failed-independent-build-pre-check-en.md",
+        "sha256": "8d2d4ae9dc96e6061f8981b491b2642084b58ad6cbd6c422d7393b802de5eef6"
       }
     ]
   },
@@ -85,11 +103,17 @@
         "Four requirements. The compact daemon preview remains a preview."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Four stories and nine criteria. Bound reports at 4096 UTF-8 bytes, eight entries, 1024 combined command bytes."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T17:50:52.621Z"
+    "at": "2026-12-19T17:51:31.306Z"
   }
 }
