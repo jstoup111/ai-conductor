@@ -614,10 +614,11 @@ export async function applyBuildReviewActionEffects(input: {
         },
       }];
     });
-    const next = grants.length === 0 ? applied : {
-      ...appendRemediationCaseOutbox(applied, grants[0]!),
-      outbox: [...appendRemediationCaseOutbox(applied, grants[0]!).outbox, ...grants.slice(1)],
-    };
+    const next = (() => {
+      if (grants.length === 0) return applied;
+      const upgraded = appendRemediationCaseOutbox(applied, grants[0]!);
+      return { ...upgraded, outbox: [...upgraded.outbox, ...grants.slice(1)] };
+    })();
     return { value: { ok: true as const, status: 'applied' as const, effectId: primaryEffectId }, nextState: next };
   });
   return mutation.ok ? mutation.value : { ok: false, reason: `case store ${mutation.reason}` };
