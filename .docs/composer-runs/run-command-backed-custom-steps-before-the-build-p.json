@@ -107,7 +107,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T16:22:49.399Z",
+      "at": "2026-12-19T16:28:51.828Z",
       "artifacts": [
         {
           "path": ".docs/coherence/run-command-backed-custom-steps-before-the-build-p.md",
@@ -185,7 +185,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "coherence_check",
     "plan_review"
   ],
   "ownerHistory": [
@@ -259,6 +258,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:28:48.055Z"
+    "at": "2026-12-19T16:28:51.828Z"
   }
 }
