@@ -35,7 +35,7 @@ import { readUserConfig } from './user-config.js';
 import { readMachineOwnerConfig } from './owner-gate/machine-identity.js';
 import { resolveDaemonOwner } from './owner-gate/identity.js';
 import { findExistingSpecPullRequest, openSpecPr, type HandoffDeps } from './engineer/handoff.js';
-import { checkpointComposerRun, type CheckpointDeps } from './engineer/checkpoint.js';
+import { CheckpointPushError, checkpointComposerRun, type CheckpointDeps } from './engineer/checkpoint.js';
 import { resolveIdeaFiles } from './engineer/spec-change-set.js';
 import { parseRunRecord, serializeRunRecord, summarizeRun } from './engineer/run-record.js';
 import { parseResumeTarget, resumeComposerRun, resumeOwnershipMode, type ResumeTarget } from './engineer/resume.js';
@@ -1506,7 +1506,11 @@ async function runCheckpointCommand(input: {
     input.print(JSON.stringify({ kind: 'checkpoint', ...result }));
     return 0;
   } catch (error: unknown) {
-    input.printErr(`engineer checkpoint: ${error instanceof Error ? error.message : String(error)}`);
+    const detail = error instanceof Error ? error.message : String(error);
+    const savedNothingRemotely = error instanceof CheckpointPushError;
+    input.printErr(
+      `engineer checkpoint: ${savedNothingRemotely ? 'This attempt saved nothing remotely. ' : ''}${detail}`,
+    );
     return 1;
   }
 }

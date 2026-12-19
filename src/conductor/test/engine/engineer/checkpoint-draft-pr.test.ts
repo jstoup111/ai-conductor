@@ -44,6 +44,88 @@ function checkpointDeps(input: { intake?: boolean; publication: any; files?: Map
 }
 
 describe('draft publication checkpoint', () => {
+  // Covers: task:1
+  it('preserves push recovery guidance without attempting a draft write', async () => {
+    const createDraftPullRequest = vi.fn(async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' }));
+    const { deps } = checkpointDeps({
+      publication: {
+        push: async () => {
+          throw new Error('non-fast-forward');
+        },
+        findOpenPullRequest: async () => undefined,
+        createDraftPullRequest,
+      },
+    });
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
+      /not saved remotely.*non-fast-forward.*compose resume spec\/demo/i,
+    );
+    expect(createDraftPullRequest).not.toHaveBeenCalled();
+  });
+
+  // Covers: task:1
+  it('reports which post-push draft operation did not complete', async () => {
+    const cases = [
+      ['draft lookup', { findOpenPullRequest: async () => { throw new Error('lookup offline'); } }],
+      ['default base resolution', { findOpenPullRequest: async () => undefined, resolveDefaultBase: async () => { throw new Error('base unavailable'); } }],
+      ['draft creation', { findOpenPullRequest: async () => undefined, createDraftPullRequest: async () => { throw new Error('creation refused'); } }],
+    ] as const;
+    for (const [operation, partial] of cases) {
+      const { deps } = checkpointDeps({
+        publication: {
+          push: async () => {},
+          ...partial,
+          createDraftPullRequest: partial.createDraftPullRequest ?? (async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' })),
+        },
+      });
+      await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps)).rejects.toThrow(
+        new RegExp(`spec/demo.*${operation}.*did not complete`, 'i'),
+      );
+    }
+  });
+
+  // Covers: task:1
+  it('retains a confirmed draft URL and names refresh or recording failures', async () => {
+    const existingUrl = 'https://github.com/acme/demo/pull/8';
+    const refreshed = checkpointDeps({
+      publication: {
+        push: async () => {},
+        findOpenPullRequest: async () => ({ url: existingUrl, body: 'body' }),
+        editPullRequest: async () => { throw new Error('edit denied'); },
+      },
+    });
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, refreshed.deps)).resolves.toMatchObject({
+      published: true,
+      prUrl: existingUrl,
+      warnings: [expect.stringMatching(/refresh.*spec\/demo.*edit denied/i)],
+    });
+
+    const recording = checkpointDeps({
+      publication: {
+        push: async () => {},
+        findOpenPullRequest: async () => undefined,
+        createDraftPullRequest: async () => ({ url: existingUrl, body: '' }),
+        published: async () => { throw new Error('ledger unavailable'); },
+      },
+    });
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, recording.deps)).rejects.toThrow(
+      new RegExp(`spec/demo.*recording.*ledger unavailable.*${existingUrl}`, 'i'),
+    );
+
+    const eventFailure = checkpointDeps({
+      publication: {
+        push: async () => {},
+        findOpenPullRequest: async () => undefined,
+        createDraftPullRequest: async () => ({ url: existingUrl, body: '' }),
+      },
+    });
+    eventFailure.deps.emit = async () => {
+      throw new Error('event ledger unavailable');
+    };
+    await expect(checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, eventFailure.deps)).rejects.toThrow(
+      new RegExp(`spec/demo.*checkpoint event.*event ledger unavailable.*${existingUrl}`, 'i'),
+    );
+  });
+
   it('Covers: Task 5 creates one draft PR with release metadata, a non-closing ref, and records its durable publication', async () => {
     const files = new Map<string, string>([
       ['.docs/track/demo.md', '# demo\n'],
