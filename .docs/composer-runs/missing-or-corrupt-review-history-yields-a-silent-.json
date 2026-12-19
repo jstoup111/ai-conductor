@@ -83,6 +83,18 @@
           "sha256": "3b303d656797eaceb7565e685507c1f77efbe16baacba316377ac8cbaa96ec0d"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:21:52.489Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "eec2881b7511606d2c5f15edd74c1ba5007d213939de0b5425535ed622101cba"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -135,6 +147,12 @@
         "path": ".docs/stories/missing-or-corrupt-review-history-yields-a-silent-.md",
         "sha256": "3b303d656797eaceb7565e685507c1f77efbe16baacba316377ac8cbaa96ec0d"
       }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "eec2881b7511606d2c5f15edd74c1ba5007d213939de0b5425535ed622101cba"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -174,11 +192,17 @@
         "Four stories cover first use, consistency, faults and verified restart."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Prior story contradictions corrected and verified clean."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:21:34.227Z"
+    "at": "2026-12-19T18:21:52.489Z"
   }
 }
