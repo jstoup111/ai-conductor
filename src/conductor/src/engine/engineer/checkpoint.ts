@@ -95,28 +95,39 @@ export interface CheckpointResult {
   readonly warnings?: readonly string[];
 }
 
+/** A remote publication failure after the branch push, split at draft confirmation. */
+export type CheckpointPublicationFailure =
+  | { readonly operation: 'draft lookup' | 'default base resolution' | 'draft creation'; readonly prUrl?: never }
+  | { readonly operation: 'delivery recording' | 'checkpoint event'; readonly prUrl: string };
+
 /** A publication passed the branch push but did not complete a later remote step. */
 export class CheckpointPublicationError extends Error {
   readonly afterPush = true;
 
   constructor(
     readonly branch: string,
-    readonly operation: string,
+    readonly failure: CheckpointPublicationFailure,
     override readonly cause: string,
-    readonly prUrl?: string,
   ) {
+    const { operation, prUrl } = failure;
     super(
       `compose checkpoint: branch ${branch} was pushed, but ${operation} failed: ${cause}. ` +
         `${
-          operation === 'draft refresh'
-            ? 'The draft refresh did not complete.'
-            : operation === 'delivery recording' || operation === 'checkpoint event'
-              ? 'Draft publication completed, but the follow-up delivery record did not complete.'
-              : 'Draft creation or refresh did not complete.'
+          operation === 'delivery recording' || operation === 'checkpoint event'
+            ? 'Draft publication completed, but the follow-up delivery record did not complete.'
+            : 'Draft creation or refresh did not complete.'
         }` +
         (prUrl ? ` Confirmed draft URL: ${prUrl}.` : ''),
     );
     this.name = 'CheckpointPublicationError';
+  }
+
+  get operation(): CheckpointPublicationFailure['operation'] {
+    return this.failure.operation;
+  }
+
+  get prUrl(): string | undefined {
+    return this.failure.prUrl;
   }
 }
 
@@ -174,7 +185,7 @@ async function publishCheckpoint(
   try {
     pr = await publication.findOpenPullRequest(branch);
   } catch (error) {
-    throw new CheckpointPublicationError(branch, 'draft lookup', errorDetail(error));
+    throw new CheckpointPublicationError(branch, { operation: 'draft lookup' }, errorDetail(error));
   }
   const warnings: string[] = [];
   const block = renderRunBlock(record);
@@ -193,7 +204,7 @@ async function publishCheckpoint(
     try {
       base = (await publication.resolveDefaultBase?.()) ?? publication.defaultBase ?? 'main';
     } catch (error) {
-      throw new CheckpointPublicationError(branch, 'default base resolution', errorDetail(error));
+      throw new CheckpointPublicationError(branch, { operation: 'default base resolution' }, errorDetail(error));
     }
     try {
       pr = await publication.createDraftPullRequest({
@@ -204,7 +215,7 @@ async function publishCheckpoint(
         draft: true,
       });
     } catch (error) {
-      throw new CheckpointPublicationError(branch, 'draft creation', errorDetail(error));
+      throw new CheckpointPublicationError(branch, { operation: 'draft creation' }, errorDetail(error));
     }
   } else if (publication.editPullRequest) {
     try {
@@ -220,12 +231,16 @@ async function publishCheckpoint(
   try {
     await publication.published?.({ slug, branch, prUrl: pr.url });
   } catch (error) {
-    throw new CheckpointPublicationError(branch, 'delivery recording', errorDetail(error), pr.url);
+    throw new CheckpointPublicationError(
+      branch,
+      { operation: 'delivery recording', prUrl: pr.url },
+      errorDetail(error),
+    );
   }
   try {
     await deps.emit({ ...event, published: true });
   } catch (error) {
-    throw new CheckpointPublicationError(branch, 'checkpoint event', errorDetail(error), pr.url);
+    throw new CheckpointPublicationError(branch, { operation: 'checkpoint event', prUrl: pr.url }, errorDetail(error));
   }
   return { slug, state, committed: false, published: true, prUrl: pr.url, ...(warnings.length ? { warnings } : {}) };
 }

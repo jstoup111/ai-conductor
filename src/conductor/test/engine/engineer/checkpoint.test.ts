@@ -516,68 +516,49 @@ describe('checkpointComposerRun', () => {
   });
 
   // Covers: task:2
-  it('finishes a clean retry after draft creation failed without duplicating its commit or draft', async () => {
-    const dirty = ['?? .docs/track/demo.md'];
-    const f = fixture({ dirty });
-    let attempts = 0;
-    const created = vi.fn(async () => {
-      attempts += 1;
-      if (attempts === 1) throw new Error('draft creation refused');
-      return { url: 'https://github.com/acme/demo/pull/8', body: '' };
-    });
-    const deps = {
-      ...f.deps,
-      publication: {
-        push: async () => {},
-        findOpenPullRequest: async () => undefined,
-        createDraftPullRequest: created,
-      },
-    };
-    await expect(
-      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
-    ).rejects.toThrow(/draft creation refused/);
-    dirty.length = 0;
-    await expect(
-      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
-    ).resolves.toMatchObject({
-      committed: false,
-      published: true,
-      prUrl: 'https://github.com/acme/demo/pull/8',
-    });
-    expect(created).toHaveBeenCalledTimes(2);
-    expect(f.calls.filter(([command]) => command === 'commit')).toHaveLength(1);
-  });
-
-  // Covers: task:2
-  it('finishes a clean retry after push failed without duplicating its commit or draft', async () => {
-    const dirty = ['?? .docs/track/demo.md'];
-    const f = fixture({ dirty });
-    let pushes = 0;
-    const created = vi.fn(async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' }));
-    const deps = {
-      ...f.deps,
-      publication: {
-        push: async () => {
-          pushes += 1;
-          if (pushes === 1) throw new Error('remote rejected');
+  it.each([
+    ['draft creation', 'draft creation refused', 2, 2],
+    ['push', 'remote rejected', 2, 1],
+  ] as const)(
+    'finishes a clean retry after %s failed without duplicating its commit or draft',
+    async (failingOperation, failure, expectedPushCalls, expectedCreateCalls) => {
+      const dirty = ['?? .docs/track/demo.md'];
+      const f = fixture({ dirty });
+      let pushAttempts = 0;
+      let createAttempts = 0;
+      const pushed = vi.fn(async () => {
+        pushAttempts += 1;
+        if (failingOperation === 'push' && pushAttempts === 1) throw new Error(failure);
+      });
+      const created = vi.fn(async () => {
+        createAttempts += 1;
+        if (failingOperation === 'draft creation' && createAttempts === 1) throw new Error(failure);
+        return { url: 'https://github.com/acme/demo/pull/8', body: '' };
+      });
+      const deps = {
+        ...f.deps,
+        publication: {
+          push: pushed,
+          findOpenPullRequest: async () => undefined,
+          createDraftPullRequest: created,
         },
-        findOpenPullRequest: async () => undefined,
-        createDraftPullRequest: created,
-      },
-    };
-    await expect(
-      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
-    ).rejects.toThrow(/remote rejected/);
-    dirty.length = 0;
-    await expect(
-      checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
-    ).resolves.toMatchObject({
-      committed: false,
-      published: true,
-      prUrl: 'https://github.com/acme/demo/pull/8',
-    });
-    expect(pushes).toBe(2);
-    expect(created).toHaveBeenCalledOnce();
-    expect(f.calls.filter(([command]) => command === 'commit')).toHaveLength(1);
-  });
+      };
+
+      await expect(
+        checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+      ).rejects.toThrow(failure);
+      dirty.length = 0;
+      await expect(
+        checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+      ).resolves.toMatchObject({
+        committed: false,
+        published: true,
+        prUrl: 'https://github.com/acme/demo/pull/8',
+      });
+
+      expect(pushed).toHaveBeenCalledTimes(expectedPushCalls);
+      expect(created).toHaveBeenCalledTimes(expectedCreateCalls);
+      expect(f.calls.filter(([command]) => command === 'commit')).toHaveLength(1);
+    },
+  );
 });

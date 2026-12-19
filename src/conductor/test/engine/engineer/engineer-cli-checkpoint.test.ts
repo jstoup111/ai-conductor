@@ -4,7 +4,11 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
-import { detectEngineerCommand, dispatchEngineer } from '../../../src/engine/engineer-cli.js';
+import {
+  detectEngineerCommand,
+  dispatchEngineer,
+  formatComposerCheckpointHostExitFailure,
+} from '../../../src/engine/engineer-cli.js';
 import { CheckpointPublicationError, CheckpointPushError } from '../../../src/engine/engineer/checkpoint.js';
 import type { GitRunner } from '../../../src/engine/pr-labels.js';
 import type { GhRunner } from '../../../src/engine/tracker-client.js';
@@ -44,6 +48,22 @@ async function registeredRepositoryFixture(prefix: string, options: { commitTrac
 }
 
 describe('compose checkpoint CLI', () => {
+  it('reports interactive compose/resume host-exit failures from their publication discriminant', () => {
+    const postPush = formatComposerCheckpointHostExitFailure(
+      new CheckpointPublicationError(
+        'spec/demo',
+        { operation: 'delivery recording', prUrl: 'https://github.com/acme/demo/pull/8' },
+        'ledger unavailable',
+      ),
+    );
+    const prePush = formatComposerCheckpointHostExitFailure(new CheckpointPushError('remote rejected'));
+
+    expect(postPush).toContain('spec/demo');
+    expect(postPush).toContain('https://github.com/acme/demo/pull/8');
+    expect(postPush).not.toMatch(/saved locally only/i);
+    expect(prePush).toMatch(/saved locally only.*remote rejected/i);
+  });
+
   async function withPublishedCheckpointFixture(
     exercise: (input: {
       root: string;
@@ -319,7 +339,7 @@ describe('compose checkpoint CLI', () => {
         { kind: 'checkpoint', worktree: '/w', step: 'explore', state: 'accepted' },
         {
           checkpoint: async () => {
-            throw new CheckpointPublicationError('spec/demo', 'draft creation', 'creation refused');
+            throw new CheckpointPublicationError('spec/demo', { operation: 'draft creation' }, 'creation refused');
           },
           print: () => {},
           printErr: (line) => afterPushOutput.push(line),

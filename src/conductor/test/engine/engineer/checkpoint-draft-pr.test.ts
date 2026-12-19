@@ -1,7 +1,11 @@
 // Covers: task:4
 // Covers: task:5
 import { describe, expect, it, vi } from 'vitest';
-import { checkpointComposerRun, type CheckpointDeps } from '../../../src/engine/engineer/checkpoint.js';
+import {
+  CheckpointPublicationError,
+  checkpointComposerRun,
+  type CheckpointDeps,
+} from '../../../src/engine/engineer/checkpoint.js';
 import { isStaleClaim } from '../../../src/engine/engineer/intake/stale-claim.js';
 
 function missingFile(path: string): NodeJS.ErrnoException {
@@ -105,6 +109,22 @@ describe('draft publication checkpoint', () => {
         checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
       ).rejects.toThrow(new RegExp(`spec/demo.*${operation}.*did not complete`, 'i'));
     }
+  });
+
+  it('keeps confirmed URLs impossible to omit from post-confirmation publication errors', () => {
+    const beforeConfirmation = new CheckpointPublicationError(
+      'spec/demo',
+      { operation: 'draft lookup' },
+      'lookup offline',
+    );
+    const afterConfirmation = new CheckpointPublicationError(
+      'spec/demo',
+      { operation: 'delivery recording', prUrl: 'https://github.com/acme/demo/pull/8' },
+      'ledger unavailable',
+    );
+
+    expect(beforeConfirmation.prUrl).toBeUndefined();
+    expect(afterConfirmation.prUrl).toBe('https://github.com/acme/demo/pull/8');
   });
 
   // Covers: task:1
