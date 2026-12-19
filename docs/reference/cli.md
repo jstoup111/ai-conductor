@@ -1113,9 +1113,10 @@ Without `--child`, `task`, `rewind`, and `kickback-budget inspect` select the
 [execution child](configuration.md#child-by-child-build) when one exists: the active child, or the
 host of a recorded routed repair or revalidation. `kickback-budget raise|reset --gate build_review`
 selects the execution child; other gates use the flat ledger. A feature with no children behaves as before. If the active child cannot be
-resolved, for example on a diverged stack, these commands exit 1 before any read or write. For
-`kickback-budget`, a repeated `--child`, or one without a value, is refused with a diagnostic that
-names the option before recovery work begins; it does not fall through to `error: unknown command`.
+resolved, for example on a diverged stack, these commands exit 1 before any read or write. A repeated
+`--child`, or one without a value, prints the `task` guide (exit 2); for `rewind` it falls through to
+`error: unknown command` (exit 1). `kickback-budget` refuses it with a diagnostic that names the
+option (exit 1) before recovery work begins.
 
 `task start|done --child <k>` also requires the sealed plan's slice membership to place the task in
 child `k`. `task status` uses that same membership to filter its output. Unavailable slice topology
