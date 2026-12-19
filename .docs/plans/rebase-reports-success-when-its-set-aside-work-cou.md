@@ -115,3 +115,12 @@ Use existing Vitest and scoped-run. Pin local Git fixtures to main with reposito
 | adr-2026-09-29-automatic-rebase-flattens-merge-bearing-history#D7 | no-change | none | Replay identity and verification procedures for accepted results stay intact. A failed restoration cannot reach them. |
 | adr-2026-09-29-automatic-rebase-flattens-merge-bearing-history#D8 | task | task-1, task-2, task-3, task-4 | On a failed restoration at initial replay, deterministic continuation or provider continuation, resolveConflictingPr escalates with the saved stash object ID before any further resolver, suite or publication call, with zero pushes. |
 | adr-2026-09-29-automatic-rebase-flattens-merge-bearing-history#D9 | no-change | none | Pre-mutation planning errors retain startFailure because restoration requires an actual replay. |
+
+### Task rem-prd-audit-1: Add a real-Git performRebase test in rebase-start-blocked.test.ts covering a newer unrelated stash (Covers: S1.4). Assert the feature stash is reported by its verified full object ID, its contents hold the original edits, and both stash entries stay unchanged.
+**Gate:** prd-audit
+**Rationale:** The implementation already conforms: verifyAutostashRestoration finds the stash from this replay's 'Created autostash' output or the rebase autostash file, and never reads refs/stash or stash@{0}. Only the proof is missing. Approved plan task 1 (step 1 and its done-when item for a newer unrelated stash) already covers this test, so it is BUILD work inside the approved scope, with no architecture, product or plan decision needed. The active history file has no prior cases or laps. Add a real temporary-Git test to rebase-start-blocked.test.ts. It dirties a tracked file and lets performRebase autostash it, then pushes a newer unrelated stash before the restoration check runs (for example by failing restoration with a conflicting base change). It asserts that the reported stash is the feature's full verified object ID and not stash@{0}, that `git show <id>` contains the original edits, and that both stash entries' IDs and order are unchanged afterward. Keep the existing stubbed test 'fails closed on retained or unverifiable saved-work evidence' and its S1.3/S1.5 coverage.
+**Criterion:** S1.4
+**Parent task:** 1
+**Done when:**
+- [test] S1.4 is satisfied by this task.
+- The repair for task rem-prd-audit-1 is committed and its targeted tests pass.
