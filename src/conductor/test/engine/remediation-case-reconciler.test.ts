@@ -198,6 +198,44 @@ describe('remediation case reconciler', () => {
     expect(isCarryEligibleRemediationCase(record, input)).toBe(expected);
   });
 
+  it('refuses carry through a transferred predecessor while preserving its prior accepted finding for repair ownership', () => {
+    const predecessor = durableAction({
+      id: 'case-P', resolution: 'resolved', transferredTo: 'case-S',
+      sources: [
+        { sourceId: 'testQuality:accepted', outcome: 'acted', recordedAt: RECORDED_AT },
+        { sourceId: 'testQuality:remaining', outcome: 'acted', recordedAt: RECORDED_AT },
+      ],
+      operatorAcceptance: { origins: [{ sourceId: 'testQuality:accepted', lapId: 'lap-1' }] },
+    });
+
+    expect(isCarryEligibleRemediationCase(predecessor, {
+      currentLapId: 'lap-2', effectiveAcceptedSourceIds: new Set(['testQuality:accepted']),
+    })).toBe(false);
+    expect(classifyRemediationCaseReuse(predecessor, new Set(), {
+      currentLapId: 'lap-2', effectiveAcceptedSourceIds: new Set(['testQuality:accepted']),
+    })).toBe('halt-regression');
+    expect(predecessor.operatorAcceptance?.origins).toEqual([
+      { sourceId: 'testQuality:accepted', lapId: 'lap-1' },
+    ]);
+    expect(predecessor.sources.find((source) => source.sourceId === 'testQuality:remaining')).toMatchObject({ outcome: 'acted' });
+  });
+
+  it('stops a competing predecessor binding while an unrelated accepted resolved case still carries', () => {
+    const carry = { currentLapId: 'lap-2', effectiveAcceptedSourceIds: new Set(['testQuality:accepted']) };
+    const predecessor = durableAction({
+      id: 'case-P', resolution: 'resolved', transferredTo: 'case-S',
+      operatorAcceptance: { origins: [{ sourceId: 'testQuality:accepted', lapId: 'lap-1' }] },
+    });
+    const unrelated = durableAction({
+      id: 'case-U', resolution: 'resolved',
+      operatorAcceptance: { origins: [{ sourceId: 'testQuality:accepted', lapId: 'lap-1' }] },
+    });
+
+    expect(classifyRemediationCaseReuse(predecessor, new Set(), carry)).toBe('halt-regression');
+    expect(bindableDispositions(predecessor, new Set(), carry)).toEqual(['act', 'defer']);
+    expect(classifyRemediationCaseReuse(unrelated, new Set(), carry)).toBe('carry');
+  });
+
   it.each([
     ['act', acceptedOnPriorLap, 'carry'],
     ['defer', { ...acceptedOnPriorLap, disposition: 'defer' as const, effect: { id: 'effect-1', kind: 'deferral' as const, status: 'applied' as const, issueUrl: 'https://example.test/issues/1' } }, 'carry'],

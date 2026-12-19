@@ -126,6 +126,10 @@ export function isCarryEligibleRemediationCase(
   record: RemediationCaseRecord,
   { currentLapId, effectiveAcceptedSourceIds }: RemediationCaseCarryInput,
 ): boolean {
+  // A transfer closes this row's autonomous ownership. Its historical
+  // acceptance remains attributable to the original source, but cannot carry
+  // a later proposal past the successor that owns the remaining repair.
+  if (record.transferredTo !== undefined) return false;
   if (record.operatorResolution) return true;
   const origins = record.operatorAcceptance?.origins;
   return record.resolution === 'resolved'
@@ -312,7 +316,11 @@ function reconcileState(
         : takeId(input.generateId, usedIds);
       if (effectId === 'id-generation-failed' || effectId === 'id-collision') return { ok: false, reason: effectId };
       const exactRecurrence = caseRow.disposition === 'act'
-        ? classifyBuildReviewRecurrence(state.cases, sources.map((source) => source.sourceId), caseRow.distinctFrom ?? [])
+        ? classifyBuildReviewRecurrence(
+          state.cases.filter((record) => record.transferredTo === undefined),
+          sources.map((source) => source.sourceId),
+          caseRow.distinctFrom ?? [],
+        )
         : undefined;
       const explicitOwner = input.recurrenceOwnersByCaseRef?.get(caseRow.caseRef);
       const provenance = explicitOwner === undefined && exactRecurrence !== undefined && exactRecurrence.recurrenceOf.length === 0 && exactRecurrence.distinctFrom.length === 0
