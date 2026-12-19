@@ -14,7 +14,33 @@
           "sha256": "bd0d99a378dc62af99d09e43f15b735471d83fc25790b51fffcd301ea28ac711"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:10:28.634Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "12a5d1fc598728e5726d0d826614a9215262b84ac691cec976354c4caf65060d"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "bd0d99a378dc62af99d09e43f15b735471d83fc25790b51fffcd301ea28ac711"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "12a5d1fc598728e5726d0d826614a9215262b84ac691cec976354c4caf65060d"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,19 +55,17 @@
         "Product track. Operator selected feature or active-child scope only. No project-specific command."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Medium, single delivery."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/run-command-backed-custom-steps-before-the-build-p.md",
-        "sha256": "bd0d99a378dc62af99d09e43f15b735471d83fc25790b51fffcd301ea28ac711"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:10:07.681Z"
+    "at": "2026-12-19T16:10:28.634Z"
   }
 }
