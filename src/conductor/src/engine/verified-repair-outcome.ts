@@ -22,10 +22,7 @@ export function deriveVerifiedRepairOutcome(input: {
   // The baseline is the grant's admitting review identity.  Feature ownership
   // alone is insufficient: a later repair can retain the same feature and
   // otherwise make its comparison look eligible for an already-spent grant.
-  if (
-    input.baseline.featureId !== input.grant.featureId ||
-    input.baseline.repairId !== input.grant.repairId
-  )
+  if (input.baseline.featureId !== input.grant.featureId || input.baseline.repairId !== input.grant.repairId)
     return undefined;
   const required = input.grant.gates ?? [];
   const matched = required.map((gate) =>
@@ -113,7 +110,8 @@ export function deriveVerifiedRepairOutcome(input: {
     if (!valid) blockers.add(entry!.gate);
     else for (const reference of verifiedClosed) closed.add(reference);
     for (const link of comparison.currentLinks)
-      if (link.priorReference === undefined || !baselineReferences.has(link.priorReference)) blockers.add(link.findingId);
+      if (link.priorReference === undefined || !baselineReferences.has(link.priorReference))
+        blockers.add(link.findingId);
   }
   const outstanding = [...outstandingGrantReferences].filter((reference) => !closed.has(reference));
   const status =
