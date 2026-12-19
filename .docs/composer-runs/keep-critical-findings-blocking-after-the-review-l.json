@@ -27,6 +27,22 @@
           "sha256": "447ecdd6f96a870d8ed2160e8676c009605d504e536539039005866df3083ecb"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T15:51:15.460Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/per-rubric-blocking-lap-limit-for-build-review.md",
+          "sha256": "07ba659847caa8d4c9a68171f87d40b8ba30fc947153bd883bd63cc0bdcb7246"
+        },
+        {
+          "path": ".docs/stories/keep-critical-findings-blocking-after-the-review-l.md",
+          "sha256": "3dc629b20ee7e7300dbd86f1e5417e20b636f48c79a9dc0af18949e788beed0c"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +56,16 @@
       {
         "path": ".docs/complexity/keep-critical-findings-blocking-after-the-review-l.md",
         "sha256": "447ecdd6f96a870d8ed2160e8676c009605d504e536539039005866df3083ecb"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/per-rubric-blocking-lap-limit-for-build-review.md",
+        "sha256": "07ba659847caa8d4c9a68171f87d40b8ba30fc947153bd883bd63cc0bdcb7246"
+      },
+      {
+        "path": ".docs/stories/keep-critical-findings-blocking-after-the-review-l.md",
+        "sha256": "3dc629b20ee7e7300dbd86f1e5417e20b636f48c79a9dc0af18949e788beed0c"
       }
     ]
   },
@@ -62,11 +88,17 @@
         "Small under all five complexity signals."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Three accepted stories and aligned existing stories and ADRs implement policy A. Preserve replay of historical aggregate entries."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T15:50:20.601Z"
+    "at": "2026-12-19T15:51:15.460Z"
   }
 }

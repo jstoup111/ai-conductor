@@ -35,32 +35,32 @@ As the operator, I want each build_review rubric to carry a blocking-lap limit t
 - [ ] A test loading this repository's `.ai-conductor/config.yml` observes `testQuality` limit 3, `implementationQuality` limit 2, and no `security` limit.
 - [ ] A test observes the same lap-scope policy identity for `implementationQuality` with `max_blocking_laps` unset and set to 5.
 
-## Story 2: A rubric past its limit stops blocking and its findings become advisory
+## Story 2: A rubric past its limit demotes findings below its post-limit floor
 
-As the operator, I want a rubric that has already blocked its allowed number of laps to report its later findings as advisory rather than blocking, so that the feature advances instead of cycling through repair laps or halting on recurrence.
+As the operator, I want a rubric that has already blocked its allowed number of laps to report its later below-floor findings as advisory rather than blocking, so that the feature advances instead of cycling through repair laps or halting on recurrence.
 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given `implementationQuality` with limit 2 that already blocked laps A and B, when lap C judges one `critical` `implementationQuality` finding and no other rubric has an unresolved finding, then lap C's effective verdict is PASS and that finding id is in the effective verdict's advisory findings.
-- Given lap C was lap-limited for `implementationQuality`, when lap C's aggregate is read back from `.pipeline/build-review.json`, then it carries `blockingLapLimits` with one entry naming `implementationQuality`, blocking laps 2, and limit 2.
-- Given lap C was lap-limited for `implementationQuality`, when its `build_review_outer_verdict` event is emitted, then the event carries `blockingLapLimits` with one entry naming `implementationQuality`, blocking laps 2, limit 2, and the demoted finding id.
+- Given `implementationQuality` with limit 2 that already blocked laps A and B, when lap C judges one `major` `implementationQuality` finding and no other rubric has an unresolved finding, then lap C's effective verdict is PASS and that finding id is in the effective verdict's advisory findings.
+- Given lap C had only a fresh major finding under default floors and was lap-limited for `implementationQuality`, when lap C's aggregate is read back from `.pipeline/build-review.json`, then it carries `blockingLapLimits` with one entry naming `implementationQuality`, blocking laps 2, and limit 2.
+- Given lap C had only a fresh major finding under default floors and was lap-limited for `implementationQuality`, when its `build_review_outer_verdict` event is emitted, then the event carries `blockingLapLimits` with one entry naming `implementationQuality`, blocking laps 2, limit 2, and the demoted finding id.
 - Given that `build_review_outer_verdict` event, when the daemon log renders it, then it prints one line containing `build_review lap-limited implementationQuality`, `1 finding advisory`, and `blocked 2 of 2 laps`.
-- Given an aggregate stamped with `blockingLapLimits` for `implementationQuality`, when any reader derives the effective verdict from that aggregate alone, then the `implementationQuality` findings are advisory and absent from the unresolved findings, so the adjudication coordinator treats them as non-actionable.
-- Given a lap-limited `implementationQuality` finding, when `build-review findings` reports the lap, then the finding is listed as advisory with origin `lap-limit`.
+- Given only fresh major findings under default floors and an aggregate stamped with `blockingLapLimits` for `implementationQuality`, when any reader derives the effective verdict from that aggregate alone, then the `implementationQuality` findings are advisory and absent from the unresolved findings, so the adjudication coordinator treats them as non-actionable.
+- Given a lap-limited major `implementationQuality` finding under default floors, when `build-review findings` reports the lap, then the finding is listed as advisory with origin `lap-limit`.
 
 #### Negative Paths
 - Given `implementationQuality` with limit 2 that blocked only lap A, when lap C judges one `implementationQuality` finding, then lap C's effective verdict is FAIL with that finding unresolved and the aggregate carries no `blockingLapLimits`.
-- Given `implementationQuality` is lap-limited on lap C, when lap C also judges one `testQuality` finding and `testQuality` has no limit, then lap C's effective verdict is FAIL with only the `testQuality` finding unresolved.
+- Given `implementationQuality` has only a major finding under default floors and is lap-limited on lap C, when lap C also judges one `testQuality` finding and `testQuality` has no limit, then lap C's effective verdict is FAIL with only the `testQuality` finding unresolved.
 - Given `implementationQuality` is lap-limited on lap C, when one of its findings has confidence below the rubric's `min_confidence`, then that finding is suppressed rather than advisory.
 - Given `implementationQuality` is lap-limited on lap C, when its result for lap C is an infrastructure failure, then lap C's effective verdict is FAIL with `implementationQuality` an uncovered infrastructure failure.
 - Given `implementationQuality.max_blocking_laps: 0` and ten recorded blocking laps, when another lap judges an `implementationQuality` finding, then that finding is unresolved and the effective verdict is FAIL.
 - Given an aggregate whose `blockingLapLimits` entry has a limit of 0 or a blocking-lap count below its limit, when `parseBuildReviewAggregate` reads it, then the aggregate is rejected as malformed.
 
 ### Done When
-- [ ] A build_review runner test with two recorded `implementationQuality` blocking laps observes lap C succeed with an effective PASS, the finding id among advisory findings, and `blockingLapLimits` on both the published aggregate and the `build_review_outer_verdict` event.
+- [ ] A build_review runner test with two recorded `implementationQuality` blocking laps with a single major finding under default floors observes lap C succeed with an effective PASS, the finding id among advisory findings, and `blockingLapLimits` on both the published aggregate and the `build_review_outer_verdict` event.
 - [ ] A runner test with one recorded blocking lap observes lap C's effective verdict FAIL and no `blockingLapLimits` on the aggregate or event.
-- [ ] Reducer tests over stamped aggregates observe advisory for the limited rubric, unresolved for an unlimited sibling, suppressed for a sub-floor finding, and FAIL for an infrastructure failure, for both built-in and custom rubrics.
+- [ ] Reducer tests over stamped aggregates observe advisory for a major finding under default floors for the limited rubric, unresolved for an unlimited sibling, suppressed for a sub-floor finding, and FAIL for an infrastructure failure, for both built-in and custom rubrics.
 - [ ] A daemon-log render test observes the `build_review lap-limited implementationQuality` line, and a `build-review findings` test observes origin `lap-limit`.
 - [ ] A `parseBuildReviewAggregate` test rejects a `blockingLapLimits` entry with limit 0 and one whose count is below its limit.
 
