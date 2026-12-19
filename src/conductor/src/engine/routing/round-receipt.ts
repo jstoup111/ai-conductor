@@ -12,6 +12,7 @@ import {
   withKickbackLedgerLease,
   writeKickbackLedgerUnlocked,
   issueVerifiedRepairGrant,
+  grantMatchesVerifiedRepairSettlement,
   type KickbackLedger,
   type PendingRepairSettlementBudget,
   type PlanGrowthEventSink,
@@ -558,7 +559,28 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         input.revalidateVerifiedRepairGrant === undefined
           ? undefined
           : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
-      const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, verifiedRepairGrant);
+      const boundGrant =
+        verifiedRepairGrant !== undefined &&
+        !grantMatchesVerifiedRepairSettlement({
+          ledger,
+          receiptId: settlementId,
+          charges: Object.fromEntries(
+            Object.entries(stored.record.receipt.laps ?? {}).map(([gate, laps]) => [gate, { laps, growth: 0 }]),
+          ),
+          taskIds: [
+            ...stored.record.items.flatMap((item) => (item.existingTask ? item.taskIds : [])),
+            ...Object.values(stored.record.allocation).flatMap((allocation) => allocation.remTaskIds),
+          ].sort(),
+          verifiedRepair: stored.record.verifiedRepair,
+          baseline: stored.record.baseline,
+          grant: verifiedRepairGrant,
+        });
+      const next = nextLedgerForReceipt(
+        ledger,
+        unsettledRecord,
+        input.budgets,
+        boundGrant ? undefined : verifiedRepairGrant,
+      );
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {
         ...unsettledRecord,

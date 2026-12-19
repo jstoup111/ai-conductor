@@ -509,6 +509,12 @@ describe('verified repair outcomes', () => {
         ],
         [{ findingId: 'D', priorReference: 'unknown-X' }],
       ),
-    ).toMatchObject({ status: 'no_progress', blockers: expect.arrayContaining(['D']) });
+    ).toEqual(
+      expect.objectContaining({
+        status: 'no_progress',
+        outstandingReferences: ['B', 'C'],
+        blockers: expect.arrayContaining(['prd_audit', 'D']),
+      }),
+    );
   });
 });

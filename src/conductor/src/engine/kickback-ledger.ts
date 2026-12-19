@@ -718,6 +718,7 @@ export function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGr
       (Array.isArray(grant.gates) &&
         grant.gates.every((gate) => gate === 'prd_audit' || gate === 'architecture_review_as_built'))) &&
     (grant.taskIds === undefined || (Array.isArray(grant.taskIds) && grant.taskIds.every(isNonEmptyString))) &&
+    (grant.admissionRevision === undefined || isNonEmptyString(grant.admissionRevision)) &&
     (grant.closedReferences === undefined ||
       (Array.isArray(grant.closedReferences) && grant.closedReferences.every(isNonEmptyString))) &&
     (grant.outstandingReferences === undefined ||
@@ -736,6 +737,45 @@ export function isVerifiedRepairGrant(value: unknown): value is VerifiedRepairGr
         Object.entries(grant.referenceLinks).every(
           ([reference, target]) => isNonEmptyString(reference) && isNonEmptyString(target),
         )))
+  );
+}
+
+/**
+ * The callback that evaluates policy runs under the lease, but it is still an
+ * adapter boundary.  Bind its proposed grant to the receipt read by that
+ * lease before it can spend the feature-wide exception.
+ */
+export function grantMatchesVerifiedRepairSettlement(input: {
+  readonly ledger: KickbackLedger;
+  readonly receiptId: string;
+  readonly charges: PendingRepair['charges'];
+  readonly taskIds: readonly string[];
+  readonly verifiedRepair: PendingRepair['verifiedRepair'] | undefined;
+  readonly baseline: PreviousRepairEvidence | undefined;
+  readonly grant: VerifiedRepairGrant;
+}): boolean {
+  const { ledger, receiptId, charges, taskIds, verifiedRepair, baseline, grant } = input;
+  // Older receipts cannot have carried this binding. They remain readable for
+  // recovery, while all grants minted by the current conductor carry it.
+  if (grant.admissionRevision === undefined) return true;
+  if (verifiedRepair === undefined || baseline === undefined) return false;
+  const sameMembers = (left: readonly string[] | undefined, right: readonly string[]) =>
+    left !== undefined &&
+    left.length === right.length &&
+    new Set(left).size === left.length &&
+    left.every((item) => right.includes(item));
+  const gates = Object.keys(charges).sort();
+  return (
+    grant.settlementId === receiptId &&
+    grant.featureId === verifiedRepair.featureId &&
+    grant.repairId === verifiedRepair.repairId &&
+    grant.admissionRevision === baseline.reviewedRevision &&
+    baseline.repairId === receiptId &&
+    sameMembers(grant.gates, gates) &&
+    sameMembers(grant.taskIds, taskIds) &&
+    ledger.previousRepair?.featureId === verifiedRepair.featureId &&
+    ledger.previousRepair.repairId === verifiedRepair.repairId &&
+    ledger.previousRepair.reviewedRevision === verifiedRepair.reviewedRevision
   );
 }
 
@@ -1983,6 +2023,15 @@ export async function settlePendingRepair(
             : await options.revalidateVerifiedRepairGrant({ ledger, pendingRepair });
         if (
           grant === undefined ||
+          !grantMatchesVerifiedRepairSettlement({
+            ledger,
+            receiptId: pendingRepair.receiptId,
+            charges: pendingRepair.charges,
+            taskIds: pendingRepair.taskIds,
+            verifiedRepair: pendingRepair.verifiedRepair,
+            baseline: pendingRepair.baseline,
+            grant,
+          }) ||
           lapExceeded.some(([gate, charge]) => {
             const current = nextGates[gate] ?? { laps: 0 };
             const budget = budgetByGate.get(gate)!;

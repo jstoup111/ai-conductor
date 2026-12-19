@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   readKickbackLedger,
+  grantMatchesVerifiedRepairSettlement,
   recordPendingRepair,
   settlePendingRepair,
   updateKickbackLedger,
@@ -80,18 +81,18 @@ describe('verified repair BUILD dispatch settlement', () => {
         taskIds: ['rem-C'],
         baseline: evidence,
       });
-      await expect(
-        settlePendingRepair(project, [gateBudget(gate)], revalidate(extension(gate))),
-      ).resolves.toEqual({ kind: 'settled' });
+      await expect(settlePendingRepair(project, [gateBudget(gate)], revalidate(extension(gate)))).resolves.toEqual({
+        kind: 'settled',
+      });
       await expect(readKickbackLedger(project)).resolves.toMatchObject({
         gates: { [gate]: { laps: 3 } },
         growth: { added: 1, byGate: { [gate]: 1 } },
         verifiedRepairGrant: extension(gate),
         verifiedRepairOutcome: { outstandingReferences: ['C'] },
       });
-      await expect(
-        settlePendingRepair(project, [gateBudget(gate)], revalidate(extension(gate))),
-      ).resolves.toEqual({ kind: 'none' });
+      await expect(settlePendingRepair(project, [gateBudget(gate)], revalidate(extension(gate)))).resolves.toEqual({
+        kind: 'none',
+      });
     },
   );
 
@@ -115,6 +116,40 @@ describe('verified repair BUILD dispatch settlement', () => {
     await expect(readKickbackLedger(project)).resolves.toMatchObject({
       verifiedRepairGrant: { taskIds: ['rem-C'] },
     });
+  });
+
+  it('refuses a lease-time grant whose receipt, tasks, or admission revision drifted', () => {
+    const verifiedRepair = {
+      featureId: 'feature',
+      repairId: 'prior-repair',
+      reviewedRevision: 'a'.repeat(40),
+      closedReferences: ['A'],
+      outstandingReferences: ['B'],
+    };
+    const baseline = { ...evidence, repairId: 'dispatch-1', reviewedRevision: 'b'.repeat(40) };
+    const grant = {
+      version: 1 as const,
+      featureId: 'feature',
+      repairId: 'prior-repair',
+      settlementId: 'dispatch-1',
+      gates: ['prd_audit'] as const,
+      taskIds: ['rem-B'],
+      admissionRevision: baseline.reviewedRevision,
+    };
+    const binding = (candidate = grant) =>
+      grantMatchesVerifiedRepairSettlement({
+        ledger: { version: 1, gates: {}, previousRepair: { ...evidence, repairId: 'prior-repair' } },
+        receiptId: 'dispatch-1',
+        charges: { prd_audit: { laps: 1, growth: 0 } },
+        taskIds: ['rem-B'],
+        verifiedRepair,
+        baseline,
+        grant: candidate,
+      });
+    expect(binding()).toBe(true);
+    expect(binding({ ...grant, settlementId: 'other-receipt' })).toBe(false);
+    expect(binding({ ...grant, taskIds: ['other-task'] })).toBe(false);
+    expect(binding({ ...grant, admissionRevision: 'c'.repeat(40) })).toBe(false);
   });
 
   it('uses an operator-raised ordinary lap and leaves the extension available', async () => {

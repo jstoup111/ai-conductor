@@ -60,6 +60,8 @@ export interface VerifiedRepairGrant {
   gates?: readonly VerifiedRepairGate[];
   /** Exact authorized repair tasks rebound at the settlement lease. */
   taskIds?: readonly string[];
+  /** Revision whose review evidence admitted the receipt at settlement. */
+  admissionRevision?: string;
   /** Evidence retained for inspection; it is never inferred from task text. */
   closedReferences?: string[];
   outstandingReferences?: string[];

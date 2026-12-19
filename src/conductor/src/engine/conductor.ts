@@ -13417,12 +13417,13 @@ export class Conductor {
             const qualifyVerifiedRepairGrant = async (input: {
               readonly ledger: KickbackLedger;
               readonly verifiedRepair: NonNullable<PendingRepair['verifiedRepair']> | undefined;
+              readonly baseline: PendingRepair['baseline'];
               readonly charges: readonly ('prd_audit' | 'architecture_review_as_built')[];
               readonly taskIds: readonly string[];
               readonly settlementId: string;
             }): Promise<VerifiedRepairGrant | undefined> => {
               const pendingVerifiedRepair = input.verifiedRepair;
-              if (pendingVerifiedRepair === undefined) return undefined;
+              if (pendingVerifiedRepair === undefined || input.baseline === undefined) return undefined;
               const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
               const baseline = input.ledger.previousRepair;
               if (
@@ -13448,6 +13449,7 @@ export class Conductor {
                     settlementId: input.settlementId,
                     gates: input.charges,
                     taskIds: [...input.taskIds],
+                    admissionRevision: input.baseline.reviewedRevision,
                     closedReferences: pendingVerifiedRepair.closedReferences,
                     outstandingReferences: pendingVerifiedRepair.outstandingReferences,
                     closureEvidence: pendingVerifiedRepair.closureEvidence,
@@ -13475,7 +13477,10 @@ export class Conductor {
                   qualifyVerifiedRepairGrant({
                     ledger,
                     verifiedRepair: record.verifiedRepair,
-                    charges: Object.keys(record.receipt.laps ?? {}) as Array<'prd_audit' | 'architecture_review_as_built'>,
+                    baseline: record.baseline,
+                    charges: Object.keys(record.receipt.laps ?? {}) as Array<
+                      'prd_audit' | 'architecture_review_as_built'
+                    >,
                     taskIds: [
                       ...record.items.flatMap((item) => (item.existingTask ? item.taskIds : [])),
                       ...Object.values(record.allocation).flatMap((allocation) => allocation.remTaskIds),
@@ -13501,6 +13506,7 @@ export class Conductor {
                   qualifyVerifiedRepairGrant({
                     ledger,
                     verifiedRepair: pendingRepair.verifiedRepair,
+                    baseline: pendingRepair.baseline,
                     charges: Object.keys(pendingRepair.charges) as Array<'prd_audit' | 'architecture_review_as_built'>,
                     taskIds: [...pendingRepair.taskIds].sort(),
                     settlementId: pendingRepair.receiptId,
