@@ -32,6 +32,14 @@ export interface ReconcileRemediationCasesInput {
   readonly resolveAbsentOpenNonActionCases?: boolean;
   /** Explicit resolved-action owner for an unbound recurrence minted by the coordinator. */
   readonly recurrenceOwnersByCaseRef?: ReadonlyMap<string, string>;
+  /**
+   * A judge-approved narrowing of an attempted open action.  The successor is
+   * minted under the same store lease as retirement of its former owner.
+   */
+  readonly transfersByCaseRef?: ReadonlyMap<string, {
+    readonly predecessorCaseId: string;
+    readonly liveSourceIds: readonly string[];
+  }>;
   /** An attempted applied effect may settle on a normal adjudication lap, never a missing-order PASS. */
   readonly allowAppliedByAbsence?: boolean;
   /** The occurrence lap for any absence retirement performed in this mutation. */
@@ -61,6 +69,7 @@ export type RemediationCaseReconciliationRejection =
   | 'refutation-repeat'
   | 'illegal-source-link'
   | 'decision-stop-pending'
+  | 'invalid-transfer'
   | 'id-generation-failed'
   | 'id-collision';
 
@@ -300,6 +309,53 @@ function reconcileState(
   for (const proposed of input.graph.cases) {
     const { case: caseRow, sources } = proposed;
     if (!caseRow.existingCaseId) {
+      const transfer = input.transfersByCaseRef?.get(caseRow.caseRef);
+      if (transfer !== undefined) {
+        const predecessor = existingById.get(transfer.predecessorCaseId);
+        const proposedSourceIds = new Set(sources.map((source) => source.sourceId));
+        const liveSourceIds = new Set(transfer.liveSourceIds);
+        const acceptedSourceIds = input.effectiveAcceptedSourceIds ?? new Set<string>();
+        const existingSuccessor = state.cases.find((record) =>
+          record.recurrenceOf?.includes(transfer.predecessorCaseId) && record.resolution === 'open' &&
+          record.disposition === 'act' && record.sources.length === sources.length &&
+          sources.every((source) => record.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome)),
+        );
+        if (existingSuccessor && predecessor?.transferredTo === existingSuccessor.id) {
+          caseIdsByRef.set(caseRow.caseRef, existingSuccessor.id);
+          continue;
+        }
+        const valid = predecessor !== undefined
+          && predecessor.domain === 'build_review'
+          && predecessor.disposition === 'act'
+          && predecessor.resolution === 'open'
+          && predecessor.effect.kind === 'action'
+          && predecessor.effect.status === 'applied'
+          && attemptedIds.has(predecessor.id)
+          && predecessor.transferredTo === undefined
+          && transfer.predecessorCaseId !== caseRow.caseRef
+          && caseRow.disposition === 'act'
+          && predecessor.sources.every((source) =>
+            acceptedSourceIds.has(source.sourceId)
+              || (input.mechanicallyHealthy === true && !liveSourceIds.has(source.sourceId))
+              || proposedSourceIds.has(source.sourceId),
+          )
+          && [...proposedSourceIds].every((sourceId) => liveSourceIds.has(sourceId));
+        if (!valid || referencedExisting.has(transfer.predecessorCaseId)) return { ok: false, reason: 'invalid-transfer' };
+        const caseId = takeId(input.generateId, usedIds);
+        const effectId = typeof caseId === 'string' ? takeId(input.generateId, usedIds) : caseId;
+        if (caseId === 'id-generation-failed' || caseId === 'id-collision' || effectId === 'id-generation-failed' || effectId === 'id-collision') return { ok: false, reason: caseId === 'id-generation-failed' || caseId === 'id-collision' ? caseId : effectId };
+        referencedExisting.add(predecessor.id);
+        claimed.add(caseId);
+        caseIdsByRef.set(caseRow.caseRef, caseId);
+        replacements.set(predecessor.id, { ...predecessor, resolution: 'resolved', transferredTo: caseId });
+        additions.push({
+          id: caseId, domain: 'build_review', disposition: 'act', priority: caseRow.priority,
+          rationale: caseRow.rationale, confidence: caseRow.confidence, resolution: 'open',
+          sources: sources.map((source) => ({ sourceId: source.sourceId, outcome: source.outcome, recordedAt: input.recordedAt })),
+          effect: { id: effectId, kind: 'action', status: 'reserved' }, recurrenceOf: [predecessor.id],
+        });
+        continue;
+      }
       const converged = convergedCaseFor(state, proposed, claimed);
       if (converged) {
         claimed.add(converged.id);

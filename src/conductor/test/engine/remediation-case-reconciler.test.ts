@@ -108,6 +108,52 @@ afterEach(async () => {
 });
 
 describe('remediation case reconciler', () => {
+  it('transfers one narrowed remainder to an open successor with preserved predecessor evidence and reuses it on replay', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new RemediationCaseStore(projectRoot, FEATURE);
+    const predecessor = durableAction({
+      id: 'case-P', sources: [
+        { sourceId: 'accepted', outcome: 'acted', recordedAt: RECORDED_AT },
+        { sourceId: 'remaining', outcome: 'acted', recordedAt: RECORDED_AT },
+      ],
+      operatorAcceptance: { origins: [{ sourceId: 'accepted', lapId: 'lap-1' }] },
+    });
+    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor] } }));
+    const input = {
+      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }, [{ sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' }]),
+      recordedAt: RECORDED_AT, generateId: generatedIds('case-S', 'effect-S'), attemptedCaseIds: ['case-P'],
+      effectiveAcceptedSourceIds: new Set(['accepted']),
+      transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-P', liveSourceIds: ['remaining'] }]]),
+    };
+    const first = await reconcileRemediationCases(store, input);
+    expect(first).toMatchObject({ ok: true, caseIdsByRef: new Map([['remainder', 'case-S']]) });
+    if (!first.ok) throw new Error(first.reason);
+    expect(first.state.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'case-P', resolution: 'resolved', transferredTo: 'case-S', operatorAcceptance: predecessor.operatorAcceptance }),
+      expect.objectContaining({ id: 'case-S', resolution: 'open', recurrenceOf: ['case-P'], effect: { id: 'effect-S', kind: 'action', status: 'reserved' } }),
+    ]));
+    const replay = await reconcileRemediationCases(store, { ...input, generateId: () => 'must-not-mint' });
+    expect(replay).toMatchObject({ ok: true, caseIdsByRef: new Map([['remainder', 'case-S']]) });
+  });
+
+  it('refuses transfer with an uncovered source unhealthy remainder or competing owner without changing the predecessor', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new RemediationCaseStore(projectRoot, FEATURE);
+    const predecessor = durableAction({ id: 'case-P', sources: [
+      { sourceId: 'accepted', outcome: 'acted', recordedAt: RECORDED_AT },
+      { sourceId: 'remaining', outcome: 'acted', recordedAt: RECORDED_AT },
+    ] });
+    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor] } }));
+    const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
+    const result = await reconcileRemediationCases(store, {
+      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }, [{ sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' }]),
+      recordedAt: RECORDED_AT, generateId: generatedIds('case-S', 'effect-S'), attemptedCaseIds: ['case-P'],
+      transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-P', liveSourceIds: ['remaining'] }]]),
+    });
+    expect(result).toEqual({ ok: false, reason: 'invalid-transfer' });
+    expect(await readFile(remediationCaseStorePath(projectRoot), 'utf8')).toBe(before);
+  });
+
   it('stamps an explicit recurrence owner on a minted unbound action case', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
