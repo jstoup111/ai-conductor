@@ -156,6 +156,61 @@ describe('engine/rebase — refusal before rebase starts', () => {
     }
   });
 
+  // Covers: S1.4, task:1
+  it('reports the verified feature autostash when a newer unrelated stash is created before restoration is checked', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-newer-stash-'));
+    const stashRoot = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-stash-maker-'));
+    const stashWorktree = join(stashRoot, 'worktree');
+    const g = (args: string[], cwd = root) => execFile('git', args, { cwd });
+    try {
+      await g(['init', '-q', '-b', 'main']);
+      await g(['config', 'user.email', 't@example.test']);
+      await g(['config', 'user.name', 'Test']);
+      await writeFile(join(root, 'shared.txt'), 'initial\n');
+      await writeFile(join(root, 'unrelated.txt'), 'initial\n');
+      await writeFile(join(root, 'feature.txt'), 'initial\n');
+      await g(['add', '.']);
+      await g(['commit', '-qm', 'initial']);
+      await g(['checkout', '-qb', 'feature']);
+      await writeFile(join(root, 'feature.txt'), 'feature\n');
+      await g(['commit', '-qam', 'feature']);
+      await g(['checkout', '-q', 'main']);
+      await writeFile(join(root, 'shared.txt'), 'base\n');
+      await g(['commit', '-qam', 'base']);
+      await g(['worktree', 'add', '-q', '-b', 'unrelated-stash', stashWorktree, 'main']);
+      await writeFile(join(stashWorktree, 'unrelated.txt'), 'newer unrelated edits\n');
+      await g(['checkout', '-q', 'feature']);
+      await writeFile(join(root, 'shared.txt'), 'feature dirty edits\n');
+
+      const real = makeGitRunner(root);
+      let stashesBeforeRestoration: string[] = [];
+      const git: GitRunner = async (args, opts) => {
+        const result = await real(args, opts);
+        if (args.join(' ') === 'rebase --autostash main' && result.exitCode === 0) {
+          await g(['stash', 'push', '-m', 'newer unrelated stash'], stashWorktree);
+          stashesBeforeRestoration = (await g(['stash', 'list', '--format=%H'])).stdout.trim().split('\n');
+        }
+        return result;
+      };
+
+      const outcome = await performRebase(git, root, 'main');
+      const [newerUnrelatedStash, featureStash] = stashesBeforeRestoration;
+
+      expect(stashesBeforeRestoration).toHaveLength(2);
+      expect(newerUnrelatedStash).toMatch(/^[0-9a-f]{40}$/);
+      expect(featureStash).toMatch(/^[0-9a-f]{40}$/);
+      expect(outcome).toMatchObject({ kind: 'conflict_halt', resumeShape: 'completed-rebase' });
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).toContain(`saved autostash: ${featureStash}`);
+      expect(outcome.kind === 'conflict_halt' && outcome.reason).not.toContain('stash@{0}');
+      expect((await g(['show', featureStash!])).stdout).toContain('feature dirty edits');
+      expect((await g(['stash', 'list', '--format=%H'])).stdout.trim().split('\n')).toEqual(stashesBeforeRestoration);
+    } finally {
+      await g(['worktree', 'remove', '--force', stashWorktree]).catch(() => undefined);
+      await rm(stashRoot, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   // Covers: S1.2, task:1
   it('halts a flattened replay reported as zero when autostash restoration leaves an unmerged index', async () => {
     const root = await mkdtemp(join(tmpdir(), 'rebase-start-blocked-flattened-autostash-'));
