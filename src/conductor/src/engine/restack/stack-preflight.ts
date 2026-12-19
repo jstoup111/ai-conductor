@@ -161,20 +161,22 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   const config = await loadConfig(options.worktree);
   const routingEnabled = config.ok && routingSettingOn(config.config);
 
-  const deferred = await deferredLeafWork(options.worktree, options.slug, {
-    ...(options.git === undefined ? {} : { git: options.git }),
-  });
-  if (deferred.kind === 'unreadable') {
-    return {
-      kind: 'halted',
-      detail: `cannot inspect deferred routed leaf history${deferred.roundId ? ` for ${deferred.roundId}` : ''}`,
-    };
-  }
-  if (deferred.kind === 'deferred') {
-    return {
-      kind: 'halted',
-      detail: `deferred routed leaf history blocks restack: round ${deferred.roundId} host ${deferred.host} owner ${deferred.owner} range ${deferred.base}..${deferred.tip} (#3860)`,
-    };
+  if (routingEnabled) {
+    const deferred = await deferredLeafWork(options.worktree, options.slug, {
+      ...(options.git === undefined ? {} : { git: options.git }),
+    });
+    if (deferred.kind === 'unreadable') {
+      return {
+        kind: 'halted',
+        detail: `cannot inspect deferred routed leaf history${deferred.roundId ? ` for ${deferred.roundId}` : ''}`,
+      };
+    }
+    if (deferred.kind === 'deferred') {
+      return {
+        kind: 'halted',
+        detail: `deferred routed leaf history blocks restack: round ${deferred.roundId} host ${deferred.host} owner ${deferred.owner} range ${deferred.base}..${deferred.tip} (#3860)`,
+      };
+    }
   }
 
   // Publication freezes new rewrites, not a resume which has no rewrite to

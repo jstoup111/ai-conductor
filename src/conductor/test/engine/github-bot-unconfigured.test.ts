@@ -41,14 +41,18 @@ function featureMutation(): GithubMutationExecutionContext {
 
 describe('unconfigured GitHub bot credential', () => {
   let root: string;
+  const originalGhObserverExecutable = process.env.CONDUCT_GH_REAL_EXECUTABLE;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'github-bot-unconfigured-'));
     boundary.calls.length = 0;
     boundary.failure = undefined;
+    delete process.env.CONDUCT_GH_REAL_EXECUTABLE;
   });
 
   afterEach(async () => {
+    if (originalGhObserverExecutable === undefined) delete process.env.CONDUCT_GH_REAL_EXECUTABLE;
+    else process.env.CONDUCT_GH_REAL_EXECUTABLE = originalGhObserverExecutable;
     await rm(root, { recursive: true, force: true });
   });
 

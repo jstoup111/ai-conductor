@@ -197,7 +197,7 @@ async function guardPublishedStackPushes(
   dependencies: RemoteGitOperationDependencies,
 ): Promise<
   | { readonly kind: 'allow'; readonly args: readonly string[] }
-  | { readonly kind: 'refuse'; readonly members: readonly PublicationMember[] }
+  | { readonly kind: 'refuse'; readonly members: readonly Pick<PublicationMember, 'position'>[] }
 > {
   const candidates = featurePushSources(args, destinations);
   let guardedArgs = [...args];
@@ -240,6 +240,22 @@ async function guardPublishedStackPushes(
     });
     if (guard.kind === 'refuse') return { kind: 'refuse', members: guard.members };
     if (guard.kind === 'allow') guardedArgs = withExpectedLease(guardedArgs, destination, guard.expected);
+
+    // Deferred placement is meaningful only on a durable stack.  Keeping this
+    // beside the stack probe avoids introducing a second topology read on the
+    // flat/N=1 publication path.
+    const deferred = await deferredLeafWork(dependencies.cwd, candidate.slug, {
+      git: async (localArgs, options) => {
+        const result = await localGit(localArgs, options?.input);
+        return { stdout: result.stdout, stderr: '', exitCode: result.exitCode };
+      },
+    });
+    if (deferred.kind !== 'none') {
+      return {
+        kind: 'refuse',
+        members: deferred.kind === 'deferred' ? [{ position: deferred.host }] : [],
+      };
+    }
   }
   return { kind: 'allow', args: guardedArgs };
 }
@@ -408,22 +424,6 @@ export async function executeRemoteGit(
       target: resolution.targets[0],
       members: guarded.members,
     };
-  }
-
-  // A closed leaf interval is intentionally not yet represented by the child
-  // refs that publication exposes. Refuse before creating a push lease or
-  // contacting the remote, including after a process reload.
-  const slug = dependencies.mutation?.provenance.featureMarker.match(/^\.docs\/intake\/([^/]+)\.md$/)?.[1];
-  if (slug) {
-    const deferred = await deferredLeafWork(dependencies.cwd, slug);
-    if (deferred.kind !== 'none') {
-      return {
-        kind: 'refused',
-        reason: 'stack-tip-mismatch',
-        target: resolution.targets[0],
-        ...(deferred.kind === 'deferred' ? { members: [{ position: deferred.host }] } : {}),
-      };
-    }
   }
 
   const preparation = await preparePushRecordings(guarded.args, resolution.targets, dependencies);
