@@ -38,6 +38,18 @@
           "sha256": "7c51498284daad029acc5c3526dcbc6957be6859e85259c7eddbb575beb689b9"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:11:16.481Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "1e14a413bb0d6b3cb8b91a6a8b19c502fa6e766ae3b292ade9f91ed4f36bfea0"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -57,6 +69,12 @@
       {
         "path": ".docs/specs/2026-12-19-run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "7c51498284daad029acc5c3526dcbc6957be6859e85259c7eddbb575beb689b9"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "1e14a413bb0d6b3cb8b91a6a8b19c502fa6e766ae3b292ade9f91ed4f36bfea0"
       }
     ]
   },
@@ -85,11 +103,17 @@
         "Seven requirements cover opt-in command execution, both exits, fail-closed commits, validation and visibility."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Both exits share the same pre-check method after their existing floors."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:10:56.589Z"
+    "at": "2026-12-19T16:11:16.481Z"
   }
 }
