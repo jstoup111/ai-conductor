@@ -341,8 +341,8 @@ describe('remediation case graph validator', () => {
     }));
   });
 
-  // Covers: S1.1, task:2
-  it('drops reRaise without rejection on an act row bound to case-A', () => {
+  // Covers: S1.3, task:1
+  it('drops residual evidence from an unattempted open action binding', () => {
     const withReRaise = judgementWithReRaise('case-A', 'act', RESIDUAL_RE_RAISE);
     const withoutReRaise = judgementWithReRaise('case-A', 'act');
 

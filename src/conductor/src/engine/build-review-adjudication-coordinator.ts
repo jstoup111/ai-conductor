@@ -1426,9 +1426,9 @@ export async function coordinateBuildReviewAdjudication(
         .filter(
           (record) =>
             record.disposition === 'act' &&
-            record.resolution === 'resolved' &&
             record.effect.kind === 'action' &&
-            record.effect.status === 'applied',
+            record.effect.status === 'applied' &&
+            (record.resolution === 'resolved' || (record.resolution === 'open' && attempted.has(record.id))),
         )
         .map((record) => record.id),
       bindableDispositionsByCaseId: Object.fromEntries(

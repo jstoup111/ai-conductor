@@ -164,7 +164,11 @@ Each `cases` row has exactly `caseRef`, optional `existingCaseId`, `disposition`
 - A bound `act` row on a resolved `act` case with an applied action effect may carry `reRaise`
   `{ "kind": "residual-gap" | "repeat", "reason": "..." }`; its reason is non-empty.
   `residual-gap` routes the repair to BUILD under the lineage limit of three applied attempts;
-  `repeat` halts the lap. An absent `reRaise` is treated as a residual gap.
+  `repeat` halts the lap. An absent `reRaise` is treated as a residual gap. An attempted, open
+  `act` case with an applied action effect may carry only an explicit `residual-gap`: its bounded
+  reason must explain both the portion BUILD repaired and the narrower remainder. An omitted
+  declaration or `repeat` keeps the existing already-attempted halt. A re-raise declaration on an
+  unattempted, ineligible, or non-`act` binding is ignored by validation and cannot grant work.
 - A `defer` effect is exactly `{ "kind": "deferral", "title": "...", "body": "...",
   "exclusionRationale": "..." }`. Its `exclusionRationale` explains why no current plan task admits
   the work.
