@@ -346,6 +346,60 @@ function halted(detail: string): RequestRoutedExitResult {
   return { kind: 'halted', detail };
 }
 
+async function recordDeferredLeafInterval(
+  input: RequestRoutedExitInput,
+  stored: StoredRouteRecord,
+  marker: Extract<Awaited<ReturnType<typeof readRepairMarker>>, { readonly kind: 'marker' }>,
+  git: GitRunner,
+): Promise<RequestRoutedExitResult> {
+  const entry = stored.record.entry;
+  if (entry?.host !== input.host || entry.owner === undefined) {
+    return halted(`routed exit host ${input.host}: leaf entry has no bound owner`);
+  }
+  const tip = await resolveGitRef(git, 'HEAD');
+  if (typeof tip !== 'string') return halted(`routed exit host ${input.host}: cannot resolve leaf exit tip`);
+  if (tip === entry.pinnedBase) {
+    const done = transitionHost(stored, input.host, 'done', { credit: false });
+    if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark empty leaf host done`);
+    const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
+      { kind: 'update-record', previous: stored, record: { ...done.record, entry: undefined } },
+      { kind: 'delete-marker', old: marker.blob },
+    ], { git });
+    return wrote.kind === 'updated' ? { kind: 'no-commit-done' } : halted(`routed exit host ${input.host}: empty leaf compare-and-swap ${wrote.kind}`);
+  }
+  const ancestor = await git(['merge-base', '--is-ancestor', entry.pinnedBase, tip]);
+  if (ancestor.exitCode !== 0) return halted(`routed exit host ${input.host}: leaf history has a gap from its pinned entry`);
+  const merges = await git(['rev-list', '--merges', `${entry.pinnedBase}..${tip}`]);
+  if (merges.exitCode !== 0 || merges.stdout.trim() !== '')
+    return halted(`routed exit host ${input.host}: deferred leaf interval contains a merge`);
+  const commits = await git(['rev-list', '--first-parent', `${entry.pinnedBase}..${tip}`]);
+  if (commits.exitCode !== 0 || commits.stdout.trim() === '')
+    return halted(`routed exit host ${input.host}: deferred leaf interval is not a first-parent range`);
+  const used = new Set<string>();
+  for (const prior of Object.values(stored.record.deferred ?? {})) {
+    const priorCommits = await git(['rev-list', `${prior.base}..${prior.tip}`]);
+    if (priorCommits.exitCode !== 0) return halted(`routed exit host ${input.host}: prior deferred interval is unreadable`);
+    for (const sha of priorCommits.stdout.split('\n').filter(Boolean)) used.add(sha);
+  }
+  if (commits.stdout.split('\n').some((sha) => used.has(sha)))
+    return halted(`routed exit host ${input.host}: deferred leaf interval overlaps prior placement debt`);
+  const done = transitionHost(stored, input.host, 'done', { credit: false });
+  if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark deferred leaf host done`);
+  const record = {
+    ...done.record,
+    entry: undefined,
+    deferred: {
+      ...(done.record.deferred ?? {}),
+      [input.host]: { host: input.host, owner: entry.owner, base: entry.pinnedBase, tip },
+    },
+  };
+  const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
+    { kind: 'update-record', previous: stored, record },
+    { kind: 'delete-marker', old: marker.blob },
+  ], { git });
+  return wrote.kind === 'updated' ? { kind: 'no-commit-done' } : halted(`routed exit host ${input.host}: deferred leaf compare-and-swap ${wrote.kind}`);
+}
+
 function unlandedClosedChildCommitsHalt(slug: string, host: ChildId, child: ChildId): string {
   return [
     `unlanded-closed-child-commits: child ${child}`,
@@ -372,6 +426,13 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
   const marker = await readRepairMarker(input.worktree, input.slug, { git });
   if (marker.kind !== 'marker' || marker.marker.host !== input.host || marker.marker.roundId !== input.roundId) {
     return halted(`routed exit host ${input.host}: repair marker is unavailable or belongs to another round`);
+  }
+
+  // A routed audit admitted for leaf execution must never invoke the normal
+  // restack path.  Persist its exact linear interval before allowing the
+  // marker to advance to another host.
+  if (stored.record.execution === 'leaf') {
+    return recordDeferredLeafInterval(input, stored, marker, git);
   }
 
   // The leaf is already the whole-feature branch.  Its successful BUILD

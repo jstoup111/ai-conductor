@@ -222,6 +222,16 @@ export interface HostEntry {
   };
 }
 
+/** A non-empty repair interval deliberately retained on the leaf for later placement. */
+export interface DeferredLeafInterval {
+  readonly host: ChildId;
+  readonly owner: ChildId;
+  /** Exclusive baseline pinned before the host entered BUILD. */
+  readonly base: CommitSha;
+  /** Inclusive leaf tip after the host's BUILD region completed. */
+  readonly tip: CommitSha;
+}
+
 /** The immutable rem-* blocks to append when a host enters its region. */
 export interface FrozenHostAllocation {
   readonly remTaskIds: readonly string[];
@@ -330,6 +340,8 @@ export interface RouteRecord {
   readonly pendingAsBuiltFindings?: readonly PendingAsBuiltRouteFinding[];
   /** The current host's pre-mutation review and no-op baseline. */
   readonly entry?: HostEntry;
+  /** Completed leaf-host repairs awaiting a safe stack placement. */
+  readonly deferred?: Readonly<Record<ChildId, DeferredLeafInterval>>;
   /** Verified upward movements, in the order they happened. */
   readonly fallback?: readonly RouteFallback[];
   /** Present only while a rerouted worktree still needs tree synchronization. */
@@ -546,6 +558,22 @@ function parseHostEntry(value: unknown): HostEntry | undefined {
     return { host, ...(owner === undefined ? {} : { owner }), pinnedBase, tree, revalidation: { queueBlob, generation, closureSha } };
   }
   return host && pinnedBase && tree ? { host, ...(owner === undefined ? {} : { owner }), pinnedBase, tree } : undefined;
+}
+
+function parseDeferredIntervals(value: unknown): Readonly<Record<ChildId, DeferredLeafInterval>> | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return undefined;
+  const intervals: Record<ChildId, DeferredLeafInterval> = {} as Record<ChildId, DeferredLeafInterval>;
+  for (const [rawHost, raw] of Object.entries(value)) {
+    const host = parseChildId(rawHost);
+    if (!host || !isRecord(raw)) return undefined;
+    const owner = parseChild(raw.owner);
+    const base = typeof raw.base === 'string' ? parseCommitSha(raw.base) : undefined;
+    const tip = typeof raw.tip === 'string' ? parseCommitSha(raw.tip) : undefined;
+    if (!owner || !base || !tip || raw.host !== host) return undefined;
+    intervals[host] = { host, owner, base, tip };
+  }
+  return intervals;
 }
 
 function parseRoutedObligation(value: unknown): RoutedObligation | undefined {
@@ -911,6 +939,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     ? undefined
     : parsePendingAsBuiltRouteFindings(value.pendingAsBuiltFindings);
   const entry = value.entry === undefined ? undefined : parseHostEntry(value.entry);
+  const deferred = parseDeferredIntervals(value.deferred);
   const fallback = value.fallback === undefined ? undefined : Array.isArray(value.fallback) ? value.fallback.map(parseRouteFallback) : undefined;
   const reroute = value.reroute === undefined ? undefined : parseReroutePhase(value.reroute);
   const leafReturn = value.leafReturn === undefined ? undefined : parseLeafReturn(value.leafReturn);
@@ -920,6 +949,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     || currentHostIndex < 0 || currentHostIndex >= Object.keys(hosts).length || !receipt || !outbox
     || (receipt.settlementId !== undefined && (Object.keys(receipt.acks).length === 0 || Object.keys(receipt.acks).some((ack) => hosts[Number(ack) as ChildId] === undefined)))
     || (value.entry !== undefined && !entry) || (value.execution !== undefined && execution === undefined) || (fallback?.some((item) => item === undefined) ?? false)
+    || (value.deferred !== undefined && deferred === undefined)
     || (value.fallback !== undefined && fallback === undefined) || (value.reroute !== undefined && !reroute)
     || (value.sealedAuthored !== undefined && sealedAuthored === undefined)
     || (value.pendingAsBuiltFindings !== undefined && pendingAsBuiltFindings === undefined)
@@ -948,6 +978,7 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     ...(sealedAuthored === undefined ? {} : { sealedAuthored }),
     ...(pendingAsBuiltFindings === undefined ? {} : { pendingAsBuiltFindings }),
     ...(entry === undefined ? {} : { entry }),
+    ...(deferred === undefined ? {} : { deferred }),
     ...(fallback === undefined ? {} : { fallback: fallback as RouteFallback[] }),
     ...(reroute === undefined ? {} : { reroute }),
     ...(leafReturn === undefined ? {} : { leafReturn }),

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseChildId } from '../../../src/engine/child-context.js';
 import { makeGitRunner } from '../../../src/engine/rebase.js';
 import { parseCommitSha } from '../../../src/engine/restack/restack-types.js';
-import { hostNoOpEvidence } from '../../../src/engine/routing/routed-exit.js';
+import { hostNoOpEvidence, requestRoutedExit } from '../../../src/engine/routing/routed-exit.js';
 import { closureRefFor, repairMarkerRefFor, routeRecordRefFor } from '../../../src/engine/routing/routing-refs.js';
 import { emptyUnsettledReceipt, parseRoundId, type RouteRecord } from '../../../src/engine/routing/route-types.js';
 import type { StoredRouteRecord } from '../../../src/engine/routing/route-record-store.js';
@@ -110,6 +110,30 @@ describe('host no-op evidence (real local Git)', () => {
       kind: 'unavailable', detail: 'host 1 closure is unavailable',
     });
     await expect(subject.git(['rev-parse', '-q', '--verify', closure])).resolves.toMatchObject({ exitCode: 1 });
+  });
+});
+
+describe('leaf routed exit (real local Git)', () => {
+  it('records a non-empty linear interval and settles without a restack', async () => {
+    const subject = await fixture();
+    await writeFile(join(subject.root, 'repair.txt'), 'leaf repair\n');
+    await subject.git(['add', 'repair.txt']);
+    await subject.git(['commit', '-qm', 'leaf repair']);
+    const record: RouteRecord = {
+      ...subject.stored.record,
+      execution: 'leaf',
+      entry: { ...subject.stored.record.entry!, owner: host },
+    };
+    await subject.git(['update-ref', routeRecordRefFor('demo', roundId), await writeBlob(subject.git, record)]);
+    await subject.git(['update-ref', repairMarkerRefFor('demo'), await writeBlob(subject.git, { host, roundId })]);
+
+    await expect(requestRoutedExit({ worktree: subject.root, slug: 'demo', roundId, host, git: subject.git }))
+      .resolves.toEqual({ kind: 'no-commit-done' });
+    const stored = await import('../../../src/engine/routing/route-record-store.js')
+      .then(({ readRouteRecord }) => readRouteRecord(subject.root, 'demo', roundId, { git: subject.git }));
+    expect(stored).toMatchObject({
+      kind: 'record', record: { hosts: { [host]: 'done' }, deferred: { [host]: { host, owner: host } } },
+    });
   });
 });
 
