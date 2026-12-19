@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "missing-or-corrupt-review-history-yields-a-silent-",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:18:29.710Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "bf61f3ca760e2091ba661b897312e40290ce2d25c565540035e209850034e809"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-19T18:18:29.710Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Operator approved recorded restart of reviewer context only after verification of enforcement state. Technical track."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "bf61f3ca760e2091ba661b897312e40290ce2d25c565540035e209850034e809"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-19T18:18:29.710Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3128"
+}
