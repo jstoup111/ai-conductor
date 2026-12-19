@@ -147,7 +147,7 @@ describe('verified repair BUILD dispatch settlement', () => {
     expect(untouched.verifiedRepairGrant).toBeUndefined();
   });
 
-  it('charges an in-scope ordinary lap and growth without increasing either limit', async () => {
+  it('charges an in-scope ordinary lap and growth without increasing any limit', async () => {
     const project = await root();
     await seed(project, 'prd_audit', 1);
     await updateKickbackLedger(project, (ledger) => ({
