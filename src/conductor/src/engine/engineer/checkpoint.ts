@@ -431,10 +431,7 @@ export async function checkpointComposerRun(
     });
   } else {
     const draftArtifacts = dirtyDocs.filter(isStepArtifact);
-    record =
-      savedStep?.state === 'accepted'
-        ? { ...record, notes: { ...record.notes, [step]: notes } }
-        : { ...recordDraft(record, step, draftArtifacts), notes: { ...record.notes, [step]: notes } };
+    record = { ...recordDraft(record, step, draftArtifacts), notes: { ...record.notes, [step]: notes } };
   }
 
   const checkpointAt = (deps.now ?? (() => new Date().toISOString()))();

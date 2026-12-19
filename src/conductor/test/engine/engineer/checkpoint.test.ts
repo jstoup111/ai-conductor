@@ -275,26 +275,6 @@ describe('checkpointComposerRun', () => {
     });
   });
 
-  it('keeps an accepted revision unchanged when a clean draft checkpoint is retried', async () => {
-    const f = fixture({ dirty: [] });
-    f.files.set('.docs/stories/demo.md', '# Stories\n\nStatus: Accepted\n');
-    const recorded = committedRunRecord({
-      stories: {
-        state: 'accepted',
-        actor: 'machine-owner',
-        provider: 'codex',
-        at: '2026-11-08T11:00:00.000Z',
-        artifacts: [{ path: '.docs/stories/demo.md', sha256: STORIES_SHA256 }],
-      },
-    });
-    f.files.set('.docs/composer-runs/demo.json', recorded);
-
-    await checkpointComposerRun({ worktree: '/worktree', step: 'stories', state: 'draft' }, f.deps);
-
-    expect(f.files.get('.docs/composer-runs/demo.json')).toBe(recorded);
-    expect(f.calls.some(([command]) => command === 'add' || command === 'commit')).toBe(false);
-  });
-
   it('saves a draft for an unreadable artifact without reading it', async () => {
     const f = fixture({ dirty: [' M .docs/stories/unreadable.md'] });
     const fs = {
