@@ -27,6 +27,18 @@
           "sha256": "2c0483f62b899a2b990cd09cffa1cfc76be5b0f1ed2dde02bde10aca4a8d02d0"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:19:18.454Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "53ac36c0e1c3c75e1a3ea37c577b9b7b5dbb6c1ffb66236b121139e6969dd2d7"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/missing-or-corrupt-review-history-yields-a-silent-.md",
         "sha256": "2c0483f62b899a2b990cd09cffa1cfc76be5b0f1ed2dde02bde10aca4a8d02d0"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "53ac36c0e1c3c75e1a3ea37c577b9b7b5dbb6c1ffb66236b121139e6969dd2d7"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "M approved by operator, limited to review recovery."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Review authority survives worktree loss. Recovery re-enters admission."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:18:42.315Z"
+    "at": "2026-12-19T18:19:18.454Z"
   }
 }
