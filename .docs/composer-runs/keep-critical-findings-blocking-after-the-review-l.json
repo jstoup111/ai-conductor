@@ -43,6 +43,18 @@
           "sha256": "3dc629b20ee7e7300dbd86f1e5417e20b636f48c79a9dc0af18949e788beed0c"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T15:52:54.693Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/keep-critical-findings-blocking-after-the-review-l.md",
+          "sha256": "3becd83e71210bf2168b0036ab2a970262a82b78986f60469593ab4bf9b3c6fb"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -66,6 +78,12 @@
       {
         "path": ".docs/stories/keep-critical-findings-blocking-after-the-review-l.md",
         "sha256": "3dc629b20ee7e7300dbd86f1e5417e20b636f48c79a9dc0af18949e788beed0c"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/keep-critical-findings-blocking-after-the-review-l.md",
+        "sha256": "3becd83e71210bf2168b0036ab2a970262a82b78986f60469593ab4bf9b3c6fb"
       }
     ]
   },
@@ -94,11 +112,17 @@
         "Three accepted stories and aligned existing stories and ADRs implement policy A. Preserve replay of historical aggregate entries."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Three tasks. Independent coverage judged 8/8 assertions and independent contradiction review passed. Protected targets clear."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T15:51:15.460Z"
+    "at": "2026-12-19T15:52:54.693Z"
   }
 }
