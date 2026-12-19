@@ -5,11 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import type { ViewMode } from './ui/types.js';
-import type {
-  EffortLevel,
-  MarkdownViewerConfig,
-  MermaidRendererConfig,
-} from './types/config.js';
+import type { EffortLevel, MarkdownViewerConfig, MermaidRendererConfig } from './types/config.js';
 import { scanPlanProtectedTargets } from './engine/plan-protected-targets.js';
 import { loadMergedConfigForRead, projectConfigPath, validateConfig } from './engine/config.js';
 import { readUserConfig, userConfigPath, writeUserConfig } from './engine/user-config.js';
@@ -18,7 +14,11 @@ import { resolveMainRepoRootStrict } from './engine/park-marker.js';
 import { DEFAULT_IDLE_POLL_SECONDS } from './engine/daemon-command-defaults.js';
 import { KICKBACK_BUDGET_GATES } from './engine/kickback-budget-command.js';
 
-export { KICKBACK_BUDGET_GATES, detectKickbackBudgetCommand, type KickbackBudgetDispatch } from './engine/kickback-budget-command.js';
+export {
+  KICKBACK_BUDGET_GATES,
+  detectKickbackBudgetCommand,
+  type KickbackBudgetDispatch,
+} from './engine/kickback-budget-command.js';
 
 const VALID_EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -75,20 +75,38 @@ function applyPipelineOptions(cmd: Command): Command {
   return cmd
     .argument('[feature]', 'Feature description')
     .option('--resume', 'Resume from last state')
-    .option('--fresh', 'Start a new feature; skip auto-resume even if a worktree for this feature description already exists')
-    .option('--auto', 'Deprecated and rejected: use `ai-conductor daemon start` instead; cannot be combined with --interactive')
+    .option(
+      '--fresh',
+      'Start a new feature; skip auto-resume even if a worktree for this feature description already exists',
+    )
+    .option(
+      '--auto',
+      'Deprecated and rejected: use `ai-conductor daemon start` instead; cannot be combined with --interactive',
+    )
     .option('--status', 'Show dashboard only')
     .option('--from <step>', 'Start from specific step')
     .option('--cleanup', 'Clean up worktrees')
     .option('--reset', 'Clear state')
     .option('--cooldown <seconds>', 'Cooldown between steps in seconds', '10')
-    .option('--model <name>', `Override ${CLAUDE_DISPLAY_NAME} model for every step (e.g. haiku, sonnet, opus, or full model ID)`)
+    .option(
+      '--model <name>',
+      `Override ${CLAUDE_DISPLAY_NAME} model for every step (e.g. haiku, sonnet, opus, or full model ID)`,
+    )
     .option('--effort <level>', 'Override effort for every step: low | medium | high | xhigh | max')
     .option('--view <mode>', 'Dashboard layout: full | focus | log', 'full')
     .option('--tail-lines <n>', 'Max lines to show in post-step tail pane (0 disables)', '20')
-    .option('--interactive', `Run every step in interactive ${CLAUDE_DISPLAY_NAME} REPL mode (no -p flag); cannot be combined with --auto`)
-    .option('--diagnose', 'Diagnose conductor state (non-mutating); reports SHIP-phase evidence gaps and exits non-zero if state is marked complete but evidence is missing')
-    .option('--report', 'Print run summary from .pipeline/events.jsonl (step durations, retry hotspots, token spend) and exit');
+    .option(
+      '--interactive',
+      `Run every step in interactive ${CLAUDE_DISPLAY_NAME} REPL mode (no -p flag); cannot be combined with --auto`,
+    )
+    .option(
+      '--diagnose',
+      'Diagnose conductor state (non-mutating); reports SHIP-phase evidence gaps and exits non-zero if state is marked complete but evidence is missing',
+    )
+    .option(
+      '--report',
+      'Print run summary from .pipeline/events.jsonl (step durations, retry hotspots, token spend) and exit',
+    );
 }
 
 // Base program: parses the inline-pipeline args AFTER the `inline` subcommand
@@ -186,10 +204,20 @@ export function detectBuildReviewFindingsCommand(argv: string[]): BuildReviewFin
   const feature = featureIndex >= 0 ? args[featureIndex + 1] : undefined;
   const childIndex = args.indexOf('--child');
   const child = childIndex >= 0 ? args[childIndex + 1] : undefined;
-  const expected = ['--feature', feature, ...(child === undefined ? [] : ['--child', child]), ...(args.includes('--json') ? ['--json'] : [])];
+  const expected = [
+    '--feature',
+    feature,
+    ...(child === undefined ? [] : ['--child', child]),
+    ...(args.includes('--json') ? ['--json'] : []),
+  ];
   const recognized = args.length === expected.length && expected.every((value, index) => args[index] === value);
   if (!feature || !recognized || !/^[a-z0-9][a-z0-9-]*$/.test(feature)) return null;
-  return { kind: 'findings', feature, ...(child === undefined ? {} : { child }), format: args.includes('--json') ? 'json' : 'human' };
+  return {
+    kind: 'findings',
+    feature,
+    ...(child === undefined ? {} : { child }),
+    format: args.includes('--json') ? 'json' : 'human',
+  };
 }
 
 /** Detect only the fully bound, operator-only acceptance grammar. */
@@ -205,9 +233,27 @@ export function detectBuildReviewAcceptCommand(argv: string[]): BuildReviewAccep
   const lapId = read('--lap');
   const findingId = read('--finding');
   const rationale = read('--rationale');
-  const expected = ['--feature', feature, ...(child === undefined ? [] : ['--child', child]), '--lap', lapId, '--finding', findingId, '--rationale', rationale];
-  if (args.length !== expected.length || expected.some((value, index) => args[index] !== value) || !feature || !lapId || !findingId || !rationale ||
-    !/^[a-z0-9][a-z0-9-]*$/.test(feature)) return null;
+  const expected = [
+    '--feature',
+    feature,
+    ...(child === undefined ? [] : ['--child', child]),
+    '--lap',
+    lapId,
+    '--finding',
+    findingId,
+    '--rationale',
+    rationale,
+  ];
+  if (
+    args.length !== expected.length ||
+    expected.some((value, index) => args[index] !== value) ||
+    !feature ||
+    !lapId ||
+    !findingId ||
+    !rationale ||
+    !/^[a-z0-9][a-z0-9-]*$/.test(feature)
+  )
+    return null;
   return { kind: 'accept', feature, ...(child === undefined ? {} : { child }), lapId, findingId, rationale };
 }
 
@@ -223,14 +269,31 @@ export function detectBuildReviewResolveCaseCommand(argv: string[]): BuildReview
   const child = read('--child');
   const caseId = read('--case');
   const rationale = read('--rationale');
-  const expected = ['--feature', feature, ...(child === undefined ? [] : ['--child', child]), '--case', caseId, '--rationale', rationale];
-  if (args.length !== expected.length || expected.some((value, index) => args[index] !== value) || !feature || !caseId || !rationale ||
-    !/^[a-z0-9][a-z0-9-]*$/.test(feature)) return null;
+  const expected = [
+    '--feature',
+    feature,
+    ...(child === undefined ? [] : ['--child', child]),
+    '--case',
+    caseId,
+    '--rationale',
+    rationale,
+  ];
+  if (
+    args.length !== expected.length ||
+    expected.some((value, index) => args[index] !== value) ||
+    !feature ||
+    !caseId ||
+    !rationale ||
+    !/^[a-z0-9][a-z0-9-]*$/.test(feature)
+  )
+    return null;
   return { kind: 'resolve-case', feature, caseId, rationale, ...(child === undefined ? {} : { child }) };
 }
 
 /** Detect only the fully bound, operator-only reduced-coverage grammar. */
-export function detectBuildReviewRecordReducedCoverageCommand(argv: string[]): BuildReviewRecordReducedCoverageDispatch | null {
+export function detectBuildReviewRecordReducedCoverageCommand(
+  argv: string[],
+): BuildReviewRecordReducedCoverageDispatch | null {
   if (argv[2] !== 'build-review' || argv[3] !== 'record-reduced-coverage') return null;
   const args = argv.slice(4);
   const read = (flag: string): string | undefined => {
@@ -242,10 +305,35 @@ export function detectBuildReviewRecordReducedCoverageCommand(argv: string[]): B
   const lapId = read('--lap');
   const rubric = read('--rubric');
   const rationale = read('--rationale');
-  const expected = ['--feature', feature, ...(child === undefined ? [] : ['--child', child]), '--lap', lapId, '--rubric', rubric, '--rationale', rationale];
-  if (args.length !== expected.length || expected.some((value, index) => args[index] !== value) || !feature || !lapId || !rubric || !rationale ||
-    !/^[a-z0-9][a-z0-9-]*$/.test(feature)) return null;
-  return { kind: 'record-reduced-coverage', feature, ...(child === undefined ? {} : { child }), lapId, rubric, rationale };
+  const expected = [
+    '--feature',
+    feature,
+    ...(child === undefined ? [] : ['--child', child]),
+    '--lap',
+    lapId,
+    '--rubric',
+    rubric,
+    '--rationale',
+    rationale,
+  ];
+  if (
+    args.length !== expected.length ||
+    expected.some((value, index) => args[index] !== value) ||
+    !feature ||
+    !lapId ||
+    !rubric ||
+    !rationale ||
+    !/^[a-z0-9][a-z0-9-]*$/.test(feature)
+  )
+    return null;
+  return {
+    kind: 'record-reduced-coverage',
+    feature,
+    ...(child === undefined ? {} : { child }),
+    lapId,
+    rubric,
+    rationale,
+  };
 }
 
 /** Detect `conduct config read <dotted.path>` without starting the pipeline. */
@@ -309,11 +397,7 @@ export async function userConfigReadCommand(
   return writeConfigValue(config, cmd.path, write);
 }
 
-function writeConfigValue(
-  config: object,
-  path: string,
-  write: (output: string) => void,
-): number {
+function writeConfigValue(config: object, path: string, write: (output: string) => void): number {
   let value: unknown = config as Record<string, unknown>;
   for (const segment of path.split('.')) {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -322,7 +406,7 @@ function writeConfigValue(
     }
     value = (value as Record<string, unknown>)[segment];
   }
-  write(`${Array.isArray(value) ? value.join(' ') : value ?? ''}\n`);
+  write(`${Array.isArray(value) ? value.join(' ') : (value ?? '')}\n`);
   return 0;
 }
 
@@ -368,11 +452,7 @@ export async function userConfigSetCommand(
       write('spec_owner must be non-empty\n');
       return 1;
     }
-    const prospectiveValidation = validateConfig(
-      { spec_owner: cmd.value },
-      undefined,
-      { materializeDefaults: false },
-    );
+    const prospectiveValidation = validateConfig({ spec_owner: cmd.value }, undefined, { materializeDefaults: false });
     if (!prospectiveValidation.ok) {
       write(`${prospectiveValidation.error.message}\n`);
       return 1;
@@ -395,25 +475,16 @@ export async function userConfigSetCommand(
   }
 
   const current = config.conductor ?? {};
-  const currentValidation = validateConfig(
-    { conductor: current },
-    undefined,
-    { materializeDefaults: false },
-  );
+  const currentValidation = validateConfig({ conductor: current }, undefined, { materializeDefaults: false });
   if (!currentValidation.ok) {
     write(`${currentValidation.error.message}\n`);
     return 1;
   }
 
-  const value = key === 'auto_check' && (cmd.value === 'true' || cmd.value === 'false')
-    ? cmd.value === 'true'
-    : cmd.value;
+  const value =
+    key === 'auto_check' && (cmd.value === 'true' || cmd.value === 'false') ? cmd.value === 'true' : cmd.value;
   const conductor = { ...current, [key]: value };
-  const prospectiveValidation = validateConfig(
-    { conductor },
-    undefined,
-    { materializeDefaults: false },
-  );
+  const prospectiveValidation = validateConfig({ conductor }, undefined, { materializeDefaults: false });
   if (!prospectiveValidation.ok) {
     write(`${prospectiveValidation.error.message}\n`);
     return 1;
@@ -459,12 +530,22 @@ export function detectStackOwnersCommand(argv: readonly string[]): StackOwnersDi
     const flag = argv[index];
     const value = argv[index + 1];
     if (value === undefined || !['--slug', '--path', '--diff'].includes(flag ?? '')) return null;
-    if (flag === '--path') { paths.push(value); continue; }
-    if (flag === '--slug' && slug === undefined) { slug = value; continue; }
-    if (flag === '--diff' && diff === undefined) { diff = value; continue; }
+    if (flag === '--path') {
+      paths.push(value);
+      continue;
+    }
+    if (flag === '--slug' && slug === undefined) {
+      slug = value;
+      continue;
+    }
+    if (flag === '--diff' && diff === undefined) {
+      diff = value;
+      continue;
+    }
     return null;
   }
-  if (!slug || slug.includes('/') || slug === '.' || slug === '..' || (paths.length === 0) === (diff === undefined)) return null;
+  if (!slug || slug.includes('/') || slug === '.' || slug === '..' || (paths.length === 0) === (diff === undefined))
+    return null;
   return { kind: 'stack-owners', slug, paths, ...(diff === undefined ? {} : { diff }) };
 }
 
@@ -479,17 +560,32 @@ export function detectStackRestackResolveCommand(argv: readonly string[]): Stack
   if (argv[2] !== 'stack' || argv[3] !== 'restack-resolve') return null;
   const values = new Map<string, string>();
   for (let index = 4; index < argv.length; index += 2) {
-    const flag = argv[index]; const value = argv[index + 1];
-    if (!flag || value === undefined || !['--slug', '--child', '--tip', '--decision'].includes(flag) || values.has(flag)) return null;
+    const flag = argv[index];
+    const value = argv[index + 1];
+    if (
+      !flag ||
+      value === undefined ||
+      !['--slug', '--child', '--tip', '--decision'].includes(flag) ||
+      values.has(flag)
+    )
+      return null;
     values.set(flag, value);
   }
-  const slug = values.get('--slug'); const child = values.get('--child');
-  const tip = values.get('--tip'); const decision = values.get('--decision');
+  const slug = values.get('--slug');
+  const child = values.get('--child');
+  const tip = values.get('--tip');
+  const decision = values.get('--decision');
   // Preserve a well-formed command with an invalid answer shape so the
   // dispatcher can issue its durable, side-effect-free refusal rather than
   // falling through to the foreground pipeline.
   if (!slug || !child || values.size < 2 || slug.includes('/') || slug === '.' || slug === '..') return null;
-  return { kind: 'stack-restack-resolve', slug, child, ...(tip === undefined ? {} : { tip }), ...(decision === undefined ? {} : { decision }) };
+  return {
+    kind: 'stack-restack-resolve',
+    slug,
+    child,
+    ...(tip === undefined ? {} : { tip }),
+    ...(decision === undefined ? {} : { decision }),
+  };
 }
 
 /** Parse the open, declaration, and abandon grammars. */
@@ -509,14 +605,26 @@ export function detectStackLandCommand(argv: readonly string[]): StackLandDispat
     const flag = argv[index];
     const value = argv[index + 1];
     if (!flag || value === undefined || !['--slug', '--child', '--carry', '--reason'].includes(flag)) return null;
-    if (flag === '--carry') { carry.push(value); continue; }
+    if (flag === '--carry') {
+      carry.push(value);
+      continue;
+    }
     if (values.has(flag)) return null;
     values.set(flag, value);
   }
   const slug = values.get('--slug');
   const child = values.get('--child');
   const reason = values.get('--reason');
-  if (!slug || !child || reason === undefined || values.size !== 3 || slug.includes('/') || slug === '.' || slug === '..') return null;
+  if (
+    !slug ||
+    !child ||
+    reason === undefined ||
+    values.size !== 3 ||
+    slug.includes('/') ||
+    slug === '.' ||
+    slug === '..'
+  )
+    return null;
   return { kind: 'stack-land', slug, child, carry, reason };
 }
 
@@ -527,7 +635,8 @@ export function detectStackRoundsCommand(argv: readonly string[]): StackRoundsDi
   for (let index = 4; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
-    if (!flag || value === undefined || !['--slug', '--close', '--reason'].includes(flag) || values.has(flag)) return null;
+    if (!flag || value === undefined || !['--slug', '--close', '--reason'].includes(flag) || values.has(flag))
+      return null;
     values.set(flag, value);
   }
   const slug = values.get('--slug');
@@ -591,15 +700,7 @@ export function detectDecideGrantCommand(argv: string[]): DecideGrantDispatch | 
   const slug = values.get('--slug');
   const step = values.get('--step');
   const reason = values.get('--reason');
-  if (
-    !slug ||
-    !step ||
-    !reason ||
-    values.size !== 3 ||
-    slug.includes('/') ||
-    slug === '.' ||
-    slug === '..'
-  ) {
+  if (!slug || !step || !reason || values.size !== 3 || slug.includes('/') || slug === '.' || slug === '..') {
     return null;
   }
   return { kind: 'decide-grant', slug, step, reason };
@@ -649,9 +750,7 @@ export async function dispatchDecideGrantCommand(
 }
 
 /** Parse argv for `ai-conductor plan-protected-targets <path>` without I/O. */
-export function detectPlanProtectedTargetsCommand(
-  argv: string[],
-): PlanProtectedTargetsDispatch | null {
+export function detectPlanProtectedTargetsCommand(argv: string[]): PlanProtectedTargetsDispatch | null {
   if (argv[2] !== 'plan-protected-targets' || !argv[3]) return null;
   return { kind: 'plan-protected-targets', path: argv[3] };
 }
@@ -712,14 +811,10 @@ export function createProgram(): Command {
   // pipeline boots; declared here with the full pipeline option surface so
   // `--help` and `ai-conductor inline --help` list it.
   applyPipelineOptions(
-    program
-      .command('inline')
-      .description('Run the SDLC pipeline inline, in the foreground (the default mode)'),
+    program.command('inline').description('Run the SDLC pipeline inline, in the foreground (the default mode)'),
   );
 
-  program
-    .command('version')
-    .description('Print the harness version and the pinned engine build, then exit');
+  program.command('version').description('Print the harness version and the pinned engine build, then exit');
 
   // Foreground monitor. index.ts dispatches it before the daemon and pipeline
   // boot paths; this declaration is help-only and must not add a second route.
@@ -731,10 +826,7 @@ export function createProgram(): Command {
     .description('Guide resolution of halted features across `all` registered projects or one named `<project>`');
 
   // Dispatched in index.ts before normal CLI bootstrapping.
-  program
-    .command('update [args...]')
-    .allowUnknownOption()
-    .description('Update the harness checkout');
+  program.command('update [args...]').allowUnknownOption().description('Update the harness checkout');
 
   // Registry subcommands (Phase 9.2). These are NON-INTERACTIVE: they run to
   // completion and exit, rather than entering the interactive pipeline. The
@@ -753,7 +845,9 @@ export function createProgram(): Command {
     .description('Maintain the committed per-model token price card (.ai-conductor/rate-card.json)');
   rateCard
     .command('refresh')
-    .description('Fetch upstream model prices, prune to the models this project routes to, and rewrite the card with a fresh as_of')
+    .description(
+      'Fetch upstream model prices, prune to the models this project routes to, and rewrite the card with a fresh as_of',
+    )
     .option('--model <id>', 'Also price this model id (repeatable)');
   program
     .command('decisions [term]')
@@ -761,12 +855,8 @@ export function createProgram(): Command {
     .option('--kind <kind>', 'Filter by record kind')
     .option('--status <status>', 'Filter by disposition')
     .option('--json', 'Print rows as JSON');
-  rateCard
-    .command('show')
-    .description('Print the committed rate card: as_of, source, and each model rate');
-  const config = program
-    .command('config')
-    .description('Manage project- and user-scoped harness configuration');
+  rateCard.command('show').description('Print the committed rate card: as_of, source, and each model rate');
+  const config = program.command('config').description('Manage project- and user-scoped harness configuration');
   config
     .command('init')
     .description('Create project-scoped .ai-conductor/config.yml from the template if absent')
@@ -776,7 +866,9 @@ export function createProgram(): Command {
     .option('--test-suite-scoped-command <command>', 'Selected-test command recorded for scoped verification');
   config
     .command('read <path>')
-    .description('Print a value from effective configuration: project-over-user when a project config exists, user configuration otherwise');
+    .description(
+      'Print a value from effective configuration: project-over-user when a project config exists, user configuration otherwise',
+    );
   config
     .command('write <section> <preset> <command> <args> <mode>')
     .description('Write a viewer or renderer section to user-scoped ~/.ai-conductor/config.yml');
@@ -792,9 +884,7 @@ export function createProgram(): Command {
   const engineer = program
     .command('engineer')
     .description('Supervisor engineer: launch the interactive idea→spec loop (run bare), or call a primitive below');
-  engineer
-    .command('projects')
-    .description('List registered projects as JSON (name, path, description, tags)');
+  engineer.command('projects').description('List registered projects as JSON (name, path, description, tags)');
   engineer
     .command('worktree')
     .description('Create the per-idea worktree used to author a spec')
@@ -820,9 +910,7 @@ export function createProgram(): Command {
   engineer
     .command('claim')
     .description('Atomically dequeue the oldest pending idea from the inbox for the operator to work');
-  engineer
-    .command('forget <sourceRef>')
-    .description('Drop a ledger entry and strip its intake label');
+  engineer.command('forget <sourceRef>').description('Drop a ledger entry and strip its intake label');
   engineer
     .command('resolve <sourceRef>')
     .description('Mark a claimed ledger entry as delivered when the normal write-back failed')
@@ -897,18 +985,10 @@ export function createProgram(): Command {
     .command('transcripts <slug>')
     .description('Inspect retained self-host provider transcripts for a feature')
     .option('--show <capture>', 'Print the final assistant message from one retained capture');
-  program
-    .command('kpi')
-    .description('Report delivery metrics from committed shipped records');
-  const memory = program
-    .command('memory')
-    .description('Set up or migrate the project memory store');
-  memory
-    .command('setup [dir]')
-    .description('Create or migrate the memory store for this project directory');
-  const brain = program
-    .command('brain')
-    .description('Manage the background intake supervisor');
+  program.command('kpi').description('Report delivery metrics from committed shipped records');
+  const memory = program.command('memory').description('Set up or migrate the project memory store');
+  memory.command('setup [dir]').description('Create or migrate the memory store for this project directory');
+  const brain = program.command('brain').description('Manage the background intake supervisor');
   brain.command('start').description('Start the background intake supervisor');
   brain.command('stop').description('Stop the background intake supervisor');
   brain.command('status').description('Show background intake supervisor status');
@@ -922,9 +1002,7 @@ export function createProgram(): Command {
     .command('render-diagrams [files...]')
     .description('Render Mermaid diagrams in Markdown artifacts')
     .option('--check', 'Parse-check diagrams without rendering');
-  program
-    .command('build-auth-status')
-    .description('Report the daemon build-auth mode and token health');
+  program.command('build-auth-status').description('Report the daemon build-auth mode and token health');
   const shipmentEvidence = program
     .command('shipment-evidence')
     .description('Check or reconcile shipped-record evidence for implementation pull requests')
@@ -944,17 +1022,18 @@ export function createProgram(): Command {
   // (detectKickbackBudgetCommand); declared here so `--help` documents it.
   program
     .command('kickback-budget <action>')
-    .description('Inspect, raise or reset a halted feature\'s kickback budget (action: inspect | raise | reset)')
+    .description("Inspect, raise or reset a halted feature's kickback budget (action: inspect | raise | reset)")
     .option('--feature <slug>', 'Feature worktree slug')
-    .option('--gate <gate>', `Gate to adjust: ${KICKBACK_BUDGET_GATES.join(' | ')} (restack requires --child)`)
+    .option(
+      '--gate <gate>',
+      `Gate to adjust (raise and reset only): ${KICKBACK_BUDGET_GATES.join(' | ')} (restack requires --child)`,
+    )
     .option('--child <k>', 'Child id; for restack, the originating child named by the cascade-cap halt')
     .option('--by <n>', 'Positive amount to raise the limit by (raise only)')
     .option('--rationale <text>', 'Operator rationale (raise and reset)')
     .option('--format <format>', 'Output format: human | json');
 
-  const stack = program
-    .command('stack')
-    .description('Operate on a stacked feature');
+  const stack = program.command('stack').description('Operate on a stacked feature');
   stack
     .command('land')
     .description('Open an operator-owned landing on a closed stack child')
@@ -1017,9 +1096,13 @@ export function createProgram(): Command {
 
   // ai-conductor:session-command-context=operator-only
   const doneWhen = program.command('done-when').description('Operator-only done-when citation decisions');
-  doneWhen.command('accept').description('Accept one refused citation after operator review')
-    .requiredOption('--feature <slug>', 'Feature worktree slug').requiredOption('--task <id>', 'Task identifier')
-    .requiredOption('--check <n>', 'Done-when check number').requiredOption('--reason <text>', 'Non-empty operator reason');
+  doneWhen
+    .command('accept')
+    .description('Accept one refused citation after operator review')
+    .requiredOption('--feature <slug>', 'Feature worktree slug')
+    .requiredOption('--task <id>', 'Task identifier')
+    .requiredOption('--check <n>', 'Done-when check number')
+    .requiredOption('--reason <text>', 'Non-empty operator reason');
   // /ai-conductor:session-command-context
 
   // Halt-issues subcommand (halt-monitor filed issues sweep). NON-INTERACTIVE:
@@ -1045,7 +1128,9 @@ export function createProgram(): Command {
   // blocks — always exits 0.
   program
     .command('overlap-scan')
-    .description('Advisory scan for unmerged sibling-branch overlap on candidate files, plus open blockers on the source ref')
+    .description(
+      'Advisory scan for unmerged sibling-branch overlap on candidate files, plus open blockers on the source ref',
+    )
     .option('--files <list>', 'Comma-separated candidate file paths to check for overlap')
     .option('--source-ref <ref>', 'Linked issue ref (owner/repo#N) to sweep for open blockers')
     .option('--base <ref>', 'Base branch to diff sibling branches against (default: origin default branch)')
@@ -1084,13 +1169,22 @@ export function createProgram(): Command {
   // `--help` lists them and their options alongside the other subcommands.
   const daemon = program
     .command('daemon')
-    .description('Daemon mode: drain the backlog of features with existing stories+plan, each in its own worktree, opening a PR on finish')
+    .description(
+      'Daemon mode: drain the backlog of features with existing stories+plan, each in its own worktree, opening a PR on finish',
+    )
     .option('--concurrency <n>', 'Parallel workers in daemon mode', '1')
     .option('--max-items <n>', 'Stop daemon after this many features (default: drain backlog once)')
-    .option('--continuous', 'Keep idle-polling for new features instead of draining once and exiting (honors --max-* ceilings)')
+    .option(
+      '--continuous',
+      'Keep idle-polling for new features instead of draining once and exiting (honors --max-* ceilings)',
+    )
     .option('--max-cost <tokens>', 'Ceiling: stop starting features after this many total output tokens')
     .option('--max-runtime <seconds>', 'Ceiling: stop starting features after this much wall-clock time')
-    .option('--idle-poll <seconds>', 'Continuous mode: seconds to wait between polls when the backlog is empty', String(DEFAULT_IDLE_POLL_SECONDS))
+    .option(
+      '--idle-poll <seconds>',
+      'Continuous mode: seconds to wait between polls when the backlog is empty',
+      String(DEFAULT_IDLE_POLL_SECONDS),
+    )
     .option('--max-idle-polls <n>', 'Continuous mode: stop after this many consecutive empty polls')
     .option('--no-watch', 'Disable filesystem watching for new features')
     .option('--completed', 'Show completed features in daemon status output')
@@ -1098,10 +1192,10 @@ export function createProgram(): Command {
   // Read-only observability sub-subcommands.
   daemon
     .command('status')
-    .description('Show each registered repo\'s daemon liveness (running/stale/stopped) and last activity');
+    .description("Show each registered repo's daemon liveness (running/stale/stopped) and last activity");
   daemon
     .command('logs')
-    .description('Print or follow a repo\'s .daemon/daemon.log')
+    .description("Print or follow a repo's .daemon/daemon.log")
     .option('--repo <path>', 'Target repo (default: current directory; also accepts --repo=<path>)')
     .option('-f, --follow', 'Stream new log lines (tail -f); single repo only')
     .option('-n, --lines <n>', 'Show the last n log lines')
@@ -1114,12 +1208,8 @@ export function createProgram(): Command {
   // no daemon/supervisor startup required. Declared here ONLY so `--help`
   // documents them; commander never actually dispatches them (index.ts checks
   // detectDaemonParkCommand before the pipeline boots).
-  daemon
-    .command('park <slug>')
-    .description('Halt this feature: it will not be dispatched or re-kicked until unparked');
-  daemon
-    .command('unpark <slug>')
-    .description('Resume dispatch and re-kick for this feature');
+  daemon.command('park <slug>').description('Halt this feature: it will not be dispatched or re-kicked until unparked');
+  daemon.command('unpark <slug>').description('Resume dispatch and re-kick for this feature');
   // Pane foreground wrappers invoke this short-lived writer after their daemon
   // child exits. index.ts dispatches it before Commander boots; declaring it
   // here keeps the daemon help surface synchronized with that dispatcher.
@@ -1138,18 +1228,24 @@ export function createProgram(): Command {
   daemon
     .command('start')
     .description('Start the tmux-supervised daemon for this repo; auto-attaches read-only unless -D')
-    .option('-D, --detach', 'Start detached: do not auto-attach to the tmux session (default attaches when interactive)')
-    .option('--attach-into <target>', 'Deliver the attach into an already-open tmux pane elsewhere (session, session:window, or session:window.pane) instead of this process\'s own terminal');
-  daemon
-    .command('stop')
-    .description('Stop this repo\'s tmux-supervised daemon');
+    .option(
+      '-D, --detach',
+      'Start detached: do not auto-attach to the tmux session (default attaches when interactive)',
+    )
+    .option(
+      '--attach-into <target>',
+      "Deliver the attach into an already-open tmux pane elsewhere (session, session:window, or session:window.pane) instead of this process's own terminal",
+    );
+  daemon.command('stop').description("Stop this repo's tmux-supervised daemon");
   daemon
     .command('restart [repos...]')
-    .description('Restart this repo\'s tmux-supervised daemon; bare repo names select a named subset')
+    .description("Restart this repo's tmux-supervised daemon; bare repo names select a named subset")
     .option('--all', 'Act on every registered repo');
   daemon
     .command('pause [repos...]')
-    .description('Pause dispatch by writing the pause marker; bare repo names select a named subset; running work finishes')
+    .description(
+      'Pause dispatch by writing the pause marker; bare repo names select a named subset; running work finishes',
+    )
     .option('--all', 'Act on every registered repo');
   daemon
     .command('resume [repos...]')
@@ -1157,13 +1253,19 @@ export function createProgram(): Command {
     .option('--all', 'Act on every registered repo');
   daemon
     .command('connect')
-    .description('Attach READ-ONLY to this repo\'s daemon tmux session (Ctrl-b d to detach)')
+    .description("Attach READ-ONLY to this repo's daemon tmux session (Ctrl-b d to detach)")
     .option('--write', 'Attach read-write instead of read-only (same as `daemon debug`)')
-    .option('--attach-into <target>', 'Deliver the attach into an already-open tmux pane elsewhere (session, session:window, or session:window.pane) instead of this process\'s own terminal');
+    .option(
+      '--attach-into <target>',
+      "Deliver the attach into an already-open tmux pane elsewhere (session, session:window, or session:window.pane) instead of this process's own terminal",
+    );
   daemon
     .command('debug')
-    .description('Attach READ-WRITE to this repo\'s daemon tmux session (Ctrl-b d to detach)')
-    .option('--attach-into <target>', 'Deliver the attach into an already-open tmux pane elsewhere (session, session:window, or session:window.pane) instead of this process\'s own terminal');
+    .description("Attach READ-WRITE to this repo's daemon tmux session (Ctrl-b d to detach)")
+    .option(
+      '--attach-into <target>',
+      "Deliver the attach into an already-open tmux pane elsewhere (session, session:window, or session:window.pane) instead of this process's own terminal",
+    );
 
   return program;
 }
@@ -1210,9 +1312,7 @@ export function renderDaemonHelp(program: Command = createProgram()): string {
   const sections = [daemon.helpInformation().trimEnd()];
   for (const sub of daemon.commands) {
     if (sub.name() === 'help' || isHiddenCommand(sub)) continue; // commander's auto `help [command]`
-    sections.push(
-      `${rule}\nai-conductor daemon ${sub.name()}\n${rule}\n${sub.helpInformation().trimEnd()}`,
-    );
+    sections.push(`${rule}\nai-conductor daemon ${sub.name()}\n${rule}\n${sub.helpInformation().trimEnd()}`);
   }
   return sections.join('\n\n') + '\n';
 }
@@ -1225,13 +1325,10 @@ export function parseArgs(argv: string[]): CLIOptions {
   const opts = program.opts();
   const featureDesc = program.args[0];
 
-  const view: ViewMode =
-    opts.view === 'focus' || opts.view === 'log' ? opts.view : 'full';
+  const view: ViewMode = opts.view === 'focus' || opts.view === 'log' ? opts.view : 'full';
 
   if (opts.effort !== undefined && !VALID_EFFORT_LEVELS.includes(opts.effort)) {
-    throw new Error(
-      `Invalid --effort "${opts.effort}". Valid levels: ${VALID_EFFORT_LEVELS.join(', ')}`,
-    );
+    throw new Error(`Invalid --effort "${opts.effort}". Valid levels: ${VALID_EFFORT_LEVELS.join(', ')}`);
   }
 
   const result: CLIOptions = {

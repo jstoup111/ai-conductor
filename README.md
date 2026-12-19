@@ -95,6 +95,9 @@ To work through halted features from an operator terminal, run `ai-conductor mon
 `ai-conductor monitor <project>` to focus on one registered project. The monitor stays in the
 foreground and opens guided resolution sessions one at a time. See the [CLI reference](docs/reference/cli.md#ai-conductor-monitor).
 
+To inspect a halted feature's recovery budget, use `ai-conductor kickback-budget inspect --feature <slug>`;
+inspection does not take a gate selector. `--gate` selects a budget only for `raise` and `reset`.
+
 Self-host dispatches wait for root-refresh admission before starting their provider preparation timeout.
 Queued work resumes automatically when the earlier dispatch releases the root.
 

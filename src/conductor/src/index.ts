@@ -955,9 +955,17 @@ async function dispatchCliCommand(): Promise<void> {
     return;
   }
 
-  const kickbackBudgetCmd = detectKickbackBudgetCommand(process.argv);
+  let kickbackBudgetDiagnostic: string | undefined;
+  const kickbackBudgetCmd = detectKickbackBudgetCommand(process.argv, (message) => {
+    kickbackBudgetDiagnostic = message;
+  });
   if (kickbackBudgetCmd) {
     process.exitCode = await dispatchKickbackBudgetCommand(kickbackBudgetCmd);
+    return;
+  }
+  if (kickbackBudgetDiagnostic !== undefined) {
+    process.stderr.write(`${kickbackBudgetDiagnostic}\n`);
+    process.exitCode = 1;
     return;
   }
 
