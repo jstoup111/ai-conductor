@@ -51,6 +51,22 @@
           "sha256": "cb3af3547d1133d97b6db236550324e1531099ffecc84b9177b501465ea8c5fb"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:21:48.261Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-12-13-process-memory-samples-and-death-attribution.md",
+          "sha256": "76435090358c97db3ce52a2a788df3f81456837d83100c5ecc6b90b2ea8c3fdb"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-19-daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+          "sha256": "af3f15d81e98d4e3d16d23041695d0b462cbc1eb5ac445979f94912612dd1fc3"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +92,16 @@
       {
         "path": ".docs/architecture/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
         "sha256": "cb3af3547d1133d97b6db236550324e1531099ffecc84b9177b501465ea8c5fb"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-12-13-process-memory-samples-and-death-attribution.md",
+        "sha256": "76435090358c97db3ce52a2a788df3f81456837d83100c5ecc6b90b2ea8c3fdb"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-19-daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "af3f15d81e98d4e3d16d23041695d0b462cbc1eb5ac445979f94912612dd1fc3"
       }
     ]
   },
@@ -110,11 +136,17 @@
         "One spine and existing witness, separate synchronous log attempt"
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Reuse D9–10 and amend D4. Direct cause independent of D7 memory attribution."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:20:52.554Z"
+    "at": "2026-12-19T18:21:48.261Z"
   }
 }
