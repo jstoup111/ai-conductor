@@ -12,7 +12,7 @@ import { readUserConfig, userConfigPath, writeUserConfig } from './engine/user-c
 import { grantStorePath } from './engine/decide-entry-policy.js';
 import { resolveMainRepoRootStrict } from './engine/park-marker.js';
 import { DEFAULT_IDLE_POLL_SECONDS } from './engine/daemon-command-defaults.js';
-import { KICKBACK_BUDGET_GATES } from './engine/kickback-budget-command.js';
+import { KICKBACK_BUDGET_GATES, kickbackBudgetActionsForFlag } from './engine/kickback-budget-command.js';
 
 export {
   KICKBACK_BUDGET_GATES,
@@ -1026,11 +1026,14 @@ export function createProgram(): Command {
     .option('--feature <slug>', 'Feature worktree slug')
     .option(
       '--gate <gate>',
-      `Gate to adjust (raise and reset only): ${KICKBACK_BUDGET_GATES.join(' | ')} (restack requires --child)`,
+      `Gate to adjust (${kickbackBudgetActionsForFlag('--gate').join(' and ')} only): ${KICKBACK_BUDGET_GATES.join(' | ')} (restack requires --child)`,
     )
     .option('--child <k>', 'Child id; for restack, the originating child named by the cascade-cap halt')
-    .option('--by <n>', 'Positive amount to raise the limit by (raise only)')
-    .option('--rationale <text>', 'Operator rationale (raise and reset)')
+    .option(
+      '--by <n>',
+      `Positive amount to raise the limit by (${kickbackBudgetActionsForFlag('--by').join(' and ')} only)`,
+    )
+    .option('--rationale <text>', `Operator rationale (${kickbackBudgetActionsForFlag('--rationale').join(' and ')})`)
     .option('--format <format>', 'Output format: human | json');
 
   const stack = program.command('stack').description('Operate on a stacked feature');

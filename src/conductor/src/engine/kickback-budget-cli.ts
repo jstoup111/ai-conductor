@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { KICKBACK_BUDGET_GATES, type KickbackBudgetDispatch } from './kickback-budget-command.js';
+import {
+  KICKBACK_BUDGET_GATES,
+  validateKickbackBudgetSyntax,
+  type KickbackBudgetDispatch,
+} from './kickback-budget-command.js';
 import {
   appendCloseoutEvent,
   appendKickbackBudgetAuthorizationEvent,
@@ -30,11 +34,7 @@ import {
   type KickbackPlanGrowthView,
 } from './kickback-budget-view.js';
 import { createOwnedPark, releaseOwnedPark, resolveMainRepoRoot } from './park-marker.js';
-import {
-  isAcceptableOperatorRationale,
-  resolveCliFeatureWorktree,
-  resolveMachineOperatorIdentity,
-} from './cli-operator-authority.js';
+import { resolveCliFeatureWorktree, resolveMachineOperatorIdentity } from './cli-operator-authority.js';
 import { HALT_CLASS_MARKER } from './halt-marker.js';
 import { RECOVERABLE_CAP_HALT_CLASS_BY_GATE } from './halt-classification.js';
 import { readKickbackHaltGeneration } from './daemon-rekick.js';
@@ -258,6 +258,19 @@ export async function dispatchKickbackBudgetCommand(
     print(`kickback-budget: feature '${command.feature}' is unavailable.`);
     return 1;
   }
+  const syntax = validateKickbackBudgetSyntax(command);
+  if (!syntax.ok) {
+    if (syntax.error.kind === 'invalid-child') {
+      print(`kickback-budget: invalid child id "${syntax.error.raw}".`);
+      return 1;
+    }
+    if (syntax.error.kind === 'restack-child-required') {
+      print('kickback-budget: --gate restack requires --child.');
+      return 1;
+    }
+    print('kickback-budget: invalid gate or rationale.');
+    return 2;
+  }
   const reconcile = async (child?: ChildId): Promise<number | undefined> => {
     try {
       await reconcilePendingAdjustments(worktree, root, command.feature, child);
@@ -276,7 +289,12 @@ export async function dispatchKickbackBudgetCommand(
     // `inspect` has no gate selector, so retain its established region view;
     // the resolver makes that view the routed host when a repair is active.
     const selectedChild = command.child ?? (await executionChildFor(worktree))?.toString();
-    const child = selectedChild === undefined ? undefined : parseChildId(selectedChild);
+    const child =
+      command.child === undefined
+        ? selectedChild === undefined
+          ? undefined
+          : parseChildId(selectedChild)
+        : syntax.child;
     if (selectedChild !== undefined && child === undefined) {
       print(`kickback-budget: invalid child id "${selectedChild}".`);
       return 1;
@@ -386,38 +404,19 @@ export async function dispatchKickbackBudgetCommand(
     print('kickback-budget: mutations require an interactive local operator terminal.');
     return 2;
   }
-  if (
-    !command.gate ||
-    !GATES.has(command.gate) ||
-    !command.rationale?.trim() ||
-    !isAcceptableOperatorRationale(command.rationale)
-  ) {
-    print('kickback-budget: invalid gate or rationale.');
-    return 2;
-  }
+  const gate = syntax.gate!;
+  const rationale = syntax.rationale!;
   const defaultChild =
-    command.child === undefined && defaultsToExecutionChild(command.gate)
-      ? await executionChildFor(worktree)
-      : undefined;
-  const child = command.child === undefined ? defaultChild : parseChildId(command.child);
-  if (command.child !== undefined && child === undefined) {
-    print(`kickback-budget: invalid child id "${command.child}".`);
-    return 1;
-  }
+    command.child === undefined && defaultsToExecutionChild(gate) ? await executionChildFor(worktree) : undefined;
+  const child = command.child === undefined ? defaultChild : syntax.child;
   // Restack recovery is deliberately ref-backed: the originating child's
   // worktree may have been recreated after its cascade cap halted the stack.
   // All other gates retain their child-state boundary.
-  if (command.gate === 'restack' && child === undefined) {
-    print('kickback-budget: --gate restack requires --child.');
-    return 1;
-  }
-  if (child !== undefined && command.gate !== 'restack' && !(await childStateExists(worktree, child))) {
+  if (child !== undefined && gate !== 'restack' && !(await childStateExists(worktree, child))) {
     print(`kickback-budget: child ${child} has no child state.`);
     return 1;
   }
-  const gate = command.gate;
   const action: KickbackBudgetAdjustment['kind'] = command.action === 'raise' ? 'raise' : 'reset';
-  const rationale = command.rationale.trim();
   const restackChild = gate === 'restack' ? child! : undefined;
   // Remediation and manual-test allowances are feature-wide.  A routed host
   // is an execution overlay, never an accounting namespace; even an explicit
