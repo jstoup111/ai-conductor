@@ -90,6 +90,18 @@
           "sha256": "ffecc6c0a2f2ce06deadb5ab01bc239c1f9ed574aa31d8d40d1500c392ac5425"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:22:20.019Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "28a76066f697f122ceca2613a7748f15f150a34cbda6989b7975bf7b250a76dc"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -137,6 +149,12 @@
       {
         "path": ".docs/conflicts/run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "ffecc6c0a2f2ce06deadb5ab01bc239c1f9ed574aa31d8d40d1500c392ac5425"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "28a76066f697f122ceca2613a7748f15f150a34cbda6989b7975bf7b250a76dc"
       }
     ]
   },
@@ -189,11 +207,17 @@
         "No blocking conflicts. Preserved settled-work and retry authority."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "20 tasks, protected targets clean. Fresh coverage judge accepted 18 claims initially and remaining two after revisions. Updated planned sequence."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:19:47.318Z"
+    "at": "2026-12-19T16:22:20.019Z"
   }
 }
