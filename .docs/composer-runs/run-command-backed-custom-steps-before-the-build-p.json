@@ -55,7 +55,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T16:18:36.883Z",
+      "at": "2026-12-19T16:28:36.371Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-12-19-command-backed-build-steps.md",
@@ -185,7 +185,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "architecture_review",
     "stories",
     "conflict_check",
     "plan",
@@ -263,6 +262,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:28:32.407Z"
+    "at": "2026-12-19T16:28:36.371Z"
   }
 }
