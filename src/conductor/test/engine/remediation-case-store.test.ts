@@ -860,7 +860,12 @@ describe('remediation case store', () => {
       {
         disposition: 'defer' as const,
         resolution: 'resolved' as const,
-        effect: { id: 'effect-successor', kind: 'deferral' as const, status: 'applied' as const, issueUrl: 'https://example.test/1' },
+        effect: {
+          id: 'effect-successor',
+          kind: 'deferral' as const,
+          status: 'applied' as const,
+          issueUrl: 'https://example.test/1',
+        },
       },
     ],
     [
@@ -883,7 +888,9 @@ describe('remediation case store', () => {
     const successor: RemediationCaseRecord = {
       ...CURRENT_CASE_STATE.cases[0],
       id: 'case-successor',
-      sources: [{ ...CURRENT_CASE_STATE.cases[0].sources[0], outcome: update.disposition === 'refute' ? 'refuted' : 'acted' }],
+      sources: [
+        { ...CURRENT_CASE_STATE.cases[0].sources[0], outcome: update.disposition === 'refute' ? 'refuted' : 'acted' },
+      ],
       recurrenceOf: ['case-predecessor'],
       ...update,
     };

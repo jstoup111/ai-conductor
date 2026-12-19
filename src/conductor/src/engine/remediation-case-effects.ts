@@ -604,11 +604,7 @@ export async function applyBuildReviewActionEffects(input: {
     );
     const grants = pending.flatMap((record) => {
       const predecessor = transferredPredecessorId(state.cases, record);
-      if (
-        !predecessor ||
-        !state.cases.some((candidate) => candidate.id === predecessor)
-      )
-        return [];
+      if (!predecessor || !state.cases.some((candidate) => candidate.id === predecessor)) return [];
       const appliedAttempts = buildReviewRecurrenceLineage(applied.cases, [record.id]).appliedAttempts;
       const eventId = randomUUID();
       return [

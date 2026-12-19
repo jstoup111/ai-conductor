@@ -1643,7 +1643,9 @@ export async function coordinateBuildReviewAdjudication(
         // Reconciliation recognizes an already committed transfer as a replay
         // before testing whether that former owner is still open.
         predecessorCaseId: staleTransferredBinding ? originallyBound!.id : bound.id,
-        liveSourceIds: proposed.sources.map((source) => source.sourceId).filter((sourceId) => liveSourceIds.has(sourceId)),
+        liveSourceIds: proposed.sources
+          .map((source) => source.sourceId)
+          .filter((sourceId) => liveSourceIds.has(sourceId)),
       });
     }
     reRaiseMetadataByCaseRef.set(proposed.case.caseRef, {
@@ -2168,10 +2170,7 @@ export async function coordinateBuildReviewAdjudication(
       await drainOutbox();
       for (const record of pendingActionEffects) {
         if (record.effect.kind !== 'action') continue;
-        if (
-          transferredPredecessorId(reconciled.state.cases, record) !== undefined
-        )
-          continue;
+        if (transferredPredecessorId(reconciled.state.cases, record) !== undefined) continue;
         await input.emit?.({
           type: 'remediation_effect_applied',
           domain: 'build_review',
