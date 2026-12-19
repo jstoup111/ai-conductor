@@ -95,6 +95,18 @@
           "sha256": "279e727de7da30e53500769f5a4e9612ba169225fe27c9e64639c9f8f4110e01"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:24:08.163Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+          "sha256": "a78ffd0c70769c5c99e686c6ab863aa4a0aa0fc9cf1e5cb8fd76727885d8959c"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -147,6 +159,12 @@
         "path": ".docs/conflicts/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
         "sha256": "279e727de7da30e53500769f5a4e9612ba169225fe27c9e64639c9f8f4110e01"
       }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "a78ffd0c70769c5c99e686c6ab863aa4a0aa0fc9cf1e5cb8fd76727885d8959c"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -198,11 +216,17 @@
         "Clean after clarifying separate historical output and live row"
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Six tasks, nine criteria passed independent coverage judgement. No protected targets."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:22:41.391Z"
+    "at": "2026-12-19T18:24:08.163Z"
   }
 }
