@@ -2627,7 +2627,7 @@ describe('coordinateBuildReviewAdjudication', () => {
   });
 
   // Covers: task:6, task:rem-prd-audit-6
-  it('emits one fully-described declared-repeat halt for case-R', async () => {
+  it('keeps the regression halt for a declared repeat and routes an undeclared resolved binding through recurrence', async () => {
     const root = await projectRoot();
     const store = new RemediationCaseStore(root, feature);
     await seedCases(store, {
@@ -2665,6 +2665,30 @@ describe('coordinateBuildReviewAdjudication', () => {
         reRaiseKind: 'repeat', lineageCaseIds: ['case-R'], appliedAttempts: 1,
       }),
     ]);
+
+    const undeclaredRoot = await projectRoot();
+    const undeclaredStore = new RemediationCaseStore(undeclaredRoot, feature);
+    await seedCases(undeclaredStore, {
+      version: 'v1', feature,
+      cases: [{
+        id: 'case-U', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
+        rationale: 'The first repair was applied.', resolution: 'resolved',
+        sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-08-30T18:00:00.000Z' }],
+        effect: { id: 'effect-U', kind: 'action', status: 'applied', workOrderId: 'order-U' },
+      }],
+    });
+    const recurrenceEvents: RemediationCaseLifecycleEvent[] = [];
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(undeclaredRoot, async () => ({
+        ...actionJudgement(), cases: [{ ...actionJudgement().cases[0]!, existingCaseId: 'case-U' }],
+      })),
+      generateId: (() => { const ids = ['case-U2', 'effect-U2']; return () => ids.shift()!; })(),
+      emit: async (event) => { recurrenceEvents.push(event); },
+    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-U2'] } });
+    expect(recurrenceEvents.map((event) => event.type)).not.toContain('remediation_semantic_repeat_halt');
+    const undeclared = await undeclaredStore.read();
+    if (!undeclared.ok) throw new Error(undeclared.reason);
+    expect(undeclared.state.cases.find((record) => record.id === 'case-U2')).toMatchObject({ recurrenceOf: ['case-U'] });
   });
 
   it('names a fix, not an unavailable accept, for a regression on a stacked child', async () => {
@@ -3016,7 +3040,7 @@ describe('coordinateBuildReviewAdjudication', () => {
   });
 
   // Covers: task:6, task:7, task:9
-  it('transfers an attempted open action with an explicit residual through ordinary BUILD admission and emits its retry grant', async () => {
+  it('transfers one remaining finding to a successor, preserves prior ownership, and charges two bounded successor grants', async () => {
     const root = await projectRoot();
     const store = new RemediationCaseStore(root, feature);
     await seedCases(store, {
@@ -3043,9 +3067,10 @@ describe('coordinateBuildReviewAdjudication', () => {
       }],
     };
     const events: RemediationCaseLifecycleEvent[] = [];
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
 
     await expect(coordinateBuildReviewAdjudication({
-      ...input(root, async () => judgement),
+      ...input(root, async () => judgement), chargeEffect: charge,
       generateId: (() => { const ids = ['case-B', 'effect-B']; return () => ids.shift()!; })(),
       emit: async (event) => { events.push(event); },
     })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-B'] } });
@@ -3056,6 +3081,10 @@ describe('coordinateBuildReviewAdjudication', () => {
       expect.objectContaining({ id: 'case-A', resolution: 'resolved', transferredTo: 'case-B' }),
       expect.objectContaining({ id: 'case-B', resolution: 'open', recurrenceOf: ['case-A'], effect: expect.objectContaining({ id: 'effect-B', kind: 'action', status: 'applied' }) }),
     ]));
+    expect(state.state.cases.find((record) => record.id === 'case-A')).toMatchObject({
+      sources: [{ sourceId, outcome: 'acted' }],
+    });
+    expect(state.state.cases.find((record) => record.id === 'case-A')).not.toHaveProperty('operatorResolution');
     expect(JSON.parse(await readFile(join(root, '.pipeline', 'build-review-work-order.json'), 'utf8')).cases)
       .toEqual(expect.arrayContaining([expect.objectContaining({ caseId: 'case-B', tasks: [expect.objectContaining({ title: 'Repair parent selection' })] })]));
     expect(events.filter((event) => event.type === 'remediation_effect_applied' && event.caseId === 'case-B')).toEqual([
@@ -3063,6 +3092,131 @@ describe('coordinateBuildReviewAdjudication', () => {
         eventId: expect.any(String), boundCaseId: 'case-A', appliedAttempts: 2,
         effectId: 'effect-B', effectKind: 'action',
       }),
+    ]);
+
+    const beforeLaterBinding = structuredClone(state.state.cases);
+    const laterBinding: RemediationCaseJudgement = {
+      ...actionJudgement(),
+      cases: [{ ...actionJudgement().cases[0]!, existingCaseId: 'case-A' }],
+    };
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(root, async () => laterBinding), generateId: () => 'must-not-mint',
+    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-B'] } });
+    const afterLaterBinding = await store.read();
+    if (!afterLaterBinding.ok) throw new Error(afterLaterBinding.reason);
+    expect(afterLaterBinding.state.cases).toEqual(beforeLaterBinding);
+
+    await markBuildReviewWorkOrderAttempted(root, feature);
+    const secondResidual: RemediationCaseJudgement = {
+      ...judgement,
+      cases: [{
+        ...judgement.cases[0]!, existingCaseId: 'case-B',
+        reRaise: { kind: 'residual-gap', reason: 'The parent selection repair still leaves a narrower gap.' },
+      }],
+    };
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(root, async () => secondResidual), chargeEffect: charge,
+      generateId: (() => { const ids = ['case-C', 'effect-C']; return () => ids.shift()!; })(),
+      emit: async (event) => { events.push(event); },
+    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-C'] } });
+    expect(charge).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === 'remediation_effect_applied' &&
+      (event.caseId === 'case-B' || event.caseId === 'case-C'))).toEqual([
+      expect.objectContaining({ boundCaseId: 'case-A', caseId: 'case-B', effectId: 'effect-B', appliedAttempts: 2 }),
+      expect.objectContaining({ boundCaseId: 'case-B', caseId: 'case-C', effectId: 'effect-C', appliedAttempts: 3 }),
+    ]);
+
+    await markBuildReviewWorkOrderAttempted(root, feature);
+    const exhausted = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => ({
+        ...secondResidual,
+        cases: [{ ...secondResidual.cases[0]!, existingCaseId: 'case-C', reRaise: { kind: 'residual-gap', reason: 'No narrower repair remains within the ordinary limit.' } }],
+      })), chargeEffect: charge, generateId: () => 'must-not-mint', emit: async (event) => { events.push(event); },
+    });
+    expect(exhausted).toMatchObject({ ok: false, detail: expect.stringMatching(/^semantic remediation case recurrence limit case-C:/) });
+    expect(charge).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === 'remediation_effect_applied' && event.caseId === 'case-C')).toHaveLength(1);
+  });
+
+  // Covers: task:7
+  it('denies malformed or blank residual evidence and does not advance an unattempted open case', async () => {
+    const malformedRoot = await projectRoot();
+    const malformedCharge = vi.fn(chargeBuildReviewEffectInLedger);
+    const blank: RemediationCaseJudgement = {
+      ...actionJudgement(),
+      cases: [{ ...actionJudgement().cases[0]!, reRaise: { kind: 'residual-gap', reason: ' ' } }],
+    };
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(malformedRoot, async () => blank), chargeEffect: malformedCharge,
+    })).resolves.toMatchObject({ ok: false, detail: 'invalid remediation judgement invalid-case-keys' });
+    expect(malformedCharge).not.toHaveBeenCalled();
+
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    await seedCases(store, { version: 'v1', feature, cases: [{
+      id: 'unattempted', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
+      rationale: 'The original repair has not reached BUILD.', resolution: 'open',
+      sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-12-16T00:00:00.000Z' }],
+      effect: { id: 'effect-unattempted', kind: 'action', status: 'applied', workOrderId: 'order-unattempted' },
+    }] });
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const claimedProgress: RemediationCaseJudgement = {
+      ...actionJudgement(),
+      cases: [{ ...actionJudgement().cases[0]!, existingCaseId: 'unattempted', reRaise: { kind: 'residual-gap', reason: 'Claimed progress without an attempted work order.' } }],
+    };
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(root, async () => claimedProgress), chargeEffect: charge, generateId: () => 'must-not-mint',
+    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['unattempted'] } });
+    expect(charge).not.toHaveBeenCalled();
+    const after = await store.read();
+    if (!after.ok) throw new Error(after.reason);
+    expect(after.state.cases).toHaveLength(1);
+    expect(after.state.cases[0]).toMatchObject({ id: 'unattempted', resolution: 'open', effect: { id: 'effect-unattempted' } });
+  });
+
+  // Covers: task:9
+  it('replays an interrupted committed retry grant under its original event identity without another charge', async () => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    await seedCases(store, { version: 'v1', feature, cases: [{
+      id: 'case-A', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
+      rationale: 'Centralize record creation.', resolution: 'open',
+      sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-12-16T00:00:00.000Z' }],
+      effect: { id: 'effect-A', kind: 'action', status: 'applied', workOrderId: 'order-A' },
+    }] });
+    await publishBuildReviewWorkOrder(root, {
+      version: 'v1', domain: 'build_review', feature, effectId: 'effect-A',
+      cases: [{ caseId: 'case-A', priority: 'high', tasks: [{ title: 'Centralize record creation' }] }],
+    });
+    await markBuildReviewWorkOrderAttempted(root, feature);
+    const judgement: RemediationCaseJudgement = {
+      ...actionJudgement(),
+      cases: [{
+        ...actionJudgement().cases[0]!, existingCaseId: 'case-A',
+        effect: { kind: 'action', route: 'build', tasks: [{ title: 'Repair parent selection' }] },
+        reRaise: { kind: 'residual-gap', reason: 'Only parent selection remains duplicated.' },
+      }],
+    };
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement), chargeEffect: charge,
+      generateId: (() => { const ids = ['case-B', 'effect-B']; return () => ids.shift()!; })(),
+      emitOrThrow: async () => { throw new Error('interrupted after durable commit'); },
+    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-B'] } });
+    expect(charge).toHaveBeenCalledTimes(1);
+    const pending = await store.read();
+    if (!pending.ok || pending.state.version !== 'v4') throw new Error('expected a durable pending retry grant');
+    const eventId = pending.state.outbox.find((entry) => entry.event.type === 'remediation_effect_applied')?.eventId;
+    expect(eventId).toEqual(expect.any(String));
+
+    const delivered: ConductorEvent[] = [];
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement), chargeEffect: charge, generateId: () => 'must-not-mint',
+      emitOrThrow: async (event) => { delivered.push(event); },
+    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-B'] } });
+    expect(charge).toHaveBeenCalledTimes(1);
+    expect(delivered.filter((event) => event.type === 'remediation_effect_applied')).toEqual([
+      expect.objectContaining({ eventId, caseId: 'case-B', effectId: 'effect-B', boundCaseId: 'case-A', appliedAttempts: 2 }),
     ]);
   });
 
@@ -5287,7 +5441,7 @@ describe('coordinateBuildReviewAdjudication', () => {
   });
 
   // Covers: task:21
-  it('stamps the longest repair provenance lineage before reserving its effect', async () => {
+  it('counts a shared predecessor once, excludes unrelated actions, and refuses a stale under-limit reservation after the lineage is exhausted', async () => {
     const root = await projectRoot();
     const store = new RemediationCaseStore(root, feature);
     const currentSourceId = buildReviewAdjudicationSourceId(acceptedSource);
@@ -5316,6 +5470,13 @@ describe('coordinateBuildReviewAdjudication', () => {
       applied('A1', sourceA, ['A0']),
       applied('B1', sourceB),
     ];
+    const shared = applied('A2', 'testQuality:later-a', ['A0']);
+    expect(buildReviewRecurrenceLineage([...priorCases, shared], ['A1', 'A2'])).toEqual({
+      caseIds: ['A0', 'A1', 'A2'], appliedAttempts: 3,
+    });
+    expect(buildReviewRecurrenceLineage(priorCases, ['A1'])).toEqual({
+      caseIds: ['A0', 'A1'], appliedAttempts: 2,
+    });
     await seedCases(store, {
       version: 'v1', feature,
       cases: priorCases,
