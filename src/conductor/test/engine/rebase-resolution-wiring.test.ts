@@ -37,7 +37,7 @@ import { readState, writeState } from '../../src/engine/state.js';
 import { ALL_STEPS } from '../../src/engine/steps.js';
 import { writeVerdict } from '../../src/engine/gate-verdicts.js';
 import type { ConductState } from '../../src/types/index.js';
-import type { ResolutionContext, ResolutionAttempt, RebaseOutcome } from '../../src/engine/rebase.js';
+import type { RebaseResolver, ResolutionContext, ResolutionAttempt, RebaseOutcome } from '../../src/engine/rebase.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { createProtectedArtifactSeal } from '../../src/engine/protected-artifact-seal.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
@@ -114,6 +114,29 @@ async function buildUntrackedCollisionRepo(): Promise<{
   await g(['commit', '-q', '-am', 'base conflict']);
   await g(['checkout', '-q', 'feat']);
   await writeFile(join(repo, 'generated.txt'), 'untracked generated\n');
+  return { repo, g };
+}
+
+/** A clean replay whose autostash restoration leaves an unmerged saved file. */
+async function buildRestorationFailureRepo(): Promise<{
+  repo: string;
+  g: (args: string[]) => ReturnType<typeof execFile>;
+}> {
+  const repo = await mkdtemp(join(tmpdir(), 'rebase-wiring-restoration-'));
+  const g = (args: string[]) => execFile('git', args, { cwd: repo });
+  await initTestRepo(repo);
+  await writeFile(join(repo, 'a.ts'), 'base\n');
+  await writeFile(join(repo, 'saved.ts'), 'base saved work\n');
+  await g(['add', '.']);
+  await g(['commit', '-q', '-m', 'init']);
+  await g(['checkout', '-q', '-b', 'feat']);
+  await writeFile(join(repo, 'a.ts'), 'feature\n');
+  await g(['commit', '-q', '-am', 'feat: change a']);
+  await g(['checkout', '-q', 'main']);
+  await writeFile(join(repo, 'saved.ts'), 'upstream saved work\n');
+  await g(['commit', '-q', '-am', 'main: change saved work']);
+  await g(['checkout', '-q', 'feat']);
+  await writeFile(join(repo, 'saved.ts'), 'local dirty work\n');
   return { repo, g };
 }
 
@@ -489,6 +512,79 @@ describe('runRebaseStep wiring — gated resolution sub-loop (daemon:true, real 
     const halt = await readFile(join(repo, '.pipeline/HALT'), 'utf8');
     expect(halt).toContain('Review the completed rebase and restore any missing feature content.');
     expect(halt).not.toContain('git rebase --continue');
+  });
+
+  it('keeps an exit-zero autostash restoration halt out of both finish and re-kick resolvers', async () => {
+    const resolver = vi.fn<RebaseResolver>();
+    const runDriver = async (driver: 'finish' | 'rekick') => {
+      const fixture = await buildRestorationFailureRepo();
+      const driverEvents = new ConductorEventEmitter();
+      const traces: Array<{ type: string; reason?: string }> = [];
+      driverEvents.on('rebase_conflict_halt', (event) => {
+        traces.push(event);
+      });
+      driverEvents.on('rebase_resolution_attempt', (event) => {
+        traces.push(event);
+      });
+      driverEvents.on('rebase_resolution_exhausted', (event) => {
+        traces.push(event);
+      });
+      driverEvents.on('rebase_resolution_succeeded', (event) => {
+        traces.push(event);
+      });
+      const laterStep = vi.fn<StepRunner['run']>().mockResolvedValue({ success: true });
+      try {
+        const fixtureState = join(fixture.repo, 'conduct-state.json');
+        await seedPreRebaseState(fixtureState);
+        await createProtectedArtifactSeal({
+          projectRoot: fixture.repo,
+          baselineCommit: (await fixture.g(['rev-parse', 'HEAD'])).stdout.toString().trim(),
+        });
+        if (driver === 'finish') {
+          await new Conductor({
+            stateFilePath: fixtureState,
+            stepRunner: { run: laterStep, resolveRebaseConflict: resolver },
+            events: driverEvents,
+            projectRoot: fixture.repo,
+            daemon: true,
+            mode: 'auto',
+            fromStep: 'rebase',
+          }).run();
+        } else {
+          await mkdir(join(fixture.repo, '.pipeline'), { recursive: true });
+          await writeFile(join(fixture.repo, REKICK_SENTINEL), 'rekick\n');
+          await expect(
+            resumeRebaseFirst({
+              worktreePath: fixture.repo,
+              localBase: 'main',
+              events: driverEvents,
+              ranManualTest: false,
+              resolveAttempts: 3,
+              resolveConflict: resolver,
+            }),
+          ).resolves.toBe('halted');
+        }
+        const halt = await readFile(join(fixture.repo, '.pipeline/HALT'), 'utf8');
+        expect(halt).toContain('affected paths: saved.ts');
+        expect(halt).toMatch(/saved autostash: [0-9a-f]{40}/);
+        expect(halt).not.toContain('git rebase --continue');
+        expect(laterStep).not.toHaveBeenCalled();
+        return { halt, traces };
+      } finally {
+        await rm(fixture.repo, { recursive: true, force: true });
+      }
+    };
+
+    const [finish, rekick] = await Promise.all([runDriver('finish'), runDriver('rekick')]);
+    expect(resolver).not.toHaveBeenCalled();
+    for (const { halt, traces } of [finish, rekick]) {
+      const conflictEvents = traces.filter((event) => event.type === 'rebase_conflict_halt');
+      expect(conflictEvents).toHaveLength(1);
+      expect(conflictEvents[0]?.reason).toContain('saved autostash:');
+      expect(conflictEvents[0]?.reason).toContain('affected paths: saved.ts');
+      expect(traces.filter((event) => event.type !== 'rebase_conflict_halt')).toEqual([]);
+      expect(halt).toContain(conflictEvents[0]?.reason ?? 'missing event reason');
+    }
   });
 
   // ── Test 4 ───────────────────────────────────────────────────────────────
