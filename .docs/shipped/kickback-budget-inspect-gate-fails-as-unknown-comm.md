@@ -4,6 +4,13 @@ spec_hash: f7e432d76d9c31da9fc93e461b724fc423cfb57910562d2983f52b9b5bd4f084
 pr: https://github.com/jstoup111/ai-conductor/pull/3866
 shipped: 2026-12-19
 engine_version: 20261219T132855Z-b9d117088a11
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "No story criterion or task asks for reformatting the unrelated CLI detectors and command declarations. The re-wrap changes no operator-visible output, CLI result or persisted state, but it widens the diff and the review surface."
+    accepted: false
+    authority: engine
 ---
 
 ## Cost
