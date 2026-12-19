@@ -66,6 +66,18 @@
           "sha256": "605ac15022463faef62a635abdea5589ce8215d201b49ca88c05f6d81213db9b"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:19:13.468Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "c64680577998ab354294e344e58d0595ae9b52076a44ca3beffaa3491f4f56fc"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -101,6 +113,12 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-19-run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "605ac15022463faef62a635abdea5589ce8215d201b49ca88c05f6d81213db9b"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "c64680577998ab354294e344e58d0595ae9b52076a44ca3beffaa3491f4f56fc"
       }
     ]
   },
@@ -141,11 +159,17 @@
         "In-place execution, durable write exclusion and manual recovery. No disposable checkout."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Eight stories include manual clearance and interruption across retries."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:18:36.884Z"
+    "at": "2026-12-19T16:19:13.468Z"
   }
 }
