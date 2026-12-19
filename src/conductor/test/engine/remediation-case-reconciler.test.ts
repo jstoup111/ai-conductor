@@ -108,6 +108,7 @@ afterEach(async () => {
 });
 
 describe('remediation case reconciler', () => {
+  // Covers: task:4, task:9
   it('transfers one narrowed remainder to an open successor with preserved predecessor evidence and reuses it on replay', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
