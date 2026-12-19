@@ -679,6 +679,51 @@ describe('remediation case store', () => {
     expect(written.cases[0]).not.toHaveProperty('distinctFrom');
   });
 
+  // Covers: S2.1, task:2
+  it('preserves a reciprocal transfer from an applied predecessor to its successor', async () => {
+    const predecessor: RemediationCaseRecord = {
+      ...CURRENT_CASE_STATE.cases[0],
+      id: 'case-predecessor',
+      resolution: 'resolved',
+      effect: { id: 'effect-predecessor', kind: 'action', status: 'applied', workOrderId: 'order-predecessor' },
+      transferredTo: 'case-successor',
+    };
+    const successor: RemediationCaseRecord = {
+      ...CURRENT_CASE_STATE.cases[0],
+      id: 'case-successor',
+      sources: [{ ...CURRENT_CASE_STATE.cases[0].sources[0], sourceId: 'testQuality:finding-remainder' }],
+      effect: { id: 'effect-successor', kind: 'action', status: 'reserved' },
+      recurrenceOf: ['case-predecessor'],
+    };
+    const state = { ...CURRENT_CASE_STATE, cases: [predecessor, successor] };
+    const tracked = createTrackedFilesystem(`${JSON.stringify(state)}\n`);
+
+    await expect(new RemediationCaseStore('/project', FEATURE, {
+      filesystem: tracked.filesystem,
+      lock: IMMEDIATE_LEASE,
+    }).read()).resolves.toEqual({ ok: true, state });
+  });
+
+  it.each([
+    ['a dangling successor', (state: typeof CURRENT_CASE_STATE) => ({
+      ...state,
+      cases: [{ ...state.cases[0], resolution: 'resolved' as const, effect: { id: 'effect-1', kind: 'action' as const, status: 'applied' as const }, transferredTo: 'missing' }],
+    })],
+    ['a missing reciprocal recurrence', (state: typeof CURRENT_CASE_STATE) => ({
+      ...state,
+      cases: [
+        { ...state.cases[0], id: 'case-a', resolution: 'resolved' as const, effect: { id: 'effect-a', kind: 'action' as const, status: 'applied' as const }, transferredTo: 'case-b' },
+        { ...state.cases[0], id: 'case-b', sources: [{ ...state.cases[0].sources[0], sourceId: 'testQuality:other' }], effect: { id: 'effect-b', kind: 'action' as const, status: 'reserved' as const } },
+      ],
+    })],
+  ])('refuses %s without loading state', async (_description, create) => {
+    const tracked = createTrackedFilesystem(`${JSON.stringify(create(CURRENT_CASE_STATE))}\n`);
+    await expect(new RemediationCaseStore('/project', FEATURE, {
+      filesystem: tracked.filesystem,
+      lock: IMMEDIATE_LEASE,
+    }).read()).resolves.toEqual({ ok: false, reason: 'malformed-state' });
+  });
+
   it.each([
     ['an empty recurrence list', { recurrenceOf: [] }],
     ['a recurrence list containing its own id', { recurrenceOf: ['case-1'] }],

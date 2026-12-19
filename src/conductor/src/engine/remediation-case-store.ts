@@ -94,6 +94,8 @@ export interface RemediationCaseRecord {
   readonly adjudicatedSeverity?: import('./build-review-domain.js').BuildReviewSeverity;
   /** Prior cases that establish this case as a recurrence. */
   readonly recurrenceOf?: readonly string[];
+  /** The sole successor that took ownership of an explicitly narrowed remainder. */
+  readonly transferredTo?: string;
   /** Prior cases considered and retained as distinct from this case. */
   readonly distinctFrom?: readonly { readonly caseId: string; readonly reason: string }[];
   /** Operator acceptance retained independently from the autonomous disposition. */
@@ -810,6 +812,7 @@ function parseCase(
   ];
   const optionalRelationshipKeys = [
     ...(Object.hasOwn(value, 'recurrenceOf') ? ['recurrenceOf'] : []),
+    ...(Object.hasOwn(value, 'transferredTo') ? ['transferredTo'] : []),
     ...(Object.hasOwn(value, 'distinctFrom') ? ['distinctFrom'] : []),
   ];
   const expectedKeys =
@@ -918,6 +921,10 @@ function parseCase(
   const recurrenceOf = Object.hasOwn(value, 'recurrenceOf')
     ? parseRecurrenceOf(value.recurrenceOf, value.id)
     : undefined;
+  const transferredTo = Object.hasOwn(value, 'transferredTo') && boundedString(value.transferredTo, MAX_REFERENCE_LENGTH)
+    && value.transferredTo !== value.id
+    ? value.transferredTo
+    : undefined;
   const distinctFrom = Object.hasOwn(value, 'distinctFrom')
     ? parseDistinctFrom(value.distinctFrom, value.id)
     : undefined;
@@ -934,6 +941,7 @@ function parseCase(
     (value.disposition === 'escalate' && escalation === undefined && consistencyStop === undefined) ||
     (value.disposition === 'advisory' && (adjudicatedSeverity === undefined || effect.kind !== 'none')) ||
     (Object.hasOwn(value, 'recurrenceOf') && recurrenceOf === undefined) ||
+    (Object.hasOwn(value, 'transferredTo') && transferredTo === undefined) ||
     (Object.hasOwn(value, 'distinctFrom') && distinctFrom === undefined) ||
     (Object.hasOwn(value, 'operatorAcceptance') &&
       (operatorAcceptance === undefined ||
@@ -958,6 +966,7 @@ function parseCase(
       ...(consistencyStop === undefined ? {} : { consistencyStop }),
       ...(adjudicatedSeverity === undefined ? {} : { adjudicatedSeverity }),
       ...(recurrenceOf === undefined ? {} : { recurrenceOf }),
+      ...(transferredTo === undefined ? {} : { transferredTo }),
       ...(distinctFrom === undefined ? {} : { distinctFrom }),
       ...(operatorAcceptance === undefined ? {} : { operatorAcceptance }),
       ...(operatorResolution === undefined ? {} : { operatorResolution }),
@@ -1467,6 +1476,36 @@ function parseBuildReviewCases(value: unknown):
     }
     cases.push(record);
   }
+  const byId = new Map(cases.map((record) => [record.id, record]));
+  const successorOwners = new Map<string, string>();
+  for (const predecessor of cases) {
+    if (predecessor.transferredTo === undefined) continue;
+    const successor = byId.get(predecessor.transferredTo);
+    if (
+      successor === undefined ||
+      predecessor.resolution !== 'resolved' ||
+      predecessor.disposition !== 'act' ||
+      predecessor.effect.kind !== 'action' ||
+      predecessor.effect.status !== 'applied' ||
+      successor.disposition !== 'act' ||
+      !(successor.recurrenceOf ?? []).includes(predecessor.id) ||
+      successorOwners.has(successor.id)
+    ) return { ok: false, reason: 'malformed-state' };
+    successorOwners.set(successor.id, predecessor.id);
+  }
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visitTransfer = (id: string): boolean => {
+    if (visited.has(id)) return true;
+    if (visiting.has(id)) return false;
+    visiting.add(id);
+    const next = byId.get(id)?.transferredTo;
+    if (next !== undefined && !visitTransfer(next)) return false;
+    visiting.delete(id);
+    visited.add(id);
+    return true;
+  };
+  if (!cases.every((record) => visitTransfer(record.id))) return { ok: false, reason: 'malformed-state' };
   return { ok: true, cases };
 }
 
