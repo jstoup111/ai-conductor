@@ -301,8 +301,8 @@ function judgementWithReRaise(
 }
 
 describe('remediation case graph validator', () => {
-  // Covers: S1.1, task:2
-  it('keeps residual-gap reRaise exactly on an eligible bound act row', () => {
+  // Covers: S1.3, task:1
+  it('preserves explicit residual-gap evidence for an eligible binding and rejects whitespace-only evidence', () => {
     const judgement = judgementWithReRaise('case-R', 'act', RESIDUAL_RE_RAISE);
 
     expect(validateRemediationCaseGraph([CASE_BINDING_SOURCE], judgement, {
@@ -313,6 +313,14 @@ describe('remediation case graph validator', () => {
         cases: [expect.objectContaining({ case: expect.objectContaining({ reRaise: RESIDUAL_RE_RAISE }) })],
       }),
     }));
+
+    const whitespaceOnly = judgementWithReRaise('case-R', 'act', {
+      kind: 'residual-gap',
+      reason: '   ',
+    });
+    expect(validateRemediationCaseGraph([CASE_BINDING_SOURCE], whitespaceOnly, {
+      reRaiseEligibleCaseIds: ['case-R'],
+    })).toEqual({ ok: false, reason: 'invalid-case-keys' });
   });
 
   // Covers: S1.1, task:2
@@ -386,18 +394,6 @@ describe('remediation case graph validator', () => {
     } as unknown as RemediationCaseJudgement;
 
     expect(validateRemediationCaseGraph([CASE_BINDING_SOURCE], malformed, {
-      reRaiseEligibleCaseIds: ['case-R'],
-    })).toEqual({ ok: false, reason: 'invalid-case-keys' });
-  });
-
-  // Covers: S1.1, task:1
-  it('rejects whitespace-only residual evidence before it can authorize a retry', () => {
-    const judgement = judgementWithReRaise('case-R', 'act', {
-      kind: 'residual-gap',
-      reason: '   ',
-    });
-
-    expect(validateRemediationCaseGraph([CASE_BINDING_SOURCE], judgement, {
       reRaiseEligibleCaseIds: ['case-R'],
     })).toEqual({ ok: false, reason: 'invalid-case-keys' });
   });
