@@ -4,33 +4,28 @@ spec_hash: f7e432d76d9c31da9fc93e461b724fc423cfb57910562d2983f52b9b5bd4f084
 pr: https://github.com/jstoup111/ai-conductor/pull/3866
 shipped: 2026-12-19
 engine_version: 20261219T132855Z-b9d117088a11
-findings:
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-1
-    summary: "No story criterion or task asks for reformatting the unrelated CLI detectors and command declarations. The re-wrap changes no operator-visible output, CLI result or persisted state, but it widens the diff and the review surface."
-    accepted: false
-    authority: engine
 ---
 
 ## Cost
-input: 1037912
-output: 86127
-cache_read: 12359814
+input: 1054559
+output: 86243
+cache_read: 12389537
 cache_creation: 313639
-cost_usd: 9.0832
-dispatches: 27
+cost_usd: 9.1019
+dispatches: 28
 retries: 4
 halts: 3
 unmetered: count: 0, duration_ms: 0
 cost_unmetered: count: 0
 providers:
-  codex: input: 1037846, output: 64222, cache_read: 10974785, cache_creation: 0, cost_usd: 5.8587, dispatches: 20, cost_unmetered: 0
+  codex: input: 1054493, output: 64338, cache_read: 11004508, cache_creation: 0, cost_usd: 5.8774, dispatches: 21, cost_unmetered: 0
   claude: input: 66, output: 21905, cache_read: 1385029, cache_creation: 313639, cost_usd: 3.2245, dispatches: 7, cost_unmetered: 0
 
 ## Time
-state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","21cd37da-282d-49c4-9813-5bcfd0fcedeb","lifecycle-step","finish"]
+state: measured
+active_ms: 5745126
+provider_active_ms: 2794535
+no_provider_active_ms: 2950591
 
 ## Build Review
 laps_to_pass: 3
