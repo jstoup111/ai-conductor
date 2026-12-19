@@ -124,6 +124,7 @@ describe('remediation case outbox', () => {
     await expect(subject.store.read()).resolves.toMatchObject({ ok: true, state: { outbox: [] } });
   });
 
+  // Covers: task:5
   it('refuses incomplete retry grant evidence and mismatched occurrence identities', async () => {
     const subject = await fixture([RETRY_GRANT]);
     await expect(subject.store.read()).resolves.toMatchObject({ ok: true });
