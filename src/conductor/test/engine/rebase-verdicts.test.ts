@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import {
   applyRebaseVerdicts,
+  emitAcceptedReplayAssignment,
   emitAcceptedScopedReplayAssignment,
   emitGateInvalidationEvents,
   type RebaseOutcome,
@@ -380,5 +381,72 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
         reason: 'replay retained independent obligations',
       }),
     ]);
+  });
+
+  it('reports a full audit and as-built replay reopening with its applied scope and reason', async () => {
+    const events = new ConductorEventEmitter();
+    const observed: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
+    await writeVerdict(projectRoot, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'full-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['prd_audit', 'architecture_review_as_built'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+
+    await emitAcceptedReplayAssignment(events, projectRoot, 'prd_audit', {
+      scope: 'full',
+      reason: 'unmappable-dependency',
+    });
+    await emitAcceptedReplayAssignment(events, projectRoot, 'architecture_review_as_built', {
+      scope: 'full',
+      reason: 'review coverage requires full verification',
+    });
+
+    expect(observed).toEqual([
+      expect.objectContaining({
+        gate: 'prd_audit',
+        owner: { kind: 'feature' },
+        scope: 'full',
+        reason: 'unmappable-dependency',
+      }),
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        owner: { kind: 'feature' },
+        scope: 'full',
+        reason: 'review coverage requires full verification',
+      }),
+    ]);
+  });
+
+  it('reports no replay assignment for a review dispatch the rebase did not invalidate', async () => {
+    const events = new ConductorEventEmitter();
+    const observed: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
+    await writeVerdict(projectRoot, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'unrelated-replay',
+        status: 'applied',
+        transition: { preserved: ['prd_audit'], invalidated: [], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+
+    await emitAcceptedReplayAssignment(events, projectRoot, 'prd_audit', {
+      scope: 'full',
+      reason: 'invalid-assignment',
+    });
+
+    expect(observed).toEqual([]);
   });
 });

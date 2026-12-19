@@ -175,6 +175,51 @@ describe('architecture_review_as_built native-schema dispatch', () => {
     });
   });
 
+  it('reports a replay-driven full as-built dispatch with its full scope and reason', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'as-built-full-replay-'));
+    dirs.push(projectDir);
+    buildProjection.mockResolvedValue({ ok: true, projection });
+    const subprocess = vi.fn(async (_file: string, _args: string[]) => ({
+      stdout: JSON.stringify({
+        type: 'result',
+        result: 'review complete',
+        structured_output: JSON.stringify(approvedVerdict()),
+      }),
+      stderr: '',
+      exitCode: 0,
+    }));
+    const adapter = new ClaudeProvider(dispatchGitGuard, undefined, subprocess as never);
+    const provider: LLMProvider = { ...adapter, invoke: adapter.invoke.bind(adapter) };
+    const events = new ConductorEventEmitter();
+    const assignments: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      assignments.push(event);
+    });
+    await writeVerdict(projectDir, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'as-built-full-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['architecture_review_as_built'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+
+    await runner(projectDir, 'claude', provider, 'auto', events).run('architecture_review_as_built', {
+      complexity_tier: 'M',
+    });
+
+    expect(assignments).toEqual([
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        owner: { kind: 'feature' },
+        scope: 'full',
+        reason: 'no retainable prior approval',
+      }),
+    ]);
+  });
+
   it('writes the Codex schema under the invocation scratch home and removes it after dispatch', async () => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-codex-'));
     dirs.push(projectDir);

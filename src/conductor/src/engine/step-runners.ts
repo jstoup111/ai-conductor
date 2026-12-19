@@ -64,7 +64,7 @@ import {
   type ResolvedStepConfig,
 } from './resolved-config.js';
 import { classifySignal, hasInsufficientInfo, type Signal } from './complexity.js';
-import { emitAcceptedScopedReplayAssignment } from './rebase.js';
+import { emitAcceptedReplayAssignment } from './rebase.js';
 import type {
   ResolutionContext,
   ResolutionAttempt,
@@ -1854,6 +1854,12 @@ export class DefaultStepRunner implements StepRunner {
       // Retention is an input to dispatch, not a terminal failure after a
       // scoped provider call. A prior unsettled judgment has no safe carried
       // authority, so send the complete current inventory now.
+      let fullAuditReason: string | undefined =
+        priorValue === undefined
+          ? 'no complete prior audit'
+          : auditAssignment.kind === 'full'
+            ? auditAssignment.reason
+            : undefined;
       if (
         auditAssignment.kind === 'scoped' &&
         (priorValue === undefined ||
@@ -1863,6 +1869,7 @@ export class DefaultStepRunner implements StepRunner {
           ))
       ) {
         auditAssignment = { kind: 'full', reason: 'invalid-assignment' };
+        fullAuditReason ??= 'unsettled prior judgment';
       }
       const assignedCriterionIds =
         auditAssignment.kind === 'scoped'
@@ -1873,14 +1880,14 @@ export class DefaultStepRunner implements StepRunner {
         criteria: projection.projection.criteria.filter((criterion) => assignedCriterionIds.has(criterion.id)),
       };
       const scopedDispatch = auditAssignment.kind === 'scoped';
-      if (scopedDispatch) {
-        await emitAcceptedScopedReplayAssignment(
-          this.events,
-          this.projectDir,
-          'prd_audit',
-          'replay retained independent criteria',
-        );
-      }
+      await emitAcceptedReplayAssignment(
+        this.events,
+        this.projectDir,
+        'prd_audit',
+        scopedDispatch
+          ? { scope: 'subset', reason: 'replay retained independent criteria' }
+          : { scope: 'full', reason: fullAuditReason ?? 'invalid-assignment' },
+      );
       try {
         const result = await this.executeProviderAwareSkillOneShot(
           step,
@@ -2181,14 +2188,17 @@ export class DefaultStepRunner implements StepRunner {
         const retainedObligations = completeAssignment.obligations.filter((obligation) =>
           retainedKeys.has(obligation.key),
         );
-        if (scoped) {
-          await emitAcceptedScopedReplayAssignment(
-            this.events,
-            this.projectDir,
-            'architecture_review_as_built',
-            'replay retained independent obligations',
-          );
-        }
+        await emitAcceptedReplayAssignment(
+          this.events,
+          this.projectDir,
+          'architecture_review_as_built',
+          scoped
+            ? { scope: 'subset', reason: 'replay retained independent obligations' }
+            : {
+                scope: 'full',
+                reason: canRetain ? 'review coverage requires full verification' : 'no retainable prior approval',
+              },
+        );
         const result = await this.executeProviderAwareSkillOneShot(
           step,
           {

@@ -3405,17 +3405,18 @@ type AppliedRebaseGateDecision = {
 export type RebaseReplayEventOwner = { readonly kind: 'feature' | 'child'; readonly id?: string };
 
 /**
- * Record that a replay-invalidated review gate accepted a bounded assignment.
+ * Record the assignment a replay-invalidated review gate actually dispatched.
  *
- * The original replay event remains the authoritative explanation for why the
- * gate was reopened.  This later event reports the narrower work the runner
- * actually accepted, which cannot be inferred safely from the rebase delta.
+ * The rebase path defers these two gates because only their runner knows
+ * whether the reopening narrows to a subset or covers the whole inventory.
+ * The runner therefore reports every replay-driven dispatch, full or subset,
+ * exactly once, with the scope and reason it applied.
  */
-export async function emitAcceptedScopedReplayAssignment(
+export async function emitAcceptedReplayAssignment(
   events: ConductorEventEmitter | undefined,
   projectRoot: string,
   gate: 'prd_audit' | 'architecture_review_as_built',
-  reason: 'replay retained independent criteria' | 'replay retained independent obligations',
+  assignment: { readonly scope: 'subset' | 'full'; readonly reason: string },
 ): Promise<void> {
   const pendingReplay = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
   if (pendingReplay?.status !== 'applied' || !pendingReplay.transition.invalidated.includes(gate)) return;
@@ -3423,10 +3424,20 @@ export async function emitAcceptedScopedReplayAssignment(
     type: 'rebase_gate_invalidated',
     gate,
     owner: { kind: 'feature' },
-    matchedPaths: [`<scoped ${gate} assignment>`],
-    scope: 'subset',
-    reason,
+    matchedPaths: [`<${assignment.scope === 'subset' ? 'scoped' : 'full'} ${gate} assignment>`],
+    scope: assignment.scope,
+    reason: assignment.reason,
   });
+}
+
+/** Record that a replay-invalidated review gate accepted a bounded assignment. */
+export async function emitAcceptedScopedReplayAssignment(
+  events: ConductorEventEmitter | undefined,
+  projectRoot: string,
+  gate: 'prd_audit' | 'architecture_review_as_built',
+  reason: 'replay retained independent criteria' | 'replay retained independent obligations',
+): Promise<void> {
+  await emitAcceptedReplayAssignment(events, projectRoot, gate, { scope: 'subset', reason });
 }
 
 function isAppliedRebaseGateDecision(
