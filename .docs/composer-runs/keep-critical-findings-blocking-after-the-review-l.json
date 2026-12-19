@@ -55,6 +55,22 @@
           "sha256": "3becd83e71210bf2168b0036ab2a970262a82b78986f60469593ab4bf9b3c6fb"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:42:17.411Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md",
+          "sha256": "31703264fa334682f7ae4f46d71c3ef32710137fc0f18b046ed5bdc7dbf5573e"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-19-build-review-finding-severity-advisory-threshold.md",
+          "sha256": "54981520135e5574a286f5b004927f9c0b20763c56e3c4c7281743c912b8ee33"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -84,6 +100,16 @@
       {
         "path": ".docs/plans/keep-critical-findings-blocking-after-the-review-l.md",
         "sha256": "3becd83e71210bf2168b0036ab2a970262a82b78986f60469593ab4bf9b3c6fb"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md",
+        "sha256": "31703264fa334682f7ae4f46d71c3ef32710137fc0f18b046ed5bdc7dbf5573e"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-19-build-review-finding-severity-advisory-threshold.md",
+        "sha256": "54981520135e5574a286f5b004927f9c0b20763c56e3c4c7281743c912b8ee33"
       }
     ]
   },
@@ -118,11 +144,17 @@
         "Three tasks. Independent coverage judged 8/8 assertions and independent contradiction review passed. Protected targets clear."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Operator selected A for #3749. Both approved ADRs amended to retain ordinary recurrence and the stricter severity floor after the cap."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T15:52:54.693Z"
+    "at": "2026-12-19T16:42:17.412Z"
   }
 }
