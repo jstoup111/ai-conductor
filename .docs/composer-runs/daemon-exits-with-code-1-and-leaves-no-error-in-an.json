@@ -67,6 +67,22 @@
           "sha256": "af3f15d81e98d4e3d16d23041695d0b462cbc1eb5ac445979f94912612dd1fc3"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:22:19.095Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/continuous-daemon-grows-to-4-2-gb-in-three-hours-a.md",
+          "sha256": "5077ba14dc192fccaed592a6b0c6048e4fd5c1392016b7a62bf1855059aa54f9"
+        },
+        {
+          "path": ".docs/stories/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+          "sha256": "271a507f48b30fd6b98d4d41311ee51f7be39db865a795dcaee5137a3e8ed1a0"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -102,6 +118,16 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-19-daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
         "sha256": "af3f15d81e98d4e3d16d23041695d0b462cbc1eb5ac445979f94912612dd1fc3"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/continuous-daemon-grows-to-4-2-gb-in-three-hours-a.md",
+        "sha256": "5077ba14dc192fccaed592a6b0c6048e4fd5c1392016b7a62bf1855059aa54f9"
+      },
+      {
+        "path": ".docs/stories/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "271a507f48b30fd6b98d4d41311ee51f7be39db865a795dcaee5137a3e8ed1a0"
       }
     ]
   },
@@ -142,11 +168,17 @@
         "Reuse D9–10 and amend D4. Direct cause independent of D7 memory attribution."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Three accepted stories clarify current health versus history in earlier daemon story"
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:21:48.261Z"
+    "at": "2026-12-19T18:22:19.095Z"
   }
 }

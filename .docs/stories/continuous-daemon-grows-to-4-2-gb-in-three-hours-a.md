@@ -118,14 +118,14 @@ As an operator, I want `daemon status` to show why the daemon died and how much 
 #### Negative Paths
 - Given a dead pid with no `daemon_exited` record for it, when `daemon status` runs, then the row renders `exit cause unknown` rather than the cause of an older pid
 - Given `.daemon/exit-events.jsonl` contains one malformed line among valid ones, when `daemon status` runs, then the valid records are still used and the malformed line is counted in a single `skipped N unparseable` note
-- Given a healthy running daemon, when `daemon status` runs, then no exit cause is rendered and the last memory sample is still shown
+- Given a healthy running daemon, when `daemon status` runs, then the live row shows the last memory sample and no current exit cause. A separately labelled historical failure may follow the row.
 
 ### Done When
 - [ ] A reader for `.daemon/exit-events.jsonl` and for `daemon_memory_sample` in `.daemon/events.jsonl` exists and is called from the status sweep
 - [ ] A unit test with a dead pid and a matching `daemon_exited` asserts the rendered row contains the signal and timestamp
 - [ ] A unit test asserts a stale record for a different pid renders `exit cause unknown`
 - [ ] A unit test asserts one malformed line is skipped with a count and does not blank the row
-- [ ] A unit test asserts a healthy daemon renders the last sample and no exit cause
+- [ ] A unit test asserts a healthy daemon renders the last sample and no exit cause in its live row
 
 ## Story 6: `ensureRunning` reports the death it is recovering from
 
