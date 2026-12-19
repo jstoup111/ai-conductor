@@ -117,13 +117,13 @@ describe('verified repair settlement replay', () => {
           ],
           routing,
           git,
-          verifiedRepairGrant: {
+          revalidateVerifiedRepairGrant: async ({ settlementId }) => ({
             version: 1,
             featureId: 'feature',
             repairId: 'repair',
-            settlementId: 'repair',
+            settlementId,
             outstandingReferences: ['B'],
-          },
+          }),
         }),
       );
       if (decision.kind !== 'unavailable') await dispatch();
@@ -353,7 +353,7 @@ describe('verified repair settlement replay', () => {
         budgets,
         routing,
         git: crashAfterReceiptCas,
-        verifiedRepairGrant: grant,
+        revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
       });
       expect(interrupted).toBe(true);
 

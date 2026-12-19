@@ -76,7 +76,7 @@ describe('verified repair event spine', () => {
         },
       ],
       {
-        verifiedRepairGrant: grant,
+        revalidateVerifiedRepairGrant: async () => grant,
         events: {
           emit: async (event) => {
             events.push(event);

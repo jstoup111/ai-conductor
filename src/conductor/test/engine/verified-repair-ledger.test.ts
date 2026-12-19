@@ -216,7 +216,7 @@ describe('verified repair ledger evidence', () => {
             authoredSource: 'plan',
           },
         ],
-        { verifiedRepairGrant: { ...grant, outstandingReferences: ['PRD-4'] } },
+        { revalidateVerifiedRepairGrant: async () => ({ ...grant, outstandingReferences: ['PRD-4'] }) },
       ),
     ).resolves.toEqual({ kind: 'settled' });
 
@@ -373,13 +373,13 @@ describe('verified repair ledger evidence', () => {
           },
         ],
         {
-          verifiedRepairGrant: {
+          revalidateVerifiedRepairGrant: async () => ({
             ...grant,
             settlementId: 'pending-verified-repair',
             gates: ['prd_audit'],
             closedReferences: ['PRD-1'],
             outstandingReferences: ['PRD-4'],
-          },
+          }),
         },
       ),
     ).resolves.toEqual({ kind: 'settled' });

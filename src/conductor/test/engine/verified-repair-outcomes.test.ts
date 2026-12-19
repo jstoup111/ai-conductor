@@ -141,7 +141,13 @@ describe('verified repair outcomes', () => {
               authoredSource: 'plan',
             },
           ],
-          { verifiedRepairGrant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] } },
+          {
+            revalidateVerifiedRepairGrant: async () => ({
+              ...grant,
+              gates: ['prd_audit'],
+              outstandingReferences: ['B', 'C'],
+            }),
+          },
         ),
       ).resolves.toEqual({ kind: 'settled' });
       const ledger = await readKickbackLedger(productionRoot);
@@ -361,6 +367,38 @@ describe('verified repair outcomes', () => {
           comparison: {
             identity: foreignIdentity,
             dispositions: [{ priorReference: 'B', kind: 'closed', closure: foreignIdentity, evidence: 'foreign fix' }],
+            currentLinks: [],
+          },
+        },
+        { gate: 'architecture_review_as_built', ordinaryPass: true, comparison: undefined },
+      ],
+    });
+
+    expect(outcome).toBeUndefined();
+  });
+
+  it('leaves the outcome unverified when the retained baseline belongs to a later repair', () => {
+    const identity = {
+      featureId: evidence.featureId,
+      repairId: evidence.repairId,
+      reviewedRevision: 'b'.repeat(40),
+      gate: 'prd_audit' as const,
+    };
+    const outcome = deriveVerifiedRepairOutcome({
+      grant: { ...grant, gates: ['prd_audit'], outstandingReferences: ['B', 'C'] },
+      baseline: { ...evidence, repairId: 'later-repair' },
+      reviewedRevision: identity.reviewedRevision,
+      comparisons: [
+        {
+          gate: 'prd_audit',
+          ordinaryPass: true,
+          descendantOfBaseline: true,
+          comparison: {
+            identity,
+            dispositions: [
+              { priorReference: 'B', kind: 'closed', closure: identity, evidence: 'fixed B' },
+              { priorReference: 'C', kind: 'closed', closure: identity, evidence: 'fixed C' },
+            ],
             currentLinks: [],
           },
         },

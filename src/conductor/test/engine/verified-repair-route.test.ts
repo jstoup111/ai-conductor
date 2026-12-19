@@ -105,7 +105,10 @@ describe('routed verified repair BUILD dispatch', () => {
         budgets,
         routing,
         git,
-        verifiedRepairGrant: grant,
+        revalidateVerifiedRepairGrant: async ({ record, settlementId }) => {
+          expect(record.verifiedRepair).toBeUndefined();
+          return { ...grant, settlementId };
+        },
       }),
     ).resolves.toMatchObject({ kind: 'settled' });
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
@@ -151,7 +154,7 @@ describe('routed verified repair BUILD dispatch', () => {
         budgets,
         routing,
         git,
-        verifiedRepairGrant: grant,
+        revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
       }),
     ).resolves.toEqual({ kind: 'refused', reason: 'not-current-host' });
     await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: {} });

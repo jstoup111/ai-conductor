@@ -229,7 +229,7 @@ describe('round receipt settlement', () => {
           budgets: budgets(),
           routing,
           git: subject.git,
-          verifiedRepairGrant: grant,
+          revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
           events: {
             emit: async (event) => {
               events.push(event);
@@ -246,7 +246,7 @@ describe('round receipt settlement', () => {
           budgets: budgets(),
           routing,
           git: subject.git,
-          verifiedRepairGrant: grant,
+          revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
           events: {
             emit: async (event) => {
               events.push(event);

@@ -33,6 +33,9 @@ const extension = (gate: 'prd_audit' | 'architecture_review_as_built') => ({
   closedReferences: ['A', 'B'],
   outstandingReferences: ['C'],
 });
+const revalidate = (grant: ReturnType<typeof extension>) => ({
+  revalidateVerifiedRepairGrant: async () => grant,
+});
 
 describe('verified repair BUILD dispatch settlement', () => {
   const roots: string[] = [];
@@ -78,7 +81,7 @@ describe('verified repair BUILD dispatch settlement', () => {
         baseline: evidence,
       });
       await expect(
-        settlePendingRepair(project, [gateBudget(gate)], { verifiedRepairGrant: extension(gate) }),
+        settlePendingRepair(project, [gateBudget(gate)], revalidate(extension(gate))),
       ).resolves.toEqual({ kind: 'settled' });
       await expect(readKickbackLedger(project)).resolves.toMatchObject({
         gates: { [gate]: { laps: 3 } },
@@ -87,7 +90,7 @@ describe('verified repair BUILD dispatch settlement', () => {
         verifiedRepairOutcome: { outstandingReferences: ['C'] },
       });
       await expect(
-        settlePendingRepair(project, [gateBudget(gate)], { verifiedRepairGrant: extension(gate) }),
+        settlePendingRepair(project, [gateBudget(gate)], revalidate(extension(gate))),
       ).resolves.toEqual({ kind: 'none' });
     },
   );
@@ -137,7 +140,7 @@ describe('verified repair BUILD dispatch settlement', () => {
     const project = await root();
     await seed(project, 'prd_audit');
     await expect(
-      settlePendingRepair(project, [gateBudget('prd_audit')], { verifiedRepairGrant: extension('prd_audit') }),
+      settlePendingRepair(project, [gateBudget('prd_audit')], revalidate(extension('prd_audit'))),
     ).resolves.toEqual({ kind: 'none' });
     const untouched = await readKickbackLedger(project);
     expect(untouched).toMatchObject({ gates: { prd_audit: { laps: 2 } } });

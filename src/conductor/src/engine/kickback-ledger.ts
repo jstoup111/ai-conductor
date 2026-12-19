@@ -1936,7 +1936,6 @@ export async function settlePendingRepair(
       readonly ledger: KickbackLedger;
       readonly pendingRepair: PendingRepair;
     }) => Promise<VerifiedRepairGrant | undefined>;
-    verifiedRepairGrant?: VerifiedRepairGrant;
   } = {},
 ): Promise<PendingRepairSettlementResult> {
   const settled: { result: PendingRepairSettlementResult; growth?: PlanGrowth; grant?: VerifiedRepairGrant } =
@@ -1974,9 +1973,14 @@ export async function settlePendingRepair(
         // Eligibility computed before acquiring this lease is advisory only:
         // policy, receipt evidence, tasks, and the reviewed identity can all
         // change while dispatch waits for the feature budget.
-        const grant = options.revalidateVerifiedRepairGrant === undefined
-          ? options.verifiedRepairGrant
-          : await options.revalidateVerifiedRepairGrant({ ledger, pendingRepair });
+        // A candidate supplied before this lease may no longer describe the
+        // authorization, receipt, tasks, or admitting revision.  Exceptional
+        // settlement therefore has no static-grant escape hatch: it must
+        // requalify the record read under this lease.
+        const grant =
+          options.revalidateVerifiedRepairGrant === undefined
+            ? undefined
+            : await options.revalidateVerifiedRepairGrant({ ledger, pendingRepair });
         if (
           grant === undefined ||
           lapExceeded.some(([gate, charge]) => {

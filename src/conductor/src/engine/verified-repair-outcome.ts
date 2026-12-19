@@ -19,6 +19,14 @@ export function deriveVerifiedRepairOutcome(input: {
     readonly currentFindingIds?: readonly string[];
   }[];
 }): VerifiedRepairOutcome | undefined {
+  // The baseline is the grant's admitting review identity.  Feature ownership
+  // alone is insufficient: a later repair can retain the same feature and
+  // otherwise make its comparison look eligible for an already-spent grant.
+  if (
+    input.baseline.featureId !== input.grant.featureId ||
+    input.baseline.repairId !== input.grant.repairId
+  )
+    return undefined;
   const required = input.grant.gates ?? [];
   const matched = required.map((gate) =>
     input.comparisons.find(

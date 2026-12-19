@@ -189,7 +189,6 @@ export interface SettleRoundAtDispatchInput {
   /** The already-resolved feature allowances. */
   readonly budgets: readonly PendingRepairSettlementBudget[];
   readonly routing: ReceiptRoutingScope;
-  readonly verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant;
   /** Re-evaluate extension eligibility from the route record read under the feature lease. */
   readonly revalidateVerifiedRepairGrant?: (input: {
     readonly ledger: KickbackLedger;
@@ -552,9 +551,13 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         ...recordForSettlement,
         receipt: settledReceipt,
       };
-      const verifiedRepairGrant = input.revalidateVerifiedRepairGrant === undefined
-        ? input.verifiedRepairGrant
-        : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
+      // An exceptional routed receipt is authorized only from the record read
+      // under this lease.  Never accept a precomputed grant from before the
+      // host, receipt, or review identity was rechecked.
+      const verifiedRepairGrant =
+        input.revalidateVerifiedRepairGrant === undefined
+          ? undefined
+          : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
       const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, verifiedRepairGrant);
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {
