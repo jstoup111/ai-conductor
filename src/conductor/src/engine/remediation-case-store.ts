@@ -922,10 +922,12 @@ function parseCase(
   const recurrenceOf = Object.hasOwn(value, 'recurrenceOf')
     ? parseRecurrenceOf(value.recurrenceOf, value.id)
     : undefined;
-  const transferredTo = Object.hasOwn(value, 'transferredTo') && boundedString(value.transferredTo, MAX_REFERENCE_LENGTH)
-    && value.transferredTo !== value.id
-    ? value.transferredTo
-    : undefined;
+  const transferredTo =
+    Object.hasOwn(value, 'transferredTo') &&
+    boundedString(value.transferredTo, MAX_REFERENCE_LENGTH) &&
+    value.transferredTo !== value.id
+      ? value.transferredTo
+      : undefined;
   const distinctFrom = Object.hasOwn(value, 'distinctFrom')
     ? parseDistinctFrom(value.distinctFrom, value.id)
     : undefined;
@@ -1358,16 +1360,24 @@ function parseOutboxEvent(value: unknown): RemediationCaseOutboxEvent | undefine
     boundedString(value.caseId, MAX_REFERENCE_LENGTH) &&
     boundedString(value.effectId, MAX_REFERENCE_LENGTH) &&
     oneOf(value.effectKind, ['action', 'deferral'] as const) &&
-    ((value.boundCaseId === undefined && value.appliedAttempts === undefined) || (
-      value.effectKind === 'action' &&
-      boundedString(value.boundCaseId, MAX_REFERENCE_LENGTH) &&
-      typeof value.appliedAttempts === 'number' && Number.isInteger(value.appliedAttempts) && value.appliedAttempts > 0
-    ))
+    ((value.boundCaseId === undefined && value.appliedAttempts === undefined) ||
+      (value.effectKind === 'action' &&
+        boundedString(value.boundCaseId, MAX_REFERENCE_LENGTH) &&
+        typeof value.appliedAttempts === 'number' &&
+        Number.isInteger(value.appliedAttempts) &&
+        value.appliedAttempts > 0))
   ) {
     return {
-      type: value.type, eventId: value.eventId, domain: 'build_review', lapId: value.lapId,
-      caseId: value.caseId, effectId: value.effectId, effectKind: value.effectKind,
-      ...(value.boundCaseId === undefined ? {} : { boundCaseId: value.boundCaseId, appliedAttempts: value.appliedAttempts! }),
+      type: value.type,
+      eventId: value.eventId,
+      domain: 'build_review',
+      lapId: value.lapId,
+      caseId: value.caseId,
+      effectId: value.effectId,
+      effectKind: value.effectKind,
+      ...(value.boundCaseId === undefined
+        ? {}
+        : { boundCaseId: value.boundCaseId, appliedAttempts: value.appliedAttempts! }),
     };
   }
   if (
@@ -1516,7 +1526,8 @@ function parseBuildReviewCases(value: unknown):
       successor.disposition !== 'act' ||
       !(successor.recurrenceOf ?? []).includes(predecessor.id) ||
       successorOwners.has(successor.id)
-    ) return { ok: false, reason: 'malformed-state' };
+    )
+      return { ok: false, reason: 'malformed-state' };
     successorOwners.set(successor.id, predecessor.id);
   }
   const visiting = new Set<string>();

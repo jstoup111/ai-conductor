@@ -34,10 +34,21 @@ function generatedIds(...ids: string[]): () => string {
   return () => ids.shift()!;
 }
 
-function graph(caseRow: RemediationCaseGraph['cases'][number]['case'], sources: readonly RemediationCaseGraph['sourceOutcomes'][number][] = []): RemediationCaseGraph {
-  const sourceOutcomes = sources.length === 0
-    ? [{ sourceId: 'testQuality:finding-1', outcome: caseRow.disposition === 'act' ? 'acted' : caseRow.disposition === 'defer' ? 'deferred' : 'rejected', caseRef: caseRow.caseRef }]
-    : sources;
+function graph(
+  caseRow: RemediationCaseGraph['cases'][number]['case'],
+  sources: readonly RemediationCaseGraph['sourceOutcomes'][number][] = [],
+): RemediationCaseGraph {
+  const sourceOutcomes =
+    sources.length === 0
+      ? [
+          {
+            sourceId: 'testQuality:finding-1',
+            outcome:
+              caseRow.disposition === 'act' ? 'acted' : caseRow.disposition === 'defer' ? 'deferred' : 'rejected',
+            caseRef: caseRow.caseRef,
+          },
+        ]
+      : sources;
   return {
     sourceOutcomes,
     cases: [{ case: caseRow, sources: sourceOutcomes }],
@@ -55,17 +66,24 @@ const ACTION_CASE = {
 
 const REFUTATION = {
   claim: 'The alleged coverage gap is already covered by the focused regression test.',
-  assertions: [{
-    assertion: 'The focused regression test exercises the changed production path.',
-    verdict: 'refuted' as const,
-    evidence: [{ path: 'test/regression.test.ts', excerpt: 'exercises the changed production path' }],
-  }],
+  assertions: [
+    {
+      assertion: 'The focused regression test exercises the changed production path.',
+      verdict: 'refuted' as const,
+      evidence: [{ path: 'test/regression.test.ts', excerpt: 'exercises the changed production path' }],
+    },
+  ],
 } as const;
 
 const REFUTE_CASE = {
-  caseRef: 'refute-case-1', existingCaseId: 'case-1', disposition: 'refute', priority: 'high',
-  rationale: 'The original finding is contradicted by the focused regression test.', confidence: 'high',
-  effect: { kind: 'none' }, refutation: REFUTATION,
+  caseRef: 'refute-case-1',
+  existingCaseId: 'case-1',
+  disposition: 'refute',
+  priority: 'high',
+  rationale: 'The original finding is contradicted by the focused regression test.',
+  confidence: 'high',
+  effect: { kind: 'none' },
+  refutation: REFUTATION,
 } as const;
 
 function refuteGraph(caseRow: RemediationCaseGraph['cases'][number]['case'] = REFUTE_CASE): RemediationCaseGraph {
@@ -77,14 +95,25 @@ const PRD_WIDENING_CASE: RemediationCasePrdWideningRecord = {
   domain: 'prd_widening',
   originalSources: [{ sourceId: 'NC-1', snapshot: 'Original widening finding.' }],
   currentSources: [{ sourceId: 'NC-1', snapshot: 'Reworded widening finding.', recordedAt: RECORDED_AT }],
-  relationships: [{
-    currentSourceId: 'NC-1', kind: 'same-case', caseId: 'prd-case-1', reason: 'The finding concerns the same behavior.',
-  }],
+  relationships: [
+    {
+      currentSourceId: 'NC-1',
+      kind: 'same-case',
+      caseId: 'prd-case-1',
+      reason: 'The finding concerns the same behavior.',
+    },
+  ],
 };
 
 function durableAction(overrides: Partial<RemediationCaseRecord> = {}): RemediationCaseRecord {
   return {
-    id: 'case-1', domain: 'build_review', disposition: 'act', priority: 'high', rationale: 'Fix it.', confidence: 'high', resolution: 'open',
+    id: 'case-1',
+    domain: 'build_review',
+    disposition: 'act',
+    priority: 'high',
+    rationale: 'Fix it.',
+    confidence: 'high',
+    resolution: 'open',
     sources: [{ sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT }],
     effect: { id: 'effect-1', kind: 'action', status: 'applied', workOrderId: 'order-1' },
     ...overrides,
@@ -101,10 +130,14 @@ function resolvedActionOwner(id: string, sourceId: string): RemediationCaseRecor
 }
 
 afterEach(async () => {
-  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, {
-    recursive: true,
-    force: true,
-  })));
+  await Promise.all(
+    temporaryDirectories.splice(0).map((directory) =>
+      rm(directory, {
+        recursive: true,
+        force: true,
+      }),
+    ),
+  );
 });
 
 describe('remediation case reconciler', () => {
@@ -113,7 +146,8 @@ describe('remediation case reconciler', () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     const predecessor = durableAction({
-      id: 'case-P', sources: [
+      id: 'case-P',
+      sources: [
         { sourceId: 'accepted', outcome: 'acted', recordedAt: RECORDED_AT },
         { sourceId: 'remaining', outcome: 'acted', recordedAt: RECORDED_AT },
       ],
@@ -121,18 +155,34 @@ describe('remediation case reconciler', () => {
     });
     await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor] } }));
     const input = {
-      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }, [{ sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' }]),
-      recordedAt: RECORDED_AT, generateId: generatedIds('case-S', 'effect-S'), attemptedCaseIds: ['case-P'],
+      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }, [
+        { sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' },
+      ]),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-S', 'effect-S'),
+      attemptedCaseIds: ['case-P'],
       effectiveAcceptedSourceIds: new Set(['accepted']),
       transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-P', liveSourceIds: ['remaining'] }]]),
     };
     const first = await reconcileRemediationCases(store, input);
     expect(first).toMatchObject({ ok: true, caseIdsByRef: new Map([['remainder', 'case-S']]) });
     if (!first.ok) throw new Error(first.reason);
-    expect(first.state.cases).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'case-P', resolution: 'resolved', transferredTo: 'case-S', operatorAcceptance: predecessor.operatorAcceptance }),
-      expect.objectContaining({ id: 'case-S', resolution: 'open', recurrenceOf: ['case-P'], effect: { id: 'effect-S', kind: 'action', status: 'reserved' } }),
-    ]));
+    expect(first.state.cases).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'case-P',
+          resolution: 'resolved',
+          transferredTo: 'case-S',
+          operatorAcceptance: predecessor.operatorAcceptance,
+        }),
+        expect.objectContaining({
+          id: 'case-S',
+          resolution: 'open',
+          recurrenceOf: ['case-P'],
+          effect: { id: 'effect-S', kind: 'action', status: 'reserved' },
+        }),
+      ]),
+    );
     const replay = await reconcileRemediationCases(store, { ...input, generateId: () => 'must-not-mint' });
     expect(replay).toMatchObject({ ok: true, caseIdsByRef: new Map([['remainder', 'case-S']]) });
   });
@@ -140,15 +190,22 @@ describe('remediation case reconciler', () => {
   it('refuses transfer with an uncovered source unhealthy remainder or competing owner without changing the predecessor', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
-    const predecessor = durableAction({ id: 'case-P', sources: [
-      { sourceId: 'accepted', outcome: 'acted', recordedAt: RECORDED_AT },
-      { sourceId: 'remaining', outcome: 'acted', recordedAt: RECORDED_AT },
-    ] });
+    const predecessor = durableAction({
+      id: 'case-P',
+      sources: [
+        { sourceId: 'accepted', outcome: 'acted', recordedAt: RECORDED_AT },
+        { sourceId: 'remaining', outcome: 'acted', recordedAt: RECORDED_AT },
+      ],
+    });
     await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor] } }));
     const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
     const result = await reconcileRemediationCases(store, {
-      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }, [{ sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' }]),
-      recordedAt: RECORDED_AT, generateId: generatedIds('case-S', 'effect-S'), attemptedCaseIds: ['case-P'],
+      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }, [
+        { sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' },
+      ]),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-S', 'effect-S'),
+      attemptedCaseIds: ['case-P'],
       transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-P', liveSourceIds: ['remaining'] }]]),
     });
     expect(result).toEqual({ ok: false, reason: 'invalid-transfer' });
@@ -158,22 +215,33 @@ describe('remediation case reconciler', () => {
   it('stamps an explicit recurrence owner on a minted unbound action case', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
-    await store.mutate(async (state) => ({ value: null, nextState: {
-      ...state, cases: [resolvedActionOwner('case-R', 'source-prior')],
-    } }));
+    await store.mutate(async (state) => ({
+      value: null,
+      nextState: {
+        ...state,
+        cases: [resolvedActionOwner('case-R', 'source-prior')],
+      },
+    }));
     const first = await reconcileRemediationCases(store, {
-      graph: graph({ ...ACTION_CASE, caseRef: 'case-N' }, [{ sourceId: 'testQuality:F2', outcome: 'acted', caseRef: 'case-N' }]),
-      recordedAt: RECORDED_AT, generateId: generatedIds('case-N', 'effect-N'),
+      graph: graph({ ...ACTION_CASE, caseRef: 'case-N' }, [
+        { sourceId: 'testQuality:F2', outcome: 'acted', caseRef: 'case-N' },
+      ]),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-N', 'effect-N'),
       recurrenceOwnersByCaseRef: new Map([['case-N', 'case-R']]),
     });
     expect(first).toMatchObject({ ok: true });
     if (!first.ok) throw new Error(first.reason);
     expect(first.state.cases.find((record) => record.id === 'case-N')).toMatchObject({
-      recurrenceOf: ['case-R'], effect: { id: 'effect-N', kind: 'action', status: 'reserved' },
+      recurrenceOf: ['case-R'],
+      effect: { id: 'effect-N', kind: 'action', status: 'reserved' },
     });
     const replay = await reconcileRemediationCases(store, {
-      graph: graph({ ...ACTION_CASE, caseRef: 'case-N' }, [{ sourceId: 'testQuality:F2', outcome: 'acted', caseRef: 'case-N' }]),
-      recordedAt: RECORDED_AT, generateId: generatedIds('unexpected-case', 'unexpected-effect'),
+      graph: graph({ ...ACTION_CASE, caseRef: 'case-N' }, [
+        { sourceId: 'testQuality:F2', outcome: 'acted', caseRef: 'case-N' },
+      ]),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('unexpected-case', 'unexpected-effect'),
       recurrenceOwnersByCaseRef: new Map([['case-N', 'case-R']]),
     });
     expect(replay).toMatchObject({ ok: true, caseIdsByRef: new Map([['case-N', 'case-N']]) });
@@ -187,14 +255,16 @@ describe('remediation case reconciler', () => {
       value: null,
       nextState: {
         ...state,
-        cases: [durableAction({
-          id: 'case-O',
-          sources: [
-            { sourceId: 'source-S', outcome: 'acted', recordedAt: RECORDED_AT },
-            { sourceId: 'source-T', outcome: 'acted', recordedAt: RECORDED_AT },
-          ],
-          effect: { id: 'effect-O', kind: 'action', status: 'applied', workOrderId: 'work-order-O' },
-        })],
+        cases: [
+          durableAction({
+            id: 'case-O',
+            sources: [
+              { sourceId: 'source-S', outcome: 'acted', recordedAt: RECORDED_AT },
+              { sourceId: 'source-T', outcome: 'acted', recordedAt: RECORDED_AT },
+            ],
+            effect: { id: 'effect-O', kind: 'action', status: 'applied', workOrderId: 'work-order-O' },
+          }),
+        ],
       },
     }));
     const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
@@ -207,24 +277,57 @@ describe('remediation case reconciler', () => {
       generateId: generatedIds('case-N', 'effect-N'),
     });
 
-    expect([result, await readFile(remediationCaseStorePath(projectRoot), 'utf8')]).toEqual([{
-      ok: false,
-      reason: 'store-failure',
-      storeReason: 'rejected-transition',
-      violation: {
-        invariant: 'source-linked-by-multiple-cases',
-        caseIds: ['case-O', 'case-N'],
-        sourceIds: ['source-S'],
+    expect([result, await readFile(remediationCaseStorePath(projectRoot), 'utf8')]).toEqual([
+      {
+        ok: false,
+        reason: 'store-failure',
+        storeReason: 'rejected-transition',
+        violation: {
+          invariant: 'source-linked-by-multiple-cases',
+          caseIds: ['case-O', 'case-N'],
+          sourceIds: ['source-S'],
+        },
       },
-    }, before]);
+      before,
+    ]);
   });
 
   it.each([
     ['interrupted unattempted action resumes', durableAction(), new Set<string>(), 'resume'],
-    ['attempted action halts regardless of changed-tree facts outside the durable identity', durableAction(), new Set(['case-1']), 'halt-repeat'],
-    ['resolved action regression halts before a second route', durableAction({ resolution: 'resolved' }), new Set<string>(), 'halt-regression'],
-    ['deferred and rejected bindings reuse without another action route', { ...durableAction(), disposition: 'defer', effect: { id: 'effect-1', kind: 'deferral', status: 'applied', issueUrl: 'https://example.test/issues/1' } }, new Set(['case-1']), 'reuse'],
-    ['refuted bindings reuse without another action route', durableAction({ disposition: 'refute', resolution: 'resolved', sources: [{ sourceId: 'testQuality:finding-1', outcome: 'refuted', recordedAt: RECORDED_AT }], effect: { kind: 'none' }, refutation: REFUTATION }), new Set(['case-1']), 'reuse'],
+    [
+      'attempted action halts regardless of changed-tree facts outside the durable identity',
+      durableAction(),
+      new Set(['case-1']),
+      'halt-repeat',
+    ],
+    [
+      'resolved action regression halts before a second route',
+      durableAction({ resolution: 'resolved' }),
+      new Set<string>(),
+      'halt-regression',
+    ],
+    [
+      'deferred and rejected bindings reuse without another action route',
+      {
+        ...durableAction(),
+        disposition: 'defer',
+        effect: { id: 'effect-1', kind: 'deferral', status: 'applied', issueUrl: 'https://example.test/issues/1' },
+      },
+      new Set(['case-1']),
+      'reuse',
+    ],
+    [
+      'refuted bindings reuse without another action route',
+      durableAction({
+        disposition: 'refute',
+        resolution: 'resolved',
+        sources: [{ sourceId: 'testQuality:finding-1', outcome: 'refuted', recordedAt: RECORDED_AT }],
+        effect: { kind: 'none' },
+        refutation: REFUTATION,
+      }),
+      new Set(['case-1']),
+      'reuse',
+    ],
   ] as const)('%s', (_label, record, attempted, expected) => {
     expect(classifyRemediationCaseReuse(record, attempted)).toBe(expected);
   });
@@ -237,17 +340,39 @@ describe('remediation case reconciler', () => {
 
   it.each([
     ['has an effective prior-lap acceptance origin', acceptedOnPriorLap, carryInput, true],
-    ['was resolved by an operator', durableAction({ operatorResolution: { operator: 'operator', rationale: 'The case is resolved.', resolvedAt: RECORDED_AT } }), carryInput, true],
+    [
+      'was resolved by an operator',
+      durableAction({
+        operatorResolution: { operator: 'operator', rationale: 'The case is resolved.', resolvedAt: RECORDED_AT },
+      }),
+      carryInput,
+      true,
+    ],
     ['has no acceptance origin', durableAction({ resolution: 'resolved' }), carryInput, false],
-    ['has an origin from the current lap', { ...acceptedOnPriorLap, operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-2' }] } }, carryInput, false],
-    ['has an origin no longer effectively accepted', acceptedOnPriorLap, { ...carryInput, effectiveAcceptedSourceIds: new Set<string>() }, false],
+    [
+      'has an origin from the current lap',
+      {
+        ...acceptedOnPriorLap,
+        operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-2' }] },
+      },
+      carryInput,
+      false,
+    ],
+    [
+      'has an origin no longer effectively accepted',
+      acceptedOnPriorLap,
+      { ...carryInput, effectiveAcceptedSourceIds: new Set<string>() },
+      false,
+    ],
   ] as const)('is carry-eligible only when it %s', (_label, record, input, expected) => {
     expect(isCarryEligibleRemediationCase(record, input)).toBe(expected);
   });
 
   it('refuses carry through a transferred predecessor while preserving its prior accepted finding for repair ownership', () => {
     const predecessor = durableAction({
-      id: 'case-P', resolution: 'resolved', transferredTo: 'case-S',
+      id: 'case-P',
+      resolution: 'resolved',
+      transferredTo: 'case-S',
       sources: [
         { sourceId: 'testQuality:accepted', outcome: 'acted', recordedAt: RECORDED_AT },
         { sourceId: 'testQuality:remaining', outcome: 'acted', recordedAt: RECORDED_AT },
@@ -255,26 +380,35 @@ describe('remediation case reconciler', () => {
       operatorAcceptance: { origins: [{ sourceId: 'testQuality:accepted', lapId: 'lap-1' }] },
     });
 
-    expect(isCarryEligibleRemediationCase(predecessor, {
-      currentLapId: 'lap-2', effectiveAcceptedSourceIds: new Set(['testQuality:accepted']),
-    })).toBe(false);
-    expect(classifyRemediationCaseReuse(predecessor, new Set(), {
-      currentLapId: 'lap-2', effectiveAcceptedSourceIds: new Set(['testQuality:accepted']),
-    })).toBe('halt-regression');
-    expect(predecessor.operatorAcceptance?.origins).toEqual([
-      { sourceId: 'testQuality:accepted', lapId: 'lap-1' },
-    ]);
-    expect(predecessor.sources.find((source) => source.sourceId === 'testQuality:remaining')).toMatchObject({ outcome: 'acted' });
+    expect(
+      isCarryEligibleRemediationCase(predecessor, {
+        currentLapId: 'lap-2',
+        effectiveAcceptedSourceIds: new Set(['testQuality:accepted']),
+      }),
+    ).toBe(false);
+    expect(
+      classifyRemediationCaseReuse(predecessor, new Set(), {
+        currentLapId: 'lap-2',
+        effectiveAcceptedSourceIds: new Set(['testQuality:accepted']),
+      }),
+    ).toBe('halt-regression');
+    expect(predecessor.operatorAcceptance?.origins).toEqual([{ sourceId: 'testQuality:accepted', lapId: 'lap-1' }]);
+    expect(predecessor.sources.find((source) => source.sourceId === 'testQuality:remaining')).toMatchObject({
+      outcome: 'acted',
+    });
   });
 
   it('stops a competing predecessor binding while an unrelated accepted resolved case still carries', () => {
     const carry = { currentLapId: 'lap-2', effectiveAcceptedSourceIds: new Set(['testQuality:accepted']) };
     const predecessor = durableAction({
-      id: 'case-P', resolution: 'resolved', transferredTo: 'case-S',
+      id: 'case-P',
+      resolution: 'resolved',
+      transferredTo: 'case-S',
       operatorAcceptance: { origins: [{ sourceId: 'testQuality:accepted', lapId: 'lap-1' }] },
     });
     const unrelated = durableAction({
-      id: 'case-U', resolution: 'resolved',
+      id: 'case-U',
+      resolution: 'resolved',
       operatorAcceptance: { origins: [{ sourceId: 'testQuality:accepted', lapId: 'lap-1' }] },
     });
 
@@ -285,11 +419,49 @@ describe('remediation case reconciler', () => {
 
   it.each([
     ['act', acceptedOnPriorLap, 'carry'],
-    ['defer', { ...acceptedOnPriorLap, disposition: 'defer' as const, effect: { id: 'effect-1', kind: 'deferral' as const, status: 'applied' as const, issueUrl: 'https://example.test/issues/1' } }, 'carry'],
+    [
+      'defer',
+      {
+        ...acceptedOnPriorLap,
+        disposition: 'defer' as const,
+        effect: {
+          id: 'effect-1',
+          kind: 'deferral' as const,
+          status: 'applied' as const,
+          issueUrl: 'https://example.test/issues/1',
+        },
+      },
+      'carry',
+    ],
     ['reject', { ...acceptedOnPriorLap, disposition: 'reject' as const, effect: { kind: 'none' as const } }, 'carry'],
-    ['refute', { ...acceptedOnPriorLap, disposition: 'refute' as const, effect: { kind: 'none' as const }, refutation: REFUTATION }, 'carry'],
-    ['escalate', { ...acceptedOnPriorLap, disposition: 'escalate' as const, effect: { kind: 'none' as const }, escalation: { owner: 'plan' as const } }, 'carry'],
-    ['a failed action without an acceptance origin', durableAction({ resolution: 'resolved', effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'failed' } }), 'halt-regression'],
+    [
+      'refute',
+      {
+        ...acceptedOnPriorLap,
+        disposition: 'refute' as const,
+        effect: { kind: 'none' as const },
+        refutation: REFUTATION,
+      },
+      'carry',
+    ],
+    [
+      'escalate',
+      {
+        ...acceptedOnPriorLap,
+        disposition: 'escalate' as const,
+        effect: { kind: 'none' as const },
+        escalation: { owner: 'plan' as const },
+      },
+      'carry',
+    ],
+    [
+      'a failed action without an acceptance origin',
+      durableAction({
+        resolution: 'resolved',
+        effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'failed' },
+      }),
+      'halt-regression',
+    ],
     ['an open action with an acceptance origin', { ...acceptedOnPriorLap, resolution: 'open' as const }, 'resume'],
   ] as const)('classifies %s bindings before ordinary reuse', (_label, record, expected) => {
     expect(classifyRemediationCaseReuse(record, new Set<string>(), carryInput)).toBe(expected);
@@ -298,9 +470,33 @@ describe('remediation case reconciler', () => {
   it.each([
     ['case-A', durableAction({ id: 'case-A' }), new Set(['case-A']), undefined, ['act', 'defer', 'refute']],
     ['case-U', durableAction({ id: 'case-U' }), new Set<string>(), undefined, ['act', 'defer']],
-    ['case-R', durableAction({ id: 'case-R', effect: { id: 'effect-R', kind: 'action', status: 'reserved' } }), new Set<string>(), undefined, ['act']],
-    ['case-J', durableAction({ id: 'case-J', disposition: 'reject', resolution: 'resolved', effect: { kind: 'none' } }), new Set<string>(), undefined, ['reject']],
-    ['case-F', durableAction({ id: 'case-F', disposition: 'refute', resolution: 'resolved', effect: { kind: 'none' }, refutation: REFUTATION }), new Set<string>(), undefined, ['refute']],
+    [
+      'case-R',
+      durableAction({ id: 'case-R', effect: { id: 'effect-R', kind: 'action', status: 'reserved' } }),
+      new Set<string>(),
+      undefined,
+      ['act'],
+    ],
+    [
+      'case-J',
+      durableAction({ id: 'case-J', disposition: 'reject', resolution: 'resolved', effect: { kind: 'none' } }),
+      new Set<string>(),
+      undefined,
+      ['reject'],
+    ],
+    [
+      'case-F',
+      durableAction({
+        id: 'case-F',
+        disposition: 'refute',
+        resolution: 'resolved',
+        effect: { kind: 'none' },
+        refutation: REFUTATION,
+      }),
+      new Set<string>(),
+      undefined,
+      ['refute'],
+    ],
     ['case-C', acceptedOnPriorLap, new Set<string>(), carryInput, ['act', 'advisory', 'defer', 'refute', 'reject']],
   ] as const)('lists only the dispositions bindable to %s', (_label, record, attemptedCaseIds, carry, expected) => {
     expect(bindableDispositions(record, attemptedCaseIds, carry)).toEqual(expected);
@@ -309,66 +505,150 @@ describe('remediation case reconciler', () => {
   it('refuses a rejected binding to a reserved action without changing durable state', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
-    await store.mutate(async (state) => ({ value: null, nextState: {
-      ...state,
-      cases: [durableAction({ id: 'case-R', effect: { id: 'effect-R', kind: 'action', status: 'reserved' } })],
-    } }));
+    await store.mutate(async (state) => ({
+      value: null,
+      nextState: {
+        ...state,
+        cases: [durableAction({ id: 'case-R', effect: { id: 'effect-R', kind: 'action', status: 'reserved' } })],
+      },
+    }));
     const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
 
     const result = await reconcileRemediationCases(store, {
-      graph: graph({
-        caseRef: 'rejected-reserved', existingCaseId: 'case-R', disposition: 'reject', priority: 'low',
-        rationale: 'The reserved action cannot be rejected.', confidence: 'low', effect: { kind: 'none' },
-      }, [{ sourceId: 'testQuality:F2', outcome: 'rejected', caseRef: 'rejected-reserved' }]),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: () => 'must-not-be-used',
+      graph: graph(
+        {
+          caseRef: 'rejected-reserved',
+          existingCaseId: 'case-R',
+          disposition: 'reject',
+          priority: 'low',
+          rationale: 'The reserved action cannot be rejected.',
+          confidence: 'low',
+          effect: { kind: 'none' },
+        },
+        [{ sourceId: 'testQuality:F2', outcome: 'rejected', caseRef: 'rejected-reserved' }],
+      ),
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      generateId: () => 'must-not-be-used',
     });
 
     expect([result, await readFile(remediationCaseStorePath(projectRoot), 'utf8')]).toEqual([
-      { ok: false, reason: 'illegal-disposition-transition' }, before,
+      { ok: false, reason: 'illegal-disposition-transition' },
+      before,
     ]);
   });
 
   // Covers: task:16, task:rem-prd-audit-R16c, task:rem-as-built-R16d
   it.each([
-    ['a failed action with an effective origin', durableAction({
-      effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
-      operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-old' }] },
-    }), new Set(['testQuality:finding-1']), new Set(['testQuality:finding-1']), true, true],
-    ['a reserved action with every source accepted this lap', durableAction({
-      effect: { id: 'effect-1', kind: 'action', status: 'reserved' },
-    }), new Set(['testQuality:finding-1']), new Set(['testQuality:finding-1']), true, true],
-    ['a failed action whose source is absent on a mechanically healthy lap', durableAction({
-      effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
-    }), new Set<string>(), new Set<string>(), true, true],
-    ['a failed action whose source is absent on a mechanically unhealthy lap', durableAction({
-      effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
-    }), new Set<string>(), new Set<string>(), false, false],
-    ['an open failed deferral whose sources are accepted', durableAction({
-      disposition: 'defer', effect: { id: 'effect-1', kind: 'deferral', status: 'failed', diagnostic: 'intake failed' },
-    }), new Set(['testQuality:finding-1']), new Set(['testQuality:finding-1']), true, false],
-    ['an open reserved deferral whose sources are accepted', durableAction({
-      disposition: 'defer', effect: { id: 'effect-1', kind: 'deferral', status: 'reserved' },
-    }), new Set(['testQuality:finding-1']), new Set(['testQuality:finding-1']), true, false],
-    ['an open decision stop whose sources are accepted', durableAction({
-      disposition: 'escalate', effect: { kind: 'none' }, escalation: { owner: 'plan' },
-    }), new Set(['testQuality:finding-1']), new Set(['testQuality:finding-1']), true, false],
-    ['a failed action whose only origin was withdrawn while its source remains raised', durableAction({
-      effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
-      operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-old' }] },
-    }), new Set<string>(), new Set(['testQuality:finding-1']), true, false],
-  ] as const)('retires open cases only when %s', (_label, record, effectiveAcceptedSourceIds, liveSourceIds, mechanicallyHealthy, expected) => {
-    expect(retiresOpenBuildReviewCase(record, {
-      liveSourceIds, effectiveAcceptedSourceIds, mechanicallyHealthy,
-    })).toBe(expected);
-  });
+    [
+      'a failed action with an effective origin',
+      durableAction({
+        effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
+        operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-old' }] },
+      }),
+      new Set(['testQuality:finding-1']),
+      new Set(['testQuality:finding-1']),
+      true,
+      true,
+    ],
+    [
+      'a reserved action with every source accepted this lap',
+      durableAction({
+        effect: { id: 'effect-1', kind: 'action', status: 'reserved' },
+      }),
+      new Set(['testQuality:finding-1']),
+      new Set(['testQuality:finding-1']),
+      true,
+      true,
+    ],
+    [
+      'a failed action whose source is absent on a mechanically healthy lap',
+      durableAction({
+        effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
+      }),
+      new Set<string>(),
+      new Set<string>(),
+      true,
+      true,
+    ],
+    [
+      'a failed action whose source is absent on a mechanically unhealthy lap',
+      durableAction({
+        effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
+      }),
+      new Set<string>(),
+      new Set<string>(),
+      false,
+      false,
+    ],
+    [
+      'an open failed deferral whose sources are accepted',
+      durableAction({
+        disposition: 'defer',
+        effect: { id: 'effect-1', kind: 'deferral', status: 'failed', diagnostic: 'intake failed' },
+      }),
+      new Set(['testQuality:finding-1']),
+      new Set(['testQuality:finding-1']),
+      true,
+      false,
+    ],
+    [
+      'an open reserved deferral whose sources are accepted',
+      durableAction({
+        disposition: 'defer',
+        effect: { id: 'effect-1', kind: 'deferral', status: 'reserved' },
+      }),
+      new Set(['testQuality:finding-1']),
+      new Set(['testQuality:finding-1']),
+      true,
+      false,
+    ],
+    [
+      'an open decision stop whose sources are accepted',
+      durableAction({
+        disposition: 'escalate',
+        effect: { kind: 'none' },
+        escalation: { owner: 'plan' },
+      }),
+      new Set(['testQuality:finding-1']),
+      new Set(['testQuality:finding-1']),
+      true,
+      false,
+    ],
+    [
+      'a failed action whose only origin was withdrawn while its source remains raised',
+      durableAction({
+        effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'charge failed' },
+        operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-old' }] },
+      }),
+      new Set<string>(),
+      new Set(['testQuality:finding-1']),
+      true,
+      false,
+    ],
+  ] as const)(
+    'retires open cases only when %s',
+    (_label, record, effectiveAcceptedSourceIds, liveSourceIds, mechanicallyHealthy, expected) => {
+      expect(
+        retiresOpenBuildReviewCase(record, {
+          liveSourceIds,
+          effectiveAcceptedSourceIds,
+          mechanicallyHealthy,
+        }),
+      ).toBe(expected);
+    },
+  );
 
   // Covers: task:rem-as-built-R16e
   it.each([
     ['action', durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'reserved' } })],
-    ['deferral', durableAction({ disposition: 'defer', effect: { id: 'effect-1', kind: 'deferral', status: 'reserved' } })],
+    [
+      'deferral',
+      durableAction({ disposition: 'defer', effect: { id: 'effect-1', kind: 'deferral', status: 'reserved' } }),
+    ],
   ] as const)('never resolves a reserved %s effect without failing it', (_label, record) => {
     expect(retireOpenBuildReviewCase(record)).toMatchObject({
-      resolution: 'resolved', effect: expect.objectContaining({ status: 'failed' }),
+      resolution: 'resolved',
+      effect: expect.objectContaining({ status: 'failed' }),
     });
   });
 
@@ -392,12 +672,19 @@ describe('remediation case reconciler', () => {
         outbox: [],
         prdWideningCases: [],
         asBuiltCases: [],
-        cases: [{
-          id: 'case-1', domain: 'build_review', disposition: 'act', priority: 'high',
-          rationale: ACTION_CASE.rationale, confidence: 'high', resolution: 'open',
-          sources: [{ sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT }],
-          effect: { id: 'effect-1', kind: 'action', status: 'reserved' },
-        }],
+        cases: [
+          {
+            id: 'case-1',
+            domain: 'build_review',
+            disposition: 'act',
+            priority: 'high',
+            rationale: ACTION_CASE.rationale,
+            confidence: 'high',
+            resolution: 'open',
+            sources: [{ sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT }],
+            effect: { id: 'effect-1', kind: 'action', status: 'reserved' },
+          },
+        ],
       },
     });
   });
@@ -445,7 +732,9 @@ describe('remediation case reconciler', () => {
         { sourceId: 'source-S', outcome: 'acted', caseRef: 'case-N' },
       ]),
       recordedAt: '2026-08-30T14:00:00.000Z',
-      generateId: () => { throw new Error('a converged recurrence must not mint ids'); },
+      generateId: () => {
+        throw new Error('a converged recurrence must not mint ids');
+      },
     });
 
     expect(replay).toMatchObject({
@@ -461,10 +750,10 @@ describe('remediation case reconciler', () => {
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     await store.mutate(async (state) => ({
       value: null,
-      nextState: { ...state, cases: [
-        resolvedActionOwner('case-R1', 'source-S1'),
-        resolvedActionOwner('case-R2', 'source-S2'),
-      ] },
+      nextState: {
+        ...state,
+        cases: [resolvedActionOwner('case-R1', 'source-S1'), resolvedActionOwner('case-R2', 'source-S2')],
+      },
     }));
 
     const result = await reconcileRemediationCases(store, {
@@ -493,11 +782,14 @@ describe('remediation case reconciler', () => {
     const reason = 'asserts daemon-liveness staleness, not in-flight age';
 
     const result = await reconcileRemediationCases(store, {
-      graph: graph({
-        ...ACTION_CASE,
-        caseRef: 'case-N',
-        distinctFrom: [{ caseId: 'case-R', reason }],
-      }, [{ sourceId: 'source-S', outcome: 'acted', caseRef: 'case-N' }]),
+      graph: graph(
+        {
+          ...ACTION_CASE,
+          caseRef: 'case-N',
+          distinctFrom: [{ caseId: 'case-R', reason }],
+        },
+        [{ sourceId: 'source-S', outcome: 'acted', caseRef: 'case-N' }],
+      ),
       recordedAt: '2026-08-30T13:00:00.000Z',
       generateId: generatedIds('case-N', 'effect-N'),
     });
@@ -506,10 +798,7 @@ describe('remediation case reconciler', () => {
     expect(result).toMatchObject({
       ok: true,
       state: {
-        cases: [
-          { id: 'case-R' },
-          { id: 'case-N', distinctFrom: [{ caseId: 'case-R', reason }] },
-        ],
+        cases: [{ id: 'case-R' }, { id: 'case-N', distinctFrom: [{ caseId: 'case-R', reason }] }],
       },
     });
     expect(result.ok && result.state.cases[1]).not.toHaveProperty('recurrenceOf');
@@ -521,23 +810,26 @@ describe('remediation case reconciler', () => {
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     await store.mutate(async (state) => ({
       value: null,
-      nextState: { ...state, cases: [
-        resolvedActionOwner('case-R1', 'source-S1'),
-        resolvedActionOwner('case-R2', 'source-S2'),
-      ] },
+      nextState: {
+        ...state,
+        cases: [resolvedActionOwner('case-R1', 'source-S1'), resolvedActionOwner('case-R2', 'source-S2')],
+      },
     }));
     const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
     const reason = 'asserts daemon-liveness staleness, not in-flight age';
 
     const result = await reconcileRemediationCases(store, {
-      graph: graph({
-        ...ACTION_CASE,
-        caseRef: 'case-N',
-        distinctFrom: [{ caseId: 'case-R1', reason }],
-      }, [
-        { sourceId: 'source-S1', outcome: 'acted', caseRef: 'case-N' },
-        { sourceId: 'source-S2', outcome: 'acted', caseRef: 'case-N' },
-      ]),
+      graph: graph(
+        {
+          ...ACTION_CASE,
+          caseRef: 'case-N',
+          distinctFrom: [{ caseId: 'case-R1', reason }],
+        },
+        [
+          { sourceId: 'source-S1', outcome: 'acted', caseRef: 'case-N' },
+          { sourceId: 'source-S2', outcome: 'acted', caseRef: 'case-N' },
+        ],
+      ),
       recordedAt: '2026-08-30T13:00:00.000Z',
       generateId: generatedIds('case-N', 'effect-N'),
     });
@@ -561,19 +853,51 @@ describe('remediation case reconciler', () => {
   });
 
   it.each([
-    ['unbound defer', {
-      caseRef: 'new-defer', disposition: 'defer', priority: 'medium',
-      rationale: 'The remaining work belongs outside the current feature.', confidence: 'medium',
-      effect: { kind: 'deferral', title: 'Follow up', body: 'This is not owned here.', exclusionRationale: 'Outside the approved scope.' },
-    }, [{ sourceId: 'source-S', outcome: 'deferred', caseRef: 'new-defer' }], ['case-N', 'effect-N']],
-    ['unbound reject', {
-      caseRef: 'new-reject', disposition: 'reject', priority: 'low',
-      rationale: 'The concern does not require a change.', confidence: 'high', effect: { kind: 'none' },
-    }, [{ sourceId: 'source-S', outcome: 'rejected', caseRef: 'new-reject' }], ['case-N']],
-    ['existingCaseId-bound action', {
-      caseRef: 'bound-action', existingCaseId: 'case-B', disposition: 'act', priority: 'high',
-      rationale: ACTION_CASE.rationale, confidence: 'high', effect: ACTION_CASE.effect,
-    }, [{ sourceId: 'source-T', outcome: 'acted', caseRef: 'bound-action' }], []],
+    [
+      'unbound defer',
+      {
+        caseRef: 'new-defer',
+        disposition: 'defer',
+        priority: 'medium',
+        rationale: 'The remaining work belongs outside the current feature.',
+        confidence: 'medium',
+        effect: {
+          kind: 'deferral',
+          title: 'Follow up',
+          body: 'This is not owned here.',
+          exclusionRationale: 'Outside the approved scope.',
+        },
+      },
+      [{ sourceId: 'source-S', outcome: 'deferred', caseRef: 'new-defer' }],
+      ['case-N', 'effect-N'],
+    ],
+    [
+      'unbound reject',
+      {
+        caseRef: 'new-reject',
+        disposition: 'reject',
+        priority: 'low',
+        rationale: 'The concern does not require a change.',
+        confidence: 'high',
+        effect: { kind: 'none' },
+      },
+      [{ sourceId: 'source-S', outcome: 'rejected', caseRef: 'new-reject' }],
+      ['case-N'],
+    ],
+    [
+      'existingCaseId-bound action',
+      {
+        caseRef: 'bound-action',
+        existingCaseId: 'case-B',
+        disposition: 'act',
+        priority: 'high',
+        rationale: ACTION_CASE.rationale,
+        confidence: 'high',
+        effect: ACTION_CASE.effect,
+      },
+      [{ sourceId: 'source-T', outcome: 'acted', caseRef: 'bound-action' }],
+      [],
+    ],
   ] as const)('ignores a distinctFrom declaration on an %s row', async (_label, row, sources, ids) => {
     const declaredRoot = await createProjectRoot();
     const undeclaredRoot = await createProjectRoot();
@@ -581,7 +905,12 @@ describe('remediation case reconciler', () => {
     const undeclaredStore = new RemediationCaseStore(undeclaredRoot, FEATURE);
     const existingCaseId = 'existingCaseId' in row ? row.existingCaseId : undefined;
     const priorCases = existingCaseId
-      ? [durableAction({ id: 'case-B', sources: [{ sourceId: 'source-S', outcome: 'acted', recordedAt: RECORDED_AT }] })]
+      ? [
+          durableAction({
+            id: 'case-B',
+            sources: [{ sourceId: 'source-S', outcome: 'acted', recordedAt: RECORDED_AT }],
+          }),
+        ]
       : [resolvedActionOwner('case-R', 'source-S')];
     for (const store of [declaredStore, undeclaredStore]) {
       await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: priorCases } }));
@@ -591,11 +920,13 @@ describe('remediation case reconciler', () => {
     const [declared, undeclared] = await Promise.all([
       reconcileRemediationCases(declaredStore, {
         graph: graph({ ...row, distinctFrom: declaration }, sources),
-        recordedAt: '2026-08-30T13:00:00.000Z', generateId: generatedIds(...ids),
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: generatedIds(...ids),
       }),
       reconcileRemediationCases(undeclaredStore, {
         graph: graph(row, sources),
-        recordedAt: '2026-08-30T13:00:00.000Z', generateId: generatedIds(...ids),
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: generatedIds(...ids),
       }),
     ]);
 
@@ -609,38 +940,57 @@ describe('remediation case reconciler', () => {
   it.each([
     ['an open action case', [durableAction({ id: 'case-O' })], 'case-O'],
     ['no case', [], 'case-N'],
-  ] as const)('leaves an unbound act row unstamped when its source has %s as its owner', async (_label, cases, expectedCaseId) => {
-    const projectRoot = await createProjectRoot();
-    const store = new RemediationCaseStore(projectRoot, FEATURE);
-    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases } }));
+  ] as const)(
+    'leaves an unbound act row unstamped when its source has %s as its owner',
+    async (_label, cases, expectedCaseId) => {
+      const projectRoot = await createProjectRoot();
+      const store = new RemediationCaseStore(projectRoot, FEATURE);
+      await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases } }));
 
-    const result = await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: '2026-08-30T13:00:00.000Z',
-      generateId: expectedCaseId === 'case-O' ? () => { throw new Error('an open case must converge'); } : generatedIds('case-N', 'effect-N'),
-    });
+      const result = await reconcileRemediationCases(store, {
+        graph: graph(ACTION_CASE),
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId:
+          expectedCaseId === 'case-O'
+            ? () => {
+                throw new Error('an open case must converge');
+              }
+            : generatedIds('case-N', 'effect-N'),
+      });
 
-    expect(result).toMatchObject({ ok: true, caseIdsByRef: new Map([['new-action', expectedCaseId]]) });
-    if (!result.ok) throw new Error(`expected reconciliation to succeed, got ${result.reason}`);
-    const record = result.state.cases.find((caseRecord) => caseRecord.id === expectedCaseId);
-    expect(record).not.toHaveProperty('recurrenceOf');
-    expect(record).not.toHaveProperty('distinctFrom');
-  });
+      expect(result).toMatchObject({ ok: true, caseIdsByRef: new Map([['new-action', expectedCaseId]]) });
+      if (!result.ok) throw new Error(`expected reconciliation to succeed, got ${result.reason}`);
+      const record = result.state.cases.find((caseRecord) => caseRecord.id === expectedCaseId);
+      expect(record).not.toHaveProperty('recurrenceOf');
+      expect(record).not.toHaveProperty('distinctFrom');
+    },
+  );
 
   it('drops an unknown distinctFrom declaration while retaining the resolved owner as a recurrence', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
-    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [resolvedActionOwner('case-R', 'source-S')] } }));
+    await store.mutate(async (state) => ({
+      value: null,
+      nextState: { ...state, cases: [resolvedActionOwner('case-R', 'source-S')] },
+    }));
 
     const result = await reconcileRemediationCases(store, {
-      graph: graph({ ...ACTION_CASE, caseRef: 'case-N', distinctFrom: [{ caseId: 'case-unknown', reason: 'This declaration names no owner.' }] }, [
-        { sourceId: 'source-S', outcome: 'acted', caseRef: 'case-N' },
-      ]),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: generatedIds('case-N', 'effect-N'),
+      graph: graph(
+        {
+          ...ACTION_CASE,
+          caseRef: 'case-N',
+          distinctFrom: [{ caseId: 'case-unknown', reason: 'This declaration names no owner.' }],
+        },
+        [{ sourceId: 'source-S', outcome: 'acted', caseRef: 'case-N' }],
+      ),
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      generateId: generatedIds('case-N', 'effect-N'),
     });
 
-    expect(result).toMatchObject({ ok: true, state: { cases: [
-      { id: 'case-R' }, { id: 'case-N', recurrenceOf: ['case-R'] },
-    ] } });
+    expect(result).toMatchObject({
+      ok: true,
+      state: { cases: [{ id: 'case-R' }, { id: 'case-N', recurrenceOf: ['case-R'] }] },
+    });
     if (!result.ok) throw new Error(`expected reconciliation to succeed, got ${result.reason}`);
     const record = result.state.cases.find((caseRecord) => caseRecord.id === 'case-N');
     expect(record).not.toHaveProperty('distinctFrom');
@@ -650,24 +1000,37 @@ describe('remediation case reconciler', () => {
   it('does not infer distinction from two unbound act rows whose rationale only says they are distinct', async () => {
     const roots = await Promise.all([createProjectRoot(), createProjectRoot()]);
     const stores = roots.map((root) => new RemediationCaseStore(root, FEATURE));
-    await Promise.all(stores.map((store) => store.mutate(async (state) => ({
-      value: null, nextState: { ...state, cases: [resolvedActionOwner('case-R', 'source-S')] },
-    }))));
+    await Promise.all(
+      stores.map((store) =>
+        store.mutate(async (state) => ({
+          value: null,
+          nextState: { ...state, cases: [resolvedActionOwner('case-R', 'source-S')] },
+        })),
+      ),
+    );
     const rationales = [
       'This concern is distinct from case-R despite sharing its source.',
       'This separately raised concern is distinct from case-R despite sharing its source.',
     ];
 
-    const results = await Promise.all(stores.map((store, index) => reconcileRemediationCases(store, {
-      graph: graph({ ...ACTION_CASE, caseRef: `case-N${index + 1}`, rationale: rationales[index]! }, [
-        { sourceId: 'source-S', outcome: 'acted', caseRef: `case-N${index + 1}` },
-      ]),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: generatedIds(`case-N${index + 1}`, `effect-N${index + 1}`),
-    })));
+    const results = await Promise.all(
+      stores.map((store, index) =>
+        reconcileRemediationCases(store, {
+          graph: graph({ ...ACTION_CASE, caseRef: `case-N${index + 1}`, rationale: rationales[index]! }, [
+            { sourceId: 'source-S', outcome: 'acted', caseRef: `case-N${index + 1}` },
+          ]),
+          recordedAt: '2026-08-30T13:00:00.000Z',
+          generateId: generatedIds(`case-N${index + 1}`, `effect-N${index + 1}`),
+        }),
+      ),
+    );
 
     for (const [index, result] of results.entries()) {
       const caseId = `case-N${index + 1}`;
-      expect(result).toMatchObject({ ok: true, state: { cases: [{ id: 'case-R' }, { id: caseId, recurrenceOf: ['case-R'] }] } });
+      expect(result).toMatchObject({
+        ok: true,
+        state: { cases: [{ id: 'case-R' }, { id: caseId, recurrenceOf: ['case-R'] }] },
+      });
       if (!result.ok) throw new Error(`expected reconciliation to succeed, got ${result.reason}`);
       expect(result.state.cases.find((record) => record.id === caseId)).not.toHaveProperty('distinctFrom');
     }
@@ -681,11 +1044,19 @@ describe('remediation case reconciler', () => {
       value: null,
       nextState: {
         ...state,
-        cases: [{
-          id: 'settled-custom', domain: 'build_review', disposition: 'reject', priority: 'low', confidence: 'high',
-          rationale: 'The exact custom finding was rejected.', resolution: 'resolved',
-          sources: [{ sourceId: exactSource, outcome: 'rejected', recordedAt: RECORDED_AT }], effect: { kind: 'none' },
-        }],
+        cases: [
+          {
+            id: 'settled-custom',
+            domain: 'build_review',
+            disposition: 'reject',
+            priority: 'low',
+            confidence: 'high',
+            rationale: 'The exact custom finding was rejected.',
+            resolution: 'resolved',
+            sources: [{ sourceId: exactSource, outcome: 'rejected', recordedAt: RECORDED_AT }],
+            effect: { kind: 'none' },
+          },
+        ],
       },
     }));
 
@@ -693,25 +1064,38 @@ describe('remediation case reconciler', () => {
       graph: graph({ ...ACTION_CASE, caseRef: 'exact-custom', disposition: 'reject', effect: { kind: 'none' } }, [
         { sourceId: exactSource, outcome: 'rejected', caseRef: 'exact-custom' },
       ]),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: () => { throw new Error('exact non-action recurrence must not charge'); },
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      generateId: () => {
+        throw new Error('exact non-action recurrence must not charge');
+      },
     });
     expect(exact).toMatchObject({ ok: true, caseIdsByRef: new Map([['exact-custom', 'settled-custom']]) });
 
     const changedPolicy = await reconcileRemediationCases(store, {
       graph: graph({ ...ACTION_CASE, caseRef: 'changed-custom', disposition: 'reject', effect: { kind: 'none' } }, [
-        { sourceId: 'portablePolicy:sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', outcome: 'rejected', caseRef: 'changed-custom' },
+        {
+          sourceId: 'portablePolicy:sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          outcome: 'rejected',
+          caseRef: 'changed-custom',
+        },
       ]),
-      recordedAt: '2026-08-30T14:00:00.000Z', generateId: generatedIds('changed-custom'),
+      recordedAt: '2026-08-30T14:00:00.000Z',
+      generateId: generatedIds('changed-custom'),
     });
     expect(changedPolicy).toMatchObject({ ok: true, caseIdsByRef: new Map([['changed-custom', 'changed-custom']]) });
-    expect(changedPolicy.ok && changedPolicy.state.cases.map((entry) => entry.id)).toEqual(['settled-custom', 'changed-custom']);
+    expect(changedPolicy.ok && changedPolicy.state.cases.map((entry) => entry.id)).toEqual([
+      'settled-custom',
+      'changed-custom',
+    ]);
   });
 
   it('appends a later source link to its explicitly bound durable case', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
+      graph: graph(ACTION_CASE),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-1', 'effect-1'),
     });
 
     const result = await reconcileRemediationCases(store, {
@@ -725,13 +1109,15 @@ describe('remediation case reconciler', () => {
     expect(result).toMatchObject({
       ok: true,
       state: {
-        cases: [{
-          id: 'case-1',
-          sources: [
-            { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
-            { sourceId: 'testQuality:finding-2', outcome: 'acted', recordedAt: '2026-08-30T13:00:00.000Z' },
-          ],
-        }],
+        cases: [
+          {
+            id: 'case-1',
+            sources: [
+              { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
+              { sourceId: 'testQuality:finding-2', outcome: 'acted', recordedAt: '2026-08-30T13:00:00.000Z' },
+            ],
+          },
+        ],
       },
     });
   });
@@ -758,23 +1144,35 @@ describe('remediation case reconciler', () => {
     expect(result).toMatchObject({
       ok: true,
       state: {
-        cases: [{
-          id: 'case-C', disposition: 'act', resolution: 'resolved',
-          effect: { id: 'effect-1', kind: 'action', status: 'applied', workOrderId: 'order-1' },
-          operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] },
-          sources: [
-            { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
-            { sourceId: 'testQuality:finding-2', outcome: 'carried', recordedAt: '2026-08-30T13:00:00.000Z' },
-          ],
-        }],
-        outbox: [{
-          eventId: 'carry-event-1', occurredAt: '2026-08-30T13:00:00.000Z',
-          event: {
-            type: 'build_review_acceptance_carried', eventId: 'carry-event-1', feature: 'case-reconciler',
-            lapId: 'lap-2', sourceId: 'testQuality:finding-2', caseId: 'case-C',
-            originSourceIds: ['testQuality:finding-1'], originLapIds: ['lap-1'],
+        cases: [
+          {
+            id: 'case-C',
+            disposition: 'act',
+            resolution: 'resolved',
+            effect: { id: 'effect-1', kind: 'action', status: 'applied', workOrderId: 'order-1' },
+            operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] },
+            sources: [
+              { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
+              { sourceId: 'testQuality:finding-2', outcome: 'carried', recordedAt: '2026-08-30T13:00:00.000Z' },
+            ],
           },
-        }],
+        ],
+        outbox: [
+          {
+            eventId: 'carry-event-1',
+            occurredAt: '2026-08-30T13:00:00.000Z',
+            event: {
+              type: 'build_review_acceptance_carried',
+              eventId: 'carry-event-1',
+              feature: 'case-reconciler',
+              lapId: 'lap-2',
+              sourceId: 'testQuality:finding-2',
+              caseId: 'case-C',
+              originSourceIds: ['testQuality:finding-1'],
+              originLapIds: ['lap-1'],
+            },
+          },
+        ],
       },
     });
   });
@@ -782,18 +1180,25 @@ describe('remediation case reconciler', () => {
   it('does not duplicate a carried link or its outbox occurrence on replay', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
-    await store.mutate(async (state) => ({ value: null, nextState: {
-      ...state,
-      cases: [durableAction({
-        id: 'case-C', resolution: 'resolved',
-        operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] },
-      })],
-    } }));
+    await store.mutate(async (state) => ({
+      value: null,
+      nextState: {
+        ...state,
+        cases: [
+          durableAction({
+            id: 'case-C',
+            resolution: 'resolved',
+            operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] },
+          }),
+        ],
+      },
+    }));
     const input = {
       graph: graph({ ...ACTION_CASE, caseRef: 'carry-case', existingCaseId: 'case-C' }, [
         { sourceId: 'testQuality:finding-2', outcome: 'acted', caseRef: 'carry-case' },
       ]),
-      recordedAt: '2026-08-30T13:00:00.000Z', carry: { caseRefs: ['carry-case'], lapId: 'lap-2' },
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      carry: { caseRefs: ['carry-case'], lapId: 'lap-2' },
     };
 
     await reconcileRemediationCases(store, { ...input, generateId: generatedIds('carry-event-1') });
@@ -802,39 +1207,89 @@ describe('remediation case reconciler', () => {
     expect(replay).toMatchObject({
       ok: true,
       state: {
-        cases: [{ sources: [
-          { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
-          { sourceId: 'testQuality:finding-2', outcome: 'carried', recordedAt: '2026-08-30T13:00:00.000Z' },
-        ] }],
+        cases: [
+          {
+            sources: [
+              { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
+              { sourceId: 'testQuality:finding-2', outcome: 'carried', recordedAt: '2026-08-30T13:00:00.000Z' },
+            ],
+          },
+        ],
         outbox: [{ eventId: 'carry-event-1' }],
       },
     });
   });
 
   it.each([
-    ['defer', { kind: 'deferral', title: 'Follow up', body: 'Deferred outside this feature.', exclusionRationale: 'Not owned here.' }, 'deferred'],
+    [
+      'defer',
+      {
+        kind: 'deferral',
+        title: 'Follow up',
+        body: 'Deferred outside this feature.',
+        exclusionRationale: 'Not owned here.',
+      },
+      'deferred',
+    ],
     ['refute', { kind: 'none' }, 'refuted'],
-  ] as const)('routes a carried %s before its deferral or refutation transition', async (disposition, effect, outcome) => {
-    const projectRoot = await createProjectRoot();
-    const store = new RemediationCaseStore(projectRoot, FEATURE);
-    const accepted: RemediationCaseRecord = disposition === 'refute'
-      ? { ...durableAction({ id: 'case-C', resolution: 'resolved' }), disposition: 'refute', effect: { kind: 'none' }, refutation: REFUTATION,
-        operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] } }
-      : durableAction({ id: 'case-C', resolution: 'resolved', operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] } });
-    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [accepted] } }));
-    const caseRow = disposition === 'refute'
-      ? { ...REFUTE_CASE, caseRef: 'carried-non-action', existingCaseId: 'case-C' }
-      : { caseRef: 'carried-non-action', existingCaseId: 'case-C', disposition, priority: 'high' as const, rationale: 'Carry accepted risk.', confidence: 'high' as const, effect };
-    const result = await reconcileRemediationCases(store, {
-      graph: graph(caseRow as RemediationCaseGraph['cases'][number]['case'], [{ sourceId: 'testQuality:finding-2', outcome, caseRef: 'carried-non-action' }]),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: generatedIds('carry-event'),
-      carry: { caseRefs: ['carried-non-action'], lapId: 'lap-2' },
-    });
-    expect(result).toMatchObject({ ok: true, state: { cases: [expect.objectContaining({
-      id: 'case-C', disposition: accepted.disposition, resolution: 'resolved', effect: accepted.effect,
-      sources: expect.arrayContaining([expect.objectContaining({ sourceId: 'testQuality:finding-2', outcome: 'carried' })]),
-    })] } });
-  });
+  ] as const)(
+    'routes a carried %s before its deferral or refutation transition',
+    async (disposition, effect, outcome) => {
+      const projectRoot = await createProjectRoot();
+      const store = new RemediationCaseStore(projectRoot, FEATURE);
+      const accepted: RemediationCaseRecord =
+        disposition === 'refute'
+          ? {
+              ...durableAction({ id: 'case-C', resolution: 'resolved' }),
+              disposition: 'refute',
+              effect: { kind: 'none' },
+              refutation: REFUTATION,
+              operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] },
+            }
+          : durableAction({
+              id: 'case-C',
+              resolution: 'resolved',
+              operatorAcceptance: { origins: [{ sourceId: 'testQuality:finding-1', lapId: 'lap-1' }] },
+            });
+      await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [accepted] } }));
+      const caseRow =
+        disposition === 'refute'
+          ? { ...REFUTE_CASE, caseRef: 'carried-non-action', existingCaseId: 'case-C' }
+          : {
+              caseRef: 'carried-non-action',
+              existingCaseId: 'case-C',
+              disposition,
+              priority: 'high' as const,
+              rationale: 'Carry accepted risk.',
+              confidence: 'high' as const,
+              effect,
+            };
+      const result = await reconcileRemediationCases(store, {
+        graph: graph(caseRow as RemediationCaseGraph['cases'][number]['case'], [
+          { sourceId: 'testQuality:finding-2', outcome, caseRef: 'carried-non-action' },
+        ]),
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: generatedIds('carry-event'),
+        carry: { caseRefs: ['carried-non-action'], lapId: 'lap-2' },
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        state: {
+          cases: [
+            expect.objectContaining({
+              id: 'case-C',
+              disposition: accepted.disposition,
+              resolution: 'resolved',
+              effect: accepted.effect,
+              sources: expect.arrayContaining([
+                expect.objectContaining({ sourceId: 'testQuality:finding-2', outcome: 'carried' }),
+              ]),
+            }),
+          ],
+        },
+      });
+    },
+  );
 
   it('admits one attempted applied action case as a resolved refutation', async () => {
     const projectRoot = await createProjectRoot();
@@ -848,23 +1303,44 @@ describe('remediation case reconciler', () => {
       attemptedCaseIds: ['case-1'],
     });
 
-    expect(result).toMatchObject({ ok: true, state: { cases: [{
-      id: 'case-1', disposition: 'refute', resolution: 'resolved', effect: { kind: 'none' }, refutation: REFUTATION,
-      sources: [
-        { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
-        { sourceId: 'testQuality:finding-2', outcome: 'refuted', recordedAt: '2026-08-30T13:00:00.000Z' },
-      ],
-    }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      state: {
+        cases: [
+          {
+            id: 'case-1',
+            disposition: 'refute',
+            resolution: 'resolved',
+            effect: { kind: 'none' },
+            refutation: REFUTATION,
+            sources: [
+              { sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT },
+              { sourceId: 'testQuality:finding-2', outcome: 'refuted', recordedAt: '2026-08-30T13:00:00.000Z' },
+            ],
+          },
+        ],
+      },
+    });
   });
 
   describe('deferral after an applied action', () => {
     const DEFER_AFTER_ACT = {
-      caseRef: 'defer-case-1', existingCaseId: 'case-1', disposition: 'defer', priority: 'medium',
+      caseRef: 'defer-case-1',
+      existingCaseId: 'case-1',
+      disposition: 'defer',
+      priority: 'medium',
       rationale: 'The repair was applied and the finding is back; the remaining fix contradicts the approved plan.',
       confidence: 'medium',
-      effect: { kind: 'deferral', title: 'Follow up outside this plan', body: 'The real fix exceeds the Done-when.', exclusionRationale: 'The approved task prescribes the flagged design.' },
+      effect: {
+        kind: 'deferral',
+        title: 'Follow up outside this plan',
+        body: 'The real fix exceeds the Done-when.',
+        exclusionRationale: 'The approved task prescribes the flagged design.',
+      },
     } as const;
-    const deferGraph = graph(DEFER_AFTER_ACT, [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', caseRef: 'defer-case-1' }]);
+    const deferGraph = graph(DEFER_AFTER_ACT, [
+      { sourceId: 'testQuality:finding-1', outcome: 'deferred', caseRef: 'defer-case-1' },
+    ]);
 
     it.each([
       ['an open applied action', durableAction()],
@@ -881,11 +1357,24 @@ describe('remediation case reconciler', () => {
         attemptedCaseIds: [],
       });
 
-      expect(result).toMatchObject({ ok: true, state: { cases: [{
-        id: 'case-1', disposition: 'defer', resolution: 'open', priority: 'medium', confidence: 'medium',
-        effect: { id: 'deferral-effect-1', kind: 'deferral', status: 'reserved' },
-        sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: '2026-08-30T13:00:00.000Z' }],
-      }] } });
+      expect(result).toMatchObject({
+        ok: true,
+        state: {
+          cases: [
+            {
+              id: 'case-1',
+              disposition: 'defer',
+              resolution: 'open',
+              priority: 'medium',
+              confidence: 'medium',
+              effect: { id: 'deferral-effect-1', kind: 'deferral', status: 'reserved' },
+              sources: [
+                { sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: '2026-08-30T13:00:00.000Z' },
+              ],
+            },
+          ],
+        },
+      });
       expect(result.ok && result.state.cases[0]).not.toHaveProperty('refutation');
       expect(result.ok && classifyRemediationCaseReuse(result.state.cases[0]!, new Set(['case-1']))).toBe('reuse');
     });
@@ -893,9 +1382,13 @@ describe('remediation case reconciler', () => {
     it('still refuses a deferral when the action was never applied', async () => {
       const projectRoot = await createProjectRoot();
       const store = new RemediationCaseStore(projectRoot, FEATURE);
-      await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [
-        durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'reserved' } }),
-      ] } }));
+      await store.mutate(async (state) => ({
+        value: null,
+        nextState: {
+          ...state,
+          cases: [durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'reserved' } })],
+        },
+      }));
 
       const result = await reconcileRemediationCases(store, {
         graph: deferGraph,
@@ -915,14 +1408,27 @@ describe('remediation case reconciler', () => {
 
     const result = await reconcileRemediationCases(store, {
       graph: graph(REFUTE_CASE, [{ sourceId: 'testQuality:finding-1', outcome: 'refuted', caseRef: 'refute-case-1' }]),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: () => 'must-not-be-used', attemptedCaseIds: ['case-1'],
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      generateId: () => 'must-not-be-used',
+      attemptedCaseIds: ['case-1'],
     });
     const reparsed = await store.read();
 
-    expect(result).toMatchObject({ ok: true, state: { cases: [{
-      id: 'case-1', disposition: 'refute', resolution: 'resolved',
-      sources: [{ sourceId: 'testQuality:finding-1', outcome: 'refuted', recordedAt: '2026-08-30T13:00:00.000Z' }],
-    }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      state: {
+        cases: [
+          {
+            id: 'case-1',
+            disposition: 'refute',
+            resolution: 'resolved',
+            sources: [
+              { sourceId: 'testQuality:finding-1', outcome: 'refuted', recordedAt: '2026-08-30T13:00:00.000Z' },
+            ],
+          },
+        ],
+      },
+    });
     expect(reparsed.ok && reparsed.state.cases[0]?.sources).toEqual([
       { sourceId: 'testQuality:finding-1', outcome: 'refuted', recordedAt: '2026-08-30T13:00:00.000Z' },
     ]);
@@ -938,11 +1444,13 @@ describe('remediation case reconciler', () => {
       graph: graph({ ...ACTION_CASE, caseRef: 'same-action', existingCaseId: 'case-1' }, [
         { sourceId: 'testQuality:finding-1', outcome: 'refuted', caseRef: 'same-action' },
       ]),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: () => 'must-not-be-used',
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      generateId: () => 'must-not-be-used',
     });
 
     expect([result, await readFile(remediationCaseStorePath(projectRoot), 'utf8')]).toEqual([
-      { ok: false, reason: 'illegal-source-link' }, before,
+      { ok: false, reason: 'illegal-source-link' },
+      before,
     ]);
   });
 
@@ -952,16 +1460,34 @@ describe('remediation case reconciler', () => {
     await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [durableAction()] } }));
 
     const result = await reconcileRemediationCases(store, {
-      graph: refuteGraph({ ...REFUTE_CASE, effect: {
-        kind: 'deferral', title: 'Follow up elsewhere', body: 'Track the narrowly excluded concern.', exclusionRationale: 'Out of scope for this repair.',
-      } }),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: generatedIds('effect-refute'), attemptedCaseIds: ['case-1'],
+      graph: refuteGraph({
+        ...REFUTE_CASE,
+        effect: {
+          kind: 'deferral',
+          title: 'Follow up elsewhere',
+          body: 'Track the narrowly excluded concern.',
+          exclusionRationale: 'Out of scope for this repair.',
+        },
+      }),
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      generateId: generatedIds('effect-refute'),
+      attemptedCaseIds: ['case-1'],
     });
 
-    expect(result).toMatchObject({ ok: true, state: { cases: [{
-      id: 'case-1', disposition: 'refute', resolution: 'resolved',
-      effect: { id: 'effect-refute', kind: 'deferral', status: 'reserved' }, refutation: REFUTATION,
-    }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      state: {
+        cases: [
+          {
+            id: 'case-1',
+            disposition: 'refute',
+            resolution: 'resolved',
+            effect: { id: 'effect-refute', kind: 'deferral', status: 'reserved' },
+            refutation: REFUTATION,
+          },
+        ],
+      },
+    });
   });
 
   // Covers: task:1
@@ -969,50 +1495,157 @@ describe('remediation case reconciler', () => {
     const rejectedRecords: ReadonlyArray<readonly [RemediationCaseRecord, readonly string[]]> = [
       [durableAction(), []],
       [durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'reserved' } }), ['case-1']],
-      [durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'work order failed' } }), ['case-1']],
-      [durableAction({ disposition: 'defer', sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }], effect: { id: 'effect-1', kind: 'deferral', status: 'applied', issueUrl: 'https://example.test/issues/1' } }), []],
-      [durableAction({ disposition: 'reject', sources: [{ sourceId: 'testQuality:finding-1', outcome: 'rejected', recordedAt: RECORDED_AT }], effect: { kind: 'none' } }), []],
+      [
+        durableAction({
+          effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'work order failed' },
+        }),
+        ['case-1'],
+      ],
+      [
+        durableAction({
+          disposition: 'defer',
+          sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }],
+          effect: { id: 'effect-1', kind: 'deferral', status: 'applied', issueUrl: 'https://example.test/issues/1' },
+        }),
+        [],
+      ],
+      [
+        durableAction({
+          disposition: 'reject',
+          sources: [{ sourceId: 'testQuality:finding-1', outcome: 'rejected', recordedAt: RECORDED_AT }],
+          effect: { kind: 'none' },
+        }),
+        [],
+      ],
     ];
     for (const [record, attemptedCaseIds] of rejectedRecords) {
       const root = await createProjectRoot();
       const store = new RemediationCaseStore(root, FEATURE);
       await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [record] } }));
-      await expect(reconcileRemediationCases(store, { graph: refuteGraph(), recordedAt: '2026-08-30T13:00:00.000Z', generateId: () => 'unused', attemptedCaseIds }))
-        .resolves.toEqual({ ok: false, reason: 'illegal-disposition-transition' });
+      await expect(
+        reconcileRemediationCases(store, {
+          graph: refuteGraph(),
+          recordedAt: '2026-08-30T13:00:00.000Z',
+          generateId: () => 'unused',
+          attemptedCaseIds,
+        }),
+      ).resolves.toEqual({ ok: false, reason: 'illegal-disposition-transition' });
     }
     const refuteStore = new RemediationCaseStore(await createProjectRoot(), FEATURE);
     await refuteStore.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [durableAction()] } }));
-    await expect(reconcileRemediationCases(refuteStore, { graph: refuteGraph(), recordedAt: '2026-08-30T13:00:00.000Z', generateId: () => 'unused', attemptedCaseIds: ['case-1'] }))
-      .resolves.toMatchObject({ ok: true, state: { cases: [expect.objectContaining({ disposition: 'refute', resolution: 'resolved' })] } });
+    await expect(
+      reconcileRemediationCases(refuteStore, {
+        graph: refuteGraph(),
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: () => 'unused',
+        attemptedCaseIds: ['case-1'],
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      state: { cases: [expect.objectContaining({ disposition: 'refute', resolution: 'resolved' })] },
+    });
     const deferStore = new RemediationCaseStore(await createProjectRoot(), FEATURE);
     await deferStore.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [durableAction()] } }));
-    const deferCase = { caseRef: 'defer-case', existingCaseId: 'case-1', disposition: 'defer' as const, priority: 'medium' as const, rationale: 'The remaining work is outside the plan.', confidence: 'medium' as const, effect: { kind: 'deferral' as const, title: 'Follow up', body: 'The change is outside this repair.', exclusionRationale: 'Outside the approved scope.' } };
-    await expect(reconcileRemediationCases(deferStore, { graph: graph(deferCase, [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', caseRef: 'defer-case' }]), recordedAt: '2026-08-30T13:00:00.000Z', generateId: generatedIds('defer-effect') }))
-      .resolves.toMatchObject({ ok: true, state: { cases: [expect.objectContaining({ disposition: 'defer', effect: { id: 'defer-effect', kind: 'deferral', status: 'reserved' } })] } });
+    const deferCase = {
+      caseRef: 'defer-case',
+      existingCaseId: 'case-1',
+      disposition: 'defer' as const,
+      priority: 'medium' as const,
+      rationale: 'The remaining work is outside the plan.',
+      confidence: 'medium' as const,
+      effect: {
+        kind: 'deferral' as const,
+        title: 'Follow up',
+        body: 'The change is outside this repair.',
+        exclusionRationale: 'Outside the approved scope.',
+      },
+    };
+    await expect(
+      reconcileRemediationCases(deferStore, {
+        graph: graph(deferCase, [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', caseRef: 'defer-case' }]),
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: generatedIds('defer-effect'),
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      state: {
+        cases: [
+          expect.objectContaining({
+            disposition: 'defer',
+            effect: { id: 'defer-effect', kind: 'deferral', status: 'reserved' },
+          }),
+        ],
+      },
+    });
   });
 
   it.each([
     ['an unattempted action case', durableAction(), [], 'illegal-disposition-transition'],
-    ['a reserved action effect', durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'reserved' } }), ['case-1'], 'illegal-disposition-transition'],
-    ['a failed action effect', durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'work order failed' } }), ['case-1'], 'illegal-disposition-transition'],
-    ['a deferred case', durableAction({ disposition: 'defer', sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }], effect: { id: 'effect-1', kind: 'deferral', status: 'applied', issueUrl: 'https://example.test/issues/1' } }), [], 'illegal-disposition-transition'],
-    ['a rejected case', durableAction({ disposition: 'reject', sources: [{ sourceId: 'testQuality:finding-1', outcome: 'rejected', recordedAt: RECORDED_AT }], effect: { kind: 'none' } }), [], 'illegal-disposition-transition'],
-    ['an already refuted case', durableAction({ disposition: 'refute', resolution: 'resolved', sources: [{ sourceId: 'testQuality:finding-1', outcome: 'refuted', recordedAt: RECORDED_AT }], effect: { kind: 'none' }, refutation: REFUTATION }), [], 'refutation-repeat'],
-  ] as const)('rejects a refutation bound to %s without changing durable state', async (_description, record, attemptedCaseIds, reason) => {
-    const projectRoot = await createProjectRoot();
-    const store = new RemediationCaseStore(projectRoot, FEATURE);
-    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [record] } }));
-    const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
+    [
+      'a reserved action effect',
+      durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'reserved' } }),
+      ['case-1'],
+      'illegal-disposition-transition',
+    ],
+    [
+      'a failed action effect',
+      durableAction({ effect: { id: 'effect-1', kind: 'action', status: 'failed', diagnostic: 'work order failed' } }),
+      ['case-1'],
+      'illegal-disposition-transition',
+    ],
+    [
+      'a deferred case',
+      durableAction({
+        disposition: 'defer',
+        sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }],
+        effect: { id: 'effect-1', kind: 'deferral', status: 'applied', issueUrl: 'https://example.test/issues/1' },
+      }),
+      [],
+      'illegal-disposition-transition',
+    ],
+    [
+      'a rejected case',
+      durableAction({
+        disposition: 'reject',
+        sources: [{ sourceId: 'testQuality:finding-1', outcome: 'rejected', recordedAt: RECORDED_AT }],
+        effect: { kind: 'none' },
+      }),
+      [],
+      'illegal-disposition-transition',
+    ],
+    [
+      'an already refuted case',
+      durableAction({
+        disposition: 'refute',
+        resolution: 'resolved',
+        sources: [{ sourceId: 'testQuality:finding-1', outcome: 'refuted', recordedAt: RECORDED_AT }],
+        effect: { kind: 'none' },
+        refutation: REFUTATION,
+      }),
+      [],
+      'refutation-repeat',
+    ],
+  ] as const)(
+    'rejects a refutation bound to %s without changing durable state',
+    async (_description, record, attemptedCaseIds, reason) => {
+      const projectRoot = await createProjectRoot();
+      const store = new RemediationCaseStore(projectRoot, FEATURE);
+      await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [record] } }));
+      const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
 
-    const result = await reconcileRemediationCases(store, {
-      graph: refuteGraph(), recordedAt: '2026-08-30T13:00:00.000Z',
-      generateId: () => 'must-not-be-used', attemptedCaseIds,
-    });
+      const result = await reconcileRemediationCases(store, {
+        graph: refuteGraph(),
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: () => 'must-not-be-used',
+        attemptedCaseIds,
+      });
 
-    expect([result, await readFile(remediationCaseStorePath(projectRoot), 'utf8')]).toEqual([
-      { ok: false, reason }, before,
-    ]);
-  });
+      expect([result, await readFile(remediationCaseStorePath(projectRoot), 'utf8')]).toEqual([
+        { ok: false, reason },
+        before,
+      ]);
+    },
+  );
 
   it('retains PRD widening history while reconciling a build-review case', async () => {
     const projectRoot = await createProjectRoot();
@@ -1020,13 +1653,18 @@ describe('remediation case reconciler', () => {
     await store.mutate(async (state) => ({
       value: undefined,
       nextState: {
-        version: 'v2', feature: state.feature, cases: state.cases,
-        prdWideningCases: [PRD_WIDENING_CASE], suppressions: state.suppressions ?? [],
+        version: 'v2',
+        feature: state.feature,
+        cases: state.cases,
+        prdWideningCases: [PRD_WIDENING_CASE],
+        suppressions: state.suppressions ?? [],
       },
     }));
 
     const result = await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
+      graph: graph(ACTION_CASE),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-1', 'effect-1'),
     });
 
     expect(result).toMatchObject({ ok: true, state: { prdWideningCases: [PRD_WIDENING_CASE] } });
@@ -1040,7 +1678,9 @@ describe('remediation case reconciler', () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
+      graph: graph(ACTION_CASE),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-1', 'effect-1'),
     });
     // Attempt evidence exists only once the action effect applied and its work
     // order was published; mirror that durable shape before attempting.
@@ -1048,9 +1688,19 @@ describe('remediation case reconciler', () => {
       value: null,
       nextState: {
         ...state,
-        cases: state.cases.map((record) => record.id === 'case-1' && record.effect.kind === 'action'
-          ? { ...record, effect: { id: record.effect.id, kind: 'action' as const, status: 'applied' as const, workOrderId: 'order-1' } }
-          : record),
+        cases: state.cases.map((record) =>
+          record.id === 'case-1' && record.effect.kind === 'action'
+            ? {
+                ...record,
+                effect: {
+                  id: record.effect.id,
+                  kind: 'action' as const,
+                  status: 'applied' as const,
+                  workOrderId: 'order-1',
+                },
+              }
+            : record,
+        ),
       },
     }));
 
@@ -1067,55 +1717,91 @@ describe('remediation case reconciler', () => {
   });
 
   // Covers: task:16, task:rem-as-built-R16a
-  it.each(['reserved', 'failed'] as const)('retires an attempted absent action case with a %s effect on a healthy lap', async (status) => {
-    const projectRoot = await createProjectRoot();
-    const store = new RemediationCaseStore(projectRoot, FEATURE);
-    await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
-    });
-    await store.mutate(async (state) => ({
-      value: null,
-      nextState: {
-        ...state,
-        cases: state.cases.map((record) => record.id === 'case-1' && record.effect.kind === 'action'
-          ? {
-            ...record,
-            effect: status === 'reserved'
-              ? { id: record.effect.id, kind: 'action' as const, status: 'reserved' as const }
-              : { id: record.effect.id, kind: 'action' as const, status: 'failed' as const, diagnostic: 'charge failed' },
-          }
-          : record),
-      },
-    }));
+  it.each(['reserved', 'failed'] as const)(
+    'retires an attempted absent action case with a %s effect on a healthy lap',
+    async (status) => {
+      const projectRoot = await createProjectRoot();
+      const store = new RemediationCaseStore(projectRoot, FEATURE);
+      await reconcileRemediationCases(store, {
+        graph: graph(ACTION_CASE),
+        recordedAt: RECORDED_AT,
+        generateId: generatedIds('case-1', 'effect-1'),
+      });
+      await store.mutate(async (state) => ({
+        value: null,
+        nextState: {
+          ...state,
+          cases: state.cases.map((record) =>
+            record.id === 'case-1' && record.effect.kind === 'action'
+              ? {
+                  ...record,
+                  effect:
+                    status === 'reserved'
+                      ? { id: record.effect.id, kind: 'action' as const, status: 'reserved' as const }
+                      : {
+                          id: record.effect.id,
+                          kind: 'action' as const,
+                          status: 'failed' as const,
+                          diagnostic: 'charge failed',
+                        },
+                }
+              : record,
+          ),
+        },
+      }));
 
-    const result = await reconcileRemediationCases(store, {
-      graph: { sourceOutcomes: [], cases: [] },
-      recordedAt: '2026-08-30T13:00:00.000Z',
-      generateId: () => 'must-not-be-used',
-      attemptedCaseIds: ['case-1'],
-      mechanicallyHealthy: true,
-      lapId: 'lap-settlement',
-    });
+      const result = await reconcileRemediationCases(store, {
+        graph: { sourceOutcomes: [], cases: [] },
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: () => 'must-not-be-used',
+        attemptedCaseIds: ['case-1'],
+        mechanicallyHealthy: true,
+        lapId: 'lap-settlement',
+      });
 
-    expect(result).toMatchObject({ ok: true, state: { cases: [{
-      id: 'case-1', resolution: 'resolved', effect: {
-        status: 'failed', diagnostic: status === 'reserved'
-          ? 'retired: every source operator-accepted or no longer raised'
-          : 'charge failed',
-      },
-    }] }, resolvedAbsentCaseIds: ['case-1'] });
-    expect(result).toMatchObject({ state: { outbox: [expect.objectContaining({
-      eventId: expect.any(String), event: expect.objectContaining({
-        type: 'remediation_case_reconciled', caseId: 'case-1', resolution: 'resolved',
-      }),
-    })] } });
-  });
+      expect(result).toMatchObject({
+        ok: true,
+        state: {
+          cases: [
+            {
+              id: 'case-1',
+              resolution: 'resolved',
+              effect: {
+                status: 'failed',
+                diagnostic:
+                  status === 'reserved'
+                    ? 'retired: every source operator-accepted or no longer raised'
+                    : 'charge failed',
+              },
+            },
+          ],
+        },
+        resolvedAbsentCaseIds: ['case-1'],
+      });
+      expect(result).toMatchObject({
+        state: {
+          outbox: [
+            expect.objectContaining({
+              eventId: expect.any(String),
+              event: expect.objectContaining({
+                type: 'remediation_case_reconciled',
+                caseId: 'case-1',
+                resolution: 'resolved',
+              }),
+            }),
+          ],
+        },
+      });
+    },
+  );
 
   it('keeps an absent open action case open without recorded BUILD attempt evidence', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
+      graph: graph(ACTION_CASE),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-1', 'effect-1'),
     });
 
     const result = await reconcileRemediationCases(store, {
@@ -1127,41 +1813,52 @@ describe('remediation case reconciler', () => {
     expect(result).toMatchObject({ ok: true, state: { cases: [{ id: 'case-1', resolution: 'open' }] } });
   });
 
-  it.each(['reserved', 'failed'] as const)('keeps an absent open non-action case with a %s effect open on a clean settlement', async (status) => {
-    const projectRoot = await createProjectRoot();
-    const store = new RemediationCaseStore(projectRoot, FEATURE);
-    const seeded = await store.mutate(async (state) => ({
-      value: null,
-      nextState: {
-        ...state,
-        cases: [{
-          id: 'case-deferred', domain: 'build_review', disposition: 'defer', priority: 'low', confidence: 'high',
-          rationale: 'Belongs outside this feature.', resolution: 'open',
-          sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }],
-          effect: status === 'reserved'
-            ? { id: 'effect-deferred', kind: 'deferral', status }
-            : { id: 'effect-deferred', kind: 'deferral', status, diagnostic: 'tracker unavailable' },
-        }],
-      },
-    }));
-    expect(seeded.ok).toBe(true);
+  it.each(['reserved', 'failed'] as const)(
+    'keeps an absent open non-action case with a %s effect open on a clean settlement',
+    async (status) => {
+      const projectRoot = await createProjectRoot();
+      const store = new RemediationCaseStore(projectRoot, FEATURE);
+      const seeded = await store.mutate(async (state) => ({
+        value: null,
+        nextState: {
+          ...state,
+          cases: [
+            {
+              id: 'case-deferred',
+              domain: 'build_review',
+              disposition: 'defer',
+              priority: 'low',
+              confidence: 'high',
+              rationale: 'Belongs outside this feature.',
+              resolution: 'open',
+              sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }],
+              effect:
+                status === 'reserved'
+                  ? { id: 'effect-deferred', kind: 'deferral', status }
+                  : { id: 'effect-deferred', kind: 'deferral', status, diagnostic: 'tracker unavailable' },
+            },
+          ],
+        },
+      }));
+      expect(seeded.ok).toBe(true);
 
-    const result = await reconcileRemediationCases(store, {
-      graph: { sourceOutcomes: [], cases: [] },
-      recordedAt: '2026-08-30T13:00:00.000Z',
-      generateId: () => 'must-not-be-used',
-      mechanicallyHealthy: true,
-      resolveAbsentOpenNonActionCases: true,
-    });
+      const result = await reconcileRemediationCases(store, {
+        graph: { sourceOutcomes: [], cases: [] },
+        recordedAt: '2026-08-30T13:00:00.000Z',
+        generateId: () => 'must-not-be-used',
+        mechanicallyHealthy: true,
+        resolveAbsentOpenNonActionCases: true,
+      });
 
-    // Shared effect-status test: a reserved/failed effect is durable
-    // unfinished evidence and must never resolve by benign absence into PASS.
-    expect(result).toMatchObject({
-      ok: true,
-      state: { cases: [{ id: 'case-deferred', resolution: 'open' }] },
-      resolvedAbsentCaseIds: [],
-    });
-  });
+      // Shared effect-status test: a reserved/failed effect is durable
+      // unfinished evidence and must never resolve by benign absence into PASS.
+      expect(result).toMatchObject({
+        ok: true,
+        state: { cases: [{ id: 'case-deferred', resolution: 'open' }] },
+        resolvedAbsentCaseIds: [],
+      });
+    },
+  );
 
   it('still settles an absent open non-action case whose deferral effect applied', async () => {
     const projectRoot = await createProjectRoot();
@@ -1170,12 +1867,24 @@ describe('remediation case reconciler', () => {
       value: null,
       nextState: {
         ...state,
-        cases: [{
-          id: 'case-deferred', domain: 'build_review', disposition: 'defer', priority: 'low', confidence: 'high',
-          rationale: 'Belongs outside this feature.', resolution: 'open',
-          sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }],
-          effect: { id: 'effect-deferred', kind: 'deferral', status: 'applied', issueUrl: 'https://example.test/issues/1' },
-        }],
+        cases: [
+          {
+            id: 'case-deferred',
+            domain: 'build_review',
+            disposition: 'defer',
+            priority: 'low',
+            confidence: 'high',
+            rationale: 'Belongs outside this feature.',
+            resolution: 'open',
+            sources: [{ sourceId: 'testQuality:finding-1', outcome: 'deferred', recordedAt: RECORDED_AT }],
+            effect: {
+              id: 'effect-deferred',
+              kind: 'deferral',
+              status: 'applied',
+              issueUrl: 'https://example.test/issues/1',
+            },
+          },
+        ],
       },
     }));
     expect(seeded.ok).toBe(true);
@@ -1198,41 +1907,54 @@ describe('remediation case reconciler', () => {
   it.each([
     ['unknown', 'missing-case', undefined, 'unknown-case-binding'],
     ['foreign', 'foreign-case', ['foreign-case'], 'foreign-case-binding'],
-  ] as const)('rejects a %s existing case binding without mutating the store', async (_name, existingCaseId, foreignCaseIds, reason) => {
-    const projectRoot = await createProjectRoot();
-    const store = new RemediationCaseStore(projectRoot, FEATURE);
-    const before = await readFile(remediationCaseStorePath(projectRoot)).catch(() => 'missing');
+  ] as const)(
+    'rejects a %s existing case binding without mutating the store',
+    async (_name, existingCaseId, foreignCaseIds, reason) => {
+      const projectRoot = await createProjectRoot();
+      const store = new RemediationCaseStore(projectRoot, FEATURE);
+      const before = await readFile(remediationCaseStorePath(projectRoot)).catch(() => 'missing');
 
-    const result = await reconcileRemediationCases(store, {
-      graph: graph({ ...ACTION_CASE, existingCaseId }),
-      recordedAt: RECORDED_AT,
-      generateId: () => 'must-not-be-used',
-      foreignCaseIds,
-    });
+      const result = await reconcileRemediationCases(store, {
+        graph: graph({ ...ACTION_CASE, existingCaseId }),
+        recordedAt: RECORDED_AT,
+        generateId: () => 'must-not-be-used',
+        foreignCaseIds,
+      });
 
-    expect([result, await readFile(remediationCaseStorePath(projectRoot)).catch(() => 'missing')]).toEqual([
-      { ok: false, reason }, before,
-    ]);
-  });
+      expect([result, await readFile(remediationCaseStorePath(projectRoot)).catch(() => 'missing')]).toEqual([
+        { ok: false, reason },
+        before,
+      ]);
+    },
+  );
 
   it('rejects an illegal disposition transition without deleting historical source traces', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
+      graph: graph(ACTION_CASE),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-1', 'effect-1'),
     });
     const before = await readFile(remediationCaseStorePath(projectRoot), 'utf8');
 
     const result = await reconcileRemediationCases(store, {
       graph: graph({
-        caseRef: 'wrong-transition', existingCaseId: 'case-1', disposition: 'reject', priority: 'low',
-        rationale: 'This should not replace the durable disposition.', confidence: 'low', effect: { kind: 'none' },
+        caseRef: 'wrong-transition',
+        existingCaseId: 'case-1',
+        disposition: 'reject',
+        priority: 'low',
+        rationale: 'This should not replace the durable disposition.',
+        confidence: 'low',
+        effect: { kind: 'none' },
       }),
-      recordedAt: '2026-08-30T13:00:00.000Z', generateId: () => 'must-not-be-used',
+      recordedAt: '2026-08-30T13:00:00.000Z',
+      generateId: () => 'must-not-be-used',
     });
 
     expect([result, await readFile(remediationCaseStorePath(projectRoot), 'utf8')]).toEqual([
-      { ok: false, reason: 'illegal-disposition-transition' }, before,
+      { ok: false, reason: 'illegal-disposition-transition' },
+      before,
     ]);
   });
   it.each([
@@ -1242,21 +1964,32 @@ describe('remediation case reconciler', () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     const first = await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
+      graph: graph(ACTION_CASE),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-1', 'effect-1'),
     });
     // A crash between the store write and the coordinator's next step replays
     // the identical judgement under the same lease.
     const second = await reconcileRemediationCases(store, {
-      graph: graph(replayedCase), recordedAt: '2026-08-30T12:05:00.000Z', generateId: generatedIds('case-2', 'effect-2'),
+      graph: graph(replayedCase),
+      recordedAt: '2026-08-30T12:05:00.000Z',
+      generateId: generatedIds('case-2', 'effect-2'),
     });
 
     expect(first.ok && first.state.cases).toHaveLength(1);
-    expect(second.ok && second.state.cases).toEqual([{
-      id: 'case-1', domain: 'build_review', disposition: 'act', priority: 'high',
-      rationale: ACTION_CASE.rationale, confidence: 'high', resolution: 'open',
-      sources: [{ sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT }],
-      effect: { id: 'effect-1', kind: 'action', status: 'reserved' },
-    }]);
+    expect(second.ok && second.state.cases).toEqual([
+      {
+        id: 'case-1',
+        domain: 'build_review',
+        disposition: 'act',
+        priority: 'high',
+        rationale: ACTION_CASE.rationale,
+        confidence: 'high',
+        resolution: 'open',
+        sources: [{ sourceId: 'testQuality:finding-1', outcome: 'acted', recordedAt: RECORDED_AT }],
+        effect: { id: 'effect-1', kind: 'action', status: 'reserved' },
+      },
+    ]);
     expect(second.ok && second.caseIdsByRef.get('new-action')).toBe('case-1');
   });
 
@@ -1265,13 +1998,15 @@ describe('remediation case reconciler', () => {
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     // `mutate` is the store's only write seam; seeding goes through it too.
     const seeded = await store.mutate(async () => ({
-      value: null, nextState: { version: 'v1' as const, feature: FEATURE, cases: [durableAction()] },
+      value: null,
+      nextState: { version: 'v1' as const, feature: FEATURE, cases: [durableAction()] },
     }));
     if (!seeded.ok) throw new Error(`case-store seed failed: ${seeded.reason}`);
 
     const result = await reconcileRemediationCases(store, {
       graph: graph({ ...ACTION_CASE, caseRef: 'bound', existingCaseId: 'case-1' } as never),
-      recordedAt: RECORDED_AT, generateId: generatedIds('unused'),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('unused'),
     });
 
     expect(result.ok && [...result.caseIdsByRef]).toEqual([['bound', 'case-1']]);
@@ -1281,14 +2016,18 @@ describe('remediation case reconciler', () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);
     await reconcileRemediationCases(store, {
-      graph: graph(ACTION_CASE), recordedAt: RECORDED_AT, generateId: generatedIds('case-1', 'effect-1'),
+      graph: graph(ACTION_CASE),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-1', 'effect-1'),
     });
 
     const distinct = await reconcileRemediationCases(store, {
-      graph: graph({ ...ACTION_CASE, caseRef: 'later-action' } as never, [
-        { sourceId: 'testQuality:finding-2', outcome: 'acted', caseRef: 'later-action' },
-      ] as never),
-      recordedAt: '2026-08-30T12:05:00.000Z', generateId: generatedIds('case-2', 'effect-2'),
+      graph: graph(
+        { ...ACTION_CASE, caseRef: 'later-action' } as never,
+        [{ sourceId: 'testQuality:finding-2', outcome: 'acted', caseRef: 'later-action' }] as never,
+      ),
+      recordedAt: '2026-08-30T12:05:00.000Z',
+      generateId: generatedIds('case-2', 'effect-2'),
     });
 
     expect(distinct.ok && distinct.state.cases.map((record) => record.id)).toEqual(['case-1', 'case-2']);

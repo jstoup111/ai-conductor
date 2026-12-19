@@ -38,10 +38,13 @@ export interface ReconcileRemediationCasesInput {
    * A judge-approved narrowing of an attempted open action.  The successor is
    * minted under the same store lease as retirement of its former owner.
    */
-  readonly transfersByCaseRef?: ReadonlyMap<string, {
-    readonly predecessorCaseId: string;
-    readonly liveSourceIds: readonly string[];
-  }>;
+  readonly transfersByCaseRef?: ReadonlyMap<
+    string,
+    {
+      readonly predecessorCaseId: string;
+      readonly liveSourceIds: readonly string[];
+    }
+  >;
   /** An attempted applied effect may settle on a normal adjudication lap, never a missing-order PASS. */
   readonly allowAppliedByAbsence?: boolean;
   /** The occurrence lap for any absence retirement performed in this mutation. */
@@ -57,10 +60,13 @@ export interface ReconcileRemediationCasesInput {
    * Coordinator-selected repair provenance. Exact source ownership still wins;
    * this data is used only for an unbound act with no exact owner.
    */
-  readonly provenanceByCaseRef?: ReadonlyMap<string, {
-    readonly selectedCaseId: string;
-    readonly candidateCaseIds: readonly string[];
-  }>;
+  readonly provenanceByCaseRef?: ReadonlyMap<
+    string,
+    {
+      readonly selectedCaseId: string;
+      readonly candidateCaseIds: readonly string[];
+    }
+  >;
 }
 
 export type RemediationCaseReconciliationRejection =
@@ -92,11 +98,11 @@ export type ReconcileRemediationCasesResult =
     }
   | { readonly ok: false; readonly reason: RemediationCaseReconciliationRejection }
   | {
-    readonly ok: false;
-    readonly reason: 'store-failure';
-    readonly storeReason: RemediationCaseStoreFailureReason;
-    readonly violation?: RemediationCaseTransitionViolation;
-  };
+      readonly ok: false;
+      readonly reason: 'store-failure';
+      readonly storeReason: RemediationCaseStoreFailureReason;
+      readonly violation?: RemediationCaseTransitionViolation;
+    };
 
 /** Explicit durable bindings, never prose similarity or tree movement, decide reuse. */
 export type RemediationCaseReuseDisposition = 'resume' | 'reuse' | 'halt-repeat' | 'halt-regression' | 'carry';
@@ -108,7 +114,13 @@ export interface RemediationCaseCarryInput {
 
 export type BindableRemediationCaseDisposition = Exclude<RemediationCaseRow['disposition'], 'escalate'>;
 
-const ALL_BINDABLE_DISPOSITIONS = ['act', 'advisory', 'defer', 'refute', 'reject'] as const satisfies readonly BindableRemediationCaseDisposition[];
+const ALL_BINDABLE_DISPOSITIONS = [
+  'act',
+  'advisory',
+  'defer',
+  'refute',
+  'reject',
+] as const satisfies readonly BindableRemediationCaseDisposition[];
 
 /**
  * The engine-owned transition vocabulary for a binding to durable case state.
@@ -144,10 +156,12 @@ export function isCarryEligibleRemediationCase(
   if (record.transferredTo !== undefined) return false;
   if (record.operatorResolution) return true;
   const origins = record.operatorAcceptance?.origins;
-  return record.resolution === 'resolved'
-    && origins !== undefined
-    && origins.length > 0
-    && origins.every((origin) => effectiveAcceptedSourceIds.has(origin.sourceId) && origin.lapId !== currentLapId);
+  return (
+    record.resolution === 'resolved' &&
+    origins !== undefined &&
+    origins.length > 0 &&
+    origins.every((origin) => effectiveAcceptedSourceIds.has(origin.sourceId) && origin.lapId !== currentLapId)
+  );
 }
 
 /**
@@ -174,22 +188,34 @@ export function retiresOpenBuildReviewCase(
   // non-actions have no autonomous effect to retire, so absence may settle
   // only the caller's explicit, mechanically-healthy non-action lane.
   if (record.disposition !== 'act' || record.effect.kind !== 'action') {
-    return input.mechanicallyHealthy
-      && input.resolveAbsentOpenNonActionCases === true
-      && input.referenced !== true
-      && record.disposition !== 'escalate'
-      && (record.effect.kind === 'none' || record.effect.status === 'applied');
+    return (
+      input.mechanicallyHealthy &&
+      input.resolveAbsentOpenNonActionCases === true &&
+      input.referenced !== true &&
+      record.disposition !== 'escalate' &&
+      (record.effect.kind === 'none' || record.effect.status === 'applied')
+    );
   }
   // Historical origins are attribution, not evergreen authority. An origin
   // participates only while it remains effective in this lap.
-  const originSourceIds = new Set((record.operatorAcceptance?.origins ?? [])
-    .filter((origin) => input.effectiveAcceptedSourceIds.has(origin.sourceId))
-    .map((origin) => origin.sourceId));
-  const covered = record.sources.length > 0 && record.sources.every((source) =>
-    input.effectiveAcceptedSourceIds.has(source.sourceId) || originSourceIds.has(source.sourceId) || source.outcome === 'carried');
+  const originSourceIds = new Set(
+    (record.operatorAcceptance?.origins ?? [])
+      .filter((origin) => input.effectiveAcceptedSourceIds.has(origin.sourceId))
+      .map((origin) => origin.sourceId),
+  );
+  const covered =
+    record.sources.length > 0 &&
+    record.sources.every(
+      (source) =>
+        input.effectiveAcceptedSourceIds.has(source.sourceId) ||
+        originSourceIds.has(source.sourceId) ||
+        source.outcome === 'carried',
+    );
   if (covered) return true;
-  const absent = input.mechanicallyHealthy &&
-    (record.effect.status === 'failed' || record.effect.status === 'reserved' ||
+  const absent =
+    input.mechanicallyHealthy &&
+    (record.effect.status === 'failed' ||
+      record.effect.status === 'reserved' ||
       (record.effect.status === 'applied' && input.allowAppliedByAbsence === true)) &&
     record.sources.every((source) => !input.liveSourceIds.has(source.sourceId));
   return absent;
@@ -237,7 +263,8 @@ function isDurableId(value: string): boolean {
 }
 
 function effectFor(caseRow: RemediationCaseRow, id: string | undefined): RemediationCaseEffect {
-  if (caseRow.disposition === 'reject' || caseRow.disposition === 'advisory' || caseRow.disposition === 'escalate') return { kind: 'none' };
+  if (caseRow.disposition === 'reject' || caseRow.disposition === 'advisory' || caseRow.disposition === 'escalate')
+    return { kind: 'none' };
   return caseRow.disposition === 'act'
     ? { id: id!, kind: 'action', status: 'reserved' }
     : { id: id!, kind: 'deferral', status: 'reserved' };
@@ -264,7 +291,9 @@ function convergedCaseFor(
     // its engine-owned source identities and outcomes match exactly.  This is
     // intentionally narrower than semantic equivalence: a policy digest is
     // inside a custom finding id, so a policy update cannot reuse this row.
-    const settledNonAction = record.resolution === 'resolved' && record.disposition !== 'act' &&
+    const settledNonAction =
+      record.resolution === 'resolved' &&
+      record.disposition !== 'act' &&
       (record.effect.kind === 'none' || record.effect.status === 'applied');
     if (claimed.has(record.id) || (record.resolution !== 'open' && !settledNonAction)) return false;
     if (record.disposition !== proposed.case.disposition) return false;
@@ -288,10 +317,7 @@ function takeId(generateId: () => string, usedIds: Set<string>): string | Remedi
   return id;
 }
 
-function reconcileState(
-  state: RemediationCaseStoreState,
-  input: ReconcileRemediationCasesInput,
-): Reconciliation {
+function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemediationCasesInput): Reconciliation {
   const foreignIds = new Set(input.foreignCaseIds ?? []);
   const attemptedIds = new Set(input.attemptedCaseIds ?? []);
   const carriedCaseRefs = new Set(input.carry?.caseRefs ?? []);
@@ -318,36 +344,47 @@ function reconcileState(
         const proposedSourceIds = new Set(sources.map((source) => source.sourceId));
         const liveSourceIds = new Set(transfer.liveSourceIds);
         const acceptedSourceIds = input.effectiveAcceptedSourceIds ?? new Set<string>();
-        const existingSuccessor = state.cases.find((record) =>
-          record.recurrenceOf?.includes(transfer.predecessorCaseId) && record.resolution === 'open' &&
-          record.disposition === 'act' && record.sources.length === sources.length &&
-          sources.every((source) => record.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome)),
+        const existingSuccessor = state.cases.find(
+          (record) =>
+            record.recurrenceOf?.includes(transfer.predecessorCaseId) &&
+            record.resolution === 'open' &&
+            record.disposition === 'act' &&
+            record.sources.length === sources.length &&
+            sources.every((source) =>
+              record.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome),
+            ),
         );
         if (existingSuccessor && predecessor?.transferredTo === existingSuccessor.id) {
           caseIdsByRef.set(caseRow.caseRef, existingSuccessor.id);
           continue;
         }
-        const valid = predecessor !== undefined
-          && predecessor.domain === 'build_review'
-          && predecessor.disposition === 'act'
-          && predecessor.resolution === 'open'
-          && predecessor.effect.kind === 'action'
-          && predecessor.effect.status === 'applied'
-          && attemptedIds.has(predecessor.id)
-          && predecessor.transferredTo === undefined
-          && transfer.predecessorCaseId !== caseRow.caseRef
-          && caseRow.disposition === 'act'
-          && predecessor.sources.every((source) =>
-            acceptedSourceIds.has(source.sourceId)
-              || (input.mechanicallyHealthy === true && !liveSourceIds.has(source.sourceId))
-              || proposedSourceIds.has(source.sourceId),
-          )
-          && [...proposedSourceIds].every((sourceId) => liveSourceIds.has(sourceId));
-        if (!valid || referencedExisting.has(transfer.predecessorCaseId)) return { ok: false, reason: 'invalid-transfer' };
+        const valid =
+          predecessor !== undefined &&
+          predecessor.domain === 'build_review' &&
+          predecessor.disposition === 'act' &&
+          predecessor.resolution === 'open' &&
+          predecessor.effect.kind === 'action' &&
+          predecessor.effect.status === 'applied' &&
+          attemptedIds.has(predecessor.id) &&
+          predecessor.transferredTo === undefined &&
+          transfer.predecessorCaseId !== caseRow.caseRef &&
+          caseRow.disposition === 'act' &&
+          predecessor.sources.every(
+            (source) =>
+              acceptedSourceIds.has(source.sourceId) ||
+              (input.mechanicallyHealthy === true && !liveSourceIds.has(source.sourceId)) ||
+              proposedSourceIds.has(source.sourceId),
+          ) &&
+          [...proposedSourceIds].every((sourceId) => liveSourceIds.has(sourceId));
+        if (!valid || referencedExisting.has(transfer.predecessorCaseId))
+          return { ok: false, reason: 'invalid-transfer' };
         // This is deliberately under the same lease as the successor reservation.
         // A coordinator-side preflight gives a useful halt, but a concurrent lap
         // may have consumed the last lineage slot since that read.
-        if (buildReviewRecurrenceLineage(state.cases, [predecessor.id]).appliedAttempts >= BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT) {
+        if (
+          buildReviewRecurrenceLineage(state.cases, [predecessor.id]).appliedAttempts >=
+          BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT
+        ) {
           return { ok: false, reason: 'recurrence-limit' };
         }
         const caseId = takeId(input.generateId, usedIds);
@@ -361,10 +398,20 @@ function reconcileState(
         caseIdsByRef.set(caseRow.caseRef, caseId);
         replacements.set(predecessor.id, { ...predecessor, resolution: 'resolved', transferredTo: caseId });
         additions.push({
-          id: caseId, domain: 'build_review', disposition: 'act', priority: caseRow.priority,
-          rationale: caseRow.rationale, confidence: caseRow.confidence, resolution: 'open',
-          sources: sources.map((source) => ({ sourceId: source.sourceId, outcome: source.outcome, recordedAt: input.recordedAt })),
-          effect: { id: effectId, kind: 'action', status: 'reserved' }, recurrenceOf: [predecessor.id],
+          id: caseId,
+          domain: 'build_review',
+          disposition: 'act',
+          priority: caseRow.priority,
+          rationale: caseRow.rationale,
+          confidence: caseRow.confidence,
+          resolution: 'open',
+          sources: sources.map((source) => ({
+            sourceId: source.sourceId,
+            outcome: source.outcome,
+            recordedAt: input.recordedAt,
+          })),
+          effect: { id: effectId, kind: 'action', status: 'reserved' },
+          recurrenceOf: [predecessor.id],
         });
         continue;
       }
@@ -379,38 +426,45 @@ function reconcileState(
       if (typeof caseId !== 'string' || caseId === 'id-generation-failed' || caseId === 'id-collision') {
         return { ok: false, reason: caseId };
       }
-      const effectId = caseRow.disposition === 'reject' || caseRow.disposition === 'advisory' || caseRow.disposition === 'escalate'
-        ? undefined
-        : takeId(input.generateId, usedIds);
+      const effectId =
+        caseRow.disposition === 'reject' || caseRow.disposition === 'advisory' || caseRow.disposition === 'escalate'
+          ? undefined
+          : takeId(input.generateId, usedIds);
       if (effectId === 'id-generation-failed' || effectId === 'id-collision') return { ok: false, reason: effectId };
-      const exactRecurrence = caseRow.disposition === 'act'
-        ? classifyBuildReviewRecurrence(
-          state.cases.filter((record) => record.transferredTo === undefined),
-          sources.map((source) => source.sourceId),
-          caseRow.distinctFrom ?? [],
-        )
-        : undefined;
+      const exactRecurrence =
+        caseRow.disposition === 'act'
+          ? classifyBuildReviewRecurrence(
+              state.cases.filter((record) => record.transferredTo === undefined),
+              sources.map((source) => source.sourceId),
+              caseRow.distinctFrom ?? [],
+            )
+          : undefined;
       const explicitOwner = input.recurrenceOwnersByCaseRef?.get(caseRow.caseRef);
-      const provenance = explicitOwner === undefined && exactRecurrence !== undefined && exactRecurrence.recurrenceOf.length === 0 && exactRecurrence.distinctFrom.length === 0
-        ? input.provenanceByCaseRef?.get(caseRow.caseRef)
-        : undefined;
-      const provenanceDistinctFrom = provenance === undefined
-        ? []
-        : (caseRow.distinctFrom ?? []).filter((entry) => provenance.candidateCaseIds.includes(entry.caseId));
-      const selectedProvenanceIsDistinct = provenance !== undefined &&
-        provenanceDistinctFrom.some((entry) => entry.caseId === provenance.selectedCaseId);
-      const recurrenceOf = exactRecurrence === undefined
-        ? []
-        : explicitOwner !== undefined
-          ? [...new Set([...exactRecurrence.recurrenceOf, explicitOwner])]
-          : exactRecurrence.recurrenceOf.length > 0
-            ? exactRecurrence.recurrenceOf
-          : provenance !== undefined && !selectedProvenanceIsDistinct
-            ? [provenance.selectedCaseId]
-            : [];
-      const distinctFrom = exactRecurrence === undefined
-        ? []
-        : [...exactRecurrence.distinctFrom, ...provenanceDistinctFrom];
+      const provenance =
+        explicitOwner === undefined &&
+        exactRecurrence !== undefined &&
+        exactRecurrence.recurrenceOf.length === 0 &&
+        exactRecurrence.distinctFrom.length === 0
+          ? input.provenanceByCaseRef?.get(caseRow.caseRef)
+          : undefined;
+      const provenanceDistinctFrom =
+        provenance === undefined
+          ? []
+          : (caseRow.distinctFrom ?? []).filter((entry) => provenance.candidateCaseIds.includes(entry.caseId));
+      const selectedProvenanceIsDistinct =
+        provenance !== undefined && provenanceDistinctFrom.some((entry) => entry.caseId === provenance.selectedCaseId);
+      const recurrenceOf =
+        exactRecurrence === undefined
+          ? []
+          : explicitOwner !== undefined
+            ? [...new Set([...exactRecurrence.recurrenceOf, explicitOwner])]
+            : exactRecurrence.recurrenceOf.length > 0
+              ? exactRecurrence.recurrenceOf
+              : provenance !== undefined && !selectedProvenanceIsDistinct
+                ? [provenance.selectedCaseId]
+                : [];
+      const distinctFrom =
+        exactRecurrence === undefined ? [] : [...exactRecurrence.distinctFrom, ...provenanceDistinctFrom];
       claimed.add(caseId);
       caseIdsByRef.set(caseRow.caseRef, caseId);
       additions.push({
@@ -449,33 +503,39 @@ function reconcileState(
     let admitsDeferral = false;
     let admitsActionRetry = false;
     if (!admitsCarry) {
-      if (caseRow.disposition !== 'escalate' && !bindableDispositions(existing, attemptedIds).includes(caseRow.disposition)) {
+      if (
+        caseRow.disposition !== 'escalate' &&
+        !bindableDispositions(existing, attemptedIds).includes(caseRow.disposition)
+      ) {
         return { ok: false, reason: 'illegal-disposition-transition' };
       }
-      admitsRefutation = caseRow.disposition === 'refute'
-        && existing.disposition === 'act'
-        && existing.resolution === 'open'
-        && attemptedIds.has(existing.id)
-        && existing.effect.kind === 'action'
-        && existing.effect.status === 'applied';
+      admitsRefutation =
+        caseRow.disposition === 'refute' &&
+        existing.disposition === 'act' &&
+        existing.resolution === 'open' &&
+        attemptedIds.has(existing.id) &&
+        existing.effect.kind === 'action' &&
+        existing.effect.status === 'applied';
       // An applied action whose finding comes back may be conclusively deferred:
       // the repair was tried, and the judge has found the remaining fix outside
       // the approved plan. Without this lane the only transitions off an applied
       // action are refutation or another action, and a legitimate follow-up
       // halted the feature as an illegal transition.
-      admitsDeferral = caseRow.disposition === 'defer'
-        && existing.disposition === 'act'
-        && existing.effect.kind === 'action'
-        && existing.effect.status === 'applied';
+      admitsDeferral =
+        caseRow.disposition === 'defer' &&
+        existing.disposition === 'act' &&
+        existing.effect.kind === 'action' &&
+        existing.effect.status === 'applied';
       // A failed action effect is terminal (for example charged past the
       // kickback budget), so no lap can apply it and the open case halted every
       // lap. Re-raising its finding as action reserves a fresh effect, which is
       // charged like any new action, so an exhausted budget still stops the lap.
-      admitsActionRetry = caseRow.disposition === 'act'
-        && existing.disposition === 'act'
-        && existing.resolution === 'open'
-        && existing.effect.kind === 'action'
-        && existing.effect.status === 'failed';
+      admitsActionRetry =
+        caseRow.disposition === 'act' &&
+        existing.disposition === 'act' &&
+        existing.resolution === 'open' &&
+        existing.effect.kind === 'action' &&
+        existing.effect.status === 'failed';
       if (caseRow.disposition === 'refute' && existing.refutation) return { ok: false, reason: 'refutation-repeat' };
     }
     referencedExisting.add(existingCaseId);
@@ -499,26 +559,34 @@ function reconcileState(
             eventId,
             occurredAt: input.recordedAt,
             event: {
-              type: 'build_review_acceptance_carried', eventId, feature: state.feature.feature,
-              lapId: input.carry!.lapId, sourceId: source.sourceId, caseId: existing.id,
+              type: 'build_review_acceptance_carried',
+              eventId,
+              feature: state.feature.feature,
+              lapId: input.carry!.lapId,
+              sourceId: source.sourceId,
+              caseId: existing.id,
               originSourceIds: origins.map((origin) => origin.sourceId),
               originLapIds: origins.map((origin) => origin.lapId),
             },
           });
-          appendedSources = appendedSources.map((link) => link.sourceId === source.sourceId
-            ? { ...link, outcome: 'carried', recordedAt: input.recordedAt }
-            : link);
+          appendedSources = appendedSources.map((link) =>
+            link.sourceId === source.sourceId ? { ...link, outcome: 'carried', recordedAt: input.recordedAt } : link,
+          );
           continue;
         }
         // An applied action may be conclusively refuted on a later attempted
         // lap. Preserve the source identity while changing its durable
         // outcome; adding a second link would violate the store's unique
         // source-id invariant.
-        if ((admitsRefutation && historical.outcome === 'acted' && source.outcome === 'refuted')
-          || (admitsDeferral && historical.outcome === 'acted' && source.outcome === 'deferred')) {
-          appendedSources = appendedSources.map((link) => link.sourceId === source.sourceId
-            ? { ...link, outcome: source.outcome, recordedAt: input.recordedAt }
-            : link);
+        if (
+          (admitsRefutation && historical.outcome === 'acted' && source.outcome === 'refuted') ||
+          (admitsDeferral && historical.outcome === 'acted' && source.outcome === 'deferred')
+        ) {
+          appendedSources = appendedSources.map((link) =>
+            link.sourceId === source.sourceId
+              ? { ...link, outcome: source.outcome, recordedAt: input.recordedAt }
+              : link,
+          );
           continue;
         }
         if (historical.outcome !== source.outcome) return { ok: false, reason: 'illegal-source-link' };
@@ -532,14 +600,22 @@ function reconcileState(
           eventId,
           occurredAt: input.recordedAt,
           event: {
-            type: 'build_review_acceptance_carried', eventId, feature: state.feature.feature,
-            lapId: input.carry!.lapId, sourceId: source.sourceId, caseId: existing.id,
+            type: 'build_review_acceptance_carried',
+            eventId,
+            feature: state.feature.feature,
+            lapId: input.carry!.lapId,
+            sourceId: source.sourceId,
+            caseId: existing.id,
             originSourceIds: origins.map((origin) => origin.sourceId),
             originLapIds: origins.map((origin) => origin.lapId),
           },
         });
       }
-      appendedSources.push({ sourceId: source.sourceId, outcome: admitsCarry ? 'carried' : source.outcome, recordedAt: input.recordedAt });
+      appendedSources.push({
+        sourceId: source.sourceId,
+        outcome: admitsCarry ? 'carried' : source.outcome,
+        recordedAt: input.recordedAt,
+      });
     }
     if (admitsCarry) {
       if (appendedSources.some((source, index) => source !== existing.sources[index])) {
@@ -556,7 +632,8 @@ function reconcileState(
         confidence: caseRow.confidence,
         resolution: 'resolved',
         sources: appendedSources,
-        effect: caseRow.effect.kind === 'none' ? { kind: 'none' } : { id: effectId!, kind: 'deferral', status: 'reserved' },
+        effect:
+          caseRow.effect.kind === 'none' ? { kind: 'none' } : { id: effectId!, kind: 'deferral', status: 'reserved' },
         refutation: caseRow.refutation!,
       });
     } else if (admitsDeferral) {
@@ -597,9 +674,9 @@ function reconcileState(
   // so would let the caller turn an unresolved current-outcome gap into PASS.
   // A later non-empty admitted graph remains the explicit re-evaluation lane.
   if (
-    input.resolveAbsentOpenNonActionCases
-    && input.graph.sourceOutcomes.length === 0
-    && state.cases.some((record) => record.resolution === 'open' && record.disposition === 'escalate')
+    input.resolveAbsentOpenNonActionCases &&
+    input.graph.sourceOutcomes.length === 0 &&
+    state.cases.some((record) => record.resolution === 'open' && record.disposition === 'escalate')
   ) {
     return { ok: false, reason: 'decision-stop-pending' };
   }
@@ -611,23 +688,33 @@ function reconcileState(
   const cases = state.cases.map((record) => {
     const replacement = replacements.get(record.id) ?? record;
     const referenced = referencedExisting.has(replacement.id);
-    const retires = !referenced && retiresOpenBuildReviewCase(replacement, {
-      liveSourceIds: input.liveSourceIds ?? new Set(input.graph.sourceOutcomes.map((source) => source.sourceId)),
-      effectiveAcceptedSourceIds: input.effectiveAcceptedSourceIds ?? new Set(),
-      mechanicallyHealthy: input.mechanicallyHealthy === true,
-      allowAppliedByAbsence: input.allowAppliedByAbsence,
-      resolveAbsentOpenNonActionCases: input.resolveAbsentOpenNonActionCases,
-      referenced,
-    });
+    const retires =
+      !referenced &&
+      retiresOpenBuildReviewCase(replacement, {
+        liveSourceIds: input.liveSourceIds ?? new Set(input.graph.sourceOutcomes.map((source) => source.sourceId)),
+        effectiveAcceptedSourceIds: input.effectiveAcceptedSourceIds ?? new Set(),
+        mechanicallyHealthy: input.mechanicallyHealthy === true,
+        allowAppliedByAbsence: input.allowAppliedByAbsence,
+        resolveAbsentOpenNonActionCases: input.resolveAbsentOpenNonActionCases,
+        referenced,
+      });
     if (retires && (attemptedIds.has(replacement.id) || replacement.disposition !== 'act')) {
       changed = true;
       resolvedAbsentCaseIds.push(replacement.id);
       if (input.lapId) {
         const eventId = randomUUID();
-        outbox.push({ eventId, occurredAt: input.recordedAt, event: {
-          type: 'remediation_case_reconciled', eventId, domain: 'build_review', lapId: input.lapId,
-          caseId: replacement.id, resolution: 'resolved',
-        } });
+        outbox.push({
+          eventId,
+          occurredAt: input.recordedAt,
+          event: {
+            type: 'remediation_case_reconciled',
+            eventId,
+            domain: 'build_review',
+            lapId: input.lapId,
+            caseId: replacement.id,
+            resolution: 'resolved',
+          },
+        });
       }
       return retireOpenBuildReviewCase(replacement);
     }
@@ -635,21 +722,36 @@ function reconcileState(
   });
   for (const record of cases) {
     const before = existingById.get(record.id);
-    if (!input.lapId || before?.resolution !== 'open' || record.resolution !== 'resolved' || resolvedAbsentCaseIds.includes(record.id)) continue;
+    if (
+      !input.lapId ||
+      before?.resolution !== 'open' ||
+      record.resolution !== 'resolved' ||
+      resolvedAbsentCaseIds.includes(record.id)
+    )
+      continue;
     const eventId = randomUUID();
-    outbox.push({ eventId, occurredAt: input.recordedAt, event: {
-      type: 'remediation_case_reconciled', eventId, domain: 'build_review', lapId: input.lapId,
-      caseId: record.id, resolution: 'resolved',
-    } });
+    outbox.push({
+      eventId,
+      occurredAt: input.recordedAt,
+      event: {
+        type: 'remediation_case_reconciled',
+        eventId,
+        domain: 'build_review',
+        lapId: input.lapId,
+        caseId: record.id,
+        resolution: 'resolved',
+      },
+    });
   }
   return {
     ok: true,
-    state: outbox.length > 0
-      ? (() => {
-          const upgraded = appendRemediationCaseOutbox(state, outbox[0]!);
-          return { ...upgraded, cases: [...cases, ...additions], outbox: [...upgraded.outbox, ...outbox.slice(1)] };
-        })()
-      : { ...state, cases: [...cases, ...additions] },
+    state:
+      outbox.length > 0
+        ? (() => {
+            const upgraded = appendRemediationCaseOutbox(state, outbox[0]!);
+            return { ...upgraded, cases: [...cases, ...additions], outbox: [...upgraded.outbox, ...outbox.slice(1)] };
+          })()
+        : { ...state, cases: [...cases, ...additions] },
     changed,
     caseIdsByRef,
     resolvedAbsentCaseIds,

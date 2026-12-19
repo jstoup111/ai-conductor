@@ -603,16 +603,30 @@ export async function applyBuildReviewActionEffects(input: {
     );
     const grants = pending.flatMap((record) => {
       const predecessor = record.recurrenceOf?.length === 1 ? record.recurrenceOf[0] : undefined;
-      if (!predecessor || !state.cases.some((candidate) => candidate.id === predecessor && candidate.transferredTo === record.id)) return [];
+      if (
+        !predecessor ||
+        !state.cases.some((candidate) => candidate.id === predecessor && candidate.transferredTo === record.id)
+      )
+        return [];
       const appliedAttempts = buildReviewRecurrenceLineage(applied.cases, [record.id]).appliedAttempts;
       const eventId = randomUUID();
-      return [{
-        eventId, occurredAt: new Date().toISOString(), event: {
-          type: 'remediation_effect_applied' as const, eventId, domain: 'build_review' as const,
-          lapId: input.lapId ?? '', caseId: record.id, effectId: record.effect.id,
-          effectKind: 'action' as const, boundCaseId: predecessor, appliedAttempts,
+      return [
+        {
+          eventId,
+          occurredAt: new Date().toISOString(),
+          event: {
+            type: 'remediation_effect_applied' as const,
+            eventId,
+            domain: 'build_review' as const,
+            lapId: input.lapId ?? '',
+            caseId: record.id,
+            effectId: record.effect.id,
+            effectKind: 'action' as const,
+            boundCaseId: predecessor,
+            appliedAttempts,
+          },
         },
-      }];
+      ];
     });
     const next = (() => {
       if (grants.length === 0) return applied;

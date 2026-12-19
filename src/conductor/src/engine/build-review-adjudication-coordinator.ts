@@ -1597,19 +1597,24 @@ export async function coordinateBuildReviewAdjudication(
   // `repeat` is a regression; a residual declaration (or no declaration) is a
   // fresh unbound recurrence whose durable predecessor remains explicit.
   const recurrenceOwnersByCaseRef = new Map<string, string>();
-  const transfersByCaseRef = new Map<string, { readonly predecessorCaseId: string; readonly liveSourceIds: readonly string[] }>();
+  const transfersByCaseRef = new Map<
+    string,
+    { readonly predecessorCaseId: string; readonly liveSourceIds: readonly string[] }
+  >();
   const reRaiseMetadataByCaseRef = new Map<string, { kind: 'residual-gap' | 'undeclared'; boundCaseId: string }>();
   const residualRebindRefs = new Set<string>();
   for (const proposed of admitted) {
     const boundId = proposed.case.existingCaseId;
     const bound = boundId === undefined ? undefined : priorCasesBeforeReconcile.get(boundId);
-    const resolvedResidual = proposed.case.disposition === 'act' &&
+    const resolvedResidual =
+      proposed.case.disposition === 'act' &&
       bound !== undefined &&
       classifyRemediationCaseReuse(bound, attempted, carryInput) === 'halt-regression' &&
       bound.effect.kind === 'action' &&
       bound.effect.status === 'applied' &&
       proposed.case.reRaise?.kind !== 'repeat';
-    const openResidual = proposed.case.disposition === 'act' &&
+    const openResidual =
+      proposed.case.disposition === 'act' &&
       bound !== undefined &&
       classifyRemediationCaseReuse(bound, attempted, carryInput) === 'halt-repeat' &&
       bound.effect.kind === 'action' &&
@@ -1853,9 +1858,14 @@ export async function coordinateBuildReviewAdjudication(
       const linkFailure = await recordHaltingBinding(proposed);
       if (linkFailure) return linkFailure;
       await input.emit?.({
-        type: 'remediation_semantic_repeat_halt', domain: 'build_review', lapId: input.aggregate.lapId,
-        caseId: owner.id, ...(owner.effect.kind === 'none' ? {} : { effectId: owner.effect.id }), reason: 'recurrence-limit',
-        lineageCaseIds: [...lineage.caseIds], appliedAttempts: lineage.appliedAttempts,
+        type: 'remediation_semantic_repeat_halt',
+        domain: 'build_review',
+        lapId: input.aggregate.lapId,
+        caseId: owner.id,
+        ...(owner.effect.kind === 'none' ? {} : { effectId: owner.effect.id }),
+        reason: 'recurrence-limit',
+        lineageCaseIds: [...lineage.caseIds],
+        appliedAttempts: lineage.appliedAttempts,
         reRaiseKind: 'residual-gap',
       });
       return failUnlessAccepted(
@@ -2139,7 +2149,13 @@ export async function coordinateBuildReviewAdjudication(
       await drainOutbox();
       for (const record of pendingActionEffects) {
         if (record.effect.kind !== 'action') continue;
-        if (record.recurrenceOf?.length === 1 && reconciled.state.cases.some((candidate) => candidate.id === record.recurrenceOf![0] && candidate.transferredTo === record.id)) continue;
+        if (
+          record.recurrenceOf?.length === 1 &&
+          reconciled.state.cases.some(
+            (candidate) => candidate.id === record.recurrenceOf![0] && candidate.transferredTo === record.id,
+          )
+        )
+          continue;
         await input.emit?.({
           type: 'remediation_effect_applied',
           domain: 'build_review',

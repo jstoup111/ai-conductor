@@ -23,7 +23,12 @@ import type { FullSuiteInspectionResult } from '../../src/engine/full-suite-veri
 import type { MetricsRecorder } from '../../src/engine/otel/metrics.js';
 import type { ChildId } from '../../src/engine/child-context.js';
 import type { GitRunner } from '../../src/engine/rebase.js';
-import type { ConductorEvent, ExecutionContext, ProviderAttemptEvent, RunPrDisposition } from '../../src/types/index.js';
+import type {
+  ConductorEvent,
+  ExecutionContext,
+  ProviderAttemptEvent,
+  RunPrDisposition,
+} from '../../src/types/index.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { parseRoundId } from '../../src/engine/routing/route-types.js';
 import { parseCommitSha } from '../../src/engine/restack/restack-types.js';
@@ -39,36 +44,72 @@ const ROUTING_CHILD = parseChildId(1)!;
 const ROUTING_ROUND = parseRoundId('r1')!;
 const ROUTING_CLOSURE = parseCommitSha('a'.repeat(40))!;
 
-function routingEvent(type: 'remediation_routed' | 'remediation_rerouted' | 'routed_repair_phase' | 'child_revalidated' | 'routing_round_superseded', eventId: string): ConductorEvent {
+function routingEvent(
+  type:
+    | 'remediation_routed'
+    | 'remediation_rerouted'
+    | 'routed_repair_phase'
+    | 'child_revalidated'
+    | 'routing_round_superseded',
+  eventId: string,
+): ConductorEvent {
   const occurredAt = '2026-10-12T00:00:00.000Z';
   switch (type) {
     case 'remediation_routed':
       return {
-        type, eventId, occurredAt, roundId: ROUTING_ROUND, kind: 'audit',
+        type,
+        eventId,
+        occurredAt,
+        roundId: ROUTING_ROUND,
+        kind: 'audit',
         items: [{ findingId: 'finding-1', owner: ROUTING_CHILD, host: ROUTING_CHILD, reason: 'task ownership' }],
         child: ROUTING_CHILD,
       };
     case 'remediation_rerouted':
       return {
-        type, eventId, occurredAt, roundId: ROUTING_ROUND, from: ROUTING_CHILD, to: ROUTING_CHILD,
-        evidence: 'prerequisite-paths', child: ROUTING_CHILD,
+        type,
+        eventId,
+        occurredAt,
+        roundId: ROUTING_ROUND,
+        from: ROUTING_CHILD,
+        to: ROUTING_CHILD,
+        evidence: 'prerequisite-paths',
+        child: ROUTING_CHILD,
       };
     case 'routed_repair_phase':
       return {
-        type, eventId, occurredAt, roundId: ROUTING_ROUND, host: ROUTING_CHILD,
-        phase: 'repairing', credit: true, child: ROUTING_CHILD,
+        type,
+        eventId,
+        occurredAt,
+        roundId: ROUTING_ROUND,
+        host: ROUTING_CHILD,
+        phase: 'repairing',
+        credit: true,
+        child: ROUTING_CHILD,
       };
     case 'child_revalidated':
       return {
-        type, eventId, occurredAt, child: ROUTING_CHILD, generation: 1,
-        closureSha: ROUTING_CLOSURE, outcome: 'passed',
+        type,
+        eventId,
+        occurredAt,
+        child: ROUTING_CHILD,
+        generation: 1,
+        closureSha: ROUTING_CLOSURE,
+        outcome: 'passed',
       };
     case 'routing_round_superseded':
       return {
-        type, eventId, occurredAt, roundId: ROUTING_ROUND, child: ROUTING_CHILD,
+        type,
+        eventId,
+        occurredAt,
+        roundId: ROUTING_ROUND,
+        child: ROUTING_CHILD,
         disposition: 'superseded',
-        supersededBy: parseRoundId('r2')!, droppedHosts: [ROUTING_CHILD],
-        findingIds: ['finding-1'], reason: 'stale audit round', operator: 'operator@example.test',
+        supersededBy: parseRoundId('r2')!,
+        droppedHosts: [ROUTING_CHILD],
+        findingIds: ['finding-1'],
+        reason: 'stale audit round',
+        operator: 'operator@example.test',
       };
   }
 }
@@ -78,19 +119,26 @@ function fakeGitForExcludedMarkerFile(): GitRunner {
     if (args[0] === 'remote') return { exitCode: 0, stdout: 'origin\n', stderr: '' };
     if (args[0] === 'symbolic-ref') return { exitCode: 0, stdout: 'refs/remotes/origin/main\n', stderr: '' };
     if (args[0] === 'ls-remote') return { exitCode: 0, stdout: 'base-tip123\trefs/heads/main\n', stderr: '' };
-    if (args[0] === 'rev-parse' && args[1] === 'refs/remotes/origin/main') return { exitCode: 0, stdout: 'base-tip123\n', stderr: '' };
-    if (args[0] === 'rev-parse' && args[1] === 'origin/main') return { exitCode: 0, stdout: 'base-tip123\n', stderr: '' };
+    if (args[0] === 'rev-parse' && args[1] === 'refs/remotes/origin/main')
+      return { exitCode: 0, stdout: 'base-tip123\n', stderr: '' };
+    if (args[0] === 'rev-parse' && args[1] === 'origin/main')
+      return { exitCode: 0, stdout: 'base-tip123\n', stderr: '' };
     if (args[0] === 'rev-parse' && args[1] === 'HEAD') return { exitCode: 0, stdout: 'head123\n', stderr: '' };
     if (args[0] === 'merge-base') return { exitCode: 0, stdout: 'base123\n', stderr: '' };
-    if (args[0] === 'diff' && args.includes('--name-status')) return { exitCode: 0, stdout: 'A\0tools/old_check.sh\0', stderr: '' };
+    if (args[0] === 'diff' && args.includes('--name-status'))
+      return { exitCode: 0, stdout: 'A\0tools/old_check.sh\0', stderr: '' };
     if (args[0] === 'ls-tree' && args.includes('base123')) return { exitCode: 0, stdout: '', stderr: '' };
-    if (args[0] === 'show' && args.some((arg) => arg === 'head123:tools/old_check.sh')) return { exitCode: 0, stdout: '# Covers: task:99\n', stderr: '' };
-    if (args[0] === 'show' && args[1]?.endsWith('.md')) return { exitCode: 0, stdout: '### Task 1: reviewed task\n', stderr: '' };
-    if (args[0] === 'diff') return {
-      exitCode: 0,
-      stdout: 'diff --git a/tools/old_check.sh b/tools/old_check.sh\n--- /dev/null\n+++ b/tools/old_check.sh\n+# Covers: task:99\n',
-      stderr: '',
-    };
+    if (args[0] === 'show' && args.some((arg) => arg === 'head123:tools/old_check.sh'))
+      return { exitCode: 0, stdout: '# Covers: task:99\n', stderr: '' };
+    if (args[0] === 'show' && args[1]?.endsWith('.md'))
+      return { exitCode: 0, stdout: '### Task 1: reviewed task\n', stderr: '' };
+    if (args[0] === 'diff')
+      return {
+        exitCode: 0,
+        stdout:
+          'diff --git a/tools/old_check.sh b/tools/old_check.sh\n--- /dev/null\n+++ b/tools/old_check.sh\n+# Covers: task:99\n',
+        stderr: '',
+      };
     return { exitCode: 1, stdout: '', stderr: '' };
   };
 }
@@ -110,7 +158,9 @@ describe('EventPersister', () => {
 
   it('flushes a fresh ledger read after joining an in-flight poll', async () => {
     const received: ConductorEvent[] = [];
-    emitter.on('github_operation_failed', (event) => { received.push(event); });
+    emitter.on('github_operation_failed', (event) => {
+      received.push(event);
+    });
     let releaseFirstRead: ((content: Buffer) => void) | undefined;
     let reads = 0;
     const tail = new CloseoutEventTail({
@@ -118,12 +168,21 @@ describe('EventPersister', () => {
       events: emitter,
       readLedger: vi.fn(() => {
         reads += 1;
-        if (reads === 1) return new Promise<Buffer>((resolve) => { releaseFirstRead = resolve; });
-        return Promise.resolve(Buffer.from(`${JSON.stringify({
-          type: 'github_operation_failed', operation: 'pull-request.edit',
-          target: { kind: 'pull-request', repository: 'owner/repo', number: 7 },
-          error: 'appended after first read', ts: '2026-10-25T00:00:00.000Z',
-        })}\n`));
+        if (reads === 1)
+          return new Promise<Buffer>((resolve) => {
+            releaseFirstRead = resolve;
+          });
+        return Promise.resolve(
+          Buffer.from(
+            `${JSON.stringify({
+              type: 'github_operation_failed',
+              operation: 'pull-request.edit',
+              target: { kind: 'pull-request', repository: 'owner/repo', number: 7 },
+              error: 'appended after first read',
+              ts: '2026-10-25T00:00:00.000Z',
+            })}\n`,
+          ),
+        );
       }),
     });
     const scope = startSessionEventTail(tempDir, emitter, undefined, tail);
@@ -167,13 +226,15 @@ describe('EventPersister', () => {
     const persister = new EventPersister(eventsPath, emitter);
     persister.start();
 
-    await expect(persistOnActiveEventSpine(emitter, routingEvent('routed_repair_phase', 'routing-outbox-1')))
-      .resolves.toBe('persisted');
+    await expect(
+      persistOnActiveEventSpine(emitter, routingEvent('routed_repair_phase', 'routing-outbox-1')),
+    ).resolves.toBe('persisted');
     persister.stop();
 
     expect(await readFile(eventsPath, 'utf8')).toContain('"eventId":"routing-outbox-1"');
-    await expect(persistOnActiveEventSpine(emitter, routingEvent('routed_repair_phase', 'routing-outbox-2')))
-      .rejects.toBeInstanceOf(EventPersistError);
+    await expect(
+      persistOnActiveEventSpine(emitter, routingEvent('routed_repair_phase', 'routing-outbox-2')),
+    ).rejects.toBeInstanceOf(EventPersistError);
   });
 
   it('persists coordinator-derived excluded marker files on a build-review scope summary', async () => {
@@ -188,28 +249,51 @@ describe('EventPersister', () => {
     });
     await coordinateBuildReviewRubrics({
       config: {
-        enabled: true, perTaskFloor: true, scopeContainmentEnforced: false, maxParallel: 1,
+        enabled: true,
+        perTaskFloor: true,
+        scopeContainmentEnforced: false,
+        maxParallel: 1,
         rubrics: {
           testQuality: {
-            enabled: true, max_projection_bytes: 1_048_576, llm_provider: 'codex', model: 'gpt-5.6-sol',
-            effort: 'medium', model_fallback_ladder: ['gpt-5.6-sol'], max_retries: 1, escalate: false, min_confidence: 0,
+            enabled: true,
+            max_projection_bytes: 1_048_576,
+            llm_provider: 'codex',
+            model: 'gpt-5.6-sol',
+            effort: 'medium',
+            model_fallback_ladder: ['gpt-5.6-sol'],
+            max_retries: 1,
+            escalate: false,
+            min_confidence: 0,
           },
           security: { enabled: false },
         },
       } as never,
       inputs,
       lapId: parseBuildReviewLapId('lap-excluded-marker')!,
-      engineIdentity: { engineStamp: 'test', skillDigests: { testQuality: { kind: 'resolved', digest: 'sha256:test' } } },
-      preflight: async () => { throw new Error('an empty scope must not preflight'); },
+      engineIdentity: {
+        engineStamp: 'test',
+        skillDigests: { testQuality: { kind: 'resolved', digest: 'sha256:test' } },
+      },
+      preflight: async () => {
+        throw new Error('an empty scope must not preflight');
+      },
       readCache: async () => undefined,
-      dispatchModel: async () => { throw new Error('an empty scope must not dispatch'); },
-      writeArtifact: async () => { throw new Error('an empty scope must not persist an artifact'); },
-      writeCache: async () => { throw new Error('an empty scope must not cache'); },
+      dispatchModel: async () => {
+        throw new Error('an empty scope must not dispatch');
+      },
+      writeArtifact: async () => {
+        throw new Error('an empty scope must not persist an artifact');
+      },
+      writeCache: async () => {
+        throw new Error('an empty scope must not cache');
+      },
       emit: (event) => emitter.emit(event),
     });
     persister.stop();
 
-    const scopeSummary = (await readFile(eventsPath, 'utf8')).trim().split('\n')
+    const scopeSummary = (await readFile(eventsPath, 'utf8'))
+      .trim()
+      .split('\n')
       .map((line) => JSON.parse(line))
       .find((event) => event.type === 'build_review_scope_summary');
     expect(scopeSummary).toMatchObject({
@@ -235,7 +319,10 @@ describe('EventPersister', () => {
     await emitter.emit(event);
     persister.stop();
 
-    const records = (await readFile(eventsPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    const records = (await readFile(eventsPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(records).toHaveLength(1);
     const { ts: _ts, ...record } = records[0];
     expect(record).toEqual(event);
@@ -257,18 +344,33 @@ describe('EventPersister', () => {
     persister.start();
 
     await emitter.emit({
-      type: 'session_command_refused', eventId: 'first-observation', sourceTime: '2026-10-02T12:00:00.000Z',
-      dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'feature', featureSlug: 'feature-a' }, subcommand: 'finish-record',
+      type: 'session_command_refused',
+      eventId: 'first-observation',
+      sourceTime: '2026-10-02T12:00:00.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'feature', featureSlug: 'feature-a' },
+      subcommand: 'finish-record',
     });
     await emitter.emit({
-      type: 'session_command_refused', eventId: 'second-observation', sourceTime: '2026-10-02T12:00:01.000Z',
-      dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'feature', featureSlug: 'feature-a' }, subcommand: 'finish-record',
+      type: 'session_command_refused',
+      eventId: 'second-observation',
+      sourceTime: '2026-10-02T12:00:01.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'feature', featureSlug: 'feature-a' },
+      subcommand: 'finish-record',
     });
     // The first append must be recognized from the in-memory update, not a
     // second full-ledger scan during the second producer delivery.
     await emitter.emit({
-      type: 'session_command_refused', eventId: 'first-observation', sourceTime: '2026-10-02T12:00:02.000Z',
-      dispatchId: 'dispatch-1', provider: 'codex', scope: { kind: 'feature', featureSlug: 'feature-a' }, subcommand: 'finish-record',
+      type: 'session_command_refused',
+      eventId: 'first-observation',
+      sourceTime: '2026-10-02T12:00:02.000Z',
+      dispatchId: 'dispatch-1',
+      provider: 'codex',
+      scope: { kind: 'feature', featureSlug: 'feature-a' },
+      subcommand: 'finish-record',
     });
     persister.stop();
 
@@ -371,19 +473,42 @@ describe('EventPersister', () => {
   it('deduplicates a replayed retry grant by stable id while ordinary effects still append', async () => {
     const persister = new EventPersister(eventsPath, emitter);
     const grant = {
-      type: 'remediation_effect_applied', eventId: 'retry-grant-1', domain: 'build_review', lapId: 'lap-2',
-      caseId: 'case-successor', boundCaseId: 'case-predecessor', effectId: 'effect-successor',
-      effectKind: 'action', appliedAttempts: 2,
+      type: 'remediation_effect_applied',
+      eventId: 'retry-grant-1',
+      domain: 'build_review',
+      lapId: 'lap-2',
+      caseId: 'case-successor',
+      boundCaseId: 'case-predecessor',
+      effectId: 'effect-successor',
+      effectKind: 'action',
+      appliedAttempts: 2,
     } as const satisfies ConductorEvent;
-    const ordinary = { type: 'remediation_effect_applied', domain: 'build_review', lapId: 'lap-2', caseId: 'case-ordinary', effectId: 'effect-ordinary', effectKind: 'action' } as const satisfies ConductorEvent;
+    const ordinary = {
+      type: 'remediation_effect_applied',
+      domain: 'build_review',
+      lapId: 'lap-2',
+      caseId: 'case-ordinary',
+      effectId: 'effect-ordinary',
+      effectKind: 'action',
+    } as const satisfies ConductorEvent;
 
     await expect(persister.persistDurably(grant)).resolves.toBe('persisted');
     await expect(persister.persistDurably(grant)).resolves.toBe('duplicate');
     await expect(persister.persistDurably(ordinary)).resolves.toBe('persisted');
 
-    const events = (await readFile(eventsPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    const events = (await readFile(eventsPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(events).toEqual([
-      expect.objectContaining({ eventId: 'retry-grant-1', boundCaseId: 'case-predecessor', caseId: 'case-successor', effectId: 'effect-successor', lapId: 'lap-2', appliedAttempts: 2 }),
+      expect.objectContaining({
+        eventId: 'retry-grant-1',
+        boundCaseId: 'case-predecessor',
+        caseId: 'case-successor',
+        effectId: 'effect-successor',
+        lapId: 'lap-2',
+        appliedAttempts: 2,
+      }),
       expect.objectContaining({ caseId: 'case-ordinary', effectId: 'effect-ordinary' }),
     ]);
   });
@@ -420,11 +545,14 @@ describe('EventPersister', () => {
   it('rejects persistDurably with EventPersistError when the injected append fails', async () => {
     const appendFailure = new Error('injected append failure');
     const persister = new EventPersister(eventsPath, emitter, undefined, {
-      appendFile: () => { throw appendFailure; },
+      appendFile: () => {
+        throw appendFailure;
+      },
     });
 
-    await expect(persister.persistDurably(routingEvent('routed_repair_phase', 'append-failure')))
-      .rejects.toMatchObject({ name: 'EventPersistError', filePath: eventsPath, cause: appendFailure });
+    await expect(persister.persistDurably(routingEvent('routed_repair_phase', 'append-failure'))).rejects.toMatchObject(
+      { name: 'EventPersistError', filePath: eventsPath, cause: appendFailure },
+    );
   });
 
   it('continues to append non-routing events with equal payloads', async () => {
@@ -566,9 +694,13 @@ describe('EventPersister', () => {
 
   it('replays legacy terminal and rebase records without dropping them from persistence or metrics', async () => {
     const onRunClose = vi.fn();
-    const metrics = new MetricsListener({
-      forFeature: vi.fn(() => ({ onRunClose })),
-    } as unknown as MetricsRecorder, () => 1_000, 'legacy');
+    const metrics = new MetricsListener(
+      {
+        forFeature: vi.fn(() => ({ onRunClose })),
+      } as unknown as MetricsRecorder,
+      () => 1_000,
+      'legacy',
+    );
     const legacyRecords = [
       { type: 'feature_complete', featureDesc: 'legacy feature' },
       { type: 'loop_halt', reason: 'legacy halt' },
@@ -578,20 +710,31 @@ describe('EventPersister', () => {
     const knownDisposition: RunPrDisposition = 'opened';
     expect(knownDisposition).toBe('opened');
     const observed: ConductorEvent[] = [];
-    for (const { type } of legacyRecords) emitter.on(type, (event) => { observed.push(event); });
+    for (const { type } of legacyRecords)
+      emitter.on(type, (event) => {
+        observed.push(event);
+      });
     const persister = new EventPersister(eventsPath, emitter);
     persister.start();
     metrics.start(emitter);
 
-    await expect(Promise.all(legacyRecords.map((record) => emitter.emit(record as ConductorEvent)))).resolves.toEqual([undefined, undefined, undefined, undefined]);
+    await expect(Promise.all(legacyRecords.map((record) => emitter.emit(record as ConductorEvent)))).resolves.toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
 
     metrics.stop();
     persister.stop();
 
-    const records = (await readFile(eventsPath, 'utf-8')).trim().split('\n').map((line) => {
-      const { ts: _ts, ...record } = JSON.parse(line);
-      return record;
-    });
+    const records = (await readFile(eventsPath, 'utf-8'))
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const { ts: _ts, ...record } = JSON.parse(line);
+        return record;
+      });
     expect(observed).toEqual(legacyRecords);
     expect(records).toEqual(legacyRecords.filter(({ type }) => type !== 'rebase_noop'));
     expect(onRunClose).toHaveBeenCalledOnce();
@@ -696,10 +839,13 @@ describe('EventPersister', () => {
 
     persister.stop();
 
-    const records = (await readFile(eventsPath, 'utf-8')).trim().split('\n').map((line) => {
-      const { ts: _ts, ...record } = JSON.parse(line);
-      return record;
-    });
+    const records = (await readFile(eventsPath, 'utf-8'))
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const { ts: _ts, ...record } = JSON.parse(line);
+        return record;
+      });
     expect(records).toEqual(lifecycle);
   });
 
@@ -745,10 +891,13 @@ describe('EventPersister', () => {
 
     persister.stop();
 
-    const records = (await readFile(eventsPath, 'utf-8')).trim().split('\n').map((line) => {
-      const { ts: _ts, ...record } = JSON.parse(line);
-      return record;
-    });
+    const records = (await readFile(eventsPath, 'utf-8'))
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const { ts: _ts, ...record } = JSON.parse(line);
+        return record;
+      });
     expect(records).toEqual([
       {
         type: 'test_suite_verification',
@@ -797,37 +946,37 @@ describe('EventPersister', () => {
   it.each(['invalid-json', 'unsupported-schema', undefined] as const)(
     'persists the closed parser-rejection reason %s for probe-failure recovery',
     async (parserRejection) => {
-    const persister = new EventPersister(eventsPath, emitter);
-    persister.start();
-    const rawDoctorDiagnostic = 'sk-live-super-secret-token /private/codex/credentials.json';
+      const persister = new EventPersister(eventsPath, emitter);
+      persister.start();
+      const rawDoctorDiagnostic = 'sk-live-super-secret-token /private/codex/credentials.json';
 
-    await emitter.emit({
-      type: 'credentials_park_progress',
-      provider: toProviderId('codex'),
-      source: 'cached-login',
-      readiness: 'probe-failed',
-      elapsedSeconds: 3,
-      degradation: 'probe-failure',
-      probeFailureKind: 'unparseable-output',
-      ...(parserRejection === undefined ? {} : { parserRejection }),
-      nextDisposition: 'trial-required',
-    });
+      await emitter.emit({
+        type: 'credentials_park_progress',
+        provider: toProviderId('codex'),
+        source: 'cached-login',
+        readiness: 'probe-failed',
+        elapsedSeconds: 3,
+        degradation: 'probe-failure',
+        probeFailureKind: 'unparseable-output',
+        ...(parserRejection === undefined ? {} : { parserRejection }),
+        nextDisposition: 'trial-required',
+      });
 
-    persister.stop();
+      persister.stop();
 
-    const { ts: _ts, ...record } = JSON.parse((await readFile(eventsPath, 'utf-8')).trim());
-    expect(record).toEqual({
-      type: 'credentials_park_progress',
-      provider: 'codex',
-      source: 'cached-login',
-      readiness: 'probe-failed',
-      elapsedSeconds: 3,
-      degradation: 'probe-failure',
-      probeFailureKind: 'unparseable-output',
-      ...(parserRejection === undefined ? {} : { parserRejection }),
-      nextDisposition: 'trial-required',
-    });
-    expect(JSON.stringify(record)).not.toContain(rawDoctorDiagnostic);
+      const { ts: _ts, ...record } = JSON.parse((await readFile(eventsPath, 'utf-8')).trim());
+      expect(record).toEqual({
+        type: 'credentials_park_progress',
+        provider: 'codex',
+        source: 'cached-login',
+        readiness: 'probe-failed',
+        elapsedSeconds: 3,
+        degradation: 'probe-failure',
+        probeFailureKind: 'unparseable-output',
+        ...(parserRejection === undefined ? {} : { parserRejection }),
+        nextDisposition: 'trial-required',
+      });
+      expect(JSON.stringify(record)).not.toContain(rawDoctorDiagnostic);
     },
   );
 
@@ -877,27 +1026,42 @@ describe('EventPersister', () => {
   it('flushes a newly appended external event without stopping the feature tail', async () => {
     const globalEvents = new ConductorEventEmitter();
     const observed: ConductorEvent[] = [];
-    globalEvents.on('github_operation_failed', (event) => { observed.push(event); });
+    globalEvents.on('github_operation_failed', (event) => {
+      observed.push(event);
+    });
     const scope = startFeatureEventPersistence(tempDir, globalEvents, 'feature');
     const ledger = join(tempDir, '.pipeline', 'pipeline-events.jsonl');
     await mkdir(join(tempDir, '.pipeline'), { recursive: true });
 
-    await writeFile(ledger, `${JSON.stringify({
-      type: 'github_operation_failed', operation: 'pull-request.edit',
-      target: { kind: 'pull-request', repository: 'owner/repo', number: 7 },
-      error: 'first failure', ts: '2026-10-25T00:00:00.000Z',
-    })}\n`);
+    await writeFile(
+      ledger,
+      `${JSON.stringify({
+        type: 'github_operation_failed',
+        operation: 'pull-request.edit',
+        target: { kind: 'pull-request', repository: 'owner/repo', number: 7 },
+        error: 'first failure',
+        ts: '2026-10-25T00:00:00.000Z',
+      })}\n`,
+    );
     await scope.flush();
-    await writeFile(ledger, `${JSON.stringify({
-      type: 'github_operation_failed', operation: 'pull-request.edit',
-      target: { kind: 'pull-request', repository: 'owner/repo', number: 7 },
-      error: 'second failure', ts: '2026-10-25T00:00:01.000Z',
-    })}\n`, { flag: 'a' });
+    await writeFile(
+      ledger,
+      `${JSON.stringify({
+        type: 'github_operation_failed',
+        operation: 'pull-request.edit',
+        target: { kind: 'pull-request', repository: 'owner/repo', number: 7 },
+        error: 'second failure',
+        ts: '2026-10-25T00:00:01.000Z',
+      })}\n`,
+      { flag: 'a' },
+    );
     await scope.flush();
     scope.stop();
 
-    expect(observed.map((event) => event.type === 'github_operation_failed' ? event.error : undefined))
-      .toEqual(['first failure', 'second failure']);
+    expect(observed.map((event) => (event.type === 'github_operation_failed' ? event.error : undefined))).toEqual([
+      'first failure',
+      'second failure',
+    ]);
   });
 
   it('persists only the closed progress contract, not doctor diagnostics', async () => {
@@ -906,8 +1070,12 @@ describe('EventPersister', () => {
     const rawFragment = 'sk-live-super-secret-token /private/codex/credentials.json';
 
     await emitter.emit({
-      type: 'credentials_park_progress', provider: toProviderId('codex'), source: 'cached-login',
-      readiness: 'unusable', elapsedSeconds: 60, nextProbeDelaySeconds: 30,
+      type: 'credentials_park_progress',
+      provider: toProviderId('codex'),
+      source: 'cached-login',
+      readiness: 'unusable',
+      elapsedSeconds: 60,
+      nextProbeDelaySeconds: 30,
       degradation: 'credential-failure',
     });
     persister.stop();
@@ -919,41 +1087,59 @@ describe('EventPersister', () => {
   it('persists correlated members at their settlement boundary while group envelopes stay independent', async () => {
     const first = configuredMember('execution-1');
     const second = configuredMember('execution-2');
-    const persister = new EventPersister(
-      eventsPath,
-      emitter,
-      scriptedClock(100, 110, 120, 130, 140, 170),
-    );
+    const persister = new EventPersister(eventsPath, emitter, scriptedClock(100, 110, 120, 130, 140, 170));
     persister.start();
 
     await emitter.emit({ type: 'step_started', step: 'build', index: 0, executionContext: first });
     await emitter.emit({
-      type: 'parallel_started', step: 'manual_test', branches: ['reviewer', 'writer'],
+      type: 'parallel_started',
+      step: 'manual_test',
+      branches: ['reviewer', 'writer'],
     });
     await emitter.emit({ type: 'step_started', step: 'build', index: 0, executionContext: second });
     await emitter.emit({
-      type: 'group_member_step', member: 'reviewer', skill: 'review', phase: 'result', outcome: 'completed', executionContext: second,
+      type: 'group_member_step',
+      member: 'reviewer',
+      skill: 'review',
+      phase: 'result',
+      outcome: 'completed',
+      executionContext: second,
     });
     await emitter.emit({
-      type: 'group_member_step', member: 'reviewer', skill: 'review', phase: 'result', outcome: 'completed', executionContext: first,
+      type: 'group_member_step',
+      member: 'reviewer',
+      skill: 'review',
+      phase: 'result',
+      outcome: 'completed',
+      executionContext: first,
     });
     await emitter.emit({
-      type: 'parallel_completed', step: 'manual_test', branches: ['reviewer', 'writer'],
+      type: 'parallel_completed',
+      step: 'manual_test',
+      branches: ['reviewer', 'writer'],
     });
     await emitter.emit({ type: 'step_completed', step: 'build', status: 'done', executionContext: first });
     await emitter.emit({ type: 'step_completed', step: 'build', status: 'done', executionContext: second });
     persister.stop();
 
-    const records = (await readFile(eventsPath, 'utf-8')).trim().split('\n').map((line) => JSON.parse(line));
-    expect(records.filter((record) => record.type === 'group_member_step').map((record) => record.executionContext.executionId))
-      .toEqual(['execution-2', 'execution-1']);
-    expect(records.filter((record) => record.type === 'parallel_completed').map((record) => record.activeInterval))
-      .toEqual([{ startedAtMs: 110, durationMs: 60 }]);
-    expect(records.filter((record) => record.type === 'step_completed').map((record) => record.activeInterval))
-      .toEqual([
+    const records = (await readFile(eventsPath, 'utf-8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(
+      records
+        .filter((record) => record.type === 'group_member_step')
+        .map((record) => record.executionContext.executionId),
+    ).toEqual(['execution-2', 'execution-1']);
+    expect(
+      records.filter((record) => record.type === 'parallel_completed').map((record) => record.activeInterval),
+    ).toEqual([{ startedAtMs: 110, durationMs: 60 }]);
+    expect(records.filter((record) => record.type === 'step_completed').map((record) => record.activeInterval)).toEqual(
+      [
         { startedAtMs: 100, durationMs: 40 },
         { startedAtMs: 120, durationMs: 10 },
-      ]);
+      ],
+    );
   });
 
   it('keeps interleaved correlated executions isolated when a terminal is duplicated', async () => {
@@ -964,13 +1150,20 @@ describe('EventPersister', () => {
 
     await emitter.emit({ type: 'step_started', step: 'build', index: 0, executionContext: first });
     await emitter.emit({ type: 'step_started', step: 'build', index: 0, executionContext: second });
-    const firstTerminal = { type: 'step_completed', step: 'build', status: 'done', executionContext: first } satisfies ConductorEvent;
+    const firstTerminal = {
+      type: 'step_completed',
+      step: 'build',
+      status: 'done',
+      executionContext: first,
+    } satisfies ConductorEvent;
     await emitter.emit(firstTerminal);
     await emitter.emit(firstTerminal);
     await emitter.emit({ type: 'step_completed', step: 'build', status: 'done', executionContext: second });
     persister.stop();
 
-    const terminals = (await readFile(eventsPath, 'utf-8')).trim().split('\n')
+    const terminals = (await readFile(eventsPath, 'utf-8'))
+      .trim()
+      .split('\n')
       .map((line) => JSON.parse(line))
       .filter((record) => record.type === 'step_completed');
     expect(terminals.map((record) => record.activeInterval)).toEqual([
@@ -992,18 +1185,30 @@ describe('EventPersister', () => {
     await emitter.emit({ type: 'step_started', step: 'bootstrap', index: 0 });
     await emitter.emit({ type: 'step_completed', step: 'bootstrap', status: 'done' });
     await emitter.emit({
-      type: 'step_started', step: 'build', index: 0, executionContext: malformedContext,
+      type: 'step_started',
+      step: 'build',
+      index: 0,
+      executionContext: malformedContext,
     } as unknown as ConductorEvent);
     await emitter.emit({
-      type: 'group_member_step', member: 'reviewer', skill: 'review', phase: 'result', executionContext: valid,
+      type: 'group_member_step',
+      member: 'reviewer',
+      skill: 'review',
+      phase: 'result',
+      executionContext: valid,
     });
     await emitter.emit({
-      type: 'step_completed', step: 'build', status: 'done', executionContext: malformedContext,
+      type: 'step_completed',
+      step: 'build',
+      status: 'done',
+      executionContext: malformedContext,
     } as unknown as ConductorEvent);
     await emitter.emit({ type: 'step_completed', step: 'build', status: 'done', executionContext: valid });
     persister.stop();
 
-    const terminals = (await readFile(eventsPath, 'utf-8')).trim().split('\n')
+    const terminals = (await readFile(eventsPath, 'utf-8'))
+      .trim()
+      .split('\n')
       .map((line) => JSON.parse(line))
       .filter((record) => record.type === 'step_completed');
     expect(terminals.map((record) => record.activeInterval)).toEqual([
@@ -1020,9 +1225,7 @@ describe('EventPersister', () => {
     persister.start();
 
     // step_completed without tokenUsage — must not throw
-    await expect(
-      emitter.emit({ type: 'step_completed', step: 'bootstrap', status: 'done' })
-    ).resolves.not.toThrow();
+    await expect(emitter.emit({ type: 'step_completed', step: 'bootstrap', status: 'done' })).resolves.not.toThrow();
 
     persister.stop();
 
@@ -1087,11 +1290,7 @@ describe('EventPersister', () => {
   it('measures sequential steps without including the idle gap or deriving duration from ts', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2030-01-02T03:04:05.000Z'));
-    const persister = new EventPersister(
-      eventsPath,
-      emitter,
-      scriptedClock(100, 140, 10_000, 10_030),
-    );
+    const persister = new EventPersister(eventsPath, emitter, scriptedClock(100, 140, 10_000, 10_030));
     try {
       persister.start();
 
@@ -1180,11 +1379,7 @@ describe('EventPersister', () => {
   });
 
   it('tracks overlapping serial and parallel records independently', async () => {
-    const persister = new EventPersister(
-      eventsPath,
-      emitter,
-      scriptedClock(100, 120, 150, 180),
-    );
+    const persister = new EventPersister(eventsPath, emitter, scriptedClock(100, 120, 150, 180));
     persister.start();
 
     await emitter.emit({ type: 'step_started', step: 'manual_test', index: 0 });
@@ -1344,11 +1539,7 @@ describe('EventPersister', () => {
   });
 
   it('derives lifecycle observed intervals independently for each provider attempt', async () => {
-    const persister = new EventPersister(
-      eventsPath,
-      emitter,
-      scriptedClock(1_000, 1_025, 2_000, 2_075, 3_000, 3_050),
-    );
+    const persister = new EventPersister(eventsPath, emitter, scriptedClock(1_000, 1_025, 2_000, 2_075, 3_000, 3_050));
     persister.start();
 
     const lifecycleEvents = [
@@ -1462,9 +1653,7 @@ describe('EventPersister', () => {
     persister.start();
 
     // emit() should resolve (emitter swallows the handler error)
-    await expect(
-      emitter.emit({ type: 'step_started', step: 'bootstrap', index: 0 })
-    ).resolves.not.toThrow();
+    await expect(emitter.emit({ type: 'step_started', step: 'bootstrap', index: 0 })).resolves.not.toThrow();
 
     persister.stop();
     // tempDir as file path: no events.jsonl created in unexpected location
