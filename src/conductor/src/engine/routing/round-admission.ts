@@ -47,6 +47,36 @@ export type RoutedWorkOutstanding =
   | { readonly kind: 'open-round'; readonly roundId: RoundId }
   | { readonly kind: 'unreadable'; readonly subject: 'marker' | 'queue' | RoundId };
 
+/** Closed routed work that is deliberately retained on the leaf pending placement. */
+export type DeferredLeafWork =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unreadable'; readonly roundId?: RoundId }
+  | { readonly kind: 'deferred'; readonly roundId: RoundId; readonly host: ChildId; readonly owner: ChildId; readonly base: string; readonly tip: string };
+
+/**
+ * Lists placement debt independently of the current routing setting.  Turning
+ * an opt-in off cannot make already committed leaf history safe to rewrite or
+ * publish.
+ */
+export async function deferredLeafWork(
+  worktree: string,
+  slug: string,
+  options: { readonly git?: RouteRecordStoreDependencies['git'] } = {},
+): Promise<DeferredLeafWork> {
+  const git = options.git ?? makeGitRunner(worktree);
+  const listed = await git(['for-each-ref', '--format=%(refname)', `refs/conductor/${slug}/routes/`]);
+  if (listed.exitCode !== 0) return { kind: 'unreadable' };
+  for (const ref of listed.stdout.split('\n').filter(Boolean)) {
+    const roundId = parseRoundId(ref.split('/').at(-1) ?? '');
+    if (!roundId) return { kind: 'unreadable' };
+    const stored = await readRouteRecord(worktree, slug, roundId, { git });
+    if (stored.kind !== 'record') return { kind: 'unreadable', roundId };
+    const interval = Object.values(stored.record.deferred ?? {})[0];
+    if (interval) return { kind: 'deferred', roundId, ...interval };
+  }
+  return { kind: 'none' };
+}
+
 /**
  * Reports routing work that must be reconciled before a whole-feature gate
  * starts. Marker precedence preserves the active host over the queue and
@@ -117,7 +147,7 @@ export type RoundAdmissionFenceResult = Extract<AdmitRoundResult, { readonly kin
 export async function checkRoundAdmissionFence(
   worktree: string,
   slug: string,
-  record: Pick<RouteRecord, 'roundId' | 'kind'>,
+  record: Pick<RouteRecord, 'roundId' | 'kind' | 'execution'>,
   dependencies: RouteRecordStoreDependencies = {},
 ): Promise<RoundAdmissionFenceResult | undefined> {
   const git = dependencies.git ?? makeGitRunner(worktree);
@@ -143,6 +173,14 @@ export async function checkRoundAdmissionFence(
         // ai-conductor:session-command-context=operator-only
         detail: `routing round ${id} is unreadable; inspect with ai-conductor stack rounds --slug ${slug}`,
         // /ai-conductor:session-command-context
+        fence: true,
+      };
+    }
+    if (Object.keys(other.record.deferred ?? {}).length > 0 && record.execution !== 'leaf') {
+      const interval = Object.values(other.record.deferred!)[0]!;
+      return {
+        kind: 'refused',
+        detail: `routing round ${id} retains leaf placement debt for host ${interval.host} owner ${interval.owner}; cannot admit non-leaf ${record.roundId}`,
         fence: true,
       };
     }

@@ -24,6 +24,7 @@ import type { PublicationMember } from './stack-publication-record.js';
 import { makeGitRunner } from './rebase.js';
 import { hasDurableChildState } from './child-cursor.js';
 import { gitRefManifestSource, resolveFeatureArtifact } from './feature-manifest-source.js';
+import { deferredLeafWork } from './routing/round-admission.js';
 
 /** The only injectable boundary permitted to perform an already-authorized Git write. */
 export interface RemoteGitCommandRunner {
@@ -356,6 +357,23 @@ export async function executeRemoteGit(
       target: resolution.targets[0],
       members: guarded.members,
     };
+  }
+
+  // A closed leaf interval is intentionally not yet represented by the child
+  // refs that publication exposes. Refuse before creating a push lease or
+  // contacting the remote, including after a process reload.
+  const slug = dependencies.mutation?.provenance.featureMarker
+    .match(/^\.docs\/intake\/([^/]+)\.md$/)?.[1];
+  if (slug) {
+    const deferred = await deferredLeafWork(dependencies.cwd, slug);
+    if (deferred.kind !== 'none') {
+      return {
+        kind: 'refused', reason: 'stack-tip-mismatch', target: resolution.targets[0],
+        ...(deferred.kind === 'deferred'
+          ? { members: [{ position: deferred.host }] }
+          : {}),
+      };
+    }
   }
 
   const preparation = await preparePushRecordings(guarded.args, resolution.targets, dependencies);
