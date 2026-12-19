@@ -37,6 +37,7 @@ export interface RemediationPlanProviderCall {
   sessionId: string;
   nativeSchema: NativeSchemaRequest | undefined;
   systemPrompt: string | undefined;
+  prompt: string;
 }
 
 export interface RemediationPlanProviderFixture {
@@ -211,6 +212,7 @@ export function createRemediationPlanProviderFixture({
         sessionId: options.sessionId,
         nativeSchema: options.nativeSchema,
         systemPrompt: options.systemPrompt,
+        prompt: options.prompt,
       });
       const outcome = outcomes[calls.length - 1];
       if (!outcome) {

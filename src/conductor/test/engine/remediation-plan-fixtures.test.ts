@@ -46,29 +46,62 @@ describe('typed remediation plan provider fixture', () => {
         nativeSchemaCapability: { nativeOutputSchema: true },
       });
 
-      await expect(fixture.provider.invoke({
-        prompt: 'first', sessionId: 'session-1', resume: false, cwd: root, nativeSchema: schema,
-      })).resolves.toEqual({ success: true, output: 'structured result', exitCode: 0, finalStructuredResult: structured });
-      await expect(fixture.provider.invoke({
-        prompt: 'second', sessionId: 'session-2', resume: false, cwd: root,
-      })).resolves.toEqual({ success: true, output: JSON.stringify(structured), exitCode: 0 });
-      await expect(fixture.provider.invoke({
-        prompt: 'third', sessionId: 'session-3', resume: false, cwd: root, nativeSchema: schema,
-      })).rejects.toThrow('fixture throw');
-      await expect(fixture.provider.invoke({
-        prompt: 'fourth', sessionId: 'session-4', resume: false, cwd: root,
-      })).resolves.toEqual({ success: false, output: 'fixture timeout', exitCode: 124 });
-      await expect(fixture.provider.invoke({
-        prompt: 'fifth', sessionId: 'session-5', resume: false, cwd: root, nativeSchema: schema,
-      })).resolves.toEqual(providerCondition);
+      await expect(
+        fixture.provider.invoke({
+          prompt: 'first',
+          sessionId: 'session-1',
+          resume: false,
+          cwd: root,
+          nativeSchema: schema,
+        }),
+      ).resolves.toEqual({
+        success: true,
+        output: 'structured result',
+        exitCode: 0,
+        finalStructuredResult: structured,
+      });
+      await expect(
+        fixture.provider.invoke({
+          prompt: 'second',
+          sessionId: 'session-2',
+          resume: false,
+          cwd: root,
+        }),
+      ).resolves.toEqual({ success: true, output: JSON.stringify(structured), exitCode: 0 });
+      await expect(
+        fixture.provider.invoke({
+          prompt: 'third',
+          sessionId: 'session-3',
+          resume: false,
+          cwd: root,
+          nativeSchema: schema,
+        }),
+      ).rejects.toThrow('fixture throw');
+      await expect(
+        fixture.provider.invoke({
+          prompt: 'fourth',
+          sessionId: 'session-4',
+          resume: false,
+          cwd: root,
+        }),
+      ).resolves.toEqual({ success: false, output: 'fixture timeout', exitCode: 124 });
+      await expect(
+        fixture.provider.invoke({
+          prompt: 'fifth',
+          sessionId: 'session-5',
+          resume: false,
+          cwd: root,
+          nativeSchema: schema,
+        }),
+      ).resolves.toEqual(providerCondition);
 
       expect(fixture.invocationCount).toBe(5);
       expect(fixture.calls).toEqual([
-        { sessionId: 'session-1', nativeSchema: schema },
-        { sessionId: 'session-2', nativeSchema: undefined },
-        { sessionId: 'session-3', nativeSchema: schema },
-        { sessionId: 'session-4', nativeSchema: undefined },
-        { sessionId: 'session-5', nativeSchema: schema },
+        { sessionId: 'session-1', nativeSchema: schema, systemPrompt: undefined, prompt: 'first' },
+        { sessionId: 'session-2', nativeSchema: undefined, systemPrompt: undefined, prompt: 'second' },
+        { sessionId: 'session-3', nativeSchema: schema, systemPrompt: undefined, prompt: 'third' },
+        { sessionId: 'session-4', nativeSchema: undefined, systemPrompt: undefined, prompt: 'fourth' },
+        { sessionId: 'session-5', nativeSchema: schema, systemPrompt: undefined, prompt: 'fifth' },
       ]);
       await expect(access(join(root, '.pipeline', 'remediation.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     },
