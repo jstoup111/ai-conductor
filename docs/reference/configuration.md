@@ -1589,11 +1589,20 @@ to the owning child, carries them up the stack, and re-validates the closed chil
 | `stacked_prs.enabled` | boolean | Boolean, else hard error | `false` |
 | `stacked_prs.max_slices` | integer | Integer from 1 through 9, else hard error; a value above 5 loads with a review-size warning | `1` |
 | `stacked_prs.route_whole_feature_fixes` | boolean | Boolean, else hard error | `true` |
+| `stacked_prs.execute_audit_on_leaf` | boolean | Boolean, else hard error | `false` |
 | `stacked_prs.max_restack_cascades` | integer or tier map | Positive integer, or an object with only `S`, `M`, `L` keys and positive-integer values, else hard error | Tier default: `S` 3, `M` 3, `L` 8 |
 
 `stacked_prs` must be an object. Unknown sub-keys and non-object values are hard errors. When the
 block is present, an omitted `enabled` resolves to `false` and an omitted `max_slices` resolves to
 `1`. An omitted `route_whole_feature_fixes` resolves to `true`, with or without the block.
+An omitted `execute_audit_on_leaf` resolves to `false` and affects only a newly admitted audit:
+the chosen execution branch is recorded with that round, so changing the setting cannot alter a
+round already in progress.
+
+`execute_audit_on_leaf: true` is an isolated-trial setting until #3860. It keeps the routed host's
+ownership and gate state but runs its repair on the canonical leaf branch. It does not place those
+commits onto their owning child, and disabling the setting cannot make an admitted leaf-execution
+round publishable.
 
 `route_whole_feature_fixes: true` takes effect only for a feature with durable child state. The
 engine then reads the feature's [routing refs](artifacts.md#worktree-and-branch-names), and the stack

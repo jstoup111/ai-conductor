@@ -152,6 +152,11 @@ dispatch records `restack_planned` in `.pipeline/events.jsonl`.
 
 ## 3. Two routed rounds open at once
 
+> **Leaf-execution trial:** A route admitted with `stacked_prs.execute_audit_on_leaf: true` remains
+> leaf-executing even if configuration later disables the flag. It is intentionally non-publishable
+> until #3860 supplies placement; do not try to recover it by changing configuration. Inspect the
+> durable round and follow its named halt or wait for the placement release.
+
 Engine defect [#3445](https://github.com/jstoup111/ai-conductor/issues/3445). Engines with the
 fix refuse a second audit round while one is open, and drain a feature that already holds two:
 the marker's round finishes first, then the older round's pending hosts run

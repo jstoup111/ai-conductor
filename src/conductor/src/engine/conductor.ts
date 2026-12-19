@@ -7074,6 +7074,7 @@ export class Conductor {
                 allocation: routed.allocation,
                 receipt,
                 sealedAuthored,
+                execution: this.config.stacked_prs?.execute_audit_on_leaf === true ? 'leaf' : 'host',
                 pendingAsBuiltFindings: [...this.pendingAsBuiltRemediationFindings.values()],
               });
               if (created.kind !== 'created')
@@ -19914,6 +19915,7 @@ export class Conductor {
         },
       },
       sealedAuthored,
+      execution: this.config.stacked_prs?.execute_audit_on_leaf === true ? 'leaf' : 'host',
     });
     if (created.kind !== 'created')
       return { kind: 'halted', reason: `routing round ${roundId} record creation failed: ${created.kind}` };
