@@ -2,6 +2,10 @@
 
 **Status:** Accepted
 
+For stacked repairs, the host-branch checkout, commit authorization, host exit restack and prerequisite reroute criteria below apply to host-executed rounds. In opted-in audit rounds the same host keeps its gates on the leaf, with owner-bound commits and deferred exit as specified in [leaf execution](execute-routed-late-gate-repairs-on-the-stack-leaf.md). Pending leaf placement blocks base refresh, rebase and publication. Other criteria remain in force.
+
+
+
 Source: intake jstoup111/ai-conductor#3597. Technical track, no PRD. Governing design:
 `adr-2026-10-12-routed-whole-feature-repair` decisions 7 (as amended by #3445, #3455 and #3597), 13 and 15,
 and `.docs/decisions/architecture-review-2026-11-07-refused-over-scope-rework-can-t-start-while-a-rout.md`.

@@ -1,5 +1,9 @@
 **Status:** Accepted
 
+For stacked repairs, the host-branch checkout, commit authorization, host exit restack and prerequisite reroute criteria below apply to host-executed rounds. In opted-in audit rounds the same host keeps its gates on the leaf, with owner-bound commits and deferred exit as specified in [leaf execution](execute-routed-late-gate-repairs-on-the-stack-leaf.md). Pending leaf placement blocks base refresh, rebase and publication. Other criteria remain in force.
+
+
+
 # Stories: Gated rebase-conflict resolution skill
 
 Source PRD: `.docs/specs/2026-06-29-rebase-resolution-skill.md` (FR-1..FR-12). Tier: MEDIUM.
