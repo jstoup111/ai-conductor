@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "keep-critical-findings-blocking-after-the-review-l",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T15:50:01.394Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/keep-critical-findings-blocking-after-the-review-l.md",
+          "sha256": "affa95e68deb2fccf45573bdd7769255126341c48948f0cb4a7d8c756e8fad1b"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-19T15:50:01.394Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical track. Operator chose A for #3749, critical by default after the limit, stricter floor wins and normal recurrence continues."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/keep-critical-findings-blocking-after-the-review-l.md",
+        "sha256": "affa95e68deb2fccf45573bdd7769255126341c48948f0cb4a7d8c756e8fad1b"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-19T15:50:01.394Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3749"
+}
