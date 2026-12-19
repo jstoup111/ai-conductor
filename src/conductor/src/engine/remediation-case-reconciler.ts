@@ -352,48 +352,79 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
   const caseIdsByRef = new Map<string, string>();
   const claimed = new Set<string>();
 
+  // Both an ordinary unbound action and a narrowed transfer create the same
+  // durable thing: either the graph replays an already-reserved row, or it
+  // claims one fresh case id, links its sources, and reserves its effect. Keep
+  // that ownership bookkeeping here so a transfer cannot drift from ordinary
+  // replay behavior (in particular, it must claim the replayed successor).
+  const reserveUnboundCase = (
+    proposed: RemediationCaseGraph['cases'][number],
+    reservation: {
+      readonly replay: () => RemediationCaseRecord | undefined;
+      readonly referencedId: (caseId: string) => string;
+      readonly reserve: (caseId: string, effectId: string | undefined) => RemediationCaseRecord;
+    },
+  ): RemediationCaseReconciliationRejection | undefined => {
+    const converged = reservation.replay();
+    if (converged) {
+      claimed.add(converged.id);
+      referencedExisting.add(reservation.referencedId(converged.id));
+      caseIdsByRef.set(proposed.case.caseRef, converged.id);
+      return undefined;
+    }
+    const caseId = takeId(input.generateId, usedIds);
+    if (caseId === 'id-generation-failed' || caseId === 'id-collision') return caseId;
+    const effectId =
+      proposed.case.disposition === 'reject' ||
+      proposed.case.disposition === 'advisory' ||
+      proposed.case.disposition === 'escalate'
+        ? undefined
+        : takeId(input.generateId, usedIds);
+    if (effectId === 'id-generation-failed' || effectId === 'id-collision') return effectId;
+    claimed.add(caseId);
+    referencedExisting.add(reservation.referencedId(caseId));
+    caseIdsByRef.set(proposed.case.caseRef, caseId);
+    additions.push(reservation.reserve(caseId, effectId));
+    return undefined;
+  };
+
   for (const proposed of input.graph.cases) {
     const { case: caseRow, sources } = proposed;
     if (!caseRow.existingCaseId) {
       const transfer = input.transfersByCaseRef?.get(caseRow.caseRef);
       if (transfer !== undefined) {
         const predecessor = existingById.get(transfer.predecessorCaseId);
+        if (predecessor === undefined) return { ok: false, reason: 'invalid-transfer' };
         const proposedSourceIds = new Set(sources.map((source) => source.sourceId));
         const liveSourceIds = new Set(transfer.liveSourceIds);
         const acceptedSourceIds = input.effectiveAcceptedSourceIds ?? new Set<string>();
-        const existingSuccessor = state.cases.find(
-          (record) =>
-            transferredPredecessorId(state.cases, record) === transfer.predecessorCaseId &&
-            record.resolution === 'open' &&
-            record.disposition === 'act' &&
-            record.sources.length === sources.length &&
-            sources.every((source) =>
-              record.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome),
-            ),
-        );
-        if (
-          existingSuccessor &&
-          predecessor?.transferredTo === existingSuccessor.id &&
-          !claimed.has(existingSuccessor.id) &&
-          !referencedExisting.has(predecessor.id)
-        ) {
-          // Replay convergence has the same ownership consequences as the
-          // ordinary unbound replay path. Without these marks another proposal
-          // in this graph can claim the same successor through a stale owner.
-          claimed.add(existingSuccessor.id);
-          referencedExisting.add(predecessor.id);
-          caseIdsByRef.set(caseRow.caseRef, existingSuccessor.id);
-          continue;
-        }
+        const transferReplay = (): RemediationCaseRecord | undefined => {
+          const successor = state.cases.find(
+            (record) =>
+              transferredPredecessorId(state.cases, record) === transfer.predecessorCaseId &&
+              record.resolution === 'open' &&
+              record.disposition === 'act' &&
+              record.sources.length === sources.length &&
+              sources.every((source) =>
+                record.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome),
+              ),
+          );
+          return successor &&
+            predecessor.transferredTo === successor.id &&
+            !claimed.has(successor.id) &&
+            !referencedExisting.has(predecessor.id)
+            ? successor
+            : undefined;
+        };
+        const replayedSuccessor = transferReplay();
         const valid =
-          predecessor !== undefined &&
           predecessor.domain === 'build_review' &&
           predecessor.disposition === 'act' &&
           predecessor.resolution === 'open' &&
           predecessor.effect.kind === 'action' &&
           predecessor.effect.status === 'applied' &&
           attemptedIds.has(predecessor.id) &&
-          predecessor.transferredTo === undefined &&
+          (predecessor.transferredTo === undefined || replayedSuccessor !== undefined) &&
           transfer.predecessorCaseId !== caseRow.caseRef &&
           caseRow.disposition === 'act' &&
           predecessor.sources.every(
@@ -403,14 +434,15 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
               proposedSourceIds.has(source.sourceId),
           ) &&
           [...proposedSourceIds].every((sourceId) => liveSourceIds.has(sourceId));
-        if (!valid || referencedExisting.has(transfer.predecessorCaseId))
+        if ((!valid && replayedSuccessor === undefined) || referencedExisting.has(transfer.predecessorCaseId))
           return { ok: false, reason: 'invalid-transfer' };
         // This is deliberately under the same lease as the successor reservation.
         // A coordinator-side preflight gives a useful halt, but a concurrent lap
         // may have consumed the last lineage slot since that read.
         if (
+          replayedSuccessor === undefined &&
           buildReviewRecurrenceLineage(state.cases, [predecessor.id]).appliedAttempts >=
-          BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT
+            BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT
         ) {
           return {
             ok: false,
@@ -421,50 +453,32 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
             lineage: buildReviewRecurrenceLineage(state.cases, [predecessor.id]),
           };
         }
-        const caseId = takeId(input.generateId, usedIds);
-        const effectId = typeof caseId === 'string' ? takeId(input.generateId, usedIds) : caseId;
-        if (caseId === 'id-generation-failed') return { ok: false, reason: 'id-generation-failed' };
-        if (caseId === 'id-collision') return { ok: false, reason: 'id-collision' };
-        if (effectId === 'id-generation-failed') return { ok: false, reason: 'id-generation-failed' };
-        if (effectId === 'id-collision') return { ok: false, reason: 'id-collision' };
-        referencedExisting.add(predecessor.id);
-        claimed.add(caseId);
-        caseIdsByRef.set(caseRow.caseRef, caseId);
-        replacements.set(predecessor.id, { ...predecessor, resolution: 'resolved', transferredTo: caseId });
-        additions.push({
-          id: caseId,
-          domain: 'build_review',
-          disposition: 'act',
-          priority: caseRow.priority,
-          rationale: caseRow.rationale,
-          confidence: caseRow.confidence,
-          resolution: 'open',
-          sources: sources.map((source) => ({
-            sourceId: source.sourceId,
-            outcome: source.outcome,
-            recordedAt: input.recordedAt,
-          })),
-          effect: { id: effectId, kind: 'action', status: 'reserved' },
-          recurrenceOf: [predecessor.id],
+        const rejection = reserveUnboundCase(proposed, {
+          replay: transferReplay,
+          referencedId: () => predecessor.id,
+          reserve: (caseId, effectId) => {
+            replacements.set(predecessor.id, { ...predecessor, resolution: 'resolved', transferredTo: caseId });
+            return {
+              id: caseId,
+              domain: 'build_review',
+              disposition: 'act',
+              priority: caseRow.priority,
+              rationale: caseRow.rationale,
+              confidence: caseRow.confidence,
+              resolution: 'open',
+              sources: sources.map((source) => ({
+                sourceId: source.sourceId,
+                outcome: source.outcome,
+                recordedAt: input.recordedAt,
+              })),
+              effect: { id: effectId!, kind: 'action', status: 'reserved' },
+              recurrenceOf: [predecessor.id],
+            };
+          },
         });
+        if (rejection) return { ok: false, reason: rejection };
         continue;
       }
-      const converged = convergedCaseFor(state, proposed, claimed);
-      if (converged) {
-        claimed.add(converged.id);
-        caseIdsByRef.set(caseRow.caseRef, converged.id);
-        referencedExisting.add(converged.id);
-        continue;
-      }
-      const caseId = takeId(input.generateId, usedIds);
-      if (typeof caseId !== 'string' || caseId === 'id-generation-failed' || caseId === 'id-collision') {
-        return { ok: false, reason: caseId };
-      }
-      const effectId =
-        caseRow.disposition === 'reject' || caseRow.disposition === 'advisory' || caseRow.disposition === 'escalate'
-          ? undefined
-          : takeId(input.generateId, usedIds);
-      if (effectId === 'id-generation-failed' || effectId === 'id-collision') return { ok: false, reason: effectId };
       const exactRecurrence =
         caseRow.disposition === 'act'
           ? classifyBuildReviewRecurrence(
@@ -499,27 +513,30 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
                 : [];
       const distinctFrom =
         exactRecurrence === undefined ? [] : [...exactRecurrence.distinctFrom, ...provenanceDistinctFrom];
-      claimed.add(caseId);
-      caseIdsByRef.set(caseRow.caseRef, caseId);
-      additions.push({
-        id: caseId,
-        domain: 'build_review',
-        disposition: caseRow.disposition,
-        priority: caseRow.priority,
-        rationale: caseRow.rationale,
-        confidence: caseRow.confidence,
-        ...(caseRow.adjudicatedSeverity === undefined ? {} : { adjudicatedSeverity: caseRow.adjudicatedSeverity }),
-        resolution: 'open',
-        sources: sources.map((source) => ({
-          sourceId: source.sourceId,
-          outcome: source.outcome,
-          recordedAt: input.recordedAt,
-        })),
-        effect: effectFor(caseRow, effectId),
-        ...(caseRow.escalation === undefined ? {} : { escalation: caseRow.escalation }),
-        ...(recurrenceOf.length === 0 ? {} : { recurrenceOf }),
-        ...(distinctFrom.length === 0 ? {} : { distinctFrom }),
+      const rejection = reserveUnboundCase(proposed, {
+        replay: () => convergedCaseFor(state, proposed, claimed),
+        referencedId: (caseId) => caseId,
+        reserve: (caseId, effectId) => ({
+          id: caseId,
+          domain: 'build_review',
+          disposition: caseRow.disposition,
+          priority: caseRow.priority,
+          rationale: caseRow.rationale,
+          confidence: caseRow.confidence,
+          ...(caseRow.adjudicatedSeverity === undefined ? {} : { adjudicatedSeverity: caseRow.adjudicatedSeverity }),
+          resolution: 'open',
+          sources: sources.map((source) => ({
+            sourceId: source.sourceId,
+            outcome: source.outcome,
+            recordedAt: input.recordedAt,
+          })),
+          effect: effectFor(caseRow, effectId),
+          ...(caseRow.escalation === undefined ? {} : { escalation: caseRow.escalation }),
+          ...(recurrenceOf.length === 0 ? {} : { recurrenceOf }),
+          ...(distinctFrom.length === 0 ? {} : { distinctFrom }),
+        }),
       });
+      if (rejection) return { ok: false, reason: rejection };
       continue;
     }
 
