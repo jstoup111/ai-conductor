@@ -168,19 +168,29 @@ describe('routed entry ownership', () => {
     const record = {
       ...stored.record,
       execution: 'leaf' as const,
-      items: [...stored.record.items, {
-        findingId: 'second-owner', kind: 'audit' as const, owner: child2, host: subject.host,
-        reason: 'shared-host', fallback: [],
-      }],
+      items: [
+        ...stored.record.items,
+        {
+          findingId: 'second-owner',
+          kind: 'audit' as const,
+          owner: child2,
+          host: subject.host,
+          reason: 'shared-host',
+          fallback: [],
+        },
+      ],
     };
-    await expect(writeRoutingTransaction(subject.repo, 'demo', [
-      { kind: 'update-record', previous: stored, record },
-    ], { git: subject.git })).resolves.toMatchObject({ kind: 'updated' });
+    await expect(
+      writeRoutingTransaction(subject.repo, 'demo', [{ kind: 'update-record', previous: stored, record }], {
+        git: subject.git,
+      }),
+    ).resolves.toMatchObject({ kind: 'updated' });
     const changed = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
     if (changed.kind !== 'record') throw new Error('changed route unavailable');
 
     await expect(pinHostEntry(subject.repo, 'demo', changed, subject.host, subject.git)).resolves.toMatchObject({
-      kind: 'refused', detail: expect.stringContaining('exactly one routed owner'),
+      kind: 'refused',
+      detail: expect.stringContaining('exactly one routed owner'),
     });
   });
 });

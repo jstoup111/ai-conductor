@@ -22,7 +22,13 @@ import {
 } from './route-record-store.js';
 import { resolveGitRef } from './git-ref-resolver.js';
 import { closureRefFor } from './routing-refs.js';
-import { assertNever, type HostState, type RevalidationQueueRecord, type RouteRecord, type RoundId } from './route-types.js';
+import {
+  assertNever,
+  type HostState,
+  type RevalidationQueueRecord,
+  type RouteRecord,
+  type RoundId,
+} from './route-types.js';
 import { leafBranchFor } from '../feature-branch-identity.js';
 import { switchToChild } from '../child-lifecycle.js';
 import { applyStateChanges, readState } from '../state.js';
@@ -47,9 +53,7 @@ export type AdvanceRoundResult =
   | { readonly kind: 'unavailable'; readonly detail: string };
 
 export type SettleDerivedNoOpHostResult =
-  | { readonly kind: 'settled' }
-  | { readonly kind: 'halt' }
-  | { readonly kind: 'refused' };
+  { readonly kind: 'settled' } | { readonly kind: 'halt' } | { readonly kind: 'refused' };
 
 export interface SettleDerivedNoOpHostInput {
   readonly worktree: string;
@@ -72,8 +76,10 @@ export async function settleDerivedNoOpHost(input: SettleDerivedNoOpHostInput): 
     return { kind: 'refused' };
   }
 
-  const canAdvanceAnotherHost = Object.entries(stored.record.hosts).some(([rawHost, state]) =>
-    Number(rawHost) !== input.host && (state === 'pending' || state === 'restacked' || state === 'rerouted'));
+  const canAdvanceAnotherHost = Object.entries(stored.record.hosts).some(
+    ([rawHost, state]) =>
+      Number(rawHost) !== input.host && (state === 'pending' || state === 'restacked' || state === 'rerouted'),
+  );
   if (!canAdvanceAnotherHost) return { kind: 'halt' };
 
   const repairing = transitionHost(stored, input.host, 'repairing', {
@@ -81,9 +87,12 @@ export async function settleDerivedNoOpHost(input: SettleDerivedNoOpHostInput): 
     reason: 'derived-already-complete',
   });
   if (repairing.kind !== 'updated') return { kind: 'refused' };
-  const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
-    { kind: 'update-record', previous: stored, record: repairing.record },
-  ], { git });
+  const wrote = await writeRoutingTransaction(
+    input.worktree,
+    input.slug,
+    [{ kind: 'update-record', previous: stored, record: repairing.record }],
+    { git },
+  );
   return wrote.kind === 'updated' ? { kind: 'settled' } : { kind: 'refused' };
 }
 
@@ -118,7 +127,7 @@ export async function selectNextHost(
   const hosts = Object.keys(record.hosts)
     .map(Number)
     .sort((left, right) => left - right) as ChildId[];
-  const leaf = options.leaf ?? await resolveSealedLeaf(worktree);
+  const leaf = options.leaf ?? (await resolveSealedLeaf(worktree));
   if (leaf === undefined) return { kind: 'settled' };
   const leafIndex = hosts.indexOf(leaf);
   // A round can be opened before its leaf is allocated into its host map.
@@ -156,22 +165,31 @@ export async function advanceRound(
   const entries = options.queue?.entries ?? (queued?.kind === 'queue' ? queued.queue.entries : []);
   const next = await selectNextHost(worktree, stored.record, { entries });
   if (next.kind === 'queue') {
-    const everyHostSettled = Object.values(stored.record.hosts)
-      .every((state) => state === 'restacked' || state === 'done' || state === 'rerouted');
+    const everyHostSettled = Object.values(stored.record.hosts).every(
+      (state) => state === 'restacked' || state === 'done' || state === 'rerouted',
+    );
     if (!everyHostSettled) return { kind: 'queue' };
-    const wrote = await writeRoutingTransaction(worktree, slug, [
-      { kind: 'update-record', previous: stored, record: { ...stored.record, phase: 'closed' as const } },
-    ], { git });
+    const wrote = await writeRoutingTransaction(
+      worktree,
+      slug,
+      [{ kind: 'update-record', previous: stored, record: { ...stored.record, phase: 'closed' as const } }],
+      { git },
+    );
     return wrote.kind === 'updated' ? { kind: 'closed' } : { kind: 'unavailable', detail: `round close ${wrote.kind}` };
   }
   if (next.kind === 'settled') {
     const otherOpen = await hasOtherOpenRound(worktree, slug, stored.record.roundId, git);
     if (otherOpen === undefined) return { kind: 'unavailable', detail: 'cannot inspect other routed rounds' };
     if (entries.length > 0 || otherOpen) {
-      const wrote = await writeRoutingTransaction(worktree, slug, [
-        { kind: 'update-record', previous: stored, record: { ...stored.record, phase: 'closed' as const } },
-      ], { git });
-      return wrote.kind === 'updated' ? { kind: 'closed' } : { kind: 'unavailable', detail: `round close ${wrote.kind}` };
+      const wrote = await writeRoutingTransaction(
+        worktree,
+        slug,
+        [{ kind: 'update-record', previous: stored, record: { ...stored.record, phase: 'closed' as const } }],
+        { git },
+      );
+      return wrote.kind === 'updated'
+        ? { kind: 'closed' }
+        : { kind: 'unavailable', detail: `round close ${wrote.kind}` };
     }
     return returnToLeaf(worktree, slug, stored, { git });
   }
@@ -180,16 +198,26 @@ export async function advanceRound(
   // The entry baseline belongs to the settled host; the admitted host records
   // its own when it enters its BUILD region.
   const record = { ...admitted.record, currentHostIndex: next.index, entry: undefined };
-  const wrote = await writeRoutingTransaction(worktree, slug, [
-    { kind: 'update-record', previous: stored, record },
-    { kind: 'create-marker', marker: { host: next.host, roundId: stored.record.roundId } },
-  ], { git });
+  const wrote = await writeRoutingTransaction(
+    worktree,
+    slug,
+    [
+      { kind: 'update-record', previous: stored, record },
+      { kind: 'create-marker', marker: { host: next.host, roundId: stored.record.roundId } },
+    ],
+    { git },
+  );
   return wrote.kind === 'updated'
     ? { kind: 'admitted', host: next.host }
     : { kind: 'unavailable', detail: `round advance ${wrote.kind}` };
 }
 
-async function hasOtherOpenRound(worktree: string, slug: string, roundId: RoundId, git: GitRunner): Promise<boolean | undefined> {
+async function hasOtherOpenRound(
+  worktree: string,
+  slug: string,
+  roundId: RoundId,
+  git: GitRunner,
+): Promise<boolean | undefined> {
   const listed = await git(['for-each-ref', '--format=%(refname)', `refs/conductor/${slug}/routes/`]);
   if (listed.exitCode !== 0) return undefined;
   for (const ref of listed.stdout.split('\n').filter(Boolean)) {
@@ -213,18 +241,28 @@ async function restageLeafGates(worktree: string): Promise<string | undefined> {
   const finish = registry.findIndex((step) => step.name === 'finish');
   if (buildReview < 0 || finish < 0) return 'cannot resolve routed leaf gate order';
   const builtins = new Set(['prd_audit', 'architecture_review_as_built', 'manual_test']);
-  const postRegion = registry.slice(buildReview + 1, finish)
+  const postRegion = registry
+    .slice(buildReview + 1, finish)
     .map((step) => step.name)
     .filter((name) => !builtins.has(name) && !CHILD_REGION_STEPS.includes(name as never));
   const gates = ['prd_audit', 'architecture_review_as_built', 'manual_test', ...postRegion] as StepName[];
-  const result = await applyStateChanges(statePath, state.value, Object.fromEntries(gates.map((gate) => [gate, 'pending'])), 're-pend leaf gates after routed return');
+  const result = await applyStateChanges(
+    statePath,
+    state.value,
+    Object.fromEntries(gates.map((gate) => [gate, 'pending'])),
+    're-pend leaf gates after routed return',
+  );
   if ('message' in result) return result.message;
   try {
-    await Promise.all(gates.map((gate) => writeVerdict(worktree, gate, {
-      satisfied: false,
-      reason: 'routed leaf return requires fresh whole-feature validation',
-      checkedAt: Date.now(),
-    })));
+    await Promise.all(
+      gates.map((gate) =>
+        writeVerdict(worktree, gate, {
+          satisfied: false,
+          reason: 'routed leaf return requires fresh whole-feature validation',
+          checkedAt: Date.now(),
+        }),
+      ),
+    );
   } catch (error) {
     return `cannot invalidate leaf gate verdicts: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -241,26 +279,41 @@ export async function returnToLeaf(
   const git = options.git ?? makeGitRunner(worktree);
   if (stored.record.phase === 'closed') return { kind: 'closed' };
   const otherOpen = await hasOtherOpenRound(worktree, slug, stored.record.roundId, git);
-  if (otherOpen === undefined) return { kind: 'unavailable', detail: 'cannot inspect other routed rounds before leaf return' };
+  if (otherOpen === undefined)
+    return { kind: 'unavailable', detail: 'cannot inspect other routed rounds before leaf return' };
   if (otherOpen) return { kind: 'unavailable', detail: 'cannot return to leaf while another routed round is open' };
   const queue = await readRevalidationQueue(worktree, slug, { git });
-  if (queue.kind === 'unreadable') return { kind: 'unavailable', detail: 'cannot inspect revalidation queue before leaf return' };
-  if (queue.kind === 'queue' && queue.queue.entries.length > 0) return { kind: 'unavailable', detail: 'cannot return to leaf while revalidation queue has entries' };
+  if (queue.kind === 'unreadable')
+    return { kind: 'unavailable', detail: 'cannot inspect revalidation queue before leaf return' };
+  if (queue.kind === 'queue' && queue.queue.entries.length > 0)
+    return { kind: 'unavailable', detail: 'cannot return to leaf while revalidation queue has entries' };
   const leaf = await resolveSealedLeaf(worktree);
   if (leaf === undefined) return { kind: 'unavailable', detail: 'cannot resolve sealed leaf before routed return' };
   const branch = leafBranchFor(slug);
   const current = await git(['symbolic-ref', '--short', 'HEAD']);
   if (current.exitCode !== 0) return { kind: 'unavailable', detail: 'cannot determine branch before leaf return' };
   if (current.stdout.trim() !== branch) {
-    const switched = await switchToChild(worktree, { child: leaf, position: leaf, branch }, options.events ?? new ConductorEventEmitter(), undefined, { git });
-    if (switched.kind !== 'completed') return { kind: 'unavailable', detail: 'reason' in switched ? switched.reason : 'cannot switch to leaf branch' };
+    const switched = await switchToChild(
+      worktree,
+      { child: leaf, position: leaf, branch },
+      options.events ?? new ConductorEventEmitter(),
+      undefined,
+      { git },
+    );
+    if (switched.kind !== 'completed')
+      return { kind: 'unavailable', detail: 'reason' in switched ? switched.reason : 'cannot switch to leaf branch' };
   }
   const resolved = await resolveGitRef(git, 'HEAD');
   if (typeof resolved !== 'string') return { kind: 'unavailable', detail: 'cannot resolve leaf return head' };
   let currentStored = stored;
   if (stored.record.leafReturn === undefined) {
     const returned = { ...stored.record, leafReturn: { branch, head: resolved } };
-    const wrote = await writeRoutingTransaction(worktree, slug, [{ kind: 'update-record', previous: stored, record: returned }], { git });
+    const wrote = await writeRoutingTransaction(
+      worktree,
+      slug,
+      [{ kind: 'update-record', previous: stored, record: returned }],
+      { git },
+    );
     if (wrote.kind !== 'updated') return { kind: 'unavailable', detail: `leaf return ${wrote.kind}` };
     const reread = await readRouteRecord(worktree, slug, stored.record.roundId, { git });
     if (reread.kind !== 'record') return { kind: 'unavailable', detail: 'cannot reread leaf return record' };
@@ -274,7 +327,12 @@ export async function returnToLeaf(
     if (restageFailure !== undefined) return { kind: 'unavailable', detail: restageFailure };
   }
   const closed = { ...currentStored.record, phase: 'closed' as const };
-  const closedWrite = await writeRoutingTransaction(worktree, slug, [{ kind: 'update-record', previous: currentStored, record: closed }], { git });
+  const closedWrite = await writeRoutingTransaction(
+    worktree,
+    slug,
+    [{ kind: 'update-record', previous: currentStored, record: closed }],
+    { git },
+  );
   if (closedWrite.kind !== 'updated') return { kind: 'unavailable', detail: `round close ${closedWrite.kind}` };
   return { kind: 'leaf-returned' };
 }
@@ -361,14 +419,22 @@ async function recordDeferredLeafInterval(
   if (tip === entry.pinnedBase) {
     const done = transitionHost(stored, input.host, 'done', { credit: false });
     if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark empty leaf host done`);
-    const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
-      { kind: 'update-record', previous: stored, record: { ...done.record, entry: undefined } },
-      { kind: 'delete-marker', old: marker.blob },
-    ], { git });
-    return wrote.kind === 'updated' ? { kind: 'no-commit-done' } : halted(`routed exit host ${input.host}: empty leaf compare-and-swap ${wrote.kind}`);
+    const wrote = await writeRoutingTransaction(
+      input.worktree,
+      input.slug,
+      [
+        { kind: 'update-record', previous: stored, record: { ...done.record, entry: undefined } },
+        { kind: 'delete-marker', old: marker.blob },
+      ],
+      { git },
+    );
+    return wrote.kind === 'updated'
+      ? { kind: 'no-commit-done' }
+      : halted(`routed exit host ${input.host}: empty leaf compare-and-swap ${wrote.kind}`);
   }
   const ancestor = await git(['merge-base', '--is-ancestor', entry.pinnedBase, tip]);
-  if (ancestor.exitCode !== 0) return halted(`routed exit host ${input.host}: leaf history has a gap from its pinned entry`);
+  if (ancestor.exitCode !== 0)
+    return halted(`routed exit host ${input.host}: leaf history has a gap from its pinned entry`);
   const merges = await git(['rev-list', '--merges', `${entry.pinnedBase}..${tip}`]);
   if (merges.exitCode !== 0 || merges.stdout.trim() !== '')
     return halted(`routed exit host ${input.host}: deferred leaf interval contains a merge`);
@@ -378,7 +444,8 @@ async function recordDeferredLeafInterval(
   const used = new Set<string>();
   for (const prior of Object.values(stored.record.deferred ?? {})) {
     const priorCommits = await git(['rev-list', `${prior.base}..${prior.tip}`]);
-    if (priorCommits.exitCode !== 0) return halted(`routed exit host ${input.host}: prior deferred interval is unreadable`);
+    if (priorCommits.exitCode !== 0)
+      return halted(`routed exit host ${input.host}: prior deferred interval is unreadable`);
     for (const sha of priorCommits.stdout.split('\n').filter(Boolean)) used.add(sha);
   }
   if (commits.stdout.split('\n').some((sha) => used.has(sha)))
@@ -393,11 +460,18 @@ async function recordDeferredLeafInterval(
       [input.host]: { host: input.host, owner: entry.owner, base: entry.pinnedBase, tip },
     },
   };
-  const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
-    { kind: 'update-record', previous: stored, record },
-    { kind: 'delete-marker', old: marker.blob },
-  ], { git });
-  return wrote.kind === 'updated' ? { kind: 'no-commit-done' } : halted(`routed exit host ${input.host}: deferred leaf compare-and-swap ${wrote.kind}`);
+  const wrote = await writeRoutingTransaction(
+    input.worktree,
+    input.slug,
+    [
+      { kind: 'update-record', previous: stored, record },
+      { kind: 'delete-marker', old: marker.blob },
+    ],
+    { git },
+  );
+  return wrote.kind === 'updated'
+    ? { kind: 'no-commit-done' }
+    : halted(`routed exit host ${input.host}: deferred leaf compare-and-swap ${wrote.kind}`);
 }
 
 function unlandedClosedChildCommitsHalt(slug: string, host: ChildId, child: ChildId): string {
@@ -421,7 +495,8 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
   if (stored.kind !== 'record') return halted(`routed exit host ${input.host}: route record is unavailable`);
   const state = stored.record.hosts[input.host];
   if (state === 'restacked' || state === 'done') return { kind: 'noop' };
-  if (state !== 'repairing' && state !== 'built') return halted(`routed exit host ${input.host}: host is not repairing or built`);
+  if (state !== 'repairing' && state !== 'built')
+    return halted(`routed exit host ${input.host}: host is not repairing or built`);
 
   const marker = await readRepairMarker(input.worktree, input.slug, { git });
   if (marker.kind !== 'marker' || marker.marker.host !== input.host || marker.marker.roundId !== input.roundId) {
@@ -442,10 +517,15 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
   if (typeof closure !== 'string') {
     const done = transitionHost(stored, input.host, 'done', { credit: false });
     if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark leaf host done`);
-    const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
-      { kind: 'update-record', previous: stored, record: done.record },
-      { kind: 'delete-marker', old: marker.blob },
-    ], { git });
+    const wrote = await writeRoutingTransaction(
+      input.worktree,
+      input.slug,
+      [
+        { kind: 'update-record', previous: stored, record: done.record },
+        { kind: 'delete-marker', old: marker.blob },
+      ],
+      { git },
+    );
     return wrote.kind === 'updated'
       ? { kind: 'no-commit-done' }
       : halted(`routed exit host ${input.host}: leaf compare-and-swap ${wrote.kind}`);
@@ -460,10 +540,14 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
     if (state === 'built') return halted(`routed exit host ${input.host}: built host cannot take no-commit exit`);
     if (stored.record.entry?.host === input.host && stored.record.entry.revalidation !== undefined) {
       const acknowledged = await acknowledgeQueueEntry(input.worktree, input.slug, stored, input.host, { git });
-      if (acknowledged.kind !== 'acknowledged') return halted(`routed exit host ${input.host}: queue acknowledgement ${acknowledged.kind}`);
+      if (acknowledged.kind !== 'acknowledged')
+        return halted(`routed exit host ${input.host}: queue acknowledgement ${acknowledged.kind}`);
       const queue = await readRevalidationQueue(input.worktree, input.slug, { git });
       if (queue.kind === 'queue') {
-        const persister = new EventPersister(`${input.worktree}/.pipeline/events.jsonl`, input.events ?? new ConductorEventEmitter());
+        const persister = new EventPersister(
+          `${input.worktree}/.pipeline/events.jsonl`,
+          input.events ?? new ConductorEventEmitter(),
+        );
         const persisted = input.persist ?? ((event) => persister.persistDurably(event));
         // Queue delivery is replay-safe; leave the durable envelope if this process dies here.
         const drained = await drainQueueOutbox(input.worktree, queue, persisted, { git });
@@ -473,10 +557,15 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
     }
     const done = transitionHost(stored, input.host, 'done', { credit: false });
     if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark host done`);
-    const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
-      { kind: 'update-record', previous: stored, record: done.record },
-      { kind: 'delete-marker', old: marker.blob },
-    ], { git });
+    const wrote = await writeRoutingTransaction(
+      input.worktree,
+      input.slug,
+      [
+        { kind: 'update-record', previous: stored, record: done.record },
+        { kind: 'delete-marker', old: marker.blob },
+      ],
+      { git },
+    );
     return wrote.kind === 'updated'
       ? { kind: 'no-commit-done' }
       : halted(`routed exit host ${input.host}: no-commit compare-and-swap ${wrote.kind}`);
@@ -491,9 +580,12 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
   if (state === 'repairing' && !input.skipBuiltCompareAndSwap) {
     const transition = transitionHost(stored, input.host, 'built', { credit: false });
     if (transition.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark host built`);
-    const wrote = await writeRoutingTransaction(input.worktree, input.slug, [
-      { kind: 'update-record', previous: stored, record: transition.record },
-    ], { git });
+    const wrote = await writeRoutingTransaction(
+      input.worktree,
+      input.slug,
+      [{ kind: 'update-record', previous: stored, record: transition.record }],
+      { git },
+    );
     if (wrote.kind !== 'updated') return halted(`routed exit host ${input.host}: built compare-and-swap ${wrote.kind}`);
     const reread = await readRouteRecord(input.worktree, input.slug, input.roundId, { git });
     if (reread.kind !== 'record') return halted(`routed exit host ${input.host}: cannot reread built route record`);
@@ -503,20 +595,28 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
   }
 
   const persister = new EventPersister(
-    `${input.worktree}/.pipeline/events.jsonl`, input.events ?? new ConductorEventEmitter(),
+    `${input.worktree}/.pipeline/events.jsonl`,
+    input.events ?? new ConductorEventEmitter(),
   );
   const persist = input.persist ?? ((event) => persister.persistDurably(event));
   const drained = await drainOutbox(input.worktree, built, persist, { git });
   if (drained.kind !== 'drained') return halted(`routed exit host ${input.host}: routing outbox ${drained.kind}`);
   const drainedRecord = await readRouteRecord(input.worktree, input.slug, input.roundId, { git });
-  if (drainedRecord.kind !== 'record') return halted(`routed exit host ${input.host}: cannot reread drained route record`);
+  if (drainedRecord.kind !== 'record')
+    return halted(`routed exit host ${input.host}: cannot reread drained route record`);
   built = drainedRecord;
 
   const cursor = await resolveActiveChild(input.worktree, input.slug, { git });
-  if (cursor.kind !== 'repair-pending') return halted(`routed exit host ${input.host}: cannot resolve exit restack cursor (${cursor.kind})`);
+  if (cursor.kind !== 'repair-pending')
+    return halted(`routed exit host ${input.host}: cannot resolve exit restack cursor (${cursor.kind})`);
   if (cursor.foreignRoundChildren?.length) {
     const child = cursor.foreignRoundChildren[0]!;
-    await writeHaltMarker(input.worktree, `routing foreign-round commit: child ${child}\n`, 'needs-human', input.events);
+    await writeHaltMarker(
+      input.worktree,
+      `routing foreign-round commit: child ${child}\n`,
+      'needs-human',
+      input.events,
+    );
     return halted(`routed exit host ${input.host}: foreign round on child ${child}`);
   }
   const declaredOrigins = new Set(cursor.coOrigins ?? []);
@@ -530,7 +630,9 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
     );
     return halted(`routed exit host ${input.host}: unlanded closed-child commits on child ${uncarried}`);
   }
-  const origins = [...new Set([input.host, ...(cursor.coOrigins ?? [])])].sort((left, right) => left - right) as ChildId[];
+  const origins = [...new Set([input.host, ...(cursor.coOrigins ?? [])])].sort(
+    (left, right) => left - right,
+  ) as ChildId[];
   const restack = await runRestack({
     worktree: input.worktree,
     slug: input.slug,
@@ -548,7 +650,8 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
   // to the same route-record transaction.  Drain that new durable entry before
   // reporting success, just as the pre-restack outbox was drained above.
   const appliedRecord = await readRouteRecord(input.worktree, input.slug, input.roundId, { git });
-  if (appliedRecord.kind !== 'record') return halted(`routed exit host ${input.host}: cannot reread restacked route record`);
+  if (appliedRecord.kind !== 'record')
+    return halted(`routed exit host ${input.host}: cannot reread restacked route record`);
   const appliedDrain = await drainOutbox(input.worktree, appliedRecord, persist, { git });
   return appliedDrain.kind === 'drained'
     ? { kind: 'restacked' }

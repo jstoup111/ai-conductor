@@ -30,7 +30,11 @@ async function writeBlob(git: ReturnType<typeof makeGitRunner>, value: unknown):
   return result.stdout.trim();
 }
 
-async function fixture(): Promise<{ readonly root: string; readonly git: ReturnType<typeof makeGitRunner>; readonly stored: StoredRouteRecord }> {
+async function fixture(): Promise<{
+  readonly root: string;
+  readonly git: ReturnType<typeof makeGitRunner>;
+  readonly stored: StoredRouteRecord;
+}> {
   const root = await mkdtemp(join(tmpdir(), 'routed-exit-'));
   roots.push(root);
   const git = makeGitRunner(root);
@@ -63,7 +67,10 @@ describe('host no-op evidence (real local Git)', () => {
     const subject = await fixture();
 
     await expect(hostNoOpEvidence(subject.root, 'demo', subject.stored, host)).resolves.toEqual({
-      kind: 'evidence', headMoved: false, treeDiffers: false, tipEqualsClosure: true,
+      kind: 'evidence',
+      headMoved: false,
+      treeDiffers: false,
+      tipEqualsClosure: true,
     });
   });
 
@@ -72,7 +79,10 @@ describe('host no-op evidence (real local Git)', () => {
     await subject.git(['commit', '--allow-empty', '-qm', 'metadata only']);
 
     await expect(hostNoOpEvidence(subject.root, 'demo', subject.stored, host)).resolves.toEqual({
-      kind: 'evidence', headMoved: true, treeDiffers: false, tipEqualsClosure: false,
+      kind: 'evidence',
+      headMoved: true,
+      treeDiffers: false,
+      tipEqualsClosure: false,
     });
   });
 
@@ -83,20 +93,33 @@ describe('host no-op evidence (real local Git)', () => {
     await subject.git(['commit', '-qm', 'change host tree']);
 
     await expect(hostNoOpEvidence(subject.root, 'demo', subject.stored, host)).resolves.toEqual({
-      kind: 'evidence', headMoved: true, treeDiffers: true, tipEqualsClosure: false,
+      kind: 'evidence',
+      headMoved: true,
+      treeDiffers: true,
+      tipEqualsClosure: false,
     });
   });
 
   it.each([
-    ['has no entry baseline', (stored: StoredRouteRecord) => ({ ...stored, record: { ...stored.record, entry: undefined } })],
-    ['belongs to another host', (stored: StoredRouteRecord) => ({ ...stored, record: { ...stored.record, entry: { ...stored.record.entry!, host: anotherHost } } })],
+    [
+      'has no entry baseline',
+      (stored: StoredRouteRecord) => ({ ...stored, record: { ...stored.record, entry: undefined } }),
+    ],
+    [
+      'belongs to another host',
+      (stored: StoredRouteRecord) => ({
+        ...stored,
+        record: { ...stored.record, entry: { ...stored.record.entry!, host: anotherHost } },
+      }),
+    ],
   ])('fails closed when the entry baseline %s', async (_scenario, change) => {
     const subject = await fixture();
     const closure = closureRefFor('demo', host);
     const before = await subject.git(['rev-parse', '-q', '--verify', closure]);
 
     await expect(hostNoOpEvidence(subject.root, 'demo', change(subject.stored), host)).resolves.toEqual({
-      kind: 'unavailable', detail: 'host 1 entry baseline is unavailable',
+      kind: 'unavailable',
+      detail: 'host 1 entry baseline is unavailable',
     });
     await expect(subject.git(['rev-parse', '-q', '--verify', closure])).resolves.toEqual(before);
   });
@@ -107,7 +130,8 @@ describe('host no-op evidence (real local Git)', () => {
     await subject.git(['update-ref', '-d', closure]);
 
     await expect(hostNoOpEvidence(subject.root, 'demo', subject.stored, host)).resolves.toEqual({
-      kind: 'unavailable', detail: 'host 1 closure is unavailable',
+      kind: 'unavailable',
+      detail: 'host 1 closure is unavailable',
     });
     await expect(subject.git(['rev-parse', '-q', '--verify', closure])).resolves.toMatchObject({ exitCode: 1 });
   });
@@ -127,12 +151,15 @@ describe('leaf routed exit (real local Git)', () => {
     await subject.git(['update-ref', routeRecordRefFor('demo', roundId), await writeBlob(subject.git, record)]);
     await subject.git(['update-ref', repairMarkerRefFor('demo'), await writeBlob(subject.git, { host, roundId })]);
 
-    await expect(requestRoutedExit({ worktree: subject.root, slug: 'demo', roundId, host, git: subject.git }))
-      .resolves.toEqual({ kind: 'no-commit-done' });
-    const stored = await import('../../../src/engine/routing/route-record-store.js')
-      .then(({ readRouteRecord }) => readRouteRecord(subject.root, 'demo', roundId, { git: subject.git }));
+    await expect(
+      requestRoutedExit({ worktree: subject.root, slug: 'demo', roundId, host, git: subject.git }),
+    ).resolves.toEqual({ kind: 'no-commit-done' });
+    const stored = await import('../../../src/engine/routing/route-record-store.js').then(({ readRouteRecord }) =>
+      readRouteRecord(subject.root, 'demo', roundId, { git: subject.git }),
+    );
     expect(stored).toMatchObject({
-      kind: 'record', record: { hosts: { [host]: 'done' }, deferred: { [host]: { host, owner: host } } },
+      kind: 'record',
+      record: { hosts: { [host]: 'done' }, deferred: { [host]: { host, owner: host } } },
     });
   });
 });
@@ -150,7 +177,10 @@ describe('routed exit resolver forwarding', () => {
     const subject = await fixture();
     const resolver = vi.fn(async () => ({ resolved: false as const, reason: 'not used' }));
     await mkdir(join(subject.root, '.ai-conductor'), { recursive: true });
-    await writeFile(join(subject.root, '.ai-conductor', 'config.yml'), 'stacked_prs:\n  enabled: true\n  route_whole_feature_fixes: true\n');
+    await writeFile(
+      join(subject.root, '.ai-conductor', 'config.yml'),
+      'stacked_prs:\n  enabled: true\n  route_whole_feature_fixes: true\n',
+    );
     await subject.git(['add', '.ai-conductor/config.yml']);
     await subject.git(['commit', '-qm', 'enable routing']);
     await subject.git(['checkout', '-qb', 'feat/c1/demo']);
@@ -167,20 +197,24 @@ describe('routed exit resolver forwarding', () => {
     const recordBlob = await writeBlob(subject.git, record);
     await subject.git(['update-ref', routeRecordRefFor('demo', roundId), recordBlob]);
     await subject.git(['update-ref', repairMarkerRefFor('demo'), await writeBlob(subject.git, { host, roundId })]);
-    await expect(requestRoutedExit({
-      worktree: subject.root,
-      slug: 'demo',
-      roundId,
-      host,
-      git: subject.git,
-      resolver,
-      resolverCap: 7,
-    })).resolves.toEqual({ kind: 'restacked' });
+    await expect(
+      requestRoutedExit({
+        worktree: subject.root,
+        slug: 'demo',
+        roundId,
+        host,
+        git: subject.git,
+        resolver,
+        resolverCap: 7,
+      }),
+    ).resolves.toEqual({ kind: 'restacked' });
 
-    expect(runRestack).toHaveBeenCalledWith(expect.objectContaining({
-      cause: 'feature-repair',
-      resolver,
-      resolverCap: 7,
-    }));
+    expect(runRestack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cause: 'feature-repair',
+        resolver,
+        resolverCap: 7,
+      }),
+    );
   });
 });

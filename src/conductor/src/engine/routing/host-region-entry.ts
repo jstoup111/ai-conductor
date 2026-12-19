@@ -918,9 +918,10 @@ export async function resolveHostEntryTarget(
     return { detail: `cannot resolve host ${host} closure` };
   }
   const isLeaf = execution === 'leaf' || closure === undefined;
-  const resolvedBase = execution === 'leaf'
-    ? await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`)
-    : closure ?? (await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`));
+  const resolvedBase =
+    execution === 'leaf'
+      ? await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`)
+      : (closure ?? (await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`)));
   if (typeof resolvedBase !== 'string') return { detail: `cannot resolve host ${host} closure or leaf tip` };
   const pinnedBase = resolvedBase;
   const resolvedTree = await resolveGitRef(git, `${pinnedBase}^{tree}`);

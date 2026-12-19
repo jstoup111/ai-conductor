@@ -161,9 +161,14 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   const config = await loadConfig(options.worktree);
   const routingEnabled = config.ok && routingSettingOn(config.config);
 
-  const deferred = await deferredLeafWork(options.worktree, options.slug, { ...(options.git === undefined ? {} : { git: options.git }) });
+  const deferred = await deferredLeafWork(options.worktree, options.slug, {
+    ...(options.git === undefined ? {} : { git: options.git }),
+  });
   if (deferred.kind === 'unreadable') {
-    return { kind: 'halted', detail: `cannot inspect deferred routed leaf history${deferred.roundId ? ` for ${deferred.roundId}` : ''}` };
+    return {
+      kind: 'halted',
+      detail: `cannot inspect deferred routed leaf history${deferred.roundId ? ` for ${deferred.roundId}` : ''}`,
+    };
   }
   if (deferred.kind === 'deferred') {
     return {

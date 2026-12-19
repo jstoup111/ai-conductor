@@ -5,7 +5,10 @@ import {
   type GithubOperationTarget,
 } from './github-operations.js';
 import { authorizeGithubMutation } from './owner-gate/mutation-policy.js';
-import { hasExplicitGithubOperationApproval, type GithubExplicitOperationApproval } from './github-operation-approval.js';
+import {
+  hasExplicitGithubOperationApproval,
+  type GithubExplicitOperationApproval,
+} from './github-operation-approval.js';
 import { githubTargetsMatch } from './github-target.js';
 import {
   resolveRemoteGitTargets,
@@ -17,7 +20,14 @@ import type { GithubOperationRequest } from './github-operations.js';
 import { readMachineOwnerConfig } from './owner-gate/machine-identity.js';
 import { resolveDaemonOwner } from './owner-gate/identity.js';
 import { GithubBotAuthRefusalError } from './github-bot-auth-refusal.js';
-import { discardPushedTipIntent, preparePushedTip, recordPushedTip, resolvePushedTipSource, type PreparedPushedTip, type PushLeaseGitRunner } from './push-lease.js';
+import {
+  discardPushedTipIntent,
+  preparePushedTip,
+  recordPushedTip,
+  resolvePushedTipSource,
+  type PreparedPushedTip,
+  type PushLeaseGitRunner,
+} from './push-lease.js';
 import { daemonOwnedSlugOfRef } from './feature-branch-identity.js';
 import { guardPublishedStackWrite } from './stack-tip-guard.js';
 import type { PublicationMember } from './stack-publication-record.js';
@@ -28,7 +38,10 @@ import { deferredLeafWork } from './routing/round-admission.js';
 
 /** The only injectable boundary permitted to perform an already-authorized Git write. */
 export interface RemoteGitCommandRunner {
-  (args: string[], options: { readonly cwd: string; readonly credential?: 'operator' | 'write'; readonly endpoint?: 'https' | 'ssh' }): Promise<{ readonly stdout: string }>;
+  (
+    args: string[],
+    options: { readonly cwd: string; readonly credential?: 'operator' | 'write'; readonly endpoint?: 'https' | 'ssh' },
+  ): Promise<{ readonly stdout: string }>;
 }
 
 export interface RemoteGitOperationDependencies {
@@ -58,12 +71,12 @@ export type RemoteGitExecutionResult =
   | { readonly kind: 'executed'; readonly targets: readonly RemoteGitDestination[] }
   | { readonly kind: 'not-remote-write' }
   | {
-    readonly kind: 'refused';
-    readonly reason: GithubOperationRefusalReason;
-    readonly target?: RemoteGitDestination;
-    /** Present for the published-stack refusal so FINISH can name positions. */
-    readonly members?: readonly PublicationMember[];
-  }
+      readonly kind: 'refused';
+      readonly reason: GithubOperationRefusalReason;
+      readonly target?: RemoteGitDestination;
+      /** Present for the published-stack refusal so FINISH can name positions. */
+      readonly members?: readonly Pick<PublicationMember, 'position'>[];
+    }
   | { readonly kind: 'failed'; readonly error: string; readonly targets: readonly RemoteGitDestination[] };
 
 /** Read-only Git seam used to build fresh committed ownership evidence. */
@@ -82,13 +95,8 @@ export async function resolveFeatureRemoteMutation(input: {
   readonly git: FeatureMutationGitReader;
   readonly gh: GhRunner;
 }): Promise<GithubMutationExecutionContext | undefined> {
-  const destination = input.branch.startsWith('refs/')
-    ? input.branch
-    : `refs/heads/${input.branch}`;
-  const targets = await resolveRemoteGitTargets(
-    ['push', 'origin', `HEAD:${destination}`],
-    input.git,
-  );
+  const destination = input.branch.startsWith('refs/') ? input.branch : `refs/heads/${input.branch}`;
+  const targets = await resolveRemoteGitTargets(['push', 'origin', `HEAD:${destination}`], input.git);
   if (targets.kind !== 'resolved' || targets.targets.length !== 1) return undefined;
 
   let defaultBranch: string;
@@ -108,7 +116,8 @@ export async function resolveFeatureRemoteMutation(input: {
     async () => [`.docs/intake/${input.slug}.md`],
   );
   const featureMarker = intake.paths[0];
-  if (featureMarker === undefined || (intake.origin === 'manifest' && intake.missing.includes(featureMarker))) return undefined;
+  if (featureMarker === undefined || (intake.origin === 'manifest' && intake.missing.includes(featureMarker)))
+    return undefined;
 
   return {
     provenance: {
@@ -124,12 +133,13 @@ export async function resolveFeatureRemoteMutation(input: {
       },
     },
     dependencies: {
-      resolveMachineOwner: async () =>
-        resolveDaemonOwner(await readMachineOwnerConfig(), input.gh, input.cwd),
+      resolveMachineOwner: async () => resolveDaemonOwner(await readMachineOwnerConfig(), input.gh, input.cwd),
       provenanceDiscovery: {
         readCommittedRecords: async ({ ref }) => {
           const source = gitRefManifestSource(input.cwd, ref);
-          const artifact = await resolveFeatureArtifact(source, input.slug, 'intake', async () => [`.docs/intake/${input.slug}.md`]);
+          const artifact = await resolveFeatureArtifact(source, input.slug, 'intake', async () => [
+            `.docs/intake/${input.slug}.md`,
+          ]);
           const path = artifact.paths[0];
           if (path === undefined || (artifact.origin === 'manifest' && artifact.missing.includes(path))) return [];
           if (artifact.origin === 'manifest') {
@@ -154,7 +164,10 @@ type PushRecordingPreparation =
   | { readonly kind: 'prepared'; readonly recordings: readonly PushRecording[] }
   | { readonly kind: 'refused'; readonly recordings: readonly PushRecording[]; readonly error: string };
 
-function featurePushSources(args: readonly string[], destinations: readonly RemoteGitDestination[]): Array<{ slug: string; branch: string; source: string }> {
+function featurePushSources(
+  args: readonly string[],
+  destinations: readonly RemoteGitDestination[],
+): Array<{ slug: string; branch: string; source: string }> {
   const refspecs = args.filter((arg) => !arg.startsWith('-')).slice(2);
   return destinations.flatMap((destination, index) => {
     if (destination.operation !== 'remote-ref.push') return [];
@@ -163,7 +176,13 @@ function featurePushSources(args: readonly string[], destinations: readonly Remo
     const refspec = refspecs[index];
     const separator = refspec?.indexOf(':') ?? -1;
     if (separator <= 0) return [];
-    return [{ slug, branch: destination.ref.slice('refs/heads/'.length), source: refspec!.slice(0, separator).replace(/^\+/, '') }];
+    return [
+      {
+        slug,
+        branch: destination.ref.slice('refs/heads/'.length),
+        source: refspec!.slice(0, separator).replace(/^\+/, ''),
+      },
+    ];
   });
 }
 
@@ -176,20 +195,26 @@ async function guardPublishedStackPushes(
   remote: string,
   destinations: readonly RemoteGitDestination[],
   dependencies: RemoteGitOperationDependencies,
-): Promise<{ readonly kind: 'allow'; readonly args: readonly string[] } | { readonly kind: 'refuse'; readonly members: readonly PublicationMember[] }> {
+): Promise<
+  | { readonly kind: 'allow'; readonly args: readonly string[] }
+  | { readonly kind: 'refuse'; readonly members: readonly PublicationMember[] }
+> {
   const candidates = featurePushSources(args, destinations);
   let guardedArgs = [...args];
-  const localGit: PushLeaseGitRunner = dependencies.pushLeaseGit ?? (async (localArgs, input) => {
-    const result = await makeGitRunner(dependencies.cwd)([...localArgs], input === undefined ? undefined : { input });
-    return { stdout: result.stdout, exitCode: result.exitCode };
-  });
+  const localGit: PushLeaseGitRunner =
+    dependencies.pushLeaseGit ??
+    (async (localArgs, input) => {
+      const result = await makeGitRunner(dependencies.cwd)([...localArgs], input === undefined ? undefined : { input });
+      return { stdout: result.stdout, exitCode: result.exitCode };
+    });
   const childStateGit = async (localArgs: string[], options?: { readonly input?: string }) => {
     const result = await localGit(localArgs, options?.input);
     return { stdout: result.stdout, stderr: '', exitCode: result.exitCode };
   };
   for (const candidate of candidates) {
-    const destination = destinations.find((value) => value.operation === 'remote-ref.push'
-      && value.ref === `refs/heads/${candidate.branch}`);
+    const destination = destinations.find(
+      (value) => value.operation === 'remote-ref.push' && value.ref === `refs/heads/${candidate.branch}`,
+    );
     if (destination === undefined) continue;
     // Local read-only ref probes run on every push (ADR 2026-10-17 D1 amendment):
     // absent feature-local metadata never proves there is no published stack.
@@ -206,11 +231,12 @@ async function guardPublishedStackPushes(
       source: candidate.source,
       durableChildState,
       git: localGit,
-      lsRemote: (lsArgs) => dependencies.runRemoteGit([...lsArgs], {
-        cwd: dependencies.cwd,
-        credential: 'write',
-        endpoint: destination.endpoint,
-      }),
+      lsRemote: (lsArgs) =>
+        dependencies.runRemoteGit([...lsArgs], {
+          cwd: dependencies.cwd,
+          credential: 'write',
+          endpoint: destination.endpoint,
+        }),
     });
     if (guard.kind === 'refuse') return { kind: 'refuse', members: guard.members };
     if (guard.kind === 'allow') guardedArgs = withExpectedLease(guardedArgs, destination, guard.expected);
@@ -225,7 +251,11 @@ async function preparePushRecordings(
 ): Promise<PushRecordingPreparation> {
   const recordings: PushRecording[] = [];
   for (const candidate of featurePushSources(args, destinations)) {
-    const source = await resolvePushedTipSource({ cwd: dependencies.cwd, source: candidate.source, git: dependencies.pushLeaseGit });
+    const source = await resolvePushedTipSource({
+      cwd: dependencies.cwd,
+      source: candidate.source,
+      git: dependencies.pushLeaseGit,
+    });
     if (!source) {
       return {
         kind: 'refused',
@@ -234,7 +264,11 @@ async function preparePushRecordings(
       };
     }
     const prepared = await preparePushedTip({
-      cwd: dependencies.cwd, slug: candidate.slug, branch: candidate.branch, new: source, git: dependencies.pushLeaseGit,
+      cwd: dependencies.cwd,
+      slug: candidate.slug,
+      branch: candidate.branch,
+      new: source,
+      git: dependencies.pushLeaseGit,
     });
     if (!prepared) {
       return {
@@ -252,14 +286,22 @@ async function completePushRecordings(
   recordings: readonly PushRecording[],
   dependencies: RemoteGitOperationDependencies,
 ): Promise<void> {
-  await Promise.all(recordings.map(({ prepared }) => recordPushedTip({ cwd: dependencies.cwd, prepared, git: dependencies.pushLeaseGit })));
+  await Promise.all(
+    recordings.map(({ prepared }) =>
+      recordPushedTip({ cwd: dependencies.cwd, prepared, git: dependencies.pushLeaseGit }),
+    ),
+  );
 }
 
 async function discardPushRecordings(
   recordings: readonly PushRecording[],
   dependencies: RemoteGitOperationDependencies,
 ): Promise<void> {
-  await Promise.all(recordings.map(({ prepared }) => discardPushedTipIntent({ cwd: dependencies.cwd, prepared, git: dependencies.pushLeaseGit })));
+  await Promise.all(
+    recordings.map(({ prepared }) =>
+      discardPushedTipIntent({ cwd: dependencies.cwd, prepared, git: dependencies.pushLeaseGit }),
+    ),
+  );
 }
 
 async function refusalOperator(dependencies: RemoteGitOperationDependencies): Promise<string> {
@@ -282,11 +324,15 @@ async function emitRemoteGitRefusal(
     kind: 'remote-ref',
     ref: destination.ref,
   };
-  await emitGithubOperationRefusal({
-    operator: await refusalOperator(dependencies),
-    target,
-    operation: destination.operation,
-  }, reason, dependencies.events);
+  await emitGithubOperationRefusal(
+    {
+      operator: await refusalOperator(dependencies),
+      target,
+      operation: destination.operation,
+    },
+    reason,
+    dependencies.events,
+  );
 }
 
 /**
@@ -309,8 +355,10 @@ export async function executeRemoteGit(
       kind: 'remote-ref',
       ref: destination.ref,
     };
-    return githubTargetsMatch(approval.request.target, target)
-      && hasExplicitGithubOperationApproval(approval.capability, approval.request);
+    return (
+      githubTargetsMatch(approval.request.target, target) &&
+      hasExplicitGithubOperationApproval(approval.capability, approval.request)
+    );
   };
 
   if (!dependencies.mutation && !resolution.targets.every(explicitlyApproved)) {
@@ -331,15 +379,18 @@ export async function executeRemoteGit(
       await emitRemoteGitRefusal(destination, 'missing-provenance', dependencies);
       return { kind: 'refused', reason: 'missing-provenance', target: destination };
     }
-    const decision = await authorizeGithubMutation({
-      operation: destination.operation,
-      target: {
-        repository: destination.repository,
-        kind: 'remote-ref',
-        ref: destination.ref,
+    const decision = await authorizeGithubMutation(
+      {
+        operation: destination.operation,
+        target: {
+          repository: destination.repository,
+          kind: 'remote-ref',
+          ref: destination.ref,
+        },
+        provenance: mutation.provenance,
       },
-      provenance: mutation.provenance,
-    }, mutation.dependencies);
+      mutation.dependencies,
+    );
     if (decision.kind === 'refused') {
       await emitRemoteGitRefusal(destination, decision.reason, dependencies);
       return { kind: 'refused', reason: decision.reason, target: destination };
@@ -362,16 +413,15 @@ export async function executeRemoteGit(
   // A closed leaf interval is intentionally not yet represented by the child
   // refs that publication exposes. Refuse before creating a push lease or
   // contacting the remote, including after a process reload.
-  const slug = dependencies.mutation?.provenance.featureMarker
-    .match(/^\.docs\/intake\/([^/]+)\.md$/)?.[1];
+  const slug = dependencies.mutation?.provenance.featureMarker.match(/^\.docs\/intake\/([^/]+)\.md$/)?.[1];
   if (slug) {
     const deferred = await deferredLeafWork(dependencies.cwd, slug);
     if (deferred.kind !== 'none') {
       return {
-        kind: 'refused', reason: 'stack-tip-mismatch', target: resolution.targets[0],
-        ...(deferred.kind === 'deferred'
-          ? { members: [{ position: deferred.host }] }
-          : {}),
+        kind: 'refused',
+        reason: 'stack-tip-mismatch',
+        target: resolution.targets[0],
+        ...(deferred.kind === 'deferred' ? { members: [{ position: deferred.host }] } : {}),
       };
     }
   }
@@ -383,7 +433,11 @@ export async function executeRemoteGit(
   }
   const recordings = preparation.recordings;
   try {
-    await dependencies.runRemoteGit([...guarded.args], { cwd: dependencies.cwd, credential: 'write', endpoint: resolution.targets[0].endpoint });
+    await dependencies.runRemoteGit([...guarded.args], {
+      cwd: dependencies.cwd,
+      credential: 'write',
+      endpoint: resolution.targets[0].endpoint,
+    });
     await completePushRecordings(recordings, dependencies);
     return { kind: 'executed', targets: resolution.targets };
   } catch (error) {
@@ -403,7 +457,11 @@ export async function executeRemoteGit(
         throw error;
       }
       try {
-        await dependencies.runRemoteGit([...guarded.args], { cwd: dependencies.cwd, credential: 'operator', endpoint: resolution.targets[0].endpoint });
+        await dependencies.runRemoteGit([...guarded.args], {
+          cwd: dependencies.cwd,
+          credential: 'operator',
+          endpoint: resolution.targets[0].endpoint,
+        });
         await completePushRecordings(recordings, dependencies);
         return { kind: 'executed', targets: resolution.targets };
       } catch (fallbackError) {

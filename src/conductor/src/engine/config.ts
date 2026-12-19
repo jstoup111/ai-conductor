@@ -1697,7 +1697,8 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
       );
     }
   }
-  if (obj.stacked_prs === undefined) obj.stacked_prs = { route_whole_feature_fixes: true, execute_audit_on_leaf: false };
+  if (obj.stacked_prs === undefined)
+    obj.stacked_prs = { route_whole_feature_fixes: true, execute_audit_on_leaf: false };
 
   // build_progress — intra-step build progress event cadence knobs.
   if (obj.otel !== undefined && isPlainObject(obj.otel)) {

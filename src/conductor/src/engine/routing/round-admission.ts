@@ -51,7 +51,14 @@ export type RoutedWorkOutstanding =
 export type DeferredLeafWork =
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable'; readonly roundId?: RoundId }
-  | { readonly kind: 'deferred'; readonly roundId: RoundId; readonly host: ChildId; readonly owner: ChildId; readonly base: string; readonly tip: string };
+  | {
+      readonly kind: 'deferred';
+      readonly roundId: RoundId;
+      readonly host: ChildId;
+      readonly owner: ChildId;
+      readonly base: string;
+      readonly tip: string;
+    };
 
 /**
  * Lists placement debt independently of the current routing setting.  Turning

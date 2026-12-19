@@ -27,12 +27,7 @@
  *     remote still fails closed. See {@link OpenShipDraftPrDeps.pushMode}.
  */
 
-import {
-  makeProductionGh,
-  makeProductionGit,
-  type GhRunner,
-  type GitRunner,
-} from './pr-labels.js';
+import { makeProductionGh, makeProductionGit, type GhRunner, type GitRunner } from './pr-labels.js';
 import { PR_BODY_FLOOR_MARKER, branchToFeatureDesc } from './halt-pr-rehabilitation.js';
 import {
   executeGithubOperation,
@@ -41,17 +36,13 @@ import {
   type GithubOperationTarget,
 } from './github-operations.js';
 import { executeRemoteGit } from './remote-git-operations.js';
-import {
-  forcePushWithExpectedLease,
-  type PushLeaseGitRunner,
-} from './push-lease.js';
+import { forcePushWithExpectedLease, type PushLeaseGitRunner } from './push-lease.js';
 import { createGuardedGithubOperationRunner, type GithubMutationExecutionContext } from './tracker-client.js';
 import { readMachineOwnerConfig } from './owner-gate/machine-identity.js';
 import { resolveDaemonOwner } from './owner-gate/identity.js';
 import { runTrackerUrlRead } from './tracker-client.js';
 import { daemonOwnedSlugOfBranch } from './feature-branch-identity.js';
 import { haltStackTipDiverged } from './stack-publication.js';
-import type { PublicationMember } from './stack-publication-record.js';
 import { gitRefManifestSource, resolveFeatureArtifact } from './feature-manifest-source.js';
 
 function leaseSlug(branch: string): string {
@@ -258,11 +249,13 @@ export function createTargetBoundGithubOperationRunner(input: {
   events?: GithubOperationEventEmitter;
 }): GithubOperationRunner | undefined {
   const mutation = bindMutationToTarget(input.mutation, input.target);
-  return mutation === undefined ? undefined : createGuardedGithubOperationRunner(input.gh, {
-    cwd: input.cwd,
-    mutation,
-    events: input.events,
-  });
+  return mutation === undefined
+    ? undefined
+    : createGuardedGithubOperationRunner(input.gh, {
+        cwd: input.cwd,
+        mutation,
+        events: input.events,
+      });
 }
 
 /**
@@ -285,14 +278,17 @@ export async function createShipDraftPublicationDependencies(input: {
   if (!input.branch || input.branch === 'HEAD' || !input.baseBranch || !input.featureDesc) return undefined;
   let repository: string | undefined;
   try {
-    repository = repositoryFromOrigin((await input.git(['config', '--get', 'remote.origin.url'], { cwd: input.cwd })).stdout);
+    repository = repositoryFromOrigin(
+      (await input.git(['config', '--get', 'remote.origin.url'], { cwd: input.cwd })).stdout,
+    );
   } catch {
     return undefined;
   }
   if (!repository) return undefined;
-  const target = input.prUrl === undefined
-    ? { repository, kind: 'remote-ref' as const, ref: `refs/heads/${input.branch}` }
-    : pullRequestTargetFromUrl(input.prUrl, repository);
+  const target =
+    input.prUrl === undefined
+      ? { repository, kind: 'remote-ref' as const, ref: `refs/heads/${input.branch}` }
+      : pullRequestTargetFromUrl(input.prUrl, repository);
   if (!target) return undefined;
   const intake = await resolveFeatureArtifact(
     gitRefManifestSource(input.cwd, input.branch),
@@ -301,7 +297,8 @@ export async function createShipDraftPublicationDependencies(input: {
     async () => [`.docs/intake/${input.featureDesc}.md`],
   );
   const featureMarker = intake.paths[0];
-  if (featureMarker === undefined || (intake.origin === 'manifest' && intake.missing.includes(featureMarker))) return undefined;
+  if (featureMarker === undefined || (intake.origin === 'manifest' && intake.missing.includes(featureMarker)))
+    return undefined;
   const remoteMutation: GithubMutationExecutionContext = {
     provenance: {
       repository,
@@ -312,13 +309,13 @@ export async function createShipDraftPublicationDependencies(input: {
       target,
     },
     dependencies: {
-      resolveMachineOwner: async () => resolveDaemonOwner(
-        await readMachineOwnerConfig(), input.gh, input.cwd,
-      ),
+      resolveMachineOwner: async () => resolveDaemonOwner(await readMachineOwnerConfig(), input.gh, input.cwd),
       provenanceDiscovery: {
         readCommittedRecords: async ({ ref }) => {
           const source = gitRefManifestSource(input.cwd, ref);
-          const artifact = await resolveFeatureArtifact(source, input.featureDesc!, 'intake', async () => [`.docs/intake/${input.featureDesc}.md`]);
+          const artifact = await resolveFeatureArtifact(source, input.featureDesc!, 'intake', async () => [
+            `.docs/intake/${input.featureDesc}.md`,
+          ]);
           const path = artifact.paths[0];
           if (path === undefined || (artifact.origin === 'manifest' && artifact.missing.includes(path))) return [];
           if (artifact.origin === 'manifest') {
@@ -398,11 +395,15 @@ async function reobserveOpenPr(
   log: (msg: string) => void,
 ): Promise<string | undefined> {
   try {
-    const stdout = await runTrackerUrlRead(gh, cwd, 'pull-request', branch, ['pr', 'view', branch, '--json', 'url,state']);
+    const stdout = await runTrackerUrlRead(gh, cwd, 'pull-request', branch, [
+      'pr',
+      'view',
+      branch,
+      '--json',
+      'url,state',
+    ]);
     const data: { url?: unknown; state?: unknown } = JSON.parse(stdout);
-    return data.state === 'OPEN' && typeof data.url === 'string' && data.url.length > 0
-      ? data.url
-      : undefined;
+    return data.state === 'OPEN' && typeof data.url === 'string' && data.url.length > 0 ? data.url : undefined;
   } catch (err) {
     log(`[ship-draft-pr] re-observation for ${branch} failed: ${err}`);
     return undefined;
@@ -426,9 +427,7 @@ function isLeaseRejection(reason: string): boolean {
  * re-entering SHIP (resume, kickback, rework) never opens a second PR and
  * never re-drafts a PR that finish already marked ready.
  */
-export async function openShipDraftPr(
-  deps: OpenShipDraftPrDeps,
-): Promise<OpenShipDraftPrResult> {
+export async function openShipDraftPr(deps: OpenShipDraftPrDeps): Promise<OpenShipDraftPrResult> {
   const log = deps.log ?? (() => {});
   const gh = deps.gh ?? makeProductionGh();
   const git = deps.git ?? makeProductionGit();
@@ -463,29 +462,31 @@ export async function openShipDraftPr(
     // `pushMode: 'lease'`) publishes with a lease — and a lease, never a bare
     // force, so an actually-moved remote is still refused.
     const lease = deps.pushMode === 'lease';
-    const runRemote = (args: readonly string[]) => (deps.remoteGit ?? executeRemoteGit)(args, {
-      cwd,
-      config: (args) => git(args, { cwd }),
-      runRemoteGit: git,
-      mutation: deps.remoteMutation,
-      events: deps.events,
-    });
+    const runRemote = (args: readonly string[]) =>
+      (deps.remoteGit ?? executeRemoteGit)(args, {
+        cwd,
+        config: (args) => git(args, { cwd }),
+        runRemoteGit: git,
+        mutation: deps.remoteMutation,
+        events: deps.events,
+      });
     const pushed = lease
       ? await forcePushWithExpectedLease({
-        cwd,
-        slug: leaseSlug(branch),
-        branch,
-        git: leaseGit(git, cwd),
-        remoteGit: runRemote,
-        events: deps.events === undefined ? undefined : { emit: (event) => deps.events!.emit(event as never) },
-      })
+          cwd,
+          slug: leaseSlug(branch),
+          branch,
+          git: leaseGit(git, cwd),
+          remoteGit: runRemote,
+          events: deps.events === undefined ? undefined : { emit: (event) => deps.events!.emit(event as never) },
+        })
       : await runRemote(['push', '-u', 'origin', `HEAD:refs/heads/${branch}`]);
     if (pushed.kind !== 'executed') {
-      const reason = pushed.kind === 'failed'
-        ? pushed.error
-        : pushed.kind === 'refused'
-          ? `guarded remote publication refused: ${pushed.reason}`
-          : 'guarded remote publication did not resolve an explicit destination';
+      const reason =
+        pushed.kind === 'failed'
+          ? pushed.error
+          : pushed.kind === 'refused'
+            ? `guarded remote publication refused: ${pushed.reason}`
+            : 'guarded remote publication did not resolve an explicit destination';
       if (lease && isLeaseRejection(reason)) {
         log(
           `[ship-draft-pr] lease push of ${branch} was REJECTED — the remote carries unseen work; ` +
@@ -494,16 +495,17 @@ export async function openShipDraftPr(
         return { outcome: 'lease-rejected', reason };
       }
       if (pushed.kind === 'refused' && pushed.reason === 'stack-tip-mismatch') {
-        const members: readonly PublicationMember[] = 'members' in pushed && Array.isArray(pushed.members)
-          ? pushed.members as readonly PublicationMember[]
-          : [];
-        await haltStackTipDiverged(cwd, members, deps.events as Parameters<typeof haltStackTipDiverged>[2],
-          'published stack tip diverged before draft publication');
+        const members: readonly { readonly position: number }[] =
+          'members' in pushed && Array.isArray(pushed.members) ? pushed.members : [];
+        await haltStackTipDiverged(
+          cwd,
+          members,
+          deps.events as Parameters<typeof haltStackTipDiverged>[2],
+          'published stack tip diverged before draft publication',
+        );
         return { outcome: 'stack-tip-diverged', reason };
       }
-      log(
-        `[ship-draft-pr] push of ${branch} failed — no draft PR opened (advisory, build continues): ${reason}`,
-      );
+      log(`[ship-draft-pr] push of ${branch} failed — no draft PR opened (advisory, build continues): ${reason}`);
       return { outcome: 'push-failed', reason };
     }
 
@@ -518,13 +520,16 @@ export async function openShipDraftPr(
         log(`[ship-draft-pr] ${reason}; no raw gh fallback was attempted`);
         return { outcome: 'failed', reason };
       }
-      const created = await executeGithubOperation({
-        operation: 'pull-request.create',
-        repository: pushed.targets[0]!.repository,
-        resource: { kind: 'repository' },
-        context: { actor: 'ship-draft-pr', feature: deps.featureDesc },
-        payload: { title, body, head: branch, base: baseBranch, draft: true },
-      }, deps.operations);
+      const created = await executeGithubOperation(
+        {
+          operation: 'pull-request.create',
+          repository: pushed.targets[0]!.repository,
+          resource: { kind: 'repository' },
+          context: { actor: 'ship-draft-pr', feature: deps.featureDesc },
+          payload: { title, body, head: branch, base: baseBranch, draft: true },
+        },
+        deps.operations,
+      );
       if (created.kind === 'refused') {
         const reason = `guarded pull-request creation refused: ${created.reason}`;
         log(`[ship-draft-pr] ${reason}`);
@@ -539,7 +544,9 @@ export async function openShipDraftPr(
       // not repeat that create-capable request; the lookup below is the only
       // safe recovery and distinguishes a lost response from a true failure.
       if (created.kind === 'failed') {
-        log(`[ship-draft-pr] guarded pull-request creation response was unavailable: ${created.error}; re-observing once`);
+        log(
+          `[ship-draft-pr] guarded pull-request creation response was unavailable: ${created.error}; re-observing once`,
+        );
       }
     }
     // GitHub can complete `pr create` and lose the response before the
