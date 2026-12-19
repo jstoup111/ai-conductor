@@ -130,7 +130,7 @@ function hasValidReRaise(caseRow: RemediationCaseRow): boolean {
   return typeof reRaise === 'object' && reRaise !== null && !Array.isArray(reRaise) &&
     Object.keys(reRaise).length === 2 && Object.hasOwn(reRaise, 'kind') && Object.hasOwn(reRaise, 'reason') &&
     (reRaise.kind === 'residual-gap' || reRaise.kind === 'repeat') &&
-    typeof reRaise.reason === 'string' && reRaise.reason.length > 0 && reRaise.reason.length <= 8_000;
+    typeof reRaise.reason === 'string' && reRaise.reason.trim().length > 0 && reRaise.reason.length <= 8_000;
 }
 
 function retainAllowedDistinctFrom(

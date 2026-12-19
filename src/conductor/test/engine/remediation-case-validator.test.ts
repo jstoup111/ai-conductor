@@ -390,6 +390,18 @@ describe('remediation case graph validator', () => {
     })).toEqual({ ok: false, reason: 'invalid-case-keys' });
   });
 
+  // Covers: S1.1, task:1
+  it('rejects whitespace-only residual evidence before it can authorize a retry', () => {
+    const judgement = judgementWithReRaise('case-R', 'act', {
+      kind: 'residual-gap',
+      reason: '   ',
+    });
+
+    expect(validateRemediationCaseGraph([CASE_BINDING_SOURCE], judgement, {
+      reRaiseEligibleCaseIds: ['case-R'],
+    })).toEqual({ ok: false, reason: 'invalid-case-keys' });
+  });
+
   // Covers: S3.2, task:3
   it('rejects an existing-case binding outside the engine-provided disposition set', () => {
     const judgement = {
