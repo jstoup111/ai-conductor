@@ -50,6 +50,22 @@
           "sha256": "1e14a413bb0d6b3cb8b91a6a8b19c502fa6e766ae3b292ade9f91ed4f36bfea0"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:18:36.883Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-12-19-command-backed-build-steps.md",
+          "sha256": "b2ad9579c2db5c4b520f67d746be621f61c4139ddf69827320745e36acacdb9b"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-19-run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "605ac15022463faef62a635abdea5589ce8215d201b49ca88c05f6d81213db9b"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -75,6 +91,16 @@
       {
         "path": ".docs/architecture/run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "1e14a413bb0d6b3cb8b91a6a8b19c502fa6e766ae3b292ade9f91ed4f36bfea0"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-12-19-command-backed-build-steps.md",
+        "sha256": "b2ad9579c2db5c4b520f67d746be621f61c4139ddf69827320745e36acacdb9b"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-19-run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "605ac15022463faef62a635abdea5589ce8215d201b49ca88c05f6d81213db9b"
       }
     ]
   },
@@ -109,11 +135,17 @@
         "Both exits share the same pre-check method after their existing floors."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "In-place execution, durable write exclusion and manual recovery. No disposable checkout."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:11:16.481Z"
+    "at": "2026-12-19T16:18:36.884Z"
   }
 }
