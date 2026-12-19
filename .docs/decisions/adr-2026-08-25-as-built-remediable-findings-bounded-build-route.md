@@ -272,6 +272,9 @@ closed schema, with all bookkeeping (parsing, caps, ledger, halts) mechanical an
 > list. Decision 7's write, validation, and clear rules are unchanged, and the remediation seam
 > remains the only writer.
 
+
+> **Amended 2026-12-19 by #3128:** D7.1 empty input now requires verified absence through review admission. Uncertain pending duties require restoration. A verified restart retains every active duty.
+
    > **Amended 2026-09-29 by #2753:** An `existing-task` round registers a lap-only pending
    > repair. Its lap is charged at BUILD dispatch settlement, not at restage, and still charges no
    > growth. The restage-before-rewind obligation is unchanged.

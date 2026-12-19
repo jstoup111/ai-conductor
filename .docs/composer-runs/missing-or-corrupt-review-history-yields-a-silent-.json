@@ -39,6 +39,30 @@
           "sha256": "53ac36c0e1c3c75e1a3ea37c577b9b7b5dbb6c1ffb66236b121139e6969dd2d7"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:20:37.223Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-08-25-as-built-remediable-findings-bounded-build-route.md",
+          "sha256": "a178854322713ded45fa5aeffe6056dbab5bfb82f60e6ffc62a0ffa1a1b696d7"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-12-13-prd-audit-lap-history.md",
+          "sha256": "b94ae311f77b95911c35c2b816730a52faa95d8fd62badfeb1a8d3b373b1d155"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-12-19-review-history-admission.md",
+          "sha256": "0cb7c3cd5bad88260272f38b9bdfbb3c43169fec678c055e6241a3ea8dffc60e"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "ee507da3b089d3159eb4c46202bf1252ad2759e41e3c74987aabe4231d2262c7"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +82,24 @@
       {
         "path": ".docs/architecture/missing-or-corrupt-review-history-yields-a-silent-.md",
         "sha256": "53ac36c0e1c3c75e1a3ea37c577b9b7b5dbb6c1ffb66236b121139e6969dd2d7"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-08-25-as-built-remediable-findings-bounded-build-route.md",
+        "sha256": "a178854322713ded45fa5aeffe6056dbab5bfb82f60e6ffc62a0ffa1a1b696d7"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-12-13-prd-audit-lap-history.md",
+        "sha256": "b94ae311f77b95911c35c2b816730a52faa95d8fd62badfeb1a8d3b373b1d155"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-12-19-review-history-admission.md",
+        "sha256": "0cb7c3cd5bad88260272f38b9bdfbb3c43169fec678c055e6241a3ea8dffc60e"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "ee507da3b089d3159eb4c46202bf1252ad2759e41e3c74987aabe4231d2262c7"
       }
     ]
   },
@@ -86,11 +128,17 @@
         "Review authority survives worktree loss. Recovery re-enters admission."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Independent admission authority, verified restoration and explicit fresh review."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:19:18.454Z"
+    "at": "2026-12-19T18:20:37.223Z"
   }
 }
