@@ -26,6 +26,18 @@
           "sha256": "12a5d1fc598728e5726d0d826614a9215262b84ac691cec976354c4caf65060d"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:10:56.589Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-19-run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "7c51498284daad029acc5c3526dcbc6957be6859e85259c7eddbb575beb689b9"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -39,6 +51,12 @@
       {
         "path": ".docs/complexity/run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "12a5d1fc598728e5726d0d826614a9215262b84ac691cec976354c4caf65060d"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-19-run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "7c51498284daad029acc5c3526dcbc6957be6859e85259c7eddbb575beb689b9"
       }
     ]
   },
@@ -61,11 +79,17 @@
         "Medium, single delivery."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Seven requirements cover opt-in command execution, both exits, fail-closed commits, validation and visibility."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:10:28.634Z"
+    "at": "2026-12-19T16:10:56.589Z"
   }
 }
