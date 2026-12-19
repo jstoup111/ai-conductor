@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "daemon-exits-with-code-1-and-leaves-no-error-in-an",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3763",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "3736cd159ee4c0a139785701373688d3a1711257a0c485acb2f3af545527888c"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:20:01.930Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+          "sha256": "fee4609bad37dd7a52ed874fe51cb752513b57cd487f4d0627cdc2871feaa76a"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "3736cd159ee4c0a139785701373688d3a1711257a0c485acb2f3af545527888c"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
+        "sha256": "fee4609bad37dd7a52ed874fe51cb752513b57cd487f4d0627cdc2871feaa76a"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Product, running supervisor only. Operator approved pre-lock waiver on all three outcomes."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "M for cross-process failure reporting in one delivery"
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/daemon-exits-with-code-1-and-leaves-no-error-in-an.md",
-        "sha256": "3736cd159ee4c0a139785701373688d3a1711257a0c485acb2f3af545527888c"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:19:49.881Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3763"
+    "at": "2026-12-19T18:20:01.930Z"
+  }
 }
