@@ -102,6 +102,18 @@
           "sha256": "28a76066f697f122ceca2613a7748f15f150a34cbda6989b7975bf7b250a76dc"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:22:49.399Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "23c339a306df1942cfb22d90270bbedae567c7bc64db39a2d55f1961993d8f58"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -155,6 +167,12 @@
       {
         "path": ".docs/plans/run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "28a76066f697f122ceca2613a7748f15f150a34cbda6989b7975bf7b250a76dc"
+      }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "23c339a306df1942cfb22d90270bbedae567c7bc64db39a2d55f1961993d8f58"
       }
     ]
   },
@@ -213,11 +231,17 @@
         "20 tasks, protected targets clean. Fresh coverage judge accepted 18 claims initially and remaining two after revisions. Updated planned sequence."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Seven requirements, eight stories, twenty tasks, five ADR decisions and twenty criteria covered."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:22:20.019Z"
+    "at": "2026-12-19T16:22:49.399Z"
   }
 }
