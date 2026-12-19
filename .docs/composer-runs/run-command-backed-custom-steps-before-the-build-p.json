@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "slug": "run-command-backed-custom-steps-before-the-build-p",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:10:07.681Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "bd0d99a378dc62af99d09e43f15b735471d83fc25790b51fffcd301ea28ac711"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-19T16:10:07.681Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Product track. Operator selected feature or active-child scope only. No project-specific command."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "bd0d99a378dc62af99d09e43f15b735471d83fc25790b51fffcd301ea28ac711"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-19T16:10:07.681Z"
+  }
+}
