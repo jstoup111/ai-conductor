@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-19T14:14:06.594Z
 Slug: rebase-reports-success-when-its-set-aside-work-cou
 Class: needs-human
 Halting step: unknown
