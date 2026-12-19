@@ -3483,9 +3483,7 @@ export async function emitGateInvalidationEvents(
     // The applied fail-closed invalidation is known even when its ordinary
     // surface projection is not.  Reuse the preservation placeholder rather
     // than creating a parallel observability channel.
-    for (const gate of (application?.kickedBack ?? []).filter(
-      (gate) => GATE_SURFACE[gate] !== undefined,
-    )) {
+    for (const gate of (application?.kickedBack ?? []).filter((gate) => GATE_SURFACE[gate] !== undefined)) {
       if (!preverifiedPreserved.some((preserved) => preserved.gate === gate)) {
         await events.emit({
           type: 'kickback',
