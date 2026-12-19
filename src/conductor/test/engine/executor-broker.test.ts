@@ -284,7 +284,7 @@ describe('executor broker', () => {
     expect(proxy.active()).toBe(true);
   });
 
-  function visualizedBroker(detach: () => Promise<void>) {
+  function visualizedBroker(detach: () => Promise<void>, detachRenderer = vi.fn()) {
     const episode = createRateLimitEpisode({ now: () => 1_000 });
     const log = vi.fn();
     const broker = createExecutorBroker({
@@ -294,6 +294,7 @@ describe('executor broker', () => {
       rootEvents: new ConductorEventEmitter(),
       featureLogFor: () => () => {},
       attachFeatureOtelVisualizer: () => detach,
+      attachFeatureEventRenderer: () => detachRenderer,
       log,
     });
     return { broker, episode, log };
@@ -341,8 +342,10 @@ describe('executor broker', () => {
     }
   });
 
-  it('settles a pending drain when the exited channel disconnects', async () => {
-    const { broker, log } = visualizedBroker(() => Promise.reject(new Error('detach failed')));
+  it('fully detaches a rejecting visualizer and settles a pending drain when the exited channel disconnects', async () => {
+    const detachVisualizer = vi.fn(() => Promise.reject(new Error('detach failed')));
+    const detachRenderer = vi.fn();
+    const { broker, log } = visualizedBroker(detachVisualizer, detachRenderer);
     const channel = pair();
     const attachment = broker.attach('feature', channel.supervisor, {
       engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
@@ -352,9 +355,18 @@ describe('executor broker', () => {
     channel.supervisor.emit('disconnect');
 
     await expect(drain).rejects.toThrow('detach failed');
-    await vi.waitFor(() =>
-      expect(log).toHaveBeenCalledWith('[executor feature] broker teardown failed: detach failed'),
-    );
+    // The caller that owns the drain reports its rejection; broker disconnect
+    // only settles it. The finally path releases every other attachment
+    // resource, and a repeated close retains the shared rejected promise.
+    expect(log).not.toHaveBeenCalled();
+    expect(detachVisualizer).toHaveBeenCalledTimes(1);
+    expect(detachRenderer).toHaveBeenCalledTimes(1);
+    const repeatedClose = attachment.close();
+    await expect(repeatedClose).rejects.toThrow('detach failed');
+    expect(detachVisualizer).toHaveBeenCalledTimes(1);
+    expect(detachRenderer).toHaveBeenCalledTimes(1);
+    broker.abortAll();
+    expect(detachRenderer).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a child rate-limit clear when the supervisor aborts all executors', async () => {

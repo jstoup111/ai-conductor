@@ -361,14 +361,21 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
           if (drainTimer) clearTimeout(drainTimer);
           abortCoordination(reason);
           detached = true;
-          await detachFeatureOtelVisualizer?.();
-          meterHandler?.close();
-          pendingMeterMessages.length = 0;
-          deps.acceptedChildren?.delete(slug);
-          featureEvents.off('renderer_error', persistSupervisorRendererError);
-          detachFeatureEventRenderer?.();
-          ports.delete(port);
-          attachments.delete(abortCoordination);
+          try {
+            await detachFeatureOtelVisualizer?.();
+          } finally {
+            // Teardown of the optional visualizer is fallible, but it cannot
+            // retain this attachment or its listeners after close settles.
+            // Keep the rejected close promise authoritative while completing
+            // the rest of the synchronous deregistration work.
+            meterHandler?.close();
+            pendingMeterMessages.length = 0;
+            deps.acceptedChildren?.delete(slug);
+            featureEvents.off('renderer_error', persistSupervisorRendererError);
+            detachFeatureEventRenderer?.();
+            ports.delete(port);
+            attachments.delete(abortCoordination);
+          }
         })();
         // A pending drain settles exactly as teardown does, including when an
         // asynchronous visualizer detach rejects.
@@ -399,11 +406,9 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       };
       port.on('message', onMessage);
       port.on('disconnect', () => {
-        close('executor supervisor channel disconnected').catch((error: unknown) => {
-          deps.log?.(
-            `[executor ${slug}] broker teardown failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
+        // The executor exit path awaits and reports drain failures. This
+        // listener only settles an active drain when Node closes IPC.
+        void close('executor supervisor channel disconnected').catch(() => {});
       });
       attachments.add(abortCoordination);
       broadcastState();
