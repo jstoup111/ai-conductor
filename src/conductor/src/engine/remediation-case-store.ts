@@ -1361,7 +1361,7 @@ function parseOutboxEvent(value: unknown): RemediationCaseOutboxEvent | undefine
     ((value.boundCaseId === undefined && value.appliedAttempts === undefined) || (
       value.effectKind === 'action' &&
       boundedString(value.boundCaseId, MAX_REFERENCE_LENGTH) &&
-      Number.isInteger(value.appliedAttempts) && value.appliedAttempts > 0
+      typeof value.appliedAttempts === 'number' && Number.isInteger(value.appliedAttempts) && value.appliedAttempts > 0
     ))
   ) {
     return {

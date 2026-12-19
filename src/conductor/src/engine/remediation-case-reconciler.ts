@@ -8,6 +8,8 @@ import {
   type RemediationCaseStoreState,
   type RemediationCaseTransitionViolation,
   appendRemediationCaseOutbox,
+  BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT,
+  buildReviewRecurrenceLineage,
   classifyBuildReviewRecurrence,
   RemediationCaseStore,
 } from './remediation-case-store.js';
@@ -70,6 +72,7 @@ export type RemediationCaseReconciliationRejection =
   | 'illegal-source-link'
   | 'decision-stop-pending'
   | 'invalid-transfer'
+  | 'recurrence-limit'
   | 'id-generation-failed'
   | 'id-collision';
 
@@ -341,9 +344,18 @@ function reconcileState(
           )
           && [...proposedSourceIds].every((sourceId) => liveSourceIds.has(sourceId));
         if (!valid || referencedExisting.has(transfer.predecessorCaseId)) return { ok: false, reason: 'invalid-transfer' };
+        // This is deliberately under the same lease as the successor reservation.
+        // A coordinator-side preflight gives a useful halt, but a concurrent lap
+        // may have consumed the last lineage slot since that read.
+        if (buildReviewRecurrenceLineage(state.cases, [predecessor.id]).appliedAttempts >= BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT) {
+          return { ok: false, reason: 'recurrence-limit' };
+        }
         const caseId = takeId(input.generateId, usedIds);
         const effectId = typeof caseId === 'string' ? takeId(input.generateId, usedIds) : caseId;
-        if (caseId === 'id-generation-failed' || caseId === 'id-collision' || effectId === 'id-generation-failed' || effectId === 'id-collision') return { ok: false, reason: caseId === 'id-generation-failed' || caseId === 'id-collision' ? caseId : effectId };
+        if (caseId === 'id-generation-failed') return { ok: false, reason: 'id-generation-failed' };
+        if (caseId === 'id-collision') return { ok: false, reason: 'id-collision' };
+        if (effectId === 'id-generation-failed') return { ok: false, reason: 'id-generation-failed' };
+        if (effectId === 'id-collision') return { ok: false, reason: 'id-collision' };
         referencedExisting.add(predecessor.id);
         claimed.add(caseId);
         caseIdsByRef.set(caseRow.caseRef, caseId);

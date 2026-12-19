@@ -1597,22 +1597,34 @@ export async function coordinateBuildReviewAdjudication(
   // `repeat` is a regression; a residual declaration (or no declaration) is a
   // fresh unbound recurrence whose durable predecessor remains explicit.
   const recurrenceOwnersByCaseRef = new Map<string, string>();
+  const transfersByCaseRef = new Map<string, { readonly predecessorCaseId: string; readonly liveSourceIds: readonly string[] }>();
   const reRaiseMetadataByCaseRef = new Map<string, { kind: 'residual-gap' | 'undeclared'; boundCaseId: string }>();
   const residualRebindRefs = new Set<string>();
   for (const proposed of admitted) {
     const boundId = proposed.case.existingCaseId;
     const bound = boundId === undefined ? undefined : priorCasesBeforeReconcile.get(boundId);
-    if (
-      proposed.case.disposition !== 'act' ||
-      !bound ||
-      classifyRemediationCaseReuse(bound, attempted, carryInput) !== 'halt-regression' ||
-      bound.effect.kind !== 'action' ||
-      bound.effect.status !== 'applied' ||
-      proposed.case.reRaise?.kind === 'repeat'
-    )
-      continue;
+    const resolvedResidual = proposed.case.disposition === 'act' &&
+      bound !== undefined &&
+      classifyRemediationCaseReuse(bound, attempted, carryInput) === 'halt-regression' &&
+      bound.effect.kind === 'action' &&
+      bound.effect.status === 'applied' &&
+      proposed.case.reRaise?.kind !== 'repeat';
+    const openResidual = proposed.case.disposition === 'act' &&
+      bound !== undefined &&
+      classifyRemediationCaseReuse(bound, attempted, carryInput) === 'halt-repeat' &&
+      bound.effect.kind === 'action' &&
+      bound.effect.status === 'applied' &&
+      bound.transferredTo === undefined &&
+      proposed.case.reRaise?.kind === 'residual-gap';
+    if (!resolvedResidual && !openResidual) continue;
     residualRebindRefs.add(proposed.case.caseRef);
     recurrenceOwnersByCaseRef.set(proposed.case.caseRef, bound.id);
+    if (openResidual) {
+      transfersByCaseRef.set(proposed.case.caseRef, {
+        predecessorCaseId: bound.id,
+        liveSourceIds: [...liveSourceIds],
+      });
+    }
     reRaiseMetadataByCaseRef.set(proposed.case.caseRef, {
       kind: proposed.case.reRaise?.kind === 'residual-gap' ? 'residual-gap' : 'undeclared',
       boundCaseId: bound.id,
@@ -1807,6 +1819,7 @@ export async function coordinateBuildReviewAdjudication(
     generateId,
     ...(provenanceByCaseRef.size === 0 ? {} : { provenanceByCaseRef }),
     ...(recurrenceOwnersByCaseRef.size === 0 ? {} : { recurrenceOwnersByCaseRef }),
+    ...(transfersByCaseRef.size === 0 ? {} : { transfersByCaseRef }),
     attemptedCaseIds,
     lapId: input.aggregate.lapId,
     ...(carriedCaseRefs.size === 0 ? {} : { carry: { caseRefs: [...carriedCaseRefs], lapId: input.aggregate.lapId } }),
@@ -1829,6 +1842,26 @@ export async function coordinateBuildReviewAdjudication(
     // and, like every failure above, may be obsolete under a late acceptance.
     if (reconciled.reason === 'store-failure') {
       return failStore('case store', { reason: reconciled.storeReason, violation: reconciled.violation });
+    }
+    if (reconciled.reason === 'recurrence-limit') {
+      const [caseRef, transfer] = [...transfersByCaseRef][0] ?? [];
+      const owner = transfer ? priorCasesBeforeReconcile.get(transfer.predecessorCaseId) : undefined;
+      if (!caseRef || !owner) return fail('case reconciliation recurrence-limit');
+      const proposed = admitted.find((candidate) => candidate.case.caseRef === caseRef);
+      if (!proposed) return fail('case reconciliation recurrence-limit');
+      const lineage = buildReviewRecurrenceLineage(prior.state.cases, [owner.id]);
+      const linkFailure = await recordHaltingBinding(proposed);
+      if (linkFailure) return linkFailure;
+      await input.emit?.({
+        type: 'remediation_semantic_repeat_halt', domain: 'build_review', lapId: input.aggregate.lapId,
+        caseId: owner.id, ...(owner.effect.kind === 'none' ? {} : { effectId: owner.effect.id }), reason: 'recurrence-limit',
+        lineageCaseIds: [...lineage.caseIds], appliedAttempts: lineage.appliedAttempts,
+        reRaiseKind: 'residual-gap',
+      });
+      return failUnlessAccepted(
+        `semantic remediation case recurrence limit ${owner.id}: lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts (limit ${BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT})`,
+        { settleAbsentAttempted: false, caseSourceIds: [new Set(proposed.sources.map((source) => source.sourceId))] },
+      );
     }
     if (reconciled.reason === 'refutation-repeat') {
       const repeatedCaseId = admitted.find((proposed) => proposed.case.disposition === 'refute')?.case.existingCaseId;
@@ -2100,8 +2133,13 @@ export async function coordinateBuildReviewAdjudication(
       });
     }
     if (action.status === 'applied') {
+      // A transferred successor commits its retry grant in the outbox with the
+      // effect application. Drain it before emitting ordinary applications so
+      // interruption recovery retains the one stable, fully-described event.
+      await drainOutbox();
       for (const record of pendingActionEffects) {
         if (record.effect.kind !== 'action') continue;
+        if (record.recurrenceOf?.length === 1 && reconciled.state.cases.some((candidate) => candidate.id === record.recurrenceOf![0] && candidate.transferredTo === record.id)) continue;
         await input.emit?.({
           type: 'remediation_effect_applied',
           domain: 'build_review',

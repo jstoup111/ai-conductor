@@ -286,7 +286,7 @@ const REPEAT_RE_RAISE = { kind: 'repeat', reason: 'the same defect is back' } as
 function judgementWithReRaise(
   caseId: string | undefined,
   disposition: 'act' | 'defer',
-  reRaise?: typeof RESIDUAL_RE_RAISE | typeof REPEAT_RE_RAISE,
+  reRaise?: { readonly kind: 'residual-gap' | 'repeat'; readonly reason: string },
 ): RemediationCaseJudgement {
   const judgement = boundJudgement(caseId ?? 'case-R', disposition);
   const originalCase = judgement.cases[0]!;

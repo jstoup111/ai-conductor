@@ -2963,14 +2963,12 @@ describe('coordinateBuildReviewAdjudication', () => {
   });
 
   // Covers: task:7, task:rem-prd-audit-7
-  // A residual declaration only changes
-  // an applied/resolved action into a rebind; it cannot revive failed or open
-  // attempted action cases.
+  // Failed actions and an attempted action without an explicit residual remain
+  // repeats. An explicit, eligible open residual takes the transfer lane below.
   it.each([
     ['case-X', 'resolved', 'failed', false, 'regression', 'regressed'],
     ['case-X', 'resolved', 'failed', true, 'regression', 'regressed'],
     ['case-A', 'open', 'applied', false, 'repeat', 'already-attempted'],
-    ['case-A', 'open', 'applied', true, 'repeat', 'already-attempted'],
   ] as const)('halts a bound action on %s (%s/%s, residual=%s) without minting a case', async (
     caseId, resolution, effectStatus, withResidual, haltKind, reason,
   ) => {
@@ -3015,6 +3013,57 @@ describe('coordinateBuildReviewAdjudication', () => {
     if (!after.ok) throw new Error(after.reason);
     expect(after.state.cases).toHaveLength(1);
     expect(after.state.cases[0]!.id).toBe(caseId);
+  });
+
+  // Covers: task:6, task:7, task:9
+  it('transfers an attempted open action with an explicit residual through ordinary BUILD admission and emits its retry grant', async () => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    await seedCases(store, {
+      version: 'v1', feature,
+      cases: [{
+        id: 'case-A', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
+        rationale: 'Centralize record creation.', resolution: 'open',
+        sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-12-16T00:00:00.000Z' }],
+        effect: { id: 'effect-A', kind: 'action', status: 'applied', workOrderId: 'order-A' },
+      }],
+    });
+    await publishBuildReviewWorkOrder(root, {
+      version: 'v1', domain: 'build_review', feature, effectId: 'effect-A',
+      cases: [{ caseId: 'case-A', priority: 'high', tasks: [{ title: 'Centralize record creation' }] }],
+    });
+    await markBuildReviewWorkOrderAttempted(root, feature);
+    const judgement: RemediationCaseJudgement = {
+      ...actionJudgement(),
+      cases: [{
+        ...actionJudgement().cases[0]!, existingCaseId: 'case-A',
+        rationale: 'Record creation is centralized; only parent selection remains duplicated.',
+        effect: { kind: 'action', route: 'build', tasks: [{ title: 'Repair parent selection' }] },
+        reRaise: { kind: 'residual-gap', reason: 'Only parent selection remains duplicated after centralizing record creation.' },
+      }],
+    };
+    const events: RemediationCaseLifecycleEvent[] = [];
+
+    await expect(coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      generateId: (() => { const ids = ['case-B', 'effect-B']; return () => ids.shift()!; })(),
+      emit: async (event) => { events.push(event); },
+    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-B'] } });
+
+    const state = await store.read();
+    if (!state.ok) throw new Error(state.reason);
+    expect(state.state.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'case-A', resolution: 'resolved', transferredTo: 'case-B' }),
+      expect.objectContaining({ id: 'case-B', resolution: 'open', recurrenceOf: ['case-A'], effect: expect.objectContaining({ id: 'effect-B', kind: 'action', status: 'applied' }) }),
+    ]));
+    expect(JSON.parse(await readFile(join(root, '.pipeline', 'build-review-work-order.json'), 'utf8')).cases)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ caseId: 'case-B', tasks: [expect.objectContaining({ title: 'Repair parent selection' })] })]));
+    expect(events.filter((event) => event.type === 'remediation_effect_applied' && event.caseId === 'case-B')).toEqual([
+      expect.objectContaining({
+        eventId: expect.any(String), boundCaseId: 'case-A', appliedAttempts: 2,
+        effectId: 'effect-B', effectKind: 'action',
+      }),
+    ]);
   });
 
   it('admits an unbound re-raise over resolved history as a fresh action case', async () => {
