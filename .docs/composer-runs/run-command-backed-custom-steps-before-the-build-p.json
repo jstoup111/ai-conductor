@@ -78,6 +78,18 @@
           "sha256": "c64680577998ab354294e344e58d0595ae9b52076a44ca3beffaa3491f4f56fc"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T16:19:47.318Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/run-command-backed-custom-steps-before-the-build-p.md",
+          "sha256": "ffecc6c0a2f2ce06deadb5ab01bc239c1f9ed574aa31d8d40d1500c392ac5425"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -119,6 +131,12 @@
       {
         "path": ".docs/stories/run-command-backed-custom-steps-before-the-build-p.md",
         "sha256": "c64680577998ab354294e344e58d0595ae9b52076a44ca3beffaa3491f4f56fc"
+      }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/run-command-backed-custom-steps-before-the-build-p.md",
+        "sha256": "ffecc6c0a2f2ce06deadb5ab01bc239c1f9ed574aa31d8d40d1500c392ac5425"
       }
     ]
   },
@@ -165,11 +183,17 @@
         "Eight stories include manual clearance and interruption across retries."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "No blocking conflicts. Preserved settled-work and retry authority."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T16:19:13.468Z"
+    "at": "2026-12-19T16:19:47.318Z"
   }
 }
