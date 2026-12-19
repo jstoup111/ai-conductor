@@ -107,6 +107,18 @@
           "sha256": "71d21f42eeb2f444b9e5a39ca56d947c8f5163bd745043f5e996724ed440ab99"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-19T18:23:53.275Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/missing-or-corrupt-review-history-yields-a-silent-.md",
+          "sha256": "f74c87d39350c1264f04d4c8509ccb4ac83633b58fb949ca98d671a2d145a793"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -171,6 +183,12 @@
         "path": ".docs/plans/missing-or-corrupt-review-history-yields-a-silent-.md",
         "sha256": "71d21f42eeb2f444b9e5a39ca56d947c8f5163bd745043f5e996724ed440ab99"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/missing-or-corrupt-review-history-yields-a-silent-.md",
+        "sha256": "f74c87d39350c1264f04d4c8509ccb4ac83633b58fb949ca98d671a2d145a793"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -222,11 +240,17 @@
         "Eight tasks with ten coverage claims accepted by independent judge."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "All four outcomes and ten criteria traced without waivers."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:23:32.397Z"
+    "at": "2026-12-19T18:23:53.275Z"
   }
 }
