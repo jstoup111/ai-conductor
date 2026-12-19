@@ -17,6 +17,58 @@ describe('PRD widening policy', () => {
     expect(classifyPrdPolicyClause('The plan shall not exceed 10 tasks.')).toBe('ceiling');
     expect(classifyPrdPolicyClause('Exporting raw diagnostics must not occur.')).toBe('prohibition');
   });
+  it.each([
+    'The allowance may not exceed 10 tasks.',
+    'The plan may use up to 10 tasks.',
+    'Raw diagnostics may not be exported.',
+    "Raw diagnostics can't be exported.",
+    'Exports are never allowed.',
+  ])('fails closed instead of granting permission for unrecognized limiting wording: %s', (passage) => {
+    expect(classifyPrdPolicyClause(passage)).toBe('unclassified');
+  });
+  it('keeps a plainly worded grant as a permission', () => {
+    expect(classifyPrdPolicyClause('Operators may export raw diagnostics.')).toBe('permission');
+  });
+  it('leaves a finding pending when an unclassified clause applies alongside a permission', () => {
+    const permission = {
+      id: 'grant-export',
+      kind: 'permission' as const,
+      subject: 'export',
+      scope: 'setting',
+      passage: 'Operators may export raw diagnostics.',
+    };
+    const unclassified = {
+      id: 'limit-export',
+      kind: 'unclassified' as const,
+      subject: 'export',
+      scope: 'setting',
+      passage: 'Raw diagnostics may not be exported.',
+    };
+    expect(
+      evaluatePrdWideningPolicy({ subject: 'export', scope: 'setting', behaviors: ['export'] }, [
+        permission,
+        unclassified,
+      ]),
+    ).toMatchObject({ kind: 'pending' });
+    expect(
+      evaluatePrdWideningPolicy({ subject: 'export', scope: 'setting', behaviors: ['export'] }, [permission]),
+    ).toMatchObject({ kind: 'accept', rule: permission });
+  });
+  it('leaves a finding pending when a ceiling applies but the proposed quantity is unknown', () => {
+    const permission = {
+      id: 'grant-allowance',
+      kind: 'permission' as const,
+      subject: 'task allowance',
+      scope: 'setting',
+      passage: 'Operators may raise the task allowance.',
+    };
+    expect(
+      evaluatePrdWideningPolicy(
+        { subject: 'task allowance', scope: 'setting', behaviors: ['task allowance'], unit: 'tasks' },
+        [ceiling, permission],
+      ),
+    ).toMatchObject({ kind: 'pending' });
+  });
   it('refuses only a strict same-unit excess', () => {
     expect(
       evaluatePrdWideningPolicy(

@@ -2,7 +2,7 @@ import { normalizePolicyUnit } from './prd-policy-evidence.js';
 
 export type PolicyRule = {
   readonly id: string;
-  readonly kind: 'ceiling' | 'prohibition' | 'requirement' | 'permission';
+  readonly kind: 'ceiling' | 'prohibition' | 'requirement' | 'permission' | 'unclassified';
   readonly subject: string;
   readonly scope: string;
   readonly passage: string;
@@ -27,10 +27,18 @@ export type PolicyEvaluation =
     }
   | { readonly kind: 'pending'; readonly reason: string };
 
-/** A ceiling is a qualified negative, not a blanket prohibition. */
+/**
+ * A ceiling is a qualified negative, not a blanket prohibition.
+ *
+ * Classification fails closed: wording is open-ended, so a clause carrying a
+ * negation or a quantity that the recognized forms above do not cover is never
+ * read as a grant. It stays `unclassified`, which can block but never authorize
+ * an automatic acceptance.
+ */
 export function classifyPrdPolicyClause(passage: string): PolicyRule['kind'] {
   if (/\b(must not exceed|shall not exceed|maximum)\b/i.test(passage)) return 'ceiling';
   if (/\b(prohibited|shall not|must not)\b/i.test(passage)) return 'prohibition';
+  if (/\b(not|never|no|nor|cannot|without)\b|n't\b|\d/i.test(passage)) return 'unclassified';
   if (/\b(must|shall)\b/i.test(passage)) return 'requirement';
   if (/\b(may|permitted|allowed)\b/i.test(passage)) return 'permission';
   return 'requirement';
@@ -81,6 +89,14 @@ export function evaluatePrdWideningPolicy(finding: PolicyFinding, rules: readonl
       scope: contradiction.scope,
       rationale: `${contradiction.passage}; finding contradicts the named behavior.`,
     };
+  // Acceptance needs every applicable clause understood. An unclassified
+  // clause, or a ceiling whose proposed quantity is unknown, might forbid this
+  // widening, so the decision stays with the operator.
+  const unclassified = applicable.find((rule) => rule.kind === 'unclassified');
+  if (unclassified)
+    return { kind: 'pending', reason: `Policy clause could not be classified: ${unclassified.passage}` };
+  if (allCeilings.length > 0 && finding.proposed === undefined)
+    return { kind: 'pending', reason: 'A governing ceiling applies but the proposed quantity is unknown.' };
   const permissions = applicable.filter((rule) => rule.kind === 'permission');
   if (
     finding.behaviors.length > 0 &&
