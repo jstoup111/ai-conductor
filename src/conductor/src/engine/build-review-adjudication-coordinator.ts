@@ -1875,12 +1875,22 @@ export async function coordinateBuildReviewAdjudication(
         ? priorCasesBeforeReconcile.get(reconciled.recurrenceCaseId)
         : undefined;
       if (!owner) return fail('case reconciliation recurrence-limit');
-      const caseRef = [...transfersByCaseRef].find(([, transfer]) => transfer.predecessorCaseId === owner.id)?.[0];
+      const caseRef = reconciled.recurrenceCaseRef;
       if (!caseRef) return fail('case reconciliation recurrence-limit');
       const proposed = admitted.find((candidate) => candidate.case.caseRef === caseRef);
       if (!proposed) return fail('case reconciliation recurrence-limit');
       const lineage = reconciled.lineage ?? buildReviewRecurrenceLineage(prior.state.cases, [owner.id]);
-      return haltForRecurrenceLimit(proposed, owner, lineage, 'residual-gap');
+      return haltForRecurrenceLimit(
+        reconciled.recurrenceSourceIds === undefined
+          ? proposed
+          : {
+              ...proposed,
+              sources: proposed.sources.filter((source) => reconciled.recurrenceSourceIds!.includes(source.sourceId)),
+            },
+        owner,
+        lineage,
+        'residual-gap',
+      );
     }
     if (reconciled.reason === 'refutation-repeat') {
       const repeatedCaseId = admitted.find((proposed) => proposed.case.disposition === 'refute')?.case.existingCaseId;

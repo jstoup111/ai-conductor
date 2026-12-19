@@ -187,6 +187,43 @@ describe('remediation case reconciler', () => {
     expect(replay).toMatchObject({ ok: true, caseIdsByRef: new Map([['remainder', 'case-S']]) });
   });
 
+  // Covers: task:4
+  it('does not replay a transfer through a successor already claimed by this graph', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new RemediationCaseStore(projectRoot, FEATURE);
+    const predecessor = durableAction({ id: 'case-P', resolution: 'resolved', transferredTo: 'case-S' });
+    const successor = durableAction({
+      id: 'case-S',
+      effect: { id: 'effect-S', kind: 'action', status: 'reserved' },
+      recurrenceOf: ['case-P'],
+    });
+    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor, successor] } }));
+    const source = { sourceId: 'testQuality:finding-1', outcome: 'acted' as const };
+    const ordinary = { ...ACTION_CASE, caseRef: 'ordinary' };
+    const transfer = { ...ACTION_CASE, caseRef: 'transfer' };
+    const result = await reconcileRemediationCases(store, {
+      // A graph validator normally refuses this duplicate source. The direct
+      // reconciler seam proves it still cannot assign one durable successor to
+      // both records if a caller reaches it with conflicting proposals.
+      graph: {
+        sourceOutcomes: [
+          { ...source, caseRef: ordinary.caseRef },
+          { ...source, caseRef: transfer.caseRef },
+        ],
+        cases: [
+          { case: ordinary, sources: [{ ...source, caseRef: ordinary.caseRef }] },
+          { case: transfer, sources: [{ ...source, caseRef: transfer.caseRef }] },
+        ],
+      },
+      recordedAt: RECORDED_AT,
+      generateId: () => 'must-not-mint',
+      attemptedCaseIds: ['case-P'],
+      transfersByCaseRef: new Map([['transfer', { predecessorCaseId: 'case-P', liveSourceIds: [source.sourceId] }]]),
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'invalid-transfer' });
+  });
+
   it('refuses transfer with an uncovered source unhealthy remainder or competing owner without changing the predecessor', async () => {
     const projectRoot = await createProjectRoot();
     const store = new RemediationCaseStore(projectRoot, FEATURE);

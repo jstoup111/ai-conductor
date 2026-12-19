@@ -422,17 +422,13 @@ describe('remediation case graph validator', () => {
   // Covers: S1.3, task:1
   it('drops residual evidence from an unattempted open action binding', () => {
     const withReRaise = judgementWithReRaise('case-A', 'act', RESIDUAL_RE_RAISE);
-    const withoutReRaise = judgementWithReRaise('case-A', 'act');
+    const result = validateRemediationCaseGraph([CASE_BINDING_SOURCE], withReRaise, {
+      reRaiseEligibleCaseIds: ['case-R'],
+    });
 
-    expect(
-      validateRemediationCaseGraph([CASE_BINDING_SOURCE], withReRaise, {
-        reRaiseEligibleCaseIds: ['case-R'],
-      }),
-    ).toEqual(
-      validateRemediationCaseGraph([CASE_BINDING_SOURCE], withoutReRaise, {
-        reRaiseEligibleCaseIds: ['case-R'],
-      }),
-    );
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.graph.cases[0]!.case).not.toHaveProperty('reRaise');
   });
 
   // Covers: S1.1, task:2

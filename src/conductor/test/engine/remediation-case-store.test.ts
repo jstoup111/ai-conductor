@@ -853,6 +853,51 @@ describe('remediation case store', () => {
     await expect(new RemediationCaseStore(projectRoot, FEATURE).read()).resolves.toEqual({ ok: true, state });
   });
 
+  // Covers: task:2
+  it.each([
+    [
+      'deferred',
+      {
+        disposition: 'defer' as const,
+        resolution: 'resolved' as const,
+        effect: { id: 'effect-successor', kind: 'deferral' as const, status: 'applied' as const, issueUrl: 'https://example.test/1' },
+      },
+    ],
+    [
+      'refuted',
+      {
+        disposition: 'refute' as const,
+        resolution: 'resolved' as const,
+        effect: { kind: 'none' as const },
+        refutation: REFUTATION,
+      },
+    ],
+  ] as const)('reloads a transferred successor after it is %s', async (_lifecycle, update) => {
+    const predecessor: RemediationCaseRecord = {
+      ...CURRENT_CASE_STATE.cases[0],
+      id: 'case-predecessor',
+      resolution: 'resolved',
+      effect: { id: 'effect-predecessor', kind: 'action', status: 'applied', workOrderId: 'order-predecessor' },
+      transferredTo: 'case-successor',
+    };
+    const successor: RemediationCaseRecord = {
+      ...CURRENT_CASE_STATE.cases[0],
+      id: 'case-successor',
+      sources: [{ ...CURRENT_CASE_STATE.cases[0].sources[0], outcome: update.disposition === 'refute' ? 'refuted' : 'acted' }],
+      recurrenceOf: ['case-predecessor'],
+      ...update,
+    };
+    const state = { ...CURRENT_CASE_STATE, cases: [predecessor, successor] };
+    const projectRoot = await createProjectRoot();
+    const writer = new RemediationCaseStore(projectRoot, FEATURE);
+
+    await expect(writer.mutate(async () => ({ value: 'updated' as const, nextState: state }))).resolves.toEqual({
+      ok: true,
+      value: 'updated',
+    });
+    await expect(new RemediationCaseStore(projectRoot, FEATURE).read()).resolves.toEqual({ ok: true, state });
+  });
+
   // Covers: S2.3, task:2
   it('refuses dangling cyclic duplicate-owner and missing-backlink transfers while loading legacy rows', async () => {
     const predecessor = (id: string, successorId: string): RemediationCaseRecord => ({

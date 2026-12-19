@@ -101,6 +101,10 @@ export type ReconcileRemediationCasesResult =
       readonly ok: false;
       readonly reason: RemediationCaseReconciliationRejection;
       readonly recurrenceCaseId?: string;
+      /** The proposal that was refused while holding the store lease. */
+      readonly recurrenceCaseRef?: string;
+      /** The refused proposal's authoritative source links at lease time. */
+      readonly recurrenceSourceIds?: readonly string[];
       readonly lineage?: ReturnType<typeof buildReviewRecurrenceLineage>;
     }
   | {
@@ -262,7 +266,14 @@ type Reconciliation =
       readonly caseIdsByRef: ReadonlyMap<string, string>;
       readonly resolvedAbsentCaseIds: readonly string[];
     }
-  | { readonly ok: false; readonly reason: RemediationCaseReconciliationRejection; readonly recurrenceCaseId?: string; readonly lineage?: ReturnType<typeof buildReviewRecurrenceLineage> };
+  | {
+      readonly ok: false;
+      readonly reason: RemediationCaseReconciliationRejection;
+      readonly recurrenceCaseId?: string;
+      readonly recurrenceCaseRef?: string;
+      readonly recurrenceSourceIds?: readonly string[];
+      readonly lineage?: ReturnType<typeof buildReviewRecurrenceLineage>;
+    };
 
 function isDurableId(value: string): boolean {
   return value.trim().length > 0 && value.length <= 256;
@@ -360,7 +371,17 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
               record.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome),
             ),
         );
-        if (existingSuccessor && predecessor?.transferredTo === existingSuccessor.id) {
+        if (
+          existingSuccessor &&
+          predecessor?.transferredTo === existingSuccessor.id &&
+          !claimed.has(existingSuccessor.id) &&
+          !referencedExisting.has(predecessor.id)
+        ) {
+          // Replay convergence has the same ownership consequences as the
+          // ordinary unbound replay path. Without these marks another proposal
+          // in this graph can claim the same successor through a stale owner.
+          claimed.add(existingSuccessor.id);
+          referencedExisting.add(predecessor.id);
           caseIdsByRef.set(caseRow.caseRef, existingSuccessor.id);
           continue;
         }
@@ -395,6 +416,8 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
             ok: false,
             reason: 'recurrence-limit',
             recurrenceCaseId: predecessor.id,
+            recurrenceCaseRef: caseRow.caseRef,
+            recurrenceSourceIds: sources.map((source) => source.sourceId),
             lineage: buildReviewRecurrenceLineage(state.cases, [predecessor.id]),
           };
         }
