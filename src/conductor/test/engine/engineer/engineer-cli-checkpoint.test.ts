@@ -210,6 +210,7 @@ describe('compose checkpoint CLI', () => {
         readonly name: string;
         readonly cause: RegExp;
         readonly resolveCheckpointOwner?: () => Promise<OwnerResolution>;
+        readonly configureRegistry?: () => Promise<void>;
         readonly configureGit: () => void;
       }> = [
         {
@@ -255,12 +256,23 @@ describe('compose checkpoint CLI', () => {
             });
           },
         },
+        {
+          name: 'unregistered project',
+          cause: /is not beneath a registered project.*conduct register/i,
+          configureRegistry: async () => {
+            await writeFile(registryPath, '[]');
+          },
+          configureGit: () => {
+            git.mockImplementation(async () => ({ stdout: '', stderr: '', exitCode: 0 }));
+          },
+        },
       ];
 
       for (const testCase of cases) {
         errors.length = 0;
         git.mockClear();
         gh.mockClear();
+        await testCase.configureRegistry?.();
         testCase.configureGit();
         await expect(
           dispatchEngineer(
