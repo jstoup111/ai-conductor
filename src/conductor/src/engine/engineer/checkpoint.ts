@@ -399,7 +399,7 @@ export async function checkpointComposerRun(
             .map((artifact) => artifact.path),
         ]
       : dirtyDocs.filter(isStepArtifact);
-  if (request.state === 'accepted' && currentArtifacts.size === 0)
+  if (request.state === 'accepted' && step !== 'plan_review' && currentArtifacts.size === 0)
     throw noEligibleArtifactError(request.worktree, step);
   // A clean retry must still publish the previously committed checkpoint.  A
   // clean reconfirmation is the one exception: it changes the run record only.

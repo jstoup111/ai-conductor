@@ -401,6 +401,31 @@ describe('checkpointComposerRun', () => {
     expect(f.calls.some(([command]) => command === 'add' || command === 'commit' || command === 'push')).toBe(false);
   });
 
+  it('accepts the digest-exempt plan review and permits its clean retry', async () => {
+    const fresh = fixture();
+
+    const first = await checkpointComposerRun(
+      { worktree: '/worktree', step: 'plan_review', state: 'accepted' },
+      fresh.deps,
+    );
+
+    expect(first).toMatchObject({ state: 'accepted', committed: true });
+    expect(JSON.parse(fresh.files.get('.docs/composer-runs/demo.json')!).steps.plan_review).toMatchObject({
+      state: 'accepted',
+      artifacts: [],
+    });
+
+    const retry = fixture({ dirty: [] });
+    retry.files.set('.docs/composer-runs/demo.json', fresh.files.get('.docs/composer-runs/demo.json')!);
+    const retried = await checkpointComposerRun(
+      { worktree: '/worktree', step: 'plan_review', state: 'accepted' },
+      retry.deps,
+    );
+
+    expect(retried).toMatchObject({ state: 'accepted', committed: false });
+    expect(retry.calls.some(([command]) => command === 'add' || command === 'commit')).toBe(false);
+  });
+
   it('refuses a draft stories record that only names a plan artifact', async () => {
     const f = fixture({ dirty: [] });
     f.files.set('.docs/plans/demo.md', '# Plan\n');
