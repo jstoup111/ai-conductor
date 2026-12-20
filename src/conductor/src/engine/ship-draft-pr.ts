@@ -505,6 +505,12 @@ export async function openShipDraftPr(deps: OpenShipDraftPrDeps): Promise<OpenSh
         );
         return { outcome: 'stack-tip-diverged', reason };
       }
+      if (pushed.kind === 'refused' && (pushed.reason === 'deferred-leaf-placement' || pushed.reason === 'unreadable-route-record')) {
+        const detail = pushed.reason === 'deferred-leaf-placement'
+          ? 'durable routed-leaf work (#3860)'
+          : 'an unreadable routed round';
+        return { outcome: 'push-failed', reason: `pending routed leaf placement: ${detail}` };
+      }
       log(`[ship-draft-pr] push of ${branch} failed — no draft PR opened (advisory, build continues): ${reason}`);
       return { outcome: 'push-failed', reason };
     }

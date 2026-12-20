@@ -414,8 +414,14 @@ async function recordDeferredLeafInterval(
   if (entry?.host !== input.host || entry.owner === undefined) {
     return halted(`routed exit host ${input.host}: leaf entry has no bound owner`);
   }
-  const tip = await resolveGitRef(git, 'HEAD');
-  if (typeof tip !== 'string') return halted(`routed exit host ${input.host}: cannot resolve leaf exit tip`);
+  // HEAD is not an authority for a leaf-executed region: a detached checkout
+  // (or another branch with the same descendants) must not create placement debt.
+  const leafRef = `refs/heads/${leafBranchFor(input.slug)}`;
+  const symbolicHead = await git(['symbolic-ref', '-q', 'HEAD']);
+  if (symbolicHead.exitCode !== 0 || symbolicHead.stdout.trim() !== leafRef)
+    return halted(`routed exit host ${input.host}: HEAD is not the canonical leaf ref ${leafRef}`);
+  const tip = await resolveGitRef(git, leafRef);
+  if (typeof tip !== 'string') return halted(`routed exit host ${input.host}: cannot resolve canonical leaf exit tip`);
   if (tip === entry.pinnedBase) {
     const done = transitionHost(stored, input.host, 'done', { credit: false });
     if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark empty leaf host done`);
@@ -452,6 +458,10 @@ async function recordDeferredLeafInterval(
     return halted(`routed exit host ${input.host}: deferred leaf interval overlaps prior placement debt`);
   const done = transitionHost(stored, input.host, 'done', { credit: false });
   if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark deferred leaf host done`);
+  // Sampled history is only valid if the canonical leaf still names this tip
+  // at the same settlement boundary that deletes the marker.
+  const currentTip = await resolveGitRef(git, leafRef);
+  if (currentTip !== tip) return halted(`routed exit host ${input.host}: canonical leaf tip moved before settlement`);
   const record = {
     ...done.record,
     entry: undefined,

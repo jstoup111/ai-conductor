@@ -371,6 +371,8 @@ export function githubOperationRefusalRemedy(
     case 'invalid-target': return 'correct-operation-target';
     case 'invalid-payload': return 'correct-operation-payload';
     case 'stack-tip-mismatch': return 'correct-operation-target';
+    case 'deferred-leaf-placement':
+    case 'unreadable-route-record': return 'correct-operation-target';
     case 'unsupported-operation': return 'use-supported-operation';
     case 'explicit-authorization-required': return 'request-explicit-authorization';
   }

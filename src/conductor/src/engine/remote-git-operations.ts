@@ -75,6 +75,7 @@ export type RemoteGitExecutionResult =
       readonly target?: RemoteGitDestination;
       /** Present for the published-stack refusal so FINISH can name positions. */
       readonly members?: readonly Pick<PublicationMember, 'position'>[];
+      readonly deferred?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string; readonly tip: string };
     }
   | { readonly kind: 'failed'; readonly error: string; readonly targets: readonly RemoteGitDestination[] };
 
@@ -196,7 +197,7 @@ async function guardPublishedStackPushes(
   dependencies: RemoteGitOperationDependencies,
 ): Promise<
   | { readonly kind: 'allow'; readonly args: readonly string[] }
-  | { readonly kind: 'refuse'; readonly members: readonly Pick<PublicationMember, 'position'>[] }
+  | { readonly kind: 'refuse'; readonly members: readonly Pick<PublicationMember, 'position'>[]; readonly reason?: 'deferred-leaf-placement' | 'unreadable-route-record'; readonly deferred?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string; readonly tip: string } }
 > {
   const candidates = featurePushSources(args, destinations);
   let guardedArgs = [...args];
@@ -254,6 +255,8 @@ async function guardPublishedStackPushes(
       return {
         kind: 'refuse',
         members: deferred.kind === 'deferred' ? [{ position: deferred.host }] : [],
+        reason: deferred.kind === 'deferred' ? 'deferred-leaf-placement' : 'unreadable-route-record',
+        ...(deferred.kind === 'deferred' ? { deferred } : {}),
       };
     }
   }
@@ -420,9 +423,10 @@ export async function executeRemoteGit(
     // halt-record and post-finish maintenance merely skip their write.
     return {
       kind: 'refused',
-      reason: 'stack-tip-mismatch',
+      reason: guarded.reason ?? 'stack-tip-mismatch',
       target: resolution.targets[0],
       members: guarded.members,
+      ...(guarded.deferred === undefined ? {} : { deferred: guarded.deferred }),
     };
   }
 

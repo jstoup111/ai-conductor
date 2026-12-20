@@ -1205,11 +1205,23 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
     return undefined;
   const items = value.items.map(parseRoutedItem);
   if (items.some((item) => item === undefined)) return undefined;
+  const routedItems = items as RoutedItem[];
+  // Cross-field rules make the record store a durable boundary, rather than
+  // trusting each writer to remember which optional fields travel together.
+  if (execution === 'leaf' && kind !== 'audit') return undefined;
+  if (execution === 'leaf' && entry?.owner === undefined) return undefined;
+  if (deferred !== undefined) {
+    if (execution !== 'leaf') return undefined;
+    for (const interval of Object.values(deferred)) {
+      if (hosts[interval.host] !== 'done' || interval.base === interval.tip) return undefined;
+      if (!routedItems.some((item) => item.host === interval.host && item.owner === interval.owner)) return undefined;
+    }
+  }
   const record: RouteRecord = {
     roundId,
     kind,
     phase,
-    items: items as RoutedItem[],
+    items: routedItems,
     allocation,
     hosts,
     ...(hostReasons === undefined ? {} : { hostReasons }),

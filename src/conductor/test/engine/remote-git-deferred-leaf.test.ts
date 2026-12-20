@@ -67,8 +67,9 @@ describe('deferred routed leaf publication guard', () => {
       }),
     ).resolves.toMatchObject({
       kind: 'refused',
-      reason: 'stack-tip-mismatch',
+      reason: 'deferred-leaf-placement',
       members: [{ position: 3 }],
+      deferred: expect.objectContaining({ roundId: 'round-1', host: 3, owner: 1, base: 'a'.repeat(40), tip: 'b'.repeat(40) }),
     });
     expect(remoteWrite).not.toHaveBeenCalled();
 
@@ -102,7 +103,7 @@ describe('deferred routed leaf publication guard', () => {
         runRemoteGit: remoteWrite,
         mutation: mutation(),
       }),
-    ).resolves.toMatchObject({ kind: 'refused', reason: 'stack-tip-mismatch', members: [] });
+    ).resolves.toMatchObject({ kind: 'refused', reason: 'unreadable-route-record', members: [] });
 
     expect(remoteWrite).not.toHaveBeenCalled();
   });

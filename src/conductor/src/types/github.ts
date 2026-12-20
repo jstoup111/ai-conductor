@@ -6,7 +6,7 @@ export type GithubOperationName =
   | 'intake.issue.comment.create' | 'intake.issue.comment.update' | 'intake.issue.close' | 'intake.issue.label.add' | 'intake.issue.label.remove' | 'intake.issue.dependency.add'
   | 'issue.create' | 'pull-request.create' | 'commit.status.create' | 'stack.read' | 'stack.create' | 'stack.add' | 'label-definition.create' | 'label-definition.update' | 'repository.create' | 'remote-ref.push' | 'remote-ref.delete';
 
-export type GithubOperationRefusalReason = 'other-owner' | 'unresolved-actor' | 'missing-provenance' | 'conflicting-provenance' | 'provenance-unreadable' | 'provenance-timeout' | 'invalid-target' | 'invalid-payload' | 'stack-tip-mismatch' | 'unsupported-operation' | 'explicit-authorization-required';
+export type GithubOperationRefusalReason = 'other-owner' | 'unresolved-actor' | 'missing-provenance' | 'conflicting-provenance' | 'provenance-unreadable' | 'provenance-timeout' | 'invalid-target' | 'invalid-payload' | 'stack-tip-mismatch' | 'deferred-leaf-placement' | 'unreadable-route-record' | 'unsupported-operation' | 'explicit-authorization-required';
 export type GithubBotAuthRefusalReason = 'token-unavailable' | 'auth-refused' | 'unsupported-remote-transport';
 export interface GithubRepositoryTarget { readonly repository: string; readonly kind: 'repository'; }
 export interface GithubIssueTarget { readonly repository: string; readonly kind: 'issue'; readonly number: number; }
