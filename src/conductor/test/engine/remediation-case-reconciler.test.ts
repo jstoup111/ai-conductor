@@ -17,7 +17,11 @@ import type {
   RemediationCasePrdWideningRecord,
   RemediationCaseRecord,
 } from '../../src/engine/remediation-case-store.js';
-import { RemediationCaseStore, remediationCaseStorePath } from '../../src/engine/remediation-case-store.js';
+import {
+  RemediationCaseStore,
+  remediationCaseStorePath,
+  transferredBuildReviewReplay,
+} from '../../src/engine/remediation-case-store.js';
 import type { RemediationCaseGraph } from '../../src/engine/remediation-case-validator.js';
 
 const FEATURE = { version: 'v1', repository: 'acme/conductor', feature: 'case-reconciler' } as const;
@@ -222,6 +226,106 @@ describe('remediation case reconciler', () => {
     });
 
     expect(result).toEqual({ ok: false, reason: 'invalid-transfer' });
+  });
+
+  // Covers: task:3, task:4, task:9
+  it('walks a stale transfer binding through successive narrowings to replay the current successor', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new RemediationCaseStore(projectRoot, FEATURE);
+    const predecessor = durableAction({
+      id: 'case-A',
+      resolution: 'resolved',
+      transferredTo: 'case-B',
+      sources: [{ sourceId: 'source-A', outcome: 'acted', recordedAt: RECORDED_AT }],
+      effect: { id: 'effect-A', kind: 'action', status: 'applied', workOrderId: 'order-A' },
+    });
+    const middle = durableAction({
+      id: 'case-B',
+      resolution: 'resolved',
+      transferredTo: 'case-C',
+      recurrenceOf: ['case-A'],
+      sources: [{ sourceId: 'source-B', outcome: 'acted', recordedAt: RECORDED_AT }],
+      effect: { id: 'effect-B', kind: 'action', status: 'applied', workOrderId: 'order-B' },
+    });
+    const successor = durableAction({
+      id: 'case-C',
+      effect: { id: 'effect-C', kind: 'action', status: 'reserved' },
+      recurrenceOf: ['case-B'],
+    });
+    // Build an already-durable A -> B -> C chain through the store seam. This
+    // fixture targets replay recovery from a prior process, whose state is
+    // read rather than constructed by the reconciliation under test.
+    const { transferredTo: _transferredTo, ...untransferredPredecessor } = predecessor;
+    const first = await store.mutate(async (state) => ({
+      value: null,
+      nextState: {
+        ...state,
+        cases: [
+          {
+            ...untransferredPredecessor,
+            resolution: 'open',
+            effect: { id: 'seed-effect', kind: 'action', status: 'reserved' },
+          },
+        ],
+      },
+    }));
+    if (!first.ok) throw new Error(first.reason);
+    const seeded = await store.mutate(async (state) => ({
+      value: null,
+      nextState: { ...state, cases: [predecessor, middle, successor] },
+    }));
+    if (!seeded.ok) throw new Error(seeded.reason);
+    const seededState = await store.read();
+    if (!seededState.ok) throw new Error(seededState.reason);
+    expect(
+      transferredBuildReviewReplay(seededState.state.cases, 'case-A', [
+        { sourceId: 'testQuality:finding-1', outcome: 'acted' },
+      ])?.id,
+    ).toBe('case-C');
+
+    const replay = await reconcileRemediationCases(store, {
+      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }),
+      recordedAt: RECORDED_AT,
+      generateId: () => 'must-not-mint',
+      attemptedCaseIds: ['case-A'],
+      transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-A', liveSourceIds: ['testQuality:finding-1'] }]]),
+    });
+
+    if (!replay.ok) throw new Error(replay.reason);
+    expect(replay).toMatchObject({ ok: true, caseIdsByRef: new Map([['remainder', 'case-C']]) });
+    const after = await store.read();
+    expect(after.ok && after.state.cases.map((record) => record.id)).toEqual(['case-A', 'case-B', 'case-C']);
+  });
+
+  // Covers: task:4
+  it('refuses to retire a predecessor when another proposal still owns one of its live sources', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new RemediationCaseStore(projectRoot, FEATURE);
+    const predecessor = durableAction({
+      id: 'case-P',
+      sources: [
+        { sourceId: 'proposal-A', outcome: 'acted', recordedAt: RECORDED_AT },
+        { sourceId: 'proposal-B', outcome: 'acted', recordedAt: RECORDED_AT },
+      ],
+    });
+    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor] } }));
+
+    const result = await reconcileRemediationCases(store, {
+      graph: graph({ ...ACTION_CASE, caseRef: 'residual-A' }, [
+        { sourceId: 'proposal-A', outcome: 'acted', caseRef: 'residual-A' },
+      ]),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-S', 'effect-S'),
+      attemptedCaseIds: ['case-P'],
+      // This is the whole lap, not just residual-A's proposed successor set.
+      transfersByCaseRef: new Map([
+        ['residual-A', { predecessorCaseId: 'case-P', liveSourceIds: ['proposal-A', 'proposal-B'] }],
+      ]),
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'invalid-transfer' });
+    const after = await store.read();
+    expect(after.ok && after.state.cases[0]).toMatchObject({ id: 'case-P', resolution: 'open' });
   });
 
   it('refuses transfer with an uncovered source unhealthy remainder or competing owner without changing the predecessor', async () => {

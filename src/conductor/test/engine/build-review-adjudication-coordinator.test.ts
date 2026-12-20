@@ -5034,6 +5034,22 @@ describe('coordinateBuildReviewAdjudication', () => {
       expect.objectContaining({ boundCaseId: 'case-B', caseId: 'case-C', effectId: 'effect-C', appliedAttempts: 3 }),
     ]);
 
+    // Covers: task:3, task:8, task:9.  This old binding now points through
+    // A -> B -> C at the recurrence cap. It is an exact replay of C, so it
+    // must neither halt at the cap nor mint a sibling reservation.
+    await expect(
+      coordinateBuildReviewAdjudication({
+        ...input(root, async () => laterBinding),
+        generateId: () => 'must-not-mint',
+      }),
+    ).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-C'] } });
+    const afterStaleReplay = await store.read();
+    expect(afterStaleReplay.ok && afterStaleReplay.state.cases.map((record) => record.id)).toEqual([
+      'case-A',
+      'case-B',
+      'case-C',
+    ]);
+
     await markBuildReviewWorkOrderAttempted(root, feature);
     const exhausted = await coordinateBuildReviewAdjudication({
       ...input(root, async () => ({

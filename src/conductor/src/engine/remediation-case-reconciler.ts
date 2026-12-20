@@ -12,7 +12,7 @@ import {
   buildReviewRecurrenceLineage,
   classifyBuildReviewRecurrence,
   RemediationCaseStore,
-  transferredPredecessorId,
+  transferredBuildReviewReplay,
 } from './remediation-case-store.js';
 import type { RemediationCaseGraph } from './remediation-case-validator.js';
 
@@ -399,18 +399,8 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
         const liveSourceIds = new Set(transfer.liveSourceIds);
         const acceptedSourceIds = input.effectiveAcceptedSourceIds ?? new Set<string>();
         const transferReplay = (): RemediationCaseRecord | undefined => {
-          const successor = state.cases.find(
-            (record) =>
-              transferredPredecessorId(state.cases, record) === transfer.predecessorCaseId &&
-              record.resolution === 'open' &&
-              record.disposition === 'act' &&
-              record.sources.length === sources.length &&
-              sources.every((source) =>
-                record.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome),
-              ),
-          );
+          const successor = transferredBuildReviewReplay(state.cases, transfer.predecessorCaseId, sources);
           return successor &&
-            predecessor.transferredTo === successor.id &&
             !claimed.has(successor.id) &&
             !referencedExisting.has(predecessor.id)
             ? successor
@@ -465,6 +455,7 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
               priority: caseRow.priority,
               rationale: caseRow.rationale,
               confidence: caseRow.confidence,
+              ...(caseRow.adjudicatedSeverity === undefined ? {} : { adjudicatedSeverity: caseRow.adjudicatedSeverity }),
               resolution: 'open',
               sources: sources.map((source) => ({
                 sourceId: source.sourceId,

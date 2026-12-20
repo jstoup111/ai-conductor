@@ -486,6 +486,14 @@ export async function applyBuildReviewActionEffects(input: {
       }
       return { value: { ok: true as const, status: 'already-applied' as const, effectId: actionCases[0]!.effect.id } };
     }
+    // A transferred successor emits a durable retry grant below. Validate its
+    // lap before publishing a work order or charging the ledger, otherwise a
+    // store-level event rejection strands an already-applied reservation.
+    const hasTransferredSuccessor = pending.some((record) => transferredPredecessorId(state.cases, record) !== undefined);
+    const transferredGrantLapId = input.lapId?.trim();
+    if (hasTransferredSuccessor && !transferredGrantLapId) {
+      return { value: { ok: false as const, reason: 'transferred successor requires a non-empty lap id' } };
+    }
     const cases: BuildReviewWorkOrderCase[] = [];
     for (const record of actionCases) {
       const tasks = input.tasksByCaseId.get(record.id);
@@ -605,6 +613,10 @@ export async function applyBuildReviewActionEffects(input: {
     const grants = pending.flatMap((record) => {
       const predecessor = transferredPredecessorId(state.cases, record);
       if (!predecessor || !state.cases.some((candidate) => candidate.id === predecessor)) return [];
+      // A predecessor makes this a transferred-successor grant, and the
+      // pre-publication guard above proved this lap is non-empty. Keeping the
+      // narrowed type here prevents an optional lap from reaching the event.
+      if (!transferredGrantLapId) return [];
       const appliedAttempts = buildReviewRecurrenceLineage(applied.cases, [record.id]).appliedAttempts;
       const eventId = randomUUID();
       return [
@@ -615,7 +627,7 @@ export async function applyBuildReviewActionEffects(input: {
             type: 'remediation_effect_applied' as const,
             eventId,
             domain: 'build_review' as const,
-            lapId: input.lapId ?? '',
+            lapId: transferredGrantLapId,
             caseId: record.id,
             effectId: record.effect.id,
             effectKind: 'action' as const,

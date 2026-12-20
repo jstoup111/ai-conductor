@@ -82,6 +82,7 @@ import {
   type RemediationCaseRecord,
   type RemediationCaseSuppressionEntry,
   type RemediationCaseTransitionViolation,
+  transferredBuildReviewReplay,
   transferredPredecessorId,
 } from './remediation-case-store.js';
 import {
@@ -1643,9 +1644,10 @@ export async function coordinateBuildReviewAdjudication(
         // Reconciliation recognizes an already committed transfer as a replay
         // before testing whether that former owner is still open.
         predecessorCaseId: staleTransferredBinding ? originallyBound!.id : bound.id,
-        liveSourceIds: proposed.sources
-          .map((source) => source.sourceId)
-          .filter((sourceId) => liveSourceIds.has(sourceId)),
+        // Retirement must account for every live source in this lap, including
+        // sources assigned to a sibling proposal. The proposal's own sources
+        // remain the successor-coverage check inside reconciliation.
+        liveSourceIds: [...liveSourceIds],
       });
     }
     reRaiseMetadataByCaseRef.set(proposed.case.caseRef, {
@@ -1760,6 +1762,15 @@ export async function coordinateBuildReviewAdjudication(
             ? [provenance.selectedCaseId]
             : [];
     if (recurrenceOf.length === 0) continue;
+    // A stale transfer binding that exactly names the current successor is a
+    // replay, not another recurrence attempt. Recognize it before the cap so
+    // the coordinator agrees with reconciliation under its lease.
+    const transfer = transfersByCaseRef.get(proposed.case.caseRef);
+    if (
+      transfer !== undefined &&
+      transferredBuildReviewReplay(prior.state.cases, transfer.predecessorCaseId, proposed.sources) !== undefined
+    )
+      continue;
     const lineage = buildReviewRecurrenceLineage(prior.state.cases, recurrenceOf);
     if (lineage.appliedAttempts < BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT) continue;
     const caseId = recurrenceOf.at(-1)!;

@@ -219,6 +219,48 @@ export function currentBuildReviewSourceLinks(
   return current;
 }
 
+/**
+ * Resolve a transfer binding to its current owner. A transferred row is
+ * historical evidence, not a recurrence owner; retries may still name it
+ * after more than one narrowing lap.
+ */
+export function currentTransferredBuildReviewSuccessor(
+  cases: readonly RemediationCaseRecord[],
+  predecessorId: string,
+): RemediationCaseRecord | undefined {
+  const byId = new Map(cases.map((record) => [record.id, record]));
+  let current = byId.get(predecessorId);
+  const visited = new Set<string>();
+  while (current?.transferredTo !== undefined && !visited.has(current.id)) {
+    visited.add(current.id);
+    current = byId.get(current.transferredTo);
+  }
+  return current?.id === predecessorId ? undefined : current;
+}
+
+/**
+ * Recognize the durable successor that an exact transfer retry must reuse.
+ * This is shared by preflight and the store lease so a replay is never capped
+ * in one place and admitted in the other.
+ */
+export function transferredBuildReviewReplay(
+  cases: readonly RemediationCaseRecord[],
+  predecessorId: string,
+  sources: readonly Pick<RemediationCaseSourceLink, 'sourceId' | 'outcome'>[],
+): RemediationCaseRecord | undefined {
+  const successor = currentTransferredBuildReviewSuccessor(cases, predecessorId);
+  if (
+    successor?.resolution !== 'open' ||
+    successor.disposition !== 'act' ||
+    successor.sources.length !== sources.length ||
+    !sources.every((source) =>
+      successor.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome),
+    )
+  )
+    return undefined;
+  return successor;
+}
+
 /** A recurrence lineage may consume no more than three applied BUILD attempts. */
 export const BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT = 3;
 
@@ -244,7 +286,10 @@ export function classifyBuildReviewRecurrence(
 ): BuildReviewRecurrenceClassification {
   const owners: string[] = [];
   const ownerIds = new Set<string>();
-  const sourceLinks = currentBuildReviewSourceLinks(cases);
+  // Transferred predecessors retain their original links for auditability, but
+  // their successor owns any recurrence decision. Do not let historical links
+  // re-enter exact-source ownership beside that successor.
+  const sourceLinks = currentBuildReviewSourceLinks(cases.filter((record) => record.transferredTo === undefined));
   for (const sourceId of sourceIds) {
     const source = sourceLinks.get(sourceId);
     if (
