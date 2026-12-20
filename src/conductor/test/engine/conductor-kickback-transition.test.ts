@@ -944,7 +944,11 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
           currentLinks: [],
         },
       },
-      { attemptId: 'substituted-review', codeStamp: reviewedRevision },
+      // The findings are intentionally identical to the frozen admission,
+      // but this artifact was produced for a different revision.  Keep the
+      // comparison identity mismatched too: both pieces of review evidence
+      // must remain bound to the admitted repair.
+      { attemptId: 'substituted-review', codeStamp: 'c'.repeat(40) },
     );
     const prior = {
       version: 1 as const,
