@@ -100,7 +100,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T18:23:32.396Z",
+      "at": "2026-12-20T00:56:32.636Z",
       "artifacts": [
         {
           "path": ".docs/plans/missing-or-corrupt-review-history-yields-a-silent-.md",
@@ -192,7 +192,6 @@
     ]
   },
   "needsReconfirm": [
-    "plan",
     "coherence_check"
   ],
   "ownerHistory": [
@@ -240,7 +239,7 @@
     },
     "plan": {
       "decisions": [
-        "Eight tasks with ten coverage claims accepted by independent judge."
+        "Reconfirmed eight tasks and all ten assertions."
       ],
       "openQuestions": []
     },
@@ -254,6 +253,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-20T00:56:28.622Z"
+    "at": "2026-12-20T00:56:32.637Z"
   }
 }
