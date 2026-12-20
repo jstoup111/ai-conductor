@@ -1,0 +1,39 @@
+---
+slug: build-review-halts-needs-human-on-the-first-re-rai
+spec_hash: a43d6f1056f9ef38e02b045f7e20fc2295bdb787ed5faeddfbc2ef58ab7a166a
+pr: https://github.com/jstoup111/ai-conductor/pull/3868
+shipped: 2026-12-20
+engine_version: 20261219T132855Z-b9d117088a11
+---
+
+## Cost
+input: 2771208
+output: 262995
+cache_read: 59198976
+cache_creation: 2385359
+cost_usd: 41.6907
+dispatches: 59
+retries: 12
+halts: 6
+unmetered: count: 0, duration_ms: 0
+cost_unmetered: count: 0
+providers:
+  codex: input: 2771044, output: 196000, cache_read: 49297236, cache_creation: 0, cost_usd: 19.2869, dispatches: 39, cost_unmetered: 0
+  claude: input: 164, output: 66995, cache_read: 9901740, cache_creation: 2385359, cost_usd: 22.4038, dispatches: 20, cost_unmetered: 0
+
+## Time
+state: partial
+reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","0b25ad81-d496-413d-8ca7-2b5a2a78da0f","lifecycle-step","finish"],step:execution\u0000["timing-rollup","persisted-ledger","5a271a8c-36d4-4a65-95e0-7059dc6d3be6","lifecycle-step","build_review"]
+
+## Build Review
+laps_to_pass: 4
+skipped: 6
+cache_hits: 0
+infrastructure_failures: 0
+rubrics:
+  eventSpine: failures: 0, judged: 6
+  implementationQuality: failures: 6, judged: 6
+  security: failures: 0, judged: 6
+  testQuality: failures: 2, judged: 6
+skip_reasons:
+  paths-unmatched: 6
