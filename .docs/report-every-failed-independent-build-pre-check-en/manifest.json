@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "slug": "report-every-failed-independent-build-pre-check-en",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/report-every-failed-independent-build-pre-check-en.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/report-every-failed-independent-build-pre-check-en.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/report-every-failed-independent-build-pre-check-en.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-19-report-every-failed-independent-build-pre-check-en.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/report-every-failed-independent-build-pre-check-en.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/report-every-failed-independent-build-pre-check-en.md"
+    }
+  ]
+}
