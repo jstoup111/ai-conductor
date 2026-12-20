@@ -35,11 +35,7 @@ import { readUserConfig } from './user-config.js';
 import { readMachineOwnerConfig } from './owner-gate/machine-identity.js';
 import { resolveDaemonOwner } from './owner-gate/identity.js';
 import { findExistingSpecPullRequest, openSpecPr, type HandoffDeps } from './engineer/handoff.js';
-import {
-  CheckpointPublicationError,
-  checkpointComposerRun,
-  type CheckpointDeps,
-} from './engineer/checkpoint.js';
+import { CheckpointPublicationError, checkpointComposerRun, type CheckpointDeps } from './engineer/checkpoint.js';
 import { resolveIdeaFiles } from './engineer/spec-change-set.js';
 import { parseRunRecord, serializeRunRecord, summarizeRun } from './engineer/run-record.js';
 import { parseResumeTarget, resumeComposerRun, resumeOwnershipMode, type ResumeTarget } from './engineer/resume.js';

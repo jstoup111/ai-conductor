@@ -281,7 +281,8 @@ describe('compose checkpoint CLI', () => {
               registryPath,
               git,
               gh,
-              resolveCheckpointOwner: testCase.resolveCheckpointOwner ?? (async () => ({ resolved: true, id: 'owner' })),
+              resolveCheckpointOwner:
+                testCase.resolveCheckpointOwner ?? (async () => ({ resolved: true, id: 'owner' })),
               print: () => {},
               printErr: (line) => errors.push(line),
               probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
