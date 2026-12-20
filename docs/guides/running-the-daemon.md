@@ -1091,6 +1091,11 @@ autoresolve — uses one replay rule:
   replayed individually, so merge resolutions are kept and duplicated commits never resurface as
   add/add conflicts.
 
+Either replay sets aside uncommitted edits and restores them afterwards. A zero exit is not enough:
+if Git could not restore the set-aside edits, the feature parks with a completed-rebase HALT and
+autoresolve escalates with `rebase-error`. See
+[saved work was not restored](../runbooks/stalled-or-stuck-feature.md#the-completed-rebase-halted-because-saved-work-was-not-restored).
+
 Before anything moves, the engine proves that the flattened list rebuilds HEAD's exact tree on the
 merge base, then dry-runs it against the target. A successful flatten records one
 [`rebase_merge_audit`](../reference/artifacts.md#pipelineeventsjsonl) event; ordinary-commit

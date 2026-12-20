@@ -1,4 +1,4 @@
-// Covers: S1.1, S1.2, S1.3, S1.4, S1.5, S2.1, S2.2, S2.3, S2.4, task:1, task:2, task:4
+// Covers: S1.1, S1.2, S1.3, S1.4, S1.5, S2.1, S2.2, S2.3, S2.4, task:1, task:2, task:3, task:4
 /**
  * Acceptance (RED) spec for the gated rebase-conflict resolution sub-loop.
  *
@@ -26,8 +26,8 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFile as execFileCb } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 
@@ -45,6 +45,7 @@ import {
   type RebaseOutcome,
   runTier1,
   conflictedFiles,
+  capturePausedAutostash,
   writeHalt,
 } from '../../src/engine/rebase.js';
 import { translateAfterRebase } from '../../src/engine/rebase-translate.js';
@@ -54,8 +55,7 @@ const execFile = promisify(execFileCb);
 describe('engine/rebase — gated resolution loop (real git, fake resolver)', () => {
   let repo: string;
   const g = (args: string[]) => execFile('git', args, { cwd: repo });
-  const gc = (args: string[]) =>
-    execFile('git', ['-c', 'core.editor=true', ...args], { cwd: repo });
+  const gc = (args: string[]) => execFile('git', ['-c', 'core.editor=true', ...args], { cwd: repo });
 
   // Build a repo where rebasing `feat` onto `main` conflicts on a.ts, leaving a
   // single feature commit ("feat: change a") to replay.
@@ -63,6 +63,7 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     repo = await mkdtemp(join(tmpdir(), 'rebase-resolution-'));
     await initTestRepo(repo);
     await writeFile(join(repo, 'a.ts'), 'base\n');
+    await writeFile(join(repo, 'b.ts'), 'base one\nbase two\nbase three\n');
     await g(['add', '.']);
     await g(['commit', '-q', '-m', 'init']);
 
@@ -116,16 +117,23 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     const { git, pre } = await intoConflict();
     const translated: Array<[string, string, string]> = [];
 
-    const outcome = await resolveRebaseConflicts(git, repo, pre, async () => {
-      await writeFile(join(repo, 'a.ts'), 'merged\n');
-      await g(['add', 'a.ts']);
-      await gc(['rebase', '--continue']);
-      return { resolved: true };
-    }, 3, {
-      translateAfterRebase: async (_git, _root, resolvedOnto, origHead, head) => {
-        translated.push([resolvedOnto, origHead, head]);
+    const outcome = await resolveRebaseConflicts(
+      git,
+      repo,
+      pre,
+      async () => {
+        await writeFile(join(repo, 'a.ts'), 'merged\n');
+        await g(['add', 'a.ts']);
+        await gc(['rebase', '--continue']);
+        return { resolved: true };
       },
-    });
+      3,
+      {
+        translateAfterRebase: async (_git, _root, resolvedOnto, origHead, head) => {
+          translated.push([resolvedOnto, origHead, head]);
+        },
+      },
+    );
 
     expect(outcome.kind).toBe('changed');
     expect(translated).toEqual([[onto, originalHead, (await g(['rev-parse', 'HEAD'])).stdout.trim()]]);
@@ -141,18 +149,28 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     const originalB = (await g(['rev-parse', 'HEAD'])).stdout.trim();
     const { git, pre } = await intoConflict();
 
-    const outcome = await resolveRebaseConflicts(git, repo, pre, async () => {
-      await writeFile(join(repo, 'a.ts'), 'merged\n');
-      await g(['add', 'a.ts']);
-      await gc(['rebase', '--continue']);
-      return { resolved: true };
-    }, 3, {
-      translateAfterRebase: (runner, root, onto, origHead, head, flatten) =>
-        translateAfterRebase(runner, root, onto, origHead, head, undefined, undefined, flatten),
-    });
+    const outcome = await resolveRebaseConflicts(
+      git,
+      repo,
+      pre,
+      async () => {
+        await writeFile(join(repo, 'a.ts'), 'merged\n');
+        await g(['add', 'a.ts']);
+        await gc(['rebase', '--continue']);
+        return { resolved: true };
+      },
+      3,
+      {
+        translateAfterRebase: (runner, root, onto, origHead, head, flatten) =>
+          translateAfterRebase(runner, root, onto, origHead, head, undefined, undefined, flatten),
+      },
+    );
 
     expect(outcome.kind).toBe('changed');
-    const rewrites = JSON.parse(await readFile(join(repo, '.pipeline', 'rebase-rewrites.json'), 'utf-8')) as Record<string, string>;
+    const rewrites = JSON.parse(await readFile(join(repo, '.pipeline', 'rebase-rewrites.json'), 'utf-8')) as Record<
+      string,
+      string
+    >;
     expect(rewrites[originalB]).toMatch(/^[0-9a-f]{40}$/);
     expect(rewrites[originalB]).not.toBe(originalB);
   });
@@ -166,12 +184,18 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     // ORIG_HEAD is mutable recovery state, not replay authority. Move it after
     // performRebase has paused so the resolver must use the captured identity.
     await g(['update-ref', 'ORIG_HEAD', target]);
-    const outcome = await resolveRebaseConflicts(git, repo, pre, async () => {
-      await writeFile(join(repo, 'a.ts'), 'merged\n');
-      await g(['add', 'a.ts']);
-      await gc(['rebase', '--continue']);
-      return { resolved: true };
-    }, 3);
+    const outcome = await resolveRebaseConflicts(
+      git,
+      repo,
+      pre,
+      async () => {
+        await writeFile(join(repo, 'a.ts'), 'merged\n');
+        await g(['add', 'a.ts']);
+        await gc(['rebase', '--continue']);
+        return { resolved: true };
+      },
+      3,
+    );
 
     expect(outcome).toMatchObject({
       kind: 'changed',
@@ -200,10 +224,16 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
   it('setup exhaustion stops after one resolver pass without converting to an ordinary conflict halt', async () => {
     const { git, pre } = await intoConflict();
     let calls = 0;
-    const outcome = await resolveRebaseConflicts(git, repo, pre, async () => {
-      calls += 1;
-      return { resolved: false, reason: 'redacted', providerSetupExhaustion: { candidates: [] } } as never;
-    }, 3);
+    const outcome = await resolveRebaseConflicts(
+      git,
+      repo,
+      pre,
+      async () => {
+        calls += 1;
+        return { resolved: false, reason: 'redacted', providerSetupExhaustion: { candidates: [] } } as never;
+      },
+      3,
+    );
 
     expect(calls).toBe(1);
     expect(outcome.kind).toBe('setup_stop');
@@ -225,6 +255,30 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     if (outcome.kind === 'conflict_halt') {
       expect(outcome.reason).toMatch(/3/); // attempt count surfaced
     }
+  });
+
+  it('keeps a two-attempt budget available across two paused patches', async () => {
+    const { git, pre } = await intoConflict();
+    const attempts: number[] = [];
+
+    const outcome = await runGatedRebaseResolution({
+      git,
+      projectRoot: repo,
+      outcome: pre,
+      cap: 2,
+      resolve: async (ctx): Promise<ResolutionAttempt> => {
+        attempts.push(ctx.conflicts.length);
+        if (attempts.length === 2) {
+          await writeFile(join(repo, 'a.ts'), 'merged a.ts\n');
+          await g(['add', 'a.ts']);
+          await gc(['rebase', '--continue']);
+        }
+        return { resolved: true };
+      },
+    });
+
+    expect(attempts).toEqual([1, 1]);
+    expect(outcome.kind).toBe('changed');
   });
 
   it('FR-8: a completed rebase that leaves the branch NOT current is rejected → HALT', async () => {
@@ -262,7 +316,9 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
 
     let translated = false;
     const outcome = await resolveRebaseConflicts(git, repo, pre, resolver, 3, {
-      translateAfterRebase: async () => { translated = true; },
+      translateAfterRebase: async () => {
+        translated = true;
+      },
     });
 
     expect(calls).toBe(1);
@@ -282,30 +338,52 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     const flattenedPause: RebaseOutcome = {
       ...pre,
       expectedSubjects: ['feat: change a'],
-      flatten: { entries: [], audit: { flattenedMerges: ['merge-preimage'], ancestryOnlyMerges: ['ancestry-only'], sideLineageCount: 1 }, pairs: [], absorptionPoints: [] },
+      flatten: {
+        entries: [],
+        audit: { flattenedMerges: ['merge-preimage'], ancestryOnlyMerges: ['ancestry-only'], sideLineageCount: 1 },
+        pairs: [],
+        absorptionPoints: [],
+      },
     };
-    const outcome = await resolveRebaseConflicts(git, repo, flattenedPause, async () => {
-      await writeFile(join(repo, 'a.ts'), 'merged\n');
-      await g(['add', 'a.ts']);
-      await gc(['rebase', '--continue']);
-      return { resolved: true };
-    }, 1);
+    const outcome = await resolveRebaseConflicts(
+      git,
+      repo,
+      flattenedPause,
+      async () => {
+        await writeFile(join(repo, 'a.ts'), 'merged\n');
+        await g(['add', 'a.ts']);
+        await gc(['rebase', '--continue']);
+        return { resolved: true };
+      },
+      1,
+    );
     expect(outcome.kind).toBe('changed');
   });
 
   it('FR-9 rejects a missing flattened merge subject even when the rebase is current', async () => {
     const { git, pre } = await intoConflict();
     if (pre.kind !== 'conflict_halt') throw new Error('expected paused rebase');
-    const outcome = await resolveRebaseConflicts(git, repo, {
-      ...pre,
-      expectedSubjects: ['feat: change a', 'feat: flattened merge subject'],
-      flatten: { entries: [], audit: { flattenedMerges: ['merge-preimage'], ancestryOnlyMerges: [], sideLineageCount: 0 }, pairs: [], absorptionPoints: [] },
-    }, async () => {
-      await writeFile(join(repo, 'a.ts'), 'merged\n');
-      await g(['add', 'a.ts']);
-      await gc(['rebase', '--continue']);
-      return { resolved: true };
-    }, 1);
+    const outcome = await resolveRebaseConflicts(
+      git,
+      repo,
+      {
+        ...pre,
+        expectedSubjects: ['feat: change a', 'feat: flattened merge subject'],
+        flatten: {
+          entries: [],
+          audit: { flattenedMerges: ['merge-preimage'], ancestryOnlyMerges: [], sideLineageCount: 0 },
+          pairs: [],
+          absorptionPoints: [],
+        },
+      },
+      async () => {
+        await writeFile(join(repo, 'a.ts'), 'merged\n');
+        await g(['add', 'a.ts']);
+        await gc(['rebase', '--continue']);
+        return { resolved: true };
+      },
+      1,
+    );
     expect(outcome).toMatchObject({ kind: 'conflict_halt', resumeShape: 'completed-rebase' });
     if (outcome.kind === 'conflict_halt') expect(outcome.reason).toContain('feat: flattened merge subject');
   });
@@ -337,14 +415,12 @@ describe('engine/rebase — gated resolution loop (real git, fake resolver)', ()
     expect(calls).toBe(0);
     expect(outcome.kind).toBe('conflict_halt');
   });
-
 });
 
 describe('engine/rebase — resolution reclassification: docs-only → noop', () => {
   let repo: string;
   const g = (args: string[]) => execFile('git', args, { cwd: repo });
-  const gc = (args: string[]) =>
-    execFile('git', ['-c', 'core.editor=true', ...args], { cwd: repo });
+  const gc = (args: string[]) => execFile('git', ['-c', 'core.editor=true', ...args], { cwd: repo });
 
   // A repo whose ONLY conflict is on a documentation path. It lives under
   // `docs/` rather than at the root: harness markdown outside the four
@@ -412,13 +488,23 @@ describe('engine/rebase — resolution reclassification: docs-only → noop', ()
       const rootRunner = makeGitRunner(rootRepo);
       const rootPre = await performRebase(rootRunner, rootRepo, 'main');
       expect(rootPre.kind).toBe('conflict_halt');
-      const rootOutcome = await resolveRebaseConflicts(rootRunner, rootRepo, rootPre, async () => {
-        await writeFile(join(rootRepo, 'notes.md'), 'merged notes\n');
-        await rootGit(['add', 'notes.md']);
-        await rootGc(['rebase', '--continue']);
-        return { resolved: true };
-      }, 3);
-      expect(rootOutcome).toMatchObject({ kind: 'changed', changedCodePaths: ['notes.md'], allChangedPaths: ['notes.md'] });
+      const rootOutcome = await resolveRebaseConflicts(
+        rootRunner,
+        rootRepo,
+        rootPre,
+        async () => {
+          await writeFile(join(rootRepo, 'notes.md'), 'merged notes\n');
+          await rootGit(['add', 'notes.md']);
+          await rootGc(['rebase', '--continue']);
+          return { resolved: true };
+        },
+        3,
+      );
+      expect(rootOutcome).toMatchObject({
+        kind: 'changed',
+        changedCodePaths: ['notes.md'],
+        allChangedPaths: ['notes.md'],
+      });
       expect((await rootGit(['rev-list', '--count', 'HEAD..main'])).stdout.trim()).toBe('0');
     } finally {
       await rm(rootRepo, { recursive: true, force: true });
@@ -433,21 +519,23 @@ describe('engine/rebase — resolution reclassification: docs-only → noop', ()
     expect(pre.kind).toBe('conflict_halt');
 
     const git = async (args: string[], opts?: Parameters<typeof realGit>[1]) => {
-      if (
-        args[0] === 'merge-base' &&
-        args[1] === 'ORIG_HEAD' &&
-        args[2] === onto
-      ) {
+      if (args[0] === 'merge-base' && args[1] === 'ORIG_HEAD' && args[2] === onto) {
         return { exitCode: 1, stdout: '', stderr: 'simulated base-advance merge-base failure' };
       }
       return realGit(args, opts);
     };
-    const outcome = await resolveRebaseConflicts(git, repo, pre, async () => {
-      await writeFile(join(repo, 'docs/notes.md'), 'merged notes\n');
-      await g(['add', 'docs/notes.md']);
-      await gc(['rebase', '--continue']);
-      return { resolved: true };
-    }, 3);
+    const outcome = await resolveRebaseConflicts(
+      git,
+      repo,
+      pre,
+      async () => {
+        await writeFile(join(repo, 'docs/notes.md'), 'merged notes\n');
+        await g(['add', 'docs/notes.md']);
+        await gc(['rebase', '--continue']);
+        return { resolved: true };
+      },
+      3,
+    );
 
     // The pre-advance base only feeds `featureSurface`; the tree delta
     // (preTree..HEAD, preTree = the captured replay seed) is still computable, so the resolution still
@@ -459,8 +547,7 @@ describe('engine/rebase — resolution reclassification: docs-only → noop', ()
   it('classifies the true tree delta (preTree..HEAD) and carries the feature surface, like a clean rebase', async () => {
     const deltaRepo = await mkdtemp(join(tmpdir(), 'rebase-resolution-complete-delta-'));
     const deltaGit = (args: string[]) => execFile('git', args, { cwd: deltaRepo });
-    const deltaGc = (args: string[]) =>
-      execFile('git', ['-c', 'core.editor=true', ...args], { cwd: deltaRepo });
+    const deltaGc = (args: string[]) => execFile('git', ['-c', 'core.editor=true', ...args], { cwd: deltaRepo });
     try {
       await initTestRepo(deltaRepo);
       await writeFile(join(deltaRepo, 'conflict.ts'), 'base\n');
@@ -484,12 +571,18 @@ describe('engine/rebase — resolution reclassification: docs-only → noop', ()
       const git = makeGitRunner(deltaRepo);
       const pre = await performRebase(git, deltaRepo, 'main');
       expect(pre.kind).toBe('conflict_halt');
-      const outcome = await resolveRebaseConflicts(git, deltaRepo, pre, async () => {
-        await writeFile(join(deltaRepo, 'conflict.ts'), 'resolved\n');
-        await deltaGit(['add', 'conflict.ts']);
-        await deltaGc(['rebase', '--continue']);
-        return { resolved: true };
-      }, 3);
+      const outcome = await resolveRebaseConflicts(
+        git,
+        deltaRepo,
+        pre,
+        async () => {
+          await writeFile(join(deltaRepo, 'conflict.ts'), 'resolved\n');
+          await deltaGit(['add', 'conflict.ts']);
+          await deltaGc(['rebase', '--continue']);
+          return { resolved: true };
+        },
+        3,
+      );
 
       // D = preTree..HEAD (preTree = seed.preRebaseHead): the base advance plus the resolution. The
       // feature's untouched own file is NOT in the delta — it is in F.
@@ -513,13 +606,13 @@ describe('engine/rebase — resolution reclassification: docs-only → noop', ()
 describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', () => {
   let repo: string;
   const g = (args: string[]) => execFile('git', args, { cwd: repo });
-  const gc = (args: string[]) =>
-    execFile('git', ['-c', 'core.editor=true', ...args], { cwd: repo });
+  const gc = (args: string[]) => execFile('git', ['-c', 'core.editor=true', ...args], { cwd: repo });
 
   beforeEach(async () => {
     repo = await mkdtemp(join(tmpdir(), 'gated-resolution-'));
     await initTestRepo(repo);
     await writeFile(join(repo, 'a.ts'), 'base\n');
+    await writeFile(join(repo, 'saved.ts'), 'base saved work\n');
     await g(['add', '.']);
     await g(['commit', '-q', '-m', 'init']);
 
@@ -597,6 +690,34 @@ describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', (
     expect(out.kind).toBe('conflict_halt');
   });
 
+  it('does not dispatch a resolver or resolution events for a completed-rebase recovery halt', async () => {
+    const git = makeGitRunner(repo);
+    const outcome: RebaseOutcome = {
+      kind: 'conflict_halt',
+      conflicts: ['saved.ts'],
+      reason: 'autostash restoration could not be verified; saved autostash: deadbeef',
+      resumeShape: 'completed-rebase',
+    };
+    let calls = 0;
+    let settled = 0;
+    const out = await runGatedRebaseResolution({
+      git,
+      projectRoot: repo,
+      outcome,
+      cap: 2,
+      resolve: async () => {
+        calls++;
+        return { resolved: true };
+      },
+      onSettled: () => {
+        settled++;
+      },
+    });
+    expect(out).toBe(outcome);
+    expect(calls).toBe(0);
+    expect(settled).toBe(0);
+  });
+
   it('resolver resolves → reclassified, onAttempt(1,3) fired, onSettled(succeeded)', async () => {
     const { git, pre } = await intoConflict();
     const attempts: Array<{ index: number; cap: number }> = [];
@@ -654,6 +775,133 @@ describe('engine/rebase — runGatedRebaseResolution (shared gate, real git)', (
     const halt = await readFile(join(repo, '.pipeline/HALT'), 'utf8');
     expect(halt).toContain('Review the completed rebase and restore any missing feature content.');
     expect(halt).not.toContain('git rebase --continue');
+  });
+
+  it.each([
+    { report: { resolved: true } as ResolutionAttempt, label: 'success' },
+    {
+      report: { resolved: false, reason: 'resolver reported failure after continuing' } as ResolutionAttempt,
+      label: 'failure after replay ended',
+    },
+  ])(
+    'stops after one resolver report (%s) when completion leaves the captured autostash conflicted',
+    async ({ report }) => {
+      await g(['checkout', '-q', 'main']);
+      await writeFile(join(repo, 'saved.ts'), 'upstream\n');
+      await g(['commit', '-q', '-am', 'main: change saved work']);
+      await g(['checkout', '-q', 'feat']);
+      await writeFile(join(repo, 'saved.ts'), 'local dirty work\n');
+      const { git, pre } = await intoConflict();
+      const captured = await capturePausedAutostash(git, repo);
+      expect(captured).toMatchObject({ kind: 'captured', stashId: expect.stringMatching(/^[0-9a-f]{40}$/) });
+      let calls = 0;
+      let translated = 0;
+      const out = await runGatedRebaseResolution({
+        git,
+        projectRoot: repo,
+        outcome: pre,
+        cap: 2,
+        resolve: async (): Promise<ResolutionAttempt> => {
+          calls++;
+          await writeFile(join(repo, 'a.ts'), 'merged\n');
+          await g(['add', 'a.ts']);
+          await gc(['rebase', '--continue']);
+          return report;
+        },
+        translateAfterRebase: async () => {
+          translated++;
+        },
+      });
+      expect(calls).toBe(1);
+      expect(translated).toBe(0);
+      expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'completed-rebase', conflicts: ['saved.ts'] });
+      if (out.kind === 'conflict_halt') {
+        expect(captured.kind).toBe('captured');
+        if (captured.kind === 'captured') expect(out.reason).toContain(`saved autostash: ${captured.stashId}`);
+      }
+    },
+  );
+
+  it.each(['empty', 'unreadable', 'invalid', 'unresolvable'] as const)(
+    'treats a %s paused autostash state as a failed capture before resolver continuation',
+    async (state) => {
+      await g(['checkout', '-q', 'main']);
+      await writeFile(join(repo, 'saved.ts'), 'upstream\n');
+      await g(['commit', '-q', '-am', 'main: change saved work']);
+      await g(['checkout', '-q', 'feat']);
+      await writeFile(join(repo, 'saved.ts'), 'local dirty work\n');
+      const { git, pre } = await intoConflict();
+      const statePath = (
+        await Promise.all(
+          ['rebase-merge/autostash', 'rebase-apply/autostash'].map(async (name) => {
+            const pathResult = await git(['rev-parse', '--git-path', name]);
+            const path = isAbsolute(pathResult.stdout.trim())
+              ? pathResult.stdout.trim()
+              : join(repo, pathResult.stdout.trim());
+            return (await access(path).then(
+              () => true,
+              () => false,
+            ))
+              ? path
+              : undefined;
+          }),
+        )
+      ).find((path): path is string => path !== undefined);
+      expect(statePath).toBeDefined();
+      if (statePath === undefined) throw new Error('expected paused autostash state');
+      if (state === 'empty') await writeFile(statePath, '');
+      if (state === 'unreadable') {
+        await rm(statePath);
+        await mkdir(statePath);
+      }
+      if (state === 'invalid') await writeFile(statePath, 'not-a-sha\n');
+      if (state === 'unresolvable') await writeFile(statePath, '0000000000000000000000000000000000000000\n');
+
+      let calls = 0;
+      const out = await resolveRebaseConflicts(
+        git,
+        repo,
+        pre,
+        async () => {
+          calls++;
+          return { resolved: true };
+        },
+        2,
+      );
+
+      expect(calls).toBe(0);
+      expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'paused-rebase' });
+      if (out.kind === 'conflict_halt') expect(out.reason).toContain('before continuation');
+    },
+  );
+
+  it('treats paused autostash path lookup failure as a failed capture before resolver continuation', async () => {
+    await g(['checkout', '-q', 'main']);
+    await writeFile(join(repo, 'saved.ts'), 'upstream\n');
+    await g(['commit', '-q', '-am', 'main: change saved work']);
+    await g(['checkout', '-q', 'feat']);
+    await writeFile(join(repo, 'saved.ts'), 'local dirty work\n');
+    const { git, pre } = await intoConflict();
+    const failingGit: GitRunner = async (args) =>
+      args.join(' ') === 'rev-parse --git-path rebase-merge/autostash'
+        ? { exitCode: 1, stdout: '', stderr: 'lookup failed' }
+        : git(args);
+    let calls = 0;
+
+    const out = await resolveRebaseConflicts(
+      failingGit,
+      repo,
+      pre,
+      async () => {
+        calls++;
+        return { resolved: true };
+      },
+      2,
+    );
+
+    expect(calls).toBe(0);
+    expect(out).toMatchObject({ kind: 'conflict_halt', resumeShape: 'paused-rebase' });
+    if (out.kind === 'conflict_halt') expect(out.reason).toContain('could not locate rebase-merge/autostash');
   });
 
   it('resolver throws → caught as {resolved:false}, short-circuits to HALT, onSettled(exhausted)', async () => {
@@ -736,11 +984,7 @@ describe('engine/rebase — featureCommitsPreserved (real git)', () => {
 
   it('returns false when a feature commit subject is missing (dropped)', async () => {
     // base..HEAD has nothing of "feat: change a" → it was dropped.
-    const ok = await featureCommitsPreserved(
-      makeGitRunner(repo),
-      'main',
-      ['feat: change a'],
-    );
+    const ok = await featureCommitsPreserved(makeGitRunner(repo), 'main', ['feat: change a']);
     expect(ok).toMatchObject({ kind: 'rejected' });
   });
 
@@ -766,7 +1010,9 @@ describe('engine/rebase — featureCommitsPreserved (real git)', () => {
     // These are deliberately absent: FR-9 receives the generated replay list,
     // not all subjects from ORIG_HEAD's merge topology.
     expect((await featureCommitsPreserved(makeGitRunner(repo), 'main', ['side-only subject'])).kind).toBe('rejected');
-    expect((await featureCommitsPreserved(makeGitRunner(repo), 'main', ['ancestry-only subject'])).kind).toBe('rejected');
+    expect((await featureCommitsPreserved(makeGitRunner(repo), 'main', ['ancestry-only subject'])).kind).toBe(
+      'rejected',
+    );
   });
 
   it('rejects a missing flattened merge subject without accepting a superseded-by-base excuse', async () => {
@@ -942,7 +1188,9 @@ describe('engine/rebase — supersededByBase rejection evidence (real git)', () 
 
   it('reports an unreadable commit diff', async () => {
     await expect(supersededByBase(makeGitRunner(repo), 'not-a-commit')).resolves.toEqual({
-      kind: 'rejected', cause: 'unreadable commit diff', path: null,
+      kind: 'rejected',
+      cause: 'unreadable commit diff',
+      path: null,
     });
   });
 
@@ -955,7 +1203,9 @@ describe('engine/rebase — supersededByBase rejection evidence (real git)', () 
     await g(['checkout', '-q', 'main']);
 
     await expect(supersededByBase(makeGitRunner(repo), sha.trim())).resolves.toEqual({
-      kind: 'rejected', cause: 'binary commit diff', path: 'asset.bin',
+      kind: 'rejected',
+      cause: 'binary commit diff',
+      path: 'asset.bin',
     });
   });
 
@@ -966,7 +1216,9 @@ describe('engine/rebase — supersededByBase rejection evidence (real git)', () 
     await g(['checkout', '-q', 'main']);
 
     await expect(supersededByBase(makeGitRunner(repo), sha.trim())).resolves.toEqual({
-      kind: 'rejected', cause: 'empty commit diff', path: null,
+      kind: 'rejected',
+      cause: 'empty commit diff',
+      path: null,
     });
   });
 
@@ -978,7 +1230,9 @@ describe('engine/rebase — supersededByBase rejection evidence (real git)', () 
     await g(['checkout', '-q', 'main']);
 
     await expect(supersededByBase(makeGitRunner(repo), sha.trim())).resolves.toEqual({
-      kind: 'rejected', cause: 'deleted file still present', path: 'a.ts',
+      kind: 'rejected',
+      cause: 'deleted file still present',
+      path: 'a.ts',
     });
   });
 
@@ -991,7 +1245,9 @@ describe('engine/rebase — supersededByBase rejection evidence (real git)', () 
     await g(['checkout', '-q', 'main']);
 
     await expect(supersededByBase(makeGitRunner(repo), sha.trim())).resolves.toEqual({
-      kind: 'rejected', cause: 'added content absent', path: 'added.ts',
+      kind: 'rejected',
+      cause: 'added content absent',
+      path: 'added.ts',
     });
   });
 
@@ -1005,7 +1261,9 @@ describe('engine/rebase — supersededByBase rejection evidence (real git)', () 
     await g(['checkout', '-q', 'main']);
 
     await expect(supersededByBase(makeGitRunner(repo), sha.trim())).resolves.toEqual({
-      kind: 'rejected', cause: 'removed content reappeared', path: 'a.ts',
+      kind: 'rejected',
+      cause: 'removed content reappeared',
+      path: 'a.ts',
     });
   });
 });
@@ -1124,7 +1382,9 @@ describe('engine/rebase — featureCommitsPreserved dropped-diff headers', () =>
 
     for (const diff of ['', 'diff --git a/blob.bin b/blob.bin\nBinary files a/blob.bin and b/blob.bin differ\n']) {
       const rejected = vanishedCommitGit(diff, {}, {});
-      await expect(featureCommitsPreserved(rejected.git, 'main', [subject])).resolves.toMatchObject({ kind: 'rejected' });
+      await expect(featureCommitsPreserved(rejected.git, 'main', [subject])).resolves.toMatchObject({
+        kind: 'rejected',
+      });
     }
 
     const unreadableParent = vanishedCommitGit(
@@ -1132,7 +1392,9 @@ describe('engine/rebase — featureCommitsPreserved dropped-diff headers', () =>
       { 'schema.sql': '' },
       {},
     );
-    await expect(featureCommitsPreserved(unreadableParent.git, 'main', [subject])).resolves.toMatchObject({ kind: 'rejected' });
+    await expect(featureCommitsPreserved(unreadableParent.git, 'main', [subject])).resolves.toMatchObject({
+      kind: 'rejected',
+    });
   });
 });
 
@@ -1167,7 +1429,9 @@ describe('engine/rebase — featureCommitsPreserved SQL comment deletion (real g
     if (main !== initial) await g(['commit', '-q', '-am', 'main: remove SQL comment']);
     await g(['update-ref', 'ORIG_HEAD', featureTip]);
 
-    expect((await featureCommitsPreserved(makeGitRunner(repo), 'main', ['feat: remove SQL comment'])).kind === 'preserved').toBe(expected);
+    expect(
+      (await featureCommitsPreserved(makeGitRunner(repo), 'main', ['feat: remove SQL comment'])).kind === 'preserved',
+    ).toBe(expected);
   });
 });
 

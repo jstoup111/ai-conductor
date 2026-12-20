@@ -1691,6 +1691,47 @@ and confirm the working tree is clean. If the content is already present through
 change, verify that equivalence before clearing the halt. Then remove both live halt files, verify
 they are absent, and unpark as described in [A completed rebase still appears halted](#a-completed-rebase-still-appears-halted).
 
+### The completed rebase halted because saved work was not restored
+
+**Symptom:** `.pipeline/HALT` is `needs-human` and begins `rebase completed — parked for human
+review`, followed by `autostash restoration could not be verified after replay completed:`. The
+reason names any `affected paths`, the `saved autostash` by full object ID, whether that stash
+`remains in stash list`, and whether Git reported the restoration failure. After an untracked-file
+collision retry it also names the quarantine directory and paths. Open-PR autoresolve escalates the
+same reason with `rebase-error` and pushes nothing.
+
+**Diagnosis:** `git rebase --autostash` set aside uncommitted worktree edits, replayed the branch,
+and exited zero, but re-applying the edits conflicted or left the stash in place. The engine halts
+before classification, the resolver, evidence translation, or any later step. It never applies or
+drops the stash. The rebase has already completed, so do not run `git rebase --continue`. A reason
+naming a failed check instead (for example `could not verify autostash restoration index`) means a
+Git probe failed; inspect the same state by hand.
+
+**Recovery:** park first, then resolve the saved work in the feature worktree:
+
+```bash
+ai-conductor daemon park <slug>
+cd .worktrees/<slug>
+git diff --name-only --diff-filter=U             # unmerged paths left by the failed restore
+git stash show -p <saved-autostash-object-id>    # the set-aside edits
+```
+
+Resolve each unmerged path, then commit or discard the edits; the worktree must end clean. The stash
+stack is shared with every worktree, and a newer unrelated entry may sit above the saved one. Drop
+the saved entry only after its edits are recovered, locating it by object ID rather than position:
+
+```bash
+git stash list --format='%H %gd' | grep <saved-autostash-object-id>
+git stash drop <stash@{n} from that line>
+git status                                       # must be clean before clearing the halt
+```
+
+Then remove both live halt files, verify they are absent, and unpark as described in
+[A completed rebase still appears halted](#a-completed-rebase-still-appears-halted).
+
+**Verification:** `git diff --name-only --diff-filter=U` and `git status --porcelain` print nothing,
+and `git stash list --format=%H` no longer lists the saved object ID unless you deliberately kept it.
+
 ### A completed rebase still appears halted
 
 **Symptom:** `git rebase --continue` completed successfully, but the dashboard still lists the

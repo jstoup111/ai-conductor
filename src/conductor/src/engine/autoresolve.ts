@@ -36,6 +36,8 @@ import {
   runTier1,
   makeGitRunner,
   assertNeverRebaseOutcome,
+  capturePausedAutostash,
+  verifyAutostashRestoration,
 } from './rebase.js';
 import { execa } from 'execa';
 import type { WorktreeLifecycleQueue } from './worktree.js';
@@ -69,7 +71,8 @@ export interface SuiteRunResult {
 
 // eslint-disable-next-line no-control-regex
 const ANSI_ESCAPE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
-const SUITE_SIGNAL_LINE = /(\bFAIL\b|\u00d7|Test Files|Tests\s|AssertionError|Error:|leaked|ELIFECYCLE|exit code|timed out|Killed|out of memory)/;
+const SUITE_SIGNAL_LINE =
+  /(\bFAIL\b|\u00d7|Test Files|Tests\s|AssertionError|Error:|leaked|ELIFECYCLE|exit code|timed out|Killed|out of memory)/;
 
 /**
  * Digest a failing suite run for the operator. The suite gate used to discard
@@ -123,8 +126,7 @@ export function makeAutoresolveEligibility(
   isFeatureInFlight: IsFeatureInFlight,
   log: (message: string) => void,
 ): (entry: WatchEntry, state: PrMergeState) => Promise<EligibilityResult> {
-  return (entry, state) =>
-    isEligibleForResolve(entry, state, config, new Date(), isFeatureInFlight, log);
+  return (entry, state) => isEligibleForResolve(entry, state, config, new Date(), isFeatureInFlight, log);
 }
 
 /**
@@ -395,8 +397,7 @@ export async function withResolveWorktree<T>(
   resolutionInFlight = true;
   const worktreePath = join(repoCwd, '.worktrees', `resolve-${slug}`);
   const lifecycle = liveness.worktreeLifecycle;
-  const mutateWorktree = <T>(work: () => Promise<T>): Promise<T> =>
-    lifecycle ? lifecycle.run(work) : work();
+  const mutateWorktree = <T,>(work: () => Promise<T>): Promise<T> => (lifecycle ? lifecycle.run(work) : work());
 
   try {
     // Reap this attempt's stale registration before removing its directory.
@@ -532,8 +533,7 @@ export type ExcusedAcceptanceGuardCommit = {
 };
 
 export type AcceptanceGuardResult =
-  | { ok: true; excused: ExcusedAcceptanceGuardCommit[] }
-  | { ok: false; guard: string; reason: string };
+  { ok: true; excused: ExcusedAcceptanceGuardCommit[] } | { ok: false; guard: string; reason: string };
 
 export async function runAcceptanceGuards(
   git: GitRunner,
@@ -576,15 +576,20 @@ export async function runAcceptanceGuards(
     };
   }
 
-  const excused = await Promise.all((preserved.excused ?? []).map(async ({ sha, subject }) => {
-    const listing = await git(['show', '--format=', '--name-only', sha]);
-    return {
-      sha,
-      subject,
-      reason: 'declared-superseded-test-only' as const,
-      paths: listing.stdout.split('\n').map((path) => path.trim()).filter(Boolean),
-    };
-  }));
+  const excused = await Promise.all(
+    (preserved.excused ?? []).map(async ({ sha, subject }) => {
+      const listing = await git(['show', '--format=', '--name-only', sha]);
+      return {
+        sha,
+        subject,
+        reason: 'declared-superseded-test-only' as const,
+        paths: listing.stdout
+          .split('\n')
+          .map((path) => path.trim())
+          .filter(Boolean),
+      };
+    }),
+  );
   return { ok: true, excused };
 }
 
@@ -612,11 +617,14 @@ export function validateResolutionVerdict(
   const bad = (reason: string) => ({ ok: false as const, reason: `malformed verdict: ${reason}` });
   if (!verdict || typeof verdict !== 'object') return bad('missing verdict');
   const value = verdict as Record<string, unknown>;
-  if (value.choice !== 'superseded' && value.choice !== 'merged' && value.choice !== 'source') return bad('unknown choice');
+  if (value.choice !== 'superseded' && value.choice !== 'merged' && value.choice !== 'source')
+    return bad('unknown choice');
   if (typeof value.rationale !== 'string' || value.rationale.trim() === '') return bad('missing rationale');
-  if (!Array.isArray(value.superseded) || !value.superseded.every((sha) => typeof sha === 'string')) return bad('invalid superseded');
+  if (!Array.isArray(value.superseded) || !value.superseded.every((sha) => typeof sha === 'string'))
+    return bad('invalid superseded');
   if (opts.scope === 'mixed' && value.superseded.length > 0) return bad('superseded commits require test-only scope');
-  if (value.superseded.some((sha) => !opts.replayedShas.includes(sha))) return bad('superseded commit was not replayed');
+  if (value.superseded.some((sha) => !opts.replayedShas.includes(sha)))
+    return bad('superseded commit was not replayed');
   return { ok: true, verdict: value as unknown as import('./rebase.js').ResolutionVerdict };
 }
 
@@ -624,8 +632,7 @@ export function validateResolutionVerdict(
  * Result of the suite gate. On exit 0, the suite passes; on any other exit code, it fails.
  */
 export type SuiteGateResult =
-  | { ok: true; exitCode: 0; duration: number }
-  | { ok: false; exitCode: number; duration: number; reason?: string };
+  { ok: true; exitCode: 0; duration: number } | { ok: false; exitCode: number; duration: number; reason?: string };
 
 /**
  * Options for running the suite gate.
@@ -767,9 +774,7 @@ export async function runSuiteGate(
  * Watch-registry updates (attempts reset, lastResolveAt) are now handled
  * exclusively by the sweep (mergeable-sweep.ts).
  */
-export type PushRefreshedResult =
-  | { pushed: true }
-  | { pushed: false; reason: string };
+export type PushRefreshedResult = { pushed: true } | { pushed: false; reason: string };
 
 export interface PushRefreshedRemoteOptions {
   readonly remoteGit?: typeof executeRemoteGit;
@@ -822,17 +827,18 @@ export async function pushRefreshedBranch(
       const result = await git([...args]);
       return { stdout: result.stdout, exitCode: result.exitCode };
     },
-    remoteGit: (args) => (remote.remoteGit ?? executeRemoteGit)(args, {
-      cwd,
-      config: async (args) => ({ stdout: (await git(args)).stdout }),
-      runRemoteGit: async (args, opts) => {
-        const result = await git(args, opts);
-        if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || 'push failed');
-        return { stdout: result.stdout };
-      },
-      mutation: remote.mutation,
-      events: remote.events,
-    }),
+    remoteGit: (args) =>
+      (remote.remoteGit ?? executeRemoteGit)(args, {
+        cwd,
+        config: async (args) => ({ stdout: (await git(args)).stdout }),
+        runRemoteGit: async (args, opts) => {
+          const result = await git(args, opts);
+          if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || 'push failed');
+          return { stdout: result.stdout };
+        },
+        mutation: remote.mutation,
+        events: remote.events,
+      }),
     events: remote.events === undefined ? undefined : { emit: (event) => remote.events!.emit(event as never) },
   });
 
@@ -842,11 +848,8 @@ export async function pushRefreshedBranch(
   }
 
   // Failure: lease rejected (concurrent push detected) or other error
-  const stderr = pushResult.kind === 'failed'
-    ? pushResult.error
-    : pushResult.kind === 'refused'
-      ? pushResult.reason
-      : '';
+  const stderr =
+    pushResult.kind === 'failed' ? pushResult.error : pushResult.kind === 'refused' ? pushResult.reason : '';
   let reason = 'push failed';
 
   // Detect lease rejection (typical error message from git)
@@ -906,9 +909,7 @@ export interface PublishResolutionOptions {
 /**
  * Result of {@link publishResolution}.
  */
-export type PublishResolutionResult =
-  | { published: true }
-  | { published: false; stage: string; reason: string };
+export type PublishResolutionResult = { published: true } | { published: false; stage: string; reason: string };
 
 /**
  * Orchestrate the final publish of a resolved PR branch: an earlier-stage
@@ -923,9 +924,7 @@ export type PublishResolutionResult =
  *
  * @param opts See {@link PublishResolutionOptions}.
  */
-export async function publishResolution(
-  opts: PublishResolutionOptions,
-): Promise<PublishResolutionResult> {
+export async function publishResolution(opts: PublishResolutionOptions): Promise<PublishResolutionResult> {
   const log = opts.gh.log ?? console.log;
 
   // Earlier-stage failure: short-circuit before touching git at all.
@@ -939,12 +938,12 @@ export async function publishResolution(
   // Lease-protected push. pushRefreshedBranch issues exactly one
   // `--force-with-lease` push call and never retries or falls back to
   // bare `--force`.
-  const pushResult = await pushRefreshedBranch(
-    opts.git,
-    opts.branch,
-    log,
-    { remoteGit: opts.remoteGit, mutation: opts.remoteMutation, events: opts.events, cwd: opts.cwd },
-  );
+  const pushResult = await pushRefreshedBranch(opts.git, opts.branch, log, {
+    remoteGit: opts.remoteGit,
+    mutation: opts.remoteMutation,
+    events: opts.events,
+    cwd: opts.cwd,
+  });
 
   if (!pushResult.pushed) {
     // Lease rejected (or other push failure): discard the local result,
@@ -1004,12 +1003,7 @@ export interface EscalateOpts {
  * @param reason Human-readable reason for the escalation.
  * @param opts   { runGh, cwd, log } — runGh defaults to the production gh factory.
  */
-export async function escalate(
-  prUrl: string,
-  stage: string,
-  reason: string,
-  opts: EscalateOpts,
-): Promise<void> {
+export async function escalate(prUrl: string, stage: string, reason: string, opts: EscalateOpts): Promise<void> {
   const runGh = opts.runGh ?? makeProductionGh();
   const prRunner = opts.operations ? guardedPrRunner(runGh, opts.operations) : runGh;
   const { cwd, log } = opts;
@@ -1046,9 +1040,7 @@ export function combineAcceptedVerdicts(
     // A single attempt keeps its own choice; across attempts any declared
     // drop makes the combined judgement a supersession.
     choice: verdicts.length > 1 && accumulatedSuperseded.length > 0 ? 'superseded' : last.choice,
-    rationale: rationales.length === 1
-      ? rationales[0]
-      : rationales.map((r, i) => `(${i + 1}) ${r}`).join(' '),
+    rationale: rationales.length === 1 ? rationales[0] : rationales.map((r, i) => `(${i + 1}) ${r}`).join(' '),
     superseded: [...accumulatedSuperseded],
   };
 }
@@ -1102,6 +1094,13 @@ export async function resolveConflictingPr(
     events?: ConductorEventEmitter;
     /** Injectable preservation guard boundary for resolution-flow tests. */
     runAcceptanceGuards?: typeof runAcceptanceGuards;
+    /**
+     * Resolver-worktree preparation seam. Production retains the standard
+     * preparation; tests use it to model worktree-local saved work.
+     */
+    prepareWorktree?: (worktreePath: string) => Promise<void>;
+    /** Injectable paused-state capture boundary for resolution-flow tests. */
+    capturePausedAutostash?: typeof capturePausedAutostash;
   },
 ): Promise<{ kind: 'refreshed' | 'escalated' | 'setup-stop' | 'published-stack' }> {
   const { prUrl, slug, repoCwd } = entry;
@@ -1111,7 +1110,7 @@ export async function resolveConflictingPr(
   // branches whose replay would rewrite the stack under an already-open PR.
   // Escalate before creating the resolution worktree: no rebase, merge-tree,
   // or remote write is a valid recovery for this state (#2945).
-  if (await hasDurableChildState(repoCwd, slug) === true) {
+  if ((await hasDurableChildState(repoCwd, slug)) === true) {
     const reason = 'published stacked feature requires manual resolution (#2945)';
     await deps.events?.emit(emitRestackRefused({ reason: 'published-stack', detail: '#2945' }));
     await escalate(prUrl, 'published-stack', reason, {
@@ -1124,140 +1123,119 @@ export async function resolveConflictingPr(
     return { kind: 'published-stack' };
   }
 
-  return withResolveWorktree(slug, branch, repoCwd, async (worktreePath) => {
-    const emitResolutionStage = async (
-      event: Extract<import('../types/events.js').ConductorEvent, { type: 'rebase_resolution_stage' }>,
-    ): Promise<void> => {
-      try {
-        await deps.events?.emit(event);
-      } catch (error) {
-        log(`${prUrl}: failed to emit rebase resolution stage: ${String(error)}`);
-      }
-    };
-
-    // Initialize a git runner for the worktree
-    const git = makeGitRunner(worktreePath);
-    const remoteMutation = await resolveFeatureRemoteMutation({
-      cwd: worktreePath,
-      slug,
-      branch,
-      git: async (args) => {
-        const result = await git(args);
-        if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || 'git read failed');
-        return { stdout: result.stdout };
-      },
-      gh: deps.runGh,
-    });
-    // Reads stay on the injected gh transport; every mutation reauthorizes via
-    // the typed runner. A missing provenance context is intentionally refused.
-    const operations = deps.operations ?? createGuardedGithubOperationRunner(deps.runGh, {
-      cwd: repoCwd,
-      mutation: remoteMutation,
-      events: deps.events,
-    });
-
-    // Determine the base to rebase onto
-    const baseResolved = await resolveBase(git, 'main');
-    const baseRef = baseResolved.ref;
-
-    // Capture pre-rebase feature subjects (for work-preservation guard)
-    const subjR = await git(['log', '--format=%s', `${baseRef}..HEAD`]);
-    const subjectsBefore =
-      subjR.exitCode === 0
-        ? subjR.stdout.split('\n').map((l) => l.trim()).filter((l) => l.length > 0)
-        : [];
-    const shaR = await git(['log', '--format=%H', `${baseRef}..HEAD`]);
-    const replayedShas = shaR.exitCode === 0
-      ? shaR.stdout.split('\n').map((sha) => sha.trim()).filter(Boolean)
-      : [];
-    // Every accepted attempt's verdict is kept: the shared loop's FR-9 check
-    // and the acceptance guards consume the accumulated declarations, so the
-    // D1 audit surfaces must name that same accumulated set.
-    const acceptedVerdicts: import('./rebase.js').ResolutionVerdict[] = [];
-    const declaredSuperseded = new Set<string>();
-    let verdictFailure: string | undefined;
-    const capturingResolver: RebaseResolver = async (ctx) => {
-      const result = await deps.resolver(ctx);
-      if (!result.resolved) return result;
-
-      const scope = classifyConflictScope(ctx.conflicts);
-      // The parser deliberately accepts bare success for strict callers. In
-      // the narrowly-enabled judgement path, however, a verdict is the
-      // authority for any declared drop and is therefore mandatory.
-      if (ctx.supersessionJudgement && result.verdict === undefined) {
-        verdictFailure ??= 'malformed verdict: missing verdict';
-        // Prevent the shared loop from reaching its preservation guard with
-        // unauthorised success. The caller translates this to tier2-verdict.
-        return { resolved: false, reason: verdictFailure };
-      }
-      if (result.verdict !== undefined) {
-        // Strict callers do not have the sweep's judgement exception. An
-        // unsolicited empty verdict must not become audit or event evidence;
-        // a declared drop remains the existing mixed-scope rejection.
-        if (!ctx.supersessionJudgement) {
-          if (Array.isArray(result.verdict.superseded) && result.verdict.superseded.length > 0) {
-            const checked = validateResolutionVerdict(result.verdict, { scope, replayedShas });
-            verdictFailure ??= checked.ok
-              ? 'malformed verdict: superseded commits require test-only scope'
-              : checked.reason;
-            return { resolved: false, reason: verdictFailure };
-          }
-          log(`${prUrl}: supersession verdict ignored because the exception is not in force`);
-          return { resolved: true };
+  return withResolveWorktree(
+    slug,
+    branch,
+    repoCwd,
+    async (worktreePath) => {
+      const emitResolutionStage = async (
+        event: Extract<import('../types/events.js').ConductorEvent, { type: 'rebase_resolution_stage' }>,
+      ): Promise<void> => {
+        try {
+          await deps.events?.emit(event);
+        } catch (error) {
+          log(`${prUrl}: failed to emit rebase resolution stage: ${String(error)}`);
         }
-        const checked = validateResolutionVerdict(result.verdict, { scope, replayedShas });
-        if (!checked.ok) {
-          verdictFailure ??= checked.reason;
-          return { resolved: false, reason: verdictFailure };
-        } else {
-          acceptedVerdicts.push(checked.verdict);
-          for (const sha of checked.verdict.superseded) declaredSuperseded.add(sha);
-        }
-      }
-      return result;
-    };
+      };
 
-    // Start through the same primitive as the feature gate.  It either keeps
-    // the exact legacy merge-free invocation or proves and starts a flattened
-    // todo without letting this open-PR path invent a second replay shape.
-    const mergeBaseResult = await git(['merge-base', 'HEAD', baseRef]);
-    const mergeBase = mergeBaseResult.exitCode === 0 ? mergeBaseResult.stdout.trim() : '';
-    if (!mergeBase) {
-      await escalate(prUrl, 'rebase-error', 'could not determine merge base for replay', {
-        runGh: deps.runGh, operations, cwd: repoCwd, log,
+      // Initialize a git runner for the worktree
+      const git = makeGitRunner(worktreePath);
+      const remoteMutation = await resolveFeatureRemoteMutation({
+        cwd: worktreePath,
+        slug,
+        branch,
+        git: async (args) => {
+          const result = await git(args);
+          if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || 'git read failed');
+          return { stdout: result.stdout };
+        },
+        gh: deps.runGh,
       });
-      logOutcome(log, prUrl, 'rebase-error', 'escalated');
-      return { kind: 'escalated' };
-    }
-    const replayStart = await startFeatureReplay(git, baseRef, mergeBase, worktreePath);
-    if (replayStart.kind === 'refused') {
-      const escalationReason = replayStart.flattened ? 'merge-flatten-refused' : 'rebase-error';
-      await escalate(prUrl, escalationReason,
-        replayStart.flattened
-          ? `merge ${replayStart.refusal.mergeSha}: ${replayStart.refusal.reason}; recovery: ${replayStart.refusal.recipe}`
-          : replayStart.proof.kind === 'refused'
-            ? replayStart.proof.reason
-            : `replay conflicts at ${replayStart.proof.sha}`,
-        {
-          runGh: deps.runGh, operations, cwd: repoCwd, log,
+      // Reads stay on the injected gh transport; every mutation reauthorizes via
+      // the typed runner. A missing provenance context is intentionally refused.
+      const operations =
+        deps.operations ??
+        createGuardedGithubOperationRunner(deps.runGh, {
+          cwd: repoCwd,
+          mutation: remoteMutation,
+          events: deps.events,
         });
-      logOutcome(log, prUrl, escalationReason, 'escalated');
-      return { kind: 'escalated' };
-    }
-    if (replayStart.flatten) {
-      await deps.events?.emit({ type: 'rebase_merge_audit', ...replayStart.flatten.audit });
-    }
-    const rebaseAttempt = replayStart.result;
-    const replaySubjects = replayStart.expectedSubjects ?? subjectsBefore;
-    if (rebaseAttempt.exitCode === 0) {
-      log(`${prUrl}: rebase completed without conflicts; verifying before publication`);
-    } else {
-      // Check for actual conflicted files
-      const conflicts = await conflictedFiles(git);
-      if (conflicts.length === 0) {
-        // Rebase failed but no unmerged files — treat as escalation-worthy error
-        log(`${prUrl}: rebase failed without conflicts; escalating`);
-        await escalate(prUrl, 'rebase-error', rebaseAttempt.stderr.trim(), {
+
+      // Determine the base to rebase onto
+      const baseResolved = await resolveBase(git, 'main');
+      const baseRef = baseResolved.ref;
+
+      // Capture pre-rebase feature subjects (for work-preservation guard)
+      const subjR = await git(['log', '--format=%s', `${baseRef}..HEAD`]);
+      const subjectsBefore =
+        subjR.exitCode === 0
+          ? subjR.stdout
+              .split('\n')
+              .map((l) => l.trim())
+              .filter((l) => l.length > 0)
+          : [];
+      const shaR = await git(['log', '--format=%H', `${baseRef}..HEAD`]);
+      const replayedShas =
+        shaR.exitCode === 0
+          ? shaR.stdout
+              .split('\n')
+              .map((sha) => sha.trim())
+              .filter(Boolean)
+          : [];
+      // Every accepted attempt's verdict is kept: the shared loop's FR-9 check
+      // and the acceptance guards consume the accumulated declarations, so the
+      // D1 audit surfaces must name that same accumulated set.
+      const acceptedVerdicts: import('./rebase.js').ResolutionVerdict[] = [];
+      const declaredSuperseded = new Set<string>();
+      let verdictFailure: string | undefined;
+      const capturingResolver: RebaseResolver = async (ctx) => {
+        const result = await deps.resolver(ctx);
+        if (!result.resolved) return result;
+
+        const scope = classifyConflictScope(ctx.conflicts);
+        // The parser deliberately accepts bare success for strict callers. In
+        // the narrowly-enabled judgement path, however, a verdict is the
+        // authority for any declared drop and is therefore mandatory.
+        if (ctx.supersessionJudgement && result.verdict === undefined) {
+          verdictFailure ??= 'malformed verdict: missing verdict';
+          // Prevent the shared loop from reaching its preservation guard with
+          // unauthorised success. The caller translates this to tier2-verdict.
+          return { resolved: false, reason: verdictFailure };
+        }
+        if (result.verdict !== undefined) {
+          // Strict callers do not have the sweep's judgement exception. An
+          // unsolicited empty verdict must not become audit or event evidence;
+          // a declared drop remains the existing mixed-scope rejection.
+          if (!ctx.supersessionJudgement) {
+            if (Array.isArray(result.verdict.superseded) && result.verdict.superseded.length > 0) {
+              const checked = validateResolutionVerdict(result.verdict, { scope, replayedShas });
+              verdictFailure ??= checked.ok
+                ? 'malformed verdict: superseded commits require test-only scope'
+                : checked.reason;
+              return { resolved: false, reason: verdictFailure };
+            }
+            log(`${prUrl}: supersession verdict ignored because the exception is not in force`);
+            return { resolved: true };
+          }
+          const checked = validateResolutionVerdict(result.verdict, { scope, replayedShas });
+          if (!checked.ok) {
+            verdictFailure ??= checked.reason;
+            return { resolved: false, reason: verdictFailure };
+          } else {
+            acceptedVerdicts.push(checked.verdict);
+            for (const sha of checked.verdict.superseded) declaredSuperseded.add(sha);
+          }
+        }
+        return result;
+      };
+
+      // Start through the same primitive as the feature gate.  It either keeps
+      // the exact legacy merge-free invocation or proves and starts a flattened
+      // todo without letting this open-PR path invent a second replay shape.
+      const mergeBaseResult = await git(['merge-base', 'HEAD', baseRef]);
+      const mergeBase = mergeBaseResult.exitCode === 0 ? mergeBaseResult.stdout.trim() : '';
+      if (!mergeBase) {
+        await escalate(prUrl, 'rebase-error', 'could not determine merge base for replay', {
           runGh: deps.runGh,
           operations,
           cwd: repoCwd,
@@ -1266,204 +1244,302 @@ export async function resolveConflictingPr(
         logOutcome(log, prUrl, 'rebase-error', 'escalated');
         return { kind: 'escalated' };
       }
-
-      // Rebase paused with conflicts — enter resolution pipeline
-
-      // Stage 1: Deterministic .docs/ resolution
-      const tier1Result = await runTier1(git, worktreePath);
-      log(`${prUrl}: tier1 resolved ${tier1Result.resolved.length} file(s); ${tier1Result.remaining.length} remain`);
-
-      // Stage 2: Assistant dispatch for remaining conflicts
-      let tier2Outcome: RebaseOutcome | null = null;
-      if (tier1Result.remaining.length > 0) {
-        const conflictScope = classifyConflictScope(tier1Result.remaining);
-        tier2Outcome = await runTier2(
-          git,
-          worktreePath,
-          baseRef,
-          tier1Result.remaining,
-          config.attemptCap,
-          capturingResolver,
-          conflictScope,
-          replayStart.flatten ? { flatten: replayStart.flatten, expectedSubjects: replayStart.expectedSubjects } : undefined,
+      const replayStart = await startFeatureReplay(git, baseRef, mergeBase, worktreePath);
+      if (replayStart.kind === 'refused') {
+        const escalationReason = replayStart.flattened ? 'merge-flatten-refused' : 'rebase-error';
+        await escalate(
+          prUrl,
+          escalationReason,
+          replayStart.flattened
+            ? `merge ${replayStart.refusal.mergeSha}: ${replayStart.refusal.reason}; recovery: ${replayStart.refusal.recipe}`
+            : replayStart.proof.kind === 'refused'
+              ? replayStart.proof.reason
+              : `replay conflicts at ${replayStart.proof.sha}`,
+          {
+            runGh: deps.runGh,
+            operations,
+            cwd: repoCwd,
+            log,
+          },
         );
-        log(`${prUrl}: tier2 outcome: ${tier2Outcome.kind}`);
-
-        // The resolver wrapper converts malformed successful results to a
-        // stopped loop so validation remains before every guard and push.
-        if (verdictFailure !== undefined) {
-          await escalate(prUrl, 'tier2-verdict', verdictFailure, {
+        logOutcome(log, prUrl, escalationReason, 'escalated');
+        return { kind: 'escalated' };
+      }
+      if (replayStart.flatten) {
+        await deps.events?.emit({ type: 'rebase_merge_audit', ...replayStart.flatten.audit });
+      }
+      const rebaseAttempt = replayStart.result;
+      const replaySubjects = replayStart.expectedSubjects ?? subjectsBefore;
+      const escalateRestorationFailure = async (
+        restoration: Awaited<ReturnType<typeof verifyAutostashRestoration>>,
+      ) => {
+        if (restoration.ok) return false;
+        const reason = `autostash restoration could not be verified after replay completed: ${restoration.reason}`;
+        await escalate(prUrl, 'rebase-error', reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
+        logOutcome(log, prUrl, 'rebase-error', 'escalated');
+        return true;
+      };
+      if (rebaseAttempt.exitCode === 0) {
+        const restoration = await verifyAutostashRestoration(git, rebaseAttempt);
+        if (await escalateRestorationFailure(restoration)) return { kind: 'escalated' };
+        log(`${prUrl}: rebase completed without conflicts; verifying before publication`);
+      } else {
+        // Check for actual conflicted files
+        const conflicts = await conflictedFiles(git);
+        if (conflicts.length === 0) {
+          // Rebase failed but no unmerged files — treat as escalation-worthy error
+          log(`${prUrl}: rebase failed without conflicts; escalating`);
+          await escalate(prUrl, 'rebase-error', rebaseAttempt.stderr.trim(), {
             runGh: deps.runGh,
             operations,
             cwd: repoCwd,
             log,
           });
-          logOutcome(log, prUrl, 'tier2-verdict', 'escalated');
+          logOutcome(log, prUrl, 'rebase-error', 'escalated');
           return { kind: 'escalated' };
         }
 
-        // If tier2 failed (unresolved conflicts), escalate immediately.
-        switch (tier2Outcome.kind) {
-          case 'conflict_halt': {
-            const reason = tier2Outcome.reason || 'could not resolve remaining conflicts';
-            // Only the judgement (test-only) path names the acceptance-guards
-            // stage, for a completed rebase the post-completion guards rejected.
-            const stage = conflictScope === 'test-only' && tier2Outcome.resumeShape === 'completed-rebase'
-              ? 'acceptance-guards'
-              : 'tier2-resolve';
-            await escalate(prUrl, stage, reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
-            logOutcome(log, prUrl, stage, 'escalated');
+        // Rebase paused with conflicts — enter resolution pipeline
+
+        // The autostash state is removed by a successful --continue.  Keep the
+        // identity before deterministic resolution so a completed continuation
+        // cannot reach Tier 2, guards, suite, or publication unchecked.
+        const pausedAutostash = await (deps.capturePausedAutostash ?? capturePausedAutostash)(git, worktreePath);
+        if (pausedAutostash.kind === 'failed') {
+          await escalate(prUrl, 'rebase-error', pausedAutostash.check, {
+            runGh: deps.runGh,
+            operations,
+            cwd: repoCwd,
+            log,
+          });
+          logOutcome(log, prUrl, 'rebase-error', 'escalated');
+          return { kind: 'escalated' };
+        }
+
+        // Stage 1: Deterministic .docs/ resolution
+        const tier1Result = await runTier1(git, worktreePath);
+        log(`${prUrl}: tier1 resolved ${tier1Result.resolved.length} file(s); ${tier1Result.remaining.length} remain`);
+
+        if (!(await rebaseStateActive(git, worktreePath))) {
+          const restoration = await verifyAutostashRestoration(
+            git,
+            { exitCode: 0, stdout: '', stderr: '' },
+            pausedAutostash.kind === 'captured' ? pausedAutostash.stashId : undefined,
+          );
+          if (await escalateRestorationFailure(restoration)) return { kind: 'escalated' };
+        }
+
+        // Stage 2: Assistant dispatch for remaining conflicts
+        let tier2Outcome: RebaseOutcome | null = null;
+        if (tier1Result.remaining.length > 0) {
+          const conflictScope = classifyConflictScope(tier1Result.remaining);
+          tier2Outcome = await runTier2(
+            git,
+            worktreePath,
+            baseRef,
+            tier1Result.remaining,
+            config.attemptCap,
+            capturingResolver,
+            conflictScope,
+            replayStart.flatten
+              ? { flatten: replayStart.flatten, expectedSubjects: replayStart.expectedSubjects }
+              : undefined,
+          );
+          log(`${prUrl}: tier2 outcome: ${tier2Outcome.kind}`);
+
+          // The resolver wrapper converts malformed successful results to a
+          // stopped loop so validation remains before every guard and push.
+          if (verdictFailure !== undefined) {
+            await escalate(prUrl, 'tier2-verdict', verdictFailure, {
+              runGh: deps.runGh,
+              operations,
+              cwd: repoCwd,
+              log,
+            });
+            logOutcome(log, prUrl, 'tier2-verdict', 'escalated');
             return { kind: 'escalated' };
           }
-          case 'flatten_refused':
-            await escalate(prUrl, 'merge-flatten-refused',
-              `merge ${tier2Outcome.mergeSha}: ${tier2Outcome.reason}; recovery: ${tier2Outcome.recipe}`, {
-              runGh: deps.runGh, operations, cwd: repoCwd, log,
-            });
-            logOutcome(log, prUrl, 'merge-flatten-refused', 'escalated');
-            return { kind: 'escalated' };
-          case 'setup_stop':
-            logOutcome(log, prUrl, 'tier2-setup', 'setup-stop');
-            return { kind: 'setup-stop' };
-          case 'changed':
-          case 'noop':
-          case 'mergeable_skip':
-            break;
-          default:
-            assertNeverRebaseOutcome(tier2Outcome);
+
+          // If tier2 failed (unresolved conflicts), escalate immediately.
+          switch (tier2Outcome.kind) {
+            case 'conflict_halt': {
+              const reason = tier2Outcome.reason || 'could not resolve remaining conflicts';
+              // Only the judgement (test-only) path names the acceptance-guards
+              // stage, for a completed rebase the post-completion guards rejected.
+              const stage =
+                conflictScope === 'test-only' && tier2Outcome.resumeShape === 'completed-rebase'
+                  ? 'acceptance-guards'
+                  : 'tier2-resolve';
+              await escalate(prUrl, stage, reason, { runGh: deps.runGh, operations, cwd: repoCwd, log });
+              logOutcome(log, prUrl, stage, 'escalated');
+              return { kind: 'escalated' };
+            }
+            case 'flatten_refused':
+              await escalate(
+                prUrl,
+                'merge-flatten-refused',
+                `merge ${tier2Outcome.mergeSha}: ${tier2Outcome.reason}; recovery: ${tier2Outcome.recipe}`,
+                {
+                  runGh: deps.runGh,
+                  operations,
+                  cwd: repoCwd,
+                  log,
+                },
+              );
+              logOutcome(log, prUrl, 'merge-flatten-refused', 'escalated');
+              return { kind: 'escalated' };
+            case 'setup_stop':
+              logOutcome(log, prUrl, 'tier2-setup', 'setup-stop');
+              return { kind: 'setup-stop' };
+            case 'changed':
+            case 'noop':
+            case 'mergeable_skip':
+              break;
+            default:
+              assertNeverRebaseOutcome(tier2Outcome);
+          }
         }
       }
 
-    }
-
-    if (verdictFailure !== undefined) {
-      await escalate(prUrl, 'tier2-verdict', verdictFailure, {
-        runGh: deps.runGh,
-        operations,
-        cwd: repoCwd,
-        log,
-      });
-      logOutcome(log, prUrl, 'tier2-verdict', 'escalated');
-      return { kind: 'escalated' };
-    }
-
-    // Work-preservation guards: verify the rebase succeeded correctly.
-    const acceptanceGuards = deps.runAcceptanceGuards ?? runAcceptanceGuards;
-    const guardsResult = acceptedVerdicts.length === 0
-      ? await acceptanceGuards(git, baseRef, replaySubjects)
-      : await acceptanceGuards(git, baseRef, replaySubjects, [...declaredSuperseded]);
-    if (!guardsResult.ok) {
-      const reason = `${guardsResult.guard}: ${guardsResult.reason}`;
-      log(`${prUrl}: acceptance guard failed: ${reason}`);
-      await escalate(prUrl, 'acceptance-guards', reason, {
-        runGh: deps.runGh,
-        operations,
-        cwd: repoCwd,
-        log,
-      });
-      logOutcome(log, prUrl, 'acceptance-guards', 'escalated');
-      return { kind: 'escalated' };
-    }
-
-    await emitExcusedRebaseCitationResidue(deps.events, guardsResult.excused);
-
-    // Suite gate: full test suite must pass
-    // Use the injected runSuite function which may be a real suite runner or test stub
-    log(`${prUrl}: acceptance guards passed; worktree=${worktreePath}`);
-    await emitResolutionStage({
-      type: 'rebase_resolution_stage',
-      stage: 'acceptance-guards',
-      status: 'passed',
-      prUrl,
-      worktreePath,
-    });
-    log(`${prUrl}: suite gate started; worktree=${worktreePath}`);
-    await emitResolutionStage({
-      type: 'rebase_resolution_stage',
-      stage: 'suite-gate',
-      status: 'started',
-      prUrl,
-      worktreePath,
-    });
-    const suiteRunResult = await deps.runSuite(worktreePath);
-    const suiteOk = suiteRunResult.exitCode === 0 && suiteRunResult.configured !== false;
-    if (!suiteOk) {
-      const summary = suiteRunResult.summary?.trim();
-      const reason = suiteRunResult.configured === false
-        ? 'no suite command configured'
-        : `suite exited with code ${suiteRunResult.exitCode}${
-          summary ? `\n\n\`\`\`text\n${summary.replace(/```/g, "'''")}\n\`\`\`` : ''
-        }`;
-      log(`${prUrl}: suite gate failed: suite exited with code ${suiteRunResult.exitCode}`);
-      for (const line of summary ? summary.split('\n') : []) log(`${prUrl}: suite: ${line}`);
-      await escalate(prUrl, 'suite-gate', reason, {
-        runGh: deps.runGh,
-        operations,
-        cwd: repoCwd,
-        log,
-      });
-      logOutcome(log, prUrl, 'suite-gate', 'escalated');
-      return { kind: 'escalated' };
-    }
-
-    // All stages pass — publish the resolution with lease protection
-    log(`${prUrl}: suite gate passed; durationMs=${suiteRunResult.durationMs}`);
-    await emitResolutionStage({
-      type: 'rebase_resolution_stage',
-      stage: 'suite-gate',
-      status: 'passed',
-      prUrl,
-      worktreePath,
-      durationMs: suiteRunResult.durationMs,
-    });
-    const publishResult = await publishResolution({
-      git,
-      branch,
-      prUrl,
-      gh: {
-        runGh: deps.runGh,
-        operations,
-        cwd: repoCwd,
-        log,
-      },
-      remoteMutation,
-      remoteGit: deps.remoteGit,
-      events: deps.events,
-      cwd: worktreePath,
-      // No earlierFailure → attempt the lease push
-    });
-
-    if (!publishResult.published) {
-      // Lease push failed — already escalated by publishResolution
-      return { kind: 'escalated' };
-    }
-
-    // A comment or subscriber failure is observability-only and cannot undo a
-    // successfully lease-protected publication.
-    const resolutionVerdict = combineAcceptedVerdicts(acceptedVerdicts, [...declaredSuperseded]);
-    if (resolutionVerdict) {
-      // Persist the durable verdict before attempting the best-effort PR
-      // comment. A GitHub comment failure must not hide the published
-      // resolution from event-spine consumers.
-      await deps.events?.emit({
-        type: 'rebase_supersession_verdict',
-        choice: resolutionVerdict.choice,
-        rationale: resolutionVerdict.rationale,
-        superseded: [...resolutionVerdict.superseded],
-        verification: { command: config.suiteCommand, exitCode: 0 },
-      });
-      try {
-        await postSupersessionAudit(guardedPrRunner(deps.runGh, operations), repoCwd, prUrl, {
-          ...resolutionVerdict,
-          suiteCommand: config.suiteCommand,
-        }, log);
-      } catch (err) {
-        log(`${prUrl}: supersession audit comment failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (verdictFailure !== undefined) {
+        await escalate(prUrl, 'tier2-verdict', verdictFailure, {
+          runGh: deps.runGh,
+          operations,
+          cwd: repoCwd,
+          log,
+        });
+        logOutcome(log, prUrl, 'tier2-verdict', 'escalated');
+        return { kind: 'escalated' };
       }
-    }
 
-    // Success
-    logOutcome(log, prUrl, 'lease-push', 'refreshed');
-    return { kind: 'refreshed' };
-  }, undefined, { isFeatureInFlight: deps.isFeatureInFlight, log, worktreeLifecycle: deps.worktreeLifecycle });
+      // Work-preservation guards: verify the rebase succeeded correctly.
+      const acceptanceGuards = deps.runAcceptanceGuards ?? runAcceptanceGuards;
+      const guardsResult =
+        acceptedVerdicts.length === 0
+          ? await acceptanceGuards(git, baseRef, replaySubjects)
+          : await acceptanceGuards(git, baseRef, replaySubjects, [...declaredSuperseded]);
+      if (!guardsResult.ok) {
+        const reason = `${guardsResult.guard}: ${guardsResult.reason}`;
+        log(`${prUrl}: acceptance guard failed: ${reason}`);
+        await escalate(prUrl, 'acceptance-guards', reason, {
+          runGh: deps.runGh,
+          operations,
+          cwd: repoCwd,
+          log,
+        });
+        logOutcome(log, prUrl, 'acceptance-guards', 'escalated');
+        return { kind: 'escalated' };
+      }
+
+      await emitExcusedRebaseCitationResidue(deps.events, guardsResult.excused);
+
+      // Suite gate: full test suite must pass
+      // Use the injected runSuite function which may be a real suite runner or test stub
+      log(`${prUrl}: acceptance guards passed; worktree=${worktreePath}`);
+      await emitResolutionStage({
+        type: 'rebase_resolution_stage',
+        stage: 'acceptance-guards',
+        status: 'passed',
+        prUrl,
+        worktreePath,
+      });
+      log(`${prUrl}: suite gate started; worktree=${worktreePath}`);
+      await emitResolutionStage({
+        type: 'rebase_resolution_stage',
+        stage: 'suite-gate',
+        status: 'started',
+        prUrl,
+        worktreePath,
+      });
+      const suiteRunResult = await deps.runSuite(worktreePath);
+      const suiteOk = suiteRunResult.exitCode === 0 && suiteRunResult.configured !== false;
+      if (!suiteOk) {
+        const summary = suiteRunResult.summary?.trim();
+        const reason =
+          suiteRunResult.configured === false
+            ? 'no suite command configured'
+            : `suite exited with code ${suiteRunResult.exitCode}${
+                summary ? `\n\n\`\`\`text\n${summary.replace(/```/g, "'''")}\n\`\`\`` : ''
+              }`;
+        log(`${prUrl}: suite gate failed: suite exited with code ${suiteRunResult.exitCode}`);
+        for (const line of summary ? summary.split('\n') : []) log(`${prUrl}: suite: ${line}`);
+        await escalate(prUrl, 'suite-gate', reason, {
+          runGh: deps.runGh,
+          operations,
+          cwd: repoCwd,
+          log,
+        });
+        logOutcome(log, prUrl, 'suite-gate', 'escalated');
+        return { kind: 'escalated' };
+      }
+
+      // All stages pass — publish the resolution with lease protection
+      log(`${prUrl}: suite gate passed; durationMs=${suiteRunResult.durationMs}`);
+      await emitResolutionStage({
+        type: 'rebase_resolution_stage',
+        stage: 'suite-gate',
+        status: 'passed',
+        prUrl,
+        worktreePath,
+        durationMs: suiteRunResult.durationMs,
+      });
+      const publishResult = await publishResolution({
+        git,
+        branch,
+        prUrl,
+        gh: {
+          runGh: deps.runGh,
+          operations,
+          cwd: repoCwd,
+          log,
+        },
+        remoteMutation,
+        remoteGit: deps.remoteGit,
+        events: deps.events,
+        cwd: worktreePath,
+        // No earlierFailure → attempt the lease push
+      });
+
+      if (!publishResult.published) {
+        // Lease push failed — already escalated by publishResolution
+        return { kind: 'escalated' };
+      }
+
+      // A comment or subscriber failure is observability-only and cannot undo a
+      // successfully lease-protected publication.
+      const resolutionVerdict = combineAcceptedVerdicts(acceptedVerdicts, [...declaredSuperseded]);
+      if (resolutionVerdict) {
+        // Persist the durable verdict before attempting the best-effort PR
+        // comment. A GitHub comment failure must not hide the published
+        // resolution from event-spine consumers.
+        await deps.events?.emit({
+          type: 'rebase_supersession_verdict',
+          choice: resolutionVerdict.choice,
+          rationale: resolutionVerdict.rationale,
+          superseded: [...resolutionVerdict.superseded],
+          verification: { command: config.suiteCommand, exitCode: 0 },
+        });
+        try {
+          await postSupersessionAudit(
+            guardedPrRunner(deps.runGh, operations),
+            repoCwd,
+            prUrl,
+            {
+              ...resolutionVerdict,
+              suiteCommand: config.suiteCommand,
+            },
+            log,
+          );
+        } catch (err) {
+          log(`${prUrl}: supersession audit comment failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+
+      // Success
+      logOutcome(log, prUrl, 'lease-push', 'refreshed');
+      return { kind: 'refreshed' };
+    },
+    deps.prepareWorktree,
+    { isFeatureInFlight: deps.isFeatureInFlight, log, worktreeLifecycle: deps.worktreeLifecycle },
+  );
 }
