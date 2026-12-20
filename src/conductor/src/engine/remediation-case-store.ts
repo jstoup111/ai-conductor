@@ -332,12 +332,14 @@ export function transferredPredecessorId(
   cases: readonly RemediationCaseRecord[],
   successor: RemediationCaseRecord,
 ): string | undefined {
-  const predecessors = successor.recurrenceOf ?? [];
+  const predecessors = cases.filter((record) => record.transferredTo === successor.id);
   if (predecessors.length !== 1) return undefined;
-  const predecessorId = predecessors[0]!;
-  return cases.some((record) => record.id === predecessorId && record.transferredTo === successor.id)
-    ? predecessorId
-    : undefined;
+  const predecessorId = predecessors[0]!.id;
+  // A transfer carries every recurrence owner needed to account for the
+  // successor's sources. Its identifying edge is the predecessor's durable
+  // `transferredTo` link, while this membership check keeps that edge
+  // reciprocal without requiring it to be the successor's only ancestry.
+  return successor.recurrenceOf?.includes(predecessorId) === true ? predecessorId : undefined;
 }
 
 /** Walk recurrence ancestry once per case and count applied action attempts. */
@@ -1602,6 +1604,25 @@ function parseBuildReviewCases(value: unknown):
       violation: { invariant: 'transfer-cycle', caseIds: [], sourceIds: [] },
     };
   const successorOwners = new Map<string, string>();
+  // Reject ambiguous transfer ownership before asking the reciprocal-link
+  // helper for a sole predecessor. This preserves the more specific malformed
+  // state diagnostic while keeping `transferredPredecessorId` strict for
+  // callers that need one durable transfer edge.
+  for (const predecessor of cases) {
+    if (predecessor.transferredTo === undefined) continue;
+    const owner = successorOwners.get(predecessor.transferredTo);
+    if (owner !== undefined)
+      return {
+        ok: false,
+        reason: 'malformed-state',
+        violation: {
+          invariant: 'duplicate-transfer-owner',
+          caseIds: [owner, predecessor.id],
+          sourceIds: [],
+        },
+      };
+    successorOwners.set(predecessor.transferredTo, predecessor.id);
+  }
   for (const predecessor of cases) {
     if (predecessor.transferredTo === undefined) continue;
     const successor = byId.get(predecessor.transferredTo);
@@ -1610,16 +1631,6 @@ function parseBuildReviewCases(value: unknown):
         ok: false,
         reason: 'malformed-state',
         violation: { invariant: 'dangling-transfer-target', caseIds: [predecessor.id], sourceIds: [] },
-      };
-    if (successorOwners.has(successor.id))
-      return {
-        ok: false,
-        reason: 'malformed-state',
-        violation: {
-          invariant: 'duplicate-transfer-owner',
-          caseIds: [successorOwners.get(successor.id)!, predecessor.id],
-          sourceIds: [],
-        },
       };
     if (
       predecessor.resolution !== 'resolved' ||
@@ -1634,7 +1645,6 @@ function parseBuildReviewCases(value: unknown):
         reason: 'malformed-state',
         violation: { invariant: 'missing-transfer-backlink', caseIds: [predecessor.id, successor.id], sourceIds: [] },
       };
-    successorOwners.set(successor.id, predecessor.id);
   }
   return { ok: true, cases };
 }

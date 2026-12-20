@@ -424,13 +424,23 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
           [...proposedSourceIds].every((sourceId) => liveSourceIds.has(sourceId));
         if ((!valid && replayedSuccessor === undefined) || referencedExisting.has(transfer.predecessorCaseId))
           return { ok: false, reason: 'invalid-transfer' };
+        // A narrowed successor retains both its explicit transferred owner and
+        // any resolved exact-source owners in this proposal. This must mirror
+        // the coordinator's preflight join, because the lease-time check is
+        // authoritative if another lap changed the lineage after preflight.
+        const exactRecurrence = classifyBuildReviewRecurrence(
+          state.cases.filter((record) => record.transferredTo === undefined),
+          sources.map((source) => source.sourceId),
+          caseRow.distinctFrom ?? [],
+        );
+        const recurrenceOf = [...new Set([...exactRecurrence.recurrenceOf, predecessor.id])];
+        const lineage = buildReviewRecurrenceLineage(state.cases, recurrenceOf);
         // This is deliberately under the same lease as the successor reservation.
         // A coordinator-side preflight gives a useful halt, but a concurrent lap
         // may have consumed the last lineage slot since that read.
         if (
           replayedSuccessor === undefined &&
-          buildReviewRecurrenceLineage(state.cases, [predecessor.id]).appliedAttempts >=
-            BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT
+          lineage.appliedAttempts >= BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT
         ) {
           return {
             ok: false,
@@ -438,7 +448,7 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
             recurrenceCaseId: predecessor.id,
             recurrenceCaseRef: caseRow.caseRef,
             recurrenceSourceIds: sources.map((source) => source.sourceId),
-            lineage: buildReviewRecurrenceLineage(state.cases, [predecessor.id]),
+            lineage,
           };
         }
         const rejection = reserveUnboundCase(proposed, {
@@ -463,7 +473,7 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
                 recordedAt: input.recordedAt,
               })),
               effect: { id: effectId!, kind: 'action', status: 'reserved' },
-              recurrenceOf: [predecessor.id],
+              recurrenceOf,
             };
           },
         });

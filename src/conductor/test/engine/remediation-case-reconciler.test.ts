@@ -191,6 +191,37 @@ describe('remediation case reconciler', () => {
     expect(replay).toMatchObject({ ok: true, caseIdsByRef: new Map([['remainder', 'case-S']]) });
   });
 
+  it('preserves the transfer predecessor and every exact-source owner in a narrowed successor lineage', async () => {
+    const projectRoot = await createProjectRoot();
+    const store = new RemediationCaseStore(projectRoot, FEATURE);
+    const predecessor = durableAction({
+      id: 'case-P',
+      sources: [{ sourceId: 'remaining', outcome: 'acted', recordedAt: RECORDED_AT }],
+    });
+    const exactOwner = resolvedActionOwner('case-Q', 'also-required');
+    await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor, exactOwner] } }));
+
+    const result = await reconcileRemediationCases(store, {
+      graph: graph(
+        { ...ACTION_CASE, caseRef: 'remainder' },
+        [
+          { sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' },
+          { sourceId: 'also-required', outcome: 'acted', caseRef: 'remainder' },
+        ],
+      ),
+      recordedAt: RECORDED_AT,
+      generateId: generatedIds('case-S', 'effect-S'),
+      attemptedCaseIds: ['case-P'],
+      transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-P', liveSourceIds: ['remaining', 'also-required'] }]]),
+    });
+
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.state.cases).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'case-S', recurrenceOf: ['case-Q', 'case-P'] })]),
+    );
+  });
+
   // Covers: task:4
   it('does not replay a transfer through a successor already claimed by this graph', async () => {
     const projectRoot = await createProjectRoot();

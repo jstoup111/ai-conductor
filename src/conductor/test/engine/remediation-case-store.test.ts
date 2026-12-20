@@ -841,9 +841,16 @@ describe('remediation case store', () => {
       ...CURRENT_CASE_STATE.cases[0],
       id: 'case-successor',
       effect: { id: 'effect-successor', kind: 'action', status: 'reserved' },
-      recurrenceOf: ['case-predecessor'],
+      recurrenceOf: ['case-predecessor', 'case-exact-owner'],
     };
-    const state = { ...CURRENT_CASE_STATE, cases: [predecessor, successor] };
+    const exactOwner: RemediationCaseRecord = {
+      ...CURRENT_CASE_STATE.cases[0],
+      id: 'case-exact-owner',
+      resolution: 'resolved',
+      sources: [{ ...CURRENT_CASE_STATE.cases[0].sources[0], sourceId: 'testQuality:exact-owner' }],
+      effect: { id: 'effect-exact-owner', kind: 'action', status: 'applied', workOrderId: 'order-exact-owner' },
+    };
+    const state = { ...CURRENT_CASE_STATE, cases: [predecessor, exactOwner, successor] };
     const projectRoot = await createProjectRoot();
     const writer = new RemediationCaseStore(projectRoot, FEATURE);
 
