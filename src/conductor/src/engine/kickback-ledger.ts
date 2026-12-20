@@ -755,9 +755,13 @@ export function grantMatchesVerifiedRepairSettlement(input: {
   readonly grant: VerifiedRepairGrant;
 }): boolean {
   const { ledger, receiptId, charges, taskIds, verifiedRepair, baseline, grant } = input;
-  // Older receipts cannot have carried this binding. They remain readable for
-  // recovery, while all grants minted by the current conductor carry it.
-  if (grant.admissionRevision === undefined) return true;
+  // A grant is minted only while settling a new receipt.  Unlike an already
+  // durable receipt (which reconciliation can replay without re-authorizing),
+  // it must carry the admission identity so this lease can bind it to the
+  // receipt, task set, and review that it is about to spend.  Accepting an
+  // unbound candidate here would turn the compatibility shape used for old
+  // persisted receipts into a pre-lease authorization bypass.
+  if (grant.admissionRevision === undefined) return false;
   if (verifiedRepair === undefined || baseline === undefined) return false;
   const sameMembers = (left: readonly string[] | undefined, right: readonly string[]) =>
     left !== undefined &&

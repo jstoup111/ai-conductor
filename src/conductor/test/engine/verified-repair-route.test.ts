@@ -156,6 +156,51 @@ describe('routed verified repair BUILD dispatch', () => {
     expect(record.record.receipt.settlementId).toBeUndefined();
     await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: {} });
   });
+  it('refuses an unbound routed grant rather than spending a pre-lease authorization', async () => {
+    const { root, git } = await setup();
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeFile(
+      join(root, '.pipeline', 'kickback-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        previousRepair: {
+          version: 1,
+          featureId: 'feature',
+          repairId: 'repair',
+          reviewedRevision: 'a'.repeat(40),
+          gates: {},
+        },
+        gates: Object.fromEntries(
+          budgets.map(({ gate }) => [
+            gate,
+            { count: 0, cumulative: 0, laps: 2, treeHash: null, lastReason: '', priorVerdict: true, resolvedBefore: 0 },
+          ]),
+        ),
+        growth: { authored: 4, added: 0, byGate: {} },
+      }),
+    );
+    await expect(
+      settleRoundAtDispatch({
+        projectRoot: root,
+        slug: 'feature',
+        roundId,
+        dispatchingChild: first,
+        budgets,
+        routing,
+        git,
+        // This has the old persisted-grant shape, but callbacks authorize a
+        // new spend and must be rebound to the record held by the lease.
+        revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
+      }),
+    ).resolves.toMatchObject({ kind: 'exhausted' });
+    const ledger = await readKickbackLedger(root);
+    expect(ledger.gates).toMatchObject({ prd_audit: { laps: 2 }, architecture_review_as_built: { laps: 2 } });
+    expect(ledger).not.toHaveProperty('verifiedRepairGrant');
+    const record = await readRouteRecord(root, 'feature', roundId, { git });
+    expect(record).toMatchObject({ kind: 'record' });
+    if (record.kind !== 'record') throw new Error('route record missing');
+    expect(record.record.receipt.settlementId).toBeUndefined();
+  });
   it('refuses a non-host and keeps revalidation dispatch uncharged', async () => {
     const { root, git } = await setup();
     await expect(

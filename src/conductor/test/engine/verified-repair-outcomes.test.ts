@@ -128,6 +128,13 @@ describe('verified repair outcomes', () => {
         charges: { prd_audit: { laps: 1, growth: 0 } },
         taskIds: ['16'],
         baseline: { ...evidence, repairId: 'receipt-repair', reviewedRevision: 'b'.repeat(40) },
+        verifiedRepair: {
+          featureId: grant.featureId,
+          repairId: grant.repairId,
+          reviewedRevision: evidence.reviewedRevision,
+          closedReferences: ['B'],
+          outstandingReferences: ['C'],
+        },
       });
       await expect(
         settlePendingRepair(
@@ -144,7 +151,10 @@ describe('verified repair outcomes', () => {
           {
             revalidateVerifiedRepairGrant: async () => ({
               ...grant,
+              settlementId: 'receipt-repair',
               gates: ['prd_audit'],
+              admissionRevision: 'b'.repeat(40),
+              taskIds: ['16'],
               outstandingReferences: ['B', 'C'],
             }),
           },
