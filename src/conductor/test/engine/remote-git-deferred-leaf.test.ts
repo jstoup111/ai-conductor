@@ -23,8 +23,11 @@ import type { GithubMutationExecutionContext } from '../../src/engine/tracker-cl
 function mutation(): GithubMutationExecutionContext {
   return {
     provenance: {
-      repository: 'acme/repo', defaultBranch: 'main', specBranch: 'spec/demo',
-      featureMarker: '.docs/specs/demo.md', publication: 'initial',
+      repository: 'acme/repo',
+      defaultBranch: 'main',
+      specBranch: 'spec/demo',
+      featureMarker: '.docs/specs/demo.md',
+      publication: 'initial',
     },
     dependencies: {
       resolveMachineOwner: async () => ({ resolved: true, id: 'alice' }),
@@ -47,24 +50,42 @@ describe('deferred routed leaf publication guard', () => {
     seams.hasDurableChildState.mockResolvedValue(true);
     seams.guardPublishedStackWrite.mockResolvedValue({ kind: 'not-published-stack' });
     seams.deferredLeafWork.mockResolvedValue({
-      kind: 'deferred', roundId: 'round-1', host: 3, owner: 1,
-      base: 'a'.repeat(40), tip: 'b'.repeat(40),
+      kind: 'deferred',
+      roundId: 'round-1',
+      host: 3,
+      owner: 1,
+      base: 'a'.repeat(40),
+      tip: 'b'.repeat(40),
     });
 
-    await expect(executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/feat/daemon-demo'], {
-      cwd: '/fixture', config, runRemoteGit: remoteWrite, mutation: mutation(),
-    })).resolves.toMatchObject({
-      kind: 'refused', reason: 'stack-tip-mismatch', members: [{ position: 3 }],
+    await expect(
+      executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/feat/daemon-demo'], {
+        cwd: '/fixture',
+        config,
+        runRemoteGit: remoteWrite,
+        mutation: mutation(),
+      }),
+    ).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'stack-tip-mismatch',
+      members: [{ position: 3 }],
     });
     expect(remoteWrite).not.toHaveBeenCalled();
 
     seams.deferredLeafWork.mockClear();
-    await expect(executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/topic'], {
-      cwd: '/fixture', config, runRemoteGit: remoteWrite, mutation: mutation(),
-    })).resolves.toMatchObject({ kind: 'executed' });
+    await expect(
+      executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/topic'], {
+        cwd: '/fixture',
+        config,
+        runRemoteGit: remoteWrite,
+        mutation: mutation(),
+      }),
+    ).resolves.toMatchObject({ kind: 'executed' });
     expect(seams.deferredLeafWork).not.toHaveBeenCalled();
     expect(remoteWrite).toHaveBeenCalledExactlyOnceWith(['push', 'origin', 'HEAD:refs/heads/topic'], {
-      cwd: '/fixture', credential: 'write', endpoint: 'ssh',
+      cwd: '/fixture',
+      credential: 'write',
+      endpoint: 'ssh',
     });
   });
 
@@ -74,9 +95,14 @@ describe('deferred routed leaf publication guard', () => {
     seams.guardPublishedStackWrite.mockResolvedValue({ kind: 'not-published-stack' });
     seams.deferredLeafWork.mockResolvedValue({ kind: 'unreadable', roundId: 'round-1' });
 
-    await expect(executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/feat/daemon-demo'], {
-      cwd: '/fixture', config, runRemoteGit: remoteWrite, mutation: mutation(),
-    })).resolves.toMatchObject({ kind: 'refused', reason: 'stack-tip-mismatch', members: [] });
+    await expect(
+      executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/feat/daemon-demo'], {
+        cwd: '/fixture',
+        config,
+        runRemoteGit: remoteWrite,
+        mutation: mutation(),
+      }),
+    ).resolves.toMatchObject({ kind: 'refused', reason: 'stack-tip-mismatch', members: [] });
 
     expect(remoteWrite).not.toHaveBeenCalled();
   });
