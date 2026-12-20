@@ -37,7 +37,6 @@ import { resolveDaemonOwner } from './owner-gate/identity.js';
 import { findExistingSpecPullRequest, openSpecPr, type HandoffDeps } from './engineer/handoff.js';
 import {
   CheckpointPublicationError,
-  CheckpointPushError,
   checkpointComposerRun,
   type CheckpointDeps,
 } from './engineer/checkpoint.js';
@@ -1523,7 +1522,9 @@ async function runCheckpointCommand(input: {
     return 0;
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
-    const savedNothingRemotely = error instanceof CheckpointPushError;
+    // CheckpointPublicationError is the typed proof that the branch push
+    // completed. Every other failure happened before that durable remote save.
+    const savedNothingRemotely = !(error instanceof CheckpointPublicationError);
     input.printErr(
       `engineer checkpoint: ${savedNothingRemotely ? 'This attempt saved nothing remotely. ' : ''}${detail}`,
     );

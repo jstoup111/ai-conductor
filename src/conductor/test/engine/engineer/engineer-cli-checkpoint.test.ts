@@ -10,6 +10,7 @@ import {
   formatComposerCheckpointHostExitFailure,
 } from '../../../src/engine/engineer-cli.js';
 import { CheckpointPublicationError, CheckpointPushError } from '../../../src/engine/engineer/checkpoint.js';
+import type { OwnerResolution } from '../../../src/engine/owner-gate/identity.js';
 import type { GitRunner } from '../../../src/engine/pr-labels.js';
 import type { GhRunner } from '../../../src/engine/tracker-client.js';
 import { initTestRepo } from '../../fixtures/git-repo.js';
@@ -199,6 +200,89 @@ describe('compose checkpoint CLI', () => {
       ).resolves.toBe(1);
       expect(errors.join('\n')).toMatch(/spec\/demo.*draft lookup.*draft lookup offline.*did not complete/i);
       expect(errors.join('\n')).not.toMatch(/this attempt saved nothing remotely/i);
+    });
+  });
+
+  // Covers: task:1
+  it('reports every failure before push as remote-unsaved without attempting publication', async () => {
+    await withPublishedCheckpointFixture(async ({ root, registryPath, git, gh, errors }) => {
+      const cases: ReadonlyArray<{
+        readonly name: string;
+        readonly cause: RegExp;
+        readonly resolveCheckpointOwner?: () => Promise<OwnerResolution>;
+        readonly configureGit: () => void;
+      }> = [
+        {
+          name: 'dirty non-doc path',
+          cause: /refusing dirty paths outside .docs\/.*src\/unsafe.ts/i,
+          configureGit: () => {
+            git.mockImplementation(async (args: string[]) => {
+              if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
+              if (args[0] === 'status') return { stdout: ' M src/unsafe.ts\n', stderr: '', exitCode: 0 };
+              return { stdout: '', stderr: '', exitCode: 0 };
+            });
+          },
+        },
+        {
+          name: 'non-spec branch',
+          cause: /worktree is not on a spec\/<slug> branch/i,
+          configureGit: () => {
+            git.mockImplementation(async (args: string[]) => {
+              if (args[0] === 'branch') return { stdout: 'main\n', stderr: '', exitCode: 0 };
+              return { stdout: '', stderr: '', exitCode: 0 };
+            });
+          },
+        },
+        {
+          name: 'unresolved machine identity',
+          cause: /machine identity is unresolved/i,
+          resolveCheckpointOwner: async () => ({ resolved: false }),
+          configureGit: () => {
+            git.mockImplementation(async () => ({ stdout: '', stderr: '', exitCode: 0 }));
+          },
+        },
+        {
+          name: 'local commit failure',
+          cause: /commit rejected/i,
+          configureGit: () => {
+            git.mockImplementation(async (args: string[]) => {
+              if (args[0] === 'branch') return { stdout: 'spec/demo\n', stderr: '', exitCode: 0 };
+              if (args[0] === 'status') return { stdout: ' M .docs/track/demo.md\n', stderr: '', exitCode: 0 };
+              if (args[0] === 'show') return { stdout: 'Owner: owner\n', stderr: '', exitCode: 0 };
+              if (args[0] === 'diff') return { stdout: '.docs/track/demo.md\n', stderr: '', exitCode: 0 };
+              if (args[0] === 'commit') throw new Error('commit rejected');
+              return { stdout: '', stderr: '', exitCode: 0 };
+            });
+          },
+        },
+      ];
+
+      for (const testCase of cases) {
+        errors.length = 0;
+        git.mockClear();
+        gh.mockClear();
+        testCase.configureGit();
+        await expect(
+          dispatchEngineer(
+            { kind: 'checkpoint', worktree: root, step: 'explore', state: 'accepted' },
+            {
+              registryPath,
+              git,
+              gh,
+              resolveCheckpointOwner: testCase.resolveCheckpointOwner ?? (async () => ({ resolved: true, id: 'owner' })),
+              print: () => {},
+              printErr: (line) => errors.push(line),
+              probeGhVersion: async () => ({ kind: 'ok', version: { major: 2, minor: 73, patch: 0 } }),
+            },
+          ),
+          testCase.name,
+        ).resolves.toBe(1);
+        expect(errors.join('\n')).toMatch(/this attempt saved nothing remotely/i);
+        expect(errors.join('\n').match(/this attempt saved nothing remotely/gi)).toHaveLength(1);
+        expect(errors.join('\n')).toMatch(testCase.cause);
+        expect(git.mock.calls.map(([args]) => args[0])).not.toContain('push');
+        expect(gh.mock.calls.map(([args]) => args.slice(0, 2))).not.toContainEqual(['pr', 'create']);
+      }
     });
   });
 
