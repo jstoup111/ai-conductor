@@ -201,6 +201,13 @@ describe('verified repair ledger evidence', () => {
       receiptId: 'receipt-repair',
       charges: { prd_audit: { laps: 1, growth: 0 } },
       taskIds: ['16'],
+      verifiedRepair: {
+        featureId: evidence.featureId,
+        repairId: evidence.repairId,
+        reviewedRevision: evidence.reviewedRevision,
+        closedReferences: ['PRD-1'],
+        outstandingReferences: ['PRD-4'],
+      },
       baseline: receiptBaseline,
     });
 
@@ -216,13 +223,29 @@ describe('verified repair ledger evidence', () => {
             authoredSource: 'plan',
           },
         ],
-        { revalidateVerifiedRepairGrant: async () => ({ ...grant, outstandingReferences: ['PRD-4'] }) },
+        {
+          revalidateVerifiedRepairGrant: async () => ({
+            ...grant,
+            settlementId: 'receipt-repair',
+            gates: ['prd_audit'],
+            taskIds: ['16'],
+            admissionRevision: receiptBaseline.reviewedRevision,
+            outstandingReferences: ['PRD-4'],
+          }),
+        },
       ),
     ).resolves.toEqual({ kind: 'settled' });
 
     await expect(readKickbackLedger(root)).resolves.toMatchObject({
       previousRepair: evidence,
-      verifiedRepairGrant: { ...grant, outstandingReferences: ['PRD-4'] },
+      verifiedRepairGrant: {
+        ...grant,
+        settlementId: 'receipt-repair',
+        gates: ['prd_audit'],
+        taskIds: ['16'],
+        admissionRevision: receiptBaseline.reviewedRevision,
+        outstandingReferences: ['PRD-4'],
+      },
       verifiedRepairOutcome: { status: 'unverified', repairId: evidence.repairId },
     });
   });
@@ -328,6 +351,11 @@ describe('verified repair ledger evidence', () => {
 
   it('settles the one-past-cap repair and its grant in one ledger transaction', async () => {
     await writeVerifiedRepairBaseline(root, evidence);
+    const admissionBaseline = {
+      ...evidence,
+      repairId: 'pending-verified-repair',
+      reviewedRevision: 'b'.repeat(40),
+    };
     await updateKickbackLedger(root, (ledger) => ({
       ledger: {
         ...ledger,
@@ -358,6 +386,7 @@ describe('verified repair ledger evidence', () => {
         closedReferences: ['PRD-1'],
         outstandingReferences: ['PRD-4'],
       },
+      baseline: admissionBaseline,
     });
 
     await expect(
@@ -377,6 +406,8 @@ describe('verified repair ledger evidence', () => {
             ...grant,
             settlementId: 'pending-verified-repair',
             gates: ['prd_audit'],
+            taskIds: ['9'],
+            admissionRevision: admissionBaseline.reviewedRevision,
             closedReferences: ['PRD-1'],
             outstandingReferences: ['PRD-4'],
           }),

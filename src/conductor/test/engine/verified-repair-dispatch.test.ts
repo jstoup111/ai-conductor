@@ -18,6 +18,11 @@ const evidence = {
   reviewedRevision: 'a'.repeat(40),
   gates: {},
 };
+const admissionBaseline = {
+  ...evidence,
+  repairId: 'dispatch-1',
+  reviewedRevision: 'b'.repeat(40),
+};
 const gateBudget = (gate: 'prd_audit' | 'architecture_review_as_built', lapCap = 2, growthCap = 3) => ({
   gate,
   lapCap,
@@ -31,6 +36,8 @@ const extension = (gate: 'prd_audit' | 'architecture_review_as_built') => ({
   repairId: 'repair',
   settlementId: 'dispatch-1',
   gates: [gate] as const,
+  taskIds: ['rem-C'],
+  admissionRevision: admissionBaseline.reviewedRevision,
   closedReferences: ['A', 'B'],
   outstandingReferences: ['C'],
 });
@@ -79,7 +86,14 @@ describe('verified repair BUILD dispatch settlement', () => {
         receiptId: 'dispatch-1',
         charges: { [gate]: { laps: 1, growth: 1 } },
         taskIds: ['rem-C'],
-        baseline: evidence,
+        verifiedRepair: {
+          featureId: evidence.featureId,
+          repairId: evidence.repairId,
+          reviewedRevision: evidence.reviewedRevision,
+          closedReferences: ['A', 'B'],
+          outstandingReferences: ['C'],
+        },
+        baseline: admissionBaseline,
       });
       await expect(settlePendingRepair(project, [gateBudget(gate)], revalidate(extension(gate)))).resolves.toEqual({
         kind: 'settled',
@@ -103,7 +117,14 @@ describe('verified repair BUILD dispatch settlement', () => {
       receiptId: 'dispatch-1',
       charges: { prd_audit: { laps: 1, growth: 1 } },
       taskIds: ['rem-C'],
-      baseline: evidence,
+      verifiedRepair: {
+        featureId: evidence.featureId,
+        repairId: evidence.repairId,
+        reviewedRevision: evidence.reviewedRevision,
+        closedReferences: ['A', 'B'],
+        outstandingReferences: ['C'],
+      },
+      baseline: admissionBaseline,
     });
     await expect(
       settlePendingRepair(project, [gateBudget('prd_audit')], {

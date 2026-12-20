@@ -34,6 +34,8 @@ describe('verified repair event spine', () => {
       repairId: 'repair',
       settlementId: 'event-1',
       gates: ['prd_audit'] as const,
+      taskIds: ['17'],
+      admissionRevision: 'b'.repeat(40),
       closedReferences: ['A'],
       outstandingReferences: ['B'],
       closureEvidence: { A: 'audit' },
@@ -62,7 +64,14 @@ describe('verified repair event spine', () => {
       receiptId: 'event-1',
       charges: { prd_audit: { laps: 1, growth: 0 } },
       taskIds: ['17'],
-      baseline: evidence,
+      verifiedRepair: {
+        featureId: evidence.featureId,
+        repairId: evidence.repairId,
+        reviewedRevision: evidence.reviewedRevision,
+        closedReferences: ['A'],
+        outstandingReferences: ['B'],
+      },
+      baseline: { ...evidence, repairId: 'event-1', reviewedRevision: 'b'.repeat(40) },
     });
     await settlePendingRepair(
       root,

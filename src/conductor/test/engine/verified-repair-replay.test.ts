@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeGitRunner } from '../../src/engine/rebase.js';
 import { createRouteRecord, readRouteRecord, writeRouteRecord } from '../../src/engine/routing/route-record-store.js';
-import { reconcileReceiptLedger, settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
+import { receiptSettlementId, reconcileReceiptLedger, settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
 import { emptyUnsettledReceipt } from '../../src/engine/routing/route-types.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { captureFeatureCostCheckpoint, decideVerifiedRepairCost } from '../../src/engine/verified-repair-cost.js';
@@ -322,6 +322,33 @@ describe('verified repair settlement replay', () => {
         { git },
       );
       if (made.kind !== 'created') throw new Error(made.kind);
+      const settlementId = receiptSettlementId(roundId, made.record.receipt);
+      const admissionBaseline = {
+        version: 1 as const,
+        featureId: 'feature',
+        repairId: settlementId,
+        reviewedRevision: 'b'.repeat(40),
+        gates: {},
+      };
+      const stored = await readRouteRecord(root, 'demo', roundId, { git });
+      if (stored.kind !== 'record') throw new Error('missing route record to bind');
+      const boundRecord = await writeRouteRecord(
+        root,
+        stored,
+        {
+          ...made.record,
+          verifiedRepair: {
+            featureId: 'feature',
+            repairId: 'repair',
+            reviewedRevision: 'a'.repeat(40),
+            closedReferences: ['A'],
+            outstandingReferences: ['B', 'C'],
+          },
+          baseline: admissionBaseline,
+        },
+        { git },
+      );
+      if (boundRecord.kind !== 'updated') throw new Error(`bind route record: ${boundRecord.kind}`);
       let interrupted = false;
       const crashAfterReceiptCas: typeof git = async (args, options) => {
         const result = await git(args, options);
@@ -343,6 +370,9 @@ describe('verified repair settlement replay', () => {
         featureId: 'feature',
         repairId: 'repair',
         settlementId: 'ignored',
+        gates: ['prd_audit', 'architecture_review_as_built'] as const,
+        taskIds: ['rem-B', 'rem-C'],
+        admissionRevision: admissionBaseline.reviewedRevision,
         outstandingReferences: ['B', 'C'],
       };
       await settleRoundAtDispatch({
