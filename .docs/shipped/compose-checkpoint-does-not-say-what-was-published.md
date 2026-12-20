@@ -4,39 +4,28 @@ spec_hash: e73f0084ebe848cee8164e8c48688385fb6501927e9b38f2898f4b909237d3f8
 pr: https://github.com/jstoup111/ai-conductor/pull/3877
 shipped: 2026-12-20
 engine_version: 20261219T132855Z-b9d117088a11
-findings:
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-1
-    summary: "This changes operator-visible stderr on the interactive host-exit path, outside the `compose checkpoint` command the tasks target. Without it, the new post-push error type would still be labelled local-only even though the branch, and possibly a confirmed draft, were published. That would contradict FR-1. It serves the stated intent."
-    accepted: false
-    authority: engine
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-2
-    summary: "The documentation describes exactly the delivered story behavior, and the other two files are engine bookkeeping. None changes a CLI result, exit code or persisted run state."
-    accepted: false
-    authority: engine
 ---
 
 ## Cost
-input: 1158391
-output: 100790
-cache_read: 19204354
+input: 1165894
+output: 100906
+cache_read: 19243159
 cache_creation: 539155
-cost_usd: 13.0362
-dispatches: 37
+cost_usd: 13.0462
+dispatches: 38
 retries: 4
 halts: 2
 unmetered: count: 0, duration_ms: 0
 cost_unmetered: count: 0
 providers:
-  codex: input: 1158293, output: 67947, cache_read: 17144509, cache_creation: 0, cost_usd: 7.6537, dispatches: 23, cost_unmetered: 0
+  codex: input: 1165796, output: 68063, cache_read: 17183314, cache_creation: 0, cost_usd: 7.6637, dispatches: 24, cost_unmetered: 0
   claude: input: 98, output: 32843, cache_read: 2059845, cache_creation: 539155, cost_usd: 5.3825, dispatches: 14, cost_unmetered: 0
 
 ## Time
-state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","62f3fbfc-df05-4637-9886-0384364a59e7","lifecycle-step","finish"]
+state: measured
+active_ms: 6593236
+provider_active_ms: 3673106
+no_provider_active_ms: 2920130
 
 ## Build Review
 laps_to_pass: 3
