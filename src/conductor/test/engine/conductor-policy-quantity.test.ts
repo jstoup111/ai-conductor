@@ -20,4 +20,19 @@ describe('proposed PRD policy quantities', () => {
       extractProposedPolicyQuantity('Set task allowance to 20 tasks or 30 tasks.', 'task allowance'),
     ).toBeUndefined();
   });
+
+  it('extracts the governed quantity from a compound finding without borrowing another behavior', () => {
+    expect(
+      extractProposedPolicyQuantity(
+        'Increase task allowance from 10 tasks to 20 tasks; add an unsupported startup banner.',
+        'task allowance',
+      ),
+    ).toEqual({ proposed: 20, unit: 'tasks' });
+    expect(
+      extractProposedPolicyQuantity(
+        'Increase task allowance from 10 tasks to 20 tasks; increase task allowance from 20 tasks to 30 tasks.',
+        'task allowance',
+      ),
+    ).toBeUndefined();
+  });
 });

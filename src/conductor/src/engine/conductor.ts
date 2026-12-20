@@ -5328,8 +5328,31 @@ export class Conductor {
           continue;
         }
         const behaviors = [...new Set(links.map((link) => link.behavior))];
+        // A compound observation can still have one mechanically governed
+        // quantity.  Extract it for the behavior named by each matched
+        // ceiling, rather than requiring the *whole* observation to name one
+        // behavior.  Multiple distinct candidates remain ambiguous.
+        const ceilingBehaviors = [
+          ...new Set(
+            links
+              .filter((link) =>
+                link.relation === 'matches' && baseRules.some((rule) => rule.id === link.ruleId && rule.kind === 'ceiling'),
+              )
+              .map((link) => link.behavior),
+          ),
+        ];
+        const numericCandidates = ceilingBehaviors
+          .map((behavior) => extractProposedPolicyQuantity(finding.evidence, behavior))
+          .filter((value): value is { proposed: number; unit: string } => value !== undefined);
         const numeric =
-          behaviors.length === 1 ? extractProposedPolicyQuantity(finding.evidence, behaviors[0]) : undefined;
+          numericCandidates.length === 1 ||
+          (numericCandidates.length > 1 &&
+            numericCandidates.every(
+              (value) =>
+                value.proposed === numericCandidates[0]!.proposed && value.unit === numericCandidates[0]!.unit,
+            ))
+            ? numericCandidates[0]
+            : undefined;
         const rules = links.flatMap((link) =>
           link.relation !== 'matches'
             ? []
