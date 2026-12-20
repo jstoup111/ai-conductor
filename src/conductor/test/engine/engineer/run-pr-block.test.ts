@@ -67,7 +67,9 @@ describe('Composer PR run block', () => {
         path.endsWith('demo.md')
           ? '# demo\n'
           : (() => {
-              throw new Error('ENOENT');
+              const error = new Error('ENOENT') as NodeJS.ErrnoException;
+              error.code = 'ENOENT';
+              throw error;
             })(),
       writeFile: async () => {},
       mkdir: async () => {},

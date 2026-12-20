@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkpointComposerRun } from '../../../src/engine/engineer/checkpoint.js';
 import { isStaleClaim } from '../../../src/engine/engineer/intake/stale-claim.js';
 
+function missingFile(path: string): NodeJS.ErrnoException {
+  const error = new Error(`ENOENT ${path}`) as NodeJS.ErrnoException;
+  error.code = 'ENOENT';
+  return error;
+}
+
 function checkpointDeps(input: { intake?: boolean; publication: any; files?: Map<string, string> }) {
   const files = input.files ?? new Map<string, string>([['.docs/track/demo.md', '# demo\n']]);
   if (input.intake) files.set('.docs/intake/demo.md', 'Source-Ref: acme/demo#12\nOwner: A\n');
@@ -22,7 +28,7 @@ function checkpointDeps(input: { intake?: boolean; publication: any; files?: Map
       fs: {
         readFile: async (path: string) => {
           const value = files.get(path.replace('/worktree/', ''));
-          if (value === undefined) throw new Error(`ENOENT ${path}`);
+          if (value === undefined) throw missingFile(path);
           return value;
         },
         writeFile: async (path: string, value: string) => {
@@ -59,7 +65,7 @@ describe('draft publication checkpoint', () => {
         fs: {
           readFile: async (path) => {
             const value = files.get(path.replace('/worktree/', ''));
-            if (value === undefined) throw new Error(`ENOENT ${path}`);
+            if (value === undefined) throw missingFile(path);
             return value;
           },
           writeFile: async (path, value) => {
@@ -191,7 +197,7 @@ describe('draft publication checkpoint', () => {
     const fs = {
       readFile: async (path: string) => {
         const value = files.get(path.replace('/worktree/', ''));
-        if (value === undefined) throw new Error(`ENOENT ${path}`);
+        if (value === undefined) throw missingFile(path);
         return value;
       },
       writeFile: async (path: string, value: string) => {

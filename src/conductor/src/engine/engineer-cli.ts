@@ -1348,6 +1348,7 @@ async function prepareCheckpointDeps(input: {
   provider?: string;
   engineerDir?: string;
   sourceRef?: string;
+  step?: string;
   resolveOwner?: () => Promise<OwnerResolution>;
 }): Promise<CheckpointDeps> {
   const slug = input.branch.replace(/^spec\//, '');
@@ -1375,8 +1376,16 @@ async function prepareCheckpointDeps(input: {
     sourceRef,
     localOnly,
     localOnlyOwner: markerOwner,
-    // An unresolvable change set keeps the dirty-files-only behaviour instead of failing the save.
-    changeSet: async () => [...(await resolveIdeaFiles(input.worktree, input.target.canonicalPath).catch(() => []))],
+    changeSet: async () => {
+      try {
+        return [...(await resolveIdeaFiles(input.worktree, input.target.canonicalPath))];
+      } catch {
+        throw new Error(
+          `compose checkpoint: cannot accept ${input.step ?? 'this step'} because branch changes are unavailable; ` +
+            'no approval was recorded for the current branch changes. Restore the branch and retry compose checkpoint.',
+        );
+      }
+    },
     publication:
       input.target.remote && input.branch.startsWith('spec/')
         ? checkpointPublication(
@@ -1535,6 +1544,7 @@ async function runLocalCheckpoint(
       events,
       provider: (input.opts.env ?? process.env).AI_CONDUCTOR_AUTHORING_PROVIDER,
       engineerDir: input.engineerDir,
+      step: input.step,
       resolveOwner: input.opts.resolveCheckpointOwner,
     });
     // Keep the persister subscribed until checkpointComposerRun has emitted its
