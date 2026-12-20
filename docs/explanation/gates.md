@@ -924,7 +924,18 @@ to a resolved case whose action effect was applied may declare `reRaise` `{ kind
 `repeat` halts as a regression. `residual-gap`, or no declaration, opens a new unbound case whose
 `recurrenceOf` includes the bound case, so the repair routes to BUILD under the lineage limit below;
 `remediation_case_reconciled` carries `reRaiseKind` (`residual-gap` or `undeclared`) and
-`boundCaseId`. The engine drops `reRaise` from any other row. A new unbound `act` case with no such owner,
+`boundCaseId`. An `act` row bound to a still-open, already attempted action case whose action was
+applied may declare only an explicit `residual-gap`, whose reason names both the repaired portion and
+the narrower remainder. The engine then transfers ownership under the case lease: the predecessor
+resolves with its evidence intact and records `transferredTo`, and one new open successor owns the
+remainder with the predecessor in `recurrenceOf`. Every predecessor source must be accepted, absent
+from a mechanically healthy lap, or owned by the successor; otherwise reconciliation refuses with
+`invalid-transfer` and nothing changes. A transferred predecessor never carries an acceptance and never
+owns another retry; a later binding to it resolves to its successor. The successor charges the kickback
+cap normally, and its successful application emits one `remediation_effect_applied` with a stable
+`eventId`, `boundCaseId` (the predecessor), and the one-based `appliedAttempts` of its lineage. An open
+binding that omits the declaration or declares `repeat` still halts as a repeat. The engine drops
+`reRaise` from any other row. A new unbound `act` case with no such owner,
 one of whose sources maps to a delta hunk, may instead continue a repair: its provenance candidates
 are act cases with an applied action that own a source raised in the predecessor lap on the same
 path. The engine stamps `recurrenceOf` with the candidate whose lineage has the most applied attempts,
