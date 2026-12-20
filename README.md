@@ -76,10 +76,6 @@ enabled, OpenTelemetry. Build-review rubric provider attempts retain their
 owning step’s execution identity for trace attribution. See
 [per-dispatch setup](docs/guides/running-the-daemon.md#per-dispatch-hook).
 
-Composer checkpoints report publication progress separately: a failed or refused push says that
-the attempt saved nothing remotely, while a later draft lookup, creation, or recording failure
-names the already-pushed branch and any confirmed draft URL.
-
 ```bash
 ai-conductor compose --idea "add a CSV export"
 # Review and merge the spec PR, then:
