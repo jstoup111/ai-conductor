@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-20T17:48:00.872Z
 Slug: execute-routed-late-gate-repairs-on-the-stack-leaf
 Class: needs-human
 Halting step: unknown
