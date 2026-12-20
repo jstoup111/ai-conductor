@@ -588,6 +588,8 @@ describe('typed PRD widening routing', () => {
       sourceId: 'plan',
       revision: 'base',
       passage: 'May display the local notice.',
+      issuer: 'operator',
+      conditions: [],
     };
     const resolvedAuthority = {
       evidence: [{ ...authority, subject: 'local notice', scope: 'prd-audit' }],
@@ -616,7 +618,12 @@ describe('typed PRD widening routing', () => {
       operator: 'ai-conductor-policy-engine',
       origin: 'explicit-policy',
       finding: evidence,
-      evidence: { ...authority, scope: 'prd-audit' },
+      evidence: {
+        sourceId: authority.sourceId,
+        revision: authority.revision,
+        passage: authority.passage,
+        scope: 'prd-audit',
+      },
     });
     if (!saved.ok) throw new Error(`policy save failed: ${saved.reason}`);
 
