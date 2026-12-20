@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-20T01:04:40.207Z
 Slug: child-executor-may-detach-before-its-final-ipc-eve
 Class: needs-human
 Halting step: unknown
