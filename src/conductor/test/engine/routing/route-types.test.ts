@@ -229,6 +229,18 @@ describe('routed repair durable record parsers', () => {
     expect(parseRouteRecord(JSON.stringify({ ...enteredRecord, entry: { ...entry, host: 1 } }))).toBeUndefined();
   });
 
+  // Covers: task:2
+  it('requires an owner only while a leaf-executed entry remains pinned', () => {
+    const leafRound = { ...admittedRecord, execution: 'leaf' as const };
+    // Settlement clears the entry while retaining the leaf execution mode.
+    expect(parseRouteRecord(JSON.stringify(leafRound))).toEqual(leafRound);
+    expect(
+      parseRouteRecord(JSON.stringify({ ...leafRound, entry: { ...entry, host: 1 } })),
+    ).toBeUndefined();
+    const ownedEntry = { ...leafRound, entry: { ...entry, host: 1, owner: 1 } };
+    expect(parseRouteRecord(JSON.stringify(ownedEntry))).toEqual(ownedEntry);
+  });
+
   it('rejects a closed round whose current host has not reached a terminal lifecycle state', () => {
     expect(parseRouteRecord(JSON.stringify({ ...routeRecord, phase: 'closed' }))).toBeUndefined();
     expect(parseRouteRecord(JSON.stringify({

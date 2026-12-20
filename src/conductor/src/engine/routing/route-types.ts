@@ -1209,7 +1209,10 @@ export function parseRouteRecord(blob: string): RouteRecord | undefined {
   // Cross-field rules make the record store a durable boundary, rather than
   // trusting each writer to remember which optional fields travel together.
   if (execution === 'leaf' && kind !== 'audit') return undefined;
-  if (execution === 'leaf' && entry?.owner === undefined) return undefined;
+  // A leaf entry needs a routed owner while it is pinned.  Settlement clears
+  // that marker after recording its deferred interval, so an absent entry is
+  // valid and must not make the completed record unreadable.
+  if (execution === 'leaf' && entry !== undefined && entry.owner === undefined) return undefined;
   if (deferred !== undefined) {
     if (execution !== 'leaf') return undefined;
     for (const interval of Object.values(deferred)) {
