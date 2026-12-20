@@ -110,7 +110,12 @@ describe('deferred routed leaf publication guard', () => {
         runRemoteGit: remoteWrite,
         mutation: mutation(),
       }),
-    ).resolves.toMatchObject({ kind: 'refused', reason: 'unreadable-route-record', members: [] });
+    ).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'unreadable-route-record',
+      members: [],
+      unreadable: { roundId: 'round-1' },
+    });
 
     expect(remoteWrite).not.toHaveBeenCalled();
   });
