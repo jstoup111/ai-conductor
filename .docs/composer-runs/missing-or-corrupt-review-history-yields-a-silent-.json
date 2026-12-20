@@ -68,7 +68,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T18:21:34.227Z",
+      "at": "2026-12-20T00:56:24.436Z",
       "artifacts": [
         {
           "path": ".docs/stories/as-built-review-receives-bounded-inputs-and-return.md",
@@ -192,7 +192,6 @@
     ]
   },
   "needsReconfirm": [
-    "stories",
     "conflict_check",
     "plan",
     "coherence_check"
@@ -230,7 +229,7 @@
     },
     "stories": {
       "decisions": [
-        "Four stories cover first use, consistency, faults and verified restart."
+        "Reconfirmed four recovery stories after verified ledger format update."
       ],
       "openQuestions": []
     },
@@ -256,6 +255,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-19T18:29:49.311Z"
+    "at": "2026-12-20T00:56:24.437Z"
   }
 }
