@@ -1,5 +1,7 @@
 import { executeFullSuite, type ExecuteFullSuiteOptions, type FullSuiteExecutionFailure } from './full-suite-executor.js';
+import { resolveFullSuiteCommandEntries } from './full-suite-commands.js';
 import type { TestSuiteConfig } from '../types/config.js';
+import { resolve } from 'node:path';
 
 /**
  * BUILD's configured pre-check (adr-2026-08-01-engine-owned-scoped-test-invocation D11).
@@ -25,6 +27,26 @@ function formatReportedPreCheckFailures(failures: readonly FullSuiteExecutionFai
   );
 }
 
+function unavailablePreCheckFailure(
+  projectRoot: string,
+  testSuite: TestSuiteConfig,
+  entry: NonNullable<TestSuiteConfig['pre_check']>[number],
+): FullSuiteExecutionFailure {
+  return {
+    ok: false,
+    reason: 'unlaunchable',
+    exitCode: null,
+    signal: null,
+    command: entry.command,
+    cwd: resolve(projectRoot, entry.working_directory ?? testSuite.working_directory ?? '.'),
+    startedAt: '',
+    endedAt: '',
+    durationMs: 0,
+    stdout: '',
+    stderr: 'unavailable',
+  };
+}
+
 /**
  * The BUILD completion miss for a failing pre-check, or `null` when no
  * pre-check is configured or every entry exits zero.
@@ -39,12 +61,19 @@ export async function runBuildPreCheck(
   if (testSuite?.pre_check_report_all === true) {
     const failures: FullSuiteExecutionFailure[] = [];
     for (const entry of preCheck) {
+      let resolvedEntry;
+      try {
+        [resolvedEntry] = resolveFullSuiteCommandEntries({ ...testSuite, commands: [entry], project_root: projectRoot });
+      } catch {
+        failures.push(unavailablePreCheckFailure(projectRoot, testSuite, entry));
+        continue;
+      }
       const result = await executeFullSuite({
         projectRoot,
         testSuite: {
-          command: entry.command,
-          working_directory: entry.working_directory ?? testSuite.working_directory,
-          timeout_seconds: entry.timeout_seconds ?? testSuite.timeout_seconds,
+          command: resolvedEntry.command,
+          working_directory: resolvedEntry.working_directory,
+          timeout_seconds: resolvedEntry.timeout_seconds,
         },
         ...(runner === undefined ? {} : { runner }),
       });

@@ -127,6 +127,40 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     expect(maximumActive).toBe(1);
   });
 
+  // Covers: task:4
+  it('retains independent timeout and launch failures while continuing past an unavailable directory', async () => {
+    await mkdir(join(root, 'valid'));
+    const calls: string[] = [];
+    const runner = vi.fn(async (command: string) => {
+      calls.push(command);
+      if (command === 'timeout') {
+        throw Object.assign(new Error('timed out'), { timedOut: true, stdout: '', stderr: 'timeout output' });
+      }
+      if (command === 'unlaunchable') {
+        throw Object.assign(new Error('not found'), { code: 'ENOENT', stdout: '', stderr: 'launch output' });
+      }
+      return { exitCode: 0 as const, stdout: 'passed', stderr: '' };
+    });
+
+    const miss = await runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        pre_check: [
+          { command: 'missing-directory', working_directory: 'missing' },
+          { command: 'timeout' },
+          { command: 'unlaunchable' },
+          { command: 'after-missing', working_directory: 'valid' },
+        ],
+      },
+      runner,
+    );
+
+    expect(calls).toEqual(['timeout', 'unlaunchable', 'after-missing']);
+    expect(miss).toContain('unavailable');
+  });
+
   it('runs nothing when no pre-check is configured, and an absent probe does not block BUILD', async () => {
     await writeStatus('completed');
     const marker = join(root, 'ran');
