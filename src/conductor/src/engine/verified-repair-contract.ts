@@ -115,19 +115,19 @@ export function isVerifiedRepairEvidence(value: unknown): value is PreviousRepai
       entry !== null &&
       !Array.isArray(entry) &&
       isNonEmptyString((entry as { provenance?: unknown }).provenance) &&
-        ((entry as { codeStamp?: unknown }).codeStamp === undefined ||
-          (entry as { codeStamp?: unknown }).codeStamp === null ||
-          isNonEmptyString((entry as { codeStamp?: unknown }).codeStamp)) &&
-        ((entry as { comparisonIdentity?: unknown }).comparisonIdentity === undefined ||
-          (typeof (entry as { comparisonIdentity?: unknown }).comparisonIdentity === 'object' &&
-            (entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity !== null &&
-            !Array.isArray((entry as { comparisonIdentity: unknown }).comparisonIdentity) &&
-            isNonEmptyString((entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.featureId) &&
-            isNonEmptyString((entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.repairId) &&
-            isNonEmptyString(
-              (entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.reviewedRevision,
-            ) &&
-            (entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.gate === gate)) &&
+      ((entry as { codeStamp?: unknown }).codeStamp === undefined ||
+        (entry as { codeStamp?: unknown }).codeStamp === null ||
+        isNonEmptyString((entry as { codeStamp?: unknown }).codeStamp)) &&
+      ((entry as { comparisonIdentity?: unknown }).comparisonIdentity === undefined ||
+        (typeof (entry as { comparisonIdentity?: unknown }).comparisonIdentity === 'object' &&
+          (entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity !== null &&
+          !Array.isArray((entry as { comparisonIdentity: unknown }).comparisonIdentity) &&
+          isNonEmptyString((entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.featureId) &&
+          isNonEmptyString((entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.repairId) &&
+          isNonEmptyString(
+            (entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.reviewedRevision,
+          ) &&
+          (entry as { comparisonIdentity: Record<string, unknown> }).comparisonIdentity.gate === gate)) &&
       Array.isArray((entry as { findings?: unknown }).findings) &&
       (entry as { findings: unknown[] }).findings.every(
         (finding) =>

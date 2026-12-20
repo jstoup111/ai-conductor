@@ -489,7 +489,10 @@ import {
 } from './kickback-ledger.js';
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
 import { resolveVerifiedRepairPolicyForWorktree } from './verified-repair-policy.js';
-import { evaluateVerifiedRepairComparison, type VerifiedRepairComparisonIdentity } from './verified-repair-comparison.js';
+import {
+  evaluateVerifiedRepairComparison,
+  type VerifiedRepairComparisonIdentity,
+} from './verified-repair-comparison.js';
 import { deriveVerifiedRepairOutcome } from './verified-repair-outcome.js';
 import {
   evaluateVerifiedRepairEligibility,
@@ -13488,13 +13491,19 @@ export class Conductor {
                 expected === undefined
                   ? current === undefined
                   : current !== undefined &&
-                      expected.featureId === current.featureId &&
-                      expected.repairId === current.repairId &&
-                      expected.reviewedRevision === current.reviewedRevision &&
-                      expected.gate === current.gate;
+                    expected.featureId === current.featureId &&
+                    expected.repairId === current.repairId &&
+                    expected.reviewedRevision === current.reviewedRevision &&
+                    expected.gate === current.gate;
               const sameVerdictBinding = (
-                expected: { readonly codeStamp?: string | null; readonly comparisonIdentity?: VerifiedRepairComparisonIdentity },
-                current: { readonly codeStamp: string | null; readonly comparisonIdentity?: VerifiedRepairComparisonIdentity },
+                expected: {
+                  readonly codeStamp?: string | null;
+                  readonly comparisonIdentity?: VerifiedRepairComparisonIdentity;
+                },
+                current: {
+                  readonly codeStamp: string | null;
+                  readonly comparisonIdentity?: VerifiedRepairComparisonIdentity;
+                },
               ) =>
                 ((typeof expected.codeStamp === 'string' && expected.codeStamp === current.codeStamp) ||
                   (expected.comparisonIdentity !== undefined &&

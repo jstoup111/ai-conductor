@@ -117,7 +117,7 @@ describe('routed verified repair BUILD dispatch', () => {
       },
     });
     if (stored.kind !== 'record') throw new Error('route record missing');
-    expect(stored.record.receipt.verifiedRepairGrant).toBeUndefined();
+    expect(stored.record.receipt).not.toHaveProperty('verifiedRepairGrant');
     await expect(readKickbackLedger(root)).resolves.not.toMatchObject({ verifiedRepairGrant: expect.anything() });
   });
 
