@@ -2479,6 +2479,30 @@ function validateTestSuiteBlock(
     if (entriesError) return entriesError;
   }
 
+  if (raw.pre_check_report_all !== undefined && typeof raw.pre_check_report_all !== 'boolean') {
+    return {
+      type: 'validation_error',
+      message: 'test_suite.pre_check_report_all must be a boolean',
+    };
+  }
+
+  if (raw.pre_check_report_all === true) {
+    if (!Array.isArray(raw.pre_check) || raw.pre_check.length > 8) {
+      return {
+        type: 'validation_error',
+        message: 'test_suite.pre_check_report_all requires one to eight test_suite.pre_check entries',
+      };
+    }
+
+    const commandBytes = raw.pre_check.reduce((total, entry) => total + Buffer.byteLength(entry.command), 0);
+    if (commandBytes > 1024) {
+      return {
+        type: 'validation_error',
+        message: 'test_suite.pre_check_report_all requires test_suite.pre_check commands totaling at most 1024 bytes',
+      };
+    }
+  }
+
   if (raw.changed_command !== undefined) {
     if (typeof raw.changed_command !== 'string' || raw.changed_command.trim() === '') {
       return {
