@@ -156,17 +156,16 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     return haltUnresolvableCursor(options, 'git-error', 'cannot inspect durable child state');
   if (!durable) return { kind: 'no-stack' };
 
-  // Placement debt is durable independently of the setting that admitted it.
-  // Do not stop here: reconciliation must still advance compatible leaf work
-  // and return it to the leaf.  The value is consumed only at a rewrite seam.
-  const deferredLeafHistory = await deferredLeafWork(options.worktree, options.slug, {
-    ...(options.git === undefined ? {} : { git: options.git }),
-  });
-
-  // Routing-off stacks retain the ordinary routing *admission* path, but a
-  // prior leaf interval still fences history rewrites below.
+  // Determine whether routing is enabled before consulting its durable state.
+  // A routing-disabled stack must retain the ordinary preflight path without
+  // probing routing refs.
   const config = await loadConfig(options.worktree);
   const routingEnabled = config.ok && routingSettingOn(config.config);
+  const deferredLeafHistory = routingEnabled
+    ? await deferredLeafWork(options.worktree, options.slug, {
+        ...(options.git === undefined ? {} : { git: options.git }),
+      })
+    : { kind: 'none' as const };
 
   // Publication freezes new rewrites, not a resume which has no rewrite to
   // perform. A settled feature-repair journal may still be cleaned, but its
