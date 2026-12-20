@@ -77,6 +77,52 @@ describe('verified repair BUILD dispatch settlement', () => {
     }));
   }
 
+  // Covers: task:8
+  it('persists complete serial admission evidence, comparisons, and exact flat tasks without spending a grant', async () => {
+    const project = await root();
+    const baseline = {
+      ...admissionBaseline,
+      gates: {
+        prd_audit: {
+          provenance: '.pipeline/prd-audit.json',
+          comparisonIdentity: {
+            featureId: 'feature',
+            repairId: 'repair',
+            reviewedRevision: evidence.reviewedRevision,
+            gate: 'prd_audit' as const,
+          },
+          findings: [
+            { reference: 'A', summary: 'fixed A' },
+            { reference: 'B', summary: 'fixed B' },
+            { reference: 'C', summary: 'remaining C' },
+          ],
+        },
+      },
+    };
+    await recordPendingRepair(project, {
+      receiptId: 'dispatch-1',
+      charges: { prd_audit: { laps: 1, growth: 1 } },
+      taskIds: ['repair-A', 'repair-B', 'repair-C'],
+      baseline,
+      verifiedRepair: {
+        featureId: 'feature',
+        repairId: 'repair',
+        reviewedRevision: evidence.reviewedRevision,
+        closedReferences: ['A', 'B'],
+        outstandingReferences: ['C'],
+      },
+    });
+
+    await expect(readKickbackLedger(project)).resolves.toMatchObject({
+      pendingRepair: {
+        taskIds: ['repair-A', 'repair-B', 'repair-C'],
+        baseline,
+        verifiedRepair: { closedReferences: ['A', 'B'], outstandingReferences: ['C'] },
+      },
+    });
+    await expect(readKickbackLedger(project)).resolves.not.toMatchObject({ verifiedRepairGrant: expect.anything() });
+  });
+
   it.each(['prd_audit', 'architecture_review_as_built'] as const)(
     'at BUILD dispatch admits exactly one exhausted %s repair after verified A and B closure',
     async (gate) => {
@@ -139,7 +185,8 @@ describe('verified repair BUILD dispatch settlement', () => {
     });
   });
 
-  it('refuses a lease-time grant whose receipt, tasks, or admission revision drifted', () => {
+  // Covers: task:8
+  it('rejects a substituted task set, stale verdict, or unrelated repair as extension evidence', () => {
     const verifiedRepair = {
       featureId: 'feature',
       repairId: 'prior-repair',
@@ -170,10 +217,12 @@ describe('verified repair BUILD dispatch settlement', () => {
     expect(binding()).toBe(true);
     expect(binding({ ...grant, settlementId: 'other-receipt' })).toBe(false);
     expect(binding({ ...grant, taskIds: ['other-task'] })).toBe(false);
+    expect(binding({ ...grant, repairId: 'unrelated-repair' })).toBe(false);
     expect(binding({ ...grant, admissionRevision: 'c'.repeat(40) })).toBe(false);
   });
 
-  it('uses an operator-raised ordinary lap and leaves the extension available', async () => {
+  // Covers: task:8
+  it('settles a passing review after A, B, and C close without creating or spending a verified extension', async () => {
     const project = await root();
     await seed(project, 'prd_audit');
     await updateKickbackLedger(project, (ledger) => ({
@@ -183,8 +232,15 @@ describe('verified repair BUILD dispatch settlement', () => {
     await recordPendingRepair(project, {
       receiptId: 'ordinary',
       charges: { prd_audit: { laps: 1, growth: 0 } },
-      taskIds: ['rem-C'],
-      baseline: evidence,
+      taskIds: ['verify-A-B-C'],
+      baseline: { ...evidence, gates: { prd_audit: { provenance: 'prd-audit', findings: [] } } },
+      verifiedRepair: {
+        featureId: evidence.featureId,
+        repairId: evidence.repairId,
+        reviewedRevision: evidence.reviewedRevision,
+        closedReferences: ['A', 'B', 'C'],
+        outstandingReferences: [],
+      },
     });
     // The dispatch budget was resolved before the lease.  The raised cap in
     // the ledger, not this stale default, must decide whether the charge is

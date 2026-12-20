@@ -29,6 +29,34 @@ const grant = {
   closedReferences: ['A', 'B'],
   outstandingReferences: ['C'],
 };
+const admissionBaseline = {
+  version: 1 as const,
+  featureId: 'feature',
+  repairId: 'r1-repair',
+  reviewedRevision: 'a'.repeat(40),
+  gates: {
+    prd_audit: {
+      provenance: '.pipeline/prd-audit.json',
+      comparisonIdentity: {
+        featureId: 'feature',
+        repairId: 'repair',
+        reviewedRevision: 'a'.repeat(40),
+        gate: 'prd_audit' as const,
+      },
+      findings: [{ reference: 'C', summary: 'remaining PRD defect' }],
+    },
+    architecture_review_as_built: {
+      provenance: '.pipeline/architecture-review-as-built.json',
+      comparisonIdentity: {
+        featureId: 'feature',
+        repairId: 'repair',
+        reviewedRevision: 'a'.repeat(40),
+        gate: 'architecture_review_as_built' as const,
+      },
+      findings: [{ reference: 'ARCH-C', summary: 'remaining as-built defect' }],
+    },
+  },
+};
 
 describe('routed verified repair BUILD dispatch', () => {
   const roots: string[] = [];
@@ -50,13 +78,7 @@ describe('routed verified repair BUILD dispatch', () => {
     await git(['commit', '-qm', 'base']);
     const route = {
       roundId,
-      baseline: {
-        version: 1 as const,
-        featureId: 'feature',
-        repairId: receiptSettlementId(roundId, receipt),
-        reviewedRevision: 'a'.repeat(40),
-        gates: {},
-      },
+      baseline: { ...admissionBaseline, repairId: receiptSettlementId(roundId, receipt) },
       verifiedRepair: {
         featureId: 'feature',
         repairId: 'repair',
@@ -80,6 +102,25 @@ describe('routed verified repair BUILD dispatch', () => {
     if (made.kind !== 'created') throw new Error(made.kind);
     return { root, git };
   }
+  // Covers: task:8
+  it('persists complete joined admission evidence, comparisons, and exact routed tasks without spending a grant', async () => {
+    const { root, git } = await setup();
+    const stored = await readRouteRecord(root, 'feature', roundId, { git });
+
+    expect(stored).toMatchObject({
+      kind: 'record',
+      record: {
+        baseline: { ...admissionBaseline, repairId: expect.stringMatching(/^r1-/) },
+        verifiedRepair: { closedReferences: ['A', 'B'], outstandingReferences: ['C'] },
+        allocation: { [first]: { remTaskIds: ['rem-prd-C'] }, [second]: { remTaskIds: ['rem-as-built-C'] } },
+        receipt: { laps: { prd_audit: 1, architecture_review_as_built: 1 } },
+      },
+    });
+    if (stored.kind !== 'record') throw new Error('route record missing');
+    expect(stored.record.receipt.verifiedRepairGrant).toBeUndefined();
+    await expect(readKickbackLedger(root)).resolves.not.toMatchObject({ verifiedRepairGrant: expect.anything() });
+  });
+
   it('settles one combined eligible exhausted-gate repair once across routed child allocations', async () => {
     const { root, git } = await setup();
     await mkdir(join(root, '.pipeline'), { recursive: true });

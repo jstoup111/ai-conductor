@@ -806,7 +806,7 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     );
   });
 
-  // Covers: task:rem-prd-audit-rem-S1.1-review-revision, task:rem-prd-audit-rem-S2.1-admission-coverage, task:8
+  // Covers: task:rem-prd-audit-rem-S1.1-review-revision, task:rem-prd-audit-rem-S2.1-admission-coverage
   it('spends one verified PRD repair after only the engine plan-record commit', async () => {
     await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
     await execa('git', ['config', 'user.email', 'fixture@example.test'], { cwd: dir });
@@ -897,7 +897,6 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     });
   });
 
-  // Covers: task:8
   it('refuses a same-findings PRD verdict substituted from another revision', async () => {
     await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
     await execa('git', ['config', 'user.email', 'fixture@example.test'], { cwd: dir });
