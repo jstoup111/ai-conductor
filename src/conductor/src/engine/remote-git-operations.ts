@@ -75,7 +75,13 @@ export type RemoteGitExecutionResult =
       readonly target?: RemoteGitDestination;
       /** Present for the published-stack refusal so FINISH can name positions. */
       readonly members?: readonly Pick<PublicationMember, 'position'>[];
-      readonly deferred?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string; readonly tip: string };
+      readonly deferred?: {
+        readonly roundId: string;
+        readonly host: number;
+        readonly owner: number;
+        readonly base: string;
+        readonly tip: string;
+      };
     }
   | { readonly kind: 'failed'; readonly error: string; readonly targets: readonly RemoteGitDestination[] };
 
@@ -197,7 +203,18 @@ async function guardPublishedStackPushes(
   dependencies: RemoteGitOperationDependencies,
 ): Promise<
   | { readonly kind: 'allow'; readonly args: readonly string[] }
-  | { readonly kind: 'refuse'; readonly members: readonly Pick<PublicationMember, 'position'>[]; readonly reason?: 'deferred-leaf-placement' | 'unreadable-route-record'; readonly deferred?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string; readonly tip: string } }
+  | {
+      readonly kind: 'refuse';
+      readonly members: readonly Pick<PublicationMember, 'position'>[];
+      readonly reason?: 'deferred-leaf-placement' | 'unreadable-route-record';
+      readonly deferred?: {
+        readonly roundId: string;
+        readonly host: number;
+        readonly owner: number;
+        readonly base: string;
+        readonly tip: string;
+      };
+    }
 > {
   const candidates = featurePushSources(args, destinations);
   let guardedArgs = [...args];
