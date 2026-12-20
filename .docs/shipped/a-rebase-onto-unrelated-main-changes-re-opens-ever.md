@@ -4,6 +4,25 @@ spec_hash: 17675bb220a65549d1cd2da1bb7577489915c5437e529e3b908ceac0dc5b01a4
 pr: https://github.com/jstoup111/ai-conductor/pull/3844
 shipped: 2026-12-20
 engine_version: 20261220T121855Z-8ad4a1e4d6db
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "No task asks for this reformatting, and it greatly enlarges the reviewed diff. It does not change operator-visible output, CLI results or persisted state."
+    accepted: false
+    authority: engine
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-2
+    summary: "These edits describe Task 13's scoped coverage contract and Task 19's event fields, so they serve the plan."
+    accepted: false
+    authority: engine
+  - gate: architecture_review_as_built
+    finding: "as-built:b7df8aa1-4d52-479a-8026-5a85ef2dabbd:1"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-12-13-review-coverage-across-replay decision 3"
+    outcome: remediated
+    summary: "Dependency completeness is asserted for unsupported module references. src/conductor/src/engine/build-review-inputs.ts:1128–1134 collects only relative import/export/require specifiers, while :1136–1177 initializes completeness to true and emits a fingerprint even when non-relative project aliases were omitted. A TypeScript file importing a project dependency through an alias can therefore retain an unchanged dependency fingerprint after that dependency changes. This contradicts D3's requirement for proven matching dependency context and full review when scope cannot be bounded. Verified from source; confidence 97%."
 ---
 
 ## Cost
