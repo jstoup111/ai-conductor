@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { checkStepCompletion, type CompletionContext } from '../../src/engine/artifacts.js';
 import { buildRetryHint, isNoTaskProgressBuildStall } from '../../src/engine/conductor.js';
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from '../../src/engine/build-pre-check.js';
+import { executeFullSuite } from '../../src/engine/full-suite-executor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { Conductor } from '../test-conductor.js';
@@ -159,6 +160,35 @@ describe('BUILD runs the configured test_suite pre-check', () => {
 
     expect(calls).toEqual(['timeout', 'unlaunchable', 'after-missing']);
     expect(miss).toContain('unavailable');
+  });
+
+  // Covers: task:5
+  it('keeps default and explicitly disabled pre-checks fail-fast with the original reason', async () => {
+    const calls: string[] = [];
+    const runner = vi.fn(async (command: string) => {
+      calls.push(command);
+      if (command === 'first') {
+        throw Object.assign(new Error('first failed'), { exitCode: 1, stdout: '', stderr: 'first output' });
+      }
+      return { exitCode: 0 as const, stdout: '', stderr: '' };
+    });
+    const base = { command: 'npm test', pre_check: [{ command: 'first' }, { command: 'later' }] };
+
+    const absent = await runBuildPreCheck(root, base, runner);
+    expect(calls).toEqual(['first']);
+    calls.length = 0;
+    const disabled = await runBuildPreCheck(root, { ...base, pre_check_report_all: false }, runner);
+    expect(calls).toEqual(['first']);
+    expect(disabled).toBe(absent);
+
+    calls.length = 0;
+    const aggregate = await executeFullSuite({
+      projectRoot: root,
+      testSuite: { commands: base.pre_check, pre_check_report_all: true },
+      runner,
+    });
+    expect(aggregate).toMatchObject({ ok: false, command: 'first' });
+    expect(calls).toEqual(['first']);
   });
 
   it('runs nothing when no pre-check is configured, and an absent probe does not block BUILD', async () => {
