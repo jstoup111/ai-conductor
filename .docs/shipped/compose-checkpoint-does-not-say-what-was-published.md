@@ -4,6 +4,19 @@ spec_hash: e73f0084ebe848cee8164e8c48688385fb6501927e9b38f2898f4b909237d3f8
 pr: https://github.com/jstoup111/ai-conductor/pull/3877
 shipped: 2026-12-20
 engine_version: 20261219T132855Z-b9d117088a11
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "This changes operator-visible stderr on the interactive host-exit path, outside the `compose checkpoint` command the tasks target. Without it, the new post-push error type would still be labelled local-only even though the branch, and possibly a confirmed draft, were published. That would contradict FR-1. It serves the stated intent."
+    accepted: false
+    authority: engine
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-2
+    summary: "The documentation describes exactly the delivered story behavior, and the other two files are engine bookkeeping. None changes a CLI result, exit code or persisted run state."
+    accepted: false
+    authority: engine
 ---
 
 ## Cost
