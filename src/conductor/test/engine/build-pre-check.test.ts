@@ -249,6 +249,21 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     expect(calls).toEqual(['first']);
   });
 
+  // Covers: task:5
+  it('retains a long single diagnostic line intact on default and explicitly disabled fail-fast paths', async () => {
+    const diagnostic = `TS2322: ${'a'.repeat(512)}`;
+    const runner = vi.fn(async () => {
+      throw Object.assign(new Error('failed'), { exitCode: 1, stdout: '', stderr: diagnostic });
+    });
+    const base = { command: 'npm test', pre_check: [{ command: 'typecheck' }] };
+
+    const absent = await runBuildPreCheck(root, base, runner);
+    const disabled = await runBuildPreCheck(root, { ...base, pre_check_report_all: false }, runner);
+
+    expect(absent).toContain(diagnostic);
+    expect(disabled).toBe(absent);
+  });
+
   it('runs nothing when no pre-check is configured, and an absent probe does not block BUILD', async () => {
     await writeStatus('completed');
     const marker = join(root, 'ran');

@@ -5,7 +5,6 @@ import {
 } from './full-suite-executor.js';
 import { resolveFullSuiteCommandEntries } from './full-suite-commands.js';
 import type { TestSuiteConfig } from '../types/config.js';
-import { resolve } from 'node:path';
 
 /**
  * BUILD's configured pre-check (adr-2026-08-01-engine-owned-scoped-test-invocation D11).
@@ -22,7 +21,7 @@ const OUTPUT_TAIL_TRUNCATION = '…';
 
 function outputTail(stdout: string, stderr: string): string {
   const lines = `${stdout}\n${stderr}`.split('\n').filter((line) => line.trim() !== '');
-  return truncateUtf8(lines.slice(-OUTPUT_TAIL_LINES).join('\n'), OUTPUT_TAIL_BYTES);
+  return lines.slice(-OUTPUT_TAIL_LINES).join('\n');
 }
 
 function truncateUtf8(value: string, maximumBytes: number): string {
@@ -41,35 +40,37 @@ function truncateUtf8(value: string, maximumBytes: number): string {
 
 interface ReportedPreCheckFailure {
   position: number;
-  failure: FullSuiteExecutionFailure;
+  command: string;
+  category: string;
+  outputTail: string;
 }
 
 function formatReportedPreCheckFailures(failures: readonly ReportedPreCheckFailure[]): string {
   return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${failures.length} failures:\n${failures
-    .map(({ position, failure }) => {
-      const tail = outputTail(failure.stdout, failure.stderr);
-      return `${position}. \`${failure.command}\` ${failure.reason}; output tail:\n${tail}`;
+    .map(({ position, command, category, outputTail: tail }) => {
+      return `${position}. \`${command}\` ${category}; output tail:\n${truncateUtf8(tail, OUTPUT_TAIL_BYTES)}`;
     })
     .join('\n')}`;
 }
 
 function unavailablePreCheckFailure(
-  projectRoot: string,
-  testSuite: TestSuiteConfig,
   entry: NonNullable<TestSuiteConfig['pre_check']>[number],
-): FullSuiteExecutionFailure {
+  position: number,
+): ReportedPreCheckFailure {
   return {
-    ok: false,
-    reason: 'unlaunchable',
-    exitCode: null,
-    signal: null,
+    position,
     command: entry.command,
-    cwd: resolve(projectRoot, entry.working_directory ?? testSuite.working_directory ?? '.'),
-    startedAt: '',
-    endedAt: '',
-    durationMs: 0,
-    stdout: '',
-    stderr: 'unavailable',
+    category: 'unlaunchable',
+    outputTail: 'unavailable',
+  };
+}
+
+function reportedPreCheckFailure(position: number, result: FullSuiteExecutionFailure): ReportedPreCheckFailure {
+  return {
+    position,
+    command: result.command,
+    category: result.reason,
+    outputTail: outputTail(result.stdout, result.stderr),
   };
 }
 
@@ -95,7 +96,7 @@ export async function runBuildPreCheck(
           project_root: projectRoot,
         });
       } catch {
-        failures.push({ position: index + 1, failure: unavailablePreCheckFailure(projectRoot, testSuite, entry) });
+        failures.push(unavailablePreCheckFailure(entry, index + 1));
         continue;
       }
       const result = await executeFullSuite({
@@ -107,7 +108,7 @@ export async function runBuildPreCheck(
         },
         ...(runner === undefined ? {} : { runner }),
       });
-      if (!result.ok) failures.push({ position: index + 1, failure: result });
+      if (!result.ok) failures.push(reportedPreCheckFailure(index + 1, result));
     }
     if (failures.length === 0) return null;
     return formatReportedPreCheckFailures(failures);

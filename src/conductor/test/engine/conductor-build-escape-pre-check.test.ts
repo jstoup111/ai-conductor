@@ -117,7 +117,11 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     });
   }
 
-  it('halts naming the failing pre-check instead of routing a resolved, committing build', async () => {
+  function committingBuildRunner(taskTrailers: string): {
+    runner: MockRunner;
+    buildHints: string[];
+    attempts: () => number;
+  } {
     let seq = 0;
     const buildHints: string[] = [];
     const runner: MockRunner = {
@@ -125,70 +129,48 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
         if (step === 'build') {
           if (options?.retryReason) buildHints.push(options.retryReason);
           seq++;
-          await commit(dir, `work-${seq}.txt`, `feat: work ${seq}\n\nTask: 1\nTask: 2\n`);
+          await commit(dir, `work-${seq}.txt`, `feat: work ${seq}\n\n${taskTrailers}`);
         }
         return { success: true };
       }),
       runInteractive: vi.fn().mockResolvedValue(undefined),
     };
+    return { runner, buildHints, attempts: () => seq };
+  }
 
-    await conductor(runner, [{ command: 'echo "format drift"; exit 1' }]).run();
+  it.each([
+    {
+      name: 'halts naming the failing pre-check instead of routing a resolved, committing build',
+      preCheck: [{ command: 'echo "format drift"; exit 1' }],
+      preCheckReportAll: false,
+      expectedDiagnostics: ['format drift'],
+    },
+    {
+      name: 'carries every complete-reporting failure through retries, retry hints, and exhaustion',
+      preCheck: [{ command: 'echo "format failure"; exit 1' }, { command: 'echo "type failure"; exit 2' }],
+      preCheckReportAll: true,
+      expectedDiagnostics: ['format failure', 'type failure'],
+    },
+  ])('$name', async ({ preCheck, preCheckReportAll, expectedDiagnostics }) => {
+    const { runner, buildHints, attempts } = committingBuildRunner('Task: 1\nTask: 2\n');
+    await conductor(runner, preCheck, preCheckReportAll).run();
 
-    expect(seq).toBeGreaterThan(1);
+    expect(attempts()).toBeGreaterThan(1);
     expect(stepStarts).not.toContain('build_review');
     expect(retries).not.toHaveLength(0);
     for (const reason of [...retries.map((event) => event.reason), ...buildHints]) {
-      expect(reason).toContain('format drift');
+      for (const output of expectedDiagnostics) expect(reason).toContain(output);
     }
     const halt = await readFile(join(dir, '.pipeline/HALT'), 'utf8');
-    expect(halt).toContain('format drift');
+    for (const output of expectedDiagnostics) expect(halt).toContain(output);
+    await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 
   it('routes a committing build with an unresolved task forward when its pre-check passes', async () => {
-    let seq = 0;
-    const runner: MockRunner = {
-      run: vi.fn().mockImplementation(async (step: StepName) => {
-        if (step === 'build') {
-          seq++;
-          await commit(dir, `work-${seq}.txt`, `feat: work ${seq}\n\nTask: 1\n`);
-        }
-        return { success: true };
-      }),
-      runInteractive: vi.fn().mockResolvedValue(undefined),
-    };
+    const { runner } = committingBuildRunner('Task: 1\n');
 
     await conductor(runner, [{ command: 'true' }]).run();
 
     expect(stepStarts).toContain('build_review');
-  });
-
-  it('carries every complete-reporting failure through retries, retry hints, and exhaustion', async () => {
-    let seq = 0;
-    const buildHints: string[] = [];
-    const runner: MockRunner = {
-      run: vi.fn().mockImplementation(async (step: StepName, _state: unknown, options?: StepRunOptions) => {
-        if (step === 'build') {
-          if (options?.retryReason) buildHints.push(options.retryReason);
-          seq++;
-          await commit(dir, `work-${seq}.txt`, `feat: work ${seq}\n\nTask: 1\nTask: 2\n`);
-        }
-        return { success: true };
-      }),
-      runInteractive: vi.fn().mockResolvedValue(undefined),
-    };
-    const failedChecks = [{ command: 'echo "format failure"; exit 1' }, { command: 'echo "type failure"; exit 2' }];
-
-    await conductor(runner, failedChecks, true).run();
-
-    const expected = ['format failure', 'type failure'];
-    expect(seq).toBeGreaterThan(1);
-    expect(stepStarts).not.toContain('build_review');
-    expect(retries).not.toHaveLength(0);
-    for (const reason of [...retries.map((event) => event.reason), ...buildHints]) {
-      for (const output of expected) expect(reason).toContain(output);
-    }
-    const halt = await readFile(join(dir, '.pipeline/HALT'), 'utf8');
-    for (const output of expected) expect(halt).toContain(output);
-    await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 });
