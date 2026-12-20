@@ -344,6 +344,7 @@ export const configConsumerRegistry: Record<string, ConsumerDeclaration> = {
   'test_suite.commands[].timeout_seconds': consumer(FULL_SUITE_EXECUTOR),
   // BUILD's completion pre-check runs these entries through the executor.
   'test_suite.pre_check': consumer(BUILD_PRE_CHECK),
+  'test_suite.pre_check_report_all': consumer(BUILD_PRE_CHECK),
   'test_suite.pre_check[].command': consumer(BUILD_PRE_CHECK),
   'test_suite.pre_check[].working_directory': consumer(BUILD_PRE_CHECK),
   'test_suite.pre_check[].timeout_seconds': consumer(BUILD_PRE_CHECK),

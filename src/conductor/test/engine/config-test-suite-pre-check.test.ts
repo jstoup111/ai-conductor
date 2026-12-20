@@ -1,7 +1,10 @@
 // Covers: task:1
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { validateConfig } from '../../src/engine/config.js';
+import { loadConfig, validateConfig } from '../../src/engine/config.js';
 
 describe('test_suite.pre_check validation', () => {
   const preCheck = [
@@ -14,6 +17,49 @@ describe('test_suite.pre_check validation', () => {
 
     expect(result.ok).toBe(true);
     expect(result.ok && result.config.test_suite?.pre_check).toEqual(preCheck);
+  });
+
+  it('loads eight independent pre-check commands at the byte boundary without changing their text', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'config-pre-check-report-all-'));
+    const preCheck = Array.from({ length: 8 }, (_, index) => ({ command: `${index}${'x'.repeat(127)}` }));
+
+    try {
+      await mkdir(join(projectRoot, '.ai-conductor'), { recursive: true });
+      await writeFile(
+        join(projectRoot, '.ai-conductor', 'config.yml'),
+        [
+          'test_suite:',
+          '  command: npm test',
+          '  pre_check_report_all: true',
+          '  pre_check:',
+          ...preCheck.map(({ command }) => `    - command: ${command}`),
+          '',
+        ].join('\n'),
+      );
+
+      const result = await loadConfig(projectRoot);
+
+      expect(result.ok).toBe(true);
+      expect(result.ok && result.config.test_suite).toMatchObject({
+        pre_check_report_all: true,
+        pre_check: preCheck,
+      });
+    } finally {
+      await rm(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the existing pre-check entry shape when complete reporting is explicitly disabled', () => {
+    const result = validateConfig({
+      test_suite: { command: 'npm test', pre_check_report_all: false, pre_check: preCheck },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.config.test_suite).toMatchObject({
+      command: 'npm test',
+      pre_check_report_all: false,
+      pre_check: preCheck,
+    });
   });
 
   it('refuses an empty list', () => {

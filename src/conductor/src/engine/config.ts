@@ -255,6 +255,7 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'scoped_command',
     'changed_command',
     'pre_check',
+    'pre_check_report_all',
     'working_directory',
     'timeout_seconds',
     'inputs',
