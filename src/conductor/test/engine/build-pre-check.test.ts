@@ -162,6 +162,32 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     expect(miss).toContain('unavailable');
   });
 
+  // Covers: task:6
+  it('reports every failed independent entry in declaration order', async () => {
+    const runner = vi.fn(async (command: string) => {
+      if (command === 'duplicate') {
+        throw Object.assign(new Error('failed'), { exitCode: 2, stdout: `${command} output`, stderr: '' });
+      }
+      return { exitCode: 0 as const, stdout: 'passing output', stderr: '' };
+    });
+
+    const miss = await runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        pre_check: [{ command: 'duplicate' }, { command: 'passes' }, { command: 'duplicate' }],
+      },
+      runner,
+    );
+
+    expect(miss?.startsWith(`${BUILD_PRE_CHECK_FAILED_PREFIX} 2 failures:`)).toBe(true);
+    expect(miss).toMatch(/1\. `duplicate` .*nonzero_exit; output tail:\nduplicate output/);
+    expect(miss).toMatch(/3\. `duplicate` .*nonzero_exit; output tail:\nduplicate output/);
+    expect(miss).not.toContain('2. `passes`');
+    expect(miss).not.toContain('passing output');
+  });
+
   // Covers: task:5
   it('keeps default and explicitly disabled pre-checks fail-fast with the original reason', async () => {
     const calls: string[] = [];

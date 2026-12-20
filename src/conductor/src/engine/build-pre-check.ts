@@ -19,12 +19,18 @@ function outputTail(stdout: string, stderr: string): string {
   return lines.slice(-OUTPUT_TAIL_LINES).join('\n');
 }
 
-function formatReportedPreCheckFailures(failures: readonly FullSuiteExecutionFailure[]): string {
-  const firstFailure = failures[0]!;
-  return (
-    `${BUILD_PRE_CHECK_FAILED_PREFIX} \`${firstFailure.command}\` (${firstFailure.cwd}) ${firstFailure.reason}; output tail:\n` +
-    outputTail(firstFailure.stdout, firstFailure.stderr)
-  );
+interface ReportedPreCheckFailure {
+  position: number;
+  failure: FullSuiteExecutionFailure;
+}
+
+function formatReportedPreCheckFailures(failures: readonly ReportedPreCheckFailure[]): string {
+  return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${failures.length} failures:\n${failures
+    .map(({ position, failure }) => {
+      const tail = outputTail(failure.stdout, failure.stderr);
+      return `${position}. \`${failure.command}\` (${failure.cwd}) ${failure.reason}; output tail:\n${tail}`;
+    })
+    .join('\n')}`;
 }
 
 function unavailablePreCheckFailure(
@@ -59,13 +65,13 @@ export async function runBuildPreCheck(
   const preCheck = testSuite?.pre_check;
   if (preCheck === undefined || preCheck.length === 0) return null;
   if (testSuite?.pre_check_report_all === true) {
-    const failures: FullSuiteExecutionFailure[] = [];
-    for (const entry of preCheck) {
+    const failures: ReportedPreCheckFailure[] = [];
+    for (const [index, entry] of preCheck.entries()) {
       let resolvedEntry;
       try {
         [resolvedEntry] = resolveFullSuiteCommandEntries({ ...testSuite, commands: [entry], project_root: projectRoot });
       } catch {
-        failures.push(unavailablePreCheckFailure(projectRoot, testSuite, entry));
+        failures.push({ position: index + 1, failure: unavailablePreCheckFailure(projectRoot, testSuite, entry) });
         continue;
       }
       const result = await executeFullSuite({
@@ -77,7 +83,7 @@ export async function runBuildPreCheck(
         },
         ...(runner === undefined ? {} : { runner }),
       });
-      if (!result.ok) failures.push(result);
+      if (!result.ok) failures.push({ position: index + 1, failure: result });
     }
     if (failures.length === 0) return null;
     return formatReportedPreCheckFailures(failures);
