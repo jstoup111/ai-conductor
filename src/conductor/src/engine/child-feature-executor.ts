@@ -181,6 +181,10 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
             );
           };
           const drained = attachment.drainAfterExit?.(teardownTimeoutMs).catch(logTeardownFailure);
+          // An outcome the child sent just before exiting may still be queued
+          // on the channel.  Death attribution and the terminal outcome must
+          // both read it at one boundary: after the drain settles.
+          await (drained ?? Promise.resolve(attachment.close()).catch(logTeardownFailure));
           let reason = outcome?.reason;
           const heapExhaustion = code === 134 || signal === 'SIGABRT';
           const unexpectedKill = signal === 'SIGKILL' && !entry.terminationRequested && outcome === undefined;
@@ -223,7 +227,6 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
             }
           }
           reason ??= `executor exited before outcome (code ${code ?? 'null'}, signal ${signal ?? 'none'})`;
-          await (drained ?? Promise.resolve(attachment.close()).catch(logTeardownFailure));
           resolve(await finish(outcome ?? errorOutcome(order, reason)));
         })();
       });

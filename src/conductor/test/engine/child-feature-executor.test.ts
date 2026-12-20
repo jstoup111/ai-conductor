@@ -696,6 +696,7 @@ describe('child feature executor dispatch lifecycle', () => {
       drain?: () => Promise<void>;
       log?: (line: string) => void;
       readOomEvidence?: () => Promise<{ kind: 'none' }>;
+      rootEvents?: ConductorEventEmitter;
     } = {},
   ) {
     const messages: Array<(value?: unknown) => void> = [];
@@ -710,7 +711,7 @@ describe('child feature executor dispatch lifecycle', () => {
       projectRoot: dir,
       engineDirForOrder: () => `/store/dist-versions/${VERSION}`,
       supervisorEngineVersionId: VERSION,
-      rootEvents: new ConductorEventEmitter(),
+      rootEvents: options.rootEvents ?? new ConductorEventEmitter(),
       attachBroker: () => ({
         events: new ConductorEventEmitter(),
         close() {
@@ -773,6 +774,29 @@ describe('child feature executor dispatch lifecycle', () => {
     expect(fixture.sent).toHaveLength(1);
     fixture.finishDrain();
     await expect(execution).resolves.toEqual(lateOutcome);
+  });
+
+  it('attributes no heap-exhaustion death when the outcome was queued behind a SIGABRT exit', async () => {
+    root = await mkdtemp(join(tmpdir(), 'child-executor-'));
+    const rootEvents = new ConductorEventEmitter();
+    const attributions: unknown[] = [];
+    rootEvents.on('process_death_attributed', (event) => {
+      attributions.push(event);
+    });
+    const fixture = drainingChildFixture(root, { rootEvents });
+    const queuedOutcome = { slug: order.slug, status: 'done' as const, reason: 'finished' };
+
+    const execution = fixture.executor.execute(order);
+    await vi.waitFor(() => expect(fixture.messages).toHaveLength(1));
+    fixture.messages[0]!({ kind: 'hello', protocolVersion: 1, engineVersionId: VERSION });
+    await vi.waitFor(() => expect(fixture.sent).toHaveLength(1));
+    fixture.exit(134, 'SIGABRT');
+    await vi.waitFor(() => expect(fixture.calls).toEqual(['drainAfterExit']));
+    fixture.messages[0]!({ kind: 'outcome', outcome: queuedOutcome });
+    fixture.finishDrain();
+
+    await expect(execution).resolves.toEqual(queuedOutcome);
+    expect(attributions).toEqual([]);
   });
 
   it('retires the broker port before awaiting death attribution for an unexpected kill', async () => {
