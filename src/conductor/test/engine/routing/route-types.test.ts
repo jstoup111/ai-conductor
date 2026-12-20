@@ -30,14 +30,24 @@ void compileTimeUnsettledReceipt;
 const c1 = 1 as ChildId;
 
 const compileTimeExistingTaskItem: RoutedItem = {
-  findingId: 'existing-task', kind: 'audit', owner: c1, host: c1, reason: 'repair', fallback: [],
+  findingId: 'existing-task',
+  kind: 'audit',
+  owner: c1,
+  host: c1,
+  reason: 'repair',
+  fallback: [],
   existingTask: true,
   taskIds: ['T1'],
 };
 void compileTimeExistingTaskItem;
 
 const compileTimeOrdinaryItem: RoutedItem = {
-  findingId: 'ordinary', kind: 'audit', owner: c1, host: c1, reason: 'new remediation', fallback: [],
+  findingId: 'ordinary',
+  kind: 'audit',
+  owner: c1,
+  host: c1,
+  reason: 'new remediation',
+  fallback: [],
   // @ts-expect-error Authored-task bindings require the existing-task discriminator.
   taskIds: ['T1'],
 };
@@ -47,27 +57,41 @@ const routeRecord = {
   roundId: 'r1',
   kind: 'audit',
   phase: 'open',
-  items: [{
-    findingId: 'finding-1', kind: 'audit', owner: 1, host: 2, reason: 'task ownership', fallback: [3],
-    existingTask: true,
-    taskIds: ['T1'],
-    obligation: { branch: 'feat/c2/demo', head: 'a'.repeat(40), tree: 'b'.repeat(40) },
-  }],
+  items: [
+    {
+      findingId: 'finding-1',
+      kind: 'audit',
+      owner: 1,
+      host: 2,
+      reason: 'task ownership',
+      fallback: [3],
+      existingTask: true,
+      taskIds: ['T1'],
+      obligation: { branch: 'feat/c2/demo', head: 'a'.repeat(40), tree: 'b'.repeat(40) },
+    },
+  ],
   allocation: {
     2: { remTaskIds: ['rem-4'], blockBodies: ['### Task 4\n'] },
   },
   hosts: { 1: 'reroute-moved', 2: 'pending', 3: 'pending' },
   currentHostIndex: 1,
   receipt: {
-    laps: { prd_audit: 1 }, growth: 2, taskless: { manual_test: 1 }, echo: { 'lint-docs': 3 },
-    settlementId: 'settlement-1', acks: { 2: true },
+    laps: { prd_audit: 1 },
+    growth: 2,
+    taskless: { manual_test: 1 },
+    echo: { 'lint-docs': 3 },
+    settlementId: 'settlement-1',
+    acks: { 2: true },
   },
   fallback: [{ from: 1, to: 2, evidence: ['src/b.ts'], branch: 'feat/c1/demo', head: 'e'.repeat(40) }],
   reroute: { sourceBranch: 'feat/c1/demo', rejectedTip: 'f'.repeat(40), resetTip: 'a'.repeat(40), destination: 2 },
-  outbox: [{
-    eventId: 'event-1', occurredAt: '2026-10-12T00:00:00.000Z',
-    event: { type: 'routed_repair_phase', eventId: 'event-1', occurredAt: '2026-10-12T00:00:00.000Z' },
-  }],
+  outbox: [
+    {
+      eventId: 'event-1',
+      occurredAt: '2026-10-12T00:00:00.000Z',
+      event: { type: 'routed_repair_phase', eventId: 'event-1', occurredAt: '2026-10-12T00:00:00.000Z' },
+    },
+  ],
 };
 
 const entry = { host: 2, pinnedBase: 'c'.repeat(40), tree: 'd'.repeat(40) };
@@ -85,7 +109,9 @@ const enteredRecord = {
 
 /** The record createRouteRecord writes: prepared, every host pending, index 0, nothing entered or moved. */
 const preparedRecord = {
-  roundId: 'r1', kind: 'audit', phase: 'prepared',
+  roundId: 'r1',
+  kind: 'audit',
+  phase: 'prepared',
   items: [{ findingId: 'finding-1', kind: 'audit', owner: 1, host: 1, reason: 'task ownership', fallback: [] }],
   allocation: { 1: { remTaskIds: ['rem-4'], blockBodies: ['### Task rem-4\n'] } },
   hosts: { 1: 'pending' },
@@ -123,7 +149,10 @@ const operatorRecord = {
     },
     priorRegion: {
       statuses: {
-        acceptance_specs: 'done', build: 'done', test_suite: 'done', build_review: 'done',
+        acceptance_specs: 'done',
+        build: 'done',
+        test_suite: 'done',
+        build_review: 'done',
       },
       verdicts: { 'build-review.json': '{"verdict":"PASS"}' },
     },
@@ -179,14 +208,22 @@ describe('routed repair durable record parsers', () => {
       },
       'admitted (open, first host admitted)': admittedRecord,
       'entered (open, admitted host pinned)': { ...admittedRecord, entry: { ...entry, host: 1 } },
-      'repairing (open, pinned host repairing)': { ...admittedRecord, hosts: { 1: 'repairing' }, entry: { ...entry, host: 1 } },
+      'repairing (open, pinned host repairing)': {
+        ...admittedRecord,
+        hosts: { 1: 'repairing' },
+        entry: { ...entry, host: 1 },
+      },
       'built in place': { ...admittedRecord, hosts: { 1: 'built' }, entry: { ...entry, host: 1 } },
       'done in place': { ...admittedRecord, hosts: { 1: 'done' } },
       'advanced to the next host': { ...admittedRecord, hosts: { 1: 'restacked', 2: 'admitted' }, currentHostIndex: 1 },
       'reroute moved, awaiting sync': routeRecord,
-      'reroute synced (destination admitted)': { ...enteredRecord, hosts: { 1: 'rerouted', 2: 'admitted', 3: 'pending' }, entry: undefined },
+      'reroute synced (destination admitted)': {
+        ...enteredRecord,
+        hosts: { 1: 'rerouted', 2: 'admitted', 3: 'pending' },
+        entry: undefined,
+      },
       'reroute synced and entered': enteredRecord,
-      'closed': closedRecord,
+      closed: closedRecord,
     };
     for (const [state, record] of Object.entries(written)) {
       expect(parseRouteRecord(JSON.stringify(record)), state).toBeDefined();
@@ -202,15 +239,34 @@ describe('routed repair durable record parsers', () => {
       'prepared with a fallback movement': { ...preparedRecord, fallback: routeRecord.fallback },
       'open with an unadmitted current host and no reroute': { ...preparedRecord, phase: 'open' },
       'open with two hosts in flight': { ...enteredRecord, hosts: { 1: 'rerouted', 2: 'repairing', 3: 'admitted' } },
-      'open with a reroute whose destination is already admitted': { ...routeRecord, hosts: { 1: 'reroute-moved', 2: 'admitted', 3: 'pending' } },
+      'open with a reroute whose destination is already admitted': {
+        ...routeRecord,
+        hosts: { 1: 'reroute-moved', 2: 'admitted', 3: 'pending' },
+      },
       'open with a reroute whose unentered destination is pinned': { ...routeRecord, entry },
-      'open with a reroute-moved host but no reroute payload': { ...enteredRecord, hosts: { 1: 'reroute-moved', 2: 'repairing', 3: 'pending' } },
+      'open with a reroute-moved host but no reroute payload': {
+        ...enteredRecord,
+        hosts: { 1: 'reroute-moved', 2: 'repairing', 3: 'pending' },
+      },
       'a rerouted host without a recorded movement': { ...enteredRecord, fallback: [] },
-      'a movement from a host that never moved': { ...enteredRecord, fallback: [{ ...routeRecord.fallback[0]!, from: 3, to: 2 }] },
+      'a movement from a host that never moved': {
+        ...enteredRecord,
+        fallback: [{ ...routeRecord.fallback[0]!, from: 3, to: 2 }],
+      },
       'closed with a pending current host': { ...closedRecord, hosts: { 1: 'rerouted', 2: 'pending', 3: 'done' } },
-      'closed with a built current host awaiting its exit restack': { ...closedRecord, hosts: { 1: 'rerouted', 2: 'built', 3: 'done' } },
-      'closed with another host still repairing': { ...closedRecord, hosts: { 1: 'rerouted', 2: 'done', 3: 'repairing' } },
-      'closed with a reroute awaiting sync': { ...routeRecord, phase: 'closed', hosts: { 1: 'reroute-moved', 2: 'done', 3: 'done' } },
+      'closed with a built current host awaiting its exit restack': {
+        ...closedRecord,
+        hosts: { 1: 'rerouted', 2: 'built', 3: 'done' },
+      },
+      'closed with another host still repairing': {
+        ...closedRecord,
+        hosts: { 1: 'rerouted', 2: 'done', 3: 'repairing' },
+      },
+      'closed with a reroute awaiting sync': {
+        ...routeRecord,
+        phase: 'closed',
+        hosts: { 1: 'reroute-moved', 2: 'done', 3: 'done' },
+      },
       'an entry pinned for a host other than the current host': { ...enteredRecord, entry: { ...entry, host: 1 } },
     };
     for (const [combination, record] of Object.entries(contradictions)) {
@@ -234,20 +290,22 @@ describe('routed repair durable record parsers', () => {
     const leafRound = { ...admittedRecord, execution: 'leaf' as const };
     // Settlement clears the entry while retaining the leaf execution mode.
     expect(parseRouteRecord(JSON.stringify(leafRound))).toEqual(leafRound);
-    expect(
-      parseRouteRecord(JSON.stringify({ ...leafRound, entry: { ...entry, host: 1 } })),
-    ).toBeUndefined();
+    expect(parseRouteRecord(JSON.stringify({ ...leafRound, entry: { ...entry, host: 1 } }))).toBeUndefined();
     const ownedEntry = { ...leafRound, entry: { ...entry, host: 1, owner: 1 } };
     expect(parseRouteRecord(JSON.stringify(ownedEntry))).toEqual(ownedEntry);
   });
 
   it('rejects a closed round whose current host has not reached a terminal lifecycle state', () => {
     expect(parseRouteRecord(JSON.stringify({ ...routeRecord, phase: 'closed' }))).toBeUndefined();
-    expect(parseRouteRecord(JSON.stringify({
-      ...routeRecord,
-      phase: 'closed',
-      hosts: { ...routeRecord.hosts, 2: 'admitted' },
-    }))).toBeUndefined();
+    expect(
+      parseRouteRecord(
+        JSON.stringify({
+          ...routeRecord,
+          phase: 'closed',
+          hosts: { ...routeRecord.hosts, 2: 'admitted' },
+        }),
+      ),
+    ).toBeUndefined();
   });
 
   it('rejects reroutes without a matching latest fallback movement', () => {
@@ -298,10 +356,22 @@ describe('routed repair durable record parsers', () => {
 
   it('fails closed on malformed receipts, existing-task bindings without ids, and invalid obligation branches', () => {
     expect(parseRouteRecord(JSON.stringify({ ...routeRecord, receipt: { laps: 'x' } }))).toBeUndefined();
-    expect(parseRouteRecord(JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, lapz: {} } }))).toBeUndefined();
-    expect(parseRouteRecord(JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, extra: true } }))).toBeUndefined();
-    expect(parseRouteRecord(JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, laps: { build_review: 1 } } }))).toBeUndefined();
-    expect(parseRouteRecord(JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, taskless: { build_review: 1 } } }))).toBeUndefined();
+    expect(
+      parseRouteRecord(JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, lapz: {} } })),
+    ).toBeUndefined();
+    expect(
+      parseRouteRecord(JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, extra: true } })),
+    ).toBeUndefined();
+    expect(
+      parseRouteRecord(
+        JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, laps: { build_review: 1 } } }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseRouteRecord(
+        JSON.stringify({ ...routeRecord, receipt: { ...routeRecord.receipt, taskless: { build_review: 1 } } }),
+      ),
+    ).toBeUndefined();
 
     const existingWithoutTaskIds = structuredClone(routeRecord);
     const existing = existingWithoutTaskIds.items[0]! as Record<string, unknown>;
@@ -365,17 +435,54 @@ describe('routed repair durable record parsers', () => {
     const mismatched = structuredClone(routeRecord);
     (mismatched.outbox[0]!.event as Record<string, unknown>).eventId = 'other-event';
     expect(parseRouteRecord(JSON.stringify(mismatched))).toBeUndefined();
-    expect(parseRevalidationQueueRecord(JSON.stringify({
-      generation: 1,
-      entries: [],
-      outbox: [{ eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z', event: { type: 'child_revalidated' } }],
-    }))).toBeUndefined();
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({
+          generation: 1,
+          entries: [],
+          outbox: [
+            { eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z', event: { type: 'child_revalidated' } },
+          ],
+        }),
+      ),
+    ).toBeUndefined();
   });
 
   // Covers: task:28
   it('parses valid repair markers and revalidation queues', () => {
     expect(parseRepairMarker(JSON.stringify({ host: 2, roundId: 'r1' }))).toEqual({ host: 2, roundId: 'r1' });
-    expect(parseRevalidationQueueRecord(JSON.stringify({
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({
+          generation: 3,
+          entries: [
+            {
+              child: 2,
+              position: 2,
+              closureSha: 'a'.repeat(40),
+              gates: ['test_suite'],
+              replay: { oldParent: 'b'.repeat(40), newParent: 'c'.repeat(40) },
+              state: 'queued',
+            },
+            {
+              child: 4,
+              position: 4,
+              closureSha: 'd'.repeat(40),
+              gates: ['acceptance_specs', 'build_review'],
+              replay: { oldParent: 'e'.repeat(40), newParent: 'f'.repeat(40) },
+              state: 'queued',
+            },
+          ],
+          outbox: [
+            {
+              eventId: 'event-2',
+              occurredAt: '2026-10-12T00:00:00.000Z',
+              event: { type: 'child_revalidated', eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z' },
+            },
+          ],
+        }),
+      ),
+    ).toEqual({
       generation: 3,
       entries: [
         {
@@ -395,34 +502,13 @@ describe('routed repair durable record parsers', () => {
           state: 'queued',
         },
       ],
-      outbox: [{
-        eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z',
-        event: { type: 'child_revalidated', eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z' },
-      }],
-    }))).toEqual({
-      generation: 3,
-      entries: [
+      outbox: [
         {
-          child: 2,
-          position: 2,
-          closureSha: 'a'.repeat(40),
-          gates: ['test_suite'],
-          replay: { oldParent: 'b'.repeat(40), newParent: 'c'.repeat(40) },
-          state: 'queued',
-        },
-        {
-          child: 4,
-          position: 4,
-          closureSha: 'd'.repeat(40),
-          gates: ['acceptance_specs', 'build_review'],
-          replay: { oldParent: 'e'.repeat(40), newParent: 'f'.repeat(40) },
-          state: 'queued',
+          eventId: 'event-2',
+          occurredAt: '2026-10-12T00:00:00.000Z',
+          event: { type: 'child_revalidated', eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z' },
         },
       ],
-      outbox: [{
-        eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z',
-        event: { type: 'child_revalidated', eventId: 'event-2', occurredAt: '2026-10-12T00:00:00.000Z' },
-      }],
     });
   });
 
@@ -445,15 +531,33 @@ describe('routed repair durable record parsers', () => {
       state: 'queued',
     };
 
-    expect(parseRevalidationQueueRecord(JSON.stringify({
-      generation: 3, entries: [entry, { ...laterEntry, child: 2 }], outbox: [],
-    }))).toBeUndefined();
-    expect(parseRevalidationQueueRecord(JSON.stringify({
-      generation: 3, entries: [laterEntry, entry], outbox: [],
-    }))).toBeUndefined();
-    expect(parseRevalidationQueueRecord(JSON.stringify({
-      generation: 3, entries: [{ ...entry, closureSha: 'a'.repeat(12) }], outbox: [],
-    }))).toBeUndefined();
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({
+          generation: 3,
+          entries: [entry, { ...laterEntry, child: 2 }],
+          outbox: [],
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({
+          generation: 3,
+          entries: [laterEntry, entry],
+          outbox: [],
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({
+          generation: 3,
+          entries: [{ ...entry, closureSha: 'a'.repeat(12) }],
+          outbox: [],
+        }),
+      ),
+    ).toBeUndefined();
   });
 
   it('rejects queues with an unknown gate or a state other than queued', () => {
@@ -466,16 +570,32 @@ describe('routed repair durable record parsers', () => {
       state: 'queued',
     };
 
-    expect(parseRevalidationQueueRecord(JSON.stringify({
-      generation: 3, entries: [{ ...entry, gates: ['lint-docs'] }], outbox: [],
-    }))).toBeUndefined();
-    expect(parseRevalidationQueueRecord(JSON.stringify({
-      generation: 3, entries: [{ ...entry, state: 'pending' }], outbox: [],
-    }))).toBeUndefined();
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({
+          generation: 3,
+          entries: [{ ...entry, gates: ['lint-docs'] }],
+          outbox: [],
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({
+          generation: 3,
+          entries: [{ ...entry, state: 'pending' }],
+          outbox: [],
+        }),
+      ),
+    ).toBeUndefined();
   });
 
   it('rejects out-of-bounds repair marker hosts and queue entries without a closure SHA', () => {
     expect(parseRepairMarker(JSON.stringify({ host: MAX_CHILD_ID + 1, roundId: 'r1' }))).toBeUndefined();
-    expect(parseRevalidationQueueRecord(JSON.stringify({ generation: 1, entries: [{ child: 1, position: 1, state: 'queued' }], outbox: [] }))).toBeUndefined();
+    expect(
+      parseRevalidationQueueRecord(
+        JSON.stringify({ generation: 1, entries: [{ child: 1, position: 1, state: 'queued' }], outbox: [] }),
+      ),
+    ).toBeUndefined();
   });
 });
