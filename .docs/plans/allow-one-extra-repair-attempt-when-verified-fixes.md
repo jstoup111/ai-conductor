@@ -594,3 +594,30 @@ All 42 criteria have explicit local proof in the task checks. The feature uses t
 **Done when:**
 - adr-2026-12-12-verified-progress-extension decision 4 is satisfied by this task.
 - The repair for task rem-as-built-R16-4 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-S1.1-review-revision: conductor.ts verifiedRepairForPending (~:5927): take reviewedRevision from the persisted gate verdict/comparison identity, which is the review-time HEAD stamped in step-runners.ts:1541/1728, instead of currentCommitSha after the appended-plan commit (~:6537). At flat BUILD dispatch, qualifyVerifiedRepairGrant/admissionEvidenceIsCurrent (~:13413) must accept HEAD when it equals the reviewed revision or descends from it only through the engine's own plan-record commit. Add a Conductor-level test that drives a fake provider through an exhausted prd_audit with an appended-plan remediation and asserts that one extra BUILD repair dispatches without a manual raise and without stubbing revalidate.
+**Gate:** prd-audit
+**Rationale:** Verified from source: conductor.ts:5927 captures reviewedRevision as HEAD after the 'record appended remediation tasks' plan commit at :6537, while the reviewer stamps the review-time HEAD (step-runners.ts:1541, 1728). The identity check therefore always fails on the appended-plan path. This is conforming implementation drift under ADR adr-2026-12-12-verified-progress-extension decision 3, and task 9 admits it, so the route is BUILD.
+**Criterion:** S1.1
+**Parent task:** 9
+**Done when:**
+- [test] S1.1 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-S1.1-review-revision is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-S2.1-admission-coverage: Add Conductor-level tests (no stubbed revalidate callback) for both prd_audit-first and as-built-first exhaustion with an appended-plan remediation. Each test asserts that the persisted pending repair carries verifiedRepair with the review-time reviewedRevision, the complete defect set and the exact planned tasks. Also assert that a verdict re-run at a different revision is rejected as stale evidence.
+**Gate:** prd-audit
+**Rationale:** This is the same admission defect as S1.1, viewed from task 8's binding criteria: the persisted pending repair never receives verifiedRepair on the appended-plan path for either gate. The fix belongs to rem-S1.1-review-revision. Task 8 still owes Conductor-level coverage for both gates, because verified-repair-dispatch.test.ts stubs the grant.
+**Criterion:** S2.1
+**Parent task:** 8
+**Done when:**
+- [test] S2.1 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-S2.1-admission-coverage is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-S6.1-routed-freshness: conductor.ts admissionEvidenceIsCurrent (~:13413-13421): for routed-host settlement, check freshness against the retained reviewed leaf branch identity recorded on the routed round receipt (the leaf branch tip still equals the admission's reviewedRevision, plus any engine plan-record commit) instead of the checked-out host HEAD. Keep the existing dispatch-host ownership check and the verdict/finding equality checks. Add a Conductor-level routed test in which a lower host whose child tip differs from the leaf settles exactly one grant, and in which a changed leaf revision is still refused.
+**Gate:** prd-audit
+**Rationale:** Verified from source: admissionEvidenceIsCurrent (conductor.ts:13420) compares currentCommitSha to baseline.reviewedRevision. For a routed-host child, region entry has already checked out that host's child tip, so the comparison rejects a valid grant. This is implementation drift within ADR decision 3 freshness and is admitted by task 12, so the route is BUILD.
+**Criterion:** S6.1
+**Parent task:** 12
+**Done when:**
+- [test] S6.1 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-S6.1-routed-freshness is committed and its targeted tests pass.
