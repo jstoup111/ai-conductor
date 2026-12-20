@@ -136,6 +136,34 @@ describe('executor broker', () => {
     expect(meterHandler.handle).toHaveBeenCalledWith(instrument);
   });
 
+  it('acquires no projection resources from a decision that arrives after close', async () => {
+    const channel = pair();
+    const acceptedChildren = new Set<string>();
+    const attachFeatureOtelVisualizer = vi.fn(() => () => {});
+    const instrumentHost = { forDispatch: vi.fn(() => ({ handle: vi.fn(), close: vi.fn() })) };
+    const broker = createExecutorBroker({
+      rateLimitEpisode: createRateLimitEpisode({ now: () => 1_000 }),
+      providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+      worktreeLifecycle: new WorktreeLifecycleQueue(),
+      rootEvents: new ConductorEventEmitter(),
+      featureLogFor: () => () => {},
+      attachFeatureOtelVisualizer,
+      instrumentHost: instrumentHost as never,
+      acceptedChildren,
+    });
+    const attachment = broker.attach('feature', channel.supervisor, {
+      engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+    });
+    await attachment.close();
+
+    expect(attachment.confirmOtelProjection?.()).toBe(false);
+    attachment.useSupervisorOtel?.();
+
+    expect(acceptedChildren).not.toContain('feature');
+    expect(instrumentHost.forDispatch).not.toHaveBeenCalled();
+    expect(attachFeatureOtelVisualizer).not.toHaveBeenCalled();
+  });
+
   it.each(['token-unavailable', 'identity-read-failed', 'worktree-write-failed', 'resolver-absent'] as const)(
     'relays a child %s co-author skip once on its feature bus',
     (reason) => {
@@ -282,6 +310,91 @@ describe('executor broker', () => {
     fixture.episode.enter(2_000);
     channel.flush();
     expect(proxy.active()).toBe(true);
+  });
+
+  function visualizedBroker(detach: () => Promise<void>, detachRenderer = vi.fn()) {
+    const episode = createRateLimitEpisode({ now: () => 1_000 });
+    const log = vi.fn();
+    const broker = createExecutorBroker({
+      rateLimitEpisode: episode,
+      providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+      worktreeLifecycle: new WorktreeLifecycleQueue(),
+      rootEvents: new ConductorEventEmitter(),
+      featureLogFor: () => () => {},
+      attachFeatureOtelVisualizer: () => detach,
+      attachFeatureEventRenderer: () => detachRenderer,
+      log,
+    });
+    return { broker, episode, log };
+  }
+
+  it('stops broadcasting to an exited child even while its teardown is already in progress', () => {
+    const { broker, episode } = visualizedBroker(() => new Promise<void>(() => {}));
+    const channel = pair();
+    const received: unknown[] = [];
+    channel.child.on('message', (message) => {
+      received.push(message);
+    });
+    const attachment = broker.attach('feature', channel.supervisor, {
+      engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+    });
+    channel.flush();
+    void attachment.close();
+    void attachment.drainAfterExit?.(1_000);
+    received.length = 0;
+
+    episode.enter(2_000);
+    channel.flush();
+
+    expect(received).toEqual([]);
+  });
+
+  it('shares one drain across repeated calls and settles it when teardown rejects', async () => {
+    vi.useFakeTimers();
+    try {
+      const { broker } = visualizedBroker(() => Promise.reject(new Error('detach failed')));
+      const channel = pair();
+      const attachment = broker.attach('feature', channel.supervisor, {
+        engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+      });
+      const first = attachment.drainAfterExit?.(10);
+      const second = attachment.drainAfterExit?.(10);
+      expect(second).toBe(first);
+      const settled = expect(first).rejects.toThrow('detach failed');
+
+      await vi.advanceTimersByTimeAsync(10);
+
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fully detaches a rejecting visualizer and settles a pending drain when the exited channel disconnects', async () => {
+    const detachVisualizer = vi.fn(() => Promise.reject(new Error('detach failed')));
+    const detachRenderer = vi.fn();
+    const { broker, log } = visualizedBroker(detachVisualizer, detachRenderer);
+    const channel = pair();
+    const attachment = broker.attach('feature', channel.supervisor, {
+      engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+    });
+    const drain = attachment.drainAfterExit?.(60_000);
+
+    channel.supervisor.emit('disconnect');
+
+    await expect(drain).rejects.toThrow('detach failed');
+    // The caller that owns the drain reports its rejection; broker disconnect
+    // only settles it. The finally path releases every other attachment
+    // resource, and a repeated close retains the shared rejected promise.
+    expect(log).not.toHaveBeenCalled();
+    expect(detachVisualizer).toHaveBeenCalledTimes(1);
+    expect(detachRenderer).toHaveBeenCalledTimes(1);
+    const repeatedClose = attachment.close();
+    await expect(repeatedClose).rejects.toThrow('detach failed');
+    expect(detachVisualizer).toHaveBeenCalledTimes(1);
+    expect(detachRenderer).toHaveBeenCalledTimes(1);
+    broker.abortAll();
+    expect(detachRenderer).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a child rate-limit clear when the supervisor aborts all executors', async () => {

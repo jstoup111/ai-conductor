@@ -237,9 +237,9 @@ describe('child feature executor dispatch lifecycle', () => {
     await expect(execution).resolves.toEqual(outcome);
     expect(executor.runningChildren()).toEqual([]);
     expect(executor.requestYield('a')).toBe(false);
-    // The only post-outcome message is the visualizer-closed stop; a finished
-    // child never receives a yield.
-    expect(sent.slice(2)).toEqual([{ kind: 'stop', reason: 'supervisor visualizer closed' }]);
+    // Exit closes the child-side send boundary. A finished child receives
+    // neither a yield nor the visualizer-close acknowledgement.
+    expect(sent.slice(2)).toEqual([]);
   });
 
   // Covers: task:3
@@ -729,6 +729,150 @@ describe('child feature executor dispatch lifecycle', () => {
     await vi.waitFor(() => expect(kills).toEqual(['SIGTERM']));
     await expect(execution).resolves.toEqual(firstOutcome);
     expect(log).toHaveBeenCalledWith(`[executor ${order.slug}] ignored duplicate outcome`);
+  });
+
+  function drainingChildFixture(
+    dir: string,
+    options: {
+      drain?: () => Promise<void>;
+      log?: (line: string) => void;
+      readOomEvidence?: () => Promise<{ kind: 'none' }>;
+      rootEvents?: ConductorEventEmitter;
+    } = {},
+  ) {
+    const messages: Array<(value?: unknown) => void> = [];
+    const sent: unknown[] = [];
+    const calls: string[] = [];
+    let exit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
+    let finishDrain!: () => void;
+    const drain = new Promise<void>((resolve) => {
+      finishDrain = resolve;
+    });
+    const executor = createChildProcessFeatureExecutor({
+      projectRoot: dir,
+      engineDirForOrder: () => `/store/dist-versions/${VERSION}`,
+      supervisorEngineVersionId: VERSION,
+      rootEvents: options.rootEvents ?? new ConductorEventEmitter(),
+      attachBroker: () => ({
+        events: new ConductorEventEmitter(),
+        close() {
+          calls.push('close');
+        },
+        drainAfterExit() {
+          calls.push('drainAfterExit');
+          return options.drain?.() ?? drain;
+        },
+      }),
+      fork: () => ({
+        pid: 702,
+        send(value) {
+          sent.push(value);
+          return true;
+        },
+        on(event, listener) {
+          if (event === 'message') messages.push(listener);
+          return this;
+        },
+        once(_event, listener) {
+          exit = listener;
+          return this;
+        },
+        kill() {
+          return true;
+        },
+      }),
+      teardownTimeoutMs: 1,
+      ...(options.readOomEvidence === undefined ? {} : { readOomEvidence: options.readOomEvidence }),
+      ...(options.log === undefined ? {} : { log: options.log }),
+    });
+    return {
+      executor,
+      messages,
+      sent,
+      calls,
+      exit: (...args: Parameters<NonNullable<typeof exit>>) => exit?.(...args),
+      finishDrain,
+    };
+  }
+
+  it('leaves teardown to the post-exit drain when an outcome arrives after the child exited', async () => {
+    root = await mkdtemp(join(tmpdir(), 'child-executor-'));
+    const fixture = drainingChildFixture(root);
+    const lateOutcome = { slug: order.slug, status: 'done' as const, reason: 'finished' };
+
+    const execution = fixture.executor.execute(order);
+    await vi.waitFor(() => expect(fixture.messages).toHaveLength(1));
+    fixture.messages[0]!({ kind: 'hello', protocolVersion: 1, engineVersionId: VERSION });
+    await vi.waitFor(() => expect(fixture.sent).toHaveLength(1));
+    fixture.exit(0, null);
+    await vi.waitFor(() => expect(fixture.calls).toEqual(['drainAfterExit']));
+    fixture.messages[0]!({ kind: 'outcome', outcome: lateOutcome });
+    await Promise.resolve();
+
+    // Closing here would detach the broker before telemetry queued behind the
+    // outcome is delivered; the stop message would target a dead process.
+    expect(fixture.calls).toEqual(['drainAfterExit']);
+    expect(fixture.sent).toHaveLength(1);
+    fixture.finishDrain();
+    await expect(execution).resolves.toEqual(lateOutcome);
+  });
+
+  it('attributes no heap-exhaustion death when the outcome was queued behind a SIGABRT exit', async () => {
+    root = await mkdtemp(join(tmpdir(), 'child-executor-'));
+    const rootEvents = new ConductorEventEmitter();
+    const attributions: unknown[] = [];
+    rootEvents.on('process_death_attributed', (event) => {
+      attributions.push(event);
+    });
+    const fixture = drainingChildFixture(root, { rootEvents });
+    const queuedOutcome = { slug: order.slug, status: 'done' as const, reason: 'finished' };
+
+    const execution = fixture.executor.execute(order);
+    await vi.waitFor(() => expect(fixture.messages).toHaveLength(1));
+    fixture.messages[0]!({ kind: 'hello', protocolVersion: 1, engineVersionId: VERSION });
+    await vi.waitFor(() => expect(fixture.sent).toHaveLength(1));
+    fixture.exit(134, 'SIGABRT');
+    await vi.waitFor(() => expect(fixture.calls).toEqual(['drainAfterExit']));
+    fixture.messages[0]!({ kind: 'outcome', outcome: queuedOutcome });
+    fixture.finishDrain();
+
+    await expect(execution).resolves.toEqual(queuedOutcome);
+    expect(attributions).toEqual([]);
+  });
+
+  it('retires the broker port before awaiting death attribution for an unexpected kill', async () => {
+    root = await mkdtemp(join(tmpdir(), 'child-executor-'));
+    let finishAttribution!: () => void;
+    const attribution = new Promise<{ kind: 'none' }>((resolve) => {
+      finishAttribution = () => resolve({ kind: 'none' });
+    });
+    const fixture = drainingChildFixture(root, { readOomEvidence: () => attribution });
+
+    const execution = fixture.executor.execute(order);
+    await vi.waitFor(() => expect(fixture.messages).toHaveLength(1));
+    fixture.exit(null, 'SIGKILL');
+
+    // Attribution is still pending, yet the port is already out of service.
+    await vi.waitFor(() => expect(fixture.calls).toEqual(['drainAfterExit']));
+    finishAttribution();
+    fixture.finishDrain();
+    await expect(execution).resolves.toMatchObject({ status: 'error', reason: expect.stringContaining('SIGKILL') });
+  });
+
+  it('completes the dispatch and logs when broker teardown fails during the post-exit drain', async () => {
+    root = await mkdtemp(join(tmpdir(), 'child-executor-'));
+    const log = vi.fn();
+    const fixture = drainingChildFixture(root, {
+      drain: () => Promise.reject(new Error('visualizer detach failed')),
+      log,
+    });
+
+    const execution = fixture.executor.execute(order);
+    await vi.waitFor(() => expect(fixture.messages).toHaveLength(1));
+    fixture.exit(0, null);
+
+    await expect(execution).resolves.toMatchObject({ status: 'error' });
+    expect(log).toHaveBeenCalledWith(`[executor ${order.slug}] broker teardown failed: visualizer detach failed`);
   });
 
   it('fans a stop request to every live child, then SIGKILLs survivors only after the scaled shutdown budget', async () => {

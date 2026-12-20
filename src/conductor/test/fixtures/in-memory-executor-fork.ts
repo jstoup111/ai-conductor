@@ -157,6 +157,12 @@ class InMemoryForkedExecutor implements ForkedExecutor {
   kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
     this.onChildKill?.(signal);
     this.exit(null, signal);
+    // A real forked child closes its IPC channel as it terminates.  The
+    // supervisor deliberately treats exit and disconnect as separate events
+    // so it can drain messages already accepted by Node; this fixture models
+    // their normal ordering while dedicated parity fixtures cover a missing
+    // disconnect.
+    this.port.disconnect?.();
     return true;
   }
 

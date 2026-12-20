@@ -42,6 +42,11 @@ export interface ExecutorBrokerAttachment {
   events: ConductorEventEmitter;
   /** Stops optional visualizers before the supervisor publishes dispatch end. */
   close(): void | Promise<void>;
+  /**
+   * Stops supervisor-to-child coordination while allowing already-queued child
+   * telemetry to arrive until IPC disconnect (or the bounded fallback).
+   */
+  drainAfterExit?(timeoutMs: number): Promise<void>;
   confirmOtelProjection?(): boolean;
   useSupervisorOtel?(): void;
 }
@@ -99,7 +104,11 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       const pendingWorktreeAcquires = new Map<string, { cancelled: boolean }>();
       let closed = false;
       let detached = false;
+      let portDead = false;
       let closePromise: Promise<void> | undefined;
+      let drainTimer: ReturnType<typeof setTimeout> | undefined;
+      let drainPromise: Promise<void> | undefined;
+      let followClose: ((closing: Promise<void>) => void) | undefined;
       let childReadyForSupervisorEvents = false;
       const pendingSupervisorRendererErrors: ConductorEvent[] = [];
       const featureEvents = createForwardingFeatureEventEmitter(deps.rootEvents, slug);
@@ -107,7 +116,7 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       // visualizer failure on the existing IPC event spine for persistence.
       const persistSupervisorRendererError = (event: ConductorEvent) => {
         if (event.type === 'renderer_error') {
-          if (childReadyForSupervisorEvents) {
+          if (childReadyForSupervisorEvents && !portDead) {
             port.send({ kind: 'event', scope: 'feature', payload: event });
           } else {
             pendingSupervisorRendererErrors.push(event);
@@ -128,8 +137,11 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       // meter host; records only follow feature events, which are sent after
       // the confirmation.
       const pendingMeterMessages: Array<Extract<ExecutorMessage, { kind: 'meter' }>> = [];
+      // A projection decision can arrive after close (a late child message).
+      // Close has already released everything it knows about, so nothing
+      // acquired afterwards would ever be released: refuse it.
       const attachSupervisorVisualizer = () => {
-        if (detachFeatureOtelVisualizer || otelProjectionAccepted || engineVersionId === undefined) return;
+        if (detached || detachFeatureOtelVisualizer || otelProjectionAccepted || engineVersionId === undefined) return;
         detachFeatureOtelVisualizer = deps.attachFeatureOtelVisualizer?.(
           {
             slug,
@@ -142,7 +154,7 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
         );
       };
       const confirmOtelProjection = () => {
-        if (!deps.instrumentHost) return false;
+        if (detached || !deps.instrumentHost) return false;
         otelProjectionAccepted = true;
         deps.acceptedChildren?.add(slug);
         meterHandler = deps.instrumentHost.forDispatch(slug);
@@ -150,7 +162,9 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
         pendingMeterMessages.length = 0;
         return true;
       };
-      const respond = (requestId: string, result: unknown) => port.send({ kind: 'response', requestId, result });
+      const respond = (requestId: string, result: unknown) => {
+        if (!portDead) port.send({ kind: 'response', requestId, result });
+      };
       const release = () => {
         for (const window of windows.values()) window.close();
         windows.clear();
@@ -314,6 +328,10 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
           return;
         }
         const message = parsed.message;
+        // After child exit, only queued telemetry remains eligible.  A late
+        // hello or request must not restart outbound coordination or mutate
+        // supervisor state for a dead process.
+        if (portDead && (message.kind === 'hello' || message.kind === 'request')) return;
         if (detached) {
           if (message.kind === 'request') void request(message.requestId, message.method, message.params);
           return;
@@ -343,25 +361,70 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       const close = (reason = 'executor broker aborted'): Promise<void> => {
         if (closePromise) return closePromise;
         closePromise = (async () => {
+          if (drainTimer) clearTimeout(drainTimer);
           abortCoordination(reason);
           detached = true;
-          await detachFeatureOtelVisualizer?.();
-          meterHandler?.close();
-          pendingMeterMessages.length = 0;
-          deps.acceptedChildren?.delete(slug);
-          featureEvents.off('renderer_error', persistSupervisorRendererError);
-          detachFeatureEventRenderer?.();
-          ports.delete(port);
-          attachments.delete(abortCoordination);
+          try {
+            await detachFeatureOtelVisualizer?.();
+          } finally {
+            // Teardown of the optional visualizer is fallible, but it cannot
+            // retain this attachment or its listeners after close settles.
+            // Keep the rejected close promise authoritative while completing
+            // the rest of the synchronous deregistration work.
+            meterHandler?.close();
+            pendingMeterMessages.length = 0;
+            deps.acceptedChildren?.delete(slug);
+            featureEvents.off('renderer_error', persistSupervisorRendererError);
+            detachFeatureEventRenderer?.();
+            ports.delete(port);
+            attachments.delete(abortCoordination);
+          }
         })();
+        // A pending drain settles exactly as teardown does, including when an
+        // asynchronous visualizer detach rejects.
+        followClose?.(closePromise);
+        followClose = undefined;
         return closePromise;
       };
+      const drainAfterExit = (timeoutMs: number): Promise<void> => {
+        // Process exit makes every outbound IPC operation invalid, but Node
+        // may still deliver messages it accepted immediately before exit.
+        // Retire the port synchronously, even when teardown is already in
+        // progress, and keep the inbound feature bus attached until the
+        // channel closes.
+        if (!portDead) {
+          portDead = true;
+          ports.delete(port);
+          abortCoordination('executor process exited');
+        }
+        if (closePromise) return closePromise;
+        drainPromise ??= new Promise<void>((resolve, reject) => {
+          followClose = (closing) => {
+            void closing.then(resolve, reject);
+          };
+          drainTimer = setTimeout(() => {
+            // The drain promise carries any teardown failure to its caller.
+            close('executor telemetry drain timed out').catch(() => {});
+          }, timeoutMs);
+        });
+        return drainPromise;
+      };
       port.on('message', onMessage);
-      port.on('disconnect', () => close('executor supervisor channel disconnected'));
+      port.on('disconnect', () => {
+        // The executor exit path awaits and reports drain failures. This
+        // listener only settles an active drain when Node closes IPC.
+        void close('executor supervisor channel disconnected').catch(() => {});
+      });
       attachments.add(abortCoordination);
       broadcastState();
       if (!deps.instrumentHost) attachSupervisorVisualizer();
-      return { events: featureEvents, close, confirmOtelProjection, useSupervisorOtel: attachSupervisorVisualizer };
+      return {
+        events: featureEvents,
+        close,
+        drainAfterExit,
+        confirmOtelProjection,
+        useSupervisorOtel: attachSupervisorVisualizer,
+      };
     },
     abortAll() {
       for (const abortCoordination of [...attachments]) abortCoordination('executor broker aborted');
