@@ -566,7 +566,7 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
           : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
       const boundGrant =
         verifiedRepairGrant !== undefined &&
-        !grantMatchesVerifiedRepairSettlement({
+        grantMatchesVerifiedRepairSettlement({
           ledger,
           receiptId: settlementId,
           charges: Object.fromEntries(
@@ -584,7 +584,10 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         ledger,
         unsettledRecord,
         input.budgets,
-        boundGrant ? undefined : verifiedRepairGrant,
+        // A revalidated grant is eligible for this settlement only after its
+        // receipt, tasks, baseline and admission revision have all matched
+        // the record read under this lease.
+        boundGrant ? verifiedRepairGrant : undefined,
       );
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {
