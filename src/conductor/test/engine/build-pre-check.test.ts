@@ -188,6 +188,38 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     expect(miss).not.toContain('passing output');
   });
 
+  // Covers: task:7
+  it('bounds every complete-reporting failure record without splitting Unicode output', async () => {
+    const commands = Array.from({ length: 8 }, (_, index) => `${index}${'x'.repeat(127)}`);
+    const runner = vi.fn(async (command: string) => {
+      const index = commands.indexOf(command);
+      throw Object.assign(new Error('failed'), {
+        exitCode: 1,
+        stdout: index % 2 === 0 ? `${'😀'.repeat(200)}\nlast ${index}` : '',
+        stderr: index % 2 === 0 ? `${'界'.repeat(200)}\nerror ${index}` : '',
+      });
+    });
+
+    const miss = await runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        pre_check: commands.map((command) => ({ command })),
+      },
+      runner,
+    );
+
+    expect(miss).not.toBeNull();
+    expect(Buffer.byteLength(miss!, 'utf8')).toBeLessThanOrEqual(4096);
+    expect(Buffer.from(miss!, 'utf8').toString('utf8')).toBe(miss);
+    for (const [index, command] of commands.entries()) {
+      expect(miss).toContain(`${index + 1}. \`${command}\` nonzero_exit`);
+    }
+    expect(miss).toContain('output tail:\n');
+    expect(miss).toContain('error 6');
+  });
+
   // Covers: task:5
   it('keeps default and explicitly disabled pre-checks fail-fast with the original reason', async () => {
     const calls: string[] = [];

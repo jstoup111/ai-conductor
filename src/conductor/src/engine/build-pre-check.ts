@@ -13,10 +13,26 @@ import { resolve } from 'node:path';
 export const BUILD_PRE_CHECK_FAILED_PREFIX = 'test_suite pre-check failed:';
 
 const OUTPUT_TAIL_LINES = 40;
+const OUTPUT_TAIL_BYTES = 256;
+const OUTPUT_TAIL_TRUNCATION = '…';
 
 function outputTail(stdout: string, stderr: string): string {
   const lines = `${stdout}\n${stderr}`.split('\n').filter((line) => line.trim() !== '');
-  return lines.slice(-OUTPUT_TAIL_LINES).join('\n');
+  return truncateUtf8(lines.slice(-OUTPUT_TAIL_LINES).join('\n'), OUTPUT_TAIL_BYTES);
+}
+
+function truncateUtf8(value: string, maximumBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maximumBytes) return value;
+  const indicatorBytes = Buffer.byteLength(OUTPUT_TAIL_TRUNCATION, 'utf8');
+  let result = '';
+  let bytes = 0;
+  for (const codePoint of Array.from(value).reverse()) {
+    const codePointBytes = Buffer.byteLength(codePoint, 'utf8');
+    if (bytes + codePointBytes + indicatorBytes > maximumBytes) break;
+    result = `${codePoint}${result}`;
+    bytes += codePointBytes;
+  }
+  return `${OUTPUT_TAIL_TRUNCATION}${result}`;
 }
 
 interface ReportedPreCheckFailure {
@@ -28,7 +44,7 @@ function formatReportedPreCheckFailures(failures: readonly ReportedPreCheckFailu
   return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${failures.length} failures:\n${failures
     .map(({ position, failure }) => {
       const tail = outputTail(failure.stdout, failure.stderr);
-      return `${position}. \`${failure.command}\` (${failure.cwd}) ${failure.reason}; output tail:\n${tail}`;
+      return `${position}. \`${failure.command}\` ${failure.reason}; output tail:\n${tail}`;
     })
     .join('\n')}`;
 }
