@@ -1126,9 +1126,9 @@ export async function assembleBuildReviewInputs(
     if (!/\.[cm]?[jt]sx?$/.test(file.path)) continue;
     const text = sourceFile.value;
     const references = [
-      ...text.matchAll(/\b(?:import|export)\s+(?:[^'\"]*?\s+from\s+)?['\"](\.[^'\"]+)['\"]/g),
-      ...text.matchAll(/\bimport\s*\(\s*['\"](\.[^'\"]+)['\"]\s*\)/g),
-      ...text.matchAll(/\brequire\s*\(\s*['\"](\.[^'\"]+)['\"]\s*\)/g),
+      ...text.matchAll(/\b(?:import|export)\s+(?:[^'\"]*?\s+from\s+)?['\"]([^'\"]+)['\"]/g),
+      ...text.matchAll(/\bimport\s*\(\s*['\"]([^'\"]+)['\"]\s*\)/g),
+      ...text.matchAll(/\brequire\s*\(\s*['\"]([^'\"]+)['\"]\s*\)/g),
     ]
       .map((match) => match[1]!)
       .sort();
@@ -1136,6 +1136,15 @@ export async function assembleBuildReviewInputs(
     const dependencies: string[] = [];
     let complete = true;
     for (const reference of references) {
+      // Only relative module references have a pinned-tree resolver here.
+      // An alias or package specifier may name a project dependency, but
+      // treating it as an empty dependency set would incorrectly permit a
+      // replay carry when that dependency changes.  Keep the fingerprint
+      // absent until a resolver can prove and hash that mapping.
+      if (!reference.startsWith('.')) {
+        complete = false;
+        break;
+      }
       const base = posix.normalize(posix.join(dirname(file.path), reference));
       if (base === '..' || base.startsWith('../') || base.startsWith('/')) {
         complete = false;

@@ -23,6 +23,8 @@ import { buildReviewAdjudicationSourceId } from '../../src/engine/build-review-a
 import { readBuildReviewAdjudicationArtifactFacts } from '../../src/engine/conductor.js';
 import { writeBuildReviewBranchArtifact } from '../../src/engine/build-review-artifacts.js';
 import { parseBuildReviewLapId } from '../../src/engine/build-review-domain.js';
+import { assembleBuildReviewInputs } from '../../src/engine/build-review-inputs.js';
+import type { GitRunner } from '../../src/engine/rebase.js';
 import {
   decideBuildReviewReviewScope,
   settledBuildReviewHunks,
@@ -745,6 +747,51 @@ function scopeInput(headSha: string, mergeBase = 'base', dependencyFingerprint =
   };
 }
 
+async function aliasDependencyInput(headSha: string, dependencyBytes: string, mergeBase: string) {
+  const consumer = ["import { helper } from '@app/helper';", 'export const scope = helper();'].join('\n');
+  const diff = [
+    'diff --git a/src/consumer.ts b/src/consumer.ts',
+    'new file mode 100644',
+    '--- /dev/null',
+    '+++ b/src/consumer.ts',
+    '@@ -0,0 +1,2 @@',
+    "+import { helper } from '@app/helper';",
+    '+export const scope = helper();',
+    'diff --git a/src/alias-target.ts b/src/alias-target.ts',
+    '@@ -1 +1 @@',
+    '-export const helper = () => 1;',
+    `+${dependencyBytes.trim()}`,
+  ].join('\n');
+  const git: GitRunner = async (args) => {
+    if (args[0] === 'remote') return { exitCode: 0, stdout: 'origin\n', stderr: '' };
+    if (args[0] === 'symbolic-ref') return { exitCode: 0, stdout: 'refs/remotes/origin/main\n', stderr: '' };
+    if (args[0] === 'ls-remote') return { exitCode: 0, stdout: 'base-tip\trefs/heads/main\n', stderr: '' };
+    if (args[0] === 'rev-parse') {
+      return { exitCode: 0, stdout: args[1] === 'HEAD' ? `${headSha}\n` : 'base-tip\n', stderr: '' };
+    }
+    if (args[0] === 'merge-base') return { exitCode: 0, stdout: `${mergeBase}\n`, stderr: '' };
+    if (args[0] === 'ls-tree') return { exitCode: 0, stdout: '', stderr: '' };
+    if (args[0] === 'diff') {
+      return args.includes('--name-status')
+        ? { exitCode: 0, stdout: 'A\0src/consumer.ts\0M\0src/alias-target.ts\0', stderr: '' }
+        : { exitCode: 0, stdout: diff, stderr: '' };
+    }
+    if (args[0] === 'show') {
+      if (args[1] === `${headSha}:plan.md`) return { exitCode: 0, stdout: '# Plan\n', stderr: '' };
+      if (args[1] === `${headSha}:src/consumer.ts`) return { exitCode: 0, stdout: consumer, stderr: '' };
+      if (args[1] === `${headSha}:src/alias-target.ts`) return { exitCode: 0, stdout: dependencyBytes, stderr: '' };
+      return { exitCode: 128, stdout: '', stderr: 'missing fixture blob' };
+    }
+    return { exitCode: 1, stdout: '', stderr: `unexpected git command: ${args.join(' ')}` };
+  };
+  return assembleBuildReviewInputs(git, 'plan.md', {
+    inspectTestSuite: async () => ({
+      status: 'CURRENT',
+      evidence: { provenanceHeadSha: headSha, outcome: 'PASS' } as never,
+    }),
+  });
+}
+
 function scopeRunner(dir: string, events?: ConductorEventEmitter) {
   const runner = new DefaultStepRunner(provider, 'scope-runner', dir, {
     events,
@@ -772,7 +819,7 @@ function scopeRunner(dir: string, events?: ConductorEventEmitter) {
   return runner;
 }
 
-async function runScopeLap(runner: DefaultStepRunner, input: ReturnType<typeof scopeInput>) {
+async function runScopeLap(runner: DefaultStepRunner, input: { sourceSnapshot: unknown }) {
   return (
     runner as unknown as {
       runRubricBuildReview(inputs: unknown, config: unknown, tier: 'S'): Promise<unknown>;
@@ -1864,6 +1911,45 @@ describe('build_review runner scope decisions', () => {
     } finally {
       await rm(unchangedDir, { recursive: true, force: true });
       await rm(changedDir, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:9
+  it('resubmits an unchanged hunk after an alias-imported dependency changes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'build-review-runner-alias-dependency-'));
+    try {
+      const runner = scopeRunner(dir);
+      const before = await aliasDependencyInput('alias-before', 'export const helper = () => 1;\n', 'base-before');
+      const after = await aliasDependencyInput('alias-after', 'export const helper = () => 2;\n', 'base-after');
+
+      await expect(runScopeLap(runner, before)).resolves.toMatchObject({ success: true });
+      await mkdir(join(dir, '.pipeline', 'gates'), { recursive: true });
+      await writeFile(
+        join(dir, '.pipeline', 'gates', 'rebase.json'),
+        JSON.stringify({
+          satisfied: true,
+          checkedAt: 1,
+          rebaseOperation: {
+            id: 'alias-dependency-drift',
+            status: 'applied',
+            transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+            replay: { preRebaseHead: 'alias-before' },
+          },
+        }),
+        'utf8',
+      );
+
+      await expect(runScopeLap(runner, after)).resolves.toMatchObject({ success: true });
+
+      const scope = JSON.parse(await readFile(artifactPath(dir, 'alias-after'), 'utf8')).reviewScope;
+      expect(scope).toMatchObject({
+        mode: 'full',
+        reason: 'merge-base-changed',
+        deltaHunks: expect.arrayContaining([expect.objectContaining({ path: 'src/consumer.ts' })]),
+      });
+      expect(scope.carriedHunks).toBeUndefined();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
