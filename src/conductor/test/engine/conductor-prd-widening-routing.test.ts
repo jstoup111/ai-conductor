@@ -1,4 +1,4 @@
-// Covers: task:21, task:25, task:4, task:5, task:6, task:7, task:8, task:15, task:19
+// Covers: task:21, task:25, task:4, task:5, task:6, task:7, task:8, task:13, task:15, task:19
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
