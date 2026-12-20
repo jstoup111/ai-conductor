@@ -1257,7 +1257,10 @@ document cites them, matching the cited-ADR rule.
 
 A reopened review can still run narrower than the whole feature. `build_review` re-judges only
 the unsettled hunks for each rubric; an unbounded hunk match or an unresolved finding without a
-current source forces that rubric's full review. `prd_audit` regrades only the criteria whose
+current source forces that rubric's full review. A hunk settles only when its file's imported
+dependencies are unchanged, and only relative imports in JavaScript or TypeScript sources can be
+resolved and hashed; a hunk in a file with an alias or package import, a non-literal dynamic
+import, or another language is always re-judged. `prd_audit` regrades only the criteria whose
 inputs or dependencies changed, and `architecture_review_as_built` reassesses only the affected
 checks. A narrowed verdict must account for every current unit exactly once; missing,
 duplicate, or foreign units reject the verdict.
