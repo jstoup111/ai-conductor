@@ -309,3 +309,189 @@ Task 1 owns Conductor dispatch and resume. Task 2 owns configuration through adm
 ## Verification
 
 All criteria have scoped behavioral proofs in the task checks. The multi-host handoff uses a real local Git stack. Keep negative permutations at the smallest owning boundary. Aggregate evidence remains with test_suite.
+
+### Task rem-prd-audit-R2.1: Stamp the execution mode on the repair marker (route-types.ts parseRepairMarker/write path), compare it with the route at dispatch, and stop with a route/marker mismatch diagnostic before branch mutation
+**Gate:** prd-audit
+**Rationale:** Implementation gap inside approved Task 2. The ADR already decides that leaf mode is frozen on the route, so no architecture question is open. Nothing stamps an execution discriminator on the repair marker, and nothing compares the marker with the route. Add the discriminator and a mismatch diagnostic that fires before any branch mutation, then cover it with a Conductor-level admission and reload test.
+**Criterion:** S1.3
+**Parent task:** 2
+**Done when:**
+- [test] S1.3 is satisfied by this task.
+- The repair for task rem-prd-audit-R2.1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R2.2: Add a Conductor audit-admission test: leaf mode is written to the route, owner, host and receipt survive a config flip and reload, and inconsistent records produce the mismatch stop
+**Gate:** prd-audit
+**Rationale:** Implementation gap inside approved Task 2. The ADR already decides that leaf mode is frozen on the route, so no architecture question is open. Nothing stamps an execution discriminator on the repair marker, and nothing compares the marker with the route. Add the discriminator and a mismatch diagnostic that fires before any branch mutation, then cover it with a Conductor-level admission and reload test.
+**Criterion:** S1.3
+**Parent task:** 2
+**Done when:**
+- [test] S1.3 is satisfied by this task.
+- The repair for task rem-prd-audit-R2.2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R1.1: Make resolveHostEntryTarget leaf-mode keep the host's own leaf identity (isLeaf false for non-leaf hosts) while checking out the leaf branch, consistent with execution-child.ts
+**Gate:** prd-audit
+**Rationale:** Task 1 owns this. resolveHostEntryTarget at host-region-entry.ts:920 sets isLeaf=true for any leaf-routed host. resolveExecutionChild keeps isLeaf=false, so the two resolvers disagree. The required Conductor.run probe for hosts 1, 3 and the leaf is also missing. This is a conforming implementation fix.
+**Criterion:** S2.1
+**Parent task:** 1
+**Done when:**
+- [test] S2.1 is satisfied by this task.
+- The repair for task rem-prd-audit-R1.1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R1.2: Add a Conductor.run test that dispatches hosts 1, 3 and the leaf, asserting symbolic HEAD at the leaf inside each build, separate per-host gate evidence and unchanged lower refs
+**Gate:** prd-audit
+**Rationale:** Task 1 owns this. resolveHostEntryTarget at host-region-entry.ts:920 sets isLeaf=true for any leaf-routed host. resolveExecutionChild keeps isLeaf=false, so the two resolvers disagree. The required Conductor.run probe for hosts 1, 3 and the leaf is also missing. This is a conforming implementation fix.
+**Criterion:** S2.1
+**Parent task:** 1
+**Done when:**
+- [test] S2.1 is satisfied by this task.
+- The repair for task rem-prd-audit-R1.2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R1.3: In leaf mode, append rem blocks on the leaf exactly once, scope obligation-evidence crediting to the pinned leaf range and submit the original leaf snapshot as review base on resume
+**Gate:** prd-audit
+**Rationale:** Task 1's second done-when is unimplemented. In leaf mode, the code does not yet do three things: append rem blocks on the leaf exactly once, credit obligation evidence only within the pinned leaf range, or use the original leaf snapshot as the review base. A Conductor resume test is also owed.
+**Criterion:** S2.2
+**Parent task:** 1
+**Done when:**
+- [test] S2.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R1.3 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R1.4: Add a Conductor resume test for host 1 that covers leaf dispatch, a single rem-block append, range-scoped evidence crediting and the review base
+**Gate:** prd-audit
+**Rationale:** Task 1's second done-when is unimplemented. In leaf mode, the code does not yet do three things: append rem blocks on the leaf exactly once, credit obligation evidence only within the pinned leaf range, or use the original leaf snapshot as the review base. A Conductor resume test is also owed.
+**Criterion:** S2.2
+**Parent task:** 1
+**Done when:**
+- [test] S2.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R1.4 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R1.5: Add leaf-mode host entry/resume refusals for a dirty or wrong checkout (symbolic-ref on the leaf branch), a divergent pin and a missing prerequisite, each naming host and reason before build, reset or reroute, with Conductor tests
+**Gate:** prd-audit
+**Rationale:** Task 1's third done-when is missing: leaf-mode host entry and resume never refuse a dirty or wrong checkout, a divergent pin or a missing prerequisite. Add those refusals before build, reset or reroute, each naming the host and reason, and test them.
+**Criterion:** S2.3
+**Parent task:** 1
+**Done when:**
+- [test] S2.3 is satisfied by this task.
+- The repair for task rem-prd-audit-R1.5 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R5.1: Ensure rem-block plan-addition commits land after the leaf pin so the deferred interval covers them, and fix the pin or interval base if they do not
+**Gate:** prd-audit
+**Rationale:** Task 5 is untested. Its interval base is entry.pinnedBase, so plan-addition commits must land after the pin to be attributed. Verify that ordering, fix it if it is wrong, and add the stack rounds inspection tests.
+**Criterion:** S3.1
+**Parent task:** 5
+**Done when:**
+- [test] S3.1 is satisfied by this task.
+- The repair for task rem-prd-audit-R5.1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R5.2: Add stack rounds inspection tests: each plan and repair commit in the interval maps once to round, host and owner without task trailers, the entry commit is excluded, the exit commit is included and adjacent intervals keep distinct owners
+**Gate:** prd-audit
+**Rationale:** Task 5 is untested. Its interval base is entry.pinnedBase, so plan-addition commits must land after the pin to be attributed. Verify that ordering, fix it if it is wrong, and add the stack rounds inspection tests.
+**Criterion:** S3.1
+**Parent task:** 5
+**Done when:**
+- [test] S3.1 is satisfied by this task.
+- The repair for task rem-prd-audit-R5.2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R3.1: Include affected item identities (findingIds) in pinHostEntry's owner-uniqueness refusal, and test both zero owners (explicit empty set) and multiple owners, with no commit written
+**Gate:** prd-audit
+**Rationale:** Task 3 requires the owner refusal to print the affected item identities (findingIds) as well as the candidates, and to test the zero-owner case. Today it prints only the candidate children, and only the two-owner case is tested.
+**Criterion:** S3.2
+**Parent task:** 3
+**Done when:**
+- [test] S3.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R3.1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R4.1: Move the deferred-leaf-history fence in stack-preflight.ts from the top-of-preflight halt to the restack and base-refresh rewrite paths, so routed host advancement, leaf return and gate reopen continue
+**Gate:** prd-audit
+**Rationale:** Confirmed at stack-preflight.ts:161-177. The deferred-history halt runs before reconciliation, so the second host of a multi-host leaf audit halts. ADR D4 already requires fencing only history rewrites, so this is a conforming implementation fix. The same repair also closes S5.2 and as-built finding 2.
+**Criterion:** S4.1
+**Parent task:** 4
+**Done when:**
+- [test] S4.1 is satisfied by this task.
+- The repair for task rem-prd-audit-R4.1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R4.2: Add a Conductor test over two opted-in multi-host audits: one deferred interval per nonempty host, gates reopened once per round, zero restack and invalidation calls, no interval for an empty host, and the marker kept on failed gates or a refused route write
+**Gate:** prd-audit
+**Rationale:** Confirmed at stack-preflight.ts:161-177. The deferred-history halt runs before reconciliation, so the second host of a multi-host leaf audit halts. ADR D4 already requires fencing only history rewrites, so this is a conforming implementation fix. The same repair also closes S5.2 and as-built finding 2.
+**Criterion:** S4.1
+**Parent task:** 4
+**Done when:**
+- [test] S4.1 is satisfied by this task.
+- The repair for task rem-prd-audit-R4.2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R4.3: Make reconcileRounds/exitRoutedHostAndReconcile idempotent for a leaf-mode done host with a leftover marker, and test repeated resume for a single advance with no duplicate interval or receipt charge
+**Gate:** prd-audit
+**Rationale:** Task 4's reconciliation done-when has no test, and reconcileRounds was not checked for leaf mode. When cleanup is interrupted, a durable done host must advance exactly once, with no duplicate intervals or receipt charges.
+**Criterion:** S4.4
+**Parent task:** 4
+**Done when:**
+- [test] S4.4 is satisfied by this task.
+- The repair for task rem-prd-audit-R4.3 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R6.1: Fence base refresh and restack rewrites on deferred leaf history regardless of the routing setting, and pass the frozen execution mode at the conductor.ts audit admission call so a compatible leaf audit is admitted
+**Gate:** prd-audit
+**Rationale:** Confirmed for both halves. The preflight fence runs only when routing is enabled, which contradicts deferredLeafWork's own contract. The call at conductor.ts:6638 omits execution, so every audit admission, compatible leaf audits included, is refused by the debt fence. Task 6 admits both fixes.
+**Criterion:** S5.2
+**Parent task:** 6
+**Done when:**
+- [test] S5.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R6.1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R6.2: Add tests: base refresh, restack rewrite and incompatible host-branch admission each refuse before mutation and name the pending round, a compatible leaf audit starts, and stack rounds still show the interval after a restart with opt-in off
+**Gate:** prd-audit
+**Rationale:** Confirmed for both halves. The preflight fence runs only when routing is enabled, which contradicts deferredLeafWork's own contract. The call at conductor.ts:6638 omits execution, so every audit admission, compatible leaf audits included, is refused by the debt fence. Task 6 admits both fixes.
+**Criterion:** S5.2
+**Parent task:** 6
+**Done when:**
+- [test] S5.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R6.2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R7.1: Guard active or deferred leaf work before the finish-time rebase and other remote writes (finish-publication.ts), and propagate round, host, owner, range and #3860 through finish-publication-production.ts and ship-draft-pr.ts diagnostics
+**Gate:** prd-audit
+**Rationale:** Task 7 requires the guard to run before the finish-time rebase and the diagnostics to carry the round, host, owner, range and #3860. Today only the push is guarded, and both finish-publication-production.ts and ship-draft-pr.ts drop those fields.
+**Criterion:** S6.2
+**Parent task:** 7
+**Done when:**
+- [test] S6.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R7.1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R7.2: Add finish and direct-push tests, initially and on restart retry, covering the block before rebase, remote write or shipped success, with full diagnostics
+**Gate:** prd-audit
+**Rationale:** Task 7 requires the guard to run before the finish-time rebase and the diagnostics to carry the round, host, owner, range and #3860. Today only the push is guarded, and both finish-publication-production.ts and ship-draft-pr.ts drop those fields.
+**Criterion:** S6.2
+**Parent task:** 7
+**Done when:**
+- [test] S6.2 is satisfied by this task.
+- The repair for task rem-prd-audit-R7.2 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-R7.3: Preserve the unreadable route roundId/ref through guardPublishedStackPushes, executeRemoteGit and ship-draft-pr.ts, and test that a resumed finish names the ref with zero publication effects and that a clean legacy stack reaches the publication adapter
+**Gate:** prd-audit
+**Rationale:** guardPublishedStackPushes discards the unreadable roundId, so the refusal cannot name the ref. Task 7 also requires a resumed-finish test proving zero publication effects, and a test that a clean legacy stack still reaches the adapter.
+**Criterion:** S6.3
+**Parent task:** 7
+**Done when:**
+- [test] S6.3 is satisfied by this task.
+- The repair for task rem-prd-audit-R7.3 is committed and its targeted tests pass.
+
+### Task rem-as-built-R1.6: In stack-preflight.ts, check leaf-mode entries against the leaf tip versus the recorded leaf pin rather than the host closure versus pinnedBase, with a resume test for a lower host
+**Gate:** as-built
+**Rationale:** Confirmed at stack-preflight.ts:232. The closure-moved check compares the host closure with entry.pinnedBase, which in leaf mode is the leaf pin, so a valid resume falsely halts. ADR D2 is authoritative, so the fix is to validate against the recorded leaf baseline. That falls within Task 1's resume and refusal scope.
+**Governing clause:** adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 2
+**Done when:**
+- adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 2 is satisfied by this task.
+- The repair for task rem-as-built-R1.6 is committed and its targeted tests pass.
+
+### Task rem-as-built-R6.3: Relocate the deferred-history fence out of the routing-enabled top-of-preflight block into config-independent rewrite paths (shared with R4.1/R6.1)
+**Gate:** as-built
+**Rationale:** Same defect as S4.1 and S5.2, under ADR D4, which already prescribes fencing history rewrites independently of configuration. It is a conforming implementation fix with no architecture change, and it is repaired by the preflight fence relocation (Tasks 4 and 6).
+**Governing clause:** adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 4
+**Done when:**
+- adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 4 is satisfied by this task.
+- The repair for task rem-as-built-R6.3 is committed and its targeted tests pass.
+
+### Task rem-as-built-R7.4: Extend deferredLeafWork/round-admission.ts to report active leaf rounds without a completed interval, so remote-git-operations.ts refuses the push, and cover it with a test
+**Gate:** as-built
+**Rationale:** ADR D5 requires publication to block active leaf rounds as well as completed intervals, and to preserve diagnostic identity. round-admission.ts inspects only completed intervals. Task 7 admits extending the guard and restoring the identity fields (overlapping S6.2/S6.3).
+**Governing clause:** adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 5
+**Done when:**
+- adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 5 is satisfied by this task.
+- The repair for task rem-as-built-R7.4 is committed and its targeted tests pass.
