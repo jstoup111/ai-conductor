@@ -2167,6 +2167,9 @@ type ConductorEventBody =
       gate: StepName;
       surface: string[];
       deltaConsidered: string[];
+      owner?: { readonly kind: 'feature' | 'child'; readonly id?: string };
+      scope?: 'preserve' | 'subset' | 'full';
+      reason?: string;
       /** A bounded test-suite drift evaluation retained its existing PASS. */
       basis?: 'test_suite_drift_budget';
     }
@@ -2178,6 +2181,9 @@ type ConductorEventBody =
       type: 'rebase_gate_invalidated';
       gate: StepName;
       matchedPaths: string[];
+      owner?: { readonly kind: 'feature' | 'child'; readonly id?: string };
+      scope?: 'subset' | 'full';
+      reason?: string;
     }
   | {
       /** A merge-bearing rebase replay was flattened into first-parent commits. */
@@ -2513,6 +2519,15 @@ type ConductorEventBody =
       wouldInvalidate: StepName[];
       parentOverlapPaths: string[];
       adaptedPaths: string[];
+      owner?: { readonly kind: 'feature' | 'child'; readonly id?: string };
+      scope?: 'preserve' | 'subset' | 'full';
+      reason?: string;
+      /** Per-gate values when a child has more than one applied decision. */
+      gateDecisions?: readonly {
+        readonly gate: StepName;
+        readonly scope: 'subset' | 'full';
+        readonly reason: string;
+      }[];
     }
   | {
       type: 'restack_conflict';

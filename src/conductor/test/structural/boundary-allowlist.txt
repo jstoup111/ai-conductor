@@ -325,6 +325,7 @@ engine/registry-cli.ts -> filesystem
 engine/registry-cli.ts -> git
 engine/registry-cli.ts -> process
 engine/registry.ts -> filesystem
+engine/relevant-input-identity.ts -> filesystem
 engine/remediation-append.ts -> filesystem
 engine/remediation-case-artifact.ts -> filesystem
 engine/remediation-case-effects.ts -> clock
@@ -360,6 +361,7 @@ engine/restart-intent.ts -> filesystem
 engine/restart-marker.ts -> clock
 engine/restart-marker.ts -> filesystem
 engine/resume.ts -> filesystem
+engine/review-coverage-engine-identity.ts -> filesystem
 engine/rewind.ts -> filesystem
 engine/round-stamp-cli.ts -> filesystem
 engine/round-stamp-cli.ts -> git

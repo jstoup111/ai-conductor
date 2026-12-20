@@ -1,13 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import {
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,15 +20,9 @@ import { createCodexProviderFake } from '../fixtures/codex-provider-fake.js';
 import { dumpPipelineDiagnostics } from '../fixtures/daemon-e2e-diagnostics.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 
-const fixturePlanPath = fileURLToPath(
-  new URL('../fixtures/daemon-e2e/plan.md', import.meta.url),
-);
-const fixtureStoriesPath = fileURLToPath(
-  new URL('../fixtures/daemon-e2e/stories.md', import.meta.url),
-);
-const fixtureTouchedPath = fileURLToPath(
-  new URL('../fixtures/daemon-e2e/touched.txt', import.meta.url),
-);
+const fixturePlanPath = fileURLToPath(new URL('../fixtures/daemon-e2e/plan.md', import.meta.url));
+const fixtureStoriesPath = fileURLToPath(new URL('../fixtures/daemon-e2e/stories.md', import.meta.url));
+const fixtureTouchedPath = fileURLToPath(new URL('../fixtures/daemon-e2e/touched.txt', import.meta.url));
 
 describe('daemon E2E diagnostics', () => {
   it('dumps daemon, halt, task status, and task evidence artifacts', async () => {
@@ -81,6 +68,24 @@ function createDaemonLogSink(worktreeDir: string): (message: string) => void {
   return (message) => appendFileSync(logPath, `${message}\n`, 'utf-8');
 }
 
+/** A clean as-built verdict must positively cover every obligation the engine assigned. */
+function assignedAsBuiltCoverage(prompt: string): { key: string; references: string[] }[] {
+  const section = (prompt.split('ASSIGNED ARCHITECTURE OBLIGATIONS:\n')[1] ?? '').split('\n\n')[0]!;
+  return section
+    .split('\n')
+    .filter((line) => line.startsWith('- '))
+    .map((line) => {
+      const [key, references] = line.slice(2).split(' | ');
+      return {
+        key: key!,
+        references:
+          references === 'global'
+            ? []
+            : references!.split(', ').map((reference) => reference.slice(reference.indexOf(':') + 1)),
+      };
+    });
+}
+
 function createFixtureAgentFake(
   worktreeDir: string,
   fixtureOptions: {
@@ -120,17 +125,24 @@ function createFixtureAgentFake(
         exitCode: 0,
         finalStructuredResult: {
           version: 'v1',
-          criterionJudgments: [{
-            criterion: { storyId: '1', ordinal: 1 }, grade: 'PASS',
-            evidence: 'test/fixtures/daemon-e2e/touched.txt was touched.',
-            rationale: 'The fixture task delivers its sole declared criterion.',
-            requirementAssociations: [], evidenceTaskIds: ['1'],
-          }, {
-            criterion: { storyId: '1', ordinal: 2 }, grade: 'PASS',
-            evidence: 'Task 1 records the fixture change in its trailered commit.',
-            rationale: 'The fixture retains an auditable negative-path criterion.',
-            requirementAssociations: [], evidenceTaskIds: ['1'],
-          }],
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 1 },
+              grade: 'PASS',
+              evidence: 'test/fixtures/daemon-e2e/touched.txt was touched.',
+              rationale: 'The fixture task delivers its sole declared criterion.',
+              requirementAssociations: [],
+              evidenceTaskIds: ['1'],
+            },
+            {
+              criterion: { storyId: '1', ordinal: 2 },
+              grade: 'PASS',
+              evidence: 'Task 1 records the fixture change in its trailered commit.',
+              rationale: 'The fixture retains an auditable negative-path criterion.',
+              requirementAssociations: [],
+              evidenceTaskIds: ['1'],
+            },
+          ],
           noOwnerObservations: [],
         },
       };
@@ -146,6 +158,7 @@ function createFixtureAgentFake(
           verdict: 'APPROVED',
           reachability: [],
           driftNotes: [],
+          coverage: assignedAsBuiltCoverage(options.prompt),
         },
       };
     }
@@ -160,8 +173,7 @@ function createFixtureAgentFake(
       };
     }
 
-    const explicitTaskId =
-      options.prompt.match(/^Task:\s*([A-Za-z0-9._-]+)$/m)?.[1];
+    const explicitTaskId = options.prompt.match(/^Task:\s*([A-Za-z0-9._-]+)$/m)?.[1];
     const taskId =
       explicitTaskId && explicitTaskId !== 'none'
         ? explicitTaskId
@@ -211,9 +223,7 @@ describe('daemon E2E fixture', () => {
     expect({
       taskIds: [...taskPaths.keys()].sort(),
       excludesProseToken: !task1Paths.has('not-a-path'),
-      includesDeclaredPath: task1Paths.has(
-        'test/fixtures/daemon-e2e/touched.txt',
-      ),
+      includesDeclaredPath: task1Paths.has('test/fixtures/daemon-e2e/touched.txt'),
     }).toEqual({
       taskIds: ['1', 'T0'],
       excludesProseToken: true,
@@ -249,11 +259,9 @@ describe('daemon E2E fixture', () => {
       const { stdout: commitBody } = await execa('git', ['log', '-1', '--format=%B'], {
         cwd: worktreeDir,
       });
-      const { stdout: changedFiles } = await execa(
-        'git',
-        ['show', '--format=', '--name-only', 'HEAD'],
-        { cwd: worktreeDir },
-      );
+      const { stdout: changedFiles } = await execa('git', ['show', '--format=', '--name-only', 'HEAD'], {
+        cwd: worktreeDir,
+      });
 
       expect({
         madeCommit: commitSha.trim() !== baselineSha.trim(),
@@ -287,28 +295,21 @@ describe('daemon E2E fixture', () => {
       await copyFile(fixturePlanPath, planPath);
       await writeFile(
         join(worktreeDir, `.docs/stories/${slug}.md`),
-        '# Stories: Daemon E2E fixture feature\n\n'
-          + '## Story 1: touch the declared fixture file\n\n'
-          + '**Requirements:** FR-1\n\n'
-          + '### Happy Path\n\n'
-          + '- Given the fixture feature is dispatched, when Task 1 runs, then the agent touches '
-          + '`test/fixtures/daemon-e2e/touched.txt`.\n\n'
-          + '### Negative Paths\n\n'
-          + '- Given task evidence is inspected, when Task 1 omits its trailer, then the fixture '
-          + 'rejects the commit.\n',
+        '# Stories: Daemon E2E fixture feature\n\n' +
+          '## Story 1: touch the declared fixture file\n\n' +
+          '**Requirements:** FR-1\n\n' +
+          '### Happy Path\n\n' +
+          '- Given the fixture feature is dispatched, when Task 1 runs, then the agent touches ' +
+          '`test/fixtures/daemon-e2e/touched.txt`.\n\n' +
+          '### Negative Paths\n\n' +
+          '- Given task evidence is inspected, when Task 1 omits its trailer, then the fixture ' +
+          'rejects the commit.\n',
       );
-      await copyFile(
-        fixtureTouchedPath,
-        join(worktreeDir, 'test/fixtures/daemon-e2e/touched.txt'),
-      );
+      await copyFile(fixtureTouchedPath, join(worktreeDir, 'test/fixtures/daemon-e2e/touched.txt'));
       await mkdir(join(worktreeDir, 'src'), { recursive: true });
       await writeFile(join(worktreeDir, 'src/fixture-build-review.ts'), "export const task = 'seed';\n");
       await execa('git', ['add', '-A'], { cwd: worktreeDir });
-      await execa(
-        'git',
-        ['commit', '-m', 'test: seed daemon E2E fixture', '-m', 'Task: T0'],
-        { cwd: worktreeDir },
-      );
+      await execa('git', ['commit', '-m', 'test: seed daemon E2E fixture', '-m', 'Task: T0'], { cwd: worktreeDir });
       await execa('git', ['checkout', '-b', 'feature/daemon-e2e-fixture'], {
         cwd: worktreeDir,
       });
@@ -334,52 +335,60 @@ describe('daemon E2E fixture', () => {
       );
 
       const fake = createFixtureAgentFake(worktreeDir, { includeBuildReviewProduction: true });
-      const providerRuntimes = new ProviderRuntimeSet([{
-        key: 'codex',
-        provider: fake.provider,
-        lifecycleCapability: { synchronousSpawnPermit: true },
-        nativeSchemaCapability: { nativeOutputSchema: true },
-        policy: CODEX_MODEL_POLICY,
-        builtIn: true,
-        availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
-      }]);
+      const providerRuntimes = new ProviderRuntimeSet([
+        {
+          key: 'codex',
+          provider: fake.provider,
+          lifecycleCapability: { synchronousSpawnPermit: true },
+          nativeSchemaCapability: { nativeOutputSchema: true },
+          policy: CODEX_MODEL_POLICY,
+          builtIn: true,
+          availability: new ModelAvailability(CODEX_MODEL_POLICY.modelFallbackLadder),
+        },
+      ]);
       const buildReviewEffectiveResolver = async (_root: string, aggregate: unknown) => {
         const effective = deriveEffectiveBuildReviewVerdict(aggregate);
         return effective
-          ? { ok: true as const, feature: { version: 'v1' as const, repository: worktreeDir, feature: slug }, effective }
+          ? {
+              ok: true as const,
+              feature: { version: 'v1' as const, repository: worktreeDir, feature: slug },
+              effective,
+            }
           : { ok: false as const, reason: 'fixture aggregate is invalid' };
       };
-      const runner = new DefaultStepRunner(
-        fake.provider,
-        'fixture-build-session',
-        worktreeDir,
-        {
-          featureDesc: slug,
-          pipelineDir,
-          planPath,
-          providerKey: 'codex',
-          providerRuntimes,
-          configuredProviders: ['codex'],
-          sessionStore: new ProviderSessionStore(),
-          // The fixture supplies current aggregate evidence, so it can exercise
-          // the sole supported build-review branch without running a command.
-          config: {
-            llm_provider: 'codex',
-            build_review: {
-              maxParallel: 1,
-              rubrics: { testQuality: { enabled: true }, security: { enabled: false } },
-            },
+      const runner = new DefaultStepRunner(fake.provider, 'fixture-build-session', worktreeDir, {
+        featureDesc: slug,
+        pipelineDir,
+        planPath,
+        providerKey: 'codex',
+        providerRuntimes,
+        configuredProviders: ['codex'],
+        sessionStore: new ProviderSessionStore(),
+        // The fixture supplies current aggregate evidence, so it can exercise
+        // the sole supported build-review branch without running a command.
+        config: {
+          llm_provider: 'codex',
+          build_review: {
+            maxParallel: 1,
+            rubrics: { testQuality: { enabled: true }, security: { enabled: false } },
           },
-          buildReviewInputOptions: {
-            inspectTestSuite: async () => ({
-              status: 'CURRENT', evidence: { provenanceHeadSha: (await execa('git', ['rev-parse', 'HEAD'], { cwd: worktreeDir })).stdout.trim(), outcome: 'PASS' },
-            } as never),
-          },
-          // The fixture owns every external review boundary. The default-on
-          // implementation-quality reviewer resolves its policy from the
-          // candidate catalog, so do not let this E2E path depend on a Codex
-          // installation or the operator's catalog.
-          buildReviewPolicyCatalog: async ({ skill }) => [{
+        },
+        buildReviewInputOptions: {
+          inspectTestSuite: async () =>
+            ({
+              status: 'CURRENT',
+              evidence: {
+                provenanceHeadSha: (await execa('git', ['rev-parse', 'HEAD'], { cwd: worktreeDir })).stdout.trim(),
+                outcome: 'PASS',
+              },
+            }) as never,
+        },
+        // The fixture owns every external review boundary. The default-on
+        // implementation-quality reviewer resolves its policy from the
+        // candidate catalog, so do not let this E2E path depend on a Codex
+        // installation or the operator's catalog.
+        buildReviewPolicyCatalog: async ({ skill }) => [
+          {
             semanticName: skill,
             source: 'project' as const,
             installationOrigin: '/fixture/project',
@@ -387,18 +396,23 @@ describe('daemon E2E fixture', () => {
             packageRoot: `/fixture/project/${skill}`,
             declaredDependencies: [],
             availability: 'available' as const,
-          }],
-          buildReviewPolicyCapture: async (policy) => ({
-            policy,
-            materialPath: '/runtime/policy',
-            definitionPath: '/runtime/policy/SKILL.md',
-            manifest: [{ relativePath: 'SKILL.md', bytes: Buffer.from('# Fixture review policy\n') }],
-            metadata: { version: 1 as const, semanticName: policy.semanticName, source: policy.source, declaredDependencies: [] },
-            digest: `sha256-v1:${'a'.repeat(64)}`,
-          }),
-          buildReviewEffectiveResolver,
-        },
-      );
+          },
+        ],
+        buildReviewPolicyCapture: async (policy) => ({
+          policy,
+          materialPath: '/runtime/policy',
+          definitionPath: '/runtime/policy/SKILL.md',
+          manifest: [{ relativePath: 'SKILL.md', bytes: Buffer.from('# Fixture review policy\n') }],
+          metadata: {
+            version: 1 as const,
+            semanticName: policy.semanticName,
+            source: policy.source,
+            declaredDependencies: [],
+          },
+          digest: `sha256-v1:${'a'.repeat(64)}`,
+        }),
+        buildReviewEffectiveResolver,
+      });
       let claimed = false;
 
       // Bounded Conductor fixture:
@@ -427,7 +441,10 @@ describe('daemon E2E fixture', () => {
               verifyArtifacts: false,
               config: {
                 llm_provider: 'codex',
-                build_review: { enabled: true, rubrics: { testQuality: { enabled: true }, security: { enabled: false } } },
+                build_review: {
+                  enabled: true,
+                  rubrics: { testQuality: { enabled: true }, security: { enabled: false } },
+                },
               },
               buildReviewEffectiveResolver,
               fullSuiteVerifier: {
@@ -469,7 +486,9 @@ describe('daemon E2E fixture', () => {
         buildReview: state.build_review,
         prdAudit: state.prd_audit,
         finish: state.finish,
-        prdAuditPrompt: fake.calls.some((call) => call.prompt.includes('PRD-AUDIT EVIDENCE (engine-owned, versioned):')),
+        prdAuditPrompt: fake.calls.some((call) =>
+          call.prompt.includes('PRD-AUDIT EVIDENCE (engine-owned, versioned):'),
+        ),
         commitBody: commitBody.trim(),
         done: existsSync(join(pipelineDir, 'DONE')),
         halt: existsSync(join(pipelineDir, 'HALT')),
@@ -514,16 +533,9 @@ describe('daemon E2E fixture', () => {
       });
       await copyFile(fixturePlanPath, planPath);
       await copyFile(fixtureStoriesPath, join(worktreeDir, `.docs/stories/${slug}.md`));
-      await copyFile(
-        fixtureTouchedPath,
-        join(worktreeDir, 'test/fixtures/daemon-e2e/touched.txt'),
-      );
+      await copyFile(fixtureTouchedPath, join(worktreeDir, 'test/fixtures/daemon-e2e/touched.txt'));
       await execa('git', ['add', '-A'], { cwd: worktreeDir });
-      await execa(
-        'git',
-        ['commit', '-m', 'test: seed daemon E2E fixture', '-m', 'Task: T0'],
-        { cwd: worktreeDir },
-      );
+      await execa('git', ['commit', '-m', 'test: seed daemon E2E fixture', '-m', 'Task: T0'], { cwd: worktreeDir });
       await execa('git', ['checkout', '-b', 'feature/daemon-e2e-no-evidence'], {
         cwd: worktreeDir,
       });
@@ -551,17 +563,12 @@ describe('daemon E2E fixture', () => {
       const fake = createFixtureAgentFake(worktreeDir, {
         omitTaskTrailer: true,
       });
-      const runner = new DefaultStepRunner(
-        fake.provider,
-        'fixture-no-evidence-session',
-        worktreeDir,
-        {
-          featureDesc: slug,
-          pipelineDir,
-          planPath,
-          providerKey: 'codex',
-        },
-      );
+      const runner = new DefaultStepRunner(fake.provider, 'fixture-no-evidence-session', worktreeDir, {
+        featureDesc: slug,
+        pipelineDir,
+        planPath,
+        providerKey: 'codex',
+      });
       const conductor = new Conductor({
         stateFilePath: statePath,
         stepRunner: runner,
@@ -629,16 +636,9 @@ describe('daemon E2E fixture', () => {
       });
       await copyFile(fixturePlanPath, planPath);
       await copyFile(fixtureStoriesPath, join(worktreeDir, `.docs/stories/${slug}.md`));
-      await copyFile(
-        fixtureTouchedPath,
-        join(worktreeDir, 'test/fixtures/daemon-e2e/touched.txt'),
-      );
+      await copyFile(fixtureTouchedPath, join(worktreeDir, 'test/fixtures/daemon-e2e/touched.txt'));
       await execa('git', ['add', '-A'], { cwd: worktreeDir });
-      await execa(
-        'git',
-        ['commit', '-m', 'test: seed daemon E2E fixture', '-m', 'Task: T0'],
-        { cwd: worktreeDir },
-      );
+      await execa('git', ['commit', '-m', 'test: seed daemon E2E fixture', '-m', 'Task: T0'], { cwd: worktreeDir });
       await execa('git', ['checkout', '-b', 'feature/daemon-e2e-disjoint-path'], {
         cwd: worktreeDir,
       });
@@ -666,17 +666,12 @@ describe('daemon E2E fixture', () => {
       const fake = createFixtureAgentFake(worktreeDir, {
         touchUnrelatedPath: true,
       });
-      const runner = new DefaultStepRunner(
-        fake.provider,
-        'fixture-disjoint-path-session',
-        worktreeDir,
-        {
-          featureDesc: slug,
-          pipelineDir,
-          planPath,
-          providerKey: 'codex',
-        },
-      );
+      const runner = new DefaultStepRunner(fake.provider, 'fixture-disjoint-path-session', worktreeDir, {
+        featureDesc: slug,
+        pipelineDir,
+        planPath,
+        providerKey: 'codex',
+      });
       const conductor = new Conductor({
         stateFilePath: statePath,
         stepRunner: runner,
@@ -706,11 +701,9 @@ describe('daemon E2E fixture', () => {
       const { stdout: commitBody } = await execa('git', ['log', '-1', '--format=%B'], {
         cwd: worktreeDir,
       });
-      const { stdout: changedFiles } = await execa(
-        'git',
-        ['show', '--format=', '--name-only', 'HEAD'],
-        { cwd: worktreeDir },
-      );
+      const { stdout: changedFiles } = await execa('git', ['show', '--format=', '--name-only', 'HEAD'], {
+        cwd: worktreeDir,
+      });
 
       expect({
         commitBody: commitBody.trim(),

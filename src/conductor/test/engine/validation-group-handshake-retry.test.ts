@@ -1,4 +1,4 @@
-// Covers: task:2, task:3, task:4, task:5, task:rem-prd-audit-rem-prd-audit-S5-2
+// Covers: task:2, task:3, task:4, task:5, task:14, task:rem-prd-audit-rem-prd-audit-S5-2
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -91,6 +91,48 @@ async function writePrdPass(dir: string, options?: StepRunOptions, codeStamp = '
   );
 }
 
+/** A scoped replay result without the combined inventory is deliberately not
+ * reusable.  The validation join, rather than the mocked provider result,
+ * owns the refusal. */
+async function writeScopedPrdPassWithoutCoverage(dir: string, options?: StepRunOptions): Promise<void> {
+  await persistPrdAuditVerdict(
+    dir,
+    {
+      complete: true,
+      judgment: {
+        version: 'v1',
+        criterionJudgments: [
+          {
+            criterion: { storyId: '1', ordinal: 1 },
+            criterionId: 'S1.1',
+            grade: 'PASS',
+            evidence: 'fixture: scoped pass without coverage',
+            rationale: 'fixture',
+            requirementAssociations: [],
+            evidenceTaskIds: [],
+          },
+        ],
+        noOwnerObservations: [],
+      },
+      diagnostics: [],
+      recordedDispositions: [],
+      assignment: {
+        version: 1,
+        units: [
+          {
+            criterionId: 'S1.1',
+            sealedTextDigest: `sha256:${'a'.repeat(64)}`,
+            requirementAssociations: [],
+            taskEvidence: [],
+            dependencies: [],
+          },
+        ],
+      },
+    },
+    { attemptId: options?.runId ?? 'fixture-run', codeStamp: 'fixture-head' },
+  );
+}
+
 async function writePrdFixable(dir: string, options?: StepRunOptions): Promise<void> {
   await persistPrdAuditVerdict(
     dir,
@@ -156,6 +198,56 @@ async function seedRoutedTasklessFixture(dir: string): Promise<void> {
 }
 
 describe('validation-group dispatch handshake retries', () => {
+  // Covers: task:14
+  it('keeps a scoped PRD pass with missing combined replay coverage out of the validation join', async () => {
+    const { dir, statePath } = await fixture();
+    const emitter = new ConductorEventEmitter();
+    const gateVerdicts: Extract<ConductorEvent, { type: 'gate_verdict' }>[] = [];
+    emitter.on('gate_verdict', (event) => {
+      if (event.type === 'gate_verdict') gateVerdicts.push(event);
+    });
+    const runner: StepRunner = {
+      run: vi.fn(async (step, _state, options) => {
+        if (step === 'manual_test') {
+          await writeFile(
+            join(dir, '.pipeline/manual-test-results.md'),
+            '# Results\n\n| Story | Result |\n|--|--|\n| s1 | PASS |\n',
+          );
+        } else if (step === 'prd_audit') {
+          await writeScopedPrdPassWithoutCoverage(dir, options);
+        } else if (step === 'architecture_review_as_built') {
+          await writeAsBuiltPass(dir, options);
+        }
+        return { success: true };
+      }),
+    };
+
+    await new Conductor({
+      projectRoot: dir,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: emitter,
+      fromStep: 'manual_test',
+      mode: 'auto',
+      daemon: true,
+      verifyArtifacts: true,
+      config: { gate_code_validity: { enabled: false }, defaults: { max_retries: 1 } },
+    }).run();
+
+    const state = await readState(statePath);
+    expect(state.ok).toBe(true);
+    if (!state.ok) throw new Error('state read failed');
+    expect(state.value?.prd_audit).not.toBe('done');
+    expect(gateVerdicts).toContainEqual(
+      expect.objectContaining({
+        step: 'prd_audit',
+        satisfied: false,
+        reason: 'validation join rejected incomplete scoped replay coverage',
+      }),
+    );
+    expect(runner.run).toHaveBeenCalledWith('prd_audit', expect.anything(), expect.anything());
+  });
+
   // Covers: task:5
   it('invalidates a PRD-audit verdict when its reviewed code revision changes', async () => {
     const { dir } = await fixture();
@@ -872,10 +964,20 @@ describe('validation-group dispatch handshake retries', () => {
       config: { gate_code_validity: { enabled: false }, defaults: { max_retries: 1 } },
     }).run();
 
+    // These passes are retained: the fresh PRD blocker must not re-dispatch
+    // either successful sibling before following its remediation route.
     expect(calls.filter((step) => step === 'manual_test')).toHaveLength(1);
     expect(calls.filter((step) => step === 'prd_audit')).toHaveLength(1);
     expect(calls.filter((step) => step === 'architecture_review_as_built')).toHaveLength(1);
     expect(calls.filter((step) => step === 'remediate')).toHaveLength(1);
+    // The current PRD blocker is restaged through that existing remediation
+    // route, which makes FINISH unavailable until the repaired round passes.
+    const result = await readState(statePath);
+    expect(result.ok && result.value).toMatchObject({
+      prd_audit: 'stale',
+      finish: 'stale',
+    });
+    expect(calls).not.toContain('finish');
   });
 
   it('settles harness-only validation evidence without scheduling BUILD and retains the prior build proof', async () => {

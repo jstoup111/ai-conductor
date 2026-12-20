@@ -429,6 +429,10 @@ Invoked at **SHIP** as `/architecture-review --as-built`. It runs for **every fe
 Small features and features whose DECIDE-time review was skipped. It does **no** new design or
 feasibility/complexity assessment.
 
+For an engine-scoped as-built dispatch, every assigned obligation MUST have a
+coverage entry in the structured verdict. A clean verdict without complete
+assigned-obligation coverage is rejected by the runner.
+
 **Managed as-built review.** When the engine dispatches `--as-built`, it supplies the bounded,
 versioned input projection, check policy, and terminal native structured-result shape. Treat those
 as the complete machine contract: judge the supplied evidence and return one terminal structured

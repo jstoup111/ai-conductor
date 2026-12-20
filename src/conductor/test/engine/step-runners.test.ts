@@ -62,8 +62,7 @@ const { buildPrdAuditProjection } = vi.hoisted(() => ({
   buildPrdAuditProjection: vi.fn(),
 }));
 
-vi.mock('../../src/engine/prd-audit-projection.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/engine/prd-audit-projection.js')>()),
+vi.mock('../../src/engine/prd-audit-projection-runtime.js', () => ({
   buildPrdAuditProjection,
 }));
 
@@ -78,11 +77,40 @@ function prdAuditProjectionFixture() {
     projection: {
       version: 1 as const,
       plan: { intent: 'Audit the typed verdict.' },
-      criteria: [{ id: 'S1.1', storyId: '1', kind: 'happy' as const, text: 'The audit returns a typed verdict.' }],
+      criteria: [
+        {
+          id: 'S1.1',
+          storyId: '1',
+          kind: 'happy' as const,
+          text: 'The audit returns a typed verdict.',
+          requirementAssociations: [],
+        },
+      ],
+      assignment: {
+        version: 1 as const,
+        units: [
+          {
+            criterionId: 'S1.1',
+            sealedTextDigest: `sha256:${'a'.repeat(64)}`,
+            requirementAssociations: [],
+            taskEvidence: [],
+            dependencies: [
+              { kind: 'implementation' as const, path: 'src/example.ts', digest: `sha256:${'b'.repeat(64)}` },
+            ],
+          },
+        ],
+      },
       tasks: [],
+      unverifiedDoneWhen: [],
       prd: { kind: 'absent' as const },
       coherence: { kind: 'absent' as const },
-      changes: { base: 'base', head: 'head', changedFiles: [], excerpts: [], omittedFiles: [] },
+      changes: {
+        base: 'base',
+        head: 'head',
+        changedFiles: [{ path: 'src/example.ts', additions: 1, deletions: 0 }],
+        excerpts: [],
+        omittedFiles: [],
+      },
       history: { kind: 'absent' as const },
     },
   };

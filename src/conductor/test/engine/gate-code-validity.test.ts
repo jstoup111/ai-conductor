@@ -1,5 +1,5 @@
 /**
- * Covers: task:1, task:2, task:7
+ * Covers: task:1, task:2, task:4, task:7
  *
  * Task 2 (gate-step-completion-validates-against-code-state-, #817): unit
  * tests for `gateVerdictStillValid`, the shared re-dispatch decision helper.
@@ -13,8 +13,9 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, mkdir, utimes, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 import { makeGitRunner } from '../../src/engine/rebase.js';
 import {
@@ -41,6 +42,7 @@ import {
 import { PRD_AUDIT_VERDICT_PATH, persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
+import { engineContentStamp } from '../../src/engine/engine-version-id.js';
 
 const AS_BUILT_TEST_POLICY: AsBuiltPolicy = {
   reachability: { enabled: true, reason: 'test fixture' },
@@ -78,7 +80,31 @@ async function commit({ repo, git }: Scratch, files: Record<string, string>, mes
 
 async function writeBuildReviewIdentity(s: Scratch, codeStamp: string, runId = 'run-1') {
   const lapId = `lap-${codeStamp}`;
-  const artifact = JSON.stringify({ codeStamp, lapId });
+  const published = engineContentStamp(
+    dirname(fileURLToPath(new URL('../../src/engine/gate-code-validity.ts', import.meta.url))),
+  );
+  const currentEngineStamp = /^[a-f0-9]{12}$/.test(published)
+    ? published
+    : createHash('sha256').update(published, 'utf8').digest('hex').slice(0, 12);
+  const artifact = JSON.stringify({
+    codeStamp,
+    lapId,
+    reviewCoverage: {
+      version: 1,
+      scope: { feature: 'fixture-feature' },
+      gate: 'build_review',
+      attempt: lapId,
+      base: codeStamp,
+      head: codeStamp,
+      policyDigest: `sha256:${'a'.repeat(64)}`,
+      sourceDigest: `sha256:${'b'.repeat(64)}`,
+      engineContentStamp: currentEngineStamp,
+      bundle: 'fixture-build-review',
+      projectionVersion: 'fixture-v1',
+      contractVersion: 'fixture-v1',
+      units: [{ key: 'fixture-unit', references: [{ kind: 'git-object', value: codeStamp }] }],
+    },
+  });
   await mkdir(join(s.repo, '.pipeline'), { recursive: true });
   await writeFile(join(s.repo, BUILD_REVIEW_VERDICT), artifact);
   await writeFile(join(s.repo, '.pipeline', 'conduct-session-id'), runId);
@@ -511,7 +537,7 @@ describe('verdictProducedByRun', () => {
 });
 
 describe('gateVerdictStillValid', () => {
-  it('preserves a fully bound applied replay despite an upstream edit in the originally reviewed file', async () => {
+  it('requires a current build-review configuration before a fully bound replay can be preserved', async () => {
     const s = await makeRepo();
     scratches.push(s.repo);
     const original = await commit(s, { 'src/shared.ts': 'original\n' }, 'original reviewed work');
@@ -548,8 +574,106 @@ describe('gateVerdictStillValid', () => {
     });
 
     await expect(gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original)).resolves.toBe(
-      'preserve',
+      'rerun',
     );
+  });
+
+  // Covers: S1.1, S1.2, S1.3
+  it('carries one original judgement through two bound moves and rejects a missing intermediate binding', async () => {
+    const s = await makeRepo();
+    scratches.push(s.repo);
+    const original = await commit(s, { 'src/shared.ts': 'original\n' }, 'original judged work');
+    const firstCompleted = await commit(s, { 'src/shared.ts': 'first replay\n' }, 'first replay');
+    const secondCompleted = await commit(s, { 'src/shared.ts': 'second replay\n' }, 'second replay');
+    const firstReplay = {
+      preRebaseHead: original,
+      mergeBase: original,
+      target: original,
+      completedHead: firstCompleted,
+      expectedTree: (await s.git(['rev-parse', `${firstCompleted}^{tree}`])).stdout.trim(),
+    };
+    const secondReplay = {
+      preRebaseHead: firstCompleted,
+      mergeBase: firstCompleted,
+      target: firstCompleted,
+      completedHead: secondCompleted,
+      expectedTree: (await s.git(['rev-parse', `${secondCompleted}^{tree}`])).stdout.trim(),
+    };
+    const identity = await writeBuildReviewIdentity(s, original);
+    const firstLink = { operationId: 'first-move', replay: firstReplay };
+    const secondLink = {
+      operationId: 'second-move',
+      replay: secondReplay,
+      gap: { from: firstCompleted, to: firstCompleted, commits: [] },
+    };
+
+    await writeVerdict(s.repo, 'build_review', {
+      satisfied: true,
+      checkedAt: 1,
+      preservation: {
+        gate: 'build_review',
+        original: identity,
+        replay: firstReplay,
+        relevantInputIdentities: ['.docs/plans/feature.md@sha256:plan'],
+        operationId: 'first-move',
+        links: [firstLink],
+      },
+    });
+    await writeVerdict(s.repo, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'first-move',
+        status: 'applied',
+        transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+        replay: firstReplay,
+      },
+    });
+    await expect(
+      gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, firstCompleted),
+    ).resolves.toBe('rerun');
+
+    await writeVerdict(s.repo, 'build_review', {
+      satisfied: true,
+      checkedAt: 2,
+      preservation: {
+        gate: 'build_review',
+        original: identity,
+        replay: secondReplay,
+        relevantInputIdentities: ['.docs/plans/feature.md@sha256:plan'],
+        operationId: 'second-move',
+        links: [firstLink, secondLink],
+      },
+    });
+    await writeVerdict(s.repo, 'rebase', {
+      satisfied: true,
+      checkedAt: 2,
+      rebaseOperation: {
+        id: 'second-move',
+        status: 'applied',
+        transition: { preserved: ['build_review'], invalidated: [], reverified: [] },
+        replay: secondReplay,
+      },
+    });
+    await expect(
+      gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, secondCompleted),
+    ).resolves.toBe('rerun');
+
+    await writeVerdict(s.repo, 'build_review', {
+      satisfied: true,
+      checkedAt: 3,
+      preservation: {
+        gate: 'build_review',
+        original: identity,
+        replay: secondReplay,
+        relevantInputIdentities: ['.docs/plans/feature.md@sha256:plan'],
+        operationId: 'second-move',
+        links: [secondLink],
+      },
+    });
+    await expect(
+      gateVerdictStillValid({ projectRoot: s.repo, git: s.git }, 'build_review', original, secondCompleted),
+    ).resolves.toBe('rerun');
   });
 
   it('allows an applied operation to record completed BUILD without inventing a build verdict', async () => {

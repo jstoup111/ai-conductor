@@ -2015,6 +2015,28 @@ export class Conductor {
         codeStamp: stored.value.codeStamp,
         policy: stored.value.policy,
         recordedFindings,
+        ...(stored.value.assignment === undefined ? {} : { assignment: stored.value.assignment }),
+        ...(stored.value.reviewCoverage === undefined
+          ? {}
+          : {
+              reviewCoverageInventory: {
+                scope: stored.value.reviewCoverage.scope,
+                base: stored.value.reviewCoverage.base,
+                head: stored.value.reviewCoverage.head,
+                units: stored.value.reviewCoverage.units,
+              },
+              reviewCoverageAuthority: {
+                engineContentStamp: stored.value.reviewCoverage.engineContentStamp!,
+                bundle: stored.value.reviewCoverage.bundle!,
+                policyDigest: stored.value.reviewCoverage.policyDigest,
+                sourceDigest: stored.value.reviewCoverage.sourceDigest,
+                projectionVersion: stored.value.reviewCoverage.projectionVersion!,
+                contractVersion: stored.value.reviewCoverage.contractVersion!,
+              },
+            }),
+        ...(stored.value.reviewCoverageDispositions === undefined
+          ? {}
+          : { reviewCoverageDispositions: stored.value.reviewCoverageDispositions }),
       });
     } catch (error) {
       return `as-built typed verdict could not record remediation findings: ${error instanceof Error ? error.message : String(error)}`;
@@ -2608,6 +2630,13 @@ export class Conductor {
       attemptRunId: this.currentRunId,
       featureDesc: state.feature_desc,
       config: this.config,
+      reviewCoverageContext: {
+        config: this.config,
+        modelPolicy: this.modelPolicyForStep('build_review'),
+        modelOverride: this.providerExecution?.modelOverride,
+        effortOverride: this.providerExecution?.effortOverride,
+        complexityTier: state.complexity_tier,
+      },
       getHeadSha: () => currentCommitSha(this.projectRoot),
       worktreeStatus: async () => {
         try {
@@ -4607,6 +4636,8 @@ export class Conductor {
           judgment: value.judgment,
           diagnostics: value.diagnostics,
           recordedDispositions,
+          ...(value.assignment === undefined ? {} : { assignment: value.assignment }),
+          ...(value.reviewCoverage === undefined ? {} : { retainedReviewCoverage: value.reviewCoverage }),
         },
         { attemptId: value.attemptId, codeStamp: value.codeStamp },
         { events: this.events },
@@ -5194,6 +5225,8 @@ export class Conductor {
             judgment: value.judgment,
             diagnostics: value.diagnostics,
             recordedDispositions,
+            ...(value.assignment === undefined ? {} : { assignment: value.assignment }),
+            ...(value.reviewCoverage === undefined ? {} : { retainedReviewCoverage: value.reviewCoverage }),
           },
           { attemptId: value.attemptId, codeStamp: value.codeStamp },
           { events: this.events },
@@ -9091,6 +9124,13 @@ export class Conductor {
             ? (ctx) => this.stepRunner.resolveRebaseConflict!(ctx)
             : undefined,
           resolverCap: resolveRebaseResolutionAttempts(this.config),
+          reviewCoverageContext: {
+            config: this.config,
+            modelPolicy: this.modelPolicyForStep('build_review'),
+            modelOverride: this.providerExecution?.modelOverride,
+            effortOverride: this.providerExecution?.effortOverride,
+            complexityTier: state.complexity_tier,
+          },
           prepareResume: async () => {
             if (await haltMarkerExists(this.projectRoot)) return;
             try {
@@ -11896,6 +11936,46 @@ export class Conductor {
                     await writeVerdict(this.projectRoot, 'prd_audit', accepted);
                   }
                 }
+              }
+
+              // Scoped/replayed validators persist an engine assignment beside
+              // their typed result.  That is the durable marker that this
+              // round needs a combined coverage inventory at the join; older
+              // ordinary full validators deliberately have no assignment and
+              // retain the historical coverage-less path.  Readers have
+              // already parsed the coverage strictly, so a present assignment
+              // without coverage is an incomplete result (not a partial pass).
+              for (const member of membership.dispatchable) {
+                const memberName = member.name as StepName;
+                const current = gateVerdicts.get(memberName);
+                if (!this.verifyArtifacts || current?.satisfied !== true) continue;
+                let incompleteScopedCoverage = false;
+                if (memberName === 'prd_audit') {
+                  const stored = await readPrdAuditVerdict(this.projectRoot);
+                  incompleteScopedCoverage =
+                    stored.kind === 'present' &&
+                    stored.value.assignment !== undefined &&
+                    stored.value.reviewCoverage === undefined &&
+                    // A recorded finding is a complete current judgment but
+                    // intentionally not replay authority.  Its existing
+                    // route must remain visible instead of being rewritten as
+                    // an incomplete scoped pass.
+                    prdAuditRoute?.kind !== 'record';
+                } else if (memberName === 'architecture_review_as_built') {
+                  const stored = await readAsBuiltVerdict(this.projectRoot);
+                  incompleteScopedCoverage =
+                    stored.kind === 'present' &&
+                    stored.value.assignment !== undefined &&
+                    stored.value.reviewCoverage === undefined;
+                }
+                if (!incompleteScopedCoverage) continue;
+                const rejected = {
+                  ...current,
+                  satisfied: false,
+                  reason: 'validation join rejected incomplete scoped replay coverage',
+                };
+                gateVerdicts.set(memberName, rejected);
+                await writeVerdict(this.projectRoot, memberName, rejected);
               }
 
               // The group join is the same verdict boundary as the serial
@@ -20696,6 +20776,13 @@ export class Conductor {
             ? (ctx) => this.stepRunner.resolveRebaseConflict!(ctx)
             : undefined,
           resolverCap: resolveRebaseResolutionAttempts(this.config),
+          reviewCoverageContext: {
+            config: this.config,
+            modelPolicy: this.modelPolicyForStep('build_review'),
+            modelOverride: this.providerExecution?.modelOverride,
+            effortOverride: this.providerExecution?.effortOverride,
+            complexityTier: state.complexity_tier,
+          },
         });
         if (restacked.kind !== 'applied') {
           const reason =
@@ -20877,6 +20964,14 @@ export class Conductor {
         },
       },
       this.activeRegionChild,
+      undefined,
+      {
+        config: this.config,
+        modelPolicy: this.modelPolicyForStep('build_review'),
+        modelOverride: this.providerExecution?.modelOverride,
+        effortOverride: this.providerExecution?.effortOverride,
+        complexityTier: state.complexity_tier,
+      },
     );
 
     // The replay decision has already written the authoritative gate verdicts.

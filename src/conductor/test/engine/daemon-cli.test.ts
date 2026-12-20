@@ -1209,55 +1209,68 @@ describe('Task 3: SIGTERM drains then releases lock; bounded force-release', () 
     const settledOnAbort: string[] = [];
     const exits: Array<{ code: number; lockPresent: boolean }> = [];
     await prepareChildDispatchProject(['first', 'second']);
+    // This case owns signal-driven child shutdown, not worktree preparation.
+    // Keep child worktrees outside the daemon's maintenance root so its
+    // best-effort recovery sweeps cannot race this fixture's root cleanup.
+    const childWorktreeBase = await mkdtemp(join(tmpdir(), 'daemon-cli-sigterm-children-'));
+    const childWorktrees = new Map(['first', 'second'].map((slug) => [slug, join(childWorktreeBase, slug)]));
     const store = await useTempEngineStore();
-    await mkdir(join(root, '.ai-conductor'), { recursive: true });
-    await writeFile(
-      join(root, '.ai-conductor', 'config.yml'),
-      'daemon_concurrency: 2\nteardown_timeout_seconds: 0.001\nharness_self_host:\n  build_auth:\n    mode: api-key\n',
-    );
     let discoveryPass = 0;
-
-    const daemon = runDaemonMode({
-      projectRoot: root,
-      engineRoot: store.engineRoot,
-      concurrency: 2,
-      continuous: true,
-      idlePollSeconds: 0.01,
-      baseBranch: 'main',
-      ensureFresh: async () => {},
-      providerDiscoveryRunner,
-      probeGhVersion: supportedGhVersion,
-      runHaltClassMigration: async () => join(root, '.worktrees'),
-      // Keep the daemon at an idle boundary until SIGTERM's child-first
-      // shutdown finishes; a one-shot fixture can otherwise refill during
-      // stopAll's grace wait, before the handler arms the drain flag.
-      workSource: {
-        discover: async () => (discoveryPass++ < 2 ? [{ slug: 'first' }, { slug: 'second' }] : []),
-      },
-      watch: false,
-      executorFork: createInMemoryExecutorFork({
-        projectRoot: root,
-        run: async ({ order, signal }) => {
-          started.push(order.slug);
-          await new Promise<void>((resolve) => {
-            signal.addEventListener(
-              'abort',
-              () => {
-                settledOnAbort.push(order.slug);
-                resolve();
-              },
-              { once: true },
-            );
-          });
-          return { slug: order.slug, status: 'parked', reason: 'supervisor shutdown' };
-        },
-      }),
-      exitProcess: (code) => {
-        exits.push({ code, lockPresent: existsSync(getPidfilePath(root)) });
-      },
-    });
+    let daemon: ReturnType<typeof runDaemonMode> | undefined;
 
     try {
+      await mkdir(join(root, '.ai-conductor'), { recursive: true });
+      await writeFile(
+        join(root, '.ai-conductor', 'config.yml'),
+        'daemon_concurrency: 2\nteardown_timeout_seconds: 0.001\nharness_self_host:\n  build_auth:\n    mode: api-key\n',
+      );
+
+      daemon = runDaemonMode({
+        projectRoot: root,
+        engineRoot: store.engineRoot,
+        concurrency: 2,
+        continuous: true,
+        idlePollSeconds: 0.01,
+        baseBranch: 'main',
+        ensureFresh: async () => {},
+        providerDiscoveryRunner,
+        probeGhVersion: supportedGhVersion,
+        runHaltClassMigration: async () => join(root, '.worktrees'),
+        // Keep the daemon at an idle boundary until SIGTERM's child-first
+        // shutdown finishes; a one-shot fixture can otherwise refill during
+        // stopAll's grace wait, before the handler arms the drain flag.
+        workSource: {
+          discover: async () => (discoveryPass++ < 2 ? [{ slug: 'first' }, { slug: 'second' }] : []),
+        },
+        watch: false,
+        executorFork: createInMemoryExecutorFork({
+          projectRoot: root,
+          createWorktree: async (order) => {
+            const path = childWorktrees.get(order.slug);
+            if (path === undefined) throw new Error(`unexpected child ${order.slug}`);
+            await mkdir(path, { recursive: true });
+            return { path };
+          },
+          run: async ({ order, signal }) => {
+            started.push(order.slug);
+            await new Promise<void>((resolve) => {
+              signal.addEventListener(
+                'abort',
+                () => {
+                  settledOnAbort.push(order.slug);
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+            return { slug: order.slug, status: 'parked', reason: 'supervisor shutdown' };
+          },
+        }),
+        exitProcess: (code) => {
+          exits.push({ code, lockPresent: existsSync(getPidfilePath(root)) });
+        },
+      });
+
       await vi.waitFor(() => expect(started).toHaveLength(2), { timeout: 1_000 });
       process.emit('SIGTERM');
       await daemon;
@@ -1271,6 +1284,7 @@ describe('Task 3: SIGTERM drains then releases lock; bounded force-release', () 
     } finally {
       await daemon;
       await store.teardown();
+      await rm(childWorktreeBase, { recursive: true, force: true });
     }
   });
 

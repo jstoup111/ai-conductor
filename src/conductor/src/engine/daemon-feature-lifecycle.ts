@@ -318,6 +318,13 @@ export async function runDaemonFeatureConductor(
         events: featureEvents,
         resolver: restackResolverForStepRunner(stepRunner),
         resolverCap: resolveRebaseResolutionAttempts(config),
+        reviewCoverageContext: {
+          config: config ?? {},
+          modelPolicy: selectedRuntime.policy,
+          modelOverride: providerExecution.modelOverride,
+          effortOverride: providerExecution.effortOverride,
+          complexityTier: baseState.complexity_tier,
+        },
         prepareResume: async () => {
           if (
             await access(join(wt.path, HALT_MARKER))
@@ -343,6 +350,13 @@ export async function runDaemonFeatureConductor(
           localBase: baseBranch,
           events: featureEvents,
           ranManualTest,
+          reviewCoverageContext: {
+            config: config ?? {},
+            modelPolicy: selectedRuntime.policy,
+            modelOverride: providerExecution.modelOverride,
+            effortOverride: providerExecution.effortOverride,
+            complexityTier: baseState.complexity_tier,
+          },
           resolveAttempts: resolveRebaseResolutionAttempts(config),
           resolveConflict: stepRunner.resolveRebaseConflict
             ? (ctx) => stepRunner.resolveRebaseConflict!(ctx)

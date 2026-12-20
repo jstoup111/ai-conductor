@@ -20,7 +20,7 @@ import {
   rebaseOperationPublicationBlocker,
   verdictProducedByRun,
 } from './gate-code-validity.js';
-import type { VerdictRunIdentity } from './gate-code-validity.js';
+import type { ReviewCoverageBindingContext, VerdictRunIdentity } from './gate-code-validity.js';
 import { type IntentRelation } from './accepted-widenings.js';
 import { AcceptedWideningDecisionStore } from './accepted-widenings.js';
 import { classifyPrdWideningProjection, type PrdWideningClassification } from './prd-widening-classification.js';
@@ -1408,6 +1408,8 @@ export interface CompletionContext {
    * project-declared (e.g. monorepo) spec locations. Absent → defaults only.
    */
   config?: HarnessConfig;
+  /** Effective review resolution used to validate retained replay authority. */
+  reviewCoverageContext?: ReviewCoverageBindingContext;
   /**
    * Injectable HEAD reader for the manual_test whitewash guard (#367): resolve
    * the current commit sha of the project worktree, or null when there is no
@@ -2915,7 +2917,9 @@ export type ReadCurrentPrdAuditVerdictResult =
 export async function prdAuditVerdictIdentity(
   dir: string,
   verdict: PersistedPrdAuditVerdict,
-  input: Pick<CompletionContext, 'attemptRunId' | 'config' | 'git'> & { skipCodeValidity?: boolean },
+  input: Pick<CompletionContext, 'attemptRunId' | 'config' | 'git' | 'reviewCoverageContext'> & {
+    skipCodeValidity?: boolean;
+  },
 ): Promise<PrdAuditVerdictIdentity> {
   let codeStampStillValid = false;
   let codeStampValidity: 'preserve' | 'rerun' | undefined;
@@ -2925,9 +2929,13 @@ export async function prdAuditVerdictIdentity(
     // A failed validity probe is an uncomputable delta, which ADR D2 scores
     // fail-closed as rerun.  Keep that decision inside the shared reader so a
     // caller cannot accidentally recover the stored PASS after a git failure.
-    codeStampValidity = await gateVerdictStillValid({ projectRoot: dir, git }, 'prd_audit', verdict.codeStamp).catch(
-      () => 'rerun' as const,
-    );
+    codeStampValidity = await gateVerdictStillValid(
+      { projectRoot: dir, git },
+      'prd_audit',
+      verdict.codeStamp,
+      'HEAD',
+      input.reviewCoverageContext,
+    ).catch(() => 'rerun' as const);
     codeStampStillValid = codeStampValidity === 'preserve';
   }
   const codeStampInvalidated = codeStampValidity === 'rerun';
@@ -3864,6 +3872,8 @@ export const CUSTOM_COMPLETION_PREDICATES: Partial<
         { projectRoot: dir, git },
         'architecture_review_as_built',
         stored.value.codeStamp,
+        'HEAD',
+        ctx.reviewCoverageContext,
       );
       if (validity !== 'preserve') {
         return {
@@ -3947,7 +3957,13 @@ export const CUSTOM_COMPLETION_PREDICATES: Partial<
         const preCheck = validateBuildReviewVerdict(parsed);
         if (preCheck.ok && preCheck.verdict === 'PASS' && preCheck.codeStamp) {
           const git = ctx.git ?? makeGitRunner(dir);
-          const validity = await gateVerdictStillValid({ projectRoot: dir, git }, 'build_review', preCheck.codeStamp);
+          const validity = await gateVerdictStillValid(
+            { projectRoot: dir, git },
+            'build_review',
+            preCheck.codeStamp,
+            'HEAD',
+            ctx.reviewCoverageContext,
+          );
           if (validity === 'preserve') {
             // A strict aggregate still has one authoritative effective
             // verdict. Code-stamp preservation skips only the mtime check;

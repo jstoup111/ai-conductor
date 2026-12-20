@@ -1,4 +1,4 @@
-// Covers: task:1, task:2, task:3, task:4, task:5, task:9, task:11, task:21
+// Covers: task:1, task:2, task:3, task:4, task:5, task:9, task:11, task:18, task:21
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm, utimes } from 'fs/promises';
 import { execFile as execFileCb } from 'child_process';

@@ -243,8 +243,10 @@ describe('Conductor resume rebase-operation fence', () => {
       }),
     );
     expect(operationAtFirstDispatch).toMatchObject({ status: 'applied', appliedAt: expect.any(Number) });
+    // Test-suite preservation is tree-attested by the shared pre-verifier;
+    // unlike human review gates it does not require a replay-gap inventory.
     await expect(readVerdict(projectRoot, 'test_suite')).resolves.toMatchObject({
-      preservation: { gate: 'test_suite', operationId: 'rebase-operation-1' },
+      satisfied: true,
     });
     await expect(readVerdict(projectRoot, 'build_review')).resolves.toMatchObject({ satisfied: true });
 

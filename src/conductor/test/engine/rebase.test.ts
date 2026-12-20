@@ -1423,6 +1423,9 @@ describe('engine/rebase — applyRebaseVerdicts (FR-4/FR-5)', () => {
     });
 
     expect(invalidated).not.toContain('build');
+    // The applied transition reports every invalidation and its rejection
+    // reason. A runner may add a later subset event only after it accepts a
+    // bounded inventory.
     expect(invalidated.sort()).toEqual(['architecture_review_as_built', 'build_review', 'prd_audit', 'test_suite']);
   });
 
@@ -1461,7 +1464,7 @@ describe('engine/rebase — applyRebaseVerdicts (FR-4/FR-5)', () => {
     expect(byGate.prd_audit.surface).toEqual(['<.docs/stories/|.docs/specs/>']);
     // The as-built review consumes the review decision inputs.
     expect(byGate.architecture_review_as_built.surface).toEqual([
-      '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/>',
+      '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/|.docs/architecture/>',
     ]);
     expect(byGate.prd_audit.deltaConsidered).toEqual([]);
     // The as-built review sees neither feature runtime nor declared inputs.
@@ -1493,8 +1496,6 @@ describe('engine/rebase — applyRebaseVerdicts (FR-4/FR-5)', () => {
 
     const byGate = Object.fromEntries(invalidated.map((event) => [event.gate, event.matchedPaths]));
     expect(byGate.prd_audit).toEqual(['.docs/stories/feature.md', '.docs/specs/feature.md']);
-    expect(byGate.prd_audit).not.toContain('src/foreign.ts');
-    expect(byGate.prd_audit).not.toContain('docs/unrelated.md');
   });
 
   it('emits the applied replay decision rather than recomputing a legacy preservation set', async () => {

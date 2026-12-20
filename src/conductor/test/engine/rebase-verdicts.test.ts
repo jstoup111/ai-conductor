@@ -1,10 +1,17 @@
+// Covers: task:19
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applyRebaseVerdicts, type RebaseOutcome } from '../../src/engine/rebase.js';
+import {
+  applyRebaseVerdicts,
+  emitAcceptedScopedReplayAssignment,
+  emitGateInvalidationEvents,
+  type RebaseOutcome,
+} from '../../src/engine/rebase.js';
 import { readAllVerdicts, readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
+import { ConductorEventEmitter } from '../../src/engine/conductor-event-emitter.js';
 import { earliestUnsatisfiedGateIndex } from '../../src/engine/selector.js';
 import type { ConductState, StepDefinition, StepName } from '../../src/types/index.js';
 
@@ -61,6 +68,11 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
         satisfied: true,
         kickedBack: ['build_review', 'prd_audit', 'architecture_review_as_built'],
         reverified: ['build', 'test_suite'],
+        gateOutcomes: {
+          build_review: { scope: 'full', reason: 'feature surface uncomputable' },
+          prd_audit: { scope: 'full', reason: 'feature surface uncomputable' },
+          architecture_review_as_built: { scope: 'full', reason: 'feature surface uncomputable' },
+        },
       },
       testSuite: expect.objectContaining({
         satisfied: true,
@@ -277,5 +289,130 @@ describe('engine/rebase — tree-attesting gate pre-verification (Task 8)', () =
       satisfied: false,
       kickback: { from: 'rebase' },
     });
+  });
+
+  // Covers: task:19
+  it('reports the applied replay reopening with bounded owner scope and reason', async () => {
+    const events = new ConductorEventEmitter();
+    const observed: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
+
+    await emitGateInvalidationEvents(
+      events,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+      {
+        kickedBack: ['build_review'],
+        reverified: [],
+      },
+      { kind: 'child', id: '2' },
+    );
+
+    expect(observed).toEqual([
+      expect.objectContaining({
+        type: 'rebase_gate_invalidated',
+        gate: 'build_review',
+        owner: { kind: 'child', id: '2' },
+        scope: 'full',
+        reason: 'preservation evidence unavailable',
+        matchedPaths: ['src/feature-change.ts'],
+      }),
+    ]);
+  });
+
+  it('reports the applied full reopening, then the accepted scoped audit and as-built assignments', async () => {
+    const events = new ConductorEventEmitter();
+    const observed: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
+
+    await emitGateInvalidationEvents(
+      events,
+      {
+        kind: 'changed',
+        changedCodePaths: ['src/feature-change.ts'],
+        featureSurface: ['src/feature-change.ts'],
+      },
+      false,
+      {
+        kickedBack: ['prd_audit', 'architecture_review_as_built'],
+        reverified: [],
+        gateOutcomes: {
+          prd_audit: { scope: 'full', reason: 'missing-or-incompatible-coverage' },
+          architecture_review_as_built: { scope: 'full', reason: 'changed reviewed inputs' },
+        },
+      },
+    );
+    await writeVerdict(projectRoot, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'scoped-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['prd_audit', 'architecture_review_as_built'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+    await emitAcceptedScopedReplayAssignment(events, projectRoot, 'prd_audit', 'replay retained independent criteria');
+    await emitAcceptedScopedReplayAssignment(
+      events,
+      projectRoot,
+      'architecture_review_as_built',
+      'replay retained independent obligations',
+    );
+
+    expect(observed).toEqual([
+      expect.objectContaining({
+        gate: 'prd_audit',
+        owner: { kind: 'feature' },
+        scope: 'full',
+        reason: 'missing-or-incompatible-coverage',
+      }),
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        owner: { kind: 'feature' },
+        scope: 'full',
+        reason: 'changed reviewed inputs',
+      }),
+      expect.objectContaining({
+        gate: 'prd_audit',
+        scope: 'subset',
+        reason: 'replay retained independent criteria',
+      }),
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        scope: 'subset',
+        reason: 'replay retained independent obligations',
+      }),
+    ]);
+  });
+
+  it('reports no replay assignment for a review dispatch the rebase did not invalidate', async () => {
+    const events = new ConductorEventEmitter();
+    const observed: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      observed.push(event);
+    });
+    await writeVerdict(projectRoot, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'unrelated-replay',
+        status: 'applied',
+        transition: { preserved: ['prd_audit'], invalidated: [], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+
+    await emitAcceptedScopedReplayAssignment(events, projectRoot, 'prd_audit', 'replay retained independent criteria');
+
+    expect(observed).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { basename, dirname, matchesGlob, relative } from 'node:path';
-import { resolveFreshBase, type GitRunner } from './rebase.js';
+import { basename, dirname, matchesGlob, relative, posix } from 'node:path';
+import type { GitRunner } from './rebase.js';
 import { resolveChildBase } from './child-cursor.js';
 import type { ChildId } from './child-context.js';
 import {
@@ -206,6 +206,16 @@ export interface BuildReviewSourceSnapshot {
   readonly testScopeEvidence?: readonly BuildReviewPinnedScopeEvidence[];
   /** Machine-readable changed paths from the pinned diff, retaining rename pairs. */
   readonly sourceChanges?: readonly BuildReviewPathChange[];
+  /** Per-hunk dependency bytes resolved from this immutable source tree.
+   * Missing entries mean dependency mapping was unavailable and must widen a
+   * later cross-base review rather than guessing from matching hunk text. */
+  readonly hunkDependencyFingerprints?: readonly BuildReviewHunkDependencyFingerprint[];
+}
+
+export interface BuildReviewHunkDependencyFingerprint {
+  readonly path: string;
+  readonly contentHash: string;
+  readonly fingerprint: string;
 }
 
 /**
@@ -999,6 +1009,10 @@ export async function assembleBuildReviewInputs(
         childBase.sha,
       );
     case 'none': {
+      // The base resolver is rebase-owned. Load it only when this input
+      // assembly actually needs remote freshness, after the engine graph has
+      // initialized; a static value edge here closes the engine import cycle.
+      const { resolveFreshBase } = await import('./rebase.js');
       const resolution = await resolveFreshBase(git);
       if (resolution.kind === 'local') {
         console.warn(
@@ -1102,6 +1116,81 @@ export async function assembleBuildReviewInputs(
     storiesBody,
     options.analyzeTestScope ?? analyzeBuildReviewTestScope,
   );
+  const changedHunks = deriveChangedFileReferences(diffResult.stdout);
+  const hunkDependencyFingerprints: BuildReviewHunkDependencyFingerprint[] = [];
+  for (const file of changedHunks) {
+    const sourceFile = await source.readOptional(file.path);
+    if (sourceFile.kind !== 'present') continue;
+    // Do not manufacture an empty, complete dependency set for syntax we do
+    // not understand. A missing fingerprint is the explicit no-carry signal.
+    if (!/\.[cm]?[jt]sx?$/.test(file.path)) continue;
+    const text = sourceFile.value;
+    const references = [
+      ...text.matchAll(/\b(?:import|export)\s+(?:[^'\"]*?\s+from\s+)?['\"]([^'\"]+)['\"]/g),
+      ...text.matchAll(/\bimport\s*\(\s*['\"]([^'\"]+)['\"]\s*\)/g),
+      ...text.matchAll(/\brequire\s*\(\s*['\"]([^'\"]+)['\"]\s*\)/g),
+    ]
+      .map((match) => match[1]!)
+      .sort();
+    if (/\b(?:import|require)\s*\(\s*(?!['\"])/.test(text)) continue;
+    const dependencies: string[] = [];
+    let complete = true;
+    for (const reference of references) {
+      // Only relative module references have a pinned-tree resolver here.
+      // An alias or package specifier may name a project dependency, but
+      // treating it as an empty dependency set would incorrectly permit a
+      // replay carry when that dependency changes.  Keep the fingerprint
+      // absent until a resolver can prove and hash that mapping.
+      if (!reference.startsWith('.')) {
+        complete = false;
+        break;
+      }
+      const base = posix.normalize(posix.join(dirname(file.path), reference));
+      if (base === '..' || base.startsWith('../') || base.startsWith('/')) {
+        complete = false;
+        break;
+      }
+      let resolved: string | undefined;
+      let bytes: string | undefined;
+      const sourceBase = /\.(?:jsx?|mjs|cjs)$/.test(base) ? base.replace(/\.(?:jsx?|mjs|cjs)$/, '') : base;
+      for (const candidate of [
+        base,
+        sourceBase,
+        `${sourceBase}.ts`,
+        `${sourceBase}.tsx`,
+        `${sourceBase}.mts`,
+        `${sourceBase}.cts`,
+        `${sourceBase}.js`,
+        `${sourceBase}.jsx`,
+        `${sourceBase}/index.ts`,
+      ]) {
+        try {
+          const read = await source.readOptional(candidate);
+          if (read.kind === 'present') {
+            resolved = candidate;
+            bytes = read.value;
+            break;
+          }
+        } catch {
+          // An unsafe or unresolvable reference is an unknown mapping.
+        }
+      }
+      if (resolved === undefined || bytes === undefined) {
+        complete = false;
+        break;
+      }
+      dependencies.push(`${resolved}:sha256:${createHash('sha256').update(bytes).digest('hex')}`);
+    }
+    if (!complete) continue;
+    const fingerprint = `sha256:${createHash('sha256').update(dependencies.join('\n')).digest('hex')}`;
+    hunkDependencyFingerprints.push(
+      ...file.hunks.map((hunk) => ({
+        path: file.path,
+        contentHash: hunk.contentHash,
+        fingerprint,
+      })),
+    );
+  }
   const snapshotWithoutDigest = {
     baseRef,
     mergeBase: mergeBaseSha,
@@ -1131,6 +1220,7 @@ export async function assembleBuildReviewInputs(
     testScopeAnalysisVersion: 'test-scope-v1',
     testScopeEvidence: typedTestScope.scopeEvidence,
     sourceChanges: changes,
+    hunkDependencyFingerprints: Object.freeze(hunkDependencyFingerprints),
   } satisfies Omit<BuildReviewSourceSnapshot, 'digest' | 'contentDigest'>;
   const sourceSnapshot = Object.freeze({
     ...snapshotWithoutDigest,

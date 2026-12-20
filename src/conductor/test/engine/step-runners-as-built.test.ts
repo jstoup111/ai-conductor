@@ -1,6 +1,6 @@
 import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
 
-// Covers: task:10
+// Covers: task:10, task:13
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,8 @@ import { CodexProvider } from '../../src/execution/codex-provider.js';
 import { toCodexStrictSchema } from '../../src/execution/codex-strict-schema.js';
 import { AS_BUILT_VERDICT_SCHEMA, renderAsBuiltVerdictShape } from '../../src/engine/as-built-contract.js';
 import { AS_BUILT_PROJECTION_VERSION, type AsBuiltProjection } from '../../src/engine/as-built-projection.js';
+import { ConductorEventEmitter } from '../../src/engine/conductor-event-emitter.js';
+import { writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { ModelAvailability } from '../../src/engine/model-availability.js';
 import { CODEX_MODEL_POLICY, CLAUDE_MODEL_POLICY } from '../../src/engine/provider-model-policy.js';
 import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
@@ -46,6 +48,7 @@ const projection: AsBuiltProjection = {
   diagrams: [],
   governingAdrs: [],
   priorFindings: [],
+  assignment: { version: 1, obligations: [] },
 };
 
 afterEach(async () => {
@@ -73,6 +76,7 @@ function runner(
   providerKey: 'claude' | 'codex',
   provider: LLMProvider,
   mode: 'auto' | 'interactive' = 'auto',
+  events?: ConductorEventEmitter,
 ) {
   const sessions = new ProviderSessionStore();
   const runtimes = runtime(providerKey, provider);
@@ -82,6 +86,7 @@ function runner(
     configuredProviders: [providerKey],
     providerRuntimes: runtimes,
     sessionStore: sessions,
+    ...(events === undefined ? {} : { events }),
     providerExecution: {
       configuredProviders: [providerKey],
       runtimes,
@@ -168,6 +173,44 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       projectionBlocks: 1,
       hasSchemaShape: true,
     });
+  });
+
+  it('does not replace the replay transition full as-built outcome', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'as-built-full-replay-'));
+    dirs.push(projectDir);
+    buildProjection.mockResolvedValue({ ok: true, projection });
+    const subprocess = vi.fn(async (_file: string, _args: string[]) => ({
+      stdout: JSON.stringify({
+        type: 'result',
+        result: 'review complete',
+        structured_output: JSON.stringify(approvedVerdict()),
+      }),
+      stderr: '',
+      exitCode: 0,
+    }));
+    const adapter = new ClaudeProvider(dispatchGitGuard, undefined, subprocess as never);
+    const provider: LLMProvider = { ...adapter, invoke: adapter.invoke.bind(adapter) };
+    const events = new ConductorEventEmitter();
+    const assignments: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      assignments.push(event);
+    });
+    await writeVerdict(projectDir, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'as-built-full-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['architecture_review_as_built'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+
+    await runner(projectDir, 'claude', provider, 'auto', events).run('architecture_review_as_built', {
+      complexity_tier: 'M',
+    });
+
+    expect(assignments).toEqual([]);
   });
 
   it('writes the Codex schema under the invocation scratch home and removes it after dispatch', async () => {
@@ -283,16 +326,20 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       invoke,
     });
 
-    await runner(claudeDir, 'claude', provider(claudeInvoke)).run(
+    const claudeResult = await runner(claudeDir, 'claude', provider(claudeInvoke)).run(
       'architecture_review_as_built',
       { complexity_tier: 'M' },
       { runId: 'claude-attempt' },
     );
-    await runner(codexDir, 'codex', provider(codexInvoke)).run(
+    const codexResult = await runner(codexDir, 'codex', provider(codexInvoke)).run(
       'architecture_review_as_built',
       { complexity_tier: 'M' },
       { runId: 'codex-attempt' },
     );
+    expect([claudeResult, codexResult]).toEqual([
+      expect.objectContaining({ success: true }),
+      expect.objectContaining({ success: true }),
+    ]);
 
     const withoutAttemptId = (value: Record<string, unknown>) => {
       const { attemptId: _attemptId, ...content } = value;
@@ -320,6 +367,7 @@ describe('architecture_review_as_built native-schema dispatch', () => {
   });
 
   // Covers: task:12
+  // Covers: task:3
   it('stamps identical provider findings with distinct attempt-qualified ids', async () => {
     const projectDir = await mkdtemp(join(tmpdir(), 'as-built-finding-stamps-'));
     dirs.push(projectDir);
@@ -414,6 +462,246 @@ describe('architecture_review_as_built native-schema dispatch', () => {
       },
       invokeCalls: 0,
     });
+  });
+
+  // Covers: S5.1, S5.3
+  it('refuses a scoped clean result that omits an assigned architecture obligation', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'as-built-scoped-coverage-'));
+    dirs.push(projectDir);
+    buildProjection.mockResolvedValue({
+      ok: true,
+      projection: {
+        ...projection,
+        assignment: {
+          version: 1,
+          obligations: [
+            {
+              key: 'reachability:src/first.ts',
+              check: 'reachability',
+              component: 'src/first.ts',
+              references: [{ kind: 'source', path: 'src/first.ts' }],
+            },
+            {
+              key: 'reachability:src/second.ts',
+              check: 'reachability',
+              component: 'src/second.ts',
+              references: [{ kind: 'source', path: 'src/second.ts' }],
+            },
+          ],
+        },
+      },
+    });
+    const invoke = vi.fn(async (): Promise<InvokeResult> => ({
+      success: true,
+      output: 'review complete',
+      exitCode: 0,
+      finalStructuredResult: {
+        ...approvedVerdict(),
+        coverage: [{ key: 'reachability:src/first.ts', references: ['src/first.ts'] }],
+      },
+    }));
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
+
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({
+      success: false,
+      output:
+        'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
+    });
+    await expect(access(join(projectDir, '.pipeline', 'architecture-review-as-built.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('requires complete coverage for a delivered plan gap and persists its engine-owned replay authority', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'as-built-plan-gap-coverage-'));
+    dirs.push(projectDir);
+    const scopedProjection = {
+      ...projection,
+      assignment: {
+        version: 1 as const,
+        obligations: [
+          {
+            key: 'planGap:src/example.ts',
+            check: 'planGap' as const,
+            component: 'src/example.ts',
+            references: [{ kind: 'source' as const, path: 'src/example.ts' }],
+          },
+        ],
+      },
+    };
+    buildProjection.mockResolvedValue({ ok: true, projection: scopedProjection });
+    const invoke = vi
+      .fn<LLMProvider['invoke']>()
+      .mockResolvedValueOnce({
+        success: true,
+        output: 'review complete',
+        exitCode: 0,
+        finalStructuredResult: {
+          version: 'v2',
+          verdict: 'PLAN_GAP',
+          reachability: [],
+          driftNotes: [],
+          outcomeDelivered: true,
+          affectedOutcome: 'The delivered result needs an explicit plan record.',
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        output: 'review complete',
+        exitCode: 0,
+        finalStructuredResult: {
+          version: 'v2',
+          verdict: 'PLAN_GAP',
+          reachability: [],
+          driftNotes: [],
+          outcomeDelivered: true,
+          affectedOutcome: 'The delivered result needs an explicit plan record.',
+          coverage: [{ key: 'planGap:src/example.ts', references: ['src/example.ts'] }],
+        },
+      });
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
+
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({
+      success: false,
+      output:
+        'structured-result-rejected: coverage: every assigned architecture obligation requires current positive coverage',
+    });
+    await expect(
+      runner(projectDir, 'claude', provider).run('architecture_review_as_built', { complexity_tier: 'M' }),
+    ).resolves.toMatchObject({ success: true });
+    expect(
+      JSON.parse(await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8')),
+    ).toMatchObject({
+      verdict: { verdict: 'PLAN_GAP', outcomeDelivered: true },
+      reviewCoverage: { units: [{ key: 'planGap:src/example.ts' }] },
+    });
+  });
+
+  // Covers: task:13
+  it('reassesses a caller-affected obligation while retaining a proven independent component', async () => {
+    const projectDir = await mkdtemp(join(tmpdir(), 'as-built-scoped-retention-'));
+    dirs.push(projectDir);
+    const both = {
+      ...projection,
+      assignment: {
+        version: 1 as const,
+        obligations: [
+          {
+            key: 'reachability:src/first.ts',
+            check: 'reachability' as const,
+            component: 'src/first.ts',
+            references: [{ kind: 'source' as const, path: 'src/first.ts' }],
+          },
+          {
+            key: 'reachability:src/second.ts',
+            check: 'reachability' as const,
+            component: 'src/second.ts',
+            references: [{ kind: 'source' as const, path: 'src/second.ts' }],
+          },
+        ],
+      },
+    };
+    const firstOnly = {
+      ...both,
+      assignment: {
+        version: 1 as const,
+        obligations: both.assignment.obligations.map((obligation) =>
+          obligation.key === 'reachability:src/first.ts'
+            ? {
+                ...obligation,
+                // The caller is current engine-owned evidence: it makes this
+                // obligation a genuine re-review rather than a bare mock subset.
+                references: [
+                  { kind: 'source' as const, path: 'src/first.ts' },
+                  { kind: 'source' as const, path: 'src/caller.ts' },
+                ],
+              }
+            : obligation,
+        ),
+      },
+    };
+    buildProjection
+      .mockResolvedValueOnce({ ok: true, projection: both })
+      .mockResolvedValueOnce({ ok: true, projection: firstOnly });
+    const invoke = vi
+      .fn<LLMProvider['invoke']>()
+      .mockResolvedValueOnce({
+        success: true,
+        output: 'initial',
+        exitCode: 0,
+        finalStructuredResult: {
+          ...approvedVerdict(),
+          coverage: [
+            { key: 'reachability:src/first.ts', references: ['src/first.ts'] },
+            { key: 'reachability:src/second.ts', references: ['src/second.ts'] },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        output: 'caller changed',
+        exitCode: 0,
+        finalStructuredResult: {
+          ...approvedVerdict(),
+          coverage: [{ key: 'reachability:src/first.ts', references: ['src/first.ts', 'src/caller.ts'] }],
+        },
+      });
+    const provider: LLMProvider = {
+      lifecycleCapability: { synchronousSpawnPermit: true },
+      nativeSchemaCapability: { nativeOutputSchema: true },
+      invoke,
+    };
+    const events = new ConductorEventEmitter();
+    const scopedAssignments: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      scopedAssignments.push(event);
+    });
+    const subject = runner(projectDir, 'claude', provider, 'auto', events);
+    await expect(
+      subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'initial' }),
+    ).resolves.toMatchObject({ success: true });
+    await writeVerdict(projectDir, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'as-built-scoped-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['architecture_review_as_built'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+    await expect(
+      subject.run('architecture_review_as_built', { complexity_tier: 'M' }, { runId: 'caller-change' }),
+    ).resolves.toMatchObject({ success: true });
+    expect(scopedAssignments).toEqual([
+      expect.objectContaining({
+        gate: 'architecture_review_as_built',
+        owner: { kind: 'feature' },
+        scope: 'subset',
+        reason: 'replay retained independent obligations',
+      }),
+    ]);
+    const persisted = JSON.parse(
+      await readFile(join(projectDir, '.pipeline', 'architecture-review-as-built.json'), 'utf8'),
+    );
+    expect(persisted).toMatchObject({
+      attemptId: 'caller-change',
+      assignment: { obligations: [{ key: 'reachability:src/first.ts' }, { key: 'reachability:src/second.ts' }] },
+      verdict: { coverage: [{ key: 'reachability:src/first.ts' }, { key: 'reachability:src/second.ts' }] },
+    });
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
   it('carries byte-identical engine projections across two unchanged dispatches', async () => {

@@ -46,6 +46,7 @@ const projection: AsBuiltProjection = {
   diagrams: [],
   governingAdrs: [],
   priorFindings: [],
+  assignment: { version: 1, obligations: [] },
 };
 
 afterEach(async () => {

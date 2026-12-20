@@ -7,6 +7,7 @@
 
 import { isCodeOrTestPath } from './rebase.js';
 import type { ReplayComparison } from './rebase-replay.js';
+import { compareReviewCoverage } from './review-coverage.js';
 import { isTestPath } from './test-path.js';
 import type { ConductState, StepName } from '../types/index.js';
 
@@ -65,6 +66,7 @@ export const COVERAGE_DOCUMENT_INPUT_PREFIXES = [
   '.docs/plans/',
   '.docs/coherence/',
   '.docs/decisions/',
+  '.docs/architecture/',
 ] as const;
 
 export function isReviewDocumentPath(path: string): boolean {
@@ -179,6 +181,9 @@ export interface GateSurfaceProjection {
 export interface ReplayGateCandidate {
   gate: string;
   decision: 'preserve' | 'invalidate' | 'skip';
+  /** Why a proposed preservation was rejected.  This is applied authority,
+   * not a post-hoc inference from matched paths. */
+  reason?: 'missing-or-incompatible-coverage' | 'unproved-replay' | 'changed-inputs';
   source: {
     surface: GateSurfaceKind;
     /** The complete post-rebase tree delta, retained for suite/runtime policy. */
@@ -196,6 +201,24 @@ export interface ReplayGateInvalidation {
   invalidated: string[];
   candidates: ReplayGateCandidate[];
 }
+
+/**
+ * The replay classifier receives the old authority and the inventory it is
+ * about to carry separately.  Keeping this at the classifier boundary is
+ * deliberate: a path miss says nothing about an engine/policy/contract
+ * change, and callers must not reconstruct that exception after the shared
+ * decision has been made.
+ */
+export type ReplayCoverageByGate = Readonly<
+  Record<
+    string,
+    | {
+        readonly prior: unknown;
+        readonly current: unknown;
+      }
+    | undefined
+  >
+>;
 
 /**
  * The one projection shared by classification and rebase event payloads.
@@ -330,6 +353,7 @@ export function classifyReplayGateInvalidation(
   ranManualTest: boolean,
   replay: ReplayComparison,
   documentInputs?: readonly string[],
+  coverageByGate?: ReplayCoverageByGate,
 ): ReplayGateInvalidation {
   const projections = projectGateSurfaces(D, F, documentInputs);
   const featureSet = new Set(F);
@@ -368,14 +392,42 @@ export function classifyReplayGateInvalidation(
     // document-input-only gates: an unproved replay has no expected tree, so
     // the transition cannot bind preservation authority for any of them.
     const unprovedFeatureScopedReplay = replay.kind === 'unproved' && isFeatureScopedReview(surface);
+    // A path/tree replay is only one side of the proof.  A missing,
+    // legacy, incomplete, or version-incompatible coverage pair has no
+    // reusable subset, even when the replay's files are byte-identical.
+    // The optional parameter preserves the pure path classifier for callers
+    // which do not own review authority (notably restack queue previews);
+    // ordinary rebase supplies it for every active gate.
+    const coverage = coverageByGate?.[gate];
+    const requiresCoverage = isFeatureScopedReview(surface);
+    const compatibleCoverage =
+      coverageByGate === undefined ||
+      !requiresCoverage ||
+      (coverage !== undefined && compareReviewCoverage(coverage.prior, coverage.current).kind === 'available');
+    // A concrete changed input explains a re-open before any missing
+    // authority does. Coverage reasons are reserved for the case where the
+    // inputs themselves were retained but their prior judgment cannot be
+    // reused.
+    const rejectionReason =
+      projection.matchedPaths.length > 0
+        ? 'changed-inputs'
+        : !compatibleCoverage
+          ? 'missing-or-incompatible-coverage'
+          : unprovedFeatureScopedReplay
+            ? 'unproved-replay'
+            : undefined;
     const decision =
-      !unprovedFeatureScopedReplay && (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
+      compatibleCoverage &&
+      !unprovedFeatureScopedReplay &&
+      (preserveUnchangedFeatureContribution || projection.matchedPaths.length === 0)
         ? 'preserve'
         : 'invalidate';
     (decision === 'preserve' ? preserved : invalidated).push(gate);
     candidates.push({
       gate,
       decision,
+      ...(decision === 'invalidate' && rejectionReason === undefined ? { reason: 'changed-inputs' as const } : {}),
+      ...(rejectionReason === undefined ? {} : { reason: rejectionReason }),
       source: {
         surface,
         combinedDelta: [...D],

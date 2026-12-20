@@ -5,9 +5,19 @@ import { dirname, join } from 'node:path';
 import {
   PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
   isPrdAuditNoOwnerOrdinal,
+  type PrdAuditSupportingReference,
   type PrdAuditJudgment,
+  type PrdAuditIntentRelation,
 } from './prd-audit-contract.js';
 import { recordPrdAuditLap, type PrdAuditHistoryEvents } from './prd-audit-history.js';
+import {
+  captureReviewCoverage,
+  parseReviewCoverage,
+  type ReviewCoverage,
+  type ReviewCoverageAuthority,
+  type ReviewCoverageInventory,
+} from './review-coverage.js';
+import { PRD_AUDIT_ASSIGNMENT_VERSION, type PrdAuditAssignment } from './prd-audit-projection.js';
 
 /** Engine-owned authority; the adjacent Markdown report is only a derived view. */
 export const PRD_AUDIT_VERDICT_PATH = '.pipeline/prd-audit.json';
@@ -39,6 +49,22 @@ export interface PersistedPrdAuditVerdict {
   readonly diagnostics: readonly string[];
   /** Engine-derived routing/display projections, never reviewer or operator authority. */
   readonly recordedDispositions: readonly PrdAuditRecordedDisposition[];
+  /** Complete engine-built dependency inventory used to retain prior grades. */
+  readonly assignment?: PrdAuditAssignment;
+  /** Optional complete replay authority for a successful audit judgment. */
+  readonly reviewCoverage?: ReviewCoverage;
+}
+
+export interface PrdAuditCoverageAuthority extends Omit<ReviewCoverageAuthority, 'gate' | 'attempt'> {}
+
+export interface PrdAuditVerdictEvidence extends Omit<
+  PersistedPrdAuditVerdict,
+  'attemptId' | 'codeStamp' | 'reviewCoverage'
+> {
+  readonly reviewCoverageInventory?: ReviewCoverageInventory;
+  readonly reviewCoverageAuthority?: PrdAuditCoverageAuthority;
+  /** Re-persist only already validated authority while rendering a decision. */
+  readonly retainedReviewCoverage?: ReviewCoverage;
 }
 
 export type ReadPrdAuditVerdictResult =
@@ -85,6 +111,45 @@ function validAssociation(value: unknown): boolean {
   );
 }
 
+function validSupportingReference(value: unknown): value is PrdAuditSupportingReference {
+  if (!isRecord(value) || typeof value.kind !== 'string') return false;
+  if (value.kind === 'criterion')
+    return (
+      exactKeys(value, ['kind', 'id', 'digest']) &&
+      nonEmptyText(value.id) &&
+      /^sha256:[a-f0-9]{64}$/.test(String(value.digest))
+    );
+  if (value.kind === 'requirement')
+    return (
+      exactKeys(value, ['kind', 'path', 'requirementId', ...('digest' in value ? ['digest'] : [])]) &&
+      nonEmptyText(value.path) &&
+      nonEmptyText(value.requirementId) &&
+      (value.digest === undefined || /^sha256:[a-f0-9]{64}$/.test(String(value.digest)))
+    );
+  if (value.kind === 'implementation')
+    return (
+      exactKeys(value, ['kind', 'path', 'digest']) &&
+      nonEmptyText(value.path) &&
+      /^sha256:[a-f0-9]{64}$/.test(String(value.digest))
+    );
+  return (
+    value.kind === 'task-evidence' &&
+    exactKeys(value, ['kind', 'taskId', 'digest']) &&
+    nonEmptyText(value.taskId) &&
+    /^sha256:[a-f0-9]{64}$/.test(String(value.digest))
+  );
+}
+
+function validOptionalSupportingReferences(value: Record<string, unknown>): boolean {
+  return (
+    !('supportingReferences' in value) ||
+    (Array.isArray(value.supportingReferences) &&
+      value.supportingReferences.length > 0 &&
+      value.supportingReferences.length <= 100 &&
+      value.supportingReferences.every(validSupportingReference))
+  );
+}
+
 function validCriterionJudgment(value: unknown): boolean {
   if (
     !isRecord(value) ||
@@ -95,12 +160,14 @@ function validCriterionJudgment(value: unknown): boolean {
     !Number.isInteger(value.criterion.ordinal) ||
     value.criterion.ordinal < 1 ||
     !nonEmptyText(value.criterionId) ||
+    (value.judgingAttempt !== undefined && !nonEmptyText(value.judgingAttempt)) ||
     !nonEmptyText(value.evidence) ||
     !nonEmptyText(value.rationale) ||
     !Array.isArray(value.requirementAssociations) ||
     !value.requirementAssociations.every(validAssociation) ||
     !Array.isArray(value.evidenceTaskIds) ||
-    !value.evidenceTaskIds.every(nonEmptyText)
+    !value.evidenceTaskIds.every(nonEmptyText) ||
+    !validOptionalSupportingReferences(value)
   )
     return false;
 
@@ -109,12 +176,14 @@ function validCriterionJudgment(value: unknown): boolean {
       exactKeys(value, [
         'criterion',
         'criterionId',
+        ...('judgingAttempt' in value ? ['judgingAttempt'] : []),
         'grade',
         'evidence',
         'rationale',
         'requirementAssociations',
         'evidenceTaskIds',
         'ownerTaskId',
+        ...('supportingReferences' in value ? ['supportingReferences'] : []),
       ]) && nonEmptyText(value.ownerTaskId)
     );
   }
@@ -123,12 +192,14 @@ function validCriterionJudgment(value: unknown): boolean {
       exactKeys(value, [
         'criterion',
         'criterionId',
+        ...('judgingAttempt' in value ? ['judgingAttempt'] : []),
         'grade',
         'evidence',
         'rationale',
         'requirementAssociations',
         'evidenceTaskIds',
         'intentRelation',
+        ...('supportingReferences' in value ? ['supportingReferences'] : []),
       ]) &&
       (value.intentRelation === 'within' ||
         value.intentRelation === 'outside-harmless' ||
@@ -140,11 +211,13 @@ function validCriterionJudgment(value: unknown): boolean {
     exactKeys(value, [
       'criterion',
       'criterionId',
+      ...('judgingAttempt' in value ? ['judgingAttempt'] : []),
       'grade',
       'evidence',
       'rationale',
       'requirementAssociations',
       'evidenceTaskIds',
+      ...('supportingReferences' in value ? ['supportingReferences'] : []),
     ])
   );
 }
@@ -187,6 +260,81 @@ function validRecordedDisposition(value: unknown): value is PrdAuditRecordedDisp
     (value.decision === 'record' || value.decision === 'accept' || value.decision === 'refuse') &&
     nonEmptyText(value.rationale) &&
     nonEmptyText(value.authority)
+  );
+}
+
+/**
+ * The same settled outcome that closes the audit is eligible to carry replay
+ * authority.  In particular, an OVER_SCOPE finding that is already within
+ * intent, harmless outside intent, or explicitly accepted is not a latent
+ * review failure.  An operator acceptance becomes authority only after its
+ * durable disposition has been recorded; FIXABLE, PLAN_GAP, refusals, and
+ * incomplete observations remain ineligible.
+ */
+export function hasSettledPrdAuditJudgment(
+  value: PrdAuditJudgment,
+  recordedDispositions: readonly PrdAuditRecordedDisposition[],
+): boolean {
+  const accepted = (id: string, grade: string) =>
+    recordedDispositions.some(
+      (disposition) =>
+        disposition.criterionId === id && disposition.grade === grade && disposition.decision === 'accept',
+    );
+  const settled = (id: string, grade: string, relation: PrdAuditIntentRelation | undefined) =>
+    grade === 'PASS' ||
+    (grade === 'OVER_SCOPE' && (relation === 'within' || relation === 'outside-harmless' || accepted(id, grade)));
+  return (
+    value.criterionJudgments.every((judgment) =>
+      settled(judgment.criterionId, judgment.grade, judgment.intentRelation),
+    ) &&
+    value.noOwnerObservations.every((observation) =>
+      settled(observation.presentationOrdinal, observation.grade, observation.intentRelation),
+    )
+  );
+}
+
+/** A durable complete audit may not silently omit a projected criterion. */
+function hasCompleteAssignmentJudgment(value: PrdAuditJudgment, assignment: PrdAuditAssignment | undefined): boolean {
+  // Legacy typed evidence predates the assignment inventory. It cannot be
+  // replay authority, but remains readable; whenever an assignment is
+  // present it is authoritative and completeness is exact.
+  if (assignment === undefined) return true;
+  const expected = assignment.units.map((unit) => unit.criterionId.toLowerCase());
+  const actual = value.criterionJudgments.map((judgment) => judgment.criterionId.toLowerCase());
+  return (
+    expected.length === actual.length &&
+    new Set(expected).size === expected.length &&
+    new Set(actual).size === actual.length &&
+    actual.every((criterion) => expected.includes(criterion))
+  );
+}
+
+function validAssignment(value: unknown): value is PrdAuditAssignment {
+  if (!isRecord(value) || value.version !== PRD_AUDIT_ASSIGNMENT_VERSION || !Array.isArray(value.units)) return false;
+  const keys = new Set<string>();
+  const unitsValid = value.units.every((unit) => {
+    if (!isRecord(unit) || typeof unit.criterionId !== 'string' || keys.has(unit.criterionId)) return false;
+    keys.add(unit.criterionId);
+    return (
+      /^sha256:[a-f0-9]{64}$/.test(String(unit.sealedTextDigest)) &&
+      Array.isArray(unit.requirementAssociations) &&
+      unit.requirementAssociations.every(validAssociation) &&
+      Array.isArray(unit.taskEvidence) &&
+      Array.isArray(unit.dependencies) &&
+      unit.dependencies.every(validSupportingReference)
+    );
+  });
+  return (
+    unitsValid &&
+    (value.unassignableImplementation === undefined ||
+      (Array.isArray(value.unassignableImplementation) &&
+        value.unassignableImplementation.every(
+          (entry) =>
+            isRecord(entry) &&
+            exactKeys(entry, ['path', 'digest']) &&
+            nonEmptyText(entry.path) &&
+            /^sha256:[a-f0-9]{64}$/.test(String(entry.digest)),
+        )))
   );
 }
 
@@ -246,11 +394,65 @@ async function atomicWrite(path: string, contents: string): Promise<void> {
  */
 export async function persistPrdAuditVerdict(
   worktree: string,
-  evidence: Omit<PersistedPrdAuditVerdict, 'attemptId' | 'codeStamp'>,
+  evidence: PrdAuditVerdictEvidence,
   identity: Pick<PersistedPrdAuditVerdict, 'attemptId' | 'codeStamp'>,
   dependencies: PrdAuditVerdictStoreDependencies = {},
 ): Promise<PersistedPrdAuditVerdict> {
-  const value: PersistedPrdAuditVerdict = { ...evidence, ...identity };
+  if ((evidence.reviewCoverageInventory === undefined) !== (evidence.reviewCoverageAuthority === undefined)) {
+    throw new PrdAuditVerdictPersistenceError(
+      'authority',
+      new Error('review coverage inventory and authority must be supplied together'),
+    );
+  }
+  const capturedCoverage =
+    evidence.reviewCoverageInventory === undefined
+      ? undefined
+      : captureReviewCoverage(evidence.reviewCoverageInventory, {
+          ...evidence.reviewCoverageAuthority!,
+          gate: 'prd_audit',
+          attempt: identity.attemptId,
+        });
+  if (evidence.retainedReviewCoverage !== undefined && evidence.reviewCoverageInventory !== undefined) {
+    throw new PrdAuditVerdictPersistenceError('authority', new Error('review coverage has two persistence sources'));
+  }
+  const coverage = capturedCoverage ?? evidence.retainedReviewCoverage;
+  if (
+    evidence.reviewCoverageInventory !== undefined &&
+    (!evidence.complete ||
+      !hasSettledPrdAuditJudgment(evidence.judgment, evidence.recordedDispositions) ||
+      !hasCompleteAssignmentJudgment(evidence.judgment, evidence.assignment))
+  ) {
+    throw new PrdAuditVerdictPersistenceError(
+      'authority',
+      new Error('review coverage requires a complete successful judgment with valid engine bindings'),
+    );
+  }
+  if (evidence.complete && !hasCompleteAssignmentJudgment(evidence.judgment, evidence.assignment)) {
+    throw new PrdAuditVerdictPersistenceError(
+      'authority',
+      new Error('complete PRD audit requires exactly one judgment for every assigned criterion'),
+    );
+  }
+  if (
+    coverage !== undefined &&
+    (!evidence.complete ||
+      !hasSettledPrdAuditJudgment(evidence.judgment, evidence.recordedDispositions) ||
+      coverage.gate !== 'prd_audit' ||
+      coverage.attempt !== identity.attemptId)
+  ) {
+    throw new PrdAuditVerdictPersistenceError('authority', new Error('review coverage has an invalid settled binding'));
+  }
+  const {
+    reviewCoverageInventory: _inventory,
+    reviewCoverageAuthority: _authority,
+    retainedReviewCoverage: _retainedCoverage,
+    ...bareEvidence
+  } = evidence;
+  const value: PersistedPrdAuditVerdict = {
+    ...bareEvidence,
+    ...identity,
+    ...(coverage === undefined ? {} : { reviewCoverage: coverage }),
+  };
   const write = dependencies.write ?? atomicWrite;
   const render = dependencies.render ?? renderPrdAuditReport;
   try {
@@ -306,9 +508,19 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: unsupported typed evidence version ${raw.judgment.version}`,
     };
   }
+  const expectedKeys = [
+    'attemptId',
+    'codeStamp',
+    'complete',
+    'judgment',
+    'diagnostics',
+    'recordedDispositions',
+    ...(raw && isRecord(raw) && raw.assignment !== undefined ? ['assignment'] : []),
+    ...(raw && isRecord(raw) && raw.reviewCoverage !== undefined ? ['reviewCoverage'] : []),
+  ];
   if (
     !isRecord(raw) ||
-    !exactKeys(raw, ['attemptId', 'codeStamp', 'complete', 'judgment', 'diagnostics', 'recordedDispositions']) ||
+    !exactKeys(raw, expectedKeys) ||
     !nonEmptyText(raw.attemptId) ||
     (raw.codeStamp !== null && !nonEmptyText(raw.codeStamp)) ||
     typeof raw.complete !== 'boolean' ||
@@ -316,9 +528,33 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
     !Array.isArray(raw.diagnostics) ||
     !raw.diagnostics.every(nonEmptyText) ||
     !Array.isArray(raw.recordedDispositions) ||
-    !raw.recordedDispositions.every(validRecordedDisposition)
+    !raw.recordedDispositions.every(validRecordedDisposition) ||
+    (raw.assignment !== undefined && !validAssignment(raw.assignment)) ||
+    (raw.complete &&
+      !hasCompleteAssignmentJudgment(
+        raw.judgment as PrdAuditJudgment,
+        raw.assignment as PrdAuditAssignment | undefined,
+      ))
   ) {
     return { kind: 'unreadable', reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid persisted envelope` };
+  }
+  const coverage = raw.reviewCoverage === undefined ? undefined : parseReviewCoverage(raw.reviewCoverage);
+  if (
+    coverage !== undefined &&
+    (coverage.kind !== 'available' ||
+      coverage.coverage.gate !== 'prd_audit' ||
+      coverage.coverage.attempt !== raw.attemptId ||
+      !raw.complete ||
+      raw.diagnostics.length > 0 ||
+      !hasSettledPrdAuditJudgment(
+        raw.judgment as PrdAuditJudgment,
+        raw.recordedDispositions as PrdAuditRecordedDisposition[],
+      ))
+  ) {
+    return {
+      kind: 'unreadable',
+      reason: `${PRD_AUDIT_VERDICT_PATH} has invalid evidence: invalid review coverage binding`,
+    };
   }
   return {
     kind: 'present',
@@ -329,6 +565,8 @@ export async function readPrdAuditVerdict(worktree: string): Promise<ReadPrdAudi
       judgment: raw.judgment,
       diagnostics: raw.diagnostics,
       recordedDispositions: raw.recordedDispositions,
+      ...(raw.assignment === undefined ? {} : { assignment: raw.assignment }),
+      ...(coverage?.kind === 'available' ? { reviewCoverage: coverage.coverage } : {}),
     },
   };
 }

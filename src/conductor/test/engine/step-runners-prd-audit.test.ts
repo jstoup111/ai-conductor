@@ -1,6 +1,6 @@
 import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
 
-// Covers: task:3, task:5, task:6, task:13, task:14, task:15
+// Covers: task:3, task:5, task:6, task:11, task:13, task:14, task:15
 import { execFile } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -19,7 +19,13 @@ import { ProviderRuntimeSet } from '../../src/engine/provider-runtime.js';
 import { ProviderSessionStore } from '../../src/engine/provider-session.js';
 import { ProviderSetupUnavailableError } from '../../src/execution/provider-setup-failure.js';
 import { PRD_AUDIT_JUDGMENT_SCHEMA } from '../../src/engine/prd-audit-contract.js';
-import { PRD_AUDIT_REPORT_PATH, PRD_AUDIT_VERDICT_PATH } from '../../src/engine/prd-audit-verdict-store.js';
+import { ConductorEventEmitter } from '../../src/engine/conductor-event-emitter.js';
+import { writeVerdict } from '../../src/engine/gate-verdicts.js';
+import {
+  PRD_AUDIT_REPORT_PATH,
+  PRD_AUDIT_VERDICT_PATH,
+  readPrdAuditVerdict,
+} from '../../src/engine/prd-audit-verdict-store.js';
 import { DefaultStepRunner } from '../../src/engine/step-runners.js';
 
 const execFileAsync = promisify(execFile);
@@ -107,6 +113,7 @@ function runner(
   mode: 'auto' | 'interactive' = 'auto',
   gitRunner?: GitRunner,
   onInvoke?: () => void,
+  events?: ConductorEventEmitter,
 ) {
   const invoke = vi.fn(async (_: InvokeOptions) => {
     onInvoke?.();
@@ -135,6 +142,7 @@ function runner(
       providerRuntimes: runtimes,
       sessionStore,
       ...(gitRunner === undefined ? {} : { gitRunner }),
+      ...(events === undefined ? {} : { events }),
       providerExecution: {
         configuredProviders: ['claude'],
         runtimes,
@@ -271,6 +279,288 @@ const passingJudgment = {
 };
 
 describe('PRD audit typed provider dispatch', () => {
+  // Covers: task:11
+  it('regrades only two criteria sharing changed task evidence and retains the third stored judgment', async () => {
+    const root = await fixture();
+    const git = (...args: string[]) => execFileAsync('git', ['-C', root, ...args]);
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      `${await readFile(join(root, '.docs', 'plans', 'feature.md'), 'utf8')}
+### Task 3: Separate criterion
+
+**Story:** Story 2
+
+**Done when:**
+- the separate criterion remains attributable
+`,
+    );
+    await writeFile(
+      join(root, '.docs', 'stories', 'feature.md'),
+      `${await readFile(join(root, '.docs', 'stories', 'feature.md'), 'utf8')}
+
+## Story 2: Independent audit obligation
+
+**Requirements:** FR-1
+
+### Happy Path
+- Given an independent criterion, when audited, then it retains its prior judgment.
+
+### Negative Paths
+- Given an independent criterion, when evidence is invalid, then it stays attributable.
+`,
+    );
+    await git('add', '.');
+    await git('commit', '-m', 'add independent audit criterion');
+
+    const threePasses = {
+      ...passingJudgment,
+      criterionJudgments: [
+        ...passingJudgment.criterionJudgments,
+        {
+          criterion: { storyId: '2', ordinal: 1 },
+          grade: 'PASS',
+          evidence: 'Independent path is covered.',
+          rationale: 'The independent criterion is proven.',
+          requirementAssociations: [],
+          evidenceTaskIds: ['3'],
+        },
+        {
+          criterion: { storyId: '2', ordinal: 2 },
+          grade: 'PASS',
+          evidence: 'Independent negative path is covered.',
+          rationale: 'The independent negative criterion is proven.',
+          requirementAssociations: [],
+          evidenceTaskIds: ['3'],
+        },
+      ],
+    };
+    const first = runner(root, { success: true, output: 'done', finalStructuredResult: threePasses } as InvokeResult);
+    const firstResult = await first.runner.run('prd_audit', { complexity_tier: 'S' });
+    expect(firstResult.success, firstResult.output).toBe(true);
+    const original = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    expect(await readPrdAuditVerdict(root)).toMatchObject({ kind: 'present' });
+
+    const plan = await readFile(join(root, '.docs', 'plans', 'feature.md'), 'utf8');
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      plan.replace('the audit dispatches typed evidence', 'the audit dispatches revised typed evidence'),
+    );
+    await git('add', '.docs/plans/feature.md');
+    await git('commit', '-m', 'change shared audit task evidence');
+
+    const supports = original.assignment.units
+      .filter((unit: { criterionId: string }) => !unit.criterionId.startsWith('S2.'))
+      .map((unit: { dependencies: unknown[] }) => unit.dependencies[0]);
+    const fresh = {
+      ...passingJudgment,
+      criterionJudgments: passingJudgment.criterionJudgments.map((judgment, index) => ({
+        ...judgment,
+        evidence: `Fresh shared evidence ${index}`,
+        supportingReferences: [supports[index]],
+      })),
+    };
+    const events = new ConductorEventEmitter();
+    const scopedAssignments: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      scopedAssignments.push(event);
+    });
+    await writeVerdict(root, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'prd-scoped-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['prd_audit'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+    const second = runner(
+      root,
+      { success: true, output: 'done', finalStructuredResult: fresh } as InvokeResult,
+      true,
+      undefined,
+      'auto',
+      undefined,
+      undefined,
+      events,
+    );
+    const secondResult = await second.runner.run('prd_audit', { complexity_tier: 'S' });
+    expect(dispatchedProjection(second.invoke).criteria.map((criterion) => criterion.id)).toEqual(['S1.1', 'S1.2']);
+    expect(secondResult.success, secondResult.output).toBe(true);
+    expect(scopedAssignments).toEqual([
+      expect.objectContaining({
+        gate: 'prd_audit',
+        owner: { kind: 'feature' },
+        scope: 'subset',
+        reason: 'replay retained independent criteria',
+      }),
+    ]);
+
+    const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    expect(persisted.judgment.criterionJudgments).toHaveLength(4);
+    expect(
+      persisted.judgment.criterionJudgments.filter((judgment: { criterionId: string }) =>
+        judgment.criterionId.startsWith('S2.'),
+      ),
+    ).toEqual(
+      original.judgment.criterionJudgments.filter((judgment: { criterionId: string }) =>
+        judgment.criterionId.startsWith('S2.'),
+      ),
+    );
+    expect(
+      persisted.judgment.criterionJudgments
+        .filter((judgment: { criterionId: string }) => judgment.criterionId.startsWith('S1.'))
+        .map((judgment: { judgingAttempt?: string }) => judgment.judgingAttempt),
+    ).toEqual(['prd-attempt', 'prd-attempt']);
+  });
+
+  // Covers: task:11
+  it('does not replace the replay transition full audit outcome', async () => {
+    const root = await fixture();
+    const events = new ConductorEventEmitter();
+    const assignments: unknown[] = [];
+    events.on('rebase_gate_invalidated', (event) => {
+      assignments.push(event);
+    });
+    await writeVerdict(root, 'rebase', {
+      satisfied: true,
+      checkedAt: 1,
+      rebaseOperation: {
+        id: 'prd-full-replay',
+        status: 'applied',
+        transition: { preserved: [], invalidated: ['prd_audit'], reverified: [] },
+        replay: { preRebaseHead: 'a', mergeBase: 'b', target: 'c', completedHead: 'd', expectedTree: 'e' },
+      },
+    });
+    const full = runner(
+      root,
+      { success: true, output: 'done', finalStructuredResult: passingJudgment } as InvokeResult,
+      true,
+      undefined,
+      'auto',
+      undefined,
+      undefined,
+      events,
+    );
+
+    const result = await full.runner.run('prd_audit', { complexity_tier: 'S' });
+
+    expect(result.success, result.output).toBe(true);
+    expect(assignments).toEqual([]);
+  });
+
+  it('regrades every requirement-dependent criterion then persists unowned intent findings from a full audit', async () => {
+    const root = await fixture();
+    const git = (...args: string[]) => execFileAsync('git', ['-C', root, ...args]);
+    const first = runner(root, {
+      success: true,
+      output: 'done',
+      finalStructuredResult: passingJudgment,
+    } as InvokeResult);
+    await expect(first.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
+
+    const original = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    const sharedRequirementEvidence = passingJudgment.criterionJudgments.map((_, index) => {
+      const support = original.assignment.units
+        .find((unit: { criterionId: string }) => unit.criterionId === `S1.${index + 1}`)
+        .dependencies.find((dependency: { kind: string }) => dependency.kind === 'task-evidence');
+      if (support === undefined) throw new Error('fixture lacks task evidence for requirement-dependent criterion');
+      return support;
+    });
+    const prd = await readFile(join(root, '.docs', 'specs', 'feature.md'), 'utf8');
+    await writeFile(
+      join(root, '.docs', 'specs', 'feature.md'),
+      prd.replace('The audit uses typed evidence.', 'The audit uses revised typed evidence.'),
+    );
+    await git('add', '.docs/specs/feature.md');
+    await git('commit', '-m', 'change governing audit requirement');
+
+    const requirementChange = runner(root, {
+      success: true,
+      output: 'done',
+      finalStructuredResult: {
+        ...passingJudgment,
+        criterionJudgments: passingJudgment.criterionJudgments.map((judgment, index) => ({
+          ...judgment,
+          evidence: `Fresh requirement evidence ${index}`,
+          supportingReferences: [sharedRequirementEvidence[index]],
+        })),
+      },
+    } as InvokeResult);
+    await expect(requirementChange.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({
+      success: true,
+    });
+    expect(dispatchedProjection(requirementChange.invoke).criteria.map((criterion) => criterion.id)).toEqual([
+      'S1.1',
+      'S1.2',
+    ]);
+
+    // Removing the task evidence from the current inventory makes the prior
+    // dependency unassignable.  The runner must not retain any partial
+    // authority and instead request both current criteria again.
+    const plan = await readFile(join(root, '.docs', 'plans', 'feature.md'), 'utf8');
+    await writeFile(
+      join(root, '.docs', 'plans', 'feature.md'),
+      plan.slice(0, plan.indexOf('### Task 2: Persist verdict')),
+    );
+    await git('add', '.docs/plans/feature.md');
+    await git('commit', '-m', 'remove unassignable audit task evidence');
+
+    const fullResultWithFindings = {
+      version: 'v1',
+      criterionJudgments: [
+        passingJudgment.criterionJudgments[0],
+        {
+          ...passingJudgment.criterionJudgments[1],
+          evidenceTaskIds: [],
+          grade: 'OVER_SCOPE',
+          evidence: 'The outstanding intent concern remains visible.',
+          rationale: 'The current full audit must preserve this intent finding.',
+          intentRelation: 'outside-visible',
+        },
+      ],
+      noOwnerObservations: [
+        {
+          grade: 'OVER_SCOPE',
+          evidence: 'The observation has no active task owner.',
+          rationale: 'It must remain in the persisted complete judgment.',
+          intentRelation: 'outside-visible',
+        },
+      ],
+    };
+    const unassignableDependency = runner(root, {
+      success: true,
+      output: 'done',
+      finalStructuredResult: fullResultWithFindings,
+    } as InvokeResult);
+
+    await expect(unassignableDependency.runner.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({
+      success: true,
+    });
+    expect(dispatchedProjection(unassignableDependency.invoke).criteria.map((criterion) => criterion.id)).toEqual([
+      'S1.1',
+      'S1.2',
+    ]);
+
+    const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
+    expect(persisted.judgment.criterionJudgments).toContainEqual(
+      expect.objectContaining({
+        criterionId: 'S1.2',
+        grade: 'OVER_SCOPE',
+        intentRelation: 'outside-visible',
+        evidence: 'The outstanding intent concern remains visible.',
+      }),
+    );
+    expect(persisted.judgment.noOwnerObservations).toEqual([
+      expect.objectContaining({
+        grade: 'OVER_SCOPE',
+        intentRelation: 'outside-visible',
+        evidence: 'The observation has no active task owner.',
+      }),
+    ]);
+  });
+
+  // Covers: task:3
   it('dispatches a committed coherence-waived FR and settles the complete verdict', async () => {
     const root = await fixture({ waivedRequirement: true });
     const { invoke, runner: subject } = runner(root, {
@@ -282,7 +572,7 @@ describe('PRD audit typed provider dispatch', () => {
     await expect(subject.run('prd_audit', { complexity_tier: 'S' })).resolves.toMatchObject({ success: true });
 
     expect(dispatchedProjection(invoke)).toMatchObject({
-      version: 6,
+      version: 7,
       prd: {
         sources: [expect.objectContaining({ path: '.docs/specs/feature.md' })],
         waivedRequirements: [
@@ -295,6 +585,13 @@ describe('PRD audit typed provider dispatch', () => {
     );
     const persisted = JSON.parse(await readFile(join(root, PRD_AUDIT_VERDICT_PATH), 'utf8'));
     expect(persisted).toMatchObject({ complete: true, diagnostics: [] });
+    expect(persisted.reviewCoverage).toMatchObject({
+      gate: 'prd_audit',
+      attempt: expect.any(String),
+      engineContentStamp: expect.any(String),
+      policyDigest: expect.stringMatching(/^sha256:/),
+      sourceDigest: expect.stringMatching(/^sha256:/),
+    });
     expect(persisted.judgment.criterionJudgments).not.toContainEqual(expect.objectContaining({ grade: 'PLAN_GAP' }));
   });
 
@@ -375,7 +672,7 @@ describe('PRD audit typed provider dispatch', () => {
     expect(invoke.mock.calls[0]![0].interactive).toBe(false);
     expect(invoke.mock.calls[0]![0].nativeSchema).toBe(PRD_AUDIT_JUDGMENT_SCHEMA);
     expect(dispatchedProjection(invoke)).toMatchObject({
-      version: 6,
+      version: 7,
       plan: { intent: 'Bound the PRD audit.' },
       criteria: [
         {
@@ -460,9 +757,27 @@ describe('PRD audit typed provider dispatch', () => {
       nativeSchema: PRD_AUDIT_JUDGMENT_SCHEMA,
     });
     expect(dispatchedProjection(codexInvoke)).toEqual(dispatchedProjection(claude.invoke));
-    const { attemptId: _claudeAttempt, ...claudeComparable } = claudeVerdict;
-    const { attemptId: _codexAttempt, ...codexComparable } = codexVerdict;
-    expect(codexComparable).toEqual(claudeComparable);
+    const {
+      attemptId: _claudeAttempt,
+      reviewCoverage: { attempt: _claudeCoverageAttempt, ...claudeCoverage },
+      ...claudeComparable
+    } = claudeVerdict;
+    const {
+      attemptId: _codexAttempt,
+      reviewCoverage: { attempt: _codexCoverageAttempt, ...codexCoverage },
+      ...codexComparable
+    } = codexVerdict;
+    expect(codexCoverage).toEqual(claudeCoverage);
+    const withoutCriterionAttempts = (verdict: typeof claudeVerdict) => ({
+      ...verdict,
+      judgment: {
+        ...verdict.judgment,
+        criterionJudgments: verdict.judgment.criterionJudgments.map(
+          ({ judgingAttempt: _judgingAttempt, ...judgment }: { judgingAttempt?: string }) => judgment,
+        ),
+      },
+    });
+    expect(withoutCriterionAttempts(codexComparable)).toEqual(withoutCriterionAttempts(claudeComparable));
   });
 
   it.each(['auto', 'interactive'] as const)(

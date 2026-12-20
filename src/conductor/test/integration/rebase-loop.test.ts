@@ -11,6 +11,9 @@ import { writeState, readState } from '../../src/engine/state.js';
 import { readVerdict, writeVerdict } from '../../src/engine/gate-verdicts.js';
 import { persistAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
+import { buildAsBuiltProjection } from '../../src/engine/as-built-projection.js';
+import { buildPrdAuditProjection } from '../../src/engine/prd-audit-projection-runtime.js';
+import { asBuiltReviewCoverage, prdAuditReviewCoverage } from '../../src/engine/step-runners.js';
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 import { Conductor } from '../test-conductor.js';
 import type { StepRunner, StepRunOptions, StepRunResult } from '../../src/engine/conductor.js';
@@ -24,6 +27,11 @@ import {
   makeGitRunner as makeRebaseGitRunner,
 } from '../../src/engine/rebase.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+import { runningEngineStamp } from '../fixtures/running-engine-stamp.js';
+
+const RUNNING_ENGINE_STAMP = runningEngineStamp(
+  new URL('../../src/engine/gate-code-validity.ts', import.meta.url).href,
+);
 
 const gitCommandSpy = vi.hoisted(() => vi.fn());
 const prospectiveMergeFixture = vi.hoisted(() => ({ forceIndeterminate: false }));
@@ -213,6 +221,9 @@ describe('integration/rebase-loop', () => {
     const result = await applyRebaseVerdicts(dir, outcome, true, preVerify);
     await emitGateInvalidationEvents(events, outcome, true, result);
     expect(result.kickedBack).toEqual(expected);
+    // The shared transition reports every applied reopening. Review runners
+    // may later add a correlated subset assignment after accepting a bounded
+    // current inventory, but they do not replace this full replay outcome.
     expect(invalidated).toEqual(expected);
     expect(preVerify).not.toHaveBeenCalled();
     expect(outcome.kind).toBe(expected.length ? 'changed' : 'mergeable_skip');
@@ -283,8 +294,25 @@ describe('integration/rebase-loop', () => {
     await mkdir(join(dir, '.docs/specs'), { recursive: true });
     await mkdir(join(dir, '.docs/stories'), { recursive: true });
     await mkdir(join(dir, '.docs/plans'), { recursive: true });
-    // The prd_audit fixture below cites Plan task 1; the plan declares it.
-    await writeFile(join(dir, '.docs/plans/add-foo.md'), '### Task 1: add foo\n\n**Files:** foo.ts\n');
+    // The PRD-audit fixture uses the real projection to mint replay coverage,
+    // so its plan carries the same minimum sealed audit context as production.
+    await writeFile(
+      join(dir, '.docs/plans/add-foo.md'),
+      [
+        '# Add foo',
+        '',
+        '**Stories:** .docs/stories/add-foo.md',
+        '',
+        '### Task 1: Add foo',
+        '',
+        '**Story:** Story 1-1',
+        '',
+        '**Files:** src/feature.ts',
+        '',
+        '**Done when:**',
+        '- Given a feature, when it runs, then it succeeds.',
+      ].join('\n'),
+    );
     await writeFile(join(dir, '.docs/specs/add-foo.md'), '## Functional Requirements\n\nFR-1\n');
     await writeFile(
       join(dir, '.docs/stories/add-foo.md'),
@@ -296,6 +324,9 @@ describe('integration/rebase-loop', () => {
         '',
         '### Happy Path',
         '- Given a feature, when it runs, then it succeeds.',
+        '',
+        '### Negative Paths',
+        '- Given an invalid feature, when it runs, then it fails.',
       ].join('\n'),
     );
   });
@@ -398,10 +429,31 @@ describe('integration/rebase-loop', () => {
       // authority correctly refuses rather than a review eligible for this
       // file's preservation assertions.
       const codeStamp = await git('rev-parse', 'HEAD');
+      const reviewCoverage = {
+        version: 1,
+        scope: { feature: 'add-foo' },
+        gate: 'build_review',
+        attempt: `lap-${codeStamp}`,
+        base: codeStamp,
+        head: codeStamp,
+        policyDigest: `sha256:${'a'.repeat(64)}`,
+        sourceDigest: `sha256:${'b'.repeat(64)}`,
+        engineContentStamp: RUNNING_ENGINE_STAMP,
+        bundle: 'fixture-build-review',
+        projectionVersion: 'fixture-v1',
+        contractVersion: 'fixture-v1',
+        units: [{ key: 'fixture-build-review', references: [{ kind: 'git-object', value: codeStamp }] }],
+      };
       await mkdir(join(dir, '.pipeline'), { recursive: true });
       await writeFile(
         join(dir, '.pipeline/build-review.json'),
-        JSON.stringify({ verdict: 'PASS', codeStamp, lapId: `lap-${codeStamp}`, rubric: { testQuality: false } }),
+        JSON.stringify({
+          verdict: 'PASS',
+          codeStamp,
+          lapId: `lap-${codeStamp}`,
+          rubric: { testQuality: false },
+          reviewCoverage,
+        }),
       );
     } else if (step === 'manual_test') {
       const codeStamp = await git('rev-parse', 'HEAD');
@@ -413,6 +465,29 @@ describe('integration/rebase-loop', () => {
       );
     } else if (step === 'prd_audit') {
       const codeStamp = await git('rev-parse', 'HEAD');
+      const projection = await buildPrdAuditProjection(dir, 'add-foo');
+      const { reviewCoverageInventory, reviewCoverageAuthority } = projection.ok
+        ? await prdAuditReviewCoverage(projection.projection, 'add-foo')
+        : // The no-common-ancestor fail-closed scenario deliberately cannot
+          // rebuild a scoped projection after replay. It is testing that the
+          // gates are selected again, not replay reuse, so retain a complete
+          // fixture authority for that second dispatch.
+          {
+            reviewCoverageInventory: {
+              scope: { feature: 'add-foo' },
+              base: codeStamp,
+              head: codeStamp,
+              units: [{ key: 'fixture-prd-audit', references: [{ kind: 'git-object' as const, value: codeStamp }] }],
+            },
+            reviewCoverageAuthority: {
+              engineContentStamp: 'c'.repeat(12),
+              bundle: 'fixture-prd-audit',
+              policyDigest: `sha256:${'a'.repeat(64)}`,
+              sourceDigest: `sha256:${'b'.repeat(64)}`,
+              projectionVersion: 'fixture-v1',
+              contractVersion: 'fixture-v1',
+            },
+          };
       await persistPrdAuditVerdict(
         dir,
         {
@@ -436,12 +511,33 @@ describe('integration/rebase-loop', () => {
           },
           diagnostics: [],
           recordedDispositions: [],
+          reviewCoverageInventory,
+          reviewCoverageAuthority,
         },
         { attemptId: options?.runId ?? 'test-run', codeStamp },
       );
     } else if (step === 'architecture_review_as_built') {
       const codeStamp = await git('rev-parse', 'HEAD');
       await mkdir(join(dir, '.docs/decisions'), { recursive: true });
+      const projection = await buildAsBuiltProjection(dir, undefined, undefined, '.docs/plans/add-foo.md');
+      const { reviewCoverageInventory, reviewCoverageAuthority } = projection.ok
+        ? await asBuiltReviewCoverage(projection.projection, 'add-foo', codeStamp)
+        : {
+            reviewCoverageInventory: {
+              scope: { feature: 'add-foo' },
+              base: codeStamp,
+              head: codeStamp,
+              units: [{ key: 'fixture-as-built', references: [{ kind: 'git-object' as const, value: codeStamp }] }],
+            },
+            reviewCoverageAuthority: {
+              engineContentStamp: 'c'.repeat(12),
+              bundle: 'fixture-as-built',
+              policyDigest: `sha256:${'a'.repeat(64)}`,
+              sourceDigest: `sha256:${'b'.repeat(64)}`,
+              projectionVersion: 'fixture-v1',
+              contractVersion: 'fixture-v1',
+            },
+          };
       await persistAsBuiltVerdict(
         dir,
         {
@@ -454,6 +550,8 @@ describe('integration/rebase-loop', () => {
           attemptId: options?.runId ?? 'test-run',
           codeStamp,
           policy: AS_BUILT_TEST_POLICY,
+          reviewCoverageInventory,
+          reviewCoverageAuthority,
         },
       );
     } else if (step === 'finish') {
@@ -1494,7 +1592,7 @@ describe('integration/rebase-loop', () => {
         expect(prdVerdict?.reason).toBe('never ran');
       });
 
-      it('preserves the audits when a clean replay proves the feature result is unchanged', async () => {
+      it('re-runs the as-built review when a clean replay changes the feature component', async () => {
         // Uses the shared-ancestry fixture (not `initRepoOnFeatureBranch` +
         // byte-identical `advanceBaseCoincidentally`, which can never put
         // `src/feature.ts` in D — see
@@ -1530,14 +1628,17 @@ describe('integration/rebase-loop', () => {
         // One BUILD dispatch in total: the ordinary one before the rebase. A
         // clean replay adds none (Story 1, ADR D4/D8).
         expect(counts.build ?? 0).toBe(1);
-        // The count includes the ordinary first-pass review before rebase.
-        // Clean replay preservation must prevent a second dispatch, not erase
-        // that already-completed review.
-        expect(counts.build_review ?? 0).toBe(1);
+        // This fixture has no current project configuration from which to
+        // reconstruct build_review's policy. Its historical coverage cannot
+        // authorize replay reuse, so the ordinary review runs again.
+        expect(counts.build_review ?? 0).toBe(2);
         expect(counts.test_suite ?? 0).toBe(0);
         expect(counts.manual_test ?? 0).toBe(2);
         expect(counts.prd_audit).toBe(1);
-        expect(counts.architecture_review_as_built).toBe(1);
+        // The replay changes the feature component's current content. Its
+        // as-built obligation therefore needs a fresh review even though the
+        // rebase itself merged cleanly; PRD inputs remain unchanged.
+        expect(counts.architecture_review_as_built).toBe(2);
       });
     });
 
@@ -1615,14 +1716,14 @@ describe('integration/rebase-loop', () => {
           expect((await readGateVerdict(gate))?.preservation).toEqual(before[gate]);
         }
         expect(countsAtRestart.prd_audit).toBe(1);
-        expect(countsAtRestart.architecture_review_as_built).toBe(1);
+        expect(countsAtRestart.architecture_review_as_built).toBe(2);
       });
     });
 
     // ── Story: A change to the feature's own runtime source re-runs the
-    // judged audit gates ──────────────────────────────────────────────────────
-    describe('Story: feature-owned runtime source in the delta re-runs prd_audit and architecture_review_as_built', () => {
-      it('retains both judged audits when clean replay proves D_featureSrc unchanged', async () => {
+    // as-built review while retaining the independent PRD audit ───────────────
+    describe('Story: feature-owned runtime source in the delta re-runs architecture_review_as_built', () => {
+      it('retains prd_audit but re-runs architecture_review_as_built for the changed component', async () => {
         // Shared-ancestry fixture (see comment above) — a byte-identical
         // "coincidental" touch of a feature-owned path can never register in
         // D; base and feature must each make a real, non-overlapping edit.
@@ -1649,9 +1750,9 @@ describe('integration/rebase-loop', () => {
 
         expect(completed).toBe(true);
         expect(counts.prd_audit).toBe(1);
-        expect(counts.architecture_review_as_built).toBe(1);
+        expect(counts.architecture_review_as_built).toBe(2);
         expect(preserved.find((event) => event.gate === 'prd_audit')).toBeDefined();
-        expect(preserved.find((event) => event.gate === 'architecture_review_as_built')).toBeDefined();
+        expect(preserved.find((event) => event.gate === 'architecture_review_as_built')).toBeUndefined();
       });
 
       it('does NOT invalidate the judged audits when the only feature-owned delta path is docs (.docs/**)', async () => {
@@ -1804,7 +1905,7 @@ describe('integration/rebase-loop', () => {
         expect(counts.architecture_review_as_built).toBe(1);
       });
 
-      it('does not re-open a judged gate when clean replay proves the same result', async () => {
+      it('re-opens only the as-built review when replay changes a feature component', async () => {
         // Shared-ancestry fixture (see comment above) — a byte-identical
         // "coincidental" touch of a feature-owned path can never register in
         // D; base and feature must each make a real, non-overlapping edit.
@@ -1823,7 +1924,7 @@ describe('integration/rebase-loop', () => {
 
         expect(completed).toBe(true);
         expect(counts.prd_audit).toBe(1);
-        expect(counts.architecture_review_as_built).toBe(1);
+        expect(counts.architecture_review_as_built).toBe(2);
       });
     });
 

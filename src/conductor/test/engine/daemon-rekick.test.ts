@@ -46,6 +46,7 @@ import { ALL_STEPS } from '../../src/engine/steps.js';
 import { makeRunFeature, type FeatureRunnerDeps, type WorktreeOutcome } from '../../src/engine/daemon-runner.js';
 import type { BacklogItem } from '../../src/engine/daemon.js';
 import { readVerdict } from '../../src/engine/gate-verdicts.js';
+import { emitAcceptedScopedReplayAssignment } from '../../src/engine/rebase.js';
 import { readState, writeState } from '../../src/engine/state.js';
 import { checkAndAutoPark } from '../../src/engine/daemon-auto-park.js';
 import {
@@ -4086,28 +4087,92 @@ describe('engine/daemon-rekick — post-rebase build pre-verify (adr-2026-07-08)
     });
 
     expect(res).toBe('rebased');
+    await emitAcceptedScopedReplayAssignment(events, dir, 'prd_audit', 'replay retained independent criteria');
+    await emitAcceptedScopedReplayAssignment(
+      events,
+      dir,
+      'architecture_review_as_built',
+      'replay retained independent obligations',
+    );
     expect(invalidated).toEqual([
-      { type: 'rebase_gate_invalidated', gate: 'build_review', matchedPaths: [] },
-      { type: 'rebase_gate_invalidated', gate: 'test_suite', matchedPaths: ['src/sibling.ts'] },
-      { type: 'rebase_gate_invalidated', gate: 'manual_test', matchedPaths: ['src/sibling.ts'] },
-      { type: 'rebase_gate_invalidated', gate: 'prd_audit', matchedPaths: [] },
-      { type: 'rebase_gate_invalidated', gate: 'architecture_review_as_built', matchedPaths: [] },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'build_review',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'missing-or-incompatible-coverage',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'test_suite',
+        matchedPaths: ['src/sibling.ts'],
+        owner: { kind: 'feature' },
+        reason: 'changed-inputs',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'manual_test',
+        matchedPaths: ['src/sibling.ts'],
+        owner: { kind: 'feature' },
+        reason: 'changed-inputs',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'prd_audit',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'missing-or-incompatible-coverage',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'architecture_review_as_built',
+        matchedPaths: [],
+        owner: { kind: 'feature' },
+        reason: 'missing-or-incompatible-coverage',
+        scope: 'full',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'prd_audit',
+        matchedPaths: ['<scoped prd_audit assignment>'],
+        owner: { kind: 'feature' },
+        reason: 'replay retained independent criteria',
+        scope: 'subset',
+      },
+      {
+        type: 'rebase_gate_invalidated',
+        gate: 'architecture_review_as_built',
+        matchedPaths: ['<scoped architecture_review_as_built assignment>'],
+        owner: { kind: 'feature' },
+        reason: 'replay retained independent obligations',
+        scope: 'subset',
+      },
     ]);
-    // The applied decision invalidates these gates because their prior passes
-    // are not applicable in this fixture; candidate preservation must never
-    // be emitted alongside that actual invalidation.
+    // Every applied invalidation is emitted before dispatch from the replay
+    // decision, including the two validation-group review gates. Candidate
+    // preservation must never be emitted here.
     expect(preserved).toEqual([]);
     expect(reverified).toEqual([
       expect.objectContaining({ type: 'rebase_gate_reverified', step: 'build', skippedDispatch: true }),
     ]);
-    const judgedGates = new Set([...invalidated, ...preserved].map(({ gate }) => gate));
+    const replayDecisions = invalidated.filter((event) => event.scope === 'full');
+    const scopedAssignments = invalidated.filter((event) => event.scope === 'subset');
+    const judgedGates = new Set([...replayDecisions, ...preserved].map(({ gate }) => gate));
     expect(judgedGates.has('build')).toBe(false);
-    expect(judgedGates.size).toBe(invalidated.length + preserved.length);
-    expect(new Set(invalidated.map(({ gate }) => gate)).size).toBe(invalidated.length);
+    expect(judgedGates.size).toBe(replayDecisions.length + preserved.length);
+    expect(scopedAssignments.map(({ gate }) => gate)).toEqual(['prd_audit', 'architecture_review_as_built']);
+    expect(new Set(replayDecisions.map(({ gate }) => gate)).size).toBe(replayDecisions.length);
     expect(new Set(preserved.map(({ gate }) => gate)).size).toBe(preserved.length);
     const applied = (await readVerdict(dir, 'rebase'))?.rebaseOperation;
-    expect(new Set(invalidated.map(({ gate }) => gate))).toEqual(
+    expect(new Set([...replayDecisions, ...scopedAssignments].map(({ gate }) => gate))).toEqual(
       new Set((applied?.transition.invalidated ?? []).filter((gate) => gate !== 'build')),
+    );
+    expect(applied?.transition.invalidated).toEqual(
+      expect.arrayContaining(['prd_audit', 'architecture_review_as_built']),
     );
     expect(new Set(preserved.map(({ gate }) => gate))).toEqual(new Set(applied?.transition.preserved ?? []));
   });

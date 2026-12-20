@@ -15,12 +15,15 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { StepName } from '../types/index.js';
-import type { HarnessConfig } from '../types/config.js';
+import type { EffortLevel, HarnessConfig } from '../types/config.js';
+import type { ComplexityTier } from '../types/steps.js';
 import {
   validRebaseOperationRecord,
   type GateVerdict,
   type RebaseOperationRecord,
   type ReplayEvidence,
+  type ReplayPreservationLink,
+  validReplayPreservationLinks,
 } from './gate-verdicts.js';
 import {
   ARCHITECTURE_REVIEW_AS_BUILT_CODE_STAMP,
@@ -28,12 +31,31 @@ import {
   MANUAL_TEST_FAIL_EVIDENCE,
 } from './artifacts.js';
 import type { GitRunner } from './rebase.js';
-import { makeGitRunner, originDefaultBranch, changedPathsBetween, resolveReviewInputs } from './rebase.js';
+import { parseChildId, pipelinePathFor } from './child-context.js';
 import { featureTestPaths, GATE_SURFACE, partitionDelta, projectGateSurfaces } from './gate-invalidation.js';
-import { resolveGateCodeValidityConfig } from './config.js';
+import { loadMergedConfig, resolveGateCodeValidityConfig } from './config.js';
 import { resolveThroughMap } from './rebase-translate.js';
 import { AS_BUILT_VERDICT_PATH, readAsBuiltVerdict } from './as-built-verdict-store.js';
 import { PRD_AUDIT_VERDICT_PATH, readPrdAuditVerdict } from './prd-audit-verdict-store.js';
+import {
+  captureReviewCoverage,
+  compareReviewCoverage,
+  parseReviewCoverage,
+  type ReviewCoverage,
+} from './review-coverage.js';
+import { validReplayPreservationGap } from './replay-preservation-gap.js';
+import { reviewCoverageEngineIdentity } from './review-coverage-engine-identity.js';
+import { resolveFeaturePlanPath } from './artifacts.js';
+import { resolveBuildReviewConfig } from './resolved-config.js';
+import { deriveChangedFileReferences } from './build-review-projections.js';
+import {
+  captureBuildReviewAggregateCoverage,
+  resolveBuildReviewCatalogContentDigests,
+  type BuildReviewCustomPolicySelection,
+} from './build-review-aggregate-coverage.js';
+import { digestInstalledReviewPolicyBundle } from './build-review-policy-bundle.js';
+import { resolveInstalledReviewPolicyCatalog } from './build-review-policy-resolver.js';
+import type { ProviderModelPolicy } from './provider-model-policy.js';
 
 /** Minimal context the decision helper needs: an injected git runner rooted
  * at the project's working directory. Mirrors the `GitRunner` convention
@@ -44,6 +66,16 @@ export interface GateCodeValidityContext {
   git: GitRunner;
 }
 
+/** The runner-owned resolution inputs needed to rebuild a coverage authority. */
+export interface ReviewCoverageBindingContext {
+  readonly config: HarnessConfig;
+  readonly modelPolicy: ProviderModelPolicy;
+  readonly modelOverride?: string;
+  readonly effortOverride?: EffortLevel;
+  /** The persisted feature tier used by the as-built policy projection. */
+  readonly complexityTier?: ComplexityTier;
+}
+
 export type GateVerdictValidity = 'preserve' | 'rerun';
 
 /** A replay preservation is deliberately a bounded exception to the older
@@ -51,6 +83,16 @@ export type GateVerdictValidity = 'preserve' | 'rerun';
  * decision so every reader gets the same fail-closed authority. */
 function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
+}
+
+/** Typed coverage transports reviewer judgment only. Suite and manual gates
+ * retain their existing tree/runtime-specific replay authorities. */
+function requiresReviewCoverage(gate: string): boolean {
+  return gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
+}
+
+function requiresReplayPreservationGap(gate: string): boolean {
+  return gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
 }
 
 function sameReplay(left: ReplayEvidence, right: ReplayEvidence): boolean {
@@ -71,6 +113,32 @@ function relevantInputPath(identity: unknown): string | null {
   return path && !path.startsWith('/') && !path.split('/').includes('..') ? path : null;
 }
 
+function customPolicySelectionFromCoverage(
+  coverage: ReviewCoverage,
+  rubric: string,
+): Omit<BuildReviewCustomPolicySelection, 'bundleDigest'> | null {
+  const prefix = 'policy:';
+  const values = new Set(
+    coverage.units
+      .filter((unit) => unit.key.split(':', 1)[0] === rubric)
+      .flatMap((unit) => unit.references)
+      .filter((reference) => reference.kind === 'artifact' && reference.value.startsWith(prefix))
+      .map((reference) => reference.value),
+  );
+  if (values.size !== 1) return null;
+  const [value] = values;
+  const parts = value.slice(prefix.length).split(':');
+  const [provider, source, ...skillParts] = parts;
+  const skill = skillParts.join(':');
+  if (
+    !nonEmptyString(provider) ||
+    !nonEmptyString(skill) ||
+    (source !== 'project' && source !== 'global' && source !== 'plugin')
+  )
+    return null;
+  return { provider, source, skill };
+}
+
 function parsedGateVerdict(value: unknown): GateVerdict | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   return typeof (value as { satisfied?: unknown }).satisfied === 'boolean' ? (value as GateVerdict) : null;
@@ -80,6 +148,231 @@ async function persistedVerdict(projectRoot: string, gate: StepName): Promise<Ga
   try {
     return parsedGateVerdict(
       JSON.parse(await readFile(join(projectRoot, '.pipeline', 'gates', `${gate}.json`), 'utf-8')),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Typed review coverage is a prerequisite for replay reuse. */
+export async function currentGateReviewCoverage(projectRoot: string, gate: StepName): Promise<ReviewCoverage | null> {
+  if (gate === 'prd_audit') {
+    const stored = await readPrdAuditVerdict(projectRoot);
+    return stored.kind === 'present' && stored.value.reviewCoverage ? stored.value.reviewCoverage : null;
+  }
+  if (gate === 'architecture_review_as_built') {
+    const stored = await readAsBuiltVerdict(projectRoot);
+    return stored.kind === 'present' && stored.value.reviewCoverage ? stored.value.reviewCoverage : null;
+  }
+  const path = PRESERVED_GATE_ARTIFACTS[gate];
+  if (!path) return null;
+  try {
+    const raw = JSON.parse(await readFile(join(projectRoot, path), 'utf8')) as { reviewCoverage?: unknown };
+    const parsed = parseReviewCoverage(raw.reviewCoverage);
+    return parsed.kind === 'available' ? parsed.coverage : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bind persisted review coverage to the applying replay's endpoint.
+ *
+ * Coverage is the complete inventory that the original judge saw. Its
+ * semantic compatibility is checked separately by `compareReviewCoverage`,
+ * while the replay classifier compares the recorded relevant inputs with the
+ * reconstructed replay. Rebuilding a fresh provider projection here would
+ * make unrelated checkout metadata look like an unreviewed input and defeat
+ * a valid preservation record.
+ */
+export async function currentGateReviewCoverageBinding(
+  projectRoot: string,
+  gate: StepName,
+  git: GitRunner,
+  effective?: ReviewCoverageBindingContext,
+): Promise<ReviewCoverage | null> {
+  const coverage = await currentGateReviewCoverage(projectRoot, gate);
+  if (coverage === null) return null;
+  const head = await git(['rev-parse', 'HEAD']);
+  if (head.exitCode !== 0 || !head.stdout.trim()) return null;
+  const currentEngineContentStamp = await reviewCoverageEngineIdentity(import.meta.url);
+  if (currentEngineContentStamp === undefined) return null;
+  if (gate === 'prd_audit') {
+    const [{ buildPrdAuditProjection }, { prdAuditReviewCoverage }] = await Promise.all([
+      import('./prd-audit-projection-runtime.js'),
+      import('./step-runners.js'),
+    ]);
+    const projection = await buildPrdAuditProjection(projectRoot, coverage.scope.feature);
+    if (!projection.ok) return null;
+    const bindings = await prdAuditReviewCoverage(projection.projection, coverage.scope.feature);
+    if (bindings.reviewCoverageInventory === undefined || bindings.reviewCoverageAuthority === undefined) return null;
+    return (
+      captureReviewCoverage(bindings.reviewCoverageInventory, {
+        ...bindings.reviewCoverageAuthority,
+        gate,
+        attempt: coverage.attempt,
+      }) ?? null
+    );
+  }
+  if (gate === 'architecture_review_as_built') {
+    const [{ buildAsBuiltProjection }, { asBuiltReviewCoverage }] = await Promise.all([
+      import('./as-built-projection.js'),
+      import('./step-runners.js'),
+    ]);
+    const config = effective === undefined ? await loadMergedConfig(projectRoot) : undefined;
+    const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
+    if (!planPath) return null;
+    // The writer resolves tier-specific obligations from durable conduct state.
+    // A replay must rebuild against that same tier, including when it runs in
+    // an active-child projection, rather than falling back to the policy's M
+    // default and treating a valid non-M pass as stale.
+    let complexityTier = effective?.complexityTier;
+    if (complexityTier === undefined) {
+      try {
+        const child = coverage.scope.child === undefined ? undefined : parseChildId(coverage.scope.child);
+        if (coverage.scope.child !== undefined && child === undefined) return null;
+        const statePath = pipelinePathFor(projectRoot, 'conduct-state.json', child);
+        const state = JSON.parse(await readFile(statePath, 'utf8')) as { complexity_tier?: unknown };
+        if (state.complexity_tier === 'S' || state.complexity_tier === 'M' || state.complexity_tier === 'L') {
+          complexityTier = state.complexity_tier;
+        }
+      } catch {
+        // An absent tier retains the writer's established default behavior.
+      }
+    }
+    const asBuiltConfig = effective?.config ?? (config?.ok ? config.config : undefined);
+    const projection = await buildAsBuiltProjection(
+      projectRoot,
+      undefined,
+      asBuiltConfig === undefined
+        ? undefined
+        : {
+            config: asBuiltConfig,
+            ...(complexityTier === undefined ? {} : { tier: complexityTier }),
+          },
+      planPath,
+    );
+    if (!projection.ok) return null;
+    const bindings = await asBuiltReviewCoverage(projection.projection, coverage.scope.feature, head.stdout.trim());
+    if (bindings.reviewCoverageInventory === undefined || bindings.reviewCoverageAuthority === undefined) return null;
+    return (
+      captureReviewCoverage(bindings.reviewCoverageInventory, {
+        ...bindings.reviewCoverageAuthority,
+        gate,
+        attempt: coverage.attempt,
+      }) ?? null
+    );
+  }
+  if (gate !== 'build_review') return null;
+  // Reconstruct the same aggregate binding the build-review writer captures.
+  // Do not start from persisted coverage: doing so compares a policy/bundle
+  // or contract to itself and turns an engine upgrade into false reuse.
+  // Replay must see the same user-under-project configuration shape used by
+  // a daemon runner. A project-only read made a benign rebase reopen review
+  // whenever a user provider/model policy supplied the effective values.
+  const config = effective === undefined ? await loadMergedConfig(projectRoot) : undefined;
+  // No current configuration means no current effective policy. Historical
+  // coverage is evidence of what was reviewed, never evidence that the same
+  // policy can still authorize a replay.
+  const replayConfig = effective?.config ?? (config?.ok ? config.config : undefined);
+  if (replayConfig === undefined) return null;
+  const planPath = await resolveFeaturePlanPath(projectRoot, coverage.scope.feature);
+  if (!planPath) return null;
+  try {
+    // Build-review input assembly depends on the validity layer for its
+    // replay fence. Load this reconstruction seam only when it is needed so
+    // module initialization stays acyclic while the runtime behavior remains
+    // the same.
+    const { assembleBuildReviewInputs } = await import('./build-review-inputs.js');
+    const buildReviewConfig =
+      effective === undefined
+        ? resolveBuildReviewConfig(replayConfig)
+        : resolveBuildReviewConfig(effective.config, effective.modelPolicy, {
+            modelCliOverride: effective.modelOverride,
+            effortCliOverride: effective.effortOverride,
+          });
+    // This reads the frozen review input inventory only.  Test-suite
+    // freshness is enforced independently by the rebase transition; making
+    // this reconstruction demand a new suite artifact would make it
+    // impossible to decide whether build_review itself can be preserved.
+    // A child verdict binds its own parent..child range.  Reconstructing it
+    // against the default branch silently imports its parent's repairs and
+    // makes a sound child pass look stale after a restack.
+    const child = coverage.scope.child === undefined ? undefined : parseChildId(coverage.scope.child);
+    if (coverage.scope.child !== undefined && child === undefined) return null;
+    const inputs = await assembleBuildReviewInputs(git, planPath, {
+      catalog: buildReviewConfig.catalog,
+      inspectTestSuite: async () => ({ status: 'CURRENT', evidence: {} as never }),
+      ...(child === undefined ? {} : { childBase: { slug: coverage.scope.feature, child } }),
+    });
+    // The aggregate units identify the rubrics that produced successful
+    // branch evidence, but the complete current enabled catalog is the policy
+    // authority. A newly enabled rubric must force fresh review rather than
+    // inheriting an old aggregate PASS on unchanged source.
+    const catalogForUnits = buildReviewConfig.catalog;
+    const customSelections = new Map<string, BuildReviewCustomPolicySelection>();
+    const { productionBuildReviewPolicyCatalog } = await import('./step-runners.js');
+    const policyCatalog = productionBuildReviewPolicyCatalog(projectRoot);
+    for (const entry of catalogForUnits) {
+      if (entry.kind !== 'custom') continue;
+      const selection = customPolicySelectionFromCoverage(coverage, entry.id);
+      if (
+        selection === null ||
+        selection.skill !== entry.skill ||
+        (entry.source !== undefined && entry.source !== selection.source)
+      )
+        return null;
+      // Resolve through the same provider-qualified catalog the reviewer
+      // used.  The stored tuple chooses a selection; its stored digest is
+      // never copied into the current authority side.
+      const catalog = await policyCatalog({ provider: selection.provider, entry, skill: entry.skill });
+      const resolved = resolveInstalledReviewPolicyCatalog({ skill: entry.skill, source: selection.source }, catalog);
+      if (resolved.kind === 'failure') return null;
+      const policy = {
+        ...resolved.policy,
+        declaredDependencies: [...new Set([...resolved.policy.declaredDependencies, ...entry.resources])],
+      };
+      const bundleDigest = await digestInstalledReviewPolicyBundle(policy);
+      customSelections.set(entry.id, { ...selection, bundleDigest });
+    }
+    const contentDigests = await resolveBuildReviewCatalogContentDigests(
+      projectRoot,
+      catalogForUnits,
+      customSelections,
+    );
+    if (contentDigests === undefined) return null;
+    const changes = deriveChangedFileReferences(inputs.sourceSnapshot.diff ?? '');
+    const units = catalogForUnits.flatMap((entry) =>
+      changes.flatMap((change) =>
+        change.hunks.map((hunk, index) => {
+          const dependency = inputs.sourceSnapshot.hunkDependencyFingerprints?.find(
+            (candidate) => candidate.path === change.path && candidate.contentHash === hunk.contentHash,
+          )?.fingerprint;
+          return {
+            key: `${entry.id}:${change.path}:${index}:${hunk.contentHash}`,
+            dependencies: [],
+            references: [
+              { kind: 'artifact' as const, value: change.path },
+              ...(dependency === undefined ? [] : [{ kind: 'artifact' as const, value: `dependency:${dependency}` }]),
+            ],
+          };
+        }),
+      ),
+    );
+    if (units.length === 0) return null;
+    return (
+      captureBuildReviewAggregateCoverage({
+        inventory: {
+          scope: coverage.scope,
+          base: inputs.sourceSnapshot.mergeBase,
+          head: inputs.sourceSnapshot.headSha,
+          units,
+        },
+        attempt: coverage.attempt,
+        engineContentStamp: currentEngineContentStamp,
+        catalog: catalogForUnits,
+        contentDigests,
+      }) ?? null
     );
   } catch {
     return null;
@@ -246,17 +539,42 @@ export async function currentPreservedJudgeIdentity(
   }
 }
 
-async function replayBoundAuthorityStillValid(
+/**
+ * Validate the currently stamped replay and every retained predecessor before
+ * a later replay replaces the rebase operation fence.  `head` is deliberately
+ * the applying replay's preimage when called from the writer: ancestry alone
+ * would otherwise allow an unrelated intermediate move to be silently
+ * skipped.
+ */
+export async function replayBoundAuthorityLinks(
   ctx: GateCodeValidityContext,
   gate: string,
   codeStamp: string,
-): Promise<boolean> {
+  head = 'HEAD',
+  priorOperation?: RebaseOperationRecord,
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
+): Promise<readonly ReplayPreservationLink[] | null> {
   try {
     const preserved = await persistedVerdict(ctx.projectRoot, gate as StepName);
-    if (!preserved?.satisfied || preserved.kickback || !preserved.preservation) return false;
-    if (await hasOutstandingVerificationRepair(ctx.projectRoot)) return false;
+    if (!preserved?.satisfied || preserved.kickback || !preserved.preservation) return null;
+    if (await hasOutstandingVerificationRepair(ctx.projectRoot)) return null;
 
     const authority = preserved.preservation;
+    if (requiresReviewCoverage(gate)) {
+      const coverage = await currentGateReviewCoverage(ctx.projectRoot, gate as StepName);
+      const currentCoverage = await currentGateReviewCoverageBinding(
+        ctx.projectRoot,
+        gate as StepName,
+        ctx.git,
+        effectiveCoverageContext,
+      );
+      if (
+        coverage === null ||
+        currentCoverage === null ||
+        compareReviewCoverage(coverage, currentCoverage).kind !== 'available'
+      )
+        return null;
+    }
     if (
       authority.gate !== gate ||
       authority.original.codeStamp !== codeStamp ||
@@ -267,7 +585,7 @@ async function replayBoundAuthorityStillValid(
       !Array.isArray(authority.relevantInputIdentities) ||
       authority.relevantInputIdentities.length === 0
     )
-      return false;
+      return null;
 
     const currentIdentity = await currentPreservedJudgeIdentity(ctx.projectRoot, gate as StepName);
     if (
@@ -277,7 +595,7 @@ async function replayBoundAuthorityStillValid(
       authority.original.runId !== currentIdentity.runId ||
       authority.original.codeStamp !== currentIdentity.codeStamp
     ) {
-      return false;
+      return null;
     }
 
     const replay = authority.replay;
@@ -289,10 +607,9 @@ async function replayBoundAuthorityStillValid(
       !nonEmptyString(replay.expectedTree) ||
       replay.kind === 'unproved'
     )
-      return false;
+      return null;
 
-    const rebase = await persistedVerdict(ctx.projectRoot, 'rebase');
-    const operation = rebase?.rebaseOperation;
+    const operation = priorOperation ?? (await persistedVerdict(ctx.projectRoot, 'rebase'))?.rebaseOperation;
     if (
       !operation ||
       operation.status !== 'applied' ||
@@ -300,21 +617,68 @@ async function replayBoundAuthorityStillValid(
       !operation.transition.preserved.includes(gate as StepName) ||
       !sameReplay(operation.replay, replay)
     )
-      return false;
+      return null;
 
-    for (const object of [replay.preRebaseHead, replay.mergeBase, replay.target, replay.completedHead]) {
-      if ((await ctx.git(['cat-file', '-e', `${object}^{commit}`])).exitCode !== 0) return false;
-    }
-    if ((await ctx.git(['cat-file', '-e', `${replay.expectedTree}^{tree}`])).exitCode !== 0) return false;
-    const actualTree = await ctx.git(['rev-parse', `${replay.completedHead}^{tree}`]);
-    if (actualTree.exitCode !== 0 || actualTree.stdout.trim() !== replay.expectedTree) return false;
-    if ((await ctx.git(['merge-base', '--is-ancestor', replay.completedHead, 'HEAD'])).exitCode !== 0) return false;
-
+    // Engine halt-record commits and other disjoint bookkeeping may be added
+    // before the next re-kick. They do not sever a proven replay link.
+    if ((await ctx.git(['merge-base', '--is-ancestor', replay.completedHead, head])).exitCode !== 0) return null;
+    const inferredCurrent: ReplayPreservationLink = { operationId: authority.operationId, replay };
+    const links = authority.links === undefined ? [inferredCurrent] : authority.links;
+    if (!validReplayPreservationLinks(links)) return null;
+    // A preservation chain must account for every replay. An ancestry-only
+    // check would let a missing intermediate move be silently skipped.
+    if (!links[0]) return null;
+    // The first link must start at the original judged code stamp. An
+    // ancestry-only relation could otherwise skip an unrecorded replay.
     const inputs = authority.relevantInputIdentities.map(relevantInputPath);
-    if (inputs.some((path) => path === null)) return false;
+    if (inputs.some((path) => path === null)) return null;
+    const reviewedPaths = inputs.filter((path): path is string => path !== null);
+    if (
+      requiresReplayPreservationGap(gate) &&
+      !(await validReplayPreservationGap(
+        ctx.git,
+        links[0].gap,
+        authority.original.codeStamp,
+        links[0].replay.preRebaseHead,
+        reviewedPaths,
+      ))
+    )
+      return null;
+    for (let index = 1; index < links.length; index += 1) {
+      if (
+        requiresReplayPreservationGap(gate) &&
+        !(await validReplayPreservationGap(
+          ctx.git,
+          links[index]!.gap,
+          links[index - 1]!.replay.completedHead,
+          links[index]!.replay.preRebaseHead,
+          reviewedPaths,
+        ))
+      )
+        return null;
+    }
+    const finalLink = links.at(-1);
+    if (!finalLink || finalLink.operationId !== authority.operationId || !sameReplay(finalLink.replay, replay))
+      return null;
+
+    for (const link of links) {
+      for (const object of [
+        link.replay.preRebaseHead,
+        link.replay.mergeBase,
+        link.replay.target,
+        link.replay.completedHead,
+      ]) {
+        if ((await ctx.git(['cat-file', '-e', `${object}^{commit}`])).exitCode !== 0) return null;
+      }
+      if ((await ctx.git(['cat-file', '-e', `${link.replay.expectedTree}^{tree}`])).exitCode !== 0) return null;
+      const actualTree = await ctx.git(['rev-parse', `${link.replay.completedHead}^{tree}`]);
+      if (actualTree.exitCode !== 0 || actualTree.stdout.trim() !== link.replay.expectedTree) return null;
+    }
+
     // Binding the capture-time list alone cannot notice a newly introduced
     // governing decision. Re-resolve the declared authority before the
     // replay fast-path, using the same resolver as the writer.
+    const { resolveReviewInputs } = await import('./rebase.js');
     const declaredInputs = await resolveReviewInputs(ctx.projectRoot, [], true);
     const storedDecisions = inputs.filter((path): path is string => path!.startsWith('.docs/decisions/'));
     const currentDecisions = declaredInputs.filter((path) => path.startsWith('.docs/decisions/'));
@@ -322,19 +686,35 @@ async function replayBoundAuthorityStillValid(
       storedDecisions.length !== currentDecisions.length ||
       currentDecisions.some((path) => !storedDecisions.includes(path))
     )
-      return false;
-    const changed = await ctx.git(['diff', '--name-only', replay.completedHead, 'HEAD']);
-    if (changed.exitCode !== 0) return false;
-    const changedPaths = new Set(
-      changed.stdout
-        .split('\n')
-        .map((path) => path.trim())
-        .filter(Boolean),
-    );
-    return !inputs.some((path) => changedPaths.has(path!));
+      return null;
+    const unchangedInputs = async (from: string, to: string): Promise<boolean> => {
+      const changed = await ctx.git(['diff', '--name-only', from, to]);
+      if (changed.exitCode !== 0) return false;
+      const changedPaths = new Set(
+        changed.stdout
+          .split('\n')
+          .map((path) => path.trim())
+          .filter(Boolean),
+      );
+      return !inputs.some((path) => changedPaths.has(path!));
+    };
+    return (await unchangedInputs(authority.original.codeStamp, links[0].replay.preRebaseHead)) &&
+      (await unchangedInputs(replay.completedHead, head))
+      ? links
+      : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+async function replayBoundAuthorityStillValid(
+  ctx: GateCodeValidityContext,
+  gate: string,
+  codeStamp: string,
+  head = 'HEAD',
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
+): Promise<boolean> {
+  return (await replayBoundAuthorityLinks(ctx, gate, codeStamp, head, undefined, effectiveCoverageContext)) !== null;
 }
 
 /**
@@ -394,7 +774,7 @@ export async function verdictProducedByRun(
     if (stored.kind !== 'present') return { state: 'unstamped' };
     if (resolveGateCodeValidityConfig(config).enabled && stored.value.codeStamp !== null) {
       const validity = await gateVerdictStillValid(
-        { projectRoot: dir, git: makeGitRunner(dir) },
+        { projectRoot: dir, git: (await import('./rebase.js')).makeGitRunner(dir) },
         'prd_audit',
         stored.value.codeStamp,
       ).catch(() => 'rerun' as const);
@@ -416,7 +796,7 @@ export async function verdictProducedByRun(
     if (stored.kind !== 'present') return { state: 'unstamped' };
     if (resolveGateCodeValidityConfig(config).enabled && stored.value.codeStamp !== null) {
       const validity = await gateVerdictStillValid(
-        { projectRoot: dir, git: makeGitRunner(dir) },
+        { projectRoot: dir, git: (await import('./rebase.js')).makeGitRunner(dir) },
         'architecture_review_as_built',
         stored.value.codeStamp,
       ).catch(() => 'rerun' as const);
@@ -454,7 +834,7 @@ export async function verdictProducedByRun(
     // to the validation join.
     if (typeof codeStamp === 'string' && codeStamp.length > 0) {
       const validity = await gateVerdictStillValid(
-        { projectRoot: dir, git: makeGitRunner(dir) },
+        { projectRoot: dir, git: (await import('./rebase.js')).makeGitRunner(dir) },
         gate,
         codeStamp,
       ).catch(() => 'rerun' as const);
@@ -483,6 +863,7 @@ export async function verdictProducedByRun(
  */
 async function deriveFeatureSurface(ctx: GateCodeValidityContext): Promise<string[]> {
   try {
+    const { changedPathsBetween, originDefaultBranch } = await import('./rebase.js');
     const branch = await originDefaultBranch(ctx.git);
     if (!branch) return [];
     const baseRef = `origin/${branch}`;
@@ -539,6 +920,7 @@ export async function gateVerdictStillValid(
   gate: string,
   codeStamp: string | null | undefined,
   head = 'HEAD',
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
 ): Promise<GateVerdictValidity> {
   if (!codeStamp) return 'rerun';
 
@@ -549,7 +931,7 @@ export async function gateVerdictStillValid(
   // contribution was reproduced byte-for-byte. It precedes the old path
   // comparison, which cannot distinguish an upstream edit in the same file
   // from a changed replay contribution.
-  if (await replayBoundAuthorityStillValid(ctx, gate, codeStamp)) return 'preserve';
+  if (await replayBoundAuthorityStillValid(ctx, gate, codeStamp, head, effectiveCoverageContext)) return 'preserve';
 
   const ancestry = await ctx.git(['merge-base', '--is-ancestor', codeStamp, head]);
   let diffRange = `${codeStamp}..${head}`;
@@ -610,8 +992,9 @@ export async function gateVerdictStillValid(
     case 'feature-runtime-or-prd-inputs':
     case 'feature-runtime-or-coverage-inputs':
       isSurfaceMiss =
-        projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[surface].matchedPaths
-          .length === 0;
+        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[
+          surface
+        ].matchedPaths.length === 0;
       break;
     // Outside a rebase, a feature-owned code change is the feature's own new
     // work (e.g. a kickback fix), so document-bound gates still re-judge it.
@@ -621,8 +1004,9 @@ export async function gateVerdictStillValid(
       const withRuntime =
         surface === 'feature-prd-inputs' ? 'feature-runtime-or-prd-inputs' : 'feature-runtime-or-coverage-inputs';
       isSurfaceMiss =
-        projectGateSurfaces(delta, F, await resolveReviewInputs(ctx.projectRoot, delta))[withRuntime].matchedPaths
-          .length === 0;
+        projectGateSurfaces(delta, F, await (await import('./rebase.js')).resolveReviewInputs(ctx.projectRoot, delta))[
+          withRuntime
+        ].matchedPaths.length === 0;
       break;
     }
     case 'all-runtime':

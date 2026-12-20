@@ -1,16 +1,18 @@
-// Covers: task:1
+// Covers: task:1, task:2
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   classifyGateInvalidation,
+  classifyReplayGateInvalidation,
   featureTestPaths,
   GATE_SURFACE,
   isRuntimeSourcePath,
   partitionDelta,
   projectGateSurfaces,
 } from '../../src/engine/gate-invalidation.js';
+import { compareReviewCoverage } from '../../src/engine/review-coverage.js';
 
 describe('gate-invalidation path predicates', () => {
   it('classifies a plain src path as runtime source', () => {
@@ -30,13 +32,7 @@ describe('GATE_SURFACE', () => {
   it('has keys exactly for the judged gates, and explicitly not build', () => {
     const keys = Object.keys(GATE_SURFACE).sort();
     expect(keys).toEqual(
-      [
-        'architecture_review_as_built',
-        'build_review',
-        'manual_test',
-        'prd_audit',
-        'test_suite',
-      ].sort(),
+      ['architecture_review_as_built', 'build_review', 'manual_test', 'prd_audit', 'test_suite'].sort(),
     );
     expect(GATE_SURFACE).not.toHaveProperty('build');
   });
@@ -85,18 +81,56 @@ describe('partitionDelta', () => {
 });
 
 describe('classifyGateInvalidation', () => {
+  // Covers: task:2
+  it('requires build review to reopen when identical replay coverage has a changed engine stamp', () => {
+    const coverage = {
+      version: 1 as const,
+      scope: { feature: 'feature-a' },
+      gate: 'build_review' as const,
+      attempt: 'attempt-a',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      units: [{ key: 'unit-a', references: [{ kind: 'git-object' as const, value: 'e'.repeat(40) }] }],
+      engineContentStamp: 'a'.repeat(12),
+      bundle: 'rubric-v1',
+      projectionVersion: 'projection-v1',
+      contractVersion: 'contract-v1',
+    };
+
+    expect(compareReviewCoverage(coverage, { ...coverage, engineContentStamp: 'b'.repeat(12) })).toEqual({
+      kind: 'full-verification-due',
+    });
+  });
+
+  // Covers: task:2
+  it('requires full verification when otherwise identical coverage uses the dev engine sentinel', () => {
+    const coverage = {
+      version: 1 as const,
+      scope: { feature: 'feature-a' },
+      gate: 'build_review' as const,
+      attempt: 'attempt-a',
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      policyDigest: `sha256:${'c'.repeat(64)}`,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      units: [{ key: 'unit-a', references: [{ kind: 'git-object' as const, value: 'e'.repeat(40) }] }],
+      engineContentStamp: 'dev',
+      bundle: 'rubric-v1',
+      projectionVersion: 'projection-v1',
+      contractVersion: 'contract-v1',
+    };
+
+    expect(compareReviewCoverage(coverage, coverage)).toEqual({ kind: 'full-verification-due' });
+  });
+
   it('preserves everything on an empty delta', () => {
     const result = classifyGateInvalidation([], [], true);
 
     expect(result.invalidated).toEqual([]);
     expect(result.preserved.sort()).toEqual(
-      [
-        'build_review',
-        'manual_test',
-        'prd_audit',
-        'architecture_review_as_built',
-        'test_suite',
-      ].sort(),
+      ['build_review', 'manual_test', 'prd_audit', 'architecture_review_as_built', 'test_suite'].sort(),
     );
   });
 
@@ -111,12 +145,7 @@ describe('classifyGateInvalidation', () => {
     const result = classifyGateInvalidation(D, F, true);
 
     expect(result.preserved.sort()).toEqual(
-      [
-        'build_review',
-        'manual_test',
-        'prd_audit',
-        'architecture_review_as_built',
-      ].sort(),
+      ['build_review', 'manual_test', 'prd_audit', 'architecture_review_as_built'].sort(),
     );
     expect(result.invalidated).toEqual(['test_suite']);
   });
@@ -137,12 +166,8 @@ describe('classifyGateInvalidation', () => {
 
     const result = classifyGateInvalidation(D, F, true);
 
-    expect(result.invalidated.sort()).toEqual(
-      ['build_review', 'manual_test', 'test_suite'].sort(),
-    );
-    expect(result.preserved.sort()).toEqual(
-      ['prd_audit', 'architecture_review_as_built'].sort(),
-    );
+    expect(result.invalidated.sort()).toEqual(['build_review', 'manual_test', 'test_suite'].sort());
+    expect(result.preserved.sort()).toEqual(['prd_audit', 'architecture_review_as_built'].sort());
   });
 
   it('an uncited upstream ADR preserves document-bound gates; a cited ADR or feature plan reopens them', () => {
@@ -164,12 +189,7 @@ describe('classifyGateInvalidation', () => {
   it('keeps the flat DECIDE-touching rebase reopen set at the legacy set minus retired coverage_binding', () => {
     const declared = ['.docs/plans/flat-feature.md'];
 
-    const result = classifyGateInvalidation(
-      ['.docs/plans/flat-feature.md'],
-      [],
-      true,
-      declared,
-    );
+    const result = classifyGateInvalidation(['.docs/plans/flat-feature.md'], [], true, declared);
 
     // The plan is an as-built review input, not a runtime/test-suite or PRD
     // input. Before the retirement this same delta also reopened
@@ -177,12 +197,7 @@ describe('classifyGateInvalidation', () => {
     // broad preservation of all DECIDE-bound gates.
     expect(result.invalidated).toEqual(['architecture_review_as_built']);
     expect([...result.invalidated, ...result.preserved]).not.toContain('coverage_binding');
-    expect(result.preserved.sort()).toEqual([
-      'build_review',
-      'manual_test',
-      'prd_audit',
-      'test_suite',
-    ].sort());
+    expect(result.preserved.sort()).toEqual(['build_review', 'manual_test', 'prd_audit', 'test_suite'].sort());
   });
 
   it('foreignSrc-only touched (feature surface untouched) preserves the feature-scoped judged gates but invalidates all-runtime gates', () => {
@@ -191,12 +206,162 @@ describe('classifyGateInvalidation', () => {
 
     const result = classifyGateInvalidation(D, F, true);
 
-    expect(result.preserved.sort()).toEqual(
-      ['build_review', 'prd_audit', 'architecture_review_as_built'].sort(),
+    expect(result.preserved.sort()).toEqual(['build_review', 'prd_audit', 'architecture_review_as_built'].sort());
+    expect(result.invalidated.sort()).toEqual(['test_suite', 'manual_test'].sort());
+  });
+});
+
+describe('classifyReplayGateInvalidation coverage authority', () => {
+  const replayReviewedGates = ['build_review', 'prd_audit', 'architecture_review_as_built'] as const;
+  const replay = {
+    kind: 'unchanged' as const,
+    identity: {
+      preRebaseHead: 'a'.repeat(40),
+      mergeBase: 'b'.repeat(40),
+      target: 'c'.repeat(40),
+      completedHead: 'd'.repeat(40),
+    },
+    expectedTree: 'e'.repeat(40),
+    completedTree: 'e'.repeat(40),
+  };
+  const coverage = {
+    version: 1 as const,
+    scope: { feature: 'feature-a' },
+    gate: 'build_review' as const,
+    attempt: 'attempt-a',
+    base: 'a'.repeat(40),
+    head: 'b'.repeat(40),
+    policyDigest: `sha256:${'c'.repeat(64)}`,
+    sourceDigest: `sha256:${'d'.repeat(64)}`,
+    units: [{ key: 'unit-a', references: [{ kind: 'git-object' as const, value: 'e'.repeat(40) }] }],
+    engineContentStamp: 'a'.repeat(12),
+    bundle: 'rubric-v1',
+    projectionVersion: 'projection-v1',
+    contractVersion: 'contract-v1',
+  };
+
+  function coverageFor(gate: (typeof replayReviewedGates)[number]) {
+    return { ...coverage, gate };
+  }
+
+  function coverageForEveryReplayReview(change: (value: ReturnType<typeof coverageFor>) => unknown) {
+    return Object.fromEntries(
+      replayReviewedGates.map((gate) => {
+        const current = coverageFor(gate);
+        return [gate, { prior: change(current), current }];
+      }),
     );
-    expect(result.invalidated.sort()).toEqual(
-      ['test_suite', 'manual_test'].sort(),
+  }
+
+  function expectFullReplayReview(result: ReturnType<typeof classifyReplayGateInvalidation>) {
+    expect(result.invalidated).toEqual(expect.arrayContaining([...replayReviewedGates]));
+    for (const gate of replayReviewedGates) {
+      expect(result.preserved).not.toContain(gate);
+      expect(result.candidates.find((candidate) => candidate.gate === gate)).toMatchObject({
+        decision: 'invalidate',
+        reason: 'missing-or-incompatible-coverage',
+      });
+    }
+  }
+
+  // Covers: task:2
+  it.each([
+    ['engine stamp', { engineContentStamp: 'b'.repeat(12) }],
+    ['policy bundle', { bundle: 'rubric-v2' }],
+    ['projection contract', { contractVersion: 'contract-v2' }],
+  ])(
+    'requires full review with no carry for every affected gate when identical replay coverage changes only its %s',
+    (_name, changed) => {
+      const result = classifyReplayGateInvalidation(
+        [],
+        [],
+        false,
+        replay,
+        [],
+        Object.fromEntries(
+          replayReviewedGates.map((gate) => {
+            const current = coverageFor(gate);
+            return [gate, { prior: { ...current, ...changed }, current }];
+          }),
+        ),
+      );
+
+      expectFullReplayReview(result);
+    },
+  );
+
+  // Covers: task:2
+  it.each([
+    ['legacy record', (value: ReturnType<typeof coverageFor>) => ({ ...value, engineContentStamp: undefined })],
+    ['unreadable evidence', () => '{"coverage":'],
+    [
+      'missing Git object',
+      (value: ReturnType<typeof coverageFor>) => ({
+        ...value,
+        units: [{ key: 'unit-a', references: [{ kind: 'git-object', value: 'e'.repeat(39) }] }],
+      }),
+    ],
+    [
+      'out-of-scope reference',
+      (value: ReturnType<typeof coverageFor>) => ({
+        ...value,
+        units: [{ key: 'unit-a', references: [{ kind: 'artifact', value: '../outside' }] }],
+      }),
+    ],
+    ['truncated input', (value: ReturnType<typeof coverageFor>) => ({ ...value, units: [] })],
+    [
+      'incomplete index',
+      (value: ReturnType<typeof coverageFor>) => ({
+        ...value,
+        units: [{ ...value.units[0], dependencies: ['missing-unit'] }],
+      }),
+    ],
+  ])('requires full verification with no partial reuse when replay authority has %s', (_name, malformed) => {
+    const result = classifyReplayGateInvalidation([], [], false, replay, [], coverageForEveryReplayReview(malformed));
+
+    expectFullReplayReview(result);
+  });
+
+  // Covers: task:2
+  it('requires full verification with no partial reuse when the replay itself is unproved', () => {
+    const result = classifyReplayGateInvalidation(
+      [],
+      [],
+      false,
+      {
+        kind: 'unproved',
+        identity: replay.identity,
+        reason: 'fixture cannot reconstruct the completed tree',
+      },
+      [],
     );
+
+    expect(result.invalidated).toEqual(expect.arrayContaining([...replayReviewedGates]));
+    for (const gate of replayReviewedGates) {
+      expect(result.preserved).not.toContain(gate);
+      expect(result.candidates.find((candidate) => candidate.gate === gate)).toMatchObject({
+        decision: 'invalidate',
+        reason: 'unproved-replay',
+      });
+    }
+  });
+
+  // Covers: task:2
+  it('keeps the expected and completed trees distinct for a known changed replay', () => {
+    const changedReplay = {
+      ...replay,
+      kind: 'changed' as const,
+      completedTree: 'f'.repeat(40),
+    };
+    const result = classifyReplayGateInvalidation(['src/feature.ts'], ['src/feature.ts'], false, changedReplay);
+
+    expect(changedReplay.expectedTree).toBe('e'.repeat(40));
+    expect(changedReplay.completedTree).toBe('f'.repeat(40));
+    expect(changedReplay.completedTree).not.toBe(changedReplay.expectedTree);
+    expect(result.candidates.find((candidate) => candidate.gate === 'build_review')).toMatchObject({
+      decision: 'invalidate',
+      source: { replay: 'changed', featureContribution: ['src/feature.ts'] },
+    });
   });
 });
 
@@ -217,16 +382,18 @@ describe('projectGateSurfaces', () => {
     // This projection intentionally keeps the standalone feature-runtime
     // shape available even when no current gate maps to it, so each declared
     // `GateSurfaceKind` remains explicit rather than relying on a fallback.
-    expect(Object.keys(projection).sort()).toEqual([
-      'all-runtime',
-      'any-codetest',
-      'feature-codetest',
-      'feature-coverage-inputs',
-      'feature-prd-inputs',
-      'feature-runtime',
-      'feature-runtime-or-coverage-inputs',
-      'feature-runtime-or-prd-inputs',
-    ].sort());
+    expect(Object.keys(projection).sort()).toEqual(
+      [
+        'all-runtime',
+        'any-codetest',
+        'feature-codetest',
+        'feature-coverage-inputs',
+        'feature-prd-inputs',
+        'feature-runtime',
+        'feature-runtime-or-coverage-inputs',
+        'feature-runtime-or-prd-inputs',
+      ].sort(),
+    );
     expect(projection['feature-runtime']).toEqual({
       matchedPaths: ['src/feature.ts'],
       declaredSurface: ['src/feature.ts'],
@@ -241,7 +408,10 @@ describe('projectGateSurfaces', () => {
     });
     expect(projection['feature-runtime-or-coverage-inputs']).toEqual({
       matchedPaths: ['src/feature.ts', '.docs/stories/feature.md', '.docs/specs/feature.md'],
-      declaredSurface: ['src/feature.ts', '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/>'],
+      declaredSurface: [
+        'src/feature.ts',
+        '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/|.docs/architecture/>',
+      ],
     });
     expect(projection['feature-prd-inputs']).toEqual({
       matchedPaths: ['.docs/stories/feature.md', '.docs/specs/feature.md'],
@@ -249,7 +419,9 @@ describe('projectGateSurfaces', () => {
     });
     expect(projection['feature-coverage-inputs']).toEqual({
       matchedPaths: ['.docs/stories/feature.md', '.docs/specs/feature.md'],
-      declaredSurface: ['<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/>'],
+      declaredSurface: [
+        '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/|.docs/architecture/>',
+      ],
     });
     expect(projection['all-runtime']).toEqual({
       matchedPaths: ['src/feature.ts', 'src/foreign.ts'],
@@ -270,7 +442,10 @@ describe('projectGateSurfaces', () => {
     });
     expect(projection['feature-runtime-or-coverage-inputs']).toEqual({
       matchedPaths: [],
-      declaredSurface: ['src/feature.ts', '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/>'],
+      declaredSurface: [
+        'src/feature.ts',
+        '<.docs/stories/|.docs/specs/|.docs/plans/|.docs/coherence/|.docs/decisions/|.docs/architecture/>',
+      ],
     });
   });
 });
@@ -388,12 +563,7 @@ describe('build_review feature-codetest surface (foreign-only deltas preserve th
 
   it('regression guard: test_suite still invalidates on EVERY non-empty code/test delta', () => {
     const F = ['src/feature.ts', 'src/feature.test.ts'];
-    const deltas = [
-      ['src/foreign.ts'],
-      ['test/foreign.test.ts'],
-      ['src/feature.ts'],
-      ['src/feature.test.ts'],
-    ];
+    const deltas = [['src/foreign.ts'], ['test/foreign.test.ts'], ['src/feature.ts'], ['src/feature.test.ts']];
 
     for (const D of deltas) {
       const result = classifyGateInvalidation(D, F, true);

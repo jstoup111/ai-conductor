@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 
 import type { BuildReviewRubricId } from '../types/config.js';
-import type { BuildReviewArtifactReviewScope, BuildReviewReviewScope, ReviewedHunk } from './build-review-artifacts.js';
+import type {
+  BuildReviewArtifactReviewScope,
+  BuildReviewReplayCarriedHunk,
+  BuildReviewReviewScope,
+  ReviewedHunk,
+} from './build-review-artifacts.js';
 import type { BuildReviewLapId } from './build-review-domain.js';
 import type { ResolvedBuildReviewRubricPolicy } from './resolved-config.js';
 import type { BuildReviewCustomFinding, BuildReviewFinding } from './build-review-domain.js';
@@ -92,6 +97,10 @@ export interface DecideBuildReviewReviewScopeInput {
   readonly headSha: string;
   readonly policyIdentity: string;
   readonly priorLaps: readonly BuildReviewReviewScopePriorLap[];
+  /** Exact operation-authorized transport from a prior base into this one. */
+  readonly replayCarriedHunks?: readonly BuildReviewReplayCarriedHunk[];
+  /** The current rubric; authority for another rubric is never interchangeable. */
+  readonly rubric?: string;
   /** Hunks made safe by the current, policy-compatible evidence view. */
   readonly settledHunks?: readonly ReviewedHunk[];
   /** An unapplied open case has no current hunk on its source path. */
@@ -116,6 +125,27 @@ function currentHunks(changedFiles: readonly ChangedFileReference[]): readonly R
     }
   }
   return hunks;
+}
+
+function carriesFromPriorLaps(
+  priorLaps: readonly (BuildReviewReviewScopePriorLap & { readonly reviewScope: BuildReviewReviewScope })[],
+  input: Pick<DecideBuildReviewReviewScopeInput, 'replayCarriedHunks' | 'rubric'>,
+): readonly BuildReviewReplayCarriedHunk[] {
+  if (!input.rubric) return [];
+  const byLap = new Map(priorLaps.map((lap) => [lap.lapId, lap]));
+  const current = new Map<string, ReviewedHunk>();
+  const carries: BuildReviewReplayCarriedHunk[] = [];
+  for (const carry of input.replayCarriedHunks ?? []) {
+    if (carry.rubric !== input.rubric || !carry.contextHash || carry.prior.path !== carry.current.path) continue;
+    const judgingLap = byLap.get(carry.predecessorLapId);
+    if (!judgingLap || !judgingLap.reviewScope.reviewedHunks.some((hunk) => hunkKey(hunk) === hunkKey(carry.prior)))
+      continue;
+    const key = hunkKey(carry.current);
+    if (current.has(key)) return [];
+    current.set(key, carry.current);
+    carries.push(carry);
+  }
+  return carries;
 }
 
 /**
@@ -151,12 +181,14 @@ export function decideBuildReviewReviewScope(
       (lap) => lap.reviewScope !== undefined && 'kind' in lap.reviewScope && !accountedUnreadableLapIds.has(lap.lapId),
     )
     .map((lap) => lap.lapId);
+  const authorizedCarryRecords = carriesFromPriorLaps(readablePriorLaps, input);
+  const authorizedCarries = authorizedCarryRecords.map((carry) => carry.current);
   const reason =
     unreadableLapIds.length > 0
       ? 'record-unreadable'
       : latestReadable === undefined
         ? 'first-lap'
-        : latestReadable.reviewScope.mergeBase !== input.mergeBase
+        : latestReadable.reviewScope.mergeBase !== input.mergeBase && authorizedCarries.length === 0
           ? 'merge-base-changed'
           : latestReadable.reviewScope.policyIdentity !== input.policyIdentity
             ? 'version-changed'
@@ -165,6 +197,9 @@ export function decideBuildReviewReviewScope(
               : undefined;
 
   if (reason === undefined) {
+    // `settledBuildReviewHunks` has already applied live-finding ownership to
+    // replay carries. Do not re-add carries here: doing so would let a carry
+    // override the open finding that deliberately kept the hunk unsettled.
     const settled = new Set((input.settledHunks ?? []).map(hunkKey));
     const deltaHunks = reviewedHunks.filter((hunk) => !settled.has(hunkKey(hunk)));
     return {
@@ -176,6 +211,15 @@ export function decideBuildReviewReviewScope(
       headSha: input.headSha,
       policyIdentity: input.policyIdentity,
       predecessorLapId: latestReadable!.lapId,
+      ...(authorizedCarries.length === 0 ? {} : { carriedHunks: authorizedCarries }),
+      ...(authorizedCarryRecords.length === 0
+        ? {}
+        : {
+            carriedHunkOrigins: authorizedCarryRecords.map((carry) => ({
+              hunk: carry.current,
+              judgingLapId: carry.predecessorLapId,
+            })),
+          }),
       // `reviewedHunks` is evidence of what this lap actually judged, not
       // the candidate frontier from which that judgment was selected.  A
       // scope-empty delta therefore contributes no settlement evidence.
@@ -289,18 +333,26 @@ export function hasUnappliedLiveSourceWithoutCurrentHunk(input: {
   readonly unappliedLiveSourceIds: ReadonlySet<string>;
   readonly changedFiles: readonly ChangedFileReference[];
 }): boolean {
-  return input.sources.some(
-    (source) =>
-      input.unappliedLiveSourceIds.has(source.sourceId) &&
-      mapBuildReviewFindingToHunks(source.finding, input.changedFiles).some(
+  return input.sources.some((source) => {
+    if (!input.unappliedLiveSourceIds.has(source.sourceId)) return false;
+    const targets = mapBuildReviewFindingToHunks(source.finding, input.changedFiles);
+    // An unresolved source which no longer maps anywhere is not evidence
+    // that it was fixed. It must drive the rubric's full review just like a
+    // file fallback with no current hunk.
+    return (
+      targets.length === 0 ||
+      targets.some(
         (target) =>
           target.kind === 'file' && !input.changedFiles.find((file) => file.path === target.path)?.hunks.length,
-      ),
-  );
+      )
+    );
+  });
 }
 
 /** Evidence from one policy-compatible, successfully judged rubric lap. */
 export interface BuildReviewSettledHunkLap {
+  /** Needed to bind cross-base carry authority to the actual judged lap. */
+  readonly lapId?: BuildReviewLapId;
   readonly reviewScope: BuildReviewReviewScope;
   readonly findings: readonly BuildReviewSettledHunkFinding[];
 }
@@ -310,6 +362,10 @@ export interface SettledBuildReviewHunksInput {
   readonly mergeBase: string;
   readonly policyIdentity: string;
   readonly laps: readonly BuildReviewSettledHunkLap[];
+  /** Exact operation-authorized hunk transport across a merge-base change. */
+  readonly replayCarriedHunks?: readonly BuildReviewReplayCarriedHunk[];
+  /** The current rubric; replay authority is scoped to it. */
+  readonly rubric?: string;
   /** Exact sources made non-blocking by dispositions, cases or thresholds. */
   readonly nonBlockingSourceIds?: ReadonlySet<string>;
   /**
@@ -336,9 +392,21 @@ export interface SettledBuildReviewHunksInput {
  */
 export function settledBuildReviewHunks(input: SettledBuildReviewHunksInput): readonly ReviewedHunk[] {
   const current = currentHunks(input.changedFiles);
-  const eligible = input.laps.filter(
-    (lap) => lap.reviewScope.mergeBase === input.mergeBase && lap.reviewScope.policyIdentity === input.policyIdentity,
+  const namedLaps = input.laps.filter(
+    (lap): lap is BuildReviewSettledHunkLap & { readonly lapId: NonNullable<BuildReviewSettledHunkLap['lapId']> } =>
+      lap.lapId !== undefined,
   );
+  const authorizedCarryRecords = carriesFromPriorLaps(namedLaps, {
+    replayCarriedHunks: input.replayCarriedHunks,
+    rubric: input.rubric,
+  });
+  const authorizedCarries = authorizedCarryRecords.map((carry) => carry.current);
+  const authorizedCarryKeys = new Set(authorizedCarries.map(hunkKey));
+  const eligible = input.laps.filter((lap) => {
+    if (lap.reviewScope.policyIdentity !== input.policyIdentity) return false;
+    if (lap.reviewScope.mergeBase === input.mergeBase) return true;
+    return authorizedCarryRecords.some((carry) => carry.predecessorLapId === lap.lapId);
+  });
   const nonBlocking = input.nonBlockingSourceIds ?? new Set<string>();
   const resolvedAppliedAct = input.resolvedAppliedActSourceIds ?? new Set<string>();
   const unappliedLive = input.unappliedLiveSourceIds ?? new Set<string>();
@@ -347,9 +415,21 @@ export function settledBuildReviewHunks(input: SettledBuildReviewHunksInput): re
   const unknownSources = input.unknownSources ?? [];
   return current.filter((hunk) => {
     const key = hunkKey(hunk);
-    const reviewed = eligible.some((lap) =>
-      lap.reviewScope.reviewedHunks.some((candidate) => hunkKey(candidate) === key),
-    );
+    const reviewed = eligible.some((lap) => {
+      if (lap.reviewScope.mergeBase === input.mergeBase)
+        return lap.reviewScope.reviewedHunks.some((candidate) => hunkKey(candidate) === key);
+      return (
+        authorizedCarryKeys.has(key) &&
+        authorizedCarryRecords.some(
+          (carry) =>
+            carry.predecessorLapId === lap.lapId &&
+            carry.contextHash.length > 0 &&
+            carry.prior.path === carry.current.path &&
+            hunkKey(carry.current) === key &&
+            lap.reviewScope.reviewedHunks.some((candidate) => hunkKey(candidate) === hunkKey(carry.prior)),
+        )
+      );
+    });
     if (!reviewed) return false;
     if (
       unknownSources.some(

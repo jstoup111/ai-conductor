@@ -1,10 +1,16 @@
 import { execa } from 'execa';
 import { createHash } from 'node:crypto';
 import { writeFile, readFile, access, lstat, mkdir, rename, unlink } from 'node:fs/promises';
-import { join, isAbsolute, relative, basename, resolve, dirname } from 'node:path';
+import { join, isAbsolute, relative, basename, resolve, dirname, posix } from 'node:path';
 import type { CiRepairDiagnosticReason, StepName } from '../types/index.js';
 import { isRegionStep, type ChildId } from './child-context.js';
-import { isSkipVerdict, readVerdict, writeVerdict, type GateVerdict } from './gate-verdicts.js';
+import {
+  isSkipVerdict,
+  readVerdict,
+  writeVerdict,
+  type GateVerdict,
+  type RebaseOperationRecord,
+} from './gate-verdicts.js';
 import { REBASE_RECOVERY_GENERATION_PREFIX, writeHaltMarker } from './halt-marker.js';
 import type { HaltMarkerWriteResult } from './halt-marker.js';
 import type { ConductorEventEmitter } from './conductor-event-emitter.js';
@@ -42,11 +48,16 @@ import {
 } from './rebase-recovery-attempt.js';
 import type { ReplayEvidence } from './gate-verdicts.js';
 import {
+  currentGateReviewCoverage,
+  currentGateReviewCoverageBinding,
   currentPreservedJudgeIdentity,
   gateVerdictStillValid,
   isApplicableOriginalPass,
+  replayBoundAuthorityLinks,
 } from './gate-code-validity.js';
-import type { RebasePreservedCandidate } from './gate-verdicts.js';
+import type { ReviewCoverageBindingContext } from './gate-code-validity.js';
+import { compareReviewCoverage } from './review-coverage.js';
+import type { RebasePreservedCandidate, ReplayPreservationLink } from './gate-verdicts.js';
 import type { RestackCause } from './restack/restack-types.js';
 import {
   REBASE_REGRADE_GATES,
@@ -56,6 +67,11 @@ import {
   type RebaseRegradeJudge,
 } from './rebase-regrade-judgement.js';
 import type { ConductorEvent } from '../types/events.js';
+import {
+  absentRelevantInputIdentity,
+  formatRelevantInputIdentity,
+  unavailableRelevantInputIdentity,
+} from './relevant-input-identity.js';
 
 const rebaseRecoveryAttemptFilesystem = { mkdir, readFile, rename, unlink, writeFile };
 
@@ -1581,24 +1597,27 @@ export async function resolveReviewInputs(projectRoot: string, delta: string[], 
   }
   // Same-stem paths also cover removed documents that no longer appear in a glob.
   for (const identity of context.featureIdentities) {
-    for (const prefix of ['stories', 'specs', 'plans', 'coherence']) {
+    for (const prefix of ['stories', 'specs', 'plans', 'coherence', 'architecture']) {
       inputs.push(`.docs/${prefix}/${identity}.md`);
     }
     inputs.push(`.docs/decisions/adr-${identity}.md`);
   }
-  // Decision records are inputs only when the feature CITES them.  Binding
-  // every ADR in the checkout made each ADR landed on main reopen
+  // Decision records and diagrams are inputs only when the feature CITES
+  // them. Binding every artifact in either directory made each upstream edit reopen
   // prd_audit / as-built on nearly every rebase, although
   // none of those gates read an uncited decision.  Scan the feature's own
   // documents (plan, coherence, stories, specs/PRD) for decision paths or
   // `adr-<stem>` references; a cited ADR edit still reopens its reviews.
   const cited = new Set<string>();
+  const citedDiagrams = new Set<string>();
   for (const doc of [...new Set(inputs.map(repoPath))]) {
     if (doc.startsWith('.docs/decisions/')) continue;
     const text = await readFile(join(projectRoot, doc), 'utf8').catch(() => '');
     for (const stem of citedDecisionStems(text)) cited.add(`.docs/decisions/${stem}.md`);
+    for (const diagram of citedArchitecturePaths(text, doc)) citedDiagrams.add(diagram);
   }
   inputs.push(...cited);
+  inputs.push(...citedDiagrams);
   return [...new Set(inputs.map(repoPath))];
 }
 
@@ -1610,6 +1629,26 @@ export function citedDecisionStems(text: string): string[] {
     stems.add(match[1].replace(/\.md$/, '').replace(/[._-]+$/, ''));
   }
   return [...stems];
+}
+
+/** Diagrams follow the same explicit-citation rule as ADR records. */
+export function citedArchitecturePaths(text: string, citingDocument = ''): string[] {
+  const paths = new Set<string>();
+  const add = (raw: string) => {
+    const target = raw.split(/[?#]/, 1)[0] ?? '';
+    if (!target.endsWith('.md')) return;
+    const resolved = target.startsWith('.docs/')
+      ? target
+      : citingDocument
+        ? posix.normalize(posix.join(posix.dirname(citingDocument), target))
+        : target;
+    if (/^\.docs\/architecture\/[A-Za-z0-9][A-Za-z0-9._/-]*\.md$/.test(resolved)) paths.add(resolved);
+  };
+  for (const match of text.matchAll(/\[[^\]]*\]\(([^\s)]+)(?:\s+[^)]*)?\)/g)) add(match[1]!);
+  for (const match of text.matchAll(/(?:\.\/)?(\.docs\/architecture\/[A-Za-z0-9][A-Za-z0-9._/-]*\.md)/g)) {
+    add(match[1]!);
+  }
+  return [...paths];
 }
 
 function reviewDelta(outcome: Extract<RebaseOutcome, { kind: 'changed' }>): string[] {
@@ -2693,17 +2732,50 @@ async function applicableOriginalPass(
   preRebaseHead: string,
   git: GitRunner | undefined,
   child?: ChildId,
-): Promise<GateVerdict | undefined> {
+  priorOperation?: RebaseOperationRecord,
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
+): Promise<{ verdict: GateVerdict; priorLinks?: readonly ReplayPreservationLink[] } | undefined> {
   const verdict = await readVerdict(projectRoot, gate, isRegionStep(gate) ? child : undefined);
   if (!isApplicableOriginalPass(verdict)) return undefined;
+  const requiresCoverage = gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
+  if (requiresCoverage) {
+    if (!git) return undefined;
+    const coverage = await currentGateReviewCoverage(projectRoot, gate);
+    const currentCoverage = await currentGateReviewCoverageBinding(projectRoot, gate, git, effectiveCoverageContext);
+    if (
+      coverage === null ||
+      currentCoverage === null ||
+      compareReviewCoverage(coverage, currentCoverage).kind !== 'available'
+    )
+      return undefined;
+  }
   const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
-  if (
-    !git ||
-    !identity ||
-    (await gateVerdictStillValid({ projectRoot, git }, gate, identity.codeStamp, preRebaseHead)) !== 'preserve'
-  )
-    return undefined;
-  return verdict!;
+  if (!git || !identity) return undefined;
+  if (verdict!.preservation) {
+    const priorLinks = await replayBoundAuthorityLinks(
+      { projectRoot, git },
+      gate,
+      identity.codeStamp,
+      preRebaseHead,
+      priorOperation,
+      effectiveCoverageContext,
+    );
+    return priorLinks === null ? undefined : { verdict: verdict!, priorLinks };
+  }
+  return (await gateVerdictStillValid(
+    { projectRoot, git },
+    gate,
+    identity.codeStamp,
+    preRebaseHead,
+    effectiveCoverageContext,
+  )) === 'preserve'
+    ? { verdict: verdict! }
+    : undefined;
+}
+
+function canonicalVerdictDigest(verdict: GateVerdict): string {
+  const { preservation: _preservation, ...canonical } = verdict;
+  return `sha256:${createHash('sha256').update(JSON.stringify(canonical)).digest('hex')}`;
 }
 
 /**
@@ -2799,6 +2871,7 @@ export async function applyRebaseVerdicts(
   },
   child?: ChildId,
   cause?: RestackCause,
+  effectiveCoverageContext?: ReviewCoverageBindingContext,
   /** Stable recovery identity, so an interrupted provisional fence can resume. */
   operationId?: string,
 ): Promise<{
@@ -2811,6 +2884,8 @@ export async function applyRebaseVerdicts(
   /** Immutable original PASS candidates consumed by the transition service. */
   preservedCandidates?: RebasePreservedCandidate[];
   replay?: ReplayEvidence;
+  /** Applied dispatch decision, not a post-hoc path-count inference. */
+  gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
 }> {
   switch (outcome.kind) {
     case 'conflict_halt':
@@ -2837,6 +2912,12 @@ export async function applyRebaseVerdicts(
     default:
       return assertNeverRebaseOutcome(outcome);
   }
+
+  // The preceding applied operation is the authority for a chained replay.
+  // Capture it before publishing this move's provisional `applying` fence:
+  // reading it afterwards observes the new descriptor and makes a valid
+  // second rebase look like it has no predecessor.
+  const previousRebaseOperation = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
 
   // A completed file-changing rebase is a cross-file operation.  Publish its
   // `applying` fence before pre-verification or any downstream gate record is
@@ -2939,6 +3020,28 @@ export async function applyRebaseVerdicts(
   // the completed replay supplied immutable identities; an unavailable proof
   // remains conservative through the replay classifier.
   const replayComparison = git && outcome.replay ? await compareReplayTree(git, outcome.replay) : undefined;
+  // The classifier owns the complete replay decision.  Feed it each
+  // gate's durable coverage rather than accepting a path/tree preservation
+  // and attempting to reject stale authority later in the writer.  A gate
+  // without typed coverage is explicitly represented as unavailable, which
+  // makes the classifier order full verification for that gate.
+  const replayCoverageByGate =
+    outcome.featureSurface !== undefined && replayComparison
+      ? Object.fromEntries(
+          await Promise.all(
+            Object.keys(GATE_SURFACE).map(async (gate) => {
+              const coverage = await currentGateReviewCoverage(projectRoot, gate as StepName);
+              const current = await currentGateReviewCoverageBinding(
+                projectRoot,
+                gate as StepName,
+                git!,
+                effectiveCoverageContext,
+              );
+              return [gate, coverage === null || current === null ? undefined : { prior: coverage, current }] as const;
+            }),
+          ),
+        )
+      : undefined;
   const classifiedReplay =
     outcome.featureSurface !== undefined && replayComparison
       ? classifyReplayGateInvalidation(
@@ -2947,6 +3050,7 @@ export async function applyRebaseVerdicts(
           ranManualTest,
           replayComparison,
           outcome.documentInputs,
+          replayCoverageByGate,
         )
       : undefined;
   // ADR-2026-07-20 amendment: a replay that CHANGED the feature's own
@@ -3017,6 +3121,31 @@ export async function applyRebaseVerdicts(
   const applicableOriginalPasses = new Set<StepName>();
   const preservedCandidates: RebasePreservedCandidate[] = [];
   const fullReviewInputs = replayPartition === undefined ? [] : await resolveReviewInputs(projectRoot, [], true);
+  // Bind documents to their content, not the replay head.  A second
+  // unrelated rebase necessarily has a different commit even when every
+  // governing document is byte-for-byte identical.
+  const relevantInputIdentities = await Promise.all(
+    fullReviewInputs.map(async (path) => {
+      try {
+        return formatRelevantInputIdentity(path, await readFile(join(projectRoot, path), 'utf8'));
+      } catch (error) {
+        // Same-stem documents are optional derived inputs. Their confirmed
+        // absence is a real, stable state; an explicitly cited/declarative
+        // input remains unprovable when it cannot be read.
+        if (
+          (error as NodeJS.ErrnoException).code === 'ENOENT' &&
+          /^\.docs\/(?:stories|specs|plans|coherence|architecture)\/[^/]+\.md$|^\.docs\/decisions\/adr-[^/]+\.md$/.test(
+            path,
+          )
+        )
+          return absentRelevantInputIdentity(path);
+        // An unreadable declared input is deliberately unprovable.  Preserve
+        // the path shape so downstream authority validation rejects it rather
+        // than silently dropping a governing input.
+        return unavailableRelevantInputIdentity(path);
+      }
+    }),
+  );
   // Only the replay classifier has immutable candidate provenance. The legacy
   // path retains its existing gate-selection behavior but cannot mint bounded
   // replay authority from a path-only preservation.
@@ -3025,24 +3154,44 @@ export async function applyRebaseVerdicts(
   );
   if (activePartition !== undefined) {
     for (const gate of activePartition.preserved) {
-      const original = await applicableOriginalPass(projectRoot, gate, outcome.replay?.preRebaseHead ?? '', git, child);
+      const applicable = await applicableOriginalPass(
+        projectRoot,
+        gate,
+        outcome.replay?.preRebaseHead ?? '',
+        git,
+        child,
+        previousRebaseOperation,
+        effectiveCoverageContext,
+      );
       const classified = replayCandidates.find((candidate) => candidate.gate === gate);
-      if (original) {
+      if (applicable) {
         applicableOriginalPasses.add(gate);
       }
-      if (original && classified) {
+      if (applicable && classified) {
         const identity = await currentPreservedJudgeIdentity(projectRoot, gate);
-        if (identity) {
+        if (identity && git) {
+          const links = applicable.priorLinks;
+          // A chain is bounded; the next replay would be the ninth link and
+          // therefore needs a fresh judgement rather than an unreadable stamp.
+          if (links !== undefined && links.length >= 8) continue;
+          if (links === undefined) {
+            const ancestry = await git([
+              'merge-base',
+              '--is-ancestor',
+              identity.codeStamp,
+              outcome.replay?.preRebaseHead ?? '',
+            ]);
+            if (ancestry.exitCode !== 0) continue;
+          }
           preservedCandidates.push({
             gate,
             original: identity,
-            originalVerdictDigest: `sha256:${createHash('sha256').update(JSON.stringify(original)).digest('hex')}`,
+            originalVerdictDigest: canonicalVerdictDigest(applicable.verdict),
             // `activeInputs` is only the changed slice.  Bound every resolved
             // review document instead, so a later story/plan/coherence/ADR
             // edit cannot silently retain this replay authority.
-            relevantInputIdentities: fullReviewInputs.map(
-              (path) => `${path}@${replayComparison?.identity.completedHead ?? ''}`,
-            ),
+            relevantInputIdentities,
+            ...(links === undefined ? {} : { links }),
           });
         }
       }
@@ -3084,6 +3233,7 @@ export async function applyRebaseVerdicts(
   const orderedTargets = [...new Set(targets)].sort(
     (left, right) => (gateOrder.get(left) ?? -1) - (gateOrder.get(right) ?? -1),
   );
+  const gateOutcomes: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>> = {};
   for (const target of orderedTargets) {
     const targetChild = isRegionStep(target) ? child : undefined;
     const before = await readVerdict(projectRoot, target, targetChild);
@@ -3105,6 +3255,29 @@ export async function applyRebaseVerdicts(
     }
     await reverifyOrInvalidateRebaseGate(projectRoot, target, undefined, evidence, true, child, cause);
     kickedBack.push(target);
+    const matched =
+      outcome.featureSurface === undefined
+        ? []
+        : (projectGateSurfaces(delta, outcome.featureSurface, outcome.documentInputs)[GATE_SURFACE[target] ?? 'build']
+            ?.matchedPaths ?? []);
+    const classifiedReason = replayPartition?.candidates.find((candidate) => candidate.gate === target)?.reason;
+    const regradeReopened =
+      replayPartition?.candidates.find((candidate) => candidate.gate === target)?.decision === 'invalidate' &&
+      classifiedReplay?.preserved.includes(target);
+    gateOutcomes[target] = {
+      // A path match is not a dispatch assignment.  Until the gate's runner
+      // has accepted a bounded assignment, report the conservative full
+      // review that is actually being scheduled.
+      scope: 'full',
+      reason: unprovedPreservations.includes(target)
+        ? 'preservation evidence unavailable'
+        : (classifiedReason ??
+          (regradeReopened
+            ? 'regrade reopened reviewed contribution'
+            : matched.length > 0
+              ? 'replay changed reviewed inputs'
+              : 'feature surface uncomputable')),
+    };
   }
   // A completed changed rebase without P/B/O is still a first-class,
   // conservative transition. The current HEAD supplies only an operation
@@ -3137,6 +3310,7 @@ export async function applyRebaseVerdicts(
     ...(preservedCandidates.length === 0 ? {} : { preservedCandidates }),
     ...(preserved.length === 0 ? {} : { preserved }),
     ...(transitionReplay ? { replay: transitionReplay } : {}),
+    ...(Object.keys(gateOutcomes).length === 0 ? {} : { gateOutcomes }),
   };
 }
 
@@ -3224,7 +3398,36 @@ type AppliedRebaseGateDecision = {
   preservedGates?: readonly StepName[];
   preserved?: readonly RebaseGatePreservation[];
   convergenceCredit?: { gate: 'build_review' };
+  gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
 };
+
+/** The state scope whose replay decision this event records. */
+export type RebaseReplayEventOwner = { readonly kind: 'feature' | 'child'; readonly id?: string };
+
+/**
+ * Record the assignment a replay-invalidated review gate actually dispatched.
+ *
+ * The replay transition has already reported its full-scope applied decision
+ * and evidence reason. A runner can add one correlated event only after it
+ * proves that the current inventory permits a narrower assignment.
+ */
+export async function emitAcceptedScopedReplayAssignment(
+  events: ConductorEventEmitter | undefined,
+  projectRoot: string,
+  gate: 'prd_audit' | 'architecture_review_as_built',
+  reason: 'replay retained independent criteria' | 'replay retained independent obligations',
+): Promise<void> {
+  const pendingReplay = (await readVerdict(projectRoot, 'rebase'))?.rebaseOperation;
+  if (pendingReplay?.status !== 'applied' || !pendingReplay.transition.invalidated.includes(gate)) return;
+  await events?.emit({
+    type: 'rebase_gate_invalidated',
+    gate,
+    owner: { kind: 'feature' },
+    matchedPaths: [`<scoped ${gate} assignment>`],
+    scope: 'subset',
+    reason,
+  });
+}
 
 function isAppliedRebaseGateDecision(
   applied: AppliedRebaseGateDecision | readonly RebaseGatePreservation[] | undefined,
@@ -3246,6 +3449,7 @@ export async function emitGateInvalidationEvents(
   outcome: RebaseOutcome,
   ranManualTest: boolean,
   applied?: AppliedRebaseGateDecision | readonly RebaseGatePreservation[],
+  owner: RebaseReplayEventOwner = { kind: 'feature' },
 ): Promise<void> {
   if (outcome.kind !== 'changed') return;
 
@@ -3272,6 +3476,8 @@ export async function emitGateInvalidationEvents(
         surface: ['<feature surface uncomputable>'],
         deltaConsidered: [],
         basis,
+        owner,
+        scope: 'preserve',
       });
     }
     // The applied fail-closed invalidation is known even when its ordinary
@@ -3292,6 +3498,9 @@ export async function emitGateInvalidationEvents(
           type: 'rebase_gate_invalidated',
           gate,
           matchedPaths: ['<feature surface uncomputable>'],
+          owner,
+          scope: application?.gateOutcomes?.[gate as StepName]?.scope ?? 'full',
+          reason: application?.gateOutcomes?.[gate as StepName]?.reason ?? 'feature surface uncomputable',
         });
       }
     }
@@ -3334,6 +3543,9 @@ export async function emitGateInvalidationEvents(
       type: 'rebase_gate_invalidated',
       gate: gate as StepName,
       matchedPaths: projections[GATE_SURFACE[gate]!].matchedPaths,
+      owner,
+      scope: application?.gateOutcomes?.[gate as StepName]?.scope ?? 'full',
+      reason: application?.gateOutcomes?.[gate as StepName]?.reason ?? 'preservation evidence unavailable',
     });
   }
 
@@ -3344,6 +3556,9 @@ export async function emitGateInvalidationEvents(
       gate: gate as StepName,
       surface: projections[GATE_SURFACE[gate]!].declaredSurface,
       deltaConsidered: projections[GATE_SURFACE[gate]!].matchedPaths,
+      owner,
+      scope: 'preserve',
+      reason: 'replay preserved reviewed inputs',
       ...(preservationBases.has(gate as StepName) ? { basis: preservationBases.get(gate as StepName)! } : {}),
     });
   }

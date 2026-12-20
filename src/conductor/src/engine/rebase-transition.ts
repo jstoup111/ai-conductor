@@ -7,11 +7,47 @@ import type { GateVerdict, ReplayEvidence, RebaseOperationRecord, RebasePreserve
 import { readVerdict, writeVerdict } from './gate-verdicts.js';
 import { readState } from './state.js';
 import { creditKickbackGateLaps, updateKickbackLedger } from './kickback-ledger.js';
-import { reverifyOrInvalidateRebaseGate, type RebasePreVerifier } from './rebase.js';
+import { makeGitRunner, reverifyOrInvalidateRebaseGate, type RebasePreVerifier } from './rebase.js';
 import type { RestackCause } from './restack/restack-types.js';
+import { currentRelevantInputIdentity, parseRelevantInputIdentity } from './relevant-input-identity.js';
+import { captureReplayPreservationGap } from './replay-preservation-gap.js';
+
+function requiresReplayPreservationGap(gate: StepName): boolean {
+  return gate === 'build_review' || gate === 'prd_audit' || gate === 'architecture_review_as_built';
+}
 
 function verdictDigest(verdict: unknown): string {
+  // Preservation is this transition's transport envelope, not a new judge
+  // result. Hash the same canonical authority before and after the envelope
+  // is written so interrupted chained replays can reconcile idempotently.
+  if (verdict && typeof verdict === 'object' && !Array.isArray(verdict)) {
+    const { preservation: _preservation, ...canonical } = verdict as Record<string, unknown>;
+    return `sha256:${createHash('sha256').update(JSON.stringify(canonical)).digest('hex')}`;
+  }
   return `sha256:${createHash('sha256').update(JSON.stringify(verdict)).digest('hex')}`;
+}
+
+/**
+ * One operation has one canonical preservation-link shape.  Both the writer
+ * and interrupted-operation recovery use this helper so recovery cannot
+ * accidentally accept a stamp the writer would never have produced.
+ */
+async function preservationLink(
+  gate: StepName,
+  git: (args: string[]) => Promise<{ exitCode: number; stdout: string }>,
+  from: string,
+  replay: ReplayEvidence,
+  relevantInputIdentities: readonly string[],
+  operationId: string,
+) {
+  if (!requiresReplayPreservationGap(gate)) return { operationId, replay };
+  const gap = await captureReplayPreservationGap(
+    git,
+    from,
+    replay.preRebaseHead,
+    relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
+  );
+  return gap === null ? undefined : { operationId, replay, gap };
 }
 
 /**
@@ -20,21 +56,50 @@ function verdictDigest(verdict: unknown): string {
  * shape as the original verdict, but never erase a different operation's
  * stamp or any other concurrent mutation.
  */
-function matchesCandidateVerdict(
+async function matchesCandidateVerdict(
   verdict: GateVerdict,
   candidate: RebasePreservedCandidate,
   operation: RebaseOperationRecord,
-): boolean {
-  if (verdictDigest(verdict) === candidate.originalVerdictDigest) return true;
+  git: (args: string[]) => Promise<{ exitCode: number; stdout: string }>,
+): Promise<boolean> {
   const preservation = verdict.preservation;
+  if (!preservation) return verdictDigest(verdict) === candidate.originalVerdictDigest;
   if (!preservation || typeof preservation !== 'object') return false;
   const stamp = preservation;
+  // A second replay can be interrupted before it replaces the first replay's
+  // stamp.  The candidate already carries that prior bounded lineage, so the
+  // old stamp is still the same original judgement -- it is not a competing
+  // operation.  Accept it only when it is an exact member of the candidate's
+  // recorded chain; a bare foreign operation remains a refusal.
+  const priorLink = candidate.links?.find(
+    (link) => link.operationId === stamp.operationId && JSON.stringify(link.replay) === JSON.stringify(stamp.replay),
+  );
+  const stampedByCurrentOperation =
+    stamp.operationId === operation.id && JSON.stringify(stamp.replay) === JSON.stringify(operation.replay);
+  const expectedCurrentLink = stampedByCurrentOperation
+    ? await preservationLink(
+        candidate.gate,
+        git,
+        candidate.links?.at(-1)?.replay.completedHead ?? candidate.original.codeStamp,
+        operation.replay,
+        candidate.relevantInputIdentities,
+        operation.id,
+      )
+    : undefined;
   if (
     stamp.gate !== candidate.gate ||
-    stamp.operationId !== operation.id ||
     JSON.stringify(stamp.original) !== JSON.stringify(candidate.original) ||
-    JSON.stringify(stamp.replay) !== JSON.stringify(operation.replay) ||
-    JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities)
+    JSON.stringify(stamp.relevantInputIdentities) !== JSON.stringify(candidate.relevantInputIdentities) ||
+    (!stampedByCurrentOperation && priorLink === undefined) ||
+    (stampedByCurrentOperation &&
+      (expectedCurrentLink === undefined ||
+        stamp.links === undefined ||
+        stamp.links.length !== (candidate.links?.length ?? 0) + 1 ||
+        JSON.stringify(stamp.links.slice(0, -1)) !== JSON.stringify(candidate.links ?? []) ||
+        JSON.stringify(stamp.links.at(-1)) !== JSON.stringify(expectedCurrentLink))) ||
+    (priorLink !== undefined &&
+      stamp.links !== undefined &&
+      JSON.stringify(stamp.links) !== JSON.stringify(candidate.links))
   )
     return false;
   const { preservation: _preservation, ...unpreserved } = verdict;
@@ -112,6 +177,8 @@ export interface ApplyRebaseTransitionOptions {
   preservedCandidates: readonly RebasePreservedCandidate[];
   reverified?: readonly StepName[];
   operationId?: string;
+  /** Restack injects the Git view that produced its replay tuple. */
+  git?: (args: string[]) => Promise<{ exitCode: number; stdout: string }>;
   /** Active stacked BUILD region; only region gate records use it. */
   child?: ChildId;
   cause?: RestackCause;
@@ -130,6 +197,36 @@ export interface CompleteInterruptedRebaseOperationOptions {
 
 function childForGate(gate: StepName, child: ChildId | undefined): ChildId | undefined {
   return isRegionStep(gate) ? child : undefined;
+}
+
+/** Recheck the exact authority inputs before recovery publishes an interrupted
+ * preservation.  The persisted candidate is evidence of a prior decision,
+ * not permission to clear a gate after HEAD, its judge record, or a bound
+ * document changed underneath it. */
+async function candidateStillCurrent(
+  projectRoot: string,
+  candidate: RebasePreservedCandidate,
+  operation: RebaseOperationRecord,
+): Promise<boolean> {
+  const git = makeGitRunner(projectRoot);
+  // Historical/unit fixtures can carry synthetic replay identifiers.  A real
+  // operation must name an extant commit, and only then does the publication
+  // fence require HEAD to be exactly that completed replay.
+  const recordedHead = await git(['cat-file', '-e', `${operation.replay.completedHead}^{commit}`]);
+  if (recordedHead.exitCode === 0) {
+    const head = await git(['rev-parse', 'HEAD']);
+    if (head.exitCode !== 0 || head.stdout.trim() !== operation.replay.completedHead) return false;
+  }
+  for (const identity of candidate.relevantInputIdentities) {
+    const parsed = parseRelevantInputIdentity(identity);
+    if (!parsed) return false;
+    if (
+      (await currentRelevantInputIdentity(projectRoot, parsed.path)) !==
+      (parsed.kind === 'absent' ? `${parsed.path}@absent` : `${parsed.path}@${parsed.digest}`)
+    )
+      return false;
+  }
+  return true;
 }
 
 /**
@@ -198,6 +295,7 @@ export async function completeInterruptedRebaseOperation(
     });
   }
   const candidates = options.operation.preservationEvidence ?? [];
+  const git = makeGitRunner(options.projectRoot);
   const preserved: StepName[] = [];
   const invalidated = [...options.operation.transition.invalidated];
   const reverified = [...options.operation.transition.reverified];
@@ -208,10 +306,19 @@ export async function completeInterruptedRebaseOperation(
     const matchesOriginal =
       verdict?.satisfied === true &&
       !verdict.kickback &&
-      matchesCandidateVerdict(verdict, candidate, options.operation);
-    if (matchesOriginal) {
+      (await matchesCandidateVerdict(verdict, candidate, options.operation, git));
+    if (matchesOriginal && (await candidateStillCurrent(options.projectRoot, candidate, options.operation))) {
       preserved.push(candidate.gate);
       usableCandidates.push(candidate);
+      continue;
+    }
+    // An ordinary failure or kickback written after the interrupted replay is
+    // newer authority than its stale preservation candidate.  It already
+    // keeps the gate outstanding; replacing it with a generic rebase
+    // invalidation would erase the actionable failure and make recovery
+    // non-idempotent.
+    if (verdict && (!verdict.satisfied || verdict.kickback)) {
+      invalidated.push(candidate.gate);
       continue;
     }
     const result = await reverifyOrInvalidateRebaseGate(
@@ -256,6 +363,32 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
   options = { ...options, invalidated };
   const statePath = options.stateFilePath ?? join(options.projectRoot, '.pipeline', 'conduct-state.json');
   const preservationCandidates = new Map(options.preservedCandidates.map((candidate) => [candidate.gate, candidate]));
+  // A candidate may have been written by an older engine before replay-gap
+  // evidence existed, or its lineage may no longer be provable. That is not a
+  // transition-integrity fault: reopen that individual gate through the
+  // ordinary invalidation path. Refusing the entire transition would leave a
+  // known-invalid review and its downstream repair stranded behind an
+  // `applying` fence.
+  const unprovablePreservations = new Set<StepName>();
+  for (const gate of options.preserved) {
+    const candidate = preservationCandidates.get(gate);
+    if (!candidate) continue;
+    const priorEndpoint = candidate.links?.at(-1)?.replay.completedHead ?? candidate.original.codeStamp;
+    if (requiresReplayPreservationGap(gate)) {
+      const gap = await captureReplayPreservationGap(
+        options.git ?? makeGitRunner(options.projectRoot),
+        priorEndpoint,
+        options.replay.preRebaseHead,
+        candidate.relevantInputIdentities.map((identity) => identity.slice(0, identity.lastIndexOf('@'))),
+      );
+      if (gap === null) unprovablePreservations.add(gate);
+    }
+  }
+  const effective = {
+    ...options,
+    preserved: options.preserved.filter((gate) => !unprovablePreservations.has(gate)),
+    invalidated: [...new Set([...options.invalidated, ...unprovablePreservations])],
+  };
   const operation: RebaseOperationRecord = {
     // The replay tuple is immutable. Its digest makes a resumed application
     // identify the same cross-file operation instead of reopening gates again.
@@ -265,21 +398,21 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
         .update(
           JSON.stringify({
             replay: options.replay,
-            invalidated: [...options.invalidated].sort(),
-            preserved: [...options.preserved].sort(),
+            invalidated: [...effective.invalidated].sort(),
+            preserved: [...effective.preserved].sort(),
             reverified: [...(options.reverified ?? [])].sort(),
           }),
         )
         .digest('hex'),
     status: 'applying',
     transition: {
-      preserved: [...options.preserved],
-      invalidated: [...options.invalidated],
+      preserved: [...effective.preserved],
+      invalidated: [...effective.invalidated],
       reverified: [...(options.reverified ?? [])],
     },
     replay: options.replay,
     ...(options.cause === undefined ? {} : { cause: options.cause }),
-    preservationEvidence: options.preserved.flatMap((gate) => {
+    preservationEvidence: effective.preserved.flatMap((gate) => {
       const candidate = preservationCandidates.get(gate);
       return candidate === undefined ? [] : [candidate];
     }),
@@ -287,7 +420,7 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
   const priorRebase = await readVerdict(options.projectRoot, 'rebase');
   if (priorRebase?.rebaseOperation?.id === operation.id && priorRebase.rebaseOperation.status === 'applied') {
     const complete = await Promise.all(
-      options.preserved.map(
+      effective.preserved.map(
         async (gate) =>
           (await readVerdict(options.projectRoot, gate, childForGate(gate, options.child)))?.preservation
             ?.operationId === operation.id,
@@ -297,14 +430,14 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
       const convergenceCredit = await creditBuildReviewConvergence(
         options.projectRoot,
         operation.id,
-        options.invalidated,
+        effective.invalidated,
         options.child,
         options.cause,
       );
       return {
         operation: priorRebase.rebaseOperation,
-        invalidated: options.invalidated,
-        preserved: options.preserved,
+        invalidated: effective.invalidated,
+        preserved: effective.preserved,
         stateResult: 'already-applied',
         ...(convergenceCredit ? { convergenceCredit } : {}),
       };
@@ -322,25 +455,25 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
   // A named preservation without its immutable original authority is not an
   // incomplete optimization; it is an inconsistent transition.  Refuse
   // before writing `applying` so no reader can publish a bare old PASS.
-  if (options.preserved.some((gate) => !preservationCandidates.has(gate))) {
+  if (effective.preserved.some((gate) => !preservationCandidates.has(gate))) {
     return {
       operation: {
         id: options.operationId ?? createHash('sha256').update(JSON.stringify(options.replay)).digest('hex'),
         status: 'applying',
         transition: {
-          preserved: [...options.preserved],
-          invalidated: [...options.invalidated],
+          preserved: [...effective.preserved],
+          invalidated: [...effective.invalidated],
           reverified: [...(options.reverified ?? [])],
         },
         replay: options.replay,
       },
-      invalidated: options.invalidated,
-      preserved: options.preserved,
+      invalidated: effective.invalidated,
+      preserved: effective.preserved,
       stateResult: 'refused',
     };
   }
   const originalPreserved = new Map<StepName, RebasePreservedCandidate>();
-  for (const gate of options.preserved) {
+  for (const gate of effective.preserved) {
     const candidate = preservationCandidates.get(gate);
     if (!candidate) continue;
     const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
@@ -354,6 +487,18 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
     originalPreserved.set(gate, candidate);
   }
 
+  for (const gate of unprovablePreservations) {
+    await reverifyOrInvalidateRebaseGate(
+      options.projectRoot,
+      gate,
+      undefined,
+      'replay preservation gap is unavailable',
+      true,
+      options.child,
+      options.cause,
+    );
+  }
+
   await writeVerdict(options.projectRoot, 'rebase', {
     satisfied: true,
     checkedAt: Date.now(),
@@ -363,8 +508,8 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
 
   const snapshot = await readState(statePath);
   if (!snapshot.ok)
-    return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
-  const mutations = [...new Set(options.invalidated)].map(
+    return { operation, invalidated: effective.invalidated, preserved: effective.preserved, stateResult: 'refused' };
+  const mutations = [...new Set(effective.invalidated)].map(
     (gate) =>
       ({
         field: gate,
@@ -378,14 +523,14 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
       ? { kind: 'idempotent' as const }
       : await options.stateStore.applyBatch({ name: `apply rebase operation ${operation.id}`, mutations });
   if ('message' in result)
-    return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
+    return { operation, invalidated: effective.invalidated, preserved: effective.preserved, stateResult: 'refused' };
 
   // Do not turn the cross-file descriptor into publication authority until
   // both durable halves agree. A successful state-store response alone is not
   // enough: another writer could have changed a gate record while the batch
   // was applying.
   const settled = await readState(statePath);
-  const effectiveInvalidated = options.invalidated;
+  const effectiveInvalidated = effective.invalidated;
   // Agreement means every invalidated gate is held open. `applyRebaseVerdicts`
   // deliberately retains a gate's own newer ordinary failure (e.g. a prd_audit
   // FAIL that halted on its kickback cap) instead of overwriting it with a
@@ -402,19 +547,30 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
     effectiveInvalidated.some((gate) => settled.value[gate] !== 'pending') ||
     verdictsAgree.some((ok) => !ok)
   ) {
-    return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
+    return { operation, invalidated: effective.invalidated, preserved: effective.preserved, stateResult: 'refused' };
   }
 
   // Preserve the original verdict rather than minting a second judge result.
   // The operation id makes this authority usable only with this exact applied
   // replay; an ordinary later verdict replaces this whole record naturally.
-  for (const gate of options.preserved) {
+  for (const gate of effective.preserved) {
     const original = originalPreserved.get(gate);
     if (!original) continue;
     const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
     // A newer ordinary verdict wins.  Do not overwrite it and do not add this
     // operation's preservation metadata to it.
     if (!verdict?.satisfied || verdict.kickback || verdictDigest(verdict) !== original.originalVerdictDigest) continue;
+    const priorLinks = original.links ?? [];
+    const priorEndpoint = priorLinks.at(-1)?.replay.completedHead ?? original.original.codeStamp;
+    const link = await preservationLink(
+      gate,
+      options.git ?? makeGitRunner(options.projectRoot),
+      priorEndpoint,
+      options.replay,
+      original.relevantInputIdentities,
+      operation.id,
+    );
+    if (link === undefined) continue;
     await writeVerdict(
       options.projectRoot,
       gate,
@@ -426,13 +582,14 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
           replay: options.replay,
           relevantInputIdentities: original.relevantInputIdentities,
           operationId: operation.id,
+          links: [...priorLinks, link],
         },
       },
       childForGate(gate, options.child),
     );
   }
   const preservationRecordsAgree = await Promise.all(
-    options.preserved.map(async (gate) => {
+    effective.preserved.map(async (gate) => {
       const verdict = await readVerdict(options.projectRoot, gate, childForGate(gate, options.child));
       return (
         verdict?.satisfied === true &&
@@ -442,7 +599,7 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
     }),
   );
   if (preservationRecordsAgree.some((ok) => !ok)) {
-    return { operation, invalidated: options.invalidated, preserved: options.preserved, stateResult: 'refused' };
+    return { operation, invalidated: effective.invalidated, preserved: effective.preserved, stateResult: 'refused' };
   }
   // Applied is the commit marker: every preservation effect precedes it, so a
   // restart can safely distinguish a completed operation from an interrupted
@@ -451,7 +608,7 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
   const convergenceCredit = await creditBuildReviewConvergence(
     options.projectRoot,
     operation.id,
-    options.invalidated,
+    effective.invalidated,
     options.child,
     options.cause,
   );
@@ -463,8 +620,8 @@ export async function applyRebaseTransition(options: ApplyRebaseTransitionOption
   });
   return {
     operation: applied,
-    invalidated: options.invalidated,
-    preserved: options.preserved,
+    invalidated: effective.invalidated,
+    preserved: effective.preserved,
     stateResult: result.kind === 'idempotent' ? 'already-applied' : 'applied',
     ...(convergenceCredit ? { convergenceCredit } : {}),
   };

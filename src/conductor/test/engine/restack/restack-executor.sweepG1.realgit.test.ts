@@ -48,11 +48,19 @@ async function repository(prefix: string) {
 }
 
 async function seal(repo: string) {
-  await writeSliceTopologyFixture(repo, {
-    version: 1, slug: 'demo', runId: 'run-1', status: 'done', entries: [],
-    sliceMembership: { taskSlices: { '1': 1, '2': 2, '3': 3 }, titles: ['Child 1', 'Child 2', 'Leaf'] },
-    storyOwnership: { S1: 1, S2: 2, S3: 3 },
-  }, envelopeFilesystem);
+  await writeSliceTopologyFixture(
+    repo,
+    {
+      version: 1,
+      slug: 'demo',
+      runId: 'run-1',
+      status: 'done',
+      entries: [],
+      sliceMembership: { taskSlices: { '1': 1, '2': 2, '3': 3 }, titles: ['Child 1', 'Child 2', 'Leaf'] },
+      storyOwnership: { S1: 1, S2: 2, S3: 3 },
+    },
+    envelopeFilesystem,
+  );
 }
 
 /** The stories' three-child stack, with the leaf checked out and a default advance B -> B'. */
@@ -127,7 +135,9 @@ async function expectExactRewrites(subject: { repo: string; git: Git }, range: s
 }
 
 async function persistedRecords(repo: string): Promise<Record<string, unknown>[]> {
-  return (await readFile(join(repo, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n')
+  return (await readFile(join(repo, '.pipeline', 'events.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
     .map((line) => {
       const { ts: _ts, ...record } = JSON.parse(line) as Record<string, unknown>;
       return record;
@@ -150,7 +160,9 @@ function stagingRecorder(repo: string, staged: Map<number, string>): GitRunner {
   const real = makeGitRunner(repo);
   return async (args, options) => {
     if (args[0] === 'update-ref' && args[1] === '--stdin' && options?.input !== undefined) {
-      for (const match of options.input.matchAll(/^update refs\/conductor\/demo\/restack\/staging\/c(\d+) ([0-9a-f]{40}) /gm)) {
+      for (const match of options.input.matchAll(
+        /^update refs\/conductor\/demo\/restack\/staging\/c(\d+) ([0-9a-f]{40}) /gm,
+      )) {
         staged.set(Number(match[1]), match[2]!);
       }
     }
@@ -171,14 +183,16 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
     };
     const staged = new Map<number, string>();
 
-    const result = await withPersister(subject.repo, (events) => runRestack({
-      worktree: subject.repo,
-      slug: 'demo',
-      cause: 'base-refresh',
-      newDefault: subject.advanced,
-      events,
-      git: stagingRecorder(subject.repo, staged),
-    }));
+    const result = await withPersister(subject.repo, (events) =>
+      runRestack({
+        worktree: subject.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: subject.advanced,
+        events,
+        git: stagingRecorder(subject.repo, staged),
+      }),
+    );
 
     expect(result.kind).toBe('applied');
     await expectExactRewrites(subject, `${subject.advanced}..feat/c1/demo`, [subject.a1, subject.a2]);
@@ -193,7 +207,11 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
       closedC2: await tip(subject.git, 'refs/conductor/demo/closed/c2'),
     };
     for (const key of Object.keys(before) as (keyof typeof before)[]) expect(after[key]).not.toBe(before[key]);
-    expect([...staged.entries()].sort()).toEqual([[1, after.c1], [2, after.c2], [3, after.leaf]]);
+    expect([...staged.entries()].sort()).toEqual([
+      [1, after.c1],
+      [2, after.c2],
+      [3, after.leaf],
+    ]);
     expect(after.closedC1).toBe(after.c1);
     expect(after.closedC2).toBe(after.c2);
     await expect(subject.git(['merge-base', '--is-ancestor', subject.advanced, after.c1])).resolves.toBeDefined();
@@ -204,28 +222,65 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
     expect((await subject.git(['status', '--porcelain', '--untracked-files=all'])).stdout).toBe('');
     expect((await subject.git(['symbolic-ref', 'HEAD'])).stdout.trim()).toBe('refs/heads/feat/daemon-demo');
     expect((await subject.git(['write-tree'])).stdout.trim()).toBe(await tip(subject.git, `${after.leaf}^{tree}`));
-    expect((await readFile(join(subject.repo, 'base.txt'), 'utf8'))).toBe('base\n');
-    expect((await readFile(join(subject.repo, 'default.txt'), 'utf8'))).toBe('advanced\n');
+    expect(await readFile(join(subject.repo, 'base.txt'), 'utf8')).toBe('base\n');
+    expect(await readFile(join(subject.repo, 'default.txt'), 'utf8')).toBe('advanced\n');
   });
 
   // Covers: task:8
   it('persists restack_planned with opId, cause and children before one fully populated restack_applied per moved child', async () => {
     const subject = await threeChildStack();
     const oldTips = { 1: subject.a2, 2: subject.c2, 3: subject.l1 } as Record<number, string>;
+    const appliedEvents: unknown[] = [];
 
-    await expect(withPersister(subject.repo, (events) => runRestack({
-      worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: subject.advanced, events, git: makeGitRunner(subject.repo),
-    }))).resolves.toMatchObject({ kind: 'applied' });
+    await expect(
+      withPersister(subject.repo, (events) => {
+        events.on('restack_applied', (event) => {
+          if (event.type === 'restack_applied') appliedEvents.push(event);
+        });
+        return runRestack({
+          worktree: subject.repo,
+          slug: 'demo',
+          cause: 'base-refresh',
+          newDefault: subject.advanced,
+          events,
+          git: makeGitRunner(subject.repo),
+        });
+      }),
+    ).resolves.toMatchObject({ kind: 'applied' });
 
-    const records = (await persistedRecords(subject.repo)).filter((record) => String(record.type).startsWith('restack_'));
-    expect(records.map((record) => record.type)).toEqual(['restack_planned', 'restack_applied', 'restack_applied', 'restack_applied']);
+    const records = (await persistedRecords(subject.repo)).filter((record) =>
+      String(record.type).startsWith('restack_'),
+    );
+    expect(records.map((record) => record.type)).toEqual([
+      'restack_planned',
+      'restack_applied',
+      'restack_applied',
+      'restack_applied',
+    ]);
     const [planned, ...applied] = records;
     expect(Object.keys(planned!).sort()).toEqual(['cause', 'children', 'opId', 'type']);
     expect(planned).toMatchObject({ cause: 'base-refresh', children: [1, 2, 3], opId: expect.stringMatching(/.+/) });
-    const newTips = { 1: await tip(subject.git, 'feat/c1/demo'), 2: await tip(subject.git, 'feat/c2/demo'), 3: await tip(subject.git, 'feat/daemon-demo') } as Record<number, string>;
+    const newTips = {
+      1: await tip(subject.git, 'feat/c1/demo'),
+      2: await tip(subject.git, 'feat/c2/demo'),
+      3: await tip(subject.git, 'feat/daemon-demo'),
+    } as Record<number, string>;
     expect(applied.map((record) => record.child)).toEqual([1, 2, 3]);
     for (const record of applied) {
-      expect(Object.keys(record).sort()).toEqual(['adaptedPaths', 'cause', 'child', 'newTip', 'oldTip', 'opId', 'parentOverlapPaths', 'type', 'wouldInvalidate']);
+      expect(Object.keys(record).sort()).toEqual([
+        'adaptedPaths',
+        'cause',
+        'child',
+        'newTip',
+        'oldTip',
+        'opId',
+        'owner',
+        'parentOverlapPaths',
+        'reason',
+        'scope',
+        'type',
+        'wouldInvalidate',
+      ]);
       expect(record).toMatchObject({
         opId: planned!.opId,
         cause: 'base-refresh',
@@ -236,29 +291,60 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
       expect(Array.isArray(record.parentOverlapPaths)).toBe(true);
       expect(Array.isArray(record.adaptedPaths)).toBe(true);
     }
+    // The live subscriber receives the same applied replay facts as the
+    // persisted spine, including the child owner and no invented decision.
+    expect(appliedEvents).toHaveLength(3);
+    for (const [index, event] of appliedEvents.entries()) {
+      expect(event).toMatchObject({
+        type: 'restack_applied',
+        child: index + 1,
+        owner: { kind: 'child', id: String(index + 1) },
+        scope: 'preserve',
+      });
+      expect(event).not.toHaveProperty('gateDecisions');
+    }
   });
 
   // Covers: S1.9, S1.11, task:8
   it('moves no unentered leaf for the one-closed-one-active stack and halts range-not-ancestor naming child 2 when it was rebased elsewhere', async () => {
     const subject = await oneClosedOneActiveStack();
     const leafBefore = await tip(subject.git, 'feat/daemon-demo');
-    await expect(runRestack({ worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: subject.advanced, git: makeGitRunner(subject.repo) }))
-      .resolves.toMatchObject({ kind: 'applied' });
+    await expect(
+      runRestack({
+        worktree: subject.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: subject.advanced,
+        git: makeGitRunner(subject.repo),
+      }),
+    ).resolves.toMatchObject({ kind: 'applied' });
     expect(await tip(subject.git, 'feat/daemon-demo')).toBe(leafBefore);
-    expect((await subject.git(['for-each-ref', '--format=%(refname)', 'refs/heads/'])).stdout.split('\n').filter(Boolean).sort())
-      .toEqual(['refs/heads/feat/c1/demo', 'refs/heads/feat/c2/demo', 'refs/heads/feat/daemon-demo', 'refs/heads/main']);
+    expect(
+      (await subject.git(['for-each-ref', '--format=%(refname)', 'refs/heads/'])).stdout
+        .split('\n')
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(['refs/heads/feat/c1/demo', 'refs/heads/feat/c2/demo', 'refs/heads/feat/daemon-demo', 'refs/heads/main']);
 
     const rebased = await oneClosedOneActiveStack();
     await rebased.git(['rebase', '-q', '--onto', rebased.base, 'refs/conductor/demo/closed/c1', 'feat/c2/demo']);
     const refsBefore = await refSnapshot(rebased.git);
 
-    const halted = await withPersister(rebased.repo, (events) => runRestack({
-      worktree: rebased.repo, slug: 'demo', cause: 'base-refresh', newDefault: rebased.advanced, events, git: makeGitRunner(rebased.repo),
-    }));
+    const halted = await withPersister(rebased.repo, (events) =>
+      runRestack({
+        worktree: rebased.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: rebased.advanced,
+        events,
+        git: makeGitRunner(rebased.repo),
+      }),
+    );
 
     expect(halted).toMatchObject({ kind: 'halted' });
-    expect((await persistedRecords(rebased.repo)).filter((record) => record.type === 'restack_refused'))
-      .toEqual([{ type: 'restack_refused', reason: 'range-not-ancestor', child: 2 }]);
+    expect((await persistedRecords(rebased.repo)).filter((record) => record.type === 'restack_refused')).toEqual([
+      { type: 'restack_refused', reason: 'range-not-ancestor', child: 2 },
+    ]);
     await expect(readFile(join(rebased.repo, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
     expect(await refSnapshot(rebased.git)).toBe(refsBefore);
     expect(await readRestackJournal(rebased.repo, 'demo')).toEqual({ kind: 'missing' });
@@ -271,8 +357,15 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
     const haltCommit = await subject.commit('halt record', '.docs/halted/demo.md', 'Status: halted\n');
     await subject.git(['checkout', '-q', 'feat/daemon-demo']);
 
-    await expect(runRestack({ worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: subject.advanced, git: makeGitRunner(subject.repo) }))
-      .resolves.toMatchObject({ kind: 'applied' });
+    await expect(
+      runRestack({
+        worktree: subject.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: subject.advanced,
+        git: makeGitRunner(subject.repo),
+      }),
+    ).resolves.toMatchObject({ kind: 'applied' });
 
     expect(await tip(subject.git, 'feat/c1/demo')).toBe(await tip(subject.git, 'refs/conductor/demo/closed/c1'));
     const stackCommits = await revList(subject.git, `${subject.advanced}..feat/daemon-demo`);
@@ -280,10 +373,14 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
     expect(stackCommits).not.toContain(haltCommit);
     for (const commit of stackCommits) {
       expect((await subject.git(['show', '-s', '--format=%s', commit])).stdout.trim()).not.toBe('halt record');
-      expect((await subject.git(['diff-tree', '--no-commit-id', '--name-only', '-r', commit])).stdout).not.toContain('.docs/halted/');
+      expect((await subject.git(['diff-tree', '--no-commit-id', '--name-only', '-r', commit])).stdout).not.toContain(
+        '.docs/halted/',
+      );
     }
     await expect(subject.git(['cat-file', '-e', 'feat/daemon-demo:.docs/halted/demo.md'])).rejects.toBeDefined();
-    expect((await subject.git(['reflog', 'show', '--format=%H', 'feat/c1/demo'])).stdout.split('\n')).toContain(haltCommit);
+    expect((await subject.git(['reflog', 'show', '--format=%H', 'feat/c1/demo'])).stdout.split('\n')).toContain(
+      haltCommit,
+    );
   });
 
   // Covers: S4.7, task:7
@@ -296,30 +393,50 @@ describe('runRestack orchestration (sweep G1, real local Git)', () => {
       const result = await real(args, options);
       // Immediately after the one move transaction commits, swap child 2's
       // staged commit for a different tree so post-move verification fails.
-      if (!corrupted && result.exitCode === 0 && args[0] === 'update-ref' && args[1] === '--stdin'
-        && options?.input?.includes('update refs/heads/feat/c1/demo ')) {
+      if (
+        !corrupted &&
+        result.exitCode === 0 &&
+        args[0] === 'update-ref' &&
+        args[1] === '--stdin' &&
+        options?.input?.includes('update refs/heads/feat/c1/demo ')
+      ) {
         corrupted = true;
         await real(['update-ref', 'refs/conductor/demo/restack/staging/c2', subject.c1]);
       }
       return result;
     };
 
-    const result = await withPersister(subject.repo, (events) => runRestack({
-      worktree: subject.repo, slug: 'demo', cause: 'base-refresh', newDefault: subject.advanced, events, git,
-    }));
+    const result = await withPersister(subject.repo, (events) =>
+      runRestack({
+        worktree: subject.repo,
+        slug: 'demo',
+        cause: 'base-refresh',
+        newDefault: subject.advanced,
+        events,
+        git,
+      }),
+    );
 
     expect(corrupted).toBe(true);
     expect(result).toMatchObject({ kind: 'halted' });
     // Every branch and closure ref is back at its journaled old SHA; only the
     // halted operation's own journal, staging and leaf-moved bookkeeping remain.
-    const refsAfter = (await refSnapshot(subject.git)).trim().split('\n')
-      .filter((line) => !line.startsWith('refs/conductor/demo/restack/') && !line.startsWith('refs/conductor/demo/leaf-moved '));
+    const refsAfter = (await refSnapshot(subject.git))
+      .trim()
+      .split('\n')
+      .filter(
+        (line) =>
+          !line.startsWith('refs/conductor/demo/restack/') && !line.startsWith('refs/conductor/demo/leaf-moved '),
+      );
     expect(refsAfter).toEqual(refsBefore.trim().split('\n'));
     const journal = await readRestackJournal(subject.repo, 'demo');
     expect(journal.kind === 'journal' ? journal.journal.state : journal.kind).toBe('aborted');
-    expect((await persistedRecords(subject.repo)).filter((record) => record.type === 'restack_refused'))
-      .toEqual([{ type: 'restack_refused', reason: 'verification-failed', detail: 'tree mismatch for child 2' }]);
+    expect((await persistedRecords(subject.repo)).filter((record) => record.type === 'restack_refused')).toEqual([
+      { type: 'restack_refused', reason: 'verification-failed', detail: 'tree mismatch for child 2' },
+    ]);
     await expect(readFile(join(subject.repo, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
-    await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).resolves.toContain('tree mismatch for child 2');
+    await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
+      'tree mismatch for child 2',
+    );
   });
 });

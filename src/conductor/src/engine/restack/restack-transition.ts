@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import type { StepName } from '../../types/index.js';
 import { CHILD_REGION_STEPS, isRegionStep, pipelinePathFor, type ChildId } from '../child-context.js';
 import { createFilesystemConductStateStore } from '../filesystem-conduct-state-store.js';
-import { checkGateCompletion, readVerdict, type RebasePreservedCandidate, type ReplayEvidence } from '../gate-verdicts.js';
+import {
+  checkGateCompletion,
+  readVerdict,
+  type RebasePreservedCandidate,
+  type ReplayEvidence,
+} from '../gate-verdicts.js';
 import { classifyReplayGateInvalidation } from '../gate-invalidation.js';
 import type { RegionGate, RevalidationQueueEntry } from '../routing/route-types.js';
 import {
@@ -23,6 +28,7 @@ import { readState } from '../state.js';
 import { parsePlanTaskBlocks } from '../plan-task-parse.js';
 import { stripInheritedRemBlocks } from '../routing/rem-block-merge.js';
 import type { ConductorEventEmitter } from '../conductor-event-emitter.js';
+import type { ReviewCoverageBindingContext } from '../gate-code-validity.js';
 import type { RestackMoveRef } from './restack-move.js';
 import type { ChildRange, CommitSha, RestackCause } from './restack-types.js';
 
@@ -44,10 +50,17 @@ export interface ApplyRestackTransitionOptions {
   readonly isRegionGateFresh?: (gate: RegionGate, child: ChildId) => Promise<boolean>;
   readonly git: GitRunner;
   readonly events?: ConductorEventEmitter;
+  /** Effective replay policy supplied by the active conductor when available. */
+  readonly reviewCoverageContext?: ReviewCoverageBindingContext;
 }
 
 export interface RestackTransitionResult {
   readonly wouldInvalidate: ReadonlyMap<ChildId, readonly StepName[]>;
+  /** Per-gate replay decisions, retained for executor/recovery telemetry. */
+  readonly gateOutcomes: ReadonlyMap<
+    ChildId,
+    ReadonlyMap<StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }>
+  >;
   /** Closed children whose region gates cannot be safely retained. */
   readonly queueInvalidation: readonly RevalidationQueueEntry[];
 }
@@ -84,7 +97,10 @@ async function exists(path: string): Promise<boolean> {
 async function changedPaths(git: GitRunner, from: CommitSha, to: CommitSha): Promise<string[]> {
   const result = await git(['diff', '--name-only', from, to]);
   if (result.exitCode !== 0) throw new Error(`cannot compare restack transition ${from}..${to}`);
-  return result.stdout.split('\n').map((path) => path.trim()).filter(Boolean);
+  return result.stdout
+    .split('\n')
+    .map((path) => path.trim())
+    .filter(Boolean);
 }
 
 async function showPath(git: GitRunner, ref: CommitSha, path: string): Promise<string | undefined> {
@@ -110,10 +126,14 @@ function normalizedRemPlanSurface(plan: string, parent: string): NormalizedRemPl
   const firstHeading = entries[firstRem]![1].heading;
   const firstStart = plan.startsWith(firstHeading) ? 0 : plan.indexOf(`\n${firstHeading}`);
   if (firstStart === -1) return undefined;
-  const remBlocks = entries.slice(firstRem)
+  const remBlocks = entries
+    .slice(firstRem)
     .filter(([id, block]) => {
       const inherited = parentBlocks.get(id);
-      return inherited === undefined || `${inherited.heading}\n${inherited.body}`.trimEnd() !== `${block.heading}\n${block.body}`.trimEnd();
+      return (
+        inherited === undefined ||
+        `${inherited.heading}\n${inherited.body}`.trimEnd() !== `${block.heading}\n${block.body}`.trimEnd()
+      );
     })
     .map(([id, block]) => [id, `${block.heading}\n${block.body}`.trimEnd()] as [string, string])
     .sort(([left], [right]) => left.localeCompare(right));
@@ -123,15 +143,26 @@ function normalizedRemPlanSurface(plan: string, parent: string): NormalizedRemPl
 function sameInheritedRemSurface(before: string, oldParent: string, after: string, newParent: string): boolean {
   const left = normalizedRemPlanSurface(before, oldParent);
   const right = normalizedRemPlanSurface(after, newParent);
-  return left !== undefined && right !== undefined &&
-    left.authored === right.authored && JSON.stringify(left.remBlocks) === JSON.stringify(right.remBlocks);
+  return (
+    left !== undefined &&
+    right !== undefined &&
+    left.authored === right.authored &&
+    JSON.stringify(left.remBlocks) === JSON.stringify(right.remBlocks)
+  );
 }
 
 /** Remove only plan deltas that are byte-for-byte inherited rem blocks from their respective parents. */
-async function normalizeInheritedRemPaths(git: GitRunner, tuple: RestackTuple, paths: readonly string[]): Promise<string[]> {
+async function normalizeInheritedRemPaths(
+  git: GitRunner,
+  tuple: RestackTuple,
+  paths: readonly string[],
+): Promise<string[]> {
   const normalized: string[] = [];
   for (const path of paths) {
-    if (!path.startsWith('.docs/plans/') || !path.endsWith('.md')) { normalized.push(path); continue; }
+    if (!path.startsWith('.docs/plans/') || !path.endsWith('.md')) {
+      normalized.push(path);
+      continue;
+    }
     const [before, after, oldParent, newParent] = await Promise.all([
       showPath(git, tuple.previous, path),
       showPath(git, tuple.head, path),
@@ -139,12 +170,14 @@ async function normalizeInheritedRemPaths(git: GitRunner, tuple: RestackTuple, p
       showPath(git, tuple.onto, path),
     ]);
     if (
-      before === undefined || after === undefined || oldParent === undefined || newParent === undefined ||
-      (
-        stripInheritedRemBlocks(before, oldParent) !== stripInheritedRemBlocks(after, newParent) &&
-        !sameInheritedRemSurface(before, oldParent, after, newParent)
-      )
-    ) normalized.push(path);
+      before === undefined ||
+      after === undefined ||
+      oldParent === undefined ||
+      newParent === undefined ||
+      (stripInheritedRemBlocks(before, oldParent) !== stripInheritedRemBlocks(after, newParent) &&
+        !sameInheritedRemSurface(before, oldParent, after, newParent))
+    )
+      normalized.push(path);
   }
   return normalized;
 }
@@ -168,9 +201,15 @@ async function unchangedChildOwnedSurface(
       showPath(git, tuple.onto, path),
     ]);
     if (path.startsWith('.docs/plans/') && path.endsWith('.md')) {
-      if (before === undefined || after === undefined || oldParent === undefined || newParent === undefined ||
-          (stripInheritedRemBlocks(before, oldParent) !== stripInheritedRemBlocks(after, newParent) &&
-           !sameInheritedRemSurface(before, oldParent, after, newParent))) return false;
+      if (
+        before === undefined ||
+        after === undefined ||
+        oldParent === undefined ||
+        newParent === undefined ||
+        (stripInheritedRemBlocks(before, oldParent) !== stripInheritedRemBlocks(after, newParent) &&
+          !sameInheritedRemSurface(before, oldParent, after, newParent))
+      )
+        return false;
       continue;
     }
     // A parent edit to a child-owned code/test path requires merge-tree's
@@ -196,10 +235,7 @@ async function normalizedReplayComparison(
   // inherited inputs, not evidence that this child changed its replay.
   // Normalize rem blocks on both sides before using this fallback so a union
   // resolution does not turn the parent's appended block into child work.
-  const childOwned = [...new Set([
-    ...await changedPaths(git, tuple.base, tuple.previous),
-    ...adaptedPaths,
-  ])];
+  const childOwned = [...new Set([...(await changedPaths(git, tuple.base, tuple.previous)), ...adaptedPaths])];
   const relevant = await normalizeInheritedRemPaths(git, tuple, childOwned);
   // Replay proof answers whether the child's contribution is unchanged. Gate
   // invalidation must still see independent runtime changes inherited from
@@ -212,7 +248,7 @@ async function normalizedReplayComparison(
   const comparison = await compareReplayTree(git, replay);
   if (comparison.kind === 'unchanged') return { comparison };
   if (comparison.kind === 'changed') {
-    if (relevant.length > 0 && !await unchangedChildOwnedSurface(git, tuple, childOwned)) return { comparison };
+    if (relevant.length > 0 && !(await unchangedChildOwnedSurface(git, tuple, childOwned))) return { comparison };
     return {
       comparison: { ...comparison, kind: 'unchanged' as const, expectedTree: comparison.completedTree },
       fallbackPaths: invalidationPaths,
@@ -222,7 +258,7 @@ async function normalizedReplayComparison(
   // A plan-only conflict makes merge-tree conservatively unproved even when
   // the resolved child-owned surface is identical. Bind the normalized result
   // to the actual completed tree rather than returning early on `unproved`.
-  if (relevant.length > 0 && !await unchangedChildOwnedSurface(git, tuple, childOwned)) return { comparison };
+  if (relevant.length > 0 && !(await unchangedChildOwnedSurface(git, tuple, childOwned))) return { comparison };
   const completed = await git(['rev-parse', `${replay.completedHead}^{tree}`]);
   const completedTree = completed.exitCode === 0 ? completed.stdout.trim() : '';
   return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(completedTree)
@@ -255,10 +291,7 @@ async function outcomeFor(
   if (delta.length === 0) {
     return { kind: 'noop', baseSha: tuple.onto, allChangedPaths: [] };
   }
-  const featureSurface = [...new Set([
-    ...await changedPaths(git, tuple.base, tuple.previous),
-    ...adaptedPaths,
-  ])];
+  const featureSurface = [...new Set([...(await changedPaths(git, tuple.base, tuple.previous)), ...adaptedPaths])];
   return {
     kind: 'changed',
     baseSha: tuple.onto,
@@ -291,17 +324,30 @@ export async function queueInvalidation(
     (await checkGateCompletion(worktree, gate, { activeChild: child })).done,
 ): Promise<RevalidationQueueEntry | undefined> {
   const adaptedPaths = await adaptedPathsFor(range, newParent, move.newSha, git);
-  const outcome = await outcomeFor(worktree, git, {
-    previous: range.oldTip,
-    base: range.oldParent,
-    onto: newParent,
-    head: move.newSha,
-  }, adaptedPaths);
+  const outcome = await outcomeFor(
+    worktree,
+    git,
+    {
+      previous: range.oldTip,
+      base: range.oldParent,
+      onto: newParent,
+      head: move.newSha,
+    },
+    adaptedPaths,
+  );
   if (outcome.kind !== 'changed' || outcome.replay === undefined) return undefined;
 
-  const normalized = await normalizedReplayComparison(git, {
-    previous: range.oldTip, base: range.oldParent, onto: newParent, head: move.newSha,
-  }, outcome.replay, adaptedPaths);
+  const normalized = await normalizedReplayComparison(
+    git,
+    {
+      previous: range.oldTip,
+      base: range.oldParent,
+      onto: newParent,
+      head: move.newSha,
+    },
+    outcome.replay,
+    adaptedPaths,
+  );
   const projection = classifyReplayGateInvalidation(
     normalized.fallbackPaths ?? outcome.allChangedPaths ?? outcome.changedCodePaths,
     outcome.featureSurface ?? [],
@@ -310,12 +356,16 @@ export async function queueInvalidation(
     outcome.documentInputs,
   );
   const invalidated = new Set(projection.invalidated);
-  const gates = (await Promise.all(CHILD_REGION_STEPS.map(async (gate) => {
-    if (invalidated.has(gate)) return gate;
-    const verdict = await readVerdict(worktree, gate, range.child);
-    if (verdict?.satisfied !== true || !(await isRegionGateFresh(gate, range.child))) return gate;
-    return undefined;
-  }))).filter((gate): gate is RegionGate => gate !== undefined);
+  const gates = (
+    await Promise.all(
+      CHILD_REGION_STEPS.map(async (gate) => {
+        if (invalidated.has(gate)) return gate;
+        const verdict = await readVerdict(worktree, gate, range.child);
+        if (verdict?.satisfied !== true || !(await isRegionGateFresh(gate, range.child))) return gate;
+        return undefined;
+      }),
+    )
+  ).filter((gate): gate is RegionGate => gate !== undefined);
   if (gates.length === 0) return undefined;
 
   return {
@@ -334,6 +384,7 @@ interface RebaseVerdictDecision {
   readonly preservedGates?: readonly StepName[];
   readonly preservedCandidates?: readonly RebasePreservedCandidate[];
   readonly replay?: ReplayEvidence;
+  readonly gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
 }
 
 function regionDecision(verdict: RebaseVerdictDecision) {
@@ -344,6 +395,9 @@ function regionDecision(verdict: RebaseVerdictDecision) {
     preserved: (verdict.preservedGates ?? []).filter(isRegion),
     preservedCandidates: (verdict.preservedCandidates ?? []).filter((candidate) => isRegion(candidate.gate)),
     replay: verdict.replay,
+    gateOutcomes: Object.fromEntries(
+      Object.entries(verdict.gateOutcomes ?? {}).filter(([gate]) => isRegion(gate as StepName)),
+    ),
   };
 }
 
@@ -391,6 +445,9 @@ function featureDecision(verdict: RebaseVerdictDecision) {
     preserved: (verdict.preservedGates ?? []).filter(isFeature),
     preservedCandidates: (verdict.preservedCandidates ?? []).filter((candidate) => isFeature(candidate.gate)),
     replay: verdict.replay,
+    gateOutcomes: Object.fromEntries(
+      Object.entries(verdict.gateOutcomes ?? {}).filter(([gate]) => isFeature(gate as StepName)),
+    ),
   };
 }
 
@@ -399,10 +456,18 @@ async function applyDecision(
   statePath: string,
   child: ChildId | undefined,
   outcome: RebaseOutcome,
-  decision: { readonly invalidated: readonly StepName[]; readonly reverified: readonly StepName[]; readonly preserved: readonly StepName[]; readonly preservedCandidates: readonly RebasePreservedCandidate[]; readonly replay?: ReplayEvidence },
+  decision: {
+    readonly invalidated: readonly StepName[];
+    readonly reverified: readonly StepName[];
+    readonly preserved: readonly StepName[];
+    readonly preservedCandidates: readonly RebasePreservedCandidate[];
+    readonly replay?: ReplayEvidence;
+    readonly gateOutcomes?: Partial<Record<StepName, { scope: 'subset' | 'full'; reason: string }>>;
+  },
   events: ConductorEventEmitter | undefined,
   cause?: RestackCause,
   opId?: string,
+  git?: GitRunner,
 ): Promise<void> {
   if (outcome.kind !== 'changed' || outcome.replay === undefined) return;
   const transition = await applyRebaseTransition({
@@ -414,18 +479,26 @@ async function applyDecision(
     preserved: decision.preserved,
     preservedCandidates: decision.preservedCandidates,
     reverified: decision.reverified,
+    ...(git === undefined ? {} : { git }),
     ...(child === undefined ? {} : { child }),
     ...(cause === undefined ? {} : { cause }),
     ...(opId === undefined ? {} : { operationId: opId }),
   });
   if (transition.stateResult === 'refused') throw new Error('restack verdict transition was refused');
   if (events) {
-    await emitGateInvalidationEvents(events, outcome, false, {
-      kickedBack: transition.invalidated,
-      reverified: transition.operation.transition.reverified,
-      preservedGates: transition.preserved,
-      convergenceCredit: transition.convergenceCredit,
-    });
+    await emitGateInvalidationEvents(
+      events,
+      outcome,
+      false,
+      {
+        kickedBack: transition.invalidated,
+        reverified: transition.operation.transition.reverified,
+        preservedGates: transition.preserved,
+        convergenceCredit: transition.convergenceCredit,
+        gateOutcomes: decision.gateOutcomes,
+      },
+      child === undefined ? { kind: 'feature' } : { kind: 'child', id: String(child) },
+    );
   }
 }
 
@@ -436,14 +509,27 @@ async function applyDecision(
  * legacy flat region paths it must not own in a stacked feature.
  */
 export async function applyRestackTransition(options: ApplyRestackTransitionOptions): Promise<RestackTransitionResult> {
-  const moveByChild = new Map(options.moves.filter((move): move is RestackMoveRef & { child: ChildId } => move.child !== undefined).map((move) => [move.child, move]));
+  const moveByChild = new Map(
+    options.moves
+      .filter((move): move is RestackMoveRef & { child: ChildId } => move.child !== undefined)
+      .map((move) => [move.child, move]),
+  );
   // A closed child's closure ref can advance to its already-adopted branch
   // tip. That ref movement is not a replay of the child's own range, so it
   // must not feed an identity correspondence into the shared rewrite map.
-  const rewrittenChildren = new Set(options.moves
-    .filter((move): move is RestackMoveRef & { child: ChildId } => move.child !== undefined && move.ref.startsWith('refs/heads/') && move.oldSha !== move.newSha)
-    .map((move) => move.child));
+  const rewrittenChildren = new Set(
+    options.moves
+      .filter(
+        (move): move is RestackMoveRef & { child: ChildId } =>
+          move.child !== undefined && move.ref.startsWith('refs/heads/') && move.oldSha !== move.newSha,
+      )
+      .map((move) => move.child),
+  );
   const wouldInvalidate = new Map<ChildId, readonly StepName[]>();
+  const gateOutcomes = new Map<
+    ChildId,
+    ReadonlyMap<StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }>
+  >();
   const queuedInvalidations: RevalidationQueueEntry[] = [];
   const newParentFor = (range: ChildRange): CommitSha => {
     const index = options.ranges.indexOf(range);
@@ -461,9 +547,10 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
   for (const range of options.ranges) {
     const move = moveByChild.get(range.child);
     if (!move || !rewrittenChildren.has(range.child)) continue;
-    const additionalPipelineDirs = range.child === options.activeChild && range.kind !== 'closed'
-      ? [pipelinePathFor(options.worktree, '', range.child)]
-      : [];
+    const additionalPipelineDirs =
+      range.child === options.activeChild && range.kind !== 'closed'
+        ? [pipelinePathFor(options.worktree, '', range.child)]
+        : [];
     await translateAfterRebase(
       options.git,
       options.worktree,
@@ -483,40 +570,79 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
   }
   if (activeRange && activeRange.kind !== 'closed' && activeMove) {
     const adaptedPaths = await adaptedPathsFor(activeRange, newParentFor(activeRange), activeMove.newSha, options.git);
-    const activeOutcome = await outcomeFor(options.worktree, options.git, {
-      previous: activeRange.oldTip,
-      base: activeRange.oldParent,
-      onto: newParentFor(activeRange),
-      head: activeMove.newSha,
-    }, adaptedPaths);
+    const activeOutcome = await outcomeFor(
+      options.worktree,
+      options.git,
+      {
+        previous: activeRange.oldTip,
+        base: activeRange.oldParent,
+        onto: newParentFor(activeRange),
+        head: activeMove.newSha,
+      },
+      adaptedPaths,
+    );
     const childState = pipelinePathFor(options.worktree, 'conduct-state.json', options.activeChild);
     if (await exists(childState)) {
       let invalidated: readonly StepName[] = [];
       await withActiveChildProjection(options.worktree, options.activeChild, async (projectionRoot) => {
         const projectedState = pipelinePathFor(projectionRoot, 'conduct-state.json', options.activeChild);
-        const verdict = await applyRebaseVerdicts(projectionRoot, activeOutcome, false, undefined, options.git, undefined, options.activeChild, options.cause);
-        invalidated = regionDecision(verdict).invalidated;
-        await applyDecision(projectionRoot, projectedState, options.activeChild, activeOutcome, regionDecision(verdict), options.events, options.cause, options.opId);
+        const verdict = await applyRebaseVerdicts(
+          projectionRoot,
+          activeOutcome,
+          false,
+          undefined,
+          options.git,
+          undefined,
+          options.activeChild,
+          options.cause,
+          options.reviewCoverageContext,
+        );
+        const decision = regionDecision(verdict);
+        invalidated = decision.invalidated;
+        gateOutcomes.set(
+          options.activeChild,
+          new Map(
+            Object.entries(decision.gateOutcomes) as Array<
+              [StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }]
+            >,
+          ),
+        );
+        await applyDecision(
+          projectionRoot,
+          projectedState,
+          options.activeChild,
+          activeOutcome,
+          decision,
+          options.events,
+          options.cause,
+          options.opId,
+          options.git,
+        );
       });
       wouldInvalidate.set(options.activeChild, invalidated);
     }
   }
 
-    const first = options.ranges[0];
-    // The flat, whole-feature policy belongs solely to the declared leaf. An
-    // intermediate active child has its own region tuple and must not claim it.
-    const leaf = options.ranges.find((range) => range.kind === 'leaf-active' || range.kind === 'leaf-unentered');
-    const leafMove = leaf === undefined ? undefined : moveByChild.get(leaf.child);
-    const featureState = join(options.worktree, '.pipeline', 'conduct-state.json');
-  if (first && leaf && leafMove && await exists(featureState)) {
+  const first = options.ranges[0];
+  // The flat, whole-feature policy belongs solely to the declared leaf. An
+  // intermediate active child has its own region tuple and must not claim it.
+  const leaf = options.ranges.find((range) => range.kind === 'leaf-active' || range.kind === 'leaf-unentered');
+  const leafMove = leaf === undefined ? undefined : moveByChild.get(leaf.child);
+  const featureState = join(options.worktree, '.pipeline', 'conduct-state.json');
+  if (first && leaf && leafMove && (await exists(featureState))) {
     const adaptedPaths = await adaptedPathsFor(leaf, newParentFor(leaf), leafMove.newSha, options.git);
-    const wholeOutcome = await outcomeFor(options.worktree, options.git, {
+    const wholeOutcome = await outcomeFor(
+      options.worktree,
+      options.git,
+      {
         previous: leaf.oldTip,
         base: await mergeBase(options.git, first.oldTip, options.oldDefault),
         onto: options.newDefault,
         head: leafMove.newSha,
-      }, adaptedPaths);
-      const state = await readState(featureState);
+      },
+      adaptedPaths,
+    );
+    const state = await readState(featureState);
     const verdict = await applyRebaseVerdicts(
       options.worktree,
       wholeOutcome,
@@ -526,6 +652,18 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
       undefined,
       leaf.child,
       options.cause,
+      options.reviewCoverageContext,
+    );
+    const leafDecision = regionDecision(verdict);
+    const existing = gateOutcomes.get(leaf.child);
+    gateOutcomes.set(
+      leaf.child,
+      new Map([
+        ...(existing ?? new Map<StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }>()),
+        ...(Object.entries(leafDecision.gateOutcomes) as Array<
+          [StepName, { readonly scope: 'subset' | 'full'; readonly reason: string }]
+        >),
+      ]),
     );
     // Whole-stack policy owns the flat gates, but its region effects belong
     // to the leaf child. Apply that child's state transition through the
@@ -539,14 +677,23 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
           pipelinePathFor(projectionRoot, 'conduct-state.json', leaf.child),
           leaf.child,
           wholeOutcome,
-          regionDecision(verdict),
+          leafDecision,
           options.events,
           options.cause,
           options.opId,
         );
       });
     }
-    await applyDecision(options.worktree, featureState, undefined, wholeOutcome, featureDecision(verdict), options.events, options.cause, options.opId);
+    await applyDecision(
+      options.worktree,
+      featureState,
+      undefined,
+      wholeOutcome,
+      featureDecision(verdict),
+      options.events,
+      options.cause,
+      options.opId,
+    );
   }
 
   for (const range of options.ranges) {
@@ -555,19 +702,33 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
     if (!move) continue;
     const newParent = newParentFor(range);
     const adaptedPaths = await adaptedPathsFor(range, newParent, move.newSha, options.git);
-    const outcome = await outcomeFor(options.worktree, options.git, {
-      previous: range.oldTip,
-      base: range.oldParent,
-      onto: newParent,
-      head: move.newSha,
-    }, adaptedPaths);
+    const outcome = await outcomeFor(
+      options.worktree,
+      options.git,
+      {
+        previous: range.oldTip,
+        base: range.oldParent,
+        onto: newParent,
+        head: move.newSha,
+      },
+      adaptedPaths,
+    );
     if (outcome.kind !== 'changed') {
       wouldInvalidate.set(range.child, []);
+      gateOutcomes.set(range.child, new Map());
       continue;
     }
-    const normalized = await normalizedReplayComparison(options.git, {
-      previous: range.oldTip, base: range.oldParent, onto: newParent, head: move.newSha,
-    }, outcome.replay!, adaptedPaths);
+    const normalized = await normalizedReplayComparison(
+      options.git,
+      {
+        previous: range.oldTip,
+        base: range.oldParent,
+        onto: newParent,
+        head: move.newSha,
+      },
+      outcome.replay!,
+      adaptedPaths,
+    );
     const projection = classifyReplayGateInvalidation(
       normalized.fallbackPaths ?? outcome.allChangedPaths ?? outcome.changedCodePaths,
       outcome.featureSurface ?? [],
@@ -576,12 +737,30 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
       outcome.documentInputs,
     );
     const invalidated = new Set(projection.invalidated);
-    const gates = (await Promise.all(CHILD_REGION_STEPS.map(async (gate) =>
-      invalidated.has(gate) && (await readVerdict(options.worktree, gate, range.child))?.satisfied === true
-        ? gate
-        : undefined,
-    ))).filter((gate) => gate !== undefined);
+    const gates = (
+      await Promise.all(
+        CHILD_REGION_STEPS.map(async (gate) =>
+          invalidated.has(gate) && (await readVerdict(options.worktree, gate, range.child))?.satisfied === true
+            ? gate
+            : undefined,
+        ),
+      )
+    ).filter((gate) => gate !== undefined);
     wouldInvalidate.set(range.child, gates);
+    gateOutcomes.set(
+      range.child,
+      new Map(
+        gates.map((gate) => [
+          gate,
+          {
+            scope: 'full' as const,
+            reason:
+              projection.candidates.find((candidate) => candidate.gate === gate)?.reason ??
+              'preservation evidence unavailable',
+          },
+        ]),
+      ),
+    );
     const queued = await queueInvalidation(
       options.worktree,
       options.git,
@@ -592,5 +771,5 @@ export async function applyRestackTransition(options: ApplyRestackTransitionOpti
     );
     if (queued) queuedInvalidations.push(queued);
   }
-  return { wouldInvalidate, queueInvalidation: queuedInvalidations };
+  return { wouldInvalidate, gateOutcomes, queueInvalidation: queuedInvalidations };
 }

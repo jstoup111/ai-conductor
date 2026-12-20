@@ -897,7 +897,8 @@ it. Stacked builds also persist `child_started`, `child_closed` (with the closur
 `child_switched`, each carrying the position and branch; `story_reowned` (`story`, `from`, `to`)
 when a reseal changes a story's owner without moving a task; and the restack events
 `restack_planned` (`opId`, `cause`, `children`), `restack_applied` (per child: `oldTip`, `newTip`,
-`wouldInvalidate`, `parentOverlapPaths`, `adaptedPaths`), `restack_conflict` (`commit`, `paths`), `restack_refused`
+`wouldInvalidate`, `parentOverlapPaths`, `adaptedPaths`, optional `owner`/`scope`/`reason`, and optional per-gate
+`gateDecisions` of `gate`/`scope`/`reason`), `restack_conflict` (`commit`, `paths`), `restack_refused`
 (`reason`, optional `detail`), `restack_recovered` (`opId`, `fromState`), `restack_resolution`
 (`opId`, `child`, `action` of `recorded`, `consumed`, or `retired`, `tip`, optional `operator`), and
 `restack_decision` (`child`, `action` of `recorded`, `applied`, or `stale`, `commit`, `paths`, optional
@@ -958,7 +959,8 @@ owner, `host` and `roundId`); see [validator write protection](steps.md#validato
 `build_member_evidence_recomputed`, `kickback`, `loop_halt`, `over_scope_decision`,
 `halt_marker_write_failed`, `halt_record_written`, `halt_record_write_failed`, `halt_record_push_failed`,
 `shipment_evidence_refused`, `step_status_write_refused`, `rebase_changed`, `rebase_gate_preserved`,
-`rebase_gate_invalidated`, `rebase_merge_audit`, `rebase_conflict_halt`, `unattributed_progress`, `build_uncommitted_work`,
+`rebase_gate_invalidated` (both with optional `owner`, `scope`, and `reason`; see
+[post-rebase gate invalidation](../guides/running-the-daemon.md#post-rebase-gate-invalidation-on-resume)), `rebase_merge_audit`, `rebase_conflict_halt`, `unattributed_progress`, `build_uncommitted_work`,
 `attribution_divergence`, `acceptance_red`, `step_inapplicable`, `step_inapplicable_ignored`,
 `step_inapplicable_refused`, `rebase_citation_residue`, `rebase_supersession_verdict`,
 `session_command_refused`, `github_bypass_attempt`, `github_bypass_result`, `github_possible_bypass`, and

@@ -1,4 +1,4 @@
-// Covers: task:31
+// Covers: task:16, task:31
 import { execFile as execFileCallback } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
