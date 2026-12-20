@@ -1993,7 +1993,10 @@ export async function settlePendingRepair(
       if (initialGrowth === undefined) throw new Error('pending repair settlement requires a growth budget');
       // Operator overrides live on the leased ledger.  The dispatch-time
       // budget is only a fallback for a ledger with no durable override.
-      const cap = charges.length === 0 ? null : (ledger.effectiveGrowthCap ?? budgetByGate.get(charges[0]![0])?.growthCap ?? null);
+      const cap =
+        charges.length === 0
+          ? null
+          : (ledger.effectiveGrowthCap ?? budgetByGate.get(charges[0]![0])?.growthCap ?? null);
       const projection = projectPendingGrowth(initialGrowth.added, pendingRepair.charges, cap);
       const nextGrowth: PlanGrowthRecord = {
         authored: initialGrowth.authored,

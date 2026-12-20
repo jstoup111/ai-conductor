@@ -13445,16 +13445,21 @@ export class Conductor {
                         .filter((finding) => finding.grade !== 'PASS')
                         .map((finding) => ({ reference: finding.criterionId, summary: finding.rationale }))
                     : undefined;
-                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current)) return false;
+                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current))
+                  return false;
               }
               if (input.charges.includes('architecture_review_as_built')) {
                 const verdict = await readAsBuiltVerdict(this.projectRoot);
                 const expected = input.baseline.gates.architecture_review_as_built;
                 const current =
                   verdict.kind === 'present' && verdict.value.verdict.verdict === 'BLOCKED'
-                    ? verdict.value.verdict.findings.map((finding) => ({ reference: finding.id, summary: finding.summary }))
+                    ? verdict.value.verdict.findings.map((finding) => ({
+                        reference: finding.id,
+                        summary: finding.summary,
+                      }))
                     : undefined;
-                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current)) return false;
+                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current))
+                  return false;
               }
               return true;
             };
@@ -13473,7 +13478,8 @@ export class Conductor {
             }): Promise<VerifiedRepairGrant | undefined> => {
               const pendingVerifiedRepair = input.verifiedRepair;
               if (pendingVerifiedRepair === undefined || input.baseline === undefined) return undefined;
-              if (!(await admissionEvidenceIsCurrent({ baseline: input.baseline, charges: input.charges }))) return undefined;
+              if (!(await admissionEvidenceIsCurrent({ baseline: input.baseline, charges: input.charges })))
+                return undefined;
               const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
               const baseline = input.ledger.previousRepair;
               if (
