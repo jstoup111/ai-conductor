@@ -5305,13 +5305,15 @@ export class Conductor {
           JSON.stringify(decisionsNow) !== JSON.stringify(decisions);
         // Routing must consume the same rechecked authority that admitted
         // publication, never the snapshot from before the provider await.
+        // A stale snapshot has no authority at all: retained policy decisions
+        // are history, not permission, until a later evaluation rechecks them.
         if (!assessedSnapshotStale) {
           currentPolicyAuthority = authorityNow.evidence.map((item) => ({
             sourceId: item.sourceId,
             revision: item.revision,
             passage: item.passage,
           }));
-        }
+        } else currentPolicyAuthority = [];
         if (assessedSnapshotStale)
           for (const finding of eligible)
             pendingPolicyReasons.set(

@@ -50,6 +50,7 @@ import { validatePrdAuditJudgment } from '../../src/engine/prd-audit-contract.js
 import type { ConductState, StepName } from '../../src/types/index.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import * as coordinatorModule from '../../src/engine/prd-widening-coordinator.js';
+import * as policyAuthorityModule from '../../src/engine/prd-policy-authority.js';
 import { readMachineOwnerConfig } from '../../src/engine/owner-gate/machine-identity.js';
 
 const sourceId = (evidence: string, criterion = 'NC.1') =>
@@ -467,6 +468,7 @@ describe('typed PRD widening routing', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await rm(projectRoot, { recursive: true, force: true });
   });
 
@@ -579,6 +581,80 @@ describe('typed PRD widening routing', () => {
       { attemptId: `typed-${criterionId}`, codeStamp: null },
     );
   }
+
+  it('returns an existing policy acceptance to pending when authority changes during applicability assessment', async () => {
+    const evidence = 'Display the local notice.';
+    const authority = {
+      sourceId: 'plan',
+      revision: 'base',
+      passage: 'May display the local notice.',
+    };
+    const resolvedAuthority = {
+      evidence: [{ ...authority, subject: 'local notice', scope: 'prd-audit' }],
+      setAside: [],
+      fingerprint: 'authority-before-assessment',
+    } as Awaited<ReturnType<typeof policyAuthorityModule.resolveCurrentPolicyAuthority>>;
+    const expiredAuthority = {
+      evidence: [],
+      setAside: ['Policy authority is expired.'],
+      fingerprint: 'authority-after-assessment',
+    } as Awaited<ReturnType<typeof policyAuthorityModule.resolveCurrentPolicyAuthority>>;
+    vi.spyOn(policyAuthorityModule, 'resolveCurrentPolicyAuthority')
+      .mockResolvedValueOnce(resolvedAuthority)
+      .mockResolvedValueOnce(expiredAuthority);
+
+    const decisions = new AcceptedWideningDecisionStore(projectRoot, {
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'prd-widening-routing',
+    });
+    const saved = await decisions.append({
+      criterion: 'S1.1',
+      authority: 'accept',
+      rationale: 'The policy permits this notice.',
+      actor: 'policy',
+      operator: 'ai-conductor-policy-engine',
+      origin: 'explicit-policy',
+      finding: evidence,
+      evidence: { ...authority, scope: 'prd-audit' },
+    });
+    if (!saved.ok) throw new Error(`policy save failed: ${saved.reason}`);
+
+    const state = { session_started_at: Date.now(), feature_desc: 'prd-widening-routing' } as ConductState;
+    const runner: StepRunner = {
+      run: vi.fn(async (step) =>
+        step === 'remediate'
+          ? {
+              success: true,
+              finalStructuredResult: {
+                version: 'v1',
+                links: [{ findingId: 'S1.1', behavior: evidence, ruleId: 'plan:0', relation: 'matches' }],
+              },
+            }
+          : { success: true },
+      ),
+    };
+    const entry = new Conductor({
+      projectRoot,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+    }) as unknown as {
+      routeCurrentPrdAuditOverScope(featureDesc: string, state: ConductState): Promise<PrdAuditOverScopeRoute>;
+    };
+    await writeTypedStoryOverScope('S1.1', evidence);
+
+    const route = await entry.routeCurrentPrdAuditOverScope('prd-widening-routing', state);
+
+    if (route.kind !== 'halt') throw new Error(`expected pending halt, got ${route.kind}`);
+    expect(route.undecided).toEqual([expect.objectContaining({ criterion: 'S1.1' })]);
+    expect(route.findings).toEqual([expect.objectContaining({ criterion: 'S1.1', accepted: false })]);
+    expect(runner.run).toHaveBeenCalledTimes(1);
+    await expect(decisions.read()).resolves.toMatchObject({
+      kind: 'valid',
+      state: { decisions: [expect.objectContaining({ id: saved.decision.id, authority: 'accept' })] },
+    });
+  });
 
   async function writeTypedMixedOverScope(
     ncCriterion = 'NC.1',
