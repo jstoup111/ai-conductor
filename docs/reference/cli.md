@@ -1113,8 +1113,10 @@ Without `--child`, `task`, `rewind`, and `kickback-budget inspect` select the
 [execution child](configuration.md#child-by-child-build) when one exists: the active child, or the
 host of a recorded routed repair or revalidation. `kickback-budget raise|reset --gate build_review`
 selects the execution child; other gates use the flat ledger. A feature with no children behaves as before. If the active child cannot be
-resolved, for example on a diverged stack, these commands exit 1 before any read or write. A repeated `--child`, or one without a value, prints the `task` guide (exit 2); for
-`rewind` and `kickback-budget` it falls through to `error: unknown command` (exit 1).
+resolved, for example on a diverged stack, these commands exit 1 before any read or write. A repeated
+`--child`, or one without a value, prints the `task` guide (exit 2); for `rewind` it falls through to
+`error: unknown command` (exit 1). `kickback-budget` refuses it with a diagnostic that names the
+option (exit 1) before recovery work begins.
 
 `task start|done --child <k>` also requires the sealed plan's slice membership to place the task in
 child `k`. `task status` uses that same membership to filter its output. Unavailable slice topology
@@ -1483,6 +1485,11 @@ unrelated base-branch advance. Supported gates are `build_review`, `prd_audit`,
 `restack` when a child is selected; JSON renders an empty
 `adjustments` array for a valid gate with no adjustment history. Inspect also performs that
 reconciliation, so it is safe as the first command after an interrupted `raise` or `reset`.
+
+`inspect` accepts `--feature`, optional `--child`, and optional `--format` only. It does not accept
+`--gate`: the command already renders every inspectable budget. `--gate` is required only by `raise`
+and `reset`; a repeated `--child`, a missing `--child` value, or any other malformed budget argument
+is refused before the CLI dispatches recovery work or falls back to the general command parser.
 
 For `prd_audit` and `architecture_review_as_built`, `remaining` also subtracts the laps of an
 appended [pending repair](../explanation/gates.md#remediation-caps-settle-at-the-build-transition)
