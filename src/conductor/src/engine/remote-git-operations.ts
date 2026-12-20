@@ -34,7 +34,6 @@ import type { PublicationMember } from './stack-publication-record.js';
 import { makeGitRunner } from './rebase.js';
 import { hasDurableChildState } from './child-cursor.js';
 import { gitRefManifestSource, resolveFeatureArtifact } from './feature-manifest-source.js';
-import { deferredLeafWork } from './routing/round-admission.js';
 
 /** The only injectable boundary permitted to perform an already-authorized Git write. */
 export interface RemoteGitCommandRunner {
@@ -244,6 +243,7 @@ async function guardPublishedStackPushes(
     // Deferred placement is meaningful only on a durable stack.  Keeping this
     // beside the stack probe avoids introducing a second topology read on the
     // flat/N=1 publication path.
+    const { deferredLeafWork } = await import('./routing/round-admission.js');
     const deferred = await deferredLeafWork(dependencies.cwd, candidate.slug, {
       git: async (localArgs, options) => {
         const result = await localGit(localArgs, options?.input);
