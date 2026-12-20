@@ -353,6 +353,11 @@ export async function rerouteRound(input: RerouteRoundInput): Promise<RerouteRou
   ]);
   if (stored.kind !== 'record' || marker.kind !== 'marker')
     return { kind: 'refused', detail: `routing round ${input.roundId} is unavailable` };
+  if (stored.record.execution === 'leaf')
+    return {
+      kind: 'refused',
+      detail: `routing round ${input.roundId} host ${input.from} cannot reroute a leaf-executed repair; verified prerequisite claims require human resolution`,
+    };
   if (marker.marker.roundId !== input.roundId || marker.marker.host !== input.from)
     return { kind: 'refused', detail: `routing round ${input.roundId} marker changed before reroute` };
   if (input.to <= input.from)
@@ -576,6 +581,12 @@ export async function settleRoutedBuildClaim(
   });
   if (verified.kind !== 'verified')
     return { kind: 'failed', detail: `routed prerequisite claim ${verified.kind}: ${verified.detail}` };
+  if (stored.record.execution === 'leaf') {
+    return {
+      kind: 'needs-human',
+      detail: `routed prerequisite claim requires human resolution: round ${input.roundId} host ${input.host} paths ${verified.claimedPaths.join(', ')}; leaf execution never resets or reroutes a child`,
+    };
+  }
   const moved = await rerouteRound({
     worktree: input.worktree,
     slug: input.slug,

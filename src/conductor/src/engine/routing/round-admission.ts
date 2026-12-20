@@ -50,7 +50,7 @@ export type RoutedWorkOutstanding =
 /** Closed routed work that is deliberately retained on the leaf pending placement. */
 export type DeferredLeafWork =
   | { readonly kind: 'none' }
-  | { readonly kind: 'unreadable'; readonly roundId?: RoundId }
+  | { readonly kind: 'unreadable'; readonly roundId?: RoundId; readonly ref?: string }
   | {
       /** An entered leaf host has unresolved history even before exit records an interval. */
       readonly kind: 'active';
@@ -80,10 +80,10 @@ export async function deferredLeafWork(
 ): Promise<DeferredLeafWork> {
   const git = options.git ?? makeGitRunner(worktree);
   const listed = await git(['for-each-ref', '--format=%(refname)', `refs/conductor/${slug}/routes/`]);
-  if (listed.exitCode !== 0) return { kind: 'unreadable' };
+  if (listed.exitCode !== 0) return { kind: 'unreadable', ref: `refs/conductor/${slug}/routes/` };
   for (const ref of listed.stdout.split('\n').filter(Boolean)) {
     const roundId = parseRoundId(ref.split('/').at(-1) ?? '');
-    if (!roundId) return { kind: 'unreadable' };
+    if (!roundId) return { kind: 'unreadable', ref };
     const stored = await readRouteRecord(worktree, slug, roundId, { git });
     if (stored.kind !== 'record') return { kind: 'unreadable', roundId };
     // An entered leaf-mode host has not yet recorded a completed interval, but
@@ -571,6 +571,21 @@ export async function reconcileRounds(
   for (const id of orderedIds) {
     const stored = await readRouteRecord(worktree, slug, id, { git });
     if (stored.kind !== 'record') return stalled(id, 'routing record is unreadable');
+    // Replays can observe a settled/closed leaf record before the marker
+    // deletion committed.  The marker is consumed only when it still names
+    // this exact round and settled host; a successor is never touched.
+    const settledHost = Object.entries(stored.record.hosts).find(([, state]) => state === 'done');
+    if (
+      stored.record.execution === 'leaf' &&
+      settledHost !== undefined &&
+      marker.kind === 'marker' &&
+      marker.marker.roundId === id &&
+      marker.marker.host === Number(settledHost[0])
+    ) {
+      const cleared = await writeRoutingTransaction(worktree, slug, [{ kind: 'delete-marker', old: marker.blob }], { git });
+      if (cleared.kind !== 'updated') return stalled(id, `cannot clear settled leaf marker: ${cleared.kind}`);
+      return reconcileRounds(worktree, slug, { git });
+    }
     const abandonHost = Object.entries(stored.record.hosts).find(
       ([, state]) => state === 'abandoning' || state === 'abandoned',
     );

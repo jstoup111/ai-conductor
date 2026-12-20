@@ -41,7 +41,7 @@ import { checkStepCompletion, resolveFeaturePlanPath } from './artifacts.js';
 import { createFilesystemConductStateStore } from './filesystem-conduct-state-store.js';
 import { applyRebaseTransition } from './rebase-transition.js';
 import { runRestack } from './restack/restack-executor.js';
-import { routedRoundOpen } from './routing/round-admission.js';
+import { deferredLeafWork, routedRoundOpen } from './routing/round-admission.js';
 import { emitRestackRefused } from './restack/restack-events.js';
 import { publishedStackRefusal } from './stack-publication.js';
 import { FullSuiteVerifier, type FullSuiteInspectionResult } from './full-suite-verifier.js';
@@ -1150,6 +1150,20 @@ export async function resumeRebaseFirst(opts: {
 }): Promise<RekickResumeResult> {
   const sentinel = join(opts.worktreePath, REKICK_SENTINEL);
   if (!(await exists(sentinel))) return 'skipped';
+
+  // Placement debt owns the leaf even after its round closes. Keep REKICK so
+  // the eventual safe resume can still perform this base refresh.
+  if (opts.slug) {
+    const leafWork = await deferredLeafWork(opts.worktreePath, opts.slug);
+    if (leafWork.kind !== 'none') {
+      const detail = leafWork.kind === 'unreadable'
+        ? `unreadable routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${opts.slug}/routes/`} (#3860)`
+        : `routed leaf work round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+      await opts.events.emit(emitRestackRefused({ reason: 'deferred-base-refresh', detail }));
+      opts.log?.(`re-kick ${basename(opts.worktreePath)}: ${detail}`);
+      return 'skipped';
+    }
+  }
 
   // An open routed round owns the stack.  Keep the sentinel so its eventual
   // close can perform the deferred refresh instead of silently losing it.

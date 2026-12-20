@@ -529,18 +529,24 @@ export async function openShipDraftPr(deps: OpenShipDraftPrDeps): Promise<OpenSh
             readonly base: string;
             readonly tip: string;
           };
+          readonly unreadable?: { readonly roundId?: string; readonly ref?: string };
         };
         const leafWork = pushed.reason === 'active-leaf-work' ? routedRefusal.active : routedRefusal.deferred;
         const identity = leafWork
           ? `round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${'tip' in leafWork ? `..${leafWork.tip}` : '..pending'}`
           : undefined;
+        const unreadableIdentity = routedRefusal.unreadable?.roundId
+          ? `round ${routedRefusal.unreadable.roundId}`
+          : routedRefusal.unreadable?.ref ?? 'the routed-round namespace';
         const detail =
           pushed.reason === 'active-leaf-work'
             ? `active durable routed-leaf work${identity ? `: ${identity}` : ''} (#3860)`
             : pushed.reason === 'deferred-leaf-placement'
               ? `durable routed-leaf work${identity ? `: ${identity}` : ''} (#3860)`
-              : 'an unreadable routed round';
-        return { outcome: 'push-failed', reason: `pending routed leaf placement: ${detail}` };
+              : `unreadable routed leaf work: ${unreadableIdentity} (#3860)`;
+        const refusal = `pending routed leaf placement: ${detail}`;
+        log(`[ship-draft-pr] push of ${branch} refused — ${refusal}`);
+        return { outcome: 'push-failed', reason: refusal };
       }
       log(`[ship-draft-pr] push of ${branch} failed — no draft PR opened (advisory, build continues): ${reason}`);
       return { outcome: 'push-failed', reason };

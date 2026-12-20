@@ -156,16 +156,12 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     return haltUnresolvableCursor(options, 'git-error', 'cannot inspect durable child state');
   if (!durable) return { kind: 'no-stack' };
 
-  // Determine whether routing is enabled before consulting its durable state.
-  // A routing-disabled stack must retain the ordinary preflight path without
-  // probing routing refs.
+  // Determine whether routing is enabled before consulting marker state.  The
+  // deferred-history read is deliberately lazy at the rewrite seam below: a
+  // routing-disabled resume with nothing to rewrite must not probe route refs,
+  // while an actual rewrite is fenced regardless of today's configuration.
   const config = await loadConfig(options.worktree);
   const routingEnabled = config.ok && routingSettingOn(config.config);
-  const deferredLeafHistory = routingEnabled
-    ? await deferredLeafWork(options.worktree, options.slug, {
-        ...(options.git === undefined ? {} : { git: options.git }),
-      })
-    : { kind: 'none' as const };
 
   // Publication freezes new rewrites, not a resume which has no rewrite to
   // perform. A settled feature-repair journal may still be cleaned, but its
@@ -226,7 +222,26 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
       const pinnedRef =
         record?.execution === 'leaf' ? `refs/heads/${leafBranchFor(options.slug)}` : closureRefFor(options.slug, host);
       const pinnedTip = await resolveGitRef(options.git ?? makeGitRunner(options.worktree), pinnedRef);
-      if (typeof pinnedTip === 'string' && pinnedTip !== entry.pinnedBase) {
+      if (typeof pinnedTip !== 'string') {
+        return { kind: 'halted', detail: `cannot resolve routed ${record?.execution === 'leaf' ? 'leaf tip' : 'host closure'} ${pinnedRef} for round ${roundId} host ${host}` };
+      }
+      if (record?.execution === 'leaf' && pinnedTip !== entry.pinnedBase) {
+        const [ancestor, merges] = await Promise.all([
+          (options.git ?? makeGitRunner(options.worktree))(['merge-base', '--is-ancestor', entry.pinnedBase, pinnedTip]),
+          (options.git ?? makeGitRunner(options.worktree))(['rev-list', '--merges', `${entry.pinnedBase}..${pinnedTip}`]),
+        ]);
+        if (ancestor.exitCode === 0 && merges.exitCode === 0 && merges.stdout.trim() === '') {
+          // Plan and repair commits are legitimate first-parent progress on the
+          // leaf.  Their evidence remains bounded by the durable entry pin.
+        } else {
+          return {
+            kind: 'halted',
+            detail:
+              `routed leaf progress is discontinuous for round ${roundId} host ${host}: ${pinnedRef} is ${pinnedTip}, pinned at ${entry.pinnedBase}; ` +
+              `the pin is not a merge-free first-parent ancestor`,
+          };
+        }
+      } else if (pinnedTip !== entry.pinnedBase) {
         return {
           kind: 'halted',
           detail:
@@ -530,6 +545,9 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // Reconciliation above can safely move the cursor and reopen gates, but a
   // restack or its base-refresh follow-on rewrites the recorded leaf range.
   // Fence both even after an operator has turned the opt-in back off.
+  const deferredLeafHistory = await deferredLeafWork(options.worktree, options.slug, {
+    ...(options.git === undefined ? {} : { git: options.git }),
+  });
   if (deferredLeafHistory.kind === 'unreadable') {
     return {
       kind: 'halted',
@@ -540,6 +558,12 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     return {
       kind: 'halted',
       detail: `deferred routed leaf history blocks restack: round ${deferredLeafHistory.roundId} host ${deferredLeafHistory.host} owner ${deferredLeafHistory.owner} range ${deferredLeafHistory.base}..${deferredLeafHistory.tip} (#3860)`,
+    };
+  }
+  if (deferredLeafHistory.kind === 'active') {
+    return {
+      kind: 'halted',
+      detail: `active routed leaf work blocks restack: round ${deferredLeafHistory.roundId} host ${deferredLeafHistory.host} owner ${deferredLeafHistory.owner} range ${deferredLeafHistory.base}..pending (#3860)`,
     };
   }
 

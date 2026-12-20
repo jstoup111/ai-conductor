@@ -88,6 +88,7 @@ export type RemoteGitExecutionResult =
         readonly base: string;
         readonly tip: string;
       };
+      readonly unreadable?: { readonly roundId?: string; readonly ref?: string };
     }
   | { readonly kind: 'failed'; readonly error: string; readonly targets: readonly RemoteGitDestination[] };
 
@@ -226,6 +227,7 @@ async function guardPublishedStackPushes(
         readonly base: string;
         readonly tip: string;
       };
+      readonly unreadable?: { readonly roundId?: string; readonly ref?: string };
     }
 > {
   const candidates = featurePushSources(args, destinations);
@@ -292,6 +294,7 @@ async function guardPublishedStackPushes(
               : 'unreadable-route-record',
         ...(deferred.kind === 'active' ? { active: deferred } : {}),
         ...(deferred.kind === 'deferred' ? { deferred } : {}),
+        ...(deferred.kind === 'unreadable' ? { unreadable: deferred } : {}),
       };
     }
   }
@@ -463,6 +466,7 @@ export async function executeRemoteGit(
       members: guarded.members,
       ...(guarded.active === undefined ? {} : { active: guarded.active }),
       ...(guarded.deferred === undefined ? {} : { deferred: guarded.deferred }),
+      ...(guarded.unreadable === undefined ? {} : { unreadable: guarded.unreadable }),
     };
   }
 

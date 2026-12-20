@@ -956,6 +956,15 @@ async function verifyOrSwitch(
     if (current.exitCode !== 0)
       return { kind: 'refused', detail: 'cannot determine current branch before host switch' };
     if (current.stdout.trim() === target.branch) return { kind: 'completed' };
+    // A leaf-mode host owns the leaf branch.  Never switch away from a dirty
+    // unrelated checkout: doing so can strand an operator's work while a
+    // replay attempts to resume this host.
+    if (target.isLeaf) {
+      const status = await git(['status', '--porcelain']);
+      if (status.exitCode !== 0) return { kind: 'refused', detail: `cannot inspect checkout before leaf host ${target.position} resume` };
+      if (status.stdout.trim())
+        return { kind: 'refused', detail: `cannot resume leaf host ${target.position}: wrong checkout is dirty` };
+    }
   } catch {
     return { kind: 'refused', detail: 'cannot determine current branch before host switch' };
   }
@@ -1382,7 +1391,15 @@ export async function enterHostRegion(input: EnterHostRegionInput): Promise<Ente
   if (appended.kind === 'halted') return appended;
   if (appended.kind === 'refused') return appended;
 
-  const bound = await bindHostObligations(input, stored.record, planPath, resolved.target.branch, entryHead);
+  // In leaf execution the durable entry pin is the evidence boundary.  HEAD
+  // may already include the frozen-block append after a crash replay.
+  const bound = await bindHostObligations(
+    input,
+    stored.record,
+    planPath,
+    resolved.target.branch,
+    stored.record.execution === 'leaf' ? pinnedBase! : entryHead,
+  );
   if (bound.kind === 'refused') return bound;
 
   try {

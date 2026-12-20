@@ -265,6 +265,14 @@ export type PushChildClosureResult =
   | { readonly kind: 'pushed'; readonly position: ChildId; readonly tip: string }
   | { readonly kind: 'unchanged'; readonly position: ChildId; readonly tip: string }
   | { readonly kind: 'diverged'; readonly position: ChildId }
+  | {
+      readonly kind: 'routed-leaf-refused';
+      readonly position: ChildId;
+      readonly reason: 'active-leaf-work' | 'deferred-leaf-placement' | 'unreadable-route-record';
+      readonly active?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string };
+      readonly deferred?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string; readonly tip: string };
+      readonly unreadable?: { readonly roundId?: string; readonly ref?: string };
+    }
   | { readonly kind: 'read-failed'; readonly position: ChildId };
 
 export interface PushChildClosureDependencies {
@@ -367,7 +375,15 @@ export async function pushChildClosure(
       ? result.error === 'published stack tip mismatch'
         ? { kind: 'diverged', position: child.position }
         : { kind: 'read-failed', position: child.position }
-      : { kind: 'diverged', position: child.position };
+      : result.kind === 'refused' &&
+          (result.reason === 'active-leaf-work' || result.reason === 'deferred-leaf-placement' || result.reason === 'unreadable-route-record')
+        ? {
+            kind: 'routed-leaf-refused', position: child.position, reason: result.reason,
+            ...(result.active === undefined ? {} : { active: result.active }),
+            ...(result.deferred === undefined ? {} : { deferred: result.deferred }),
+            ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
+          }
+        : { kind: 'diverged', position: child.position };
 }
 
 function recordHasEveryPosition(
