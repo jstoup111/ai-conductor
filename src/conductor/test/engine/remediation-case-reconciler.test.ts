@@ -288,7 +288,9 @@ describe('remediation case reconciler', () => {
       recordedAt: RECORDED_AT,
       generateId: () => 'must-not-mint',
       attemptedCaseIds: ['case-A'],
-      transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-A', liveSourceIds: ['testQuality:finding-1'] }]]),
+      transfersByCaseRef: new Map([
+        ['remainder', { predecessorCaseId: 'case-A', liveSourceIds: ['testQuality:finding-1'] }],
+      ]),
     });
 
     if (!replay.ok) throw new Error(replay.reason);

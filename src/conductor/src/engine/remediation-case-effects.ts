@@ -489,7 +489,9 @@ export async function applyBuildReviewActionEffects(input: {
     // A transferred successor emits a durable retry grant below. Validate its
     // lap before publishing a work order or charging the ledger, otherwise a
     // store-level event rejection strands an already-applied reservation.
-    const hasTransferredSuccessor = pending.some((record) => transferredPredecessorId(state.cases, record) !== undefined);
+    const hasTransferredSuccessor = pending.some(
+      (record) => transferredPredecessorId(state.cases, record) !== undefined,
+    );
     const transferredGrantLapId = input.lapId?.trim();
     if (hasTransferredSuccessor && !transferredGrantLapId) {
       return { value: { ok: false as const, reason: 'transferred successor requires a non-empty lap id' } };

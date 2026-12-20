@@ -400,9 +400,7 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
         const acceptedSourceIds = input.effectiveAcceptedSourceIds ?? new Set<string>();
         const transferReplay = (): RemediationCaseRecord | undefined => {
           const successor = transferredBuildReviewReplay(state.cases, transfer.predecessorCaseId, sources);
-          return successor &&
-            !claimed.has(successor.id) &&
-            !referencedExisting.has(predecessor.id)
+          return successor && !claimed.has(successor.id) && !referencedExisting.has(predecessor.id)
             ? successor
             : undefined;
         };
@@ -455,7 +453,9 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
               priority: caseRow.priority,
               rationale: caseRow.rationale,
               confidence: caseRow.confidence,
-              ...(caseRow.adjudicatedSeverity === undefined ? {} : { adjudicatedSeverity: caseRow.adjudicatedSeverity }),
+              ...(caseRow.adjudicatedSeverity === undefined
+                ? {}
+                : { adjudicatedSeverity: caseRow.adjudicatedSeverity }),
               resolution: 'open',
               sources: sources.map((source) => ({
                 sourceId: source.sourceId,
