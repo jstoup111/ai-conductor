@@ -95,7 +95,11 @@ describe('resume ownership', () => {
         fs: {
           readFile: async (path: string) => {
             const value = files.get(path.replace('/worktree/', ''));
-            if (value === undefined) throw new Error(`ENOENT ${path}`);
+            if (value === undefined) {
+              const error = new Error(`ENOENT ${path}`) as NodeJS.ErrnoException;
+              error.code = 'ENOENT';
+              throw error;
+            }
             return value;
           },
           writeFile: async (path: string, value: string) => {
