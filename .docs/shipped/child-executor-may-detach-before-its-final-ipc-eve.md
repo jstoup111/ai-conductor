@@ -4,6 +4,19 @@ spec_hash: 08ba87af0e5651192795b25c558ab0d8b16ea336ea033b0fe72c7851b8ea425e
 pr: https://github.com/jstoup111/ai-conductor/pull/3864
 shipped: 2026-12-20
 engine_version: 20261220T121855Z-8ad4a1e4d6db
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "No story criterion covers outcome messages; the criteria cover only feature events. Dispatch results and death-attribution events can change, which is visible to the operator. The change directly serves the plan intent, though: messages the child sent before exit were being lost and should be drained. It is the same defect class, applied to the outcome message."
+    accepted: false
+    authority: engine
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-2
+    summary: "This is fail-closed hardening that the plan did not list. It became necessary because the drain keeps the attachment alive after exit, so late projection decisions and teardown failures can now occur. It serves S1.3 and S1.4, which require collection exactly once and nothing leaked or received afterwards."
+    accepted: false
+    authority: engine
 ---
 
 ## Cost
