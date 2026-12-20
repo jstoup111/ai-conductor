@@ -1071,7 +1071,14 @@ type ConductorEventBody =
       /** Present when a proposed case-store transition was refused without corrupting persisted history. */
       rejectedTransition?: {
         readonly invariant:
-          'source-linked-by-multiple-cases' | 'duplicate-case-id' | 'duplicate-effect-id' | 'invalid-next-state';
+          | 'source-linked-by-multiple-cases'
+          | 'duplicate-case-id'
+          | 'duplicate-effect-id'
+          | 'dangling-transfer-target'
+          | 'transfer-cycle'
+          | 'duplicate-transfer-owner'
+          | 'missing-transfer-backlink'
+          | 'invalid-next-state';
         readonly caseIds: readonly string[];
         readonly sourceIds: readonly string[];
       };

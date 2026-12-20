@@ -24,6 +24,7 @@ import type {
   RemediationCaseRecord,
   RemediationCaseStoreFilesystem,
   RemediationCaseStoreState,
+  RemediationCaseTransitionViolation,
 } from '../../src/engine/remediation-case-store.js';
 import type { ConductStateLease } from '../../src/engine/conduct-state-lease.js';
 
@@ -907,43 +908,61 @@ describe('remediation case store', () => {
 
   // Covers: S2.3, task:2
   it('refuses dangling cyclic duplicate-owner and missing-backlink transfers while loading legacy rows', async () => {
-    const predecessor = (id: string, successorId: string): RemediationCaseRecord => ({
+    const predecessor = (id: string, successorId?: string): RemediationCaseRecord => ({
       ...CURRENT_CASE_STATE.cases[0],
       id,
       resolution: 'resolved',
-      transferredTo: successorId,
+      ...(successorId === undefined ? {} : { transferredTo: successorId }),
       sources: [{ ...CURRENT_CASE_STATE.cases[0].sources[0], sourceId: `testQuality:${id}` }],
       effect: { id: `effect-${id}`, kind: 'action', status: 'applied', workOrderId: `order-${id}` },
     });
-    const successor = (id: string, predecessors: readonly string[]): RemediationCaseRecord => ({
+    const successor: RemediationCaseRecord = {
       ...CURRENT_CASE_STATE.cases[0],
-      id,
-      recurrenceOf: predecessors,
-      sources: [{ ...CURRENT_CASE_STATE.cases[0].sources[0], sourceId: `testQuality:${id}` }],
-      effect: { id: `effect-${id}`, kind: 'action', status: 'reserved' },
-    });
-    const malformedStates: RemediationCaseStoreState[] = [
-      { ...CURRENT_CASE_STATE, cases: [predecessor('case-a', 'missing')] },
-      { ...CURRENT_CASE_STATE, cases: [predecessor('case-a', 'case-b'), successor('case-b', [])] },
-      {
-        ...CURRENT_CASE_STATE,
-        cases: [
-          { ...predecessor('case-a', 'case-b'), recurrenceOf: ['case-b'] },
-          { ...predecessor('case-b', 'case-a'), recurrenceOf: ['case-a'] },
-        ],
-      },
-      {
-        ...CURRENT_CASE_STATE,
-        cases: [
-          predecessor('case-a', 'case-c'),
-          predecessor('case-b', 'case-c'),
-          successor('case-c', ['case-a', 'case-b']),
-        ],
-      },
+      id: 'case-successor',
+      recurrenceOf: ['case-predecessor'],
+      sources: [{ ...CURRENT_CASE_STATE.cases[0].sources[0], sourceId: 'testQuality:case-successor' }],
+      effect: { id: 'effect-successor', kind: 'action', status: 'reserved' },
+    };
+    const state = {
+      ...CURRENT_CASE_STATE,
+      cases: [predecessor('case-predecessor', 'case-successor'), successor, predecessor('case-spare')],
+    };
+
+    const valid = createTrackedFilesystem(`${JSON.stringify(state)}\n`);
+    await expect(
+      new RemediationCaseStore('/project', FEATURE, { filesystem: valid.filesystem, lock: IMMEDIATE_LEASE }).read(),
+    ).resolves.toEqual({ ok: true, state });
+    expect(valid.writes).toEqual([]);
+
+    const malformedStates: readonly (readonly [
+      string,
+      RemediationCaseStoreState,
+      RemediationCaseTransitionViolation['invariant'],
+    ])[] = [
+      [
+        'dangling target',
+        { ...state, cases: [{ ...state.cases[0], transferredTo: 'missing' }, ...state.cases.slice(1)] },
+        'dangling-transfer-target',
+      ],
+      [
+        'cycle',
+        { ...state, cases: [state.cases[0], { ...successor, transferredTo: 'case-predecessor' }, state.cases[2]] },
+        'transfer-cycle',
+      ],
+      [
+        'duplicate owner',
+        { ...state, cases: [...state.cases.slice(0, 2), { ...state.cases[2], transferredTo: 'case-successor' }] },
+        'duplicate-transfer-owner',
+      ],
+      [
+        'missing backlink',
+        { ...state, cases: [state.cases[0], { ...successor, recurrenceOf: ['case-spare'] }, state.cases[2]] },
+        'missing-transfer-backlink',
+      ],
     ];
 
-    for (const state of malformedStates) {
-      const tracked = createTrackedFilesystem(`${JSON.stringify(state)}\n`);
+    for (const [_description, malformedState, invariant] of malformedStates) {
+      const tracked = createTrackedFilesystem(`${JSON.stringify(malformedState)}\n`);
       await expect(
         new RemediationCaseStore('/project', FEATURE, {
           filesystem: tracked.filesystem,
@@ -951,6 +970,19 @@ describe('remediation case store', () => {
         }).read(),
       ).resolves.toEqual({ ok: false, reason: 'malformed-state' });
       expect({ writes: tracked.writes, renames: tracked.renames }).toEqual({ writes: [], renames: [] });
+
+      const transition = createTrackedFilesystem(`${JSON.stringify(state)}\n`);
+      await expect(
+        new RemediationCaseStore('/project', FEATURE, {
+          filesystem: transition.filesystem,
+          lock: IMMEDIATE_LEASE,
+        }).mutate(async () => ({ value: 'rejected' as const, nextState: malformedState })),
+      ).resolves.toEqual({
+        ok: false,
+        reason: 'rejected-transition',
+        violation: expect.objectContaining({ invariant }),
+      });
+      expect({ writes: transition.writes, renames: transition.renames }).toEqual({ writes: [], renames: [] });
     }
 
     const legacy = createTrackedFilesystem(`${JSON.stringify(CURRENT_CASE_STATE)}\n`);

@@ -595,7 +595,14 @@ export type RemediationCaseStoreFailureReason =
 /** The invariant that refused a proposed next case-store state. */
 export interface RemediationCaseTransitionViolation {
   readonly invariant:
-    'source-linked-by-multiple-cases' | 'duplicate-case-id' | 'duplicate-effect-id' | 'invalid-next-state';
+    | 'source-linked-by-multiple-cases'
+    | 'duplicate-case-id'
+    | 'duplicate-effect-id'
+    | 'dangling-transfer-target'
+    | 'transfer-cycle'
+    | 'duplicate-transfer-owner'
+    | 'missing-transfer-backlink'
+    | 'invalid-next-state';
   readonly caseIds: readonly string[];
   readonly sourceIds: readonly string[];
 }
@@ -1576,23 +1583,6 @@ function parseBuildReviewCases(value: unknown):
     cases.push(record);
   }
   const byId = new Map(cases.map((record) => [record.id, record]));
-  const successorOwners = new Map<string, string>();
-  for (const predecessor of cases) {
-    if (predecessor.transferredTo === undefined) continue;
-    const successor = byId.get(predecessor.transferredTo);
-    if (
-      successor === undefined ||
-      predecessor.resolution !== 'resolved' ||
-      predecessor.disposition !== 'act' ||
-      predecessor.effect.kind !== 'action' ||
-      predecessor.effect.status !== 'applied' ||
-      (successor.disposition !== 'act' && successor.disposition !== 'defer' && successor.disposition !== 'refute') ||
-      transferredPredecessorId(cases, successor) !== predecessor.id ||
-      successorOwners.has(successor.id)
-    )
-      return { ok: false, reason: 'malformed-state' };
-    successorOwners.set(successor.id, predecessor.id);
-  }
   const visiting = new Set<string>();
   const visited = new Set<string>();
   const visitTransfer = (id: string): boolean => {
@@ -1605,7 +1595,47 @@ function parseBuildReviewCases(value: unknown):
     visited.add(id);
     return true;
   };
-  if (!cases.every((record) => visitTransfer(record.id))) return { ok: false, reason: 'malformed-state' };
+  if (!cases.every((record) => visitTransfer(record.id)))
+    return {
+      ok: false,
+      reason: 'malformed-state',
+      violation: { invariant: 'transfer-cycle', caseIds: [], sourceIds: [] },
+    };
+  const successorOwners = new Map<string, string>();
+  for (const predecessor of cases) {
+    if (predecessor.transferredTo === undefined) continue;
+    const successor = byId.get(predecessor.transferredTo);
+    if (successor === undefined)
+      return {
+        ok: false,
+        reason: 'malformed-state',
+        violation: { invariant: 'dangling-transfer-target', caseIds: [predecessor.id], sourceIds: [] },
+      };
+    if (successorOwners.has(successor.id))
+      return {
+        ok: false,
+        reason: 'malformed-state',
+        violation: {
+          invariant: 'duplicate-transfer-owner',
+          caseIds: [successorOwners.get(successor.id)!, predecessor.id],
+          sourceIds: [],
+        },
+      };
+    if (
+      predecessor.resolution !== 'resolved' ||
+      predecessor.disposition !== 'act' ||
+      predecessor.effect.kind !== 'action' ||
+      predecessor.effect.status !== 'applied' ||
+      (successor.disposition !== 'act' && successor.disposition !== 'defer' && successor.disposition !== 'refute') ||
+      transferredPredecessorId(cases, successor) !== predecessor.id
+    )
+      return {
+        ok: false,
+        reason: 'malformed-state',
+        violation: { invariant: 'missing-transfer-backlink', caseIds: [predecessor.id, successor.id], sourceIds: [] },
+      };
+    successorOwners.set(successor.id, predecessor.id);
+  }
   return { ok: true, cases };
 }
 
