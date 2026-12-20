@@ -137,8 +137,11 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
       // meter host; records only follow feature events, which are sent after
       // the confirmation.
       const pendingMeterMessages: Array<Extract<ExecutorMessage, { kind: 'meter' }>> = [];
+      // A projection decision can arrive after close (a late child message).
+      // Close has already released everything it knows about, so nothing
+      // acquired afterwards would ever be released: refuse it.
       const attachSupervisorVisualizer = () => {
-        if (detachFeatureOtelVisualizer || otelProjectionAccepted || engineVersionId === undefined) return;
+        if (detached || detachFeatureOtelVisualizer || otelProjectionAccepted || engineVersionId === undefined) return;
         detachFeatureOtelVisualizer = deps.attachFeatureOtelVisualizer?.(
           {
             slug,
@@ -151,7 +154,7 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
         );
       };
       const confirmOtelProjection = () => {
-        if (!deps.instrumentHost) return false;
+        if (detached || !deps.instrumentHost) return false;
         otelProjectionAccepted = true;
         deps.acceptedChildren?.add(slug);
         meterHandler = deps.instrumentHost.forDispatch(slug);

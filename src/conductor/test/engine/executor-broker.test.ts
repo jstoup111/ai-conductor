@@ -136,6 +136,34 @@ describe('executor broker', () => {
     expect(meterHandler.handle).toHaveBeenCalledWith(instrument);
   });
 
+  it('acquires no projection resources from a decision that arrives after close', async () => {
+    const channel = pair();
+    const acceptedChildren = new Set<string>();
+    const attachFeatureOtelVisualizer = vi.fn(() => () => {});
+    const instrumentHost = { forDispatch: vi.fn(() => ({ handle: vi.fn(), close: vi.fn() })) };
+    const broker = createExecutorBroker({
+      rateLimitEpisode: createRateLimitEpisode({ now: () => 1_000 }),
+      providerAvailability: createProviderAvailability({ now: () => 1_000 }),
+      worktreeLifecycle: new WorktreeLifecycleQueue(),
+      rootEvents: new ConductorEventEmitter(),
+      featureLogFor: () => () => {},
+      attachFeatureOtelVisualizer,
+      instrumentHost: instrumentHost as never,
+      acceptedChildren,
+    });
+    const attachment = broker.attach('feature', channel.supervisor, {
+      engineVersionId: '20261019T120000Z-aaaaaaaaaaaa' as never,
+    });
+    await attachment.close();
+
+    expect(attachment.confirmOtelProjection?.()).toBe(false);
+    attachment.useSupervisorOtel?.();
+
+    expect(acceptedChildren).not.toContain('feature');
+    expect(instrumentHost.forDispatch).not.toHaveBeenCalled();
+    expect(attachFeatureOtelVisualizer).not.toHaveBeenCalled();
+  });
+
   it.each(['token-unavailable', 'identity-read-failed', 'worktree-write-failed', 'resolver-absent'] as const)(
     'relays a child %s co-author skip once on its feature bus',
     (reason) => {
