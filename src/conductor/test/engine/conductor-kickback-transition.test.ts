@@ -3,6 +3,7 @@ import { access, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execa } from 'execa';
 
 import { buildOutcomeRung, Conductor, type StepRunner } from '../../src/engine/conductor.js';
 import { dispatchKickbackBudgetCommand } from '../../src/engine/kickback-budget-cli.js';
@@ -803,6 +804,54 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     await expect(readFile(join(dir, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
       'Findings (prd_audit): S1.1, S1.2',
     );
+  });
+
+  // Covers: rem-prd-audit-rem-S1.1-review-revision, rem-prd-audit-rem-S2.1-admission-coverage
+  it('spends one verified PRD repair after only the engine plan-record commit', async () => {
+    await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+    await execa('git', ['config', 'user.email', 'fixture@example.test'], { cwd: dir });
+    await execa('git', ['config', 'user.name', 'Fixture'], { cwd: dir });
+    await mkdir(join(dir, '.ai-conductor'), { recursive: true });
+    await writeFile(join(dir, '.ai-conductor', 'config.yml'), 'verified_repair_extension:\n  enabled: true\n');
+    await writeFile(join(dir, 'reviewed'), 'reviewed\n');
+    await execa('git', ['add', 'reviewed'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'reviewed revision'], { cwd: dir });
+    const reviewedRevision = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout;
+    await writeFile(join(dir, 'plan-record'), 'engine-owned\n');
+    await execa('git', ['add', 'plan-record'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'chore(plan): record appended remediation tasks'], { cwd: dir });
+    await persistPrdAuditVerdict(
+      dir,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 3 }, criterionId: 'S1.3', grade: 'FIXABLE',
+              evidence: 'C remains', rationale: 'C remains', requirementAssociations: [], evidenceTaskIds: ['rem-1'], ownerTaskId: 'rem-1',
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [], recordedDispositions: [],
+      },
+      { attemptId: 'review', codeStamp: reviewedRevision },
+    );
+    const prior = {
+      version: 1 as const, featureId: 'transition', repairId: 'prior', reviewedRevision: 'a'.repeat(40),
+      gates: { prd_audit: { provenance: '.pipeline/prd-audit.json', findings: [{ reference: 'S1.1', summary: 'A' }] } },
+    };
+    const { build } = await runBuild(
+      {
+        receiptId: 'receipt', taskIds: ['rem-1'], charges: { prd_audit: { laps: 1, growth: 0 } },
+        baseline: { version: 1, featureId: 'transition', repairId: 'receipt', reviewedRevision, gates: { prd_audit: { provenance: '.pipeline/prd-audit.json', findings: [{ reference: 'S1.3', summary: 'C remains' }] } } },
+        verifiedRepair: { featureId: 'transition', repairId: 'prior', reviewedRevision: prior.reviewedRevision, closedReferences: ['S1.1'], outstandingReferences: ['S1.3'] },
+      },
+      { version: 1, previousRepair: prior, gates: { prd_audit: entry(1) }, growth: { authored: 4, added: 0, byGate: {} } },
+    );
+    expect(build).toHaveBeenCalledOnce();
+    await expect(readKickbackLedger(dir)).resolves.toMatchObject({ verifiedRepairGrant: { admissionRevision: reviewedRevision } });
   });
 
   it.each([

@@ -5924,9 +5924,29 @@ export class Conductor {
     }> => {
       const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
       if (!policy.enabled) return {};
-      const reviewedRevision = await currentCommitSha(this.projectRoot).catch(() => undefined);
       const featureId = state.feature_desc ?? this.featureSlug ?? this.featureDesc;
-      if (!featureId || !reviewedRevision) return {};
+      if (!featureId) return {};
+      // planRemediation has already recorded any appended plan tasks by the
+      // time this runs.  Do not use HEAD here: the verdict's code stamp (and,
+      // for a re-review, comparison identity) is the checkout the reviewer
+      // actually examined.
+      const asBuiltVerdict = charges.architecture_review_as_built === undefined
+        ? undefined
+        : await readAsBuiltVerdict(this.projectRoot);
+      const reviewedRevisions = [
+        charges.prd_audit === undefined
+          ? undefined
+          : prdAuditVerdict?.verifiedRepairComparison?.identity.reviewedRevision ?? prdAuditVerdict?.codeStamp,
+        charges.architecture_review_as_built === undefined || asBuiltVerdict?.kind !== 'present'
+          ? undefined
+          : asBuiltVerdict.value.verifiedRepairComparison?.identity.reviewedRevision ?? asBuiltVerdict.value.codeStamp,
+      ].filter((revision): revision is string => revision !== undefined && revision !== null);
+      const reviewedRevision = reviewedRevisions[0];
+      if (
+        reviewedRevision === undefined ||
+        reviewedRevisions.some((revision) => revision !== reviewedRevision)
+      )
+        return {};
       const gates: VerifiedRepairEvidence['gates'] = {};
       if (charges.prd_audit !== undefined && prdAuditVerdict !== undefined) {
         gates.prd_audit = {
@@ -5937,11 +5957,10 @@ export class Conductor {
         };
       }
       if (charges.architecture_review_as_built !== undefined) {
-        const verdict = await readAsBuiltVerdict(this.projectRoot);
-        if (verdict.kind === 'present' && verdict.value.verdict.verdict === 'BLOCKED') {
+        if (asBuiltVerdict?.kind === 'present' && asBuiltVerdict.value.verdict.verdict === 'BLOCKED') {
           gates.architecture_review_as_built = {
             provenance: AS_BUILT_VERDICT_PATH,
-            findings: verdict.value.verdict.findings.map((finding) => ({
+            findings: asBuiltVerdict.value.verdict.findings.map((finding) => ({
               reference: finding.id,
               summary: finding.summary,
             })),
@@ -6000,7 +6019,7 @@ export class Conductor {
       } else if (charges.prd_audit !== undefined)
         comparisons.push({ gate: 'prd_audit', closed: [], outstanding: [], comparison: 'missing' });
       if (charges.architecture_review_as_built !== undefined) {
-        const verdict = await readAsBuiltVerdict(this.projectRoot);
+        const verdict = asBuiltVerdict ?? { kind: 'absent' as const };
         const previous = prior.evidence.gates.architecture_review_as_built;
         if (
           previous !== undefined &&
@@ -13413,12 +13432,33 @@ export class Conductor {
             const admissionEvidenceIsCurrent = async (input: {
               readonly baseline: VerifiedRepairEvidence;
               readonly charges: readonly ('prd_audit' | 'architecture_review_as_built')[];
+              readonly reviewedBranch?: string;
             }): Promise<boolean> => {
               // This check runs inside the settlement lease.  The frozen
               // admission is evidence for a candidate, not authority to spend
               // after its reviewed revision or verdict has changed.
-              const revision = await currentCommitSha(this.projectRoot).catch(() => undefined);
-              if (revision !== input.baseline.reviewedRevision) return false;
+              const git = makeGitRunner(this.projectRoot);
+              const revisionResult = await git([
+                'rev-parse',
+                input.reviewedBranch === undefined ? 'HEAD' : `refs/heads/${input.reviewedBranch}`,
+              ]).catch(() => undefined);
+              const revision = revisionResult?.exitCode === 0 ? revisionResult.stdout.trim() : undefined;
+              if (revision === undefined || revision === '') return false;
+              if (revision !== input.baseline.reviewedRevision) {
+                // An appended remediation plan is the only engine-owned
+                // movement permitted between review and BUILD admission.
+                const [subject, parent] = await Promise.all([
+                  git(['show', '-s', '--format=%s', revision]).catch(() => undefined),
+                  git(['rev-parse', `${revision}^`]).catch(() => undefined),
+                ]);
+                if (
+                  subject?.exitCode !== 0 ||
+                  subject.stdout.trim() !== 'chore(plan): record appended remediation tasks' ||
+                  parent?.exitCode !== 0 ||
+                  parent.stdout.trim() !== input.baseline.reviewedRevision
+                )
+                  return false;
+              }
               const sameFindings = (
                 expected: readonly { readonly reference: string; readonly summary: string }[],
                 current: readonly { readonly reference: string; readonly summary: string }[],
@@ -13475,10 +13515,17 @@ export class Conductor {
               readonly charges: readonly ('prd_audit' | 'architecture_review_as_built')[];
               readonly taskIds: readonly string[];
               readonly settlementId: string;
+              readonly reviewedBranch?: string;
             }): Promise<VerifiedRepairGrant | undefined> => {
               const pendingVerifiedRepair = input.verifiedRepair;
               if (pendingVerifiedRepair === undefined || input.baseline === undefined) return undefined;
-              if (!(await admissionEvidenceIsCurrent({ baseline: input.baseline, charges: input.charges })))
+              if (
+                !(await admissionEvidenceIsCurrent({
+                  baseline: input.baseline,
+                  charges: input.charges,
+                  ...(input.reviewedBranch === undefined ? {} : { reviewedBranch: input.reviewedBranch }),
+                }))
+              )
                 return undefined;
               const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
               const baseline = input.ledger.previousRepair;
@@ -13542,6 +13589,7 @@ export class Conductor {
                       ...Object.values(record.allocation).flatMap((allocation) => allocation.remTaskIds),
                     ].sort(),
                     settlementId,
+                    reviewedBranch: leafBranchFor(slug),
                   }),
               });
               switch (routed.kind) {
