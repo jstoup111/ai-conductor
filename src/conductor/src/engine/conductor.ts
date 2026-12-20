@@ -5294,14 +5294,24 @@ export class Conductor {
           git: this.prdAuditGit(),
         });
         const [casesNow, decisionsNow] = await Promise.all([caseStore.read(), decisionStore.read()]);
+        const authorityNow = await resolveAuthority();
         assessedSnapshotStale =
           reportNow.kind !== 'present' ||
           JSON.stringify({ judgment: reportNow.value.judgment, diagnostics: reportNow.value.diagnostics }) !==
             typedSnapshot ||
-          (await resolveAuthority()).fingerprint !== authority.fingerprint ||
+          authorityNow.fingerprint !== authority.fingerprint ||
           !casesNow.ok ||
           JSON.stringify(casesNow.state) !== JSON.stringify(cases.state) ||
           JSON.stringify(decisionsNow) !== JSON.stringify(decisions);
+        // Routing must consume the same rechecked authority that admitted
+        // publication, never the snapshot from before the provider await.
+        if (!assessedSnapshotStale) {
+          currentPolicyAuthority = authorityNow.evidence.map((item) => ({
+            sourceId: item.sourceId,
+            revision: item.revision,
+            passage: item.passage,
+          }));
+        }
         if (assessedSnapshotStale)
           for (const finding of eligible)
             pendingPolicyReasons.set(

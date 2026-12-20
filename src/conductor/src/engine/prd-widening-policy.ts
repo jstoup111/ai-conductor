@@ -36,8 +36,12 @@ export type PolicyEvaluation =
  * an automatic acceptance.
  */
 export function classifyPrdPolicyClause(passage: string): PolicyRule['kind'] {
-  if (/\b(must not exceed|shall not exceed|maximum)\b/i.test(passage)) return 'ceiling';
-  if (/\b(prohibited|shall not|must not)\b/i.test(passage)) return 'prohibition';
+  // Test qualified negatives before general prohibitions: "may not exceed"
+  // constrains a quantity, it does not prohibit the behavior altogether.
+  if (/\b(?:must|shall|may)\s+not\s+exceed\b|\bmay\b(?:(?![.;\n]).)*?\bup\s+to\s+\d+\b|\bmaximum\b/i.test(passage))
+    return 'ceiling';
+  if (/\b(prohibited|shall not|must not|may not|must never)\b|\b(?:not permitted|not allowed)\b/i.test(passage))
+    return 'prohibition';
   if (/\b(not|never|no|nor|cannot|without)\b|n't\b|\d/i.test(passage)) return 'unclassified';
   if (/\b(must|shall)\b/i.test(passage)) return 'requirement';
   if (/\b(may|permitted|allowed)\b/i.test(passage)) return 'permission';

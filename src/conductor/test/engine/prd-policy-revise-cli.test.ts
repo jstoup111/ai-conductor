@@ -8,7 +8,7 @@ import {
   dispatchPrdPolicyReviseCommand,
   detectPrdPolicyReviseCommand,
 } from '../../src/engine/prd-policy-revise-cli.js';
-import { policyFindingIdentity } from '../../src/engine/accepted-widenings.js';
+import { AcceptedWideningDecisionStore, policyFindingIdentity } from '../../src/engine/accepted-widenings.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -17,7 +17,7 @@ afterEach(async () => {
   );
 });
 
-async function history(feature = 'feature', automaticOffer: boolean = true) {
+async function history(feature = 'feature', automaticOffer: boolean = true, authority: 'accept' | 'refuse' = 'accept') {
   const root = await mkdtemp(join(tmpdir(), 'prd-policy-revise-'));
   roots.push(root);
   await mkdir(join(root, '.pipeline'), { recursive: true });
@@ -31,7 +31,7 @@ async function history(feature = 'feature', automaticOffer: boolean = true) {
           id: 'automatic',
           revision: 1,
           criterion: 'NC.1',
-          authority: 'accept',
+          authority,
           rationale: 'policy',
           operator: 'ai-conductor-policy-engine',
           actor: 'policy',
@@ -172,9 +172,35 @@ describe('prd-policy-revise CLI', () => {
     expect(stored.decisions[1]).toMatchObject({
       authority: 'refuse',
       operator: 'operator',
-      offerEntryId: 'case',
       originalCaseId: 'case',
       supersedes: { id: 'automatic', revision: 1 },
+    });
+    expect(stored.decisions[1].offerEntryId).toBeUndefined();
+    // The exceptional row remains valid when the store is subsequently read;
+    // this is not merely an append-time relaxation.
+    await expect(
+      new AcceptedWideningDecisionStore(root, { version: 1, repository: 'repo', feature: 'feature' }).read(),
+    ).resolves.toMatchObject({ kind: 'valid', state: { decisions: [expect.any(Object), expect.any(Object)] } });
+  });
+
+  it('reverses an offerless automatic refusal to acceptance without manufacturing offer provenance', async () => {
+    const root = await history('feature', false, 'refuse');
+    const command = detectPrdPolicyReviseCommand([
+      'node', 'bin', 'prd-policy-revise', '--feature', 'feature', '--decision', 'automatic', '--revision', '1',
+      '--outcome', 'accept', '--rationale', 'operator reversal',
+    ])!;
+    expect(
+      await dispatchPrdPolicyReviseCommand(command, {
+        isInteractive: () => true,
+        resolveWorktree: async () => root,
+        resolveOperator: async () => 'operator',
+        resolveFeature: async () => ({ version: 'v1', repository: 'repo', feature: 'feature' }),
+      }),
+    ).toBe(0);
+    const read = await new AcceptedWideningDecisionStore(root, { version: 1, repository: 'repo', feature: 'feature' }).read();
+    expect(read).toMatchObject({
+      kind: 'valid',
+      state: { decisions: [expect.objectContaining({ authority: 'refuse' }), expect.objectContaining({ authority: 'accept' })] },
     });
   });
 });

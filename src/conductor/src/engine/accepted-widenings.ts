@@ -385,7 +385,14 @@ function hasValidDecisionRelationships(decisions: readonly AcceptedWideningDecis
       !prior ||
       decision.supersedes.id !== prior.id ||
       decision.supersedes.revision !== prior.revision ||
-      (prior.actor !== 'policy' && decision.originalSource !== undefined && decision.offerEntryId === undefined)
+      // A policy NC decision is deliberately recorded without an offer id.
+      // Its human reversal may retain that shape, but only for that exact
+      // policy case.  A human-on-human revision still needs immutable offer
+      // provenance.
+      (decision.actor !== 'policy' &&
+        decision.originalSource !== undefined &&
+        decision.offerEntryId === undefined &&
+        (prior.actor !== 'policy' || !sameDecisionCase(prior, decision)))
     )
       return false;
   }
@@ -450,7 +457,7 @@ function parseDecisionRow(
     (hasSource && (!originalSource || !boundedDecisionString(value.originalCaseId, MAX_DECISION_REFERENCE_LENGTH))) ||
     (hasLegacyRow && !legacyRow) ||
     (hasOffer && !hasSource) ||
-    (hasSupersedes && (!supersedes || (!isPolicy && hasSource && !hasOffer))) ||
+    (hasSupersedes && !supersedes) ||
     (isPolicy && !policy)
   )
     return undefined;

@@ -15,12 +15,11 @@ describe('PRD widening policy', () => {
   it('derives ceiling semantics from the controlling passage before negative forms', () => {
     expect(classifyPrdPolicyClause('The plan must not exceed 10 tasks.')).toBe('ceiling');
     expect(classifyPrdPolicyClause('The plan shall not exceed 10 tasks.')).toBe('ceiling');
+    expect(classifyPrdPolicyClause('The plan may not exceed 10 tasks.')).toBe('ceiling');
+    expect(classifyPrdPolicyClause('The plan may use up to 10 tasks.')).toBe('ceiling');
     expect(classifyPrdPolicyClause('Exporting raw diagnostics must not occur.')).toBe('prohibition');
   });
   it.each([
-    'The allowance may not exceed 10 tasks.',
-    'The plan may use up to 10 tasks.',
-    'Raw diagnostics may not be exported.',
     "Raw diagnostics can't be exported.",
     'Exports are never allowed.',
   ])('fails closed instead of granting permission for unrecognized limiting wording: %s', (passage) => {
@@ -28,6 +27,28 @@ describe('PRD widening policy', () => {
   });
   it('keeps a plainly worded grant as a permission', () => {
     expect(classifyPrdPolicyClause('Operators may export raw diagnostics.')).toBe('permission');
+  });
+  it('refuses an explicitly prohibited export without banning local display', () => {
+    const prohibition = {
+      id: 'no-export',
+      kind: classifyPrdPolicyClause('Raw diagnostics may not be exported.'),
+      subject: 'export diagnostics',
+      scope: 'setting',
+      passage: 'Raw diagnostics may not be exported.',
+    };
+    expect(prohibition.kind).toBe('prohibition');
+    expect(
+      evaluatePrdWideningPolicy(
+        { subject: 'export diagnostics', scope: 'setting', behaviors: ['export diagnostics'] },
+        [prohibition],
+      ),
+    ).toMatchObject({ kind: 'refuse', rule: prohibition });
+    expect(
+      evaluatePrdWideningPolicy(
+        { subject: 'local display', scope: 'setting', behaviors: ['local display'] },
+        [prohibition],
+      ),
+    ).toMatchObject({ kind: 'pending' });
   });
   it('leaves a finding pending when an unclassified clause applies alongside a permission', () => {
     const permission = {
@@ -88,6 +109,20 @@ describe('PRD widening policy', () => {
         [ceiling],
       ),
     ).toMatchObject({ kind: 'pending' });
+  });
+  it.each([
+    ['The allowance may not exceed 10 tasks.', 20, 'tasks', 'refuse'],
+    ['The plan may use up to 10 tasks.', 20, 'tasks', 'refuse'],
+    ['The allowance may not exceed 10 tasks.', 10, 'tasks', 'pending'],
+    ['The allowance may not exceed 10 tasks.', 20, 'minutes', 'pending'],
+  ] as const)('applies limiting wording %s at %s %s', (passage, proposed, unit, kind) => {
+    const rule = {
+      id: 'limit', kind: classifyPrdPolicyClause(passage), subject: 'task allowance', scope: 'setting', passage, limit: 10,
+      unit: 'tasks',
+    };
+    expect(
+      evaluatePrdWideningPolicy({ subject: 'task allowance', scope: 'setting', behaviors: [], proposed, unit }, [rule]),
+    ).toMatchObject({ kind });
   });
   it('treats singular and plural units as the same canonical authority', () => {
     expect(

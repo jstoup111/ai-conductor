@@ -13,10 +13,19 @@ export function extractProposedPolicyQuantity(
   subject?: string,
 ): { proposed: number; unit: string } | undefined {
   const subjectText = subject?.trim().toLowerCase();
-  // Applicability has already selected the behavior. Do not re-find that
-  // possibly multi-sentence text after splitting punctuation.
-  if (subjectText && !text.toLowerCase().includes(subjectText)) return undefined;
-  const scope = text;
+  // Applicability selects a behavior, not an entire reviewer finding.  A
+  // compound finding can carry unrelated quantities, so isolate the one
+  // fragment which names the matched behavior.  More than one matching
+  // fragment is ambiguous and must remain pending.
+  const fragments = text
+    .split(/\s*(?:;|\band\b)\s*/i)
+    .map((fragment) => fragment.trim())
+    .filter(Boolean);
+  const matched = subjectText
+    ? fragments.filter((fragment) => fragment.toLowerCase().includes(subjectText))
+    : fragments;
+  if (matched.length !== 1) return undefined;
+  const scope = matched[0];
   if (!scope) return undefined;
   const values = [...scope.matchAll(/(?<![\d.])(\d+)(?!\.\d)(?:\s*-\s*|\s+)(tasks?|minutes?|hours?|items?)\b/gi)]
     .map((match) => ({ proposed: Number(match[1]), unit: normalizePolicyUnit(match[2]) }))

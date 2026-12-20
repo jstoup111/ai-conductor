@@ -150,7 +150,7 @@ export async function resolveCurrentPolicyAuthority(input: {
         // Withdrawal can only be disproved from the current trusted artifact.
         // A deleted or unreadable artifact leaves the grant unverifiable; it
         // never lets historical authority survive.
-        if (trustedContent === undefined && !successor) {
+        if (trustedContent === undefined) {
           setAside.push(`Policy authority cannot be verified: current trusted ${path} is unavailable.`);
           return undefined;
         }
