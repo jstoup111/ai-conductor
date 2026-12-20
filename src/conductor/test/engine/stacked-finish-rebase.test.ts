@@ -288,6 +288,7 @@ const OBSERVED = [
 ] as const;
 
 describe('FINISH rebase step on a stacked feature (real local Git)', () => {
+  // Covers: task:rem-prd-audit-R7.1, task:rem-prd-audit-R7.2
   it('refuses active leaf work before the finish-time rebase moves HEAD', async () => {
     const subject = await stackedFixture();
     const head = await subject.git(['rev-parse', 'HEAD']);

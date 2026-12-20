@@ -96,6 +96,7 @@ describe('deferred routed leaf publication guard', () => {
     });
   });
 
+  // Covers: task:rem-prd-audit-R7.3
   it('refuses an unreadable routed round before any publication effect', async () => {
     const remoteWrite = vi.fn(async () => ({ stdout: '' }));
     seams.hasDurableChildState.mockResolvedValue(true);

@@ -675,6 +675,7 @@ describe('routed exit (real local Git)', () => {
     expect(updateTransactions(recorded.calls).join('\n')).not.toContain('"built"');
   });
 
+  // Covers: task:rem-prd-audit-R4.3
   it('cleans a matching leftover marker once when the host has already settled', async () => {
     const subject = await fixture(true);
     await replaceRoute(subject, (record) => ({ ...record, hosts: { ...record.hosts, [host]: 'restacked' } }));

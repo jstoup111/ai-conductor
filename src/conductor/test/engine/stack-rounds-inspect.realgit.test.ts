@@ -59,6 +59,7 @@ async function writeBlob(subject: Awaited<ReturnType<typeof fixture>>, value: st
 }
 
 describe('stack rounds inspection (real local Git)', () => {
+  // Covers: task:rem-prd-audit-R5.2
   it('describes and renders every routed round, marker, and wedged predecessor without writes', async () => {
     const subject = await fixture();
     const beforeRefs = await routeRefs(subject);

@@ -186,6 +186,7 @@ describe('stack preflight routing', () => {
     await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  // Covers: task:rem-as-built-R1.6
   it('resumes a lower host in leaf mode when its closure differs from the frozen leaf pin', async () => {
     const subject = await routedHostFixture('repairing');
     const leafTip = (await subject.git(['rev-parse', `refs/heads/${leafBranchFor('demo')}`])).stdout.trim();
@@ -279,6 +280,7 @@ describe('stack preflight routing', () => {
     }
   });
 
+  // Covers: task:rem-prd-audit-R4.2, task:rem-prd-audit-R6.1, task:rem-prd-audit-R6.2
   it('defers a due base refresh for an admitted round before reconciliation navigates to build', async () => {
     const subject = await fixture();
     const child = parseChildId(1)!;

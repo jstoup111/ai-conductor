@@ -148,6 +148,7 @@ function entered(subject: Awaited<ReturnType<typeof fixture>>, git: GitRunner = 
 }
 
 describe('leaf execution entry target', () => {
+  // Covers: task:rem-prd-audit-R1.2
   // Covers: task:1
   it('pins a non-leaf host to the leaf branch and tip when the admitted route executes on leaf', async () => {
     const subject = await fixture();
@@ -214,6 +215,7 @@ describe('routed entry ownership', () => {
 });
 
 describe('routed entry marker agreement', () => {
+  // Covers: task:rem-prd-audit-R2.2
   it('refuses a route and marker execution mismatch before writing an entry pin', async () => {
     const subject = await fixture();
     const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
@@ -939,7 +941,7 @@ describe('routed host region entry (real local Git)', () => {
     ).toBe(false);
   });
 
-  // Covers: task:48
+  // Covers: task:48, task:rem-prd-audit-R1.5
   it('pins the closed host base before switching and restages only its region', async () => {
     const subject = await fixture();
     const calls: Array<{ readonly args: readonly string[]; readonly input?: string }> = [];
@@ -1285,7 +1287,7 @@ describe('routed host region entry (real local Git)', () => {
     await expect(readRouteRecord(subject.repo, 'demo', roundId)).resolves.toMatchObject({ blob: stored.blob });
   });
 
-  // Covers: task:50
+  // Covers: task:50, task:rem-prd-audit-R1.3
   it('halts an admitted host on a conflicting frozen block without allocating a second id', async () => {
     const subject = await fixture();
     await subject.git(['switch', 'feat/c1/demo']);
@@ -1353,7 +1355,7 @@ describe('routed host region entry (real local Git)', () => {
     await expect(readFile(join(subject.repo, planPath), 'utf8')).resolves.toContain('### Task rem-prd-audit-T1:');
   });
 
-  // Covers: task:47
+  // Covers: task:47, task:rem-prd-audit-R1.4
   it('converges after every durable region-entry boundary without duplicating frozen tasks', async () => {
     const resumeAfter = async (boundary: 'pin' | 'append' | 'seed' | 'repairing') => {
       const subject = await fixture();
