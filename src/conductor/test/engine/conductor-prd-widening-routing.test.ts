@@ -228,6 +228,47 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     expect(human.kind).toBe('record');
   });
 
+  it('keeps the unsupported third policy finding pending while preserving a permitted notice and 10-to-20 refusal', () => {
+    const policy = (criterion: string, findingText: string, authority: 'accept' | 'refuse'): AcceptedWideningPolicyDecision => ({
+      id: `policy-${criterion}`,
+      criterion,
+      authority,
+      rationale: authority === 'accept' ? 'The local notice is permitted.' : '20 tasks exceeds the 10-task ceiling.',
+      operator: 'ai-conductor-policy-engine',
+      revision: 1,
+      actor: 'policy',
+      origin: 'explicit-policy',
+      finding: findingText,
+      findingId: policyFindingIdentity(criterion, findingText),
+      evidence: {
+        sourceId: authority === 'accept' ? 'notice-plan' : 'limit-plan',
+        revision: 'base',
+        passage: authority === 'accept' ? 'May display the local notice.' : 'Must not exceed 10 tasks.',
+        scope: 'prd-audit',
+      },
+    });
+    const notice = 'Display the local notice.';
+    const breach = 'Increase task allowance from 10 tasks to 20 tasks.';
+    const unsupported = 'Add an unsupported startup banner.';
+    const route = routeTypedPrdAuditOverScope(
+      { prd: 'present', findings: [finding('S1.1', notice), finding('S1.2', breach), finding('S1.3', unsupported)], rejectedRows: [] },
+      relation(['S1.1', 'S1.2', 'S1.3']),
+      [policy('S1.1', notice, 'accept'), policy('S1.2', breach, 'refuse')],
+      [],
+      undefined,
+      [
+        { sourceId: 'notice-plan', revision: 'base', passage: 'May display the local notice.' },
+        { sourceId: 'limit-plan', revision: 'base', passage: 'Must not exceed 10 tasks.' },
+      ],
+    );
+    if (route.kind !== 'halt') throw new Error(`expected pending halt, got ${route.kind}`);
+    expect(route.findings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ criterion: 'S1.1', decision: 'accept', accepted: true }),
+      expect.objectContaining({ criterion: 'S1.2', decision: 'refuse', accepted: false }),
+    ]));
+    expect(route.undecided).toEqual([expect.objectContaining({ criterion: 'S1.3' })]);
+  });
+
   it('halts with persistence-failed when a refused NC decision lacks its snapshot', () => {
     const ncEvidence = 'The original user-visible widening.';
     const ncId = prdWideningSourceId({ criterion: 'NC.1', grade: 'OVER_SCOPE', evidence: ncEvidence, prdIds: [] });
