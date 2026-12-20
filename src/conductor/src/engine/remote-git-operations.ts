@@ -75,6 +75,12 @@ export type RemoteGitExecutionResult =
       readonly target?: RemoteGitDestination;
       /** Present for the published-stack refusal so FINISH can name positions. */
       readonly members?: readonly Pick<PublicationMember, 'position'>[];
+      readonly active?: {
+        readonly roundId: string;
+        readonly host: number;
+        readonly owner: number;
+        readonly base: string;
+      };
       readonly deferred?: {
         readonly roundId: string;
         readonly host: number;
@@ -206,7 +212,13 @@ async function guardPublishedStackPushes(
   | {
       readonly kind: 'refuse';
       readonly members: readonly Pick<PublicationMember, 'position'>[];
-      readonly reason?: 'deferred-leaf-placement' | 'unreadable-route-record';
+      readonly reason?: 'active-leaf-work' | 'deferred-leaf-placement' | 'unreadable-route-record';
+      readonly active?: {
+        readonly roundId: string;
+        readonly host: number;
+        readonly owner: number;
+        readonly base: string;
+      };
       readonly deferred?: {
         readonly roundId: string;
         readonly host: number;
@@ -271,8 +283,14 @@ async function guardPublishedStackPushes(
     if (deferred.kind !== 'none') {
       return {
         kind: 'refuse',
-        members: deferred.kind === 'deferred' ? [{ position: deferred.host }] : [],
-        reason: deferred.kind === 'deferred' ? 'deferred-leaf-placement' : 'unreadable-route-record',
+        members: deferred.kind === 'deferred' || deferred.kind === 'active' ? [{ position: deferred.host }] : [],
+        reason:
+          deferred.kind === 'active'
+            ? 'active-leaf-work'
+            : deferred.kind === 'deferred'
+              ? 'deferred-leaf-placement'
+              : 'unreadable-route-record',
+        ...(deferred.kind === 'active' ? { active: deferred } : {}),
         ...(deferred.kind === 'deferred' ? { deferred } : {}),
       };
     }
@@ -443,6 +461,7 @@ export async function executeRemoteGit(
       reason: guarded.reason ?? 'stack-tip-mismatch',
       target: resolution.targets[0],
       members: guarded.members,
+      ...(guarded.active === undefined ? {} : { active: guarded.active }),
       ...(guarded.deferred === undefined ? {} : { deferred: guarded.deferred }),
     };
   }

@@ -24,12 +24,13 @@ import { createRoutedConductStateStore } from '../conduct-state-store.js';
 import type { ChildId } from '../child-context.js';
 import { childBranchFor, leafBranchFor } from '../feature-branch-identity.js';
 import { makeGitRunner, type GitRunner } from '../rebase.js';
-import { switchToChild, type ChildLifecycleTarget } from '../child-lifecycle.js';
+import { switchToChild, type ActiveChildLifecycleTarget } from '../child-lifecycle.js';
 import type { StateMutation } from '../conduct-state-store.js';
 import { readRestackJournal } from '../restack/restack-journal.js';
 import { grantRoutedRepairCredit } from './round-receipt.js';
 import { resolveGitRef } from './git-ref-resolver.js';
 import {
+  readRepairMarker,
   readRevalidationQueue,
   readRouteRecord,
   routingFenceOpen,
@@ -902,7 +903,7 @@ export async function resolveHostEntryTarget(
   host: ChildId,
   execution: RouteExecution = 'host',
 ): Promise<
-  | { readonly target: ChildLifecycleTarget; readonly pinnedBase: CommitSha; readonly tree: CommitSha }
+  | { readonly target: ActiveChildLifecycleTarget; readonly pinnedBase: CommitSha; readonly tree: CommitSha }
   | { readonly detail: string }
 > {
   let closure: CommitSha | undefined;
@@ -917,7 +918,9 @@ export async function resolveHostEntryTarget(
   } catch {
     return { detail: `cannot resolve host ${host} closure` };
   }
-  const isLeaf = execution === 'leaf' || closure === undefined;
+  // Execution selects the checkout branch; it must not rewrite the host's
+  // logical leaf identity.  Region/gate ownership remains with this host.
+  const isLeaf = closure === undefined;
   const resolvedBase =
     execution === 'leaf'
       ? await resolveGitRef(git, `refs/heads/${leafBranchFor(slug)}`)
@@ -927,15 +930,24 @@ export async function resolveHostEntryTarget(
   const resolvedTree = await resolveGitRef(git, `${pinnedBase}^{tree}`);
   if (typeof resolvedTree !== 'string') return { detail: `cannot resolve tree for host ${host} base ${pinnedBase}` };
   const tree = resolvedTree;
-  if (isLeaf) return { target: { child: host, position: host, branch: leafBranchFor(slug) }, pinnedBase, tree };
+  if (isLeaf) return { target: { child: host, position: host, isLeaf: true, branch: leafBranchFor(slug) }, pinnedBase, tree };
   const branch = childBranchFor(slug, host);
   if (!branch.ok) return { detail: branch.reason };
-  return { target: { child: host, position: host, branch: branch.branch }, pinnedBase, tree };
+  return {
+    target: {
+      child: host,
+      position: host,
+      isLeaf: false,
+      branch: execution === 'leaf' ? leafBranchFor(slug) : branch.branch,
+    },
+    pinnedBase,
+    tree,
+  };
 }
 
 async function verifyOrSwitch(
   input: EnterHostRegionInput,
-  target: ChildLifecycleTarget,
+  target: ActiveChildLifecycleTarget,
   git: GitRunner,
 ): Promise<{ readonly kind: 'completed' } | { readonly kind: 'refused'; readonly detail: string }> {
   try {
@@ -1065,7 +1077,7 @@ export type PinHostEntryResult =
   | {
       readonly kind: 'pinned';
       readonly stored: Awaited<ReturnType<typeof readRouteRecord>> & { readonly kind: 'record' };
-      readonly target: ChildLifecycleTarget;
+      readonly target: ActiveChildLifecycleTarget;
       readonly pinnedBase: CommitSha;
     }
   | { readonly kind: 'refused'; readonly detail: string };
@@ -1088,10 +1100,12 @@ export async function pinHostEntry(
   // its established completion-derived no-op path, which has no hosted item.
   const owner = (() => {
     if (stored.record.execution !== 'leaf') return undefined;
-    const owners = [...new Set(stored.record.items.filter((item) => item.host === host).map((item) => item.owner))];
+    const hostedItems = stored.record.items.filter((item) => item.host === host);
+    const owners = [...new Set(hostedItems.map((item) => item.owner))];
     if (owners.length === 1) return owners[0]!;
     const candidates = owners.length === 0 ? '[]' : `[${owners.join(', ')}]`;
-    return `routing host ${host} requires exactly one routed owner; candidates ${candidates}`;
+    const findingIds = `[${hostedItems.map((item) => item.findingId).join(', ')}]`;
+    return `routing host ${host} requires exactly one routed owner; findingIds ${findingIds}; candidates ${candidates}`;
   })();
   if (typeof owner === 'string') return { kind: 'refused', detail: owner };
   let current = stored;
@@ -1280,6 +1294,21 @@ export async function enterHostRegion(input: EnterHostRegionInput): Promise<Ente
   // crash, even once its outbox event has been drained.
   if (isDerivedAlreadyCompleteHost(stored.record, input.host)) {
     return { kind: 'derived-already-complete', detail: 'persisted derived-already-complete settle' };
+  }
+
+  // The marker is the dispatch-time counterpart of the durable route. Its
+  // frozen mode must agree before pinning or switching branches.
+  const marker = await readRepairMarker(input.worktree, input.slug, { git });
+  if (marker.kind !== 'marker' || marker.marker.roundId !== input.roundId || marker.marker.host !== input.host) {
+    return { kind: 'refused', detail: `routing round ${input.roundId} host ${input.host} repair marker is unavailable or belongs to another host` };
+  }
+  if (marker.marker.execution !== stored.record.execution) {
+    return {
+      kind: 'refused',
+      detail:
+        `routing route/marker execution mismatch for round ${input.roundId} host ${input.host}: ` +
+        `route ${stored.record.execution ?? 'legacy-host'} marker ${marker.marker.execution ?? 'legacy-host'}`,
+    };
   }
 
   const pinned = await pinHostEntry(input.worktree, input.slug, stored, input.host, git);

@@ -154,13 +154,27 @@ describe('leaf execution entry target', () => {
     const leafTip = (await subject.git(['rev-parse', leafBranchFor('demo')])).stdout.trim();
 
     await expect(resolveHostEntryTarget(subject.git, 'demo', subject.host, 'leaf')).resolves.toMatchObject({
-      target: { child: subject.host, position: subject.host, branch: leafBranchFor('demo') },
+      target: { child: subject.host, position: subject.host, isLeaf: false, branch: leafBranchFor('demo') },
       pinnedBase: leafTip,
     });
   });
 });
 
 describe('routed entry ownership', () => {
+  it('refuses entry with an explicit empty owner and affected item set before writing a pin', async () => {
+    const subject = await fixture();
+    const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (stored.kind !== 'record') throw new Error('route record unavailable');
+    const leafRecord = { ...stored, record: { ...stored.record, execution: 'leaf' as const, items: [] } };
+
+    await expect(pinHostEntry(subject.repo, 'demo', leafRecord, subject.host, subject.git)).resolves.toMatchObject({
+      kind: 'refused',
+      detail: expect.stringContaining('findingIds []'),
+    });
+    const after = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    expect(after.kind === 'record' ? after.record.entry : undefined).toBeUndefined();
+  });
+
   it('refuses entry when a host has no unique routed owner', async () => {
     const subject = await fixture();
     const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
@@ -192,6 +206,33 @@ describe('routed entry ownership', () => {
       kind: 'refused',
       detail: expect.stringContaining('exactly one routed owner'),
     });
+    await expect(pinHostEntry(subject.repo, 'demo', changed, subject.host, subject.git)).resolves.toMatchObject({
+      kind: 'refused',
+      detail: expect.stringContaining('findingIds ['),
+    });
+  });
+});
+
+describe('routed entry marker agreement', () => {
+  it('refuses a route and marker execution mismatch before writing an entry pin', async () => {
+    const subject = await fixture();
+    const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (stored.kind !== 'record') throw new Error('route record unavailable');
+    await expect(
+      writeRoutingTransaction(
+        subject.repo,
+        'demo',
+        [{ kind: 'update-record', previous: stored, record: { ...stored.record, execution: 'leaf' } }],
+        { git: subject.git },
+      ),
+    ).resolves.toMatchObject({ kind: 'updated' });
+
+    await expect(entered(subject)).resolves.toMatchObject({
+      kind: 'refused',
+      detail: expect.stringContaining('route/marker execution mismatch'),
+    });
+    const after = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    expect(after.kind === 'record' ? after.record.entry : undefined).toBeUndefined();
   });
 });
 

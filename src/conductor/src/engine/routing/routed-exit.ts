@@ -203,7 +203,14 @@ export async function advanceRound(
     slug,
     [
       { kind: 'update-record', previous: stored, record },
-      { kind: 'create-marker', marker: { host: next.host, roundId: stored.record.roundId } },
+      {
+        kind: 'create-marker',
+        marker: {
+          host: next.host,
+          roundId: stored.record.roundId,
+          ...(stored.record.execution === undefined ? {} : { execution: stored.record.execution }),
+        },
+      },
     ],
     { git },
   );
@@ -505,7 +512,27 @@ export async function requestRoutedExit(input: RequestRoutedExitInput): Promise<
   const stored = await readRouteRecord(input.worktree, input.slug, input.roundId, { git });
   if (stored.kind !== 'record') return halted(`routed exit host ${input.host}: route record is unavailable`);
   const state = stored.record.hosts[input.host];
-  if (state === 'restacked' || state === 'done') return { kind: 'noop' };
+  if (state === 'restacked' || state === 'done') {
+    // A crash after the durable done transition but before marker cleanup must
+    // be replay-safe.  Delete only the exact marker for this settled host;
+    // a successor marker remains authoritative and is never consumed here.
+    const leftover = await readRepairMarker(input.worktree, input.slug, { git });
+    if (
+      leftover.kind === 'marker' &&
+      leftover.marker.host === input.host &&
+      leftover.marker.roundId === input.roundId
+    ) {
+      const wrote = await writeRoutingTransaction(
+        input.worktree,
+        input.slug,
+        [{ kind: 'delete-marker', old: leftover.blob }],
+        { git },
+      );
+      if (wrote.kind !== 'updated')
+        return halted(`routed exit host ${input.host}: settled marker cleanup ${wrote.kind}`);
+    }
+    return { kind: 'noop' };
+  }
   if (state !== 'repairing' && state !== 'built')
     return halted(`routed exit host ${input.host}: host is not repairing or built`);
 

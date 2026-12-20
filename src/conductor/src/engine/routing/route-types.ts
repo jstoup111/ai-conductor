@@ -459,6 +459,8 @@ export function validatedReroute(record: RouteRecord): ValidatedReroute | undefi
 export interface RepairMarker {
   readonly host: ChildId;
   readonly roundId: RoundId;
+  /** Frozen execution selection for newly admitted routes; absent is legacy host execution. */
+  readonly execution?: RouteExecution;
 }
 
 export interface RevalidationQueueEntry {
@@ -1251,7 +1253,14 @@ export function parseRepairMarker(blob: string): RepairMarker | undefined {
   if (!value) return undefined;
   const host = parseChild(value.host);
   const roundId = typeof value.roundId === 'string' ? parseRoundId(value.roundId) : undefined;
-  return host && roundId ? { host, roundId } : undefined;
+  const execution =
+    value.execution === undefined
+      ? undefined
+      : value.execution === 'host' || value.execution === 'leaf'
+        ? value.execution
+        : undefined;
+  if (!host || !roundId || (value.execution !== undefined && execution === undefined)) return undefined;
+  return { host, roundId, ...(execution === undefined ? {} : { execution }) };
 }
 
 /** Parses the durable revalidation queue and its at-least-once event outbox. */

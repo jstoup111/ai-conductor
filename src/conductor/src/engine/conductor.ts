@@ -291,6 +291,7 @@ import { changedPathsByPosition, resolveCitedPaths, selectHost } from './routing
 import {
   admitRound,
   checkRoundAdmissionFence,
+  deferredLeafWork,
   diagnoseAffectedRounds,
   exitRoutedHostAndReconcile,
   recordRoundStall,
@@ -21129,6 +21130,17 @@ export class Conductor {
       if (await publishedStackRefusal(this.projectRoot, stackSlug, { git })) {
         await this.events.emit(emitRestackRefused({ reason: 'published-stack' }));
         return { success: true };
+      }
+      // This is the first mutation boundary of FINISH.  Do not allow the
+      // finish-time rebase to rewrite an entered or deferred leaf execution
+      // branch; a later remote-push fence cannot undo that local rewrite.
+      const leafWork = await deferredLeafWork(this.projectRoot, stackSlug, { git });
+      if (leafWork.kind !== 'none') {
+        const detail =
+          leafWork.kind === 'unreadable'
+            ? `routed leaf work is unreadable${leafWork.roundId ? ` for round ${leafWork.roundId}` : ''} (#3860)`
+            : `routed leaf work blocks finish rebase: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+        return { success: false, output: detail };
       }
       const preflight = await this.stackPreflight({
         worktree: this.projectRoot,

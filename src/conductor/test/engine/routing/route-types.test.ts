@@ -451,6 +451,12 @@ describe('routed repair durable record parsers', () => {
   // Covers: task:28
   it('parses valid repair markers and revalidation queues', () => {
     expect(parseRepairMarker(JSON.stringify({ host: 2, roundId: 'r1' }))).toEqual({ host: 2, roundId: 'r1' });
+    expect(parseRepairMarker(JSON.stringify({ host: 2, roundId: 'r1', execution: 'leaf' }))).toEqual({
+      host: 2,
+      roundId: 'r1',
+      execution: 'leaf',
+    });
+    expect(parseRepairMarker(JSON.stringify({ host: 2, roundId: 'r1', execution: 'other' }))).toBeUndefined();
     expect(
       parseRevalidationQueueRecord(
         JSON.stringify({

@@ -52,6 +52,14 @@ export type DeferredLeafWork =
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable'; readonly roundId?: RoundId }
   | {
+      /** An entered leaf host has unresolved history even before exit records an interval. */
+      readonly kind: 'active';
+      readonly roundId: RoundId;
+      readonly host: ChildId;
+      readonly owner: ChildId;
+      readonly base: string;
+    }
+  | {
       readonly kind: 'deferred';
       readonly roundId: RoundId;
       readonly host: ChildId;
@@ -78,6 +86,17 @@ export async function deferredLeafWork(
     if (!roundId) return { kind: 'unreadable' };
     const stored = await readRouteRecord(worktree, slug, roundId, { git });
     if (stored.kind !== 'record') return { kind: 'unreadable', roundId };
+    // An entered leaf-mode host has not yet recorded a completed interval, but
+    // publishing its execution branch would still expose unplaced work.
+    if (stored.record.execution === 'leaf' && stored.record.entry?.owner !== undefined) {
+      return {
+        kind: 'active',
+        roundId,
+        host: stored.record.entry.host,
+        owner: stored.record.entry.owner,
+        base: stored.record.entry.pinnedBase,
+      };
+    }
     const interval = Object.values(stored.record.deferred ?? {})[0];
     if (interval) return { kind: 'deferred', roundId, ...interval };
   }
@@ -272,7 +291,10 @@ export async function admitRound(
     slug,
     [
       { kind: 'update-record', previous: stored, record: next },
-      { kind: 'create-marker', marker: { host: firstHost, roundId: record.roundId } },
+      {
+        kind: 'create-marker',
+        marker: { host: firstHost, roundId: record.roundId, ...(record.execution === undefined ? {} : { execution: record.execution }) },
+      },
     ],
     dependencies,
   );

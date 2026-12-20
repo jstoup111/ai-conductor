@@ -47,6 +47,7 @@ export type GithubOperationRefusalReason =
   | 'invalid-target'
   | 'invalid-payload'
   | 'stack-tip-mismatch'
+  | 'active-leaf-work'
   | 'deferred-leaf-placement'
   | 'unreadable-route-record'
   | 'unsupported-operation'

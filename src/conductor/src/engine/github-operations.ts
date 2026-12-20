@@ -397,6 +397,7 @@ export function githubOperationRefusalRemedy(reason: GithubOperationRefusalReaso
       return 'correct-operation-payload';
     case 'stack-tip-mismatch':
       return 'correct-operation-target';
+    case 'active-leaf-work':
     case 'deferred-leaf-placement':
     case 'unreadable-route-record':
       return 'correct-operation-target';

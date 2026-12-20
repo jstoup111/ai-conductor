@@ -7,7 +7,7 @@
 // `feat/daemon-demo`.  No remote exists (base resolves to local `main`), and
 // the step runner is a fake whose `run` is never reached.
 import { execFile as execFileCallback } from 'node:child_process';
-import { access, mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -24,6 +24,8 @@ import { readState, writeState } from '../../src/engine/state.js';
 import { readBaseAdvanceHistory, resolveBaseAdvanceForFailure } from '../../src/engine/test-suite-remediation.js';
 import type { ConductState, StepName } from '../../src/types/index.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { routeRecordRefFor } from '../../src/engine/routing/routing-refs.js';
+import { emptyUnsettledReceipt, parseRoundId, type RouteRecord } from '../../src/engine/routing/route-types.js';
 
 const publicationSeam = vi.hoisted(() => ({ forcePublishedStackRefusal: false }));
 
@@ -286,6 +288,40 @@ const OBSERVED = [
 ] as const;
 
 describe('FINISH rebase step on a stacked feature (real local Git)', () => {
+  it('refuses active leaf work before the finish-time rebase moves HEAD', async () => {
+    const subject = await stackedFixture();
+    const head = await subject.git(['rev-parse', 'HEAD']);
+    const tree = await subject.git(['rev-parse', 'HEAD^{tree}']);
+    const route: RouteRecord = {
+      roundId: parseRoundId('r1')!,
+      kind: 'audit',
+      phase: 'open',
+      execution: 'leaf',
+      items: [{ findingId: 'finding-1', kind: 'audit', owner: 1, host: 1, reason: 'repair', fallback: [] }],
+      allocation: { 1: { remTaskIds: ['rem-1'], blockBodies: ['### Task rem-1\n'] } },
+      hosts: { 1: 'repairing' },
+      currentHostIndex: 0,
+      receipt: emptyUnsettledReceipt(),
+      entry: { host: 1, owner: 1, pinnedBase: head as never, tree: tree as never },
+      outbox: [],
+    };
+    const fixturePath = join(subject.repo, '.route-fixture.json');
+    await writeFile(fixturePath, JSON.stringify(route));
+    const blob = await subject.git(['hash-object', '-w', fixturePath]);
+    await unlink(fixturePath);
+    await subject.git(['update-ref', routeRecordRefFor('demo', parseRoundId('r1')!), blob]);
+    await subject.advanceDefault('src/upstream.ts', 'export const upstream = 1;\n');
+    const before = await subject.git(['rev-parse', 'HEAD']);
+
+    const { result } = await runFinishRebaseStep(subject, new ConductorEventEmitter());
+
+    expect(result).toMatchObject({
+      success: false,
+      output: expect.stringContaining('round r1 host 1 owner 1'),
+    });
+    expect(await subject.git(['rev-parse', 'HEAD'])).toBe(before);
+  });
+
   // Covers: task:3
   it('halts after one dispatch when a published-stack refusal leaves a stale rebase verdict', async () => {
     const subject = await stackedFixture();

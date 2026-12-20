@@ -453,7 +453,15 @@ export async function rerouteRound(input: RerouteRoundInput): Promise<RerouteRou
     [
       { kind: 'create-pin', ref: rejectedRef, new: rejectedTip },
       { kind: 'update-branch', ref: sourceBranch, old: rejectedTip, new: resetTip },
-      { kind: 'replace-marker', previous: marker, marker: { roundId: input.roundId, host: input.to } },
+      {
+        kind: 'replace-marker',
+        previous: marker,
+        marker: {
+          roundId: input.roundId,
+          host: input.to,
+          ...(stored.record.execution === undefined ? {} : { execution: stored.record.execution }),
+        },
+      },
       { kind: 'update-record', previous: stored, record: next },
     ],
     { git },

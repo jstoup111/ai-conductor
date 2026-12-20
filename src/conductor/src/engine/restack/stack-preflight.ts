@@ -156,28 +156,17 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     return haltUnresolvableCursor(options, 'git-error', 'cannot inspect durable child state');
   if (!durable) return { kind: 'no-stack' };
 
-  // Routing-off stacks retain the ordinary restack/recovery path, but must
-  // never inspect routing refs while doing so.
+  // Placement debt is durable independently of the setting that admitted it.
+  // Do not stop here: reconciliation must still advance compatible leaf work
+  // and return it to the leaf.  The value is consumed only at a rewrite seam.
+  const deferredLeafHistory = await deferredLeafWork(options.worktree, options.slug, {
+    ...(options.git === undefined ? {} : { git: options.git }),
+  });
+
+  // Routing-off stacks retain the ordinary routing *admission* path, but a
+  // prior leaf interval still fences history rewrites below.
   const config = await loadConfig(options.worktree);
   const routingEnabled = config.ok && routingSettingOn(config.config);
-
-  if (routingEnabled) {
-    const deferred = await deferredLeafWork(options.worktree, options.slug, {
-      ...(options.git === undefined ? {} : { git: options.git }),
-    });
-    if (deferred.kind === 'unreadable') {
-      return {
-        kind: 'halted',
-        detail: `cannot inspect deferred routed leaf history${deferred.roundId ? ` for ${deferred.roundId}` : ''}`,
-      };
-    }
-    if (deferred.kind === 'deferred') {
-      return {
-        kind: 'halted',
-        detail: `deferred routed leaf history blocks restack: round ${deferred.roundId} host ${deferred.host} owner ${deferred.owner} range ${deferred.base}..${deferred.tip} (#3860)`,
-      };
-    }
-  }
 
   // Publication freezes new rewrites, not a resume which has no rewrite to
   // perform. A settled feature-repair journal may still be cleaned, but its
@@ -534,6 +523,22 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // routing must never silently replay it into a routed feature repair.
   if (marker?.kind === 'absent' && config.ok && routingEligible(cursor, config.config)) {
     return { kind: 'halted', detail: unlandedClosedChildCommitsHalt(options.slug, cursor.repairChildren).trimEnd() };
+  }
+
+  // Reconciliation above can safely move the cursor and reopen gates, but a
+  // restack or its base-refresh follow-on rewrites the recorded leaf range.
+  // Fence both even after an operator has turned the opt-in back off.
+  if (deferredLeafHistory.kind === 'unreadable') {
+    return {
+      kind: 'halted',
+      detail: `cannot inspect deferred routed leaf history${deferredLeafHistory.roundId ? ` for ${deferredLeafHistory.roundId}` : ''}`,
+    };
+  }
+  if (deferredLeafHistory.kind === 'deferred') {
+    return {
+      kind: 'halted',
+      detail: `deferred routed leaf history blocks restack: round ${deferredLeafHistory.roundId} host ${deferredLeafHistory.host} owner ${deferredLeafHistory.owner} range ${deferredLeafHistory.base}..${deferredLeafHistory.tip} (#3860)`,
+    };
   }
 
   // A re-kick asks for a base refresh, but when the default is already inside

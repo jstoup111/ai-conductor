@@ -675,12 +675,16 @@ describe('routed exit (real local Git)', () => {
     expect(updateTransactions(recorded.calls).join('\n')).not.toContain('"built"');
   });
 
-  it('is a write-free noop when the host has already been restacked', async () => {
+  it('cleans a matching leftover marker once when the host has already settled', async () => {
     const subject = await fixture(true);
     await replaceRoute(subject, (record) => ({ ...record, hosts: { ...record.hosts, [host]: 'restacked' } }));
     const recorded = recordingRunner(subject.gitRunner);
     await expect(requestRoutedExit({ worktree: subject.repo, slug: 'demo', roundId, host, git: recorded.git })).resolves.toEqual({ kind: 'noop' });
-    expect(updateTransactions(recorded.calls)).toEqual([]);
+    expect(updateTransactions(recorded.calls).join('\n')).toContain(`delete ${repairMarkerRefFor('demo')}`);
+    expect(await refExists(subject.gitRunner, repairMarkerRefFor('demo'))).toBe(false);
+    const afterCleanup = recordingRunner(subject.gitRunner);
+    await expect(requestRoutedExit({ worktree: subject.repo, slug: 'demo', roundId, host, git: afterCleanup.git })).resolves.toEqual({ kind: 'noop' });
+    expect(updateTransactions(afterCleanup.calls)).toEqual([]);
     expect(await refExists(subject.gitRunner, journalRefFor('demo'))).toBe(false);
   });
 

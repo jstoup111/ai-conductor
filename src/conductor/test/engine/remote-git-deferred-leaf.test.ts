@@ -113,4 +113,32 @@ describe('deferred routed leaf publication guard', () => {
 
     expect(remoteWrite).not.toHaveBeenCalled();
   });
+
+  it('blocks active leaf work before any remote write and retains its admission identity', async () => {
+    const remoteWrite = vi.fn(async () => ({ stdout: '' }));
+    seams.hasDurableChildState.mockResolvedValue(true);
+    seams.guardPublishedStackWrite.mockResolvedValue({ kind: 'not-published-stack' });
+    seams.deferredLeafWork.mockResolvedValue({
+      kind: 'active',
+      roundId: 'round-2',
+      host: 3,
+      owner: 1,
+      base: 'a'.repeat(40),
+    });
+
+    await expect(
+      executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/feat/daemon-demo'], {
+        cwd: '/fixture',
+        config,
+        runRemoteGit: remoteWrite,
+        mutation: mutation(),
+      }),
+    ).resolves.toMatchObject({
+      kind: 'refused',
+      reason: 'active-leaf-work',
+      members: [{ position: 3 }],
+      active: { roundId: 'round-2', host: 3, owner: 1, base: 'a'.repeat(40) },
+    });
+    expect(remoteWrite).not.toHaveBeenCalled();
+  });
 });

@@ -507,12 +507,20 @@ export async function openShipDraftPr(deps: OpenShipDraftPrDeps): Promise<OpenSh
       }
       if (
         pushed.kind === 'refused' &&
-        (pushed.reason === 'deferred-leaf-placement' || pushed.reason === 'unreadable-route-record')
+        (pushed.reason === 'active-leaf-work' ||
+          pushed.reason === 'deferred-leaf-placement' ||
+          pushed.reason === 'unreadable-route-record')
       ) {
+        const leafWork = pushed.reason === 'active-leaf-work' ? pushed.active : pushed.deferred;
+        const identity = leafWork
+          ? `round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${'tip' in leafWork ? `..${leafWork.tip}` : '..pending'}`
+          : undefined;
         const detail =
-          pushed.reason === 'deferred-leaf-placement'
-            ? 'durable routed-leaf work (#3860)'
-            : 'an unreadable routed round';
+          pushed.reason === 'active-leaf-work'
+            ? `active durable routed-leaf work${identity ? `: ${identity}` : ''} (#3860)`
+            : pushed.reason === 'deferred-leaf-placement'
+              ? `durable routed-leaf work${identity ? `: ${identity}` : ''} (#3860)`
+              : 'an unreadable routed round';
         return { outcome: 'push-failed', reason: `pending routed leaf placement: ${detail}` };
       }
       log(`[ship-draft-pr] push of ${branch} failed — no draft PR opened (advisory, build continues): ${reason}`);
