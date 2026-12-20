@@ -487,6 +487,47 @@ requirements as context for intent when a PRD exists (FR-7). Each finding carrie
 | `PLAN_GAP` | The criterion is unmet and no plan task owns the repair. | Halts for the operator when the unmet criterion is a happy-path scenario; for a negative-path or edge scenario it is recorded in the verdict and the shipped record and the feature may ship, unless operator configuration requires a halt (FR-14). |
 | `OVER_SCOPE` | Shipped behavior goes beyond the planned implementation, judged against intent — the PRD's Goals/Non-Goals and In/Out Scope when a PRD exists, otherwise the stories plus the plan's stated outcome (FR-9). | A widening within intent is self-accepted and recorded. A widening outside intent with no user-visible effect is recorded in the verdict and the shipped record and the feature ships. Every outside-visible finding is presented in one decision block. An explicit accept applies only through its immutable original source/case reference and a fresh relationship. A refusal remains blocking. When every blocking outside-visible finding is refused and no projection defect exists, a daemon run with `prd_audit` lap allowance left routes the refusals to `/remediate`, which must return removal/rework-only tasks bound to each decision (`rem-prd-audit-refusal-<decisionId>`); the tasks append to the plan and the feature kicks back to `build`, charged to the same `prd_audit` lap and growth caps as `FIXABLE`. Otherwise — a pending finding alongside the refusals, a non-daemon run, a spent lap, a malformed ledger, or an unusable or unbound plan — it halts as “refused — rework required”; a spent growth allowance at dispatch halts as `kickback-cap`. The refused decision block offers an explicit revision linked to that refusal, never an implicit acceptance. Legacy attributed evidence remains available for reconciliation, while malformed or unsupported legacy history stays visible and halts with recovery rather than being treated as absent. |
 
+#### Explicit policy decisions
+
+Before an outside-visible `OVER_SCOPE` finding reaches the operator, the engine applies explicit,
+independently approved policy to it. A determinative rule records the decision; anything else stays
+pending for the operator.
+
+- **Authority sources.** Only two sources count: an artifact the operator approved file by file in
+  the terminal artifact review, recorded in the main checkout's
+  [`.daemon/policy-approvals/<slug>.json`](../reference/artifacts.md#daemon), and a Composer-accepted
+  plan or policy artifact in `.docs/composer-runs/<slug>.json`. Both are read only from the merge base
+  of the feature `HEAD` and the default branch, so a branch cannot grant itself authority or edit the
+  evidence of a limit.
+- **Validity.** A grant is set aside when it is expired, superseded by a later approved revision,
+  withdrawn from the current trusted artifact, or has an approval history or lifetime condition that
+  cannot be verified. Every consumer — routing, the `prd_audit` completion check, and gap
+  classification — uses the same resolution. A recorded policy decision whose authority has since changed
+  authorizes nothing; the finding returns to pending until a fresh evaluation decides it.
+- **Applicability.** A schema-constrained provider judgement links each finding behavior to each rule
+  as `matches`, `mismatch`, or `uncertain`; it carries evidence only, never a disposition. An
+  `uncertain` link leaves the finding pending, and authority that changes during the assessment
+  discards it for re-evaluation.
+- **Outcomes.** A proposed quantity above an applicable ceiling in the same unit is refused; equality
+  is not a violation. Behavior that an explicit prohibition or unambiguous requirement forbids is
+  refused. A finding is accepted only when an explicit permission or accepted requirement covers every
+  behavior the finding describes. No applicable rule, conflicting ceilings, a cross-unit comparison,
+  wording the classifier does not recognize, or partial coverage leaves the finding pending.
+- **Precedence.** An existing operator decision for the same criterion or case is never replaced by an
+  automatic one. Each finding is decided independently: a review that mixes decided and pending
+  findings keeps the decisions and still halts for the pending ones.
+- **Recording.** The decision is appended to
+  [`.pipeline/accepted-widenings.json`](../reference/artifacts.md#sentinel-markers) attributed to
+  `ai-conductor-policy-engine` with the governing source, revision, passage, and rationale before it
+  takes effect. A failed write halts `over-scope`. A policy decision has the same consequences as an
+  operator decision, including refusal rework.
+- **Revision.** Reverse a recorded decision with
+  [`ai-conductor prd-policy-revise`](../reference/cli.md#ai-conductor-prd-policy-revise).
+
+Each observed finding emits
+[`prd_policy_finding_observed`](../reference/artifacts.md#pipelineeventsjsonl), and `--report` renders
+the automatic-resolution share and operator stops as **PRD Policy Coverage**.
+
 #### Prior-lap history
 
 Each `prd_audit` lap is recorded in

@@ -121,6 +121,7 @@ purpose-named engine module:
 | `remediation-hints.ts` | Remediation and retry hints, and remediation target selection. |
 | `remediation-task-append.ts` | `appendConductorRemediationTasks`. |
 | `prd-audit-routing.ts`, `as-built-routing.ts` | `prd_audit` and as-built finding routing. |
+| `prd-policy-authority.ts`, `prd-policy-evidence.ts`, `prd-policy-validity.ts`, `prd-policy-applicability.ts`, `prd-policy-quantity.ts`, `prd-widening-policy.ts`, `prd-policy-revise-cli.ts` | [Explicit policy decisions](../explanation/gates.md#explicit-policy-decisions) for `OVER_SCOPE` findings: trusted authority resolution and approval receipts, grant validity, the applicability contract, quantity extraction, rule evaluation, and the `prd-policy-revise` command. |
 | `prd-audit-history.ts` | `prd_audit` lap history: read, upsert laps and repairs, clear, and digest `.pipeline/prd-audit-history.json`. |
 | `build-review-halt-render.ts` | Operator-facing `build_review` halt text. |
 | `artifact-approvals.ts` | Artifact approval hashing and active-plan recording. |
