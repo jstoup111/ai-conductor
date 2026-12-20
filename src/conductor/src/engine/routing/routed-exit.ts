@@ -431,6 +431,7 @@ async function recordDeferredLeafInterval(
       [
         { kind: 'update-record', previous: stored, record: { ...done.record, entry: undefined } },
         { kind: 'delete-marker', old: marker.blob },
+        { kind: 'verify-ref', ref: leafRef, value: tip },
       ],
       { git },
     );
@@ -459,9 +460,8 @@ async function recordDeferredLeafInterval(
   const done = transitionHost(stored, input.host, 'done', { credit: false });
   if (done.kind !== 'updated') return halted(`routed exit host ${input.host}: cannot mark deferred leaf host done`);
   // Sampled history is only valid if the canonical leaf still names this tip
-  // at the same settlement boundary that deletes the marker.
-  const currentTip = await resolveGitRef(git, leafRef);
-  if (currentTip !== tip) return halted(`routed exit host ${input.host}: canonical leaf tip moved before settlement`);
+  // at the same settlement boundary that deletes the marker: the transaction
+  // fences the leaf ref, so a tip that moves after sampling fails the CAS.
   const record = {
     ...done.record,
     entry: undefined,
@@ -476,6 +476,7 @@ async function recordDeferredLeafInterval(
     [
       { kind: 'update-record', previous: stored, record },
       { kind: 'delete-marker', old: marker.blob },
+      { kind: 'verify-ref', ref: leafRef, value: tip },
     ],
     { git },
   );

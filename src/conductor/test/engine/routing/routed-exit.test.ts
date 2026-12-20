@@ -140,6 +140,8 @@ describe('host no-op evidence (real local Git)', () => {
 describe('leaf routed exit (real local Git)', () => {
   it('records a non-empty linear interval and settles without a restack', async () => {
     const subject = await fixture();
+    // A leaf-executed region settles only from the canonical leaf branch.
+    await subject.git(['checkout', '-qb', 'feat/daemon-demo']);
     await writeFile(join(subject.root, 'repair.txt'), 'leaf repair\n');
     await subject.git(['add', 'repair.txt']);
     await subject.git(['commit', '-qm', 'leaf repair']);
@@ -161,6 +163,41 @@ describe('leaf routed exit (real local Git)', () => {
       kind: 'record',
       record: { hosts: { [host]: 'done' }, deferred: { [host]: { host, owner: host } } },
     });
+  });
+
+  it('refuses to credit a sampled interval when the leaf moves before the settlement transaction commits', async () => {
+    const subject = await fixture();
+    // A leaf-executed region settles only from the canonical leaf branch.
+    await subject.git(['checkout', '-qb', 'feat/daemon-demo']);
+    await writeFile(join(subject.root, 'repair.txt'), 'leaf repair\n');
+    await subject.git(['add', 'repair.txt']);
+    await subject.git(['commit', '-qm', 'leaf repair']);
+    const record: RouteRecord = {
+      ...subject.stored.record,
+      execution: 'leaf',
+      entry: { ...subject.stored.record.entry!, owner: host },
+    };
+    await subject.git(['update-ref', routeRecordRefFor('demo', roundId), await writeBlob(subject.git, record)]);
+    const markerBlob = await writeBlob(subject.git, { host, roundId });
+    await subject.git(['update-ref', repairMarkerRefFor('demo'), markerBlob]);
+    const leafRef = (await subject.git(['symbolic-ref', '-q', 'HEAD'])).stdout.trim();
+    // A concurrent writer advances the leaf after every pre-transaction read.
+    const racingGit: typeof subject.git = async (args, options) => {
+      if (args[0] === 'update-ref' && args[1] === '--stdin') {
+        const head = (await subject.git(['rev-parse', 'HEAD'])).stdout.trim();
+        const tree = (await subject.git(['rev-parse', 'HEAD^{tree}'])).stdout.trim();
+        const moved = (await subject.git(['commit-tree', tree, '-p', head, '-m', 'concurrent'])).stdout.trim();
+        await subject.git(['update-ref', leafRef, moved]);
+      }
+      return subject.git(args, options);
+    };
+
+    await expect(
+      requestRoutedExit({ worktree: subject.root, slug: 'demo', roundId, host, git: racingGit }),
+    ).resolves.toMatchObject({ kind: 'halted' });
+    await expect(subject.git(['rev-parse', repairMarkerRefFor('demo')]).then((r) => r.stdout.trim())).resolves.toBe(
+      markerBlob,
+    );
   });
 });
 
