@@ -5335,8 +5335,10 @@ export class Conductor {
         const ceilingBehaviors = [
           ...new Set(
             links
-              .filter((link) =>
-                link.relation === 'matches' && baseRules.some((rule) => rule.id === link.ruleId && rule.kind === 'ceiling'),
+              .filter(
+                (link) =>
+                  link.relation === 'matches' &&
+                  baseRules.some((rule) => rule.id === link.ruleId && rule.kind === 'ceiling'),
               )
               .map((link) => link.behavior),
           ),
@@ -5348,8 +5350,7 @@ export class Conductor {
           numericCandidates.length === 1 ||
           (numericCandidates.length > 1 &&
             numericCandidates.every(
-              (value) =>
-                value.proposed === numericCandidates[0]!.proposed && value.unit === numericCandidates[0]!.unit,
+              (value) => value.proposed === numericCandidates[0]!.proposed && value.unit === numericCandidates[0]!.unit,
             ))
             ? numericCandidates[0]
             : undefined;

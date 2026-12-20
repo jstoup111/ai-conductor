@@ -229,7 +229,11 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
   });
 
   it('keeps the unsupported third policy finding pending while preserving a permitted notice and 10-to-20 refusal', () => {
-    const policy = (criterion: string, findingText: string, authority: 'accept' | 'refuse'): AcceptedWideningPolicyDecision => ({
+    const policy = (
+      criterion: string,
+      findingText: string,
+      authority: 'accept' | 'refuse',
+    ): AcceptedWideningPolicyDecision => ({
       id: `policy-${criterion}`,
       criterion,
       authority,
@@ -251,7 +255,11 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
     const breach = 'Increase task allowance from 10 tasks to 20 tasks.';
     const unsupported = 'Add an unsupported startup banner.';
     const route = routeTypedPrdAuditOverScope(
-      { prd: 'present', findings: [finding('S1.1', notice), finding('S1.2', breach), finding('S1.3', unsupported)], rejectedRows: [] },
+      {
+        prd: 'present',
+        findings: [finding('S1.1', notice), finding('S1.2', breach), finding('S1.3', unsupported)],
+        rejectedRows: [],
+      },
       relation(['S1.1', 'S1.2', 'S1.3']),
       [policy('S1.1', notice, 'accept'), policy('S1.2', breach, 'refuse')],
       [],
@@ -262,10 +270,12 @@ describe('routeTypedPrdAuditOverScope refusal projection', () => {
       ],
     );
     if (route.kind !== 'halt') throw new Error(`expected pending halt, got ${route.kind}`);
-    expect(route.findings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ criterion: 'S1.1', decision: 'accept', accepted: true }),
-      expect.objectContaining({ criterion: 'S1.2', decision: 'refuse', accepted: false }),
-    ]));
+    expect(route.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ criterion: 'S1.1', decision: 'accept', accepted: true }),
+        expect.objectContaining({ criterion: 'S1.2', decision: 'refuse', accepted: false }),
+      ]),
+    );
     expect(route.undecided).toEqual([expect.objectContaining({ criterion: 'S1.3' })]);
   });
 

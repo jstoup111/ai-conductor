@@ -186,8 +186,19 @@ describe('prd-policy-revise CLI', () => {
   it('reverses an offerless automatic refusal to acceptance without manufacturing offer provenance', async () => {
     const root = await history('feature', false, 'refuse');
     const command = detectPrdPolicyReviseCommand([
-      'node', 'bin', 'prd-policy-revise', '--feature', 'feature', '--decision', 'automatic', '--revision', '1',
-      '--outcome', 'accept', '--rationale', 'operator reversal',
+      'node',
+      'bin',
+      'prd-policy-revise',
+      '--feature',
+      'feature',
+      '--decision',
+      'automatic',
+      '--revision',
+      '1',
+      '--outcome',
+      'accept',
+      '--rationale',
+      'operator reversal',
     ])!;
     expect(
       await dispatchPrdPolicyReviseCommand(command, {
@@ -197,10 +208,16 @@ describe('prd-policy-revise CLI', () => {
         resolveFeature: async () => ({ version: 'v1', repository: 'repo', feature: 'feature' }),
       }),
     ).toBe(0);
-    const read = await new AcceptedWideningDecisionStore(root, { version: 1, repository: 'repo', feature: 'feature' }).read();
+    const read = await new AcceptedWideningDecisionStore(root, {
+      version: 1,
+      repository: 'repo',
+      feature: 'feature',
+    }).read();
     expect(read).toMatchObject({
       kind: 'valid',
-      state: { decisions: [expect.objectContaining({ authority: 'refuse' }), expect.objectContaining({ authority: 'accept' })] },
+      state: {
+        decisions: [expect.objectContaining({ authority: 'refuse' }), expect.objectContaining({ authority: 'accept' })],
+      },
     });
   });
 });
