@@ -202,17 +202,16 @@ describe('remediation case reconciler', () => {
     await store.mutate(async (state) => ({ value: null, nextState: { ...state, cases: [predecessor, exactOwner] } }));
 
     const result = await reconcileRemediationCases(store, {
-      graph: graph(
-        { ...ACTION_CASE, caseRef: 'remainder' },
-        [
-          { sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' },
-          { sourceId: 'also-required', outcome: 'acted', caseRef: 'remainder' },
-        ],
-      ),
+      graph: graph({ ...ACTION_CASE, caseRef: 'remainder' }, [
+        { sourceId: 'remaining', outcome: 'acted', caseRef: 'remainder' },
+        { sourceId: 'also-required', outcome: 'acted', caseRef: 'remainder' },
+      ]),
       recordedAt: RECORDED_AT,
       generateId: generatedIds('case-S', 'effect-S'),
       attemptedCaseIds: ['case-P'],
-      transfersByCaseRef: new Map([['remainder', { predecessorCaseId: 'case-P', liveSourceIds: ['remaining', 'also-required'] }]]),
+      transfersByCaseRef: new Map([
+        ['remainder', { predecessorCaseId: 'case-P', liveSourceIds: ['remaining', 'also-required'] }],
+      ]),
     });
 
     expect(result).toMatchObject({ ok: true });

@@ -438,10 +438,7 @@ function reconcileState(state: RemediationCaseStoreState, input: ReconcileRemedi
         // This is deliberately under the same lease as the successor reservation.
         // A coordinator-side preflight gives a useful halt, but a concurrent lap
         // may have consumed the last lineage slot since that read.
-        if (
-          replayedSuccessor === undefined &&
-          lineage.appliedAttempts >= BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT
-        ) {
+        if (replayedSuccessor === undefined && lineage.appliedAttempts >= BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT) {
           return {
             ok: false,
             reason: 'recurrence-limit',

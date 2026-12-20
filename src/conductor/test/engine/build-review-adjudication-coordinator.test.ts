@@ -5088,64 +5088,96 @@ describe('coordinateBuildReviewAdjudication', () => {
       feature,
       cases: [
         {
-          id: 'case-P', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
-          rationale: 'Repair both linked findings.', resolution: 'open',
+          id: 'case-P',
+          domain: 'build_review',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'Repair both linked findings.',
+          resolution: 'open',
           sources: [{ sourceId: predecessorSourceId, outcome: 'acted', recordedAt: '2026-12-18T00:00:00.000Z' }],
           effect: { id: 'effect-P', kind: 'action', status: 'applied', workOrderId: 'order-P' },
         },
         {
-          id: 'case-Q', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
-          rationale: 'The exact source retains independent ancestry.', resolution: 'resolved',
+          id: 'case-Q',
+          domain: 'build_review',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'The exact source retains independent ancestry.',
+          resolution: 'resolved',
           sources: [{ sourceId: exactOwnerSourceId, outcome: 'acted', recordedAt: '2026-12-18T00:00:00.000Z' }],
           effect: { id: 'effect-Q', kind: 'action', status: 'applied', workOrderId: 'order-Q' },
         },
       ],
     });
     await publishBuildReviewWorkOrder(root, {
-      version: 'v1', domain: 'build_review', feature, effectId: 'effect-P',
+      version: 'v1',
+      domain: 'build_review',
+      feature,
+      effectId: 'effect-P',
       cases: [{ caseId: 'case-P', priority: 'high', tasks: [{ title: 'Repair both linked findings' }] }],
     });
     await markBuildReviewWorkOrderAttempted(root, feature);
     const residual = (existingCaseId: string): RemediationCaseJudgement => ({
-      mode: 'case-v1', domain: 'build_review',
+      mode: 'case-v1',
+      domain: 'build_review',
       sourceOutcomes: [
         { sourceId: predecessorSourceId, outcome: 'acted', caseRef: 'combined-residual' },
         { sourceId: exactOwnerSourceId, outcome: 'acted', caseRef: 'combined-residual' },
       ],
-      cases: [{
-        caseRef: 'combined-residual', existingCaseId, disposition: 'act', priority: 'high', confidence: 'high',
-        rationale: 'The remaining repair spans both established owners.',
-        effect: { kind: 'action', route: 'build', tasks: [{ title: 'Repair the combined residual' }] },
-        reRaise: { kind: 'residual-gap', reason: 'The repair remains narrower but still spans both owners.' },
-      }],
+      cases: [
+        {
+          caseRef: 'combined-residual',
+          existingCaseId,
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'The remaining repair spans both established owners.',
+          effect: { kind: 'action', route: 'build', tasks: [{ title: 'Repair the combined residual' }] },
+          reRaise: { kind: 'residual-gap', reason: 'The repair remains narrower but still spans both owners.' },
+        },
+      ],
     });
     const events: RemediationCaseLifecycleEvent[] = [];
-    await expect(coordinateBuildReviewAdjudication({
-      ...input(root, async () => residual('case-P')),
-      aggregate: mixedAggregate,
-      generateId: (() => {
-        const ids = ['case-S', 'effect-S'];
-        return () => ids.shift()!;
-      })(),
-      emit: async (event) => { events.push(event); },
-    })).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-S'] } });
+    await expect(
+      coordinateBuildReviewAdjudication({
+        ...input(root, async () => residual('case-P')),
+        aggregate: mixedAggregate,
+        generateId: (() => {
+          const ids = ['case-S', 'effect-S'];
+          return () => ids.shift()!;
+        })(),
+        emit: async (event) => {
+          events.push(event);
+        },
+      }),
+    ).resolves.toMatchObject({ ok: true, route: 'build', durable: { repairCaseIds: ['case-S'] } });
     const transferred = await store.read();
     if (!transferred.ok) throw new Error(transferred.reason);
-    expect(transferred.state.cases).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'case-S', recurrenceOf: ['case-Q', 'case-P'] }),
-    ]));
-    expect(events).toContainEqual(expect.objectContaining({
-      type: 'remediation_effect_applied', caseId: 'case-S', boundCaseId: 'case-P', appliedAttempts: 3,
-    }));
+    expect(transferred.state.cases).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'case-S', recurrenceOf: ['case-Q', 'case-P'] })]),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'remediation_effect_applied',
+        caseId: 'case-S',
+        boundCaseId: 'case-P',
+        appliedAttempts: 3,
+      }),
+    );
 
     await markBuildReviewWorkOrderAttempted(root, feature);
-    await expect(coordinateBuildReviewAdjudication({
-      ...input(root, async () => residual('case-S')),
-      aggregate: mixedAggregate,
-      generateId: () => 'must-not-mint',
-    })).resolves.toMatchObject({
+    await expect(
+      coordinateBuildReviewAdjudication({
+        ...input(root, async () => residual('case-S')),
+        aggregate: mixedAggregate,
+        generateId: () => 'must-not-mint',
+      }),
+    ).resolves.toMatchObject({
       ok: false,
-      detail: 'semantic remediation case recurrence limit case-S: lineage case-Q, case-P, case-S has 3 applied attempts (limit 3)',
+      detail:
+        'semantic remediation case recurrence limit case-S: lineage case-Q, case-P, case-S has 3 applied attempts (limit 3)',
     });
   });
 
