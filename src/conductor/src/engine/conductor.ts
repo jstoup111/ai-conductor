@@ -5930,22 +5930,19 @@ export class Conductor {
       // time this runs.  Do not use HEAD here: the verdict's code stamp (and,
       // for a re-review, comparison identity) is the checkout the reviewer
       // actually examined.
-      const asBuiltVerdict = charges.architecture_review_as_built === undefined
-        ? undefined
-        : await readAsBuiltVerdict(this.projectRoot);
+      const asBuiltVerdict =
+        charges.architecture_review_as_built === undefined ? undefined : await readAsBuiltVerdict(this.projectRoot);
       const reviewedRevisions = [
         charges.prd_audit === undefined
           ? undefined
-          : prdAuditVerdict?.verifiedRepairComparison?.identity.reviewedRevision ?? prdAuditVerdict?.codeStamp,
+          : (prdAuditVerdict?.verifiedRepairComparison?.identity.reviewedRevision ?? prdAuditVerdict?.codeStamp),
         charges.architecture_review_as_built === undefined || asBuiltVerdict?.kind !== 'present'
           ? undefined
-          : asBuiltVerdict.value.verifiedRepairComparison?.identity.reviewedRevision ?? asBuiltVerdict.value.codeStamp,
+          : (asBuiltVerdict.value.verifiedRepairComparison?.identity.reviewedRevision ??
+            asBuiltVerdict.value.codeStamp),
       ].filter((revision): revision is string => revision !== undefined && revision !== null);
       const reviewedRevision = reviewedRevisions[0];
-      if (
-        reviewedRevision === undefined ||
-        reviewedRevisions.some((revision) => revision !== reviewedRevision)
-      )
+      if (reviewedRevision === undefined || reviewedRevisions.some((revision) => revision !== reviewedRevision))
         return {};
       const gates: VerifiedRepairEvidence['gates'] = {};
       if (charges.prd_audit !== undefined && prdAuditVerdict !== undefined) {

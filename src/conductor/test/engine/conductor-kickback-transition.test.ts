@@ -828,30 +828,66 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
           version: 'v1',
           criterionJudgments: [
             {
-              criterion: { storyId: '1', ordinal: 3 }, criterionId: 'S1.3', grade: 'FIXABLE',
-              evidence: 'C remains', rationale: 'C remains', requirementAssociations: [], evidenceTaskIds: ['rem-1'], ownerTaskId: 'rem-1',
+              criterion: { storyId: '1', ordinal: 3 },
+              criterionId: 'S1.3',
+              grade: 'FIXABLE',
+              evidence: 'C remains',
+              rationale: 'C remains',
+              requirementAssociations: [],
+              evidenceTaskIds: ['rem-1'],
+              ownerTaskId: 'rem-1',
             },
           ],
           noOwnerObservations: [],
         },
-        diagnostics: [], recordedDispositions: [],
+        diagnostics: [],
+        recordedDispositions: [],
       },
       { attemptId: 'review', codeStamp: reviewedRevision },
     );
     const prior = {
-      version: 1 as const, featureId: 'transition', repairId: 'prior', reviewedRevision: 'a'.repeat(40),
+      version: 1 as const,
+      featureId: 'transition',
+      repairId: 'prior',
+      reviewedRevision: 'a'.repeat(40),
       gates: { prd_audit: { provenance: '.pipeline/prd-audit.json', findings: [{ reference: 'S1.1', summary: 'A' }] } },
     };
     const { build } = await runBuild(
       {
-        receiptId: 'receipt', taskIds: ['rem-1'], charges: { prd_audit: { laps: 1, growth: 0 } },
-        baseline: { version: 1, featureId: 'transition', repairId: 'receipt', reviewedRevision, gates: { prd_audit: { provenance: '.pipeline/prd-audit.json', findings: [{ reference: 'S1.3', summary: 'C remains' }] } } },
-        verifiedRepair: { featureId: 'transition', repairId: 'prior', reviewedRevision: prior.reviewedRevision, closedReferences: ['S1.1'], outstandingReferences: ['S1.3'] },
+        receiptId: 'receipt',
+        taskIds: ['rem-1'],
+        charges: { prd_audit: { laps: 1, growth: 0 } },
+        baseline: {
+          version: 1,
+          featureId: 'transition',
+          repairId: 'receipt',
+          reviewedRevision,
+          gates: {
+            prd_audit: {
+              provenance: '.pipeline/prd-audit.json',
+              findings: [{ reference: 'S1.3', summary: 'C remains' }],
+            },
+          },
+        },
+        verifiedRepair: {
+          featureId: 'transition',
+          repairId: 'prior',
+          reviewedRevision: prior.reviewedRevision,
+          closedReferences: ['S1.1'],
+          outstandingReferences: ['S1.3'],
+        },
       },
-      { version: 1, previousRepair: prior, gates: { prd_audit: entry(1) }, growth: { authored: 4, added: 0, byGate: {} } },
+      {
+        version: 1,
+        previousRepair: prior,
+        gates: { prd_audit: entry(1) },
+        growth: { authored: 4, added: 0, byGate: {} },
+      },
     );
     expect(build).toHaveBeenCalledOnce();
-    await expect(readKickbackLedger(dir)).resolves.toMatchObject({ verifiedRepairGrant: { admissionRevision: reviewedRevision } });
+    await expect(readKickbackLedger(dir)).resolves.toMatchObject({
+      verifiedRepairGrant: { admissionRevision: reviewedRevision },
+    });
   });
 
   it.each([
