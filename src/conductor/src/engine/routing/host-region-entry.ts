@@ -930,7 +930,8 @@ export async function resolveHostEntryTarget(
   const resolvedTree = await resolveGitRef(git, `${pinnedBase}^{tree}`);
   if (typeof resolvedTree !== 'string') return { detail: `cannot resolve tree for host ${host} base ${pinnedBase}` };
   const tree = resolvedTree;
-  if (isLeaf) return { target: { child: host, position: host, isLeaf: true, branch: leafBranchFor(slug) }, pinnedBase, tree };
+  if (isLeaf)
+    return { target: { child: host, position: host, isLeaf: true, branch: leafBranchFor(slug) }, pinnedBase, tree };
   const branch = childBranchFor(slug, host);
   if (!branch.ok) return { detail: branch.reason };
   return {
@@ -1300,7 +1301,10 @@ export async function enterHostRegion(input: EnterHostRegionInput): Promise<Ente
   // frozen mode must agree before pinning or switching branches.
   const marker = await readRepairMarker(input.worktree, input.slug, { git });
   if (marker.kind !== 'marker' || marker.marker.roundId !== input.roundId || marker.marker.host !== input.host) {
-    return { kind: 'refused', detail: `routing round ${input.roundId} host ${input.host} repair marker is unavailable or belongs to another host` };
+    return {
+      kind: 'refused',
+      detail: `routing round ${input.roundId} host ${input.host} repair marker is unavailable or belongs to another host`,
+    };
   }
   if (marker.marker.execution !== stored.record.execution) {
     return {

@@ -24,6 +24,7 @@ import { readState, writeState } from '../../src/engine/state.js';
 import { readBaseAdvanceHistory, resolveBaseAdvanceForFailure } from '../../src/engine/test-suite-remediation.js';
 import type { ConductState, StepName } from '../../src/types/index.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { parseChildId } from '../../src/engine/child-context.js';
 import { routeRecordRefFor } from '../../src/engine/routing/routing-refs.js';
 import { emptyUnsettledReceipt, parseRoundId, type RouteRecord } from '../../src/engine/routing/route-types.js';
 
@@ -291,6 +292,7 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
   // Covers: task:rem-prd-audit-R7.1, task:rem-prd-audit-R7.2
   it('refuses active leaf work before the finish-time rebase moves HEAD', async () => {
     const subject = await stackedFixture();
+    const child = parseChildId(1)!;
     const head = await subject.git(['rev-parse', 'HEAD']);
     const tree = await subject.git(['rev-parse', 'HEAD^{tree}']);
     const route: RouteRecord = {
@@ -298,12 +300,12 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
       kind: 'audit',
       phase: 'open',
       execution: 'leaf',
-      items: [{ findingId: 'finding-1', kind: 'audit', owner: 1, host: 1, reason: 'repair', fallback: [] }],
-      allocation: { 1: { remTaskIds: ['rem-1'], blockBodies: ['### Task rem-1\n'] } },
-      hosts: { 1: 'repairing' },
+      items: [{ findingId: 'finding-1', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
+      allocation: { [child]: { remTaskIds: ['rem-1'], blockBodies: ['### Task rem-1\n'] } },
+      hosts: { [child]: 'repairing' },
       currentHostIndex: 0,
       receipt: emptyUnsettledReceipt(),
-      entry: { host: 1, owner: 1, pinnedBase: head as never, tree: tree as never },
+      entry: { host: child, owner: child, pinnedBase: head as never, tree: tree as never },
       outbox: [],
     };
     const fixturePath = join(subject.repo, '.route-fixture.json');

@@ -219,7 +219,8 @@ describe('routed-round admission (real local Git)', () => {
         record: { execution: 'leaf', hosts: { 1: 'admitted' } },
       });
       await expect(readRepairMarker(subject.repo, 'demo')).resolves.toMatchObject({
-        kind: 'marker', marker: { roundId: next.record.roundId, host: c1, execution: 'leaf' },
+        kind: 'marker',
+        marker: { roundId: next.record.roundId, host: c1, execution: 'leaf' },
       });
     } finally {
       await rm(subject.repo, { recursive: true, force: true });

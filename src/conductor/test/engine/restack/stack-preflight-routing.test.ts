@@ -13,8 +13,17 @@ import { runRestack } from '../../../src/engine/restack/restack-executor.js';
 import { writeSliceTopologyFixture, type SliceTopologyFixtureFilesystem } from '../slice-topology-fixture.js';
 import { makeGitRunner, type GitRunner } from '../../../src/engine/rebase.js';
 import { admitRound } from '../../../src/engine/routing/round-admission.js';
-import { createRouteRecord, drainRoutingOutboxes, readRepairMarker, readRouteRecord } from '../../../src/engine/routing/route-record-store.js';
-import { repairMarkerRefFor, revalidationQueueRefFor, routeRecordRefFor } from '../../../src/engine/routing/routing-refs.js';
+import {
+  createRouteRecord,
+  drainRoutingOutboxes,
+  readRepairMarker,
+  readRouteRecord,
+} from '../../../src/engine/routing/route-record-store.js';
+import {
+  repairMarkerRefFor,
+  revalidationQueueRefFor,
+  routeRecordRefFor,
+} from '../../../src/engine/routing/routing-refs.js';
 import { parseRoundId } from '../../../src/engine/routing/route-types.js';
 import { reconcileReceiptLedger } from '../../../src/engine/routing/round-receipt.js';
 import { consumeLowestQueued } from '../../../src/engine/routing/revalidation-queue.js';
@@ -90,12 +99,23 @@ async function fixture() {
   await git(['checkout', '-qb', 'feat/daemon-demo']);
   await commit('leaf', 'leaf.txt', 'leaf\n');
   await mkdir(join(repo, '.ai-conductor'), { recursive: true });
-  await writeFile(join(repo, '.ai-conductor', 'config.yml'), 'stacked_prs:\n  enabled: true\n  max_slices: 2\n  route_whole_feature_fixes: true\n');
-  await writeSliceTopologyFixture(repo, {
-    version: 1, slug: 'demo', runId: 'run-1', status: 'done', entries: [],
-    sliceMembership: { taskSlices: { a: 1, b: 2 }, titles: ['child', 'leaf'] },
-    storyOwnership: { S1: 1, S2: 2 },
-  }, envelopeFilesystem);
+  await writeFile(
+    join(repo, '.ai-conductor', 'config.yml'),
+    'stacked_prs:\n  enabled: true\n  max_slices: 2\n  route_whole_feature_fixes: true\n',
+  );
+  await writeSliceTopologyFixture(
+    repo,
+    {
+      version: 1,
+      slug: 'demo',
+      runId: 'run-1',
+      status: 'done',
+      entries: [],
+      sliceMembership: { taskSlices: { a: 1, b: 2 }, titles: ['child', 'leaf'] },
+      storyOwnership: { S1: 1, S2: 2 },
+    },
+    envelopeFilesystem,
+  );
   return { repo, git };
 }
 
@@ -104,7 +124,9 @@ async function refNames(repo: string): Promise<string> {
 }
 
 async function conductorRefSnapshot(repo: string): Promise<string> {
-  return (await execFile('git', ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/conductor/demo/'], { cwd: repo })).stdout;
+  return (
+    await execFile('git', ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/conductor/demo/'], { cwd: repo })
+  ).stdout;
 }
 
 async function writeGitBlob(subject: Awaited<ReturnType<typeof fixture>>, contents: string): Promise<string> {
@@ -136,12 +158,15 @@ async function routedHostFixture(hostState: 'repairing' | 'built') {
   const tree = (await subject.git(['rev-parse', `${pinned}^{tree}`])).stdout.trim();
   const stored = await readRouteRecord(subject.repo, 'demo', roundId);
   if (stored.kind !== 'record') throw new Error(stored.kind);
-  const blob = await writeGitBlob(subject, JSON.stringify({
-    ...stored.record,
-    hosts: { ...stored.record.hosts, [host]: hostState },
-    entry: { host, pinnedBase: pinned, tree },
-    outbox: [],
-  }));
+  const blob = await writeGitBlob(
+    subject,
+    JSON.stringify({
+      ...stored.record,
+      hosts: { ...stored.record.hosts, [host]: hostState },
+      entry: { host, pinnedBase: pinned, tree },
+      outbox: [],
+    }),
+  );
   await subject.git(['update-ref', routeRecordRefFor('demo', roundId), blob]);
   await subject.git(['checkout', '-q', 'feat/c1/demo']);
   await writeFile(join(subject.repo, 'repair.txt'), 'repair\n');
@@ -181,7 +206,9 @@ describe('stack preflight routing', () => {
     await rm(join(subject.repo, '.pipeline', 'HALT.class'));
 
     await expect(runStackPreflight({ worktree: subject.repo, slug: 'demo' })).resolves.toMatchObject({
-      kind: 'navigate-leaf-to-build', roundId: subject.roundId, host: subject.host,
+      kind: 'navigate-leaf-to-build',
+      roundId: subject.roundId,
+      host: subject.host,
     });
     await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -193,16 +220,22 @@ describe('stack preflight routing', () => {
     const leafTree = (await subject.git(['rev-parse', `${leafTip}^{tree}`])).stdout.trim();
     const stored = await readRouteRecord(subject.repo, 'demo', subject.roundId);
     if (stored.kind !== 'record') throw new Error('route record unavailable');
-    const routeBlob = await writeGitBlob(subject, JSON.stringify({
-      ...stored.record,
-      execution: 'leaf',
-      entry: { host: subject.host, owner: subject.host, pinnedBase: leafTip, tree: leafTree },
-    }));
-    const markerBlob = await writeGitBlob(subject, JSON.stringify({
-      host: subject.host,
-      roundId: subject.roundId,
-      execution: 'leaf',
-    }));
+    const routeBlob = await writeGitBlob(
+      subject,
+      JSON.stringify({
+        ...stored.record,
+        execution: 'leaf',
+        entry: { host: subject.host, owner: subject.host, pinnedBase: leafTip, tree: leafTree },
+      }),
+    );
+    const markerBlob = await writeGitBlob(
+      subject,
+      JSON.stringify({
+        host: subject.host,
+        roundId: subject.roundId,
+        execution: 'leaf',
+      }),
+    );
     await subject.git(['update-ref', routeRecordRefFor('demo', subject.roundId), routeBlob]);
     await subject.git(['update-ref', repairMarkerRefFor('demo'), markerBlob]);
     // A lower host closure naturally differs from the leaf snapshot. It is
@@ -210,7 +243,9 @@ describe('stack preflight routing', () => {
     await subject.git(['update-ref', subject.closureRef, subject.repairedTip]);
 
     await expect(runStackPreflight({ worktree: subject.repo, slug: 'demo' })).resolves.toMatchObject({
-      kind: 'navigate-leaf-to-build', roundId: subject.roundId, host: subject.host,
+      kind: 'navigate-leaf-to-build',
+      roundId: subject.roundId,
+      host: subject.host,
     });
   });
 
@@ -224,11 +259,13 @@ describe('stack preflight routing', () => {
     if (moveClosure) await subject.git(['update-ref', subject.closureRef, subject.repairedTip]);
     const navigation = { kind: 'navigate-host' as const, roundId: subject.roundId, host: subject.host };
 
-    await expect(runStackPreflight({
-      worktree: subject.repo,
-      slug: 'demo',
-      reconcileRounds: async () => navigation,
-    })).resolves.toEqual(navigation);
+    await expect(
+      runStackPreflight({
+        worktree: subject.repo,
+        slug: 'demo',
+        reconcileRounds: async () => navigation,
+      }),
+    ).resolves.toEqual(navigation);
     await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
@@ -243,7 +280,14 @@ describe('stack preflight routing', () => {
       kind: 'audit',
       items: [
         { findingId: 'settled', kind: 'audit', owner: settled, host: settled, reason: 'task-slice', fallback: [] },
-        { findingId: 'successor', kind: 'audit', owner: successor, host: successor, reason: 'task-slice', fallback: [] },
+        {
+          findingId: 'successor',
+          kind: 'audit',
+          owner: successor,
+          host: successor,
+          reason: 'task-slice',
+          fallback: [],
+        },
       ],
       allocation: {
         [settled]: { remTaskIds: ['rem-prd-audit-T1'], blockBodies: ['### Task rem-prd-audit-T1\n'] },
@@ -251,7 +295,11 @@ describe('stack preflight routing', () => {
       },
     });
     if (created.kind !== 'created') throw new Error(created.kind);
-    const open = { ...created.record, phase: 'open' as const, hosts: { [settled]: 'restacked' as const, [successor]: 'pending' as const } };
+    const open = {
+      ...created.record,
+      phase: 'open' as const,
+      hosts: { [settled]: 'restacked' as const, [successor]: 'pending' as const },
+    };
     const blob = await writeGitBlob(subject, JSON.stringify(open));
     await subject.git(['update-ref', routeRecordRefFor('demo', roundId), blob]);
     expect(await readRepairMarker(subject.repo, 'demo')).toMatchObject({ kind: 'absent' });
@@ -262,12 +310,14 @@ describe('stack preflight routing', () => {
     vi.mocked(drainRoutingOutboxes).mockResolvedValueOnce({ kind: 'persist-failed' });
 
     try {
-      await expect(runStackPreflight({
-        worktree: subject.repo,
-        slug: 'demo',
-        events,
-        git: makeGitRunner(subject.repo),
-      })).resolves.toMatchObject({ kind: 'halted', detail: expect.stringContaining('r1 (2: pending)') });
+      await expect(
+        runStackPreflight({
+          worktree: subject.repo,
+          slug: 'demo',
+          events,
+          git: makeGitRunner(subject.repo),
+        }),
+      ).resolves.toMatchObject({ kind: 'halted', detail: expect.stringContaining('r1 (2: pending)') });
 
       expect(await conductorRefSnapshot(subject.repo)).toBe(refsBefore);
       expect(await readRepairMarker(subject.repo, 'demo')).toMatchObject({ kind: 'absent' });
@@ -294,20 +344,29 @@ describe('stack preflight routing', () => {
     });
     if (created.kind !== 'created') throw new Error(created.kind);
     await expect(admitRound(subject.repo, 'demo', created.record, child)).resolves.toMatchObject({ kind: 'admitted' });
-    expect(await readRepairMarker(subject.repo, 'demo')).toMatchObject({ kind: 'marker', marker: { roundId, host: child } });
+    expect(await readRepairMarker(subject.repo, 'demo')).toMatchObject({
+      kind: 'marker',
+      marker: { roundId, host: child },
+    });
     const events = new ConductorEventEmitter();
     const refusals: unknown[] = [];
     const consumed: string[] = [];
-    events.on('restack_refused', (event) => { refusals.push(event); });
+    events.on('restack_refused', (event) => {
+      refusals.push(event);
+    });
 
-    await expect(runStackPreflight({
-      worktree: subject.repo,
-      slug: 'demo',
-      baseRefreshDue: true,
-      consumeRekick: async () => { consumed.push('consume'); },
-      events,
-      git: makeGitRunner(subject.repo),
-    })).resolves.toMatchObject({ kind: 'navigate-leaf-to-build', roundId: 'r1', host: 1 });
+    await expect(
+      runStackPreflight({
+        worktree: subject.repo,
+        slug: 'demo',
+        baseRefreshDue: true,
+        consumeRekick: async () => {
+          consumed.push('consume');
+        },
+        events,
+        git: makeGitRunner(subject.repo),
+      }),
+    ).resolves.toMatchObject({ kind: 'navigate-leaf-to-build', roundId: 'r1', host: 1 });
 
     expect(refusals).toHaveLength(1);
     expect(refusals).toEqual([expect.objectContaining({ type: 'restack_refused', reason: 'deferred-base-refresh' })]);
@@ -322,19 +381,23 @@ describe('stack preflight routing', () => {
     const admission = vi.fn(async () => ({ kind: 'admitted' as const, roundId, host }));
     mocks.queueAdmission = admission;
 
-    await expect(runStackPreflight({
-      worktree: subject.repo,
-      slug: 'demo',
-      git: makeGitRunner(subject.repo),
-      reconcileRounds: async () => ({ kind: 'none' as const }),
-    })).resolves.toEqual({ kind: 'navigate-host', roundId, host });
+    await expect(
+      runStackPreflight({
+        worktree: subject.repo,
+        slug: 'demo',
+        git: makeGitRunner(subject.repo),
+        reconcileRounds: async () => ({ kind: 'none' as const }),
+      }),
+    ).resolves.toEqual({ kind: 'navigate-host', roundId, host });
 
     expect(admission).toHaveBeenCalledOnce();
-    expect(admission).toHaveBeenCalledWith(expect.objectContaining({
-      worktree: subject.repo,
-      slug: 'demo',
-      reconciled: { kind: 'none' },
-    }));
+    expect(admission).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worktree: subject.repo,
+        slug: 'demo',
+        reconciled: { kind: 'none' },
+      }),
+    );
   });
 
   // Covers: task:2
@@ -351,23 +414,31 @@ describe('stack preflight routing', () => {
         detail: 'queue CAS lost',
         rounds: [{ roundId, readable: true as const, unsettledHosts: { [host]: 'pending' as const } }],
       });
-      await expect(runStackPreflight({
-        worktree: subject.repo,
-        slug: 'demo',
-        events,
-        git: makeGitRunner(subject.repo),
-        reconcileRounds: async () => ({ kind: 'none' as const }),
-      })).resolves.toMatchObject({ kind: 'halted', haltClass: 'mechanical', detail: expect.stringContaining('queue CAS lost') });
+      await expect(
+        runStackPreflight({
+          worktree: subject.repo,
+          slug: 'demo',
+          events,
+          git: makeGitRunner(subject.repo),
+          reconcileRounds: async () => ({ kind: 'none' as const }),
+        }),
+      ).resolves.toMatchObject({
+        kind: 'halted',
+        haltClass: 'mechanical',
+        detail: expect.stringContaining('queue CAS lost'),
+      });
 
       await rm(join(subject.repo, '.pipeline', 'HALT'));
       await rm(join(subject.repo, '.pipeline', 'HALT.class'));
       mocks.queueAdmission = async () => ({ kind: 'unavailable' as const, detail: 'queue unavailable' });
-      await expect(runStackPreflight({
-        worktree: subject.repo,
-        slug: 'demo',
-        git: makeGitRunner(subject.repo),
-        reconcileRounds: async () => ({ kind: 'none' as const }),
-      })).resolves.toEqual({ kind: 'unavailable', detail: 'cannot consume revalidation queue' });
+      await expect(
+        runStackPreflight({
+          worktree: subject.repo,
+          slug: 'demo',
+          git: makeGitRunner(subject.repo),
+          reconcileRounds: async () => ({ kind: 'none' as const }),
+        }),
+      ).resolves.toEqual({ kind: 'unavailable', detail: 'cannot consume revalidation queue' });
     } finally {
       persister.stop();
     }
@@ -402,34 +473,52 @@ describe('stack preflight routing', () => {
       expect(firstHalt.split('\n', 1)[0]).toBe('routing rounds stalled: r1 (1: pending); test reconciliation stall');
       await expect(readFile(join(subject.repo, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('mechanical');
       expect(await refNames(subject.repo)).toBe(refsBefore);
-      expect((await readdir(join(subject.repo, '.pipeline'))).filter((name) => !pipelineBefore.includes(name)).sort())
-        .toEqual(['HALT', 'HALT.class', 'events.jsonl']);
+      expect(
+        (await readdir(join(subject.repo, '.pipeline'))).filter((name) => !pipelineBefore.includes(name)).sort(),
+      ).toEqual(['HALT', 'HALT.class', 'events.jsonl']);
       await expect(runStackPreflight(options)).resolves.toMatchObject({ kind: 'halted', haltClass: 'mechanical' });
       await expect(runStackPreflight(options)).resolves.toMatchObject({ kind: 'halted' });
       await expect(readFile(join(subject.repo, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
 
       const escalated = (await readFile(join(subject.repo, '.pipeline', 'events.jsonl'), 'utf8'))
-        .trim().split('\n').map((line) => JSON.parse(line) as { type: string; attempt?: number });
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { type: string; attempt?: number });
       expect(escalated.map((event) => event.type)).toEqual([
-        'routing_rounds_stalled', 'loop_halt',
-        'routing_rounds_stalled', 'loop_halt',
-        'routing_rounds_stalled', 'loop_halt',
+        'routing_rounds_stalled',
+        'loop_halt',
+        'routing_rounds_stalled',
+        'loop_halt',
+        'routing_rounds_stalled',
+        'loop_halt',
       ]);
-      expect(escalated.filter((event) => event.type === 'routing_rounds_stalled').map((event) => event.attempt)).toEqual([1, 2, 3]);
+      expect(
+        escalated.filter((event) => event.type === 'routing_rounds_stalled').map((event) => event.attempt),
+      ).toEqual([1, 2, 3]);
       const thirdHalt = await readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8');
       expect(thirdHalt.split('\n', 1)[0]).toBe('routing rounds stalled: r1 (1: pending); test reconciliation stall');
-      expect(escalated.filter((event) => event.type === 'loop_halt').map((event) => (event as { reason?: string }).reason))
-        .toEqual([firstHalt.trim(), firstHalt.trim(), thirdHalt.trim()]);
+      expect(
+        escalated.filter((event) => event.type === 'loop_halt').map((event) => (event as { reason?: string }).reason),
+      ).toEqual([firstHalt.trim(), firstHalt.trim(), thirdHalt.trim()]);
 
       await events.emit({
-        type: 'routed_repair_phase', eventId: 'progress', occurredAt: '2026-10-28T00:00:00.000Z',
-        roundId, host: child, phase: 'repairing', credit: true, child,
+        type: 'routed_repair_phase',
+        eventId: 'progress',
+        occurredAt: '2026-10-28T00:00:00.000Z',
+        roundId,
+        host: child,
+        phase: 'repairing',
+        credit: true,
+        child,
       });
       await expect(runStackPreflight(options)).resolves.toMatchObject({ kind: 'halted', haltClass: 'mechanical' });
 
       const attempts = (await readFile(join(subject.repo, '.pipeline', 'events.jsonl'), 'utf8'))
-        .trim().split('\n').map((line) => JSON.parse(line) as { type: string; attempt?: number })
-        .filter((event) => event.type === 'routing_rounds_stalled').map((event) => event.attempt);
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { type: string; attempt?: number })
+        .filter((event) => event.type === 'routing_rounds_stalled')
+        .map((event) => event.attempt);
       expect(attempts).toEqual([1, 2, 3, 1]);
     } finally {
       persister.stop();
@@ -442,7 +531,9 @@ describe('stack preflight routing', () => {
     const roundId = parseRoundId('r1')!;
     const events = new ConductorEventEmitter();
     const persister = new EventPersister(join(subject.repo, '.pipeline', 'events.jsonl'), events, undefined, {
-      appendFile: () => { throw new Error('injected routing-stall persistence failure'); },
+      appendFile: () => {
+        throw new Error('injected routing-stall persistence failure');
+      },
     });
     const stalled = {
       kind: 'stalled' as const,
@@ -452,17 +543,21 @@ describe('stack preflight routing', () => {
 
     persister.start();
     try {
-      await expect(runStackPreflight({
-        worktree: subject.repo,
-        slug: 'demo',
-        events,
-        git: makeGitRunner(subject.repo),
-        reconcileRounds: async () => stalled,
-        hasMatchingResumeAuthorization: async () => true,
-      })).resolves.toMatchObject({ kind: 'halted' });
+      await expect(
+        runStackPreflight({
+          worktree: subject.repo,
+          slug: 'demo',
+          events,
+          git: makeGitRunner(subject.repo),
+          reconcileRounds: async () => stalled,
+          hasMatchingResumeAuthorization: async () => true,
+        }),
+      ).resolves.toMatchObject({ kind: 'halted' });
 
       await expect(readFile(join(subject.repo, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('needs-human');
-      await expect(readFile(join(subject.repo, '.pipeline', 'events.jsonl'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(readFile(join(subject.repo, '.pipeline', 'events.jsonl'), 'utf8')).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
     } finally {
       persister.stop();
     }
@@ -506,18 +601,23 @@ describe('stack preflight routing', () => {
       const retained = 'an earlier durable halt must not be replaced\n';
       await writeFile(join(subject.repo, '.pipeline', 'HALT'), retained);
       await writeFile(join(subject.repo, '.pipeline', 'HALT.class'), 'needs-human');
-      await expect(runStackPreflight({
-        ...options,
-        // Let the inner routing path observe the third stall, but keep the
-        // wrapper from treating the pre-existing HALT as an authorized resume.
-        hasLiveHalt: async () => false,
-        hasMatchingResumeAuthorization: async () => false,
-      })).resolves.toMatchObject({ kind: 'halted' });
+      await expect(
+        runStackPreflight({
+          ...options,
+          // Let the inner routing path observe the third stall, but keep the
+          // wrapper from treating the pre-existing HALT as an authorized resume.
+          hasLiveHalt: async () => false,
+          hasMatchingResumeAuthorization: async () => false,
+        }),
+      ).resolves.toMatchObject({ kind: 'halted' });
       await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).resolves.toBe(retained);
 
       const attempts = (await readFile(join(subject.repo, '.pipeline', 'events.jsonl'), 'utf8'))
-        .trim().split('\n').map((line) => JSON.parse(line) as { type: string; attempt?: number })
-        .filter((event) => event.type === 'routing_rounds_stalled').map((event) => event.attempt);
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { type: string; attempt?: number })
+        .filter((event) => event.type === 'routing_rounds_stalled')
+        .map((event) => event.attempt);
       expect(attempts).toEqual([1, 1, 1, 2, 3]);
     } finally {
       persister.stop();
@@ -528,30 +628,37 @@ describe('stack preflight routing', () => {
     const subject = await fixture();
     const child = parseChildId(1)!;
     const roundId = parseRoundId('r1')!;
-    const continuation = vi.fn(async () => ({ kind: 'continued' as const, next: { kind: 'leaf-returned' as const, roundId } }));
+    const continuation = vi.fn(async () => ({
+      kind: 'continued' as const,
+      next: { kind: 'leaf-returned' as const, roundId },
+    }));
     const terminalRoutingState = vi.fn(async () => false);
     let reconciliations = 0;
 
-    await expect(runStackPreflight({
-      worktree: subject.repo,
-      slug: 'demo',
-      git: makeGitRunner(subject.repo),
-      reconcileRounds: async () => {
-        reconciliations += 1;
-        return reconciliations === 1
-          ? { kind: 'resume-exit' as const, roundId, host: child }
-          : { kind: 'leaf-returned' as const, roundId };
-      },
-      exitRoutedHostAndReconcile: continuation,
-      routedRoundOpen: terminalRoutingState,
-    })).resolves.toEqual({ kind: 'repaired' });
+    await expect(
+      runStackPreflight({
+        worktree: subject.repo,
+        slug: 'demo',
+        git: makeGitRunner(subject.repo),
+        reconcileRounds: async () => {
+          reconciliations += 1;
+          return reconciliations === 1
+            ? { kind: 'resume-exit' as const, roundId, host: child }
+            : { kind: 'leaf-returned' as const, roundId };
+        },
+        exitRoutedHostAndReconcile: continuation,
+        routedRoundOpen: terminalRoutingState,
+      }),
+    ).resolves.toEqual({ kind: 'repaired' });
 
-    expect(continuation).toHaveBeenCalledWith(expect.objectContaining({
-      roundId,
-      host: child,
-      skipBuiltCompareAndSwap: true,
-      persist: expect.any(Function),
-    }));
+    expect(continuation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        roundId,
+        host: child,
+        skipBuiltCompareAndSwap: true,
+        persist: expect.any(Function),
+      }),
+    );
     expect(terminalRoutingState).toHaveBeenCalledOnce();
     expect(runRestack).not.toHaveBeenCalled();
   });
@@ -561,9 +668,14 @@ describe('stack preflight routing', () => {
     const roundId = parseRoundId('r1')!;
     const events = new ConductorEventEmitter();
     const persister = new EventPersister(join(subject.repo, '.pipeline', 'events.jsonl'), events);
-    let rounds: readonly ({ readonly roundId: typeof roundId; readonly readable: false } | { readonly roundId: typeof roundId; readonly readable: true; readonly unsettledHosts: Readonly<Record<number, never>> })[] = [
-      { roundId, readable: false },
-    ];
+    let rounds: readonly (
+      | { readonly roundId: typeof roundId; readonly readable: false }
+      | {
+          readonly roundId: typeof roundId;
+          readonly readable: true;
+          readonly unsettledHosts: Readonly<Record<number, never>>;
+        }
+    )[] = [{ roundId, readable: false }];
     const options = {
       worktree: subject.repo,
       slug: 'demo',
@@ -575,12 +687,20 @@ describe('stack preflight routing', () => {
 
     persister.start();
     try {
-      await expect(runStackPreflight(options)).resolves.toMatchObject({ kind: 'halted', detail: expect.stringContaining('r1 (unreadable)') });
+      await expect(runStackPreflight(options)).resolves.toMatchObject({
+        kind: 'halted',
+        detail: expect.stringContaining('r1 (unreadable)'),
+      });
       rounds = [{ roundId, readable: true, unsettledHosts: {} }];
-      await expect(runStackPreflight(options)).resolves.toMatchObject({ kind: 'halted', detail: expect.stringContaining('r1 ()') });
+      await expect(runStackPreflight(options)).resolves.toMatchObject({
+        kind: 'halted',
+        detail: expect.stringContaining('r1 ()'),
+      });
 
       const stalls = (await readFile(join(subject.repo, '.pipeline', 'events.jsonl'), 'utf8'))
-        .trim().split('\n').map((line) => JSON.parse(line) as { type: string; attempt?: number; detail?: string })
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { type: string; attempt?: number; detail?: string })
         .filter((event) => event.type === 'routing_rounds_stalled');
       expect(stalls.map((event) => event.attempt)).toEqual([1, 1]);
       expect(stalls.map((event) => event.detail)).toEqual([
@@ -602,20 +722,31 @@ describe('stack preflight routing', () => {
     persister.start();
     try {
       for (const next of [
-        { detail: 'routing round r1 could not admit host 1', rounds: [{ roundId, readable: true as const, unsettledHosts: { [child]: 'pending' as const } }] },
+        {
+          detail: 'routing round r1 could not admit host 1',
+          rounds: [{ roundId, readable: true as const, unsettledHosts: { [child]: 'pending' as const } }],
+        },
         { detail: 'routing round r1 is unreadable', rounds: [{ roundId, readable: false as const }] },
-        { detail: 'routing rounds r1 and r2 include unreadable r2', rounds: [
-          { roundId, readable: true as const, unsettledHosts: { [child]: 'pending' as const } },
-          { roundId: parseRoundId('r2')!, readable: false as const },
-        ] },
+        {
+          detail: 'routing rounds r1 and r2 include unreadable r2',
+          rounds: [
+            { roundId, readable: true as const, unsettledHosts: { [child]: 'pending' as const } },
+            { roundId: parseRoundId('r2')!, readable: false as const },
+          ],
+        },
       ]) {
         await rm(join(subject.repo, '.pipeline', 'HALT'), { force: true });
         await rm(join(subject.repo, '.pipeline', 'HALT.class'), { force: true });
-        await expect(runStackPreflight({
-          worktree: subject.repo, slug: 'demo', events, git: makeGitRunner(subject.repo),
-          reconcileRounds: async () => ({ kind: 'resume-exit', roundId, host: child }),
-          exitRoutedHostAndReconcile: async () => ({ kind: 'continued', next: { kind: 'stalled', ...next } }),
-        })).resolves.toMatchObject({ kind: 'halted', haltClass: 'mechanical' });
+        await expect(
+          runStackPreflight({
+            worktree: subject.repo,
+            slug: 'demo',
+            events,
+            git: makeGitRunner(subject.repo),
+            reconcileRounds: async () => ({ kind: 'resume-exit', roundId, host: child }),
+            exitRoutedHostAndReconcile: async () => ({ kind: 'continued', next: { kind: 'stalled', ...next } }),
+          }),
+        ).resolves.toMatchObject({ kind: 'halted', haltClass: 'mechanical' });
         await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(next.detail);
         await expect(readFile(join(subject.repo, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('mechanical');
         expect(await refNames(subject.repo)).toBe(refsBefore);
@@ -650,13 +781,35 @@ describe('stack preflight routing', () => {
       allocation: { [exitedHost]: { remTaskIds: [], blockBodies: [] } },
     });
     if (earlier.kind !== 'created' || exiting.kind !== 'created') throw new Error('route creation failed');
-    await subject.git(['update-ref', routeRecordRefFor('demo', earlierRoundId), await writeGitBlob(subject, JSON.stringify({
-      ...earlier.record, phase: 'open', hosts: { [exitedHost]: 'restacked', [pendingHost]: 'pending' },
-    }))]);
-    await subject.git(['update-ref', routeRecordRefFor('demo', unreadableRoundId), await writeGitBlob(subject, JSON.stringify({
-      ...exiting.record, phase: 'open', hosts: { [exitedHost]: 'built' },
-    }))]);
-    await subject.git(['update-ref', repairMarkerRefFor('demo'), await writeGitBlob(subject, JSON.stringify({ host: exitedHost, roundId: unreadableRoundId }))]);
+    await subject.git([
+      'update-ref',
+      routeRecordRefFor('demo', earlierRoundId),
+      await writeGitBlob(
+        subject,
+        JSON.stringify({
+          ...earlier.record,
+          phase: 'open',
+          hosts: { [exitedHost]: 'restacked', [pendingHost]: 'pending' },
+        }),
+      ),
+    ]);
+    await subject.git([
+      'update-ref',
+      routeRecordRefFor('demo', unreadableRoundId),
+      await writeGitBlob(
+        subject,
+        JSON.stringify({
+          ...exiting.record,
+          phase: 'open',
+          hosts: { [exitedHost]: 'built' },
+        }),
+      ),
+    ]);
+    await subject.git([
+      'update-ref',
+      repairMarkerRefFor('demo'),
+      await writeGitBlob(subject, JSON.stringify({ host: exitedHost, roundId: unreadableRoundId })),
+    ]);
     const baseGit = makeGitRunner(subject.repo);
     const calls: { readonly args: readonly string[]; readonly input?: string }[] = [];
     const tracedGit: GitRunner = async (args, options) => {
@@ -668,35 +821,48 @@ describe('stack preflight routing', () => {
     let routesAfterAppliedExit: string | undefined;
     persister.start();
     try {
-      await expect(runStackPreflight({
-        worktree: subject.repo,
-        slug: 'demo',
-        events,
-        git: tracedGit,
-        // Simulate an applied restack that removed the marker before its r4
-        // record became unreadable. Initial reconciliation remains real.
-        exitRoutedHostAndReconcile: async () => {
-          await subject.git(['update-ref', routeRecordRefFor('demo', unreadableRoundId), await writeGitBlob(subject, '{not-json')]);
-          await subject.git(['update-ref', '-d', repairMarkerRefFor('demo')]);
-          routesAfterAppliedExit = await conductorRefSnapshot(subject.repo);
-          return { kind: 'exit-halted' as const, detail: `routed exit host ${exitedHost}: cannot reread restacked route record`, unreadableRoundId };
-        },
-      })).resolves.toMatchObject({ kind: 'halted', haltClass: 'mechanical' });
+      await expect(
+        runStackPreflight({
+          worktree: subject.repo,
+          slug: 'demo',
+          events,
+          git: tracedGit,
+          // Simulate an applied restack that removed the marker before its r4
+          // record became unreadable. Initial reconciliation remains real.
+          exitRoutedHostAndReconcile: async () => {
+            await subject.git([
+              'update-ref',
+              routeRecordRefFor('demo', unreadableRoundId),
+              await writeGitBlob(subject, '{not-json'),
+            ]);
+            await subject.git(['update-ref', '-d', repairMarkerRefFor('demo')]);
+            routesAfterAppliedExit = await conductorRefSnapshot(subject.repo);
+            return {
+              kind: 'exit-halted' as const,
+              detail: `routed exit host ${exitedHost}: cannot reread restacked route record`,
+              unreadableRoundId,
+            };
+          },
+        }),
+      ).resolves.toMatchObject({ kind: 'halted', haltClass: 'mechanical' });
 
       const halt = await readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8');
       expect(halt.split('\n', 1)[0]).toContain('r3 (2: pending); r4 (unreadable)');
       await expect(readFile(join(subject.repo, '.pipeline', 'HALT.class'), 'utf8')).resolves.toBe('mechanical');
       expect(await readRepairMarker(subject.repo, 'demo')).toEqual({ kind: 'absent' });
       await expect(readRouteRecord(subject.repo, 'demo', earlierRoundId)).resolves.toMatchObject({
-        kind: 'record', record: { hosts: { [exitedHost]: 'restacked', [pendingHost]: 'pending' } },
+        kind: 'record',
+        record: { hosts: { [exitedHost]: 'restacked', [pendingHost]: 'pending' } },
       });
       expect(await conductorRefSnapshot(subject.repo)).toBe(routesAfterAppliedExit);
       // The r3 marker transaction would first hash this exact marker payload.
       // Diagnosis after r4's unreadable exit must not start that admission.
-      expect(calls).not.toContainEqual(expect.objectContaining({
-        args: ['hash-object', '-w', '--stdin'],
-        input: JSON.stringify({ host: pendingHost, roundId: earlierRoundId }),
-      }));
+      expect(calls).not.toContainEqual(
+        expect.objectContaining({
+          args: ['hash-object', '-w', '--stdin'],
+          input: JSON.stringify({ host: pendingHost, roundId: earlierRoundId }),
+        }),
+      );
     } finally {
       persister.stop();
     }
@@ -723,7 +889,9 @@ describe('stack preflight routing', () => {
       roundId: secondRoundId,
       sealedAuthored: 1,
       kind: 'audit',
-      items: [{ findingId: 'later-pending', kind: 'audit', owner: leaf, host: leaf, reason: 'task-slice', fallback: [] }],
+      items: [
+        { findingId: 'later-pending', kind: 'audit', owner: leaf, host: leaf, reason: 'task-slice', fallback: [] },
+      ],
       allocation: {
         [child]: { remTaskIds: ['rem-prd-audit-T3'], blockBodies: ['### Task rem-prd-audit-T3\n'] },
         [leaf]: { remTaskIds: ['rem-prd-audit-T4'], blockBodies: ['### Task rem-prd-audit-T4\n'] },
@@ -731,32 +899,55 @@ describe('stack preflight routing', () => {
     });
     if (first.kind !== 'created' || second.kind !== 'created') throw new Error('route creation failed');
     for (const record of [first.record, second.record]) {
-      const open = { ...record, phase: 'open' as const, hosts: { [child]: 'restacked' as const, [leaf]: 'pending' as const }, outbox: [] };
+      const open = {
+        ...record,
+        phase: 'open' as const,
+        hosts: { [child]: 'restacked' as const, [leaf]: 'pending' as const },
+        outbox: [],
+      };
       const blob = await writeGitBlob(subject, JSON.stringify(open));
       await subject.git(['update-ref', routeRecordRefFor('demo', record.roundId), blob]);
     }
     const closureSha = (await subject.git(['rev-parse', 'HEAD'])).stdout.trim();
-    const queueBlob = await writeGitBlob(subject, JSON.stringify({
-      generation: 1,
-      entries: [{ child, position: child, closureSha, gates: ['test_suite'], replay: { oldParent: closureSha, newParent: closureSha }, state: 'queued' }],
-      outbox: [],
-    }));
+    const queueBlob = await writeGitBlob(
+      subject,
+      JSON.stringify({
+        generation: 1,
+        entries: [
+          {
+            child,
+            position: child,
+            closureSha,
+            gates: ['test_suite'],
+            replay: { oldParent: closureSha, newParent: closureSha },
+            state: 'queued',
+          },
+        ],
+        outbox: [],
+      }),
+    );
     await subject.git(['update-ref', revalidationQueueRefFor('demo'), queueBlob]);
     vi.mocked(reconcileReceiptLedger).mockResolvedValueOnce();
     vi.mocked(drainRoutingOutboxes).mockResolvedValueOnce({ kind: 'drained' });
-    vi.mocked(consumeLowestQueued).mockResolvedValueOnce({ kind: 'busy', detail: `routing round ${secondRoundId} has a pending host` });
+    vi.mocked(consumeLowestQueued).mockResolvedValueOnce({
+      kind: 'busy',
+      detail: `routing round ${secondRoundId} has a pending host`,
+    });
 
-    await expect(runStackPreflight({
-      worktree: subject.repo,
-      slug: 'demo',
-      git: makeGitRunner(subject.repo),
-      reconcileRounds: async () => ({ kind: 'deferred' as const }),
-    })).resolves.toMatchObject({ kind: 'unavailable', detail: expect.stringContaining('busy') });
+    await expect(
+      runStackPreflight({
+        worktree: subject.repo,
+        slug: 'demo',
+        git: makeGitRunner(subject.repo),
+        reconcileRounds: async () => ({ kind: 'deferred' as const }),
+      }),
+    ).resolves.toMatchObject({ kind: 'unavailable', detail: expect.stringContaining('busy') });
 
     expect(runRestack).not.toHaveBeenCalled();
     await expect(readRepairMarker(subject.repo, 'demo')).resolves.toEqual({ kind: 'absent' });
     await expect(refNames(subject.repo)).resolves.toContain(routeRecordRefFor('demo', secondRoundId));
-    await expect(readFile(join(subject.repo, '.git', 'HEAD'), 'utf8')).resolves.toContain('ref: refs/heads/feat/daemon-demo');
+    await expect(readFile(join(subject.repo, '.git', 'HEAD'), 'utf8')).resolves.toContain(
+      'ref: refs/heads/feat/daemon-demo',
+    );
   });
-
 });

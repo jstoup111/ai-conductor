@@ -516,13 +516,21 @@ export async function openShipDraftPr(deps: OpenShipDraftPrDeps): Promise<OpenSh
         // this is the executeRemoteGit result, without assuming they exist on
         // the lease helper's local refusal.
         const routedRefusal = pushed as {
-          readonly active?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string };
-          readonly deferred?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string; readonly tip: string };
+          readonly active?: {
+            readonly roundId: string;
+            readonly host: number;
+            readonly owner: number;
+            readonly base: string;
+          };
+          readonly deferred?: {
+            readonly roundId: string;
+            readonly host: number;
+            readonly owner: number;
+            readonly base: string;
+            readonly tip: string;
+          };
         };
-        const leafWork =
-          pushed.reason === 'active-leaf-work'
-            ? routedRefusal.active
-            : routedRefusal.deferred;
+        const leafWork = pushed.reason === 'active-leaf-work' ? routedRefusal.active : routedRefusal.deferred;
         const identity = leafWork
           ? `round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${'tip' in leafWork ? `..${leafWork.tip}` : '..pending'}`
           : undefined;

@@ -293,7 +293,11 @@ export async function admitRound(
       { kind: 'update-record', previous: stored, record: next },
       {
         kind: 'create-marker',
-        marker: { host: firstHost, roundId: record.roundId, ...(record.execution === undefined ? {} : { execution: record.execution }) },
+        marker: {
+          host: firstHost,
+          roundId: record.roundId,
+          ...(record.execution === undefined ? {} : { execution: record.execution }),
+        },
       },
     ],
     dependencies,
