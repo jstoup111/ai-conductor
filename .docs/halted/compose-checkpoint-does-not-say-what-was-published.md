@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-20T01:04:43.848Z
 Slug: compose-checkpoint-does-not-say-what-was-published
 Class: needs-human
 Halting step: unknown
