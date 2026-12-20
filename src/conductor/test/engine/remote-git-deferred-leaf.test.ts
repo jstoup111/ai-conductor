@@ -67,4 +67,17 @@ describe('deferred routed leaf publication guard', () => {
       cwd: '/fixture', credential: 'write', endpoint: 'ssh',
     });
   });
+
+  it('refuses an unreadable routed round before any publication effect', async () => {
+    const remoteWrite = vi.fn(async () => ({ stdout: '' }));
+    seams.hasDurableChildState.mockResolvedValue(true);
+    seams.guardPublishedStackWrite.mockResolvedValue({ kind: 'not-published-stack' });
+    seams.deferredLeafWork.mockResolvedValue({ kind: 'unreadable', roundId: 'round-1' });
+
+    await expect(executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/feat/daemon-demo'], {
+      cwd: '/fixture', config, runRemoteGit: remoteWrite, mutation: mutation(),
+    })).resolves.toMatchObject({ kind: 'refused', reason: 'stack-tip-mismatch', members: [] });
+
+    expect(remoteWrite).not.toHaveBeenCalled();
+  });
 });
