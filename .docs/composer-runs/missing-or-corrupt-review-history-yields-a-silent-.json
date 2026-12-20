@@ -88,7 +88,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-19T18:21:52.489Z",
+      "at": "2026-12-20T00:56:28.622Z",
       "artifacts": [
         {
           "path": ".docs/conflicts/2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md",
@@ -192,7 +192,6 @@
     ]
   },
   "needsReconfirm": [
-    "conflict_check",
     "plan",
     "coherence_check"
   ],
@@ -235,7 +234,7 @@
     },
     "conflict_check": {
       "decisions": [
-        "Prior story contradictions corrected and verified clean."
+        "Reconfirmed no unresolved contradictions."
       ],
       "openQuestions": []
     },
@@ -255,6 +254,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-20T00:56:24.437Z"
+    "at": "2026-12-20T00:56:28.622Z"
   }
 }
