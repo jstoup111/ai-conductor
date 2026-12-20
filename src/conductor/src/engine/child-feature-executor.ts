@@ -27,6 +27,8 @@ export interface ForkedExecutor extends ExecutorIpcPort {
   stdout?: NodeJS.ReadableStream | null;
   stderr?: NodeJS.ReadableStream | null;
   kill(signal?: NodeJS.Signals): boolean;
+  /** `'error'` carries IPC send failures, such as EPIPE after the child exits. */
+  on(event: 'message' | 'disconnect' | 'error', listener: (value?: unknown) => void): unknown;
   once(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
 }
 
@@ -97,6 +99,13 @@ export function createChildProcessFeatureExecutor(deps: ChildFeatureExecutorDeps
     };
     const modulePath = join(engineDir, 'index.js');
     const child = fork(modulePath, ['executor-child'], { silent: true });
+    // Node reports a failed IPC send (EPIPE, or a closed channel) as an
+    // 'error' event on the ChildProcess.  Unhandled, it kills the whole
+    // daemon.  A child that exits races every send to it, so the failure is
+    // expected: log it and let the exit handler settle the outcome.
+    child.on('error', (error) => {
+      deps.log?.(`[executor ${order.slug}] child IPC error: ${error instanceof Error ? error.message : String(error)}`);
+    });
     // Piped output must be drained even when the child uses console.log rather
     // than the IPC console tee; otherwise a full OS pipe can deadlock it.
     const forwardOutput = (stream: NodeJS.ReadableStream | null | undefined, level: 'stdout' | 'stderr') => {

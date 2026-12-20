@@ -1,5 +1,6 @@
 // Covers: task:17, task:18, task:19, task:20
 
+import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,6 +95,46 @@ describe('child feature executor dispatch lifecycle', () => {
     await execution;
 
     expect(mismatches).toEqual([]);
+  });
+
+  it('survives an EPIPE from the stop sent after an outcome when the child has already exited', async () => {
+    root = await mkdtemp(join(tmpdir(), 'child-executor-epipe-'));
+    const lines: string[] = [];
+    const sent: unknown[] = [];
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4242,
+      send(message: unknown) {
+        sent.push(message);
+        return true;
+      },
+      kill() {
+        return true;
+      },
+    });
+    const executor = createChildProcessFeatureExecutor({
+      projectRoot: root,
+      engineDirForOrder: () => `/store/dist-versions/${VERSION}`,
+      supervisorEngineVersionId: VERSION,
+      rootEvents: new ConductorEventEmitter(),
+      attachBroker: () => ({ events: new ConductorEventEmitter(), close() {} }),
+      log: (line) => lines.push(line),
+      fork: () => child as unknown as ForkedExecutor,
+    });
+
+    const execution = executor.execute(order);
+    await vi.waitFor(() => expect(child.listenerCount('message')).toBe(1));
+    child.emit('message', { kind: 'hello', protocolVersion: 1, engineVersionId: VERSION });
+    await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ kind: 'work-order' })));
+    child.emit('message', { kind: 'outcome', outcome: { slug: order.slug, status: 'done' } });
+    await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ kind: 'stop' })));
+
+    // Node reports the failed write as an 'error' event on the ChildProcess.
+    const epipe = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    expect(() => child.emit('error', epipe)).not.toThrow();
+    child.emit('exit', 0, null);
+
+    await expect(execution).resolves.toMatchObject({ status: 'done' });
+    expect(lines).toContain('[executor feature] child IPC error: write EPIPE');
   });
 
   it.each([
@@ -521,8 +562,8 @@ describe('child feature executor dispatch lifecycle', () => {
         send() {
           return true;
         },
-        on(_event, listener) {
-          messages.push(listener);
+        on(event, listener) {
+          if (event === 'message') messages.push(listener);
           return this;
         },
         once(_event, listener) {
