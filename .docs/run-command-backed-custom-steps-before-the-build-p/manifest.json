@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "slug": "run-command-backed-custom-steps-before-the-build-p",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-19-command-backed-build-steps.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-19-run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/run-command-backed-custom-steps-before-the-build-p.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/run-command-backed-custom-steps-before-the-build-p.md"
+    }
+  ]
+}
