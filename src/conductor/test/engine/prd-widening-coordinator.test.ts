@@ -29,7 +29,7 @@ const context = {
 };
 
 describe('PRD widening coordinator', () => {
-  it('publishes then replays unchanged mixed criterion and NC history without rematching the criterion case', async () => {
+  it('prevents duplicate decisions by replaying unchanged mixed criterion and NC history without rematching the criterion case', async () => {
     const criterionCase: RemediationCasePrdWideningRecord = {
       id: 'criterion-case',
       domain: 'prd_widening',
@@ -508,7 +508,7 @@ describe('PRD widening coordinator', () => {
     ]);
   });
 
-  it('rejects a relation when an operator reversal changes the sampled decision revision during judgment', async () => {
+  it('prevents stale publication when an operator reversal changes the sampled decision revision during judgment', async () => {
     const snapshot = {
       reportDigest: 'report-a',
       sourceDigest: 'source-a',
