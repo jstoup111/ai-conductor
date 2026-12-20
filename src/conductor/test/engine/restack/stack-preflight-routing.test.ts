@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseChildId } from '../../../src/engine/child-context.js';
+import { leafBranchFor } from '../../../src/engine/feature-branch-identity.js';
 import { EventPersister } from '../../../src/engine/event-persister.js';
 import { runRestack } from '../../../src/engine/restack/restack-executor.js';
 import { writeSliceTopologyFixture, type SliceTopologyFixtureFilesystem } from '../slice-topology-fixture.js';
@@ -183,6 +184,33 @@ describe('stack preflight routing', () => {
       kind: 'navigate-leaf-to-build', roundId: subject.roundId, host: subject.host,
     });
     await expect(readFile(join(subject.repo, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('resumes a lower host in leaf mode when its closure differs from the frozen leaf pin', async () => {
+    const subject = await routedHostFixture('repairing');
+    const leafTip = (await subject.git(['rev-parse', `refs/heads/${leafBranchFor('demo')}`])).stdout.trim();
+    const leafTree = (await subject.git(['rev-parse', `${leafTip}^{tree}`])).stdout.trim();
+    const stored = await readRouteRecord(subject.repo, 'demo', subject.roundId);
+    if (stored.kind !== 'record') throw new Error('route record unavailable');
+    const routeBlob = await writeGitBlob(subject, JSON.stringify({
+      ...stored.record,
+      execution: 'leaf',
+      entry: { host: subject.host, owner: subject.host, pinnedBase: leafTip, tree: leafTree },
+    }));
+    const markerBlob = await writeGitBlob(subject, JSON.stringify({
+      host: subject.host,
+      roundId: subject.roundId,
+      execution: 'leaf',
+    }));
+    await subject.git(['update-ref', routeRecordRefFor('demo', subject.roundId), routeBlob]);
+    await subject.git(['update-ref', repairMarkerRefFor('demo'), markerBlob]);
+    // A lower host closure naturally differs from the leaf snapshot. It is
+    // not evidence that leaf-mode work has diverged.
+    await subject.git(['update-ref', subject.closureRef, subject.repairedTip]);
+
+    await expect(runStackPreflight({ worktree: subject.repo, slug: 'demo' })).resolves.toMatchObject({
+      kind: 'navigate-leaf-to-build', roundId: subject.roundId, host: subject.host,
+    });
   });
 
   // Covers: #3436

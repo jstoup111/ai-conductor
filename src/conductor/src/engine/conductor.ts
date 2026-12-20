@@ -7062,6 +7062,7 @@ export class Conductor {
               const fence = await checkRoundAdmissionFence(this.projectRoot, this.featureSlug, {
                 roundId,
                 kind: 'audit',
+                execution: this.config.stacked_prs?.execute_audit_on_leaf === true ? 'leaf' : 'host',
               });
               if (fence !== undefined) {
                 return fence.fence

@@ -191,6 +191,41 @@ describe('routed work outstanding (real local Git)', () => {
 });
 
 describe('routed-round admission (real local Git)', () => {
+  it('admits a compatible leaf audit after reloading deferred leaf placement debt', async () => {
+    const subject = await fixture();
+    try {
+      const prior = await createRouteRecord(subject.repo, 'demo', { ...input, execution: 'leaf' });
+      const next = await createRouteRecord(subject.repo, 'demo', {
+        ...input,
+        roundId: parseRoundId('r2')!,
+        execution: 'leaf',
+      });
+      if (prior.kind !== 'created' || next.kind !== 'created') throw new Error('route creation failed');
+      const base = parseCommitSha((await subject.git(['rev-parse', 'HEAD'])).stdout.trim())!;
+      await subject.git(['commit', '--allow-empty', '-qm', 'leaf repair retained for placement']);
+      const tip = parseCommitSha((await subject.git(['rev-parse', 'HEAD'])).stdout.trim())!;
+      await writeRecord(subject, {
+        ...prior.record,
+        phase: 'closed',
+        hosts: { [c1]: 'done' },
+        deferred: { [c1]: { host: c1, owner: c1, base, tip } },
+      });
+
+      // This is deliberately a reread from durable refs, as occurs after an
+      // operator flips the setting off and on between audit rounds.
+      await expect(checkRoundAdmissionFence(subject.repo, 'demo', next.record)).resolves.toBeUndefined();
+      await expect(admitRound(subject.repo, 'demo', next.record, c1)).resolves.toMatchObject({
+        kind: 'admitted',
+        record: { execution: 'leaf', hosts: { 1: 'admitted' } },
+      });
+      await expect(readRepairMarker(subject.repo, 'demo')).resolves.toMatchObject({
+        kind: 'marker', marker: { roundId: next.record.roundId, host: c1, execution: 'leaf' },
+      });
+    } finally {
+      await rm(subject.repo, { recursive: true, force: true });
+    }
+  });
+
   // Covers: task:rem-prd-audit-rem-prd-audit-rem-vg6-s6-1
   it('reports quiescent when closed route history has neither a marker nor queued work', async () => {
     const subject = await fixture();

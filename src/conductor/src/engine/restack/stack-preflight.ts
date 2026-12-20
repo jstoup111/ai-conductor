@@ -2,7 +2,7 @@ import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { hasDurableChildState, resolveActiveChild, resolveSealedFirst } from '../child-cursor.js';
-import { childBranchFor } from '../feature-branch-identity.js';
+import { childBranchFor, leafBranchFor } from '../feature-branch-identity.js';
 import { makeGitRunner, type GitRunner } from '../rebase.js';
 import { HALT_MARKER, writeHaltMarker } from '../halt-marker.js';
 import { ConductorEventEmitter } from '../conductor-event-emitter.js';
@@ -222,17 +222,20 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     const record = stored.kind === 'record' ? stored.record : undefined;
     const entry = record?.entry;
     if (entry?.host === host && (record?.hosts[host] === 'admitted' || record?.hosts[host] === 'repairing')) {
-      const closureRef = closureRefFor(options.slug, host);
-      const closure = await resolveGitRef(options.git ?? makeGitRunner(options.worktree), closureRef);
-      if (typeof closure === 'string' && closure !== entry.pinnedBase) {
+      // Leaf execution pins the leaf branch, not the host closure. Comparing
+      // a lower host's closure with that leaf pin makes a valid resume halt.
+      const pinnedRef =
+        record?.execution === 'leaf' ? `refs/heads/${leafBranchFor(options.slug)}` : closureRefFor(options.slug, host);
+      const pinnedTip = await resolveGitRef(options.git ?? makeGitRunner(options.worktree), pinnedRef);
+      if (typeof pinnedTip === 'string' && pinnedTip !== entry.pinnedBase) {
         return {
           kind: 'halted',
           detail:
-            `routed host closure moved: ${closureRef} is ${closure}, but open round ${roundId} pinned host ${host} at ${entry.pinnedBase}; ` +
+            `routed ${record?.execution === 'leaf' ? 'leaf tip' : 'host closure'} moved: ${pinnedRef} is ${pinnedTip}, but open round ${roundId} pinned host ${host} at ${entry.pinnedBase}; ` +
             `${repairMarkerRefFor(options.slug)} (${marker.blob}) still names that round, so its repair would never reach the children above host ${host}\n` +
-            `Recovery:\ngit update-ref ${closureRef} ${entry.pinnedBase} ${closure}\n` +
+            `Recovery:\ngit update-ref ${pinnedRef} ${entry.pinnedBase} ${pinnedTip}\n` +
             // ai-conductor:session-command-context=operator-only
-            `ai-conductor halt clear --feature ${options.slug} --rationale "restored ${closureRef} to the round ${roundId} pin"`,
+            `ai-conductor halt clear --feature ${options.slug} --rationale "restored ${pinnedRef} to the round ${roundId} pin"`,
           // /ai-conductor:session-command-context
         };
       }
