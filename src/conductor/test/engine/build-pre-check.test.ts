@@ -307,6 +307,7 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     expect(await runs()).toBe(1);
+    await expect(readFile(join(root, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
 
     await commit('b.txt');
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
