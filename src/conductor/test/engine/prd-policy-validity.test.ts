@@ -4,24 +4,6 @@ import { evaluatePolicyGrantValidity } from '../../src/engine/prd-policy-validit
 import { extractPolicyGrantLifetime } from '../../src/engine/prd-policy-evidence.js';
 describe('policy grant validity', () => {
   it('expires a two-feature temporary grant only after both verified passes', () => {
-    expect(
-      evaluatePolicyGrantValidity({ revision: 'a', now: new Date('2026-01-01'), approvalHistoryVerified: false }),
-    ).toMatchObject({ kind: 'unresolved', missing: ['approval history'] });
-    expect(
-      evaluatePolicyGrantValidity({
-        revision: 'a',
-        now: new Date('2026-01-01'),
-        approvalHistoryVerified: true,
-        endsWhenAll: ['one', 'two'],
-        witnesses: [
-          { name: 'one', verified: true },
-          { name: 'two', verified: true },
-        ],
-      }),
-    ).toMatchObject({ kind: 'expired' });
-  });
-
-  it('keeps a two-feature temporary grant valid until each named witness is verified', () => {
     const grant = {
       revision: 'a',
       now: new Date('2026-01-01'),
@@ -29,6 +11,18 @@ describe('policy grant validity', () => {
       endsWhenAll: ['one', 'two'],
     };
 
+    expect(
+      evaluatePolicyGrantValidity({ revision: 'a', now: new Date('2026-01-01'), approvalHistoryVerified: false }),
+    ).toMatchObject({ kind: 'unresolved', missing: ['approval history'] });
+    expect(
+      evaluatePolicyGrantValidity({
+        ...grant,
+        witnesses: [
+          { name: 'one', verified: true },
+          { name: 'two', verified: true },
+        ],
+      }),
+    ).toMatchObject({ kind: 'expired' });
     expect(
       evaluatePolicyGrantValidity({
         ...grant,
