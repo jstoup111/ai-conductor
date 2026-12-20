@@ -399,7 +399,9 @@ export function createExecutorBroker(deps: ExecutorBrokerDeps): {
         }
         if (closePromise) return closePromise;
         drainPromise ??= new Promise<void>((resolve, reject) => {
-          followClose = (closing) => closing.then(resolve, reject);
+          followClose = (closing) => {
+            void closing.then(resolve, reject);
+          };
           drainTimer = setTimeout(() => {
             // The drain promise carries any teardown failure to its caller.
             close('executor telemetry drain timed out').catch(() => {});
