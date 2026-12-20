@@ -4,6 +4,19 @@ spec_hash: a43d6f1056f9ef38e02b045f7e20fc2295bdb787ed5faeddfbc2ef58ab7a166a
 pr: https://github.com/jstoup111/ai-conductor/pull/3868
 shipped: 2026-12-20
 engine_version: 20261219T132855Z-b9d117088a11
+findings:
+  - gate: prd_audit
+    grade: OVER_SCOPE
+    criterion: NC-1
+    summary: "These are layout-only edits outside the planned tasks. They change no operator-visible output, CLI result or persisted state, but they inflate the reviewed diff and make the behavioral changes harder to find."
+    accepted: false
+    authority: engine
+  - gate: architecture_review_as_built
+    finding: "as-built:ae60f71b-e44c-407e-bbac-9a01471702b8:1"
+    class: REMEDIABLE
+    governing_clause: "adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication decision 5"
+    outcome: remediated
+    summary: "D5.17 requires counting the bound owner plus required exact-source ancestry. The coordinator unions those owners at build-review-adjudication-coordinator.ts:1757, but remediation-case-reconciler.ts:432 and :441 recheck only the predecessor lineage, and :468 persists only that predecessor. remediation-case-store.ts:336 also requires a single recurrence ancestor to recognize transfers. Thus an admitted transfer combining two previously applied owners loses one owner's ancestry, underreports its grant count, and can permit a fourth combined attempt. Verified from source; confidence 97%. Preserve full required recurrence ancestry while identifying the sole transfer predecessor independently, and recheck that ancestry under the lease."
 ---
 
 ## Cost
