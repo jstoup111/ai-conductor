@@ -82,7 +82,9 @@ describe('test_suite.pre_check validation', () => {
             'test_suite:',
             '  command: npm test',
             option,
-            ...(entries.length === 0 ? [] : ['  pre_check:', ...entries.map(({ command }) => `    - command: ${command}`)]),
+            ...(entries.length === 0
+              ? []
+              : ['  pre_check:', ...entries.map(({ command }) => `    - command: ${command}`)]),
             '',
           ].join('\n'),
         );
@@ -107,9 +109,19 @@ describe('test_suite.pre_check validation', () => {
     try {
       await mkdir(join(projectRoot, '.ai-conductor'), { recursive: true });
       const configPath = join(projectRoot, '.ai-conductor', 'config.yml');
-      await writeFile(configPath, ['test_suite:', '  command: npm test', '  pre_check_report_all: false', '  pre_check:', preCheckEntry, ''].join('\n'));
+      await writeFile(
+        configPath,
+        ['test_suite:', '  command: npm test', '  pre_check_report_all: false', '  pre_check:', preCheckEntry, ''].join(
+          '\n',
+        ),
+      );
       const disabled = await loadConfig(projectRoot);
-      await writeFile(configPath, ['test_suite:', '  command: npm test', '  pre_check_report_all: true', '  pre_check:', preCheckEntry, ''].join('\n'));
+      await writeFile(
+        configPath,
+        ['test_suite:', '  command: npm test', '  pre_check_report_all: true', '  pre_check:', preCheckEntry, ''].join(
+          '\n',
+        ),
+      );
       const enabled = await loadConfig(projectRoot);
 
       expect(disabled.ok).toBe(true);

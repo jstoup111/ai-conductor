@@ -103,11 +103,7 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await rm(dir, { recursive: true, force: true });
   });
 
-  function conductor(
-    runner: MockRunner,
-    preCheck: Array<{ command: string }>,
-    preCheckReportAll = false,
-  ): Conductor {
+  function conductor(runner: MockRunner, preCheck: Array<{ command: string }>, preCheckReportAll = false): Conductor {
     return new Conductor({
       config: { test_suite: { command: 'npm test', pre_check: preCheck, pre_check_report_all: preCheckReportAll } },
       stateFilePath: statePath,
@@ -180,10 +176,7 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
       }),
       runInteractive: vi.fn().mockResolvedValue(undefined),
     };
-    const failedChecks = [
-      { command: 'echo "format failure"; exit 1' },
-      { command: 'echo "type failure"; exit 2' },
-    ];
+    const failedChecks = [{ command: 'echo "format failure"; exit 1' }, { command: 'echo "type failure"; exit 2' }];
 
     await conductor(runner, failedChecks, true).run();
 

@@ -1,4 +1,8 @@
-import { executeFullSuite, type ExecuteFullSuiteOptions, type FullSuiteExecutionFailure } from './full-suite-executor.js';
+import {
+  executeFullSuite,
+  type ExecuteFullSuiteOptions,
+  type FullSuiteExecutionFailure,
+} from './full-suite-executor.js';
 import { resolveFullSuiteCommandEntries } from './full-suite-commands.js';
 import type { TestSuiteConfig } from '../types/config.js';
 import { resolve } from 'node:path';
@@ -85,7 +89,11 @@ export async function runBuildPreCheck(
     for (const [index, entry] of preCheck.entries()) {
       let resolvedEntry;
       try {
-        [resolvedEntry] = resolveFullSuiteCommandEntries({ ...testSuite, commands: [entry], project_root: projectRoot });
+        [resolvedEntry] = resolveFullSuiteCommandEntries({
+          ...testSuite,
+          commands: [entry],
+          project_root: projectRoot,
+        });
       } catch {
         failures.push({ position: index + 1, failure: unavailablePreCheckFailure(projectRoot, testSuite, entry) });
         continue;
