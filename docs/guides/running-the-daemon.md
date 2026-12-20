@@ -1243,6 +1243,34 @@ DO re-open it, since those are exactly what `testQuality` judges. `test_suite` d
 maximally aggressive: it proves the exact tree, so any delta at all makes that proof stale, and it runs
 no model, so re-running it is cheap.
 
+A path miss alone does not preserve `build_review`, `prd_audit`, or `architecture_review_as_built`.
+Each PASS also records review coverage in its verdict: the reviewed units (a hunk per rubric, an
+audit criterion, or an enabled architecture check on a component), their dependencies, and the
+engine content stamp, policy digest, projection version, and contract version that produced it. The
+rebase preserves the gate only when the recorded coverage is compatible with the coverage the
+current engine and policy would bind. Missing, legacy, or incompatible coverage reopens the gate
+for a full review even when the replayed files are byte-identical. Governing documents are bound
+by content, so successive unrelated rebases keep the original judgment; each preserved PASS
+carries at most eight replay links, after which the next rebase requires a fresh review.
+Architecture diagrams under `.docs/architecture/` become review inputs only when a feature
+document cites them, matching the cited-ADR rule.
+
+A reopened review can still run narrower than the whole feature. `build_review` re-judges only
+the unsettled hunks for each rubric; an unbounded hunk match or an unresolved finding without a
+current source forces that rubric's full review. `prd_audit` regrades only the criteria whose
+inputs or dependencies changed, and `architecture_review_as_built` reassesses only the affected
+checks. A narrowed verdict must account for every current unit exactly once; missing,
+duplicate, or foreign units reject the verdict.
+
+Each applied decision is reported on the event spine. `rebase_gate_preserved` and
+`rebase_gate_invalidated` carry `owner` (`feature` or `child` with its id), `scope` (`preserve`,
+`subset`, or `full`), and `reason` — for example `changed-inputs`,
+`missing-or-incompatible-coverage`, `unproved-replay`, or `preservation evidence unavailable`.
+The transition reports every reopening at `scope: full`; when the `prd_audit` or as-built runner
+then accepts a bounded assignment it emits one more `rebase_gate_invalidated` with
+`scope: subset`. Stack restacks report the same fields on `restack_applied`, with per-gate
+`gateDecisions` when a child has more than one.
+
 If aggregate verification then exposes a base-induced repair, the daemon records its sanitized
 failure identity in `.pipeline/build-review-rebase-repairs.json`. Entries accumulate across repeated
 rebases, but the retained `testQuality` rubric does not currently consume them as judgement context —
