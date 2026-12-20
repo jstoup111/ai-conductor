@@ -806,7 +806,7 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     );
   });
 
-  // Covers: task:rem-prd-audit-rem-S1.1-review-revision, task:rem-prd-audit-rem-S2.1-admission-coverage
+  // Covers: task:rem-prd-audit-rem-S1.1-review-revision, task:rem-prd-audit-rem-S2.1-admission-coverage, task:8
   it('spends one verified PRD repair after only the engine plan-record commit', async () => {
     await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
     await execa('git', ['config', 'user.email', 'fixture@example.test'], { cwd: dir });
@@ -850,7 +850,13 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
       featureId: 'transition',
       repairId: 'prior',
       reviewedRevision: 'a'.repeat(40),
-      gates: { prd_audit: { provenance: '.pipeline/prd-audit.json', findings: [{ reference: 'S1.1', summary: 'A' }] } },
+      gates: {
+        prd_audit: {
+          provenance: '.pipeline/prd-audit.json',
+          codeStamp: 'a'.repeat(40),
+          findings: [{ reference: 'S1.1', summary: 'A' }],
+        },
+      },
     };
     const { build } = await runBuild(
       {
@@ -865,6 +871,7 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
           gates: {
             prd_audit: {
               provenance: '.pipeline/prd-audit.json',
+              codeStamp: reviewedRevision,
               findings: [{ reference: 'S1.3', summary: 'C remains' }],
             },
           },
@@ -888,6 +895,115 @@ describe('BUILD pending-repair settlement transition (Task 6)', () => {
     await expect(readKickbackLedger(dir)).resolves.toMatchObject({
       verifiedRepairGrant: { admissionRevision: reviewedRevision },
     });
+  });
+
+  // Covers: task:8
+  it('refuses a same-findings PRD verdict substituted from another revision', async () => {
+    await execa('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+    await execa('git', ['config', 'user.email', 'fixture@example.test'], { cwd: dir });
+    await execa('git', ['config', 'user.name', 'Fixture'], { cwd: dir });
+    await mkdir(join(dir, '.ai-conductor'), { recursive: true });
+    await writeFile(join(dir, '.ai-conductor', 'config.yml'), 'verified_repair_extension:\n  enabled: true\n');
+    await writeFile(join(dir, 'reviewed'), 'reviewed\n');
+    await execa('git', ['add', 'reviewed'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'reviewed revision'], { cwd: dir });
+    const reviewedRevision = (await execa('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout;
+    await writeFile(join(dir, 'plan-record'), 'engine-owned\n');
+    await execa('git', ['add', 'plan-record'], { cwd: dir });
+    await execa('git', ['commit', '-qm', 'chore(plan): record appended remediation tasks'], { cwd: dir });
+    await persistPrdAuditVerdict(
+      dir,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: [
+            {
+              criterion: { storyId: '1', ordinal: 3 },
+              criterionId: 'S1.3',
+              grade: 'FIXABLE',
+              evidence: 'C remains',
+              rationale: 'C remains',
+              requirementAssociations: [],
+              evidenceTaskIds: ['rem-1'],
+              ownerTaskId: 'rem-1',
+            },
+          ],
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
+        verifiedRepairComparison: {
+          identity: {
+            featureId: 'transition',
+            repairId: 'prior',
+            reviewedRevision: 'c'.repeat(40),
+            gate: 'prd_audit',
+          },
+          dispositions: [],
+          currentLinks: [],
+        },
+      },
+      { attemptId: 'substituted-review', codeStamp: reviewedRevision },
+    );
+    const prior = {
+      version: 1 as const,
+      featureId: 'transition',
+      repairId: 'prior',
+      reviewedRevision: 'a'.repeat(40),
+      gates: {
+        prd_audit: {
+          provenance: '.pipeline/prd-audit.json',
+          codeStamp: 'a'.repeat(40),
+          findings: [{ reference: 'S1.1', summary: 'A' }],
+        },
+      },
+    };
+    const { build } = await runBuild(
+      {
+        receiptId: 'receipt',
+        taskIds: ['rem-1'],
+        charges: { prd_audit: { laps: 1, growth: 0 } },
+        baseline: {
+          version: 1,
+          featureId: 'transition',
+          repairId: 'receipt',
+          reviewedRevision,
+          gates: {
+            prd_audit: {
+              provenance: '.pipeline/prd-audit.json',
+              codeStamp: reviewedRevision,
+              comparisonIdentity: {
+                featureId: 'transition',
+                repairId: 'prior',
+                reviewedRevision,
+                gate: 'prd_audit',
+              },
+              findings: [{ reference: 'S1.3', summary: 'C remains' }],
+            },
+          },
+        },
+        verifiedRepair: {
+          featureId: 'transition',
+          repairId: 'prior',
+          reviewedRevision: prior.reviewedRevision,
+          closedReferences: ['S1.1'],
+          outstandingReferences: ['S1.3'],
+        },
+      },
+      {
+        version: 1,
+        previousRepair: prior,
+        gates: { prd_audit: entry(1) },
+        growth: { authored: 4, added: 0, byGate: {} },
+      },
+    );
+
+    expect(build).not.toHaveBeenCalled();
+    await expect(readKickbackLedger(dir)).resolves.toMatchObject({
+      gates: { prd_audit: { laps: 1 } },
+    });
+    await expect(readKickbackLedger(dir)).resolves.not.toMatchObject({ verifiedRepairGrant: expect.anything() });
   });
 
   it.each([

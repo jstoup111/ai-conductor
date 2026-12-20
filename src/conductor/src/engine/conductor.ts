@@ -489,7 +489,7 @@ import {
 } from './kickback-ledger.js';
 import { renderKickbackBudgetView, renderKickbackRecoveryHint, withPendingGrowth } from './kickback-budget-view.js';
 import { resolveVerifiedRepairPolicyForWorktree } from './verified-repair-policy.js';
-import { evaluateVerifiedRepairComparison } from './verified-repair-comparison.js';
+import { evaluateVerifiedRepairComparison, type VerifiedRepairComparisonIdentity } from './verified-repair-comparison.js';
 import { deriveVerifiedRepairOutcome } from './verified-repair-outcome.js';
 import {
   evaluateVerifiedRepairEligibility,
@@ -5948,6 +5948,10 @@ export class Conductor {
       if (charges.prd_audit !== undefined && prdAuditVerdict !== undefined) {
         gates.prd_audit = {
           provenance: PRD_AUDIT_VERDICT_PATH,
+          codeStamp: prdAuditVerdict.codeStamp,
+          ...(prdAuditVerdict.verifiedRepairComparison === undefined
+            ? {}
+            : { comparisonIdentity: prdAuditVerdict.verifiedRepairComparison.identity }),
           findings: prdAuditVerdict.judgment.criterionJudgments
             .filter((finding) => finding.grade !== 'PASS')
             .map((finding) => ({ reference: finding.criterionId, summary: finding.rationale })),
@@ -5957,6 +5961,10 @@ export class Conductor {
         if (asBuiltVerdict?.kind === 'present' && asBuiltVerdict.value.verdict.verdict === 'BLOCKED') {
           gates.architecture_review_as_built = {
             provenance: AS_BUILT_VERDICT_PATH,
+            codeStamp: asBuiltVerdict.value.codeStamp,
+            ...(asBuiltVerdict.value.verifiedRepairComparison === undefined
+              ? {}
+              : { comparisonIdentity: asBuiltVerdict.value.verifiedRepairComparison.identity }),
             findings: asBuiltVerdict.value.verdict.findings.map((finding) => ({
               reference: finding.id,
               summary: finding.summary,
@@ -13473,16 +13481,47 @@ export class Conductor {
                   )
                 );
               };
+              const sameComparisonIdentity = (
+                expected: VerifiedRepairComparisonIdentity | undefined,
+                current: VerifiedRepairComparisonIdentity | undefined,
+              ) =>
+                expected === undefined
+                  ? current === undefined
+                  : current !== undefined &&
+                      expected.featureId === current.featureId &&
+                      expected.repairId === current.repairId &&
+                      expected.reviewedRevision === current.reviewedRevision &&
+                      expected.gate === current.gate;
+              const sameVerdictBinding = (
+                expected: { readonly codeStamp?: string | null; readonly comparisonIdentity?: VerifiedRepairComparisonIdentity },
+                current: { readonly codeStamp: string | null; readonly comparisonIdentity?: VerifiedRepairComparisonIdentity },
+              ) =>
+                ((typeof expected.codeStamp === 'string' && expected.codeStamp === current.codeStamp) ||
+                  (expected.comparisonIdentity !== undefined &&
+                    current.comparisonIdentity !== undefined &&
+                    expected.comparisonIdentity.reviewedRevision === current.comparisonIdentity.reviewedRevision)) &&
+                sameComparisonIdentity(expected.comparisonIdentity, current.comparisonIdentity);
               if (input.charges.includes('prd_audit')) {
                 const verdict = await readPrdAuditVerdict(this.projectRoot);
                 const expected = input.baseline.gates.prd_audit;
                 const current =
                   verdict.kind === 'present'
-                    ? verdict.value.judgment.criterionJudgments
-                        .filter((finding) => finding.grade !== 'PASS')
-                        .map((finding) => ({ reference: finding.criterionId, summary: finding.rationale }))
+                    ? {
+                        findings: verdict.value.judgment.criterionJudgments
+                          .filter((finding) => finding.grade !== 'PASS')
+                          .map((finding) => ({ reference: finding.criterionId, summary: finding.rationale })),
+                        codeStamp: verdict.value.codeStamp,
+                        ...(verdict.value.verifiedRepairComparison === undefined
+                          ? {}
+                          : { comparisonIdentity: verdict.value.verifiedRepairComparison.identity }),
+                      }
                     : undefined;
-                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current))
+                if (
+                  expected === undefined ||
+                  current === undefined ||
+                  !sameFindings(expected.findings, current.findings) ||
+                  !sameVerdictBinding(expected, current)
+                )
                   return false;
               }
               if (input.charges.includes('architecture_review_as_built')) {
@@ -13490,12 +13529,23 @@ export class Conductor {
                 const expected = input.baseline.gates.architecture_review_as_built;
                 const current =
                   verdict.kind === 'present' && verdict.value.verdict.verdict === 'BLOCKED'
-                    ? verdict.value.verdict.findings.map((finding) => ({
-                        reference: finding.id,
-                        summary: finding.summary,
-                      }))
+                    ? {
+                        findings: verdict.value.verdict.findings.map((finding) => ({
+                          reference: finding.id,
+                          summary: finding.summary,
+                        })),
+                        codeStamp: verdict.value.codeStamp,
+                        ...(verdict.value.verifiedRepairComparison === undefined
+                          ? {}
+                          : { comparisonIdentity: verdict.value.verifiedRepairComparison.identity }),
+                      }
                     : undefined;
-                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current))
+                if (
+                  expected === undefined ||
+                  current === undefined ||
+                  !sameFindings(expected.findings, current.findings) ||
+                  !sameVerdictBinding(expected, current)
+                )
                   return false;
               }
               return true;
