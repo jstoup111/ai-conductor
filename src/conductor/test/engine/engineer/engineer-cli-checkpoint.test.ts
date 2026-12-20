@@ -203,7 +203,7 @@ describe('compose checkpoint CLI', () => {
     });
   });
 
-  // Covers: task:1
+  // Covers: task:1, task:rem-prd-audit-R1
   it('reports every failure before push as remote-unsaved without attempting publication', async () => {
     await withPublishedCheckpointFixture(async ({ root, registryPath, git, gh, errors }) => {
       const cases: ReadonlyArray<{
