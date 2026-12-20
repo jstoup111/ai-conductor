@@ -1,4 +1,4 @@
-import { executeFullSuite, type ExecuteFullSuiteOptions } from './full-suite-executor.js';
+import { executeFullSuite, type ExecuteFullSuiteOptions, type FullSuiteExecutionFailure } from './full-suite-executor.js';
 import type { TestSuiteConfig } from '../types/config.js';
 
 /**
@@ -17,6 +17,14 @@ function outputTail(stdout: string, stderr: string): string {
   return lines.slice(-OUTPUT_TAIL_LINES).join('\n');
 }
 
+function formatReportedPreCheckFailures(failures: readonly FullSuiteExecutionFailure[]): string {
+  const firstFailure = failures[0]!;
+  return (
+    `${BUILD_PRE_CHECK_FAILED_PREFIX} \`${firstFailure.command}\` (${firstFailure.cwd}) ${firstFailure.reason}; output tail:\n` +
+    outputTail(firstFailure.stdout, firstFailure.stderr)
+  );
+}
+
 /**
  * The BUILD completion miss for a failing pre-check, or `null` when no
  * pre-check is configured or every entry exits zero.
@@ -28,6 +36,23 @@ export async function runBuildPreCheck(
 ): Promise<string | null> {
   const preCheck = testSuite?.pre_check;
   if (preCheck === undefined || preCheck.length === 0) return null;
+  if (testSuite?.pre_check_report_all === true) {
+    const failures: FullSuiteExecutionFailure[] = [];
+    for (const entry of preCheck) {
+      const result = await executeFullSuite({
+        projectRoot,
+        testSuite: {
+          command: entry.command,
+          working_directory: entry.working_directory ?? testSuite.working_directory,
+          timeout_seconds: entry.timeout_seconds ?? testSuite.timeout_seconds,
+        },
+        ...(runner === undefined ? {} : { runner }),
+      });
+      if (!result.ok) failures.push(result);
+    }
+    if (failures.length === 0) return null;
+    return formatReportedPreCheckFailures(failures);
+  }
   const result = await executeFullSuite({
     projectRoot,
     testSuite: {

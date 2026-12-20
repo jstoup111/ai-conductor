@@ -75,6 +75,58 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     });
   });
 
+  // Covers: task:3
+  it('runs opted-in independent entries serially after a failed entry', async () => {
+    await Promise.all(['one', 'inherited', 'three'].map((directory) => mkdir(join(root, directory))));
+    const calls: Array<{ command: string; cwd: string; timeoutMs: number }> = [];
+    let active = 0;
+    let maximumActive = 0;
+    let releaseFirst: (() => void) | undefined;
+    const firstEntry = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const runner = vi.fn(async (command: string, options: { cwd: string; timeoutMs: number }) => {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      calls.push({ command, cwd: options.cwd, timeoutMs: options.timeoutMs });
+      if (command === 'first') {
+        await firstEntry;
+        active -= 1;
+        throw Object.assign(new Error('first failed'), { exitCode: 1, stdout: '', stderr: '' });
+      }
+      active -= 1;
+      return { exitCode: 0 as const, stdout: `${command} passed`, stderr: '' };
+    });
+
+    const pending = runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        working_directory: 'inherited',
+        timeout_seconds: 30,
+        pre_check: [
+          { command: 'first', working_directory: 'one', timeout_seconds: 1 },
+          { command: 'second' },
+          { command: 'third', working_directory: 'three', timeout_seconds: 3 },
+        ],
+      },
+      runner,
+    );
+
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ command: 'first', cwd: join(root, 'one'), timeoutMs: 1_000 });
+    releaseFirst?.();
+
+    await expect(pending).resolves.not.toBeNull();
+    expect(calls).toEqual([
+      { command: 'first', cwd: join(root, 'one'), timeoutMs: 1_000 },
+      { command: 'second', cwd: join(root, 'inherited'), timeoutMs: 30_000 },
+      { command: 'third', cwd: join(root, 'three'), timeoutMs: 3_000 },
+    ]);
+    expect(maximumActive).toBe(1);
+  });
+
   it('runs nothing when no pre-check is configured, and an absent probe does not block BUILD', async () => {
     await writeStatus('completed');
     const marker = join(root, 'ran');
