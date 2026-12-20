@@ -201,7 +201,12 @@ export interface SettleRoundAtDispatchInput {
   readonly git?: GitRunner;
 }
 
-function receiptSettlementId(roundId: RoundId, receipt: RouteRecord['receipt']): string {
+/**
+ * The durable identity for both a routed admission baseline and its receipt
+ * settlement.  Keeping this public avoids a bare round id being bound at
+ * admission while the receipt later spends its content-addressed identity.
+ */
+export function receiptSettlementId(roundId: RoundId, receipt: RouteRecord['receipt']): string {
   const stable = JSON.stringify({
     laps: receipt.laps ?? {},
     growth: receipt.growth ?? 0,

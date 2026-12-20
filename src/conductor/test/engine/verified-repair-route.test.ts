@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { readKickbackLedger } from '../../src/engine/kickback-ledger.js';
 import { parseChildId } from '../../src/engine/child-context.js';
 import { makeGitRunner } from '../../src/engine/rebase.js';
-import { settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
+import { receiptSettlementId, settleRoundAtDispatch } from '../../src/engine/routing/round-receipt.js';
 import { createRouteRecord, readRouteRecord } from '../../src/engine/routing/route-record-store.js';
 import { emptyUnsettledReceipt, parseRoundId } from '../../src/engine/routing/route-types.js';
 
@@ -53,9 +53,16 @@ describe('routed verified repair BUILD dispatch', () => {
       baseline: {
         version: 1 as const,
         featureId: 'feature',
-        repairId: 'repair',
+        repairId: receiptSettlementId(roundId, receipt),
         reviewedRevision: 'a'.repeat(40),
         gates: {},
+      },
+      verifiedRepair: {
+        featureId: 'feature',
+        repairId: 'repair',
+        reviewedRevision: 'a'.repeat(40),
+        closedReferences: ['A', 'B'],
+        outstandingReferences: ['C'],
       },
       items: [{ findingId: 'C', kind: 'audit' as const, owner: first, host: first, reason: 'repair', fallback: [] }],
       allocation: {
@@ -106,8 +113,14 @@ describe('routed verified repair BUILD dispatch', () => {
         routing,
         git,
         revalidateVerifiedRepairGrant: async ({ record, settlementId }) => {
-          expect(record.verifiedRepair).toBeUndefined();
-          return { ...grant, settlementId };
+          expect(record.verifiedRepair).toMatchObject({ repairId: 'repair' });
+          return {
+            ...grant,
+            settlementId,
+            admissionRevision: record.baseline?.reviewedRevision,
+            gates: ['prd_audit', 'architecture_review_as_built'],
+            taskIds: ['rem-as-built-C', 'rem-prd-C'],
+          };
         },
       }),
     ).resolves.toMatchObject({ kind: 'settled' });

@@ -165,7 +165,10 @@ describe('verified repair BUILD dispatch settlement', () => {
       taskIds: ['rem-C'],
       baseline: evidence,
     });
-    await expect(settlePendingRepair(project, [gateBudget('prd_audit', 3)])).resolves.toEqual({ kind: 'settled' });
+    // The dispatch budget was resolved before the lease.  The raised cap in
+    // the ledger, not this stale default, must decide whether the charge is
+    // an ordinary lap.
+    await expect(settlePendingRepair(project, [gateBudget('prd_audit', 2)])).resolves.toEqual({ kind: 'settled' });
     const settled = await readKickbackLedger(project);
     expect(settled).toMatchObject({ gates: { prd_audit: { laps: 3, effectiveLapCap: 3 } } });
     expect(settled.verifiedRepairGrant).toBeUndefined();

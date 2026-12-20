@@ -1991,7 +1991,9 @@ export async function settlePendingRepair(
       >;
       const initialGrowth = ledger.growth ?? budgets[0]?.growth;
       if (initialGrowth === undefined) throw new Error('pending repair settlement requires a growth budget');
-      const cap = charges.length === 0 ? null : (budgetByGate.get(charges[0]![0])?.growthCap ?? null);
+      // Operator overrides live on the leased ledger.  The dispatch-time
+      // budget is only a fallback for a ledger with no durable override.
+      const cap = charges.length === 0 ? null : (ledger.effectiveGrowthCap ?? budgetByGate.get(charges[0]![0])?.growthCap ?? null);
       const projection = projectPendingGrowth(initialGrowth.added, pendingRepair.charges, cap);
       const nextGrowth: PlanGrowthRecord = {
         authored: initialGrowth.authored,
@@ -2007,7 +2009,7 @@ export async function settlePendingRepair(
       // leave a spent grant beside an uncharged repair.
       const lapExceeded = charges.filter(([gate, charge]) => {
         const current = nextGates[gate] ?? { laps: 0 };
-        return (current.laps ?? 0) + charge.laps > budgetByGate.get(gate)!.lapCap;
+        return (current.laps ?? 0) + charge.laps > (current.effectiveLapCap ?? budgetByGate.get(gate)!.lapCap);
       });
       if (lapExceeded.length > 0) {
         // Eligibility computed before acquiring this lease is advisory only:
@@ -2035,7 +2037,7 @@ export async function settlePendingRepair(
           lapExceeded.some(([gate, charge]) => {
             const current = nextGates[gate] ?? { laps: 0 };
             const budget = budgetByGate.get(gate)!;
-            return charge.laps !== 1 || (current.laps ?? 0) !== budget.lapCap;
+            return charge.laps !== 1 || (current.laps ?? 0) !== (current.effectiveLapCap ?? budget.lapCap);
           })
         ) {
           const [gate] = lapExceeded[0]!;
@@ -2066,7 +2068,8 @@ export async function settlePendingRepair(
           priorVerdict: true,
           resolvedBefore: 0,
         };
-        if ((current.laps ?? 0) + charge.laps > budget.lapCap + (lapExceeded.some(([name]) => name === gate) ? 1 : 0)) {
+        const lapCap = current.effectiveLapCap ?? budget.lapCap;
+        if ((current.laps ?? 0) + charge.laps > lapCap + (lapExceeded.some(([name]) => name === gate) ? 1 : 0)) {
           return { result: { kind: 'exhausted', gate, allowance: 'laps' } as const };
         }
         if (projection?.exceedingGate === gate) {

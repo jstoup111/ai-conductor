@@ -267,6 +267,7 @@ import {
   consumeRoutedRepairCredit,
   reconcileReceiptLedger,
   rebuildLedgerFromReceipts,
+  receiptSettlementId,
   routedSealedAuthored,
   settleRoundAtDispatch,
   tasklessAdmissionCapacity,
@@ -6847,7 +6848,7 @@ export class Conductor {
                   : { kind: 'halt', haltClass: 'needs-human', detail: fence.detail };
               }
               const routeRepairEvidence = await verifiedRepairForPending(
-                roundId,
+                receiptSettlementId(roundId, receipt),
                 receipt.laps as Record<string, { laps: number; growth: number }>,
               );
               const routeCostCheckpoint = await captureFeatureCostCheckpoint(this.projectRoot);
@@ -13409,6 +13410,54 @@ export class Conductor {
             growthCap = budgets[0]?.growthCap;
             settlementGrowth = budgets[0]?.growth;
             settlementAuthoredSource = budgets[0]?.authoredSource;
+            const admissionEvidenceIsCurrent = async (input: {
+              readonly baseline: VerifiedRepairEvidence;
+              readonly charges: readonly ('prd_audit' | 'architecture_review_as_built')[];
+            }): Promise<boolean> => {
+              // This check runs inside the settlement lease.  The frozen
+              // admission is evidence for a candidate, not authority to spend
+              // after its reviewed revision or verdict has changed.
+              const revision = await currentCommitSha(this.projectRoot).catch(() => undefined);
+              if (revision !== input.baseline.reviewedRevision) return false;
+              const sameFindings = (
+                expected: readonly { readonly reference: string; readonly summary: string }[],
+                current: readonly { readonly reference: string; readonly summary: string }[],
+              ) => {
+                const byReference = (left: { readonly reference: string }, right: { readonly reference: string }) =>
+                  left.reference.localeCompare(right.reference);
+                const expectedSorted = [...expected].sort(byReference);
+                const currentSorted = [...current].sort(byReference);
+                return (
+                  expectedSorted.length === currentSorted.length &&
+                  expectedSorted.every(
+                    (finding, index) =>
+                      finding.reference === currentSorted[index]?.reference &&
+                      finding.summary === currentSorted[index]?.summary,
+                  )
+                );
+              };
+              if (input.charges.includes('prd_audit')) {
+                const verdict = await readPrdAuditVerdict(this.projectRoot);
+                const expected = input.baseline.gates.prd_audit;
+                const current =
+                  verdict.kind === 'present'
+                    ? verdict.value.judgment.criterionJudgments
+                        .filter((finding) => finding.grade !== 'PASS')
+                        .map((finding) => ({ reference: finding.criterionId, summary: finding.rationale }))
+                    : undefined;
+                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current)) return false;
+              }
+              if (input.charges.includes('architecture_review_as_built')) {
+                const verdict = await readAsBuiltVerdict(this.projectRoot);
+                const expected = input.baseline.gates.architecture_review_as_built;
+                const current =
+                  verdict.kind === 'present' && verdict.value.verdict.verdict === 'BLOCKED'
+                    ? verdict.value.verdict.findings.map((finding) => ({ reference: finding.id, summary: finding.summary }))
+                    : undefined;
+                if (expected === undefined || current === undefined || !sameFindings(expected.findings, current)) return false;
+              }
+              return true;
+            };
             // The exception is deliberately assembled at the last possible
             // boundary.  Planning only freezes evidence in pendingRepair;
             // permission, cost and ownership are re-read under the dispatch
@@ -13424,6 +13473,7 @@ export class Conductor {
             }): Promise<VerifiedRepairGrant | undefined> => {
               const pendingVerifiedRepair = input.verifiedRepair;
               if (pendingVerifiedRepair === undefined || input.baseline === undefined) return undefined;
+              if (!(await admissionEvidenceIsCurrent({ baseline: input.baseline, charges: input.charges }))) return undefined;
               const policy = await resolveVerifiedRepairPolicyForWorktree(this.projectRoot);
               const baseline = input.ledger.previousRepair;
               if (

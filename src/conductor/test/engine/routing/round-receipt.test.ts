@@ -21,6 +21,7 @@ vi.mock('../../../src/engine/kickback-ledger.js', async (importOriginal) => {
 import { parseChildId } from '../../../src/engine/child-context.js';
 import {
   applyKickbackBudgetAdjustment,
+  grantMatchesVerifiedRepairSettlement,
   readKickbackLedger,
   recordKickbackCapEvidence,
   stageKickbackBudgetAdjustment,
@@ -34,7 +35,7 @@ import {
   readRouteRecord,
   writeRouteRecord,
 } from '../../../src/engine/routing/route-record-store.js';
-import { settleRoundAtDispatch } from '../../../src/engine/routing/round-receipt.js';
+import { receiptSettlementId, settleRoundAtDispatch } from '../../../src/engine/routing/round-receipt.js';
 import {
   currentHostOf,
   emptyUnsettledReceipt,
@@ -219,6 +220,52 @@ describe('round receipt settlement', () => {
         settlementId: 'caller-id-is-replaced-by-receipt-id',
         outstandingReferences: ['B'],
       };
+      const stored = await readRouteRecord(subject.root, 'demo', subject.roundId, { git: subject.git });
+      if (stored.kind !== 'record') throw new Error('missing routed receipt');
+      const settlementId = receiptSettlementId(subject.roundId, stored.record.receipt);
+      await expect(
+        writeRouteRecord(
+          subject.root,
+          stored,
+          {
+            ...stored.record,
+            baseline: {
+              version: 1,
+              featureId: 'feature',
+              repairId: settlementId,
+              reviewedRevision: 'a'.repeat(40),
+              gates: {},
+            },
+            verifiedRepair: {
+              featureId: 'feature',
+              repairId: 'repair',
+              reviewedRevision: 'a'.repeat(40),
+              closedReferences: [],
+              outstandingReferences: ['B'],
+            },
+          },
+          { git: subject.git },
+        ),
+      ).resolves.toMatchObject({ kind: 'updated' });
+      const rebound = await readRouteRecord(subject.root, 'demo', subject.roundId, { git: subject.git });
+      if (rebound.kind !== 'record') throw new Error('missing rebound routed receipt');
+      expect(
+        grantMatchesVerifiedRepairSettlement({
+          ledger: await readKickbackLedger(subject.root),
+          receiptId: settlementId,
+          charges: { prd_audit: { laps: 1, growth: 0 } },
+          taskIds: ['rem-prd-audit-6.r1', 'rem-prd-audit-6.r2'],
+          verifiedRepair: rebound.record.verifiedRepair,
+          baseline: rebound.record.baseline,
+          grant: {
+            ...grant,
+            settlementId,
+            admissionRevision: rebound.record.baseline?.reviewedRevision,
+            gates: ['prd_audit'],
+            taskIds: ['rem-prd-audit-6.r1', 'rem-prd-audit-6.r2'],
+          },
+        }),
+      ).toBe(true);
 
       await expect(
         settleRoundAtDispatch({
@@ -229,7 +276,13 @@ describe('round receipt settlement', () => {
           budgets: budgets(),
           routing,
           git: subject.git,
-          revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
+          revalidateVerifiedRepairGrant: async ({ settlementId, record }) => ({
+            ...grant,
+            settlementId,
+            admissionRevision: record.baseline?.reviewedRevision,
+            gates: ['prd_audit'],
+            taskIds: ['rem-prd-audit-6.r1', 'rem-prd-audit-6.r2'],
+          }),
           events: {
             emit: async (event) => {
               events.push(event);
@@ -246,7 +299,13 @@ describe('round receipt settlement', () => {
           budgets: budgets(),
           routing,
           git: subject.git,
-          revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
+          revalidateVerifiedRepairGrant: async ({ settlementId, record }) => ({
+            ...grant,
+            settlementId,
+            admissionRevision: record.baseline?.reviewedRevision,
+            gates: ['prd_audit'],
+            taskIds: ['rem-prd-audit-6.r1', 'rem-prd-audit-6.r2'],
+          }),
           events: {
             emit: async (event) => {
               events.push(event);
