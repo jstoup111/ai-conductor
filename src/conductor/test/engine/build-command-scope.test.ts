@@ -22,11 +22,14 @@ async function featureRepo() {
   roots.push(root);
   await initTestRepo(root);
   await writeFile(join(root, 'tracked.txt'), 'base\n');
+  // This is deliberately tracked on the base but absent from the feature
+  // diff, so a command cannot smuggle it into its frozen feature surface.
+  await writeFile(join(root, 'outside.txt'), 'base\n');
   await mkdir(join(root, '.docs', 'plans'), { recursive: true });
   await mkdir(join(root, '.pipeline'), { recursive: true });
   await writeFile(join(root, '.docs', 'plans', 'feature.md'), 'base\n');
   await writeFile(join(root, '.pipeline', 'state.json'), 'base\n');
-  await execa('git', ['add', 'tracked.txt', '.docs/plans/feature.md', '.pipeline/state.json'], { cwd: root });
+  await execa('git', ['add', 'tracked.txt', 'outside.txt', '.docs/plans/feature.md', '.pipeline/state.json'], { cwd: root });
   await execa('git', ['commit', '-m', 'base'], { cwd: root });
   const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
   await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
@@ -164,10 +167,21 @@ describe('build command scope', () => {
   describe('build command scope fences', () =>
     it.each([
       [
-        'protected',
+        'protected artifact',
         async (root: string) => {
           await writeFile(join(root, '.docs/plans/feature.md'), 'protected edit\n');
+        },
+      ],
+      [
+        'pipeline artifact',
+        async (root: string) => {
           await writeFile(join(root, '.pipeline/state.json'), 'run-state edit\n');
+        },
+      ],
+      [
+        'unrelated tracked file outside feature diff',
+        async (root: string) => {
+          await writeFile(join(root, 'outside.txt'), 'unrelated edit\n');
         },
       ],
       [
@@ -224,12 +238,15 @@ describe('build command scope', () => {
       await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
         stdout: _kind === 'staged' ? 'tracked.txt' : '',
       });
-      if (_kind === 'protected') {
+      if (_kind === 'protected artifact' || _kind === 'pipeline artifact' || _kind === 'unrelated tracked file outside feature diff') {
         await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
-          stdout: expect.stringContaining('.docs/plans/feature.md'),
-        });
-        await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
-          stdout: expect.stringContaining('.pipeline/state.json'),
+          stdout: expect.stringContaining(
+            _kind === 'protected artifact'
+              ? '.docs/plans/feature.md'
+              : _kind === 'pipeline artifact'
+                ? '.pipeline/state.json'
+                : 'outside.txt',
+          ),
         });
       }
       await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
