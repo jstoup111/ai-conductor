@@ -191,7 +191,7 @@ describe('routed work outstanding (real local Git)', () => {
 });
 
 describe('routed-round admission (real local Git)', () => {
-  // Covers: task:rem-prd-audit-R4.4
+  // Covers: task:rem-prd-audit-rem-prd-audit-R4.4, task:rem-prd-audit-rem-prd-audit-R4.5
   it('clears a settled leaf marker for its own host when an earlier host is also done', async () => {
     const subject = await fixture();
     try {
