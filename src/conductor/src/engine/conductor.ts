@@ -2709,7 +2709,11 @@ export class Conductor {
     // restarted conductor cannot dispatch or advance over an interrupted
     // writer.  The common pre-check path is reached from both normal and
     // exhausted BUILD exits after their existing floors have cleared.
-    const guardPath = await buildCommandGuardPath(this.projectRoot, this.git);
+    // The configured command owns this worktree directly.  Resolve its
+    // worktree-local guard through the local Git adapter rather than the
+    // injectable PR/push runner, which may intentionally refuse local Git in
+    // tests or remote-operation-only configurations.
+    const guardPath = await buildCommandGuardPath(this.projectRoot, makeGitRunner(this.projectRoot));
     if (guardPath === undefined) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
     }
