@@ -222,6 +222,67 @@ describe('build command guard', () => {
     await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
   });
 
+  it('launches exactly one overlapping same-process command', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-overlap-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const guard = join(root, '.git', 'command-guard.json');
+    let launches = 0;
+    let releaseRunner!: () => void;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => {
+      releaseRunner = resolve;
+    });
+    const startedRunning = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const options = {
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'noop', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => {
+        launches += 1;
+        started();
+        await running;
+        return { exitCode: 0 as const, stdout: '', stderr: '' };
+      },
+    };
+    const first = runBuildCommands(options);
+    await startedRunning;
+    const second = await runBuildCommands(options);
+    releaseRunner();
+    await expect(first).resolves.toBeNull();
+    expect(second).toMatchObject({ kind: 'failed', reason: 'command writer guard is already retained' });
+    expect(launches).toBe(1);
+  });
+
+  it.each([0, 1])('retains the guard when a clean command exit moves HEAD (%s)', async (exitCode) => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-revision-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const guard = join(root, '.git', 'command-guard.json');
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'moves-head', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => {
+        await execa('git', ['commit', '--allow-empty', '-m', 'moved by command'], { cwd: root });
+        if (exitCode === 1) throw Object.assign(new Error('failed'), { exitCode: 1, stdout: '', stderr: '' });
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+    expect(result).toMatchObject({ kind: 'failed', retained: true });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
   // Covers: S4.1, S5.2, S5.3
   it('refuses mixed staged or untracked edits before an automatic command commit', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-scope-fence-'));
@@ -257,7 +318,7 @@ describe('build command guard', () => {
       branch: 'feat/example',
       child: 1,
     });
-    expect(first.kind).toBe('retained');
+    expect(first.kind).toBe('acquired');
 
     const second = await claimBuildCommandGuard(path, {
       owner: 'owner-b',

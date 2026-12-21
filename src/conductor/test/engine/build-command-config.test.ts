@@ -97,6 +97,17 @@ describe('command-backed BUILD configuration', () => {
         step: ['at: before_build_pre_check', 'command: npm run format', 'after: other-command'],
         error: 'steps.format-before-build.after',
       },
+      {
+        name: 'commit on built-in step',
+        entry: 'build',
+        step: ['commit: true'],
+        error: 'steps.build.commit',
+      },
+      {
+        name: 'timeout on custom skill step',
+        step: ['after: build', 'skill: skills/format/SKILL.md', 'timeout_seconds: 10'],
+        error: 'steps.format-before-build.timeout_seconds',
+      },
     ];
 
     for (const invalid of cases) {

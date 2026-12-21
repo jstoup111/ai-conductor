@@ -176,6 +176,27 @@ describe('halt clear CLI', () => {
     await expect(access(join(worktree, '.pipeline', 'HALT.class'))).resolves.toBeUndefined();
   });
 
+  it('retains the halt and guard when authorization introduces checkout dirt', async () => {
+    const { root, slug, worktree } = await fixture();
+    const guardPath = (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })).stdout.trim();
+    const guard = join(worktree, guardPath);
+    await claimBuildCommandGuard(guard, { owner: 'writer', command: 'format', branch: 'feature' });
+    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'checked']);
+    await expect(
+      dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        isGuardOwnerStopped: () => true,
+        appendEvent: async () => writeFile(join(worktree, 'introduced-during-authorization.txt'), 'dirt'),
+        print: () => {},
+      }),
+    ).resolves.toBe(1);
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+    await expect(access(join(worktree, '.pipeline', 'HALT'))).resolves.toBeUndefined();
+  });
+
   it('clears an interactive needs-human halt, audits it first, and resolves its record', async () => {
     const { root, slug, worktree } = await fixture();
     const statePath = join(worktree, '.pipeline', 'conduct-state.json');

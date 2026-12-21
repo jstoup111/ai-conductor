@@ -84,7 +84,7 @@ import { isEngineAppendedRemediationTaskId } from '../remediation-append.js';
 import { loadConfig } from '../config.js';
 import { resolveFeatureApplicabilityConfig } from '../resolved-config.js';
 import { validateApplicability } from '../feature-applicability.js';
-import { ALL_STEPS, buildStepRegistry } from '../steps.js';
+import { buildStepRegistry, featureApplicabilityCustomStepNames } from '../steps.js';
 import type { GitRunner as DependencyGitRunner } from '../rebase.js';
 import { computeLandDependencyProposals, decideLandDependencies } from './land-dependency-gate.js';
 import type { LandDependencyDecision, LandDependencyProposalResult } from './land-dependency-gate.js';
@@ -572,9 +572,7 @@ export async function landSpec(
   if (applicabilityFiles.length > 0) {
     const configResult = await loadConfig(canonical);
     const config = configResult.ok ? configResult.config : undefined;
-    const customStepNames = Object.entries(config?.steps ?? {}).flatMap(([name, step]) =>
-      !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check' ? [name] : [],
-    );
+    const customStepNames = featureApplicabilityCustomStepNames(config);
     for (const applicabilityFile of applicabilityFiles) {
       const applicabilityPath = relative(worktreePath, applicabilityFile).replaceAll('\\', '/');
       if (basename(applicabilityFile, '.md') !== featureSlug) {

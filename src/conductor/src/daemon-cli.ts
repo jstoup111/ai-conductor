@@ -55,7 +55,7 @@ import { ConductorEventEmitter } from './ui/events.js';
 import { formatProviderStartLine } from './ui/provider-start-line.js';
 import type { TerminalRendererOptions } from './ui/terminal-renderer.js';
 import type { UIRenderer } from './ui/types.js';
-import { ALL_STEPS } from './engine/steps.js';
+import { ALL_STEPS, featureApplicabilityCustomStepNames } from './engine/steps.js';
 import { rebaseRecoveryInvalidationSteps } from './engine/gate-invalidation.js';
 import { pipelinePathFor } from './engine/child-context.js';
 import { DefaultStepRunner } from './engine/step-runners.js';
@@ -2285,11 +2285,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           baseBranch: baseSha,
           baseSha,
           featureApplicabilityEnabled: resolveFeatureApplicabilityConfig(config).enabled,
-          featureApplicabilityCustomStepNames: Object.entries(config?.steps ?? {}).flatMap(([name, step]) =>
-            !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check'
-              ? [name]
-              : [],
-          ),
+          featureApplicabilityCustomStepNames: featureApplicabilityCustomStepNames(config),
         });
       },
       resolveDaemonOwner: makeMachineOwnerResolver(ownerGh, projectRoot),

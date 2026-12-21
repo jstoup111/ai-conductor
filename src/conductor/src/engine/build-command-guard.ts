@@ -23,6 +23,9 @@ export type BuildCommandGuardInspection =
   | { kind: 'malformed'; reason: string }
   | { kind: 'unreadable'; reason: string };
 
+/** A claim is acquired only by the call which created the durable record. */
+export type BuildCommandGuardClaim = BuildCommandGuardInspection | { kind: 'acquired'; record: BuildCommandGuardRecord };
+
 function isRecord(value: unknown): value is BuildCommandGuardRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
@@ -76,12 +79,12 @@ export async function claimBuildCommandGuard(
   path: string,
   identity: BuildCommandGuardIdentity,
   now = new Date(),
-): Promise<BuildCommandGuardInspection> {
+): Promise<BuildCommandGuardClaim> {
   const record: BuildCommandGuardRecord = { version: 1, ...identity, claimedAt: now.toISOString() };
   try {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, `${JSON.stringify(record)}\n`, { encoding: 'utf8', flag: 'wx' });
-    return { kind: 'retained', record };
+    return { kind: 'acquired', record };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'EEXIST') return inspectBuildCommandGuard(path);

@@ -1097,6 +1097,12 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
       const isCustom = !builtInNames.has(name as StepName) && !isCommandDeclaration;
       const def = stepDefs.get(name as StepName);
 
+      if (!isBuildCommand) {
+        for (const field of ['commit', 'timeout_seconds'] as const) {
+          if (cfg[field] !== undefined) return errVal(`steps.${name}.${field} is only valid for BUILD commands`);
+        }
+      }
+
       // `retro` was a built-in step before its removal. Reserve that retired
       // name so old routing config reaches the registry's normal unknown-step
       // diagnostic instead of being reinterpreted as a malformed custom step.

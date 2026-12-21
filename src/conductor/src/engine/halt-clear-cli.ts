@@ -31,6 +31,14 @@ import type { GitRunner } from './pr-labels.js';
 const OVER_SCOPE_DECISIONS_FENCE = /```json\s+over-scope-decisions\s*\n[\s\S]*?\n```/i;
 
 type HaltClearEvent = Extract<ConductorEvent, { type: 'halt_clear_authorized' }>;
+const AUTHORIZATION_AUDIT_PATHS = new Set(['.pipeline/events.jsonl', '.pipeline/audit-trail/events.jsonl']);
+
+function cleanExceptAuthorizationAudit(porcelain: string): boolean {
+  return porcelain
+    .split('\0')
+    .filter(Boolean)
+    .every((record) => AUTHORIZATION_AUDIT_PATHS.has(record.slice(3)));
+}
 
 export interface HaltClearCliDeps {
   cwd?: string;
@@ -63,7 +71,7 @@ async function recoverBuildCommandGuard(
   worktree: string,
   child: number | undefined,
   deps: HaltClearCliDeps,
-  requireClean = true,
+  probe: { readonly requireClean: boolean } = { requireClean: true },
 ): Promise<
   | { kind: 'none' }
   | { kind: 'ready'; path: string; record: BuildCommandGuardRecord }
@@ -79,8 +87,8 @@ async function recoverBuildCommandGuard(
     git(['branch', '--show-current'], { cwd: worktree })
       .then((result) => result.stdout.trim())
       .catch(() => undefined),
-    requireClean
-      ? git(['status', '--porcelain=v1', '-z'], { cwd: worktree })
+    probe.requireClean
+      ? git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd: worktree })
           .then((result) => result.stdout)
           .catch(() => undefined)
       : Promise.resolve(''),
@@ -92,7 +100,7 @@ async function recoverBuildCommandGuard(
     return { kind: 'refused', reason: 'command writer guard child does not match this worktree' };
   if (!stopped)
     return { kind: 'refused', reason: 'command writer owner is still active or cannot be verified stopped' };
-  if (porcelain === undefined || porcelain.length > 0)
+  if (porcelain === undefined || !cleanExceptAuthorizationAudit(porcelain))
     return { kind: 'refused', reason: 'worktree or index is not clean after command recovery' };
   return { kind: 'ready', path, record: inspection.record };
 }
@@ -198,7 +206,7 @@ export async function dispatchHaltClearCommand(
     // for cleanup to become dirty again. Re-read every recovery condition at
     // the exclusive-release boundary instead of treating the earlier probe as
     // permission to unlock the worktree indefinitely.
-    const recheckedRecovery = await recoverBuildCommandGuard(worktree, activeChild, deps, false);
+    const recheckedRecovery = await recoverBuildCommandGuard(worktree, activeChild, deps);
     if (
       recheckedRecovery.kind !== 'ready' ||
       recheckedRecovery.path !== guardRecovery.path ||

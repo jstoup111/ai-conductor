@@ -514,6 +514,13 @@ export function isFeatureDeclarable(name: string, customStepNames: readonly stri
   return { ok: false, step: name, reason: 'not-declarable' };
 }
 
+/** Custom skill steps eligible for feature-applicability validation. */
+export function featureApplicabilityCustomStepNames(config: HarnessConfig | undefined): string[] {
+  return Object.entries(config?.steps ?? {}).flatMap(([name, step]) =>
+    !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check' ? [name] : [],
+  );
+}
+
 export function isCheckpointStep(step: StepName): boolean {
   return getStepDefinition(step).isCheckpoint;
 }
