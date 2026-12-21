@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-21T15:01:24.003Z
 Slug: report-every-failed-independent-build-pre-check-en
 Class: needs-human
 Halting step: unknown
