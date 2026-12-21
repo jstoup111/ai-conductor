@@ -325,6 +325,48 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     expect(await subject.git(['rev-parse', 'HEAD'])).toBe(before);
   });
 
+  it('refuses deferred leaf work before the finish-time rebase moves HEAD', async () => {
+    const subject = await stackedFixture();
+    const child = parseChildId(1)!;
+    const base = await subject.git(['rev-parse', 'HEAD^']);
+    const route: RouteRecord = {
+      roundId: parseRoundId('r1')!, kind: 'audit', phase: 'closed', execution: 'leaf',
+      items: [{ findingId: 'finding-1', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
+      allocation: { [child]: { remTaskIds: ['rem-1'], blockBodies: ['### Task rem-1\n'] } },
+      hosts: { [child]: 'done' }, currentHostIndex: 0, receipt: emptyUnsettledReceipt(),
+      deferred: { [child]: { host: child, owner: child, base: base as never, tip: subject.leaf as never } }, outbox: [],
+    };
+    const fixturePath = join(subject.repo, '.route-fixture.json');
+    await writeFile(fixturePath, JSON.stringify(route));
+    const blob = await subject.git(['hash-object', '-w', fixturePath]);
+    await unlink(fixturePath);
+    await subject.git(['update-ref', routeRecordRefFor('demo', parseRoundId('r1')!), blob]);
+    await subject.advanceDefault('src/upstream.ts', 'export const upstream = 1;\n');
+    const before = await subject.git(['rev-parse', 'HEAD']);
+
+    const { result } = await runFinishRebaseStep(subject, new ConductorEventEmitter());
+
+    expect(result).toMatchObject({ success: false, output: expect.stringContaining('round r1 host 1 owner 1') });
+    expect(await subject.git(['rev-parse', 'HEAD'])).toBe(before);
+  });
+
+  it('names an unreadable routed record at the finish-time rebase guard before moving HEAD', async () => {
+    const subject = await stackedFixture();
+    const route = routeRecordRefFor('demo', parseRoundId('r1')!);
+    const fixturePath = join(subject.repo, '.route-fixture.json');
+    await writeFile(fixturePath, '{not-json');
+    const blob = await subject.git(['hash-object', '-w', fixturePath]);
+    await unlink(fixturePath);
+    await subject.git(['update-ref', route, blob]);
+    await subject.advanceDefault('src/upstream.ts', 'export const upstream = 1;\n');
+    const before = await subject.git(['rev-parse', 'HEAD']);
+
+    const { result } = await runFinishRebaseStep(subject, new ConductorEventEmitter());
+
+    expect(result).toMatchObject({ success: false, output: expect.stringContaining('r1') });
+    expect(await subject.git(['rev-parse', 'HEAD'])).toBe(before);
+  });
+
   // Covers: task:3
   it('halts after one dispatch when a published-stack refusal leaves a stale rebase verdict', async () => {
     const subject = await stackedFixture();

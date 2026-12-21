@@ -92,14 +92,17 @@ describe('routed leaf publication fence (real local Git)', () => {
     }
   });
 
-  it.each(['active', 'deferred'] as const)('blocks %s leaf work before every publication effect, including retry', async (kind) => {
+  it.each(['active', 'deferred'] as const)('blocks %s leaf work before every publication effect, including restart retry', async (kind) => {
     const subject = await fixture(kind);
     const effects = {
       dispatchJudgment: vi.fn(async () => ({ kind: 'accepted' as const })),
       checkRoutedLeafWork: realLeafFence(subject.repo),
+      establishPr: {} as never,
       establishChildPrs: vi.fn(async () => {}),
+      assembleStack: vi.fn(async () => {}),
       createShippedRecord: vi.fn(async () => {}),
       repairPresentation: vi.fn(async () => {}),
+      recordOutcome: vi.fn(async () => {}),
     };
     try {
       for (const attempt of [0, 1]) {
@@ -110,8 +113,10 @@ describe('routed leaf publication fence (real local Git)', () => {
         expect(attempt).toBeLessThan(2);
       }
       expect(effects.establishChildPrs).not.toHaveBeenCalled();
+      expect(effects.assembleStack).not.toHaveBeenCalled();
       expect(effects.createShippedRecord).not.toHaveBeenCalled();
       expect(effects.repairPresentation).not.toHaveBeenCalled();
+      expect(effects.recordOutcome).not.toHaveBeenCalled();
     } finally {
       await rm(subject.repo, { recursive: true, force: true });
     }

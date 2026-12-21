@@ -1,5 +1,5 @@
 // Covers: tasks:40,41,42,101,102, task:1, task:3, task:8, task:12, task:rem-as-built-W13
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -32,6 +32,7 @@ import { writeSliceTopologyFixture } from '../slice-topology-fixture.js';
 const c1 = parseChildId(1)!;
 const c2 = parseChildId(2)!;
 const c3 = parseChildId(3)!;
+const c5 = parseChildId(5)!;
 const roundId = parseRoundId('r1')!;
 
 const input = {
@@ -44,7 +45,7 @@ const input = {
 
 const revalidateInput = { ...input, sealedAuthored: undefined, kind: 'revalidate' as const };
 
-async function fixture() {
+async function fixture(sealedLeaf = c3) {
   const repo = await mkdtemp(join(tmpdir(), 'round-admission-'));
   const git = makeGitRunner(repo);
   await git(['init', '-q', '-b', 'main']);
@@ -54,10 +55,14 @@ async function fixture() {
   await git(['add', 'base.txt']);
   await git(['commit', '-qm', 'base']);
   await git(['checkout', '-qb', 'feat/daemon-demo']);
+  await mkdir(join(repo, '.ai-conductor'), { recursive: true });
+  await writeFile(join(repo, '.ai-conductor', 'config.yml'), 'stacked_prs:\n  enabled: true\n  max_slices: 5\n');
   await writeSliceTopologyFixture(repo, {
     slug: 'demo',
-    sliceMembership: { taskSlices: { T1: 1, T2: 2, T3: 3 }, titles: ['child one', 'child two', 'leaf'] },
-    storyOwnership: { S1: 1, S2: 2, S3: 3 },
+    sliceMembership: sealedLeaf === c5
+      ? { taskSlices: { T1: 1, T2: 2, T3: 3, T4: 4, T5: 5 }, titles: ['one', 'two', 'three', 'four', 'leaf'] }
+      : { taskSlices: { T1: 1, T2: 2, T3: 3 }, titles: ['child one', 'child two', 'leaf'] },
+    storyOwnership: sealedLeaf === c5 ? { S1: 1, S2: 2, S3: 3, S4: 4, S5: 5 } : { S1: 1, S2: 2, S3: 3 },
   });
   return { repo, git };
 }
@@ -192,20 +197,20 @@ describe('routed work outstanding (real local Git)', () => {
 
 describe('routed-round admission (real local Git)', () => {
   // Covers: task:rem-prd-audit-rem-prd-audit-R4.4, task:rem-prd-audit-rem-prd-audit-R4.5
-  it('clears a settled leaf marker for its own host when an earlier host is also done', async () => {
-    const subject = await fixture();
+  it('replaces a settled leaf marker once when a later host remains pending', async () => {
+    const subject = await fixture(c5);
     try {
       const created = await createRouteRecord(subject.repo, 'demo', {
         ...input,
         execution: 'leaf',
         allocation: {
           [c1]: { remTaskIds: [], blockBodies: [] },
-          [c2]: { remTaskIds: [], blockBodies: [] },
           [c3]: { remTaskIds: [], blockBodies: [] },
+          [c5]: { remTaskIds: [], blockBodies: [] },
         },
       });
       if (created.kind !== 'created') throw new Error(created.kind);
-      await writeRecord(subject, openAudit(created.record, { [c1]: 'done', [c2]: 'pending', [c3]: 'done' }));
+      await writeRecord(subject, openAudit(created.record, { [c1]: 'done', [c3]: 'done', [c5]: 'pending' }));
       const markerBlob = (
         await subject.git(['hash-object', '-w', '--stdin'], {
           input: JSON.stringify({ host: c3, roundId: created.record.roundId, execution: 'leaf' }),
@@ -213,13 +218,53 @@ describe('routed-round admission (real local Git)', () => {
       ).stdout.trim();
       await subject.git(['update-ref', repairMarkerRefFor('demo'), markerBlob]);
 
-      await expect(reconcileRounds(subject.repo, 'demo')).resolves.not.toMatchObject({ kind: 'stalled' });
-      // The original host-3 marker is consumed; reconciliation then advances
-      // the pending host exactly once and installs its distinct marker.
+      await expect(reconcileRounds(subject.repo, 'demo')).resolves.toEqual({
+        kind: 'navigate-host', roundId: created.record.roundId, host: c5,
+      });
+      const afterFirst = await readRouteRecord(subject.repo, 'demo', created.record.roundId);
       await expect(readRepairMarker(subject.repo, 'demo')).resolves.toMatchObject({
         kind: 'marker',
-        marker: { roundId: created.record.roundId, host: c2 },
+        marker: { roundId: created.record.roundId, host: c5 },
       });
+      // A restarted resume sees the admitted final host; it must not create a
+      // second interval, receipt charge, or admission transaction.
+      await expect(reconcileRounds(subject.repo, 'demo')).resolves.toEqual({
+        kind: 'navigate-leaf-to-build', roundId: created.record.roundId, host: c5,
+      });
+      await expect(readRouteRecord(subject.repo, 'demo', created.record.roundId)).resolves.toEqual(afterFirst);
+    } finally {
+      await rm(subject.repo, { recursive: true, force: true });
+    }
+  });
+
+  it('returns a settled final leaf host once and consumes its leftover marker without charging again', async () => {
+    const subject = await fixture();
+    try {
+      const created = await createRouteRecord(subject.repo, 'demo', {
+        ...input,
+        execution: 'leaf',
+        items: [
+          { findingId: 'one', kind: 'audit', owner: c1, host: c1, reason: 'task-slice', fallback: [] },
+          { findingId: 'three', kind: 'audit', owner: c3, host: c3, reason: 'task-slice', fallback: [] },
+        ],
+        allocation: { [c1]: { remTaskIds: [], blockBodies: [] }, [c3]: { remTaskIds: [], blockBodies: [] } },
+      });
+      if (created.kind !== 'created') throw new Error(created.kind);
+      const charged = { ...openAudit(created.record, { [c1]: 'done', [c3]: 'done' }, 1), receipt: {
+        laps: { prd_audit: 1 }, growth: 1, taskless: {}, echo: {}, acks: {},
+      } } as RouteRecord;
+      await writeRecord(subject, charged);
+      const markerBlob = (await subject.git(['hash-object', '-w', '--stdin'], {
+        input: JSON.stringify({ host: c3, roundId: created.record.roundId, execution: 'leaf' }),
+      })).stdout.trim();
+      await subject.git(['update-ref', repairMarkerRefFor('demo'), markerBlob]);
+
+      await expect(reconcileRounds(subject.repo, 'demo')).resolves.toEqual({ kind: 'leaf-returned', roundId: created.record.roundId });
+      const returned = await readRouteRecord(subject.repo, 'demo', created.record.roundId);
+      expect(returned).toMatchObject({ kind: 'record', record: { phase: 'closed', receipt: charged.receipt } });
+      await expect(readRepairMarker(subject.repo, 'demo')).resolves.toEqual({ kind: 'absent' });
+      await expect(reconcileRounds(subject.repo, 'demo')).resolves.toEqual({ kind: 'quiescent' });
+      await expect(readRouteRecord(subject.repo, 'demo', created.record.roundId)).resolves.toEqual(returned);
     } finally {
       await rm(subject.repo, { recursive: true, force: true });
     }
