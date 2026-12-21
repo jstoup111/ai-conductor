@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-21T15:01:20.121Z
 Slug: run-command-backed-custom-steps-before-the-build-p
 Class: needs-human
 Halting step: unknown
