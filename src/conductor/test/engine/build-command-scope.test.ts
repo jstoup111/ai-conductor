@@ -10,7 +10,11 @@ import { runBuildCommands } from '../../src/engine/build-command.js';
 import { commitEngineChange } from '../../src/engine/guarded-engine-commit.js';
 import { inspectBuildCommandGuard } from '../../src/engine/build-command-guard.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
-import { createRestackJournal, journalRefFor, writeRestackJournalBlob } from '../../src/engine/restack/restack-journal.js';
+import {
+  createRestackJournal,
+  journalRefFor,
+  writeRestackJournalBlob,
+} from '../../src/engine/restack/restack-journal.js';
 import type { RestackJournalDraft } from '../../src/engine/restack/restack-journal.js';
 import type { RestackOpId } from '../../src/engine/restack/restack-types.js';
 
@@ -32,7 +36,9 @@ async function featureRepo() {
   await mkdir(join(root, '.pipeline'), { recursive: true });
   await writeFile(join(root, '.docs', 'plans', 'feature.md'), 'base\n');
   await writeFile(join(root, '.pipeline', 'state.json'), 'base\n');
-  await execa('git', ['add', 'tracked.txt', 'outside.txt', '.docs/plans/feature.md', '.pipeline/state.json'], { cwd: root });
+  await execa('git', ['add', 'tracked.txt', 'outside.txt', '.docs/plans/feature.md', '.pipeline/state.json'], {
+    cwd: root,
+  });
   await execa('git', ['commit', '-m', 'base'], { cwd: root });
   const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
   await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
@@ -136,8 +142,12 @@ describe('build command scope', () => {
 
     expect(result).toMatchObject({ kind: 'failed', reason: 'pre-commit hook failed', retained: true });
     await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
-    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked.txt' });
+    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
+      stdout: '',
+    });
+    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'tracked.txt',
+    });
     await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
   });
 
@@ -271,7 +281,11 @@ describe('build command scope', () => {
       await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
         stdout: _kind === 'staged' ? 'tracked.txt' : '',
       });
-      if (_kind === 'protected artifact' || _kind === 'pipeline artifact' || _kind === 'unrelated tracked file outside feature diff') {
+      if (
+        _kind === 'protected artifact' ||
+        _kind === 'pipeline artifact' ||
+        _kind === 'unrelated tracked file outside feature diff'
+      ) {
         await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
           stdout: expect.stringContaining(
             _kind === 'protected artifact'
@@ -310,7 +324,10 @@ describe('build command scope', () => {
     const hooks = await mkdtemp(join(tmpdir(), 'build-command-hooks-'));
     roots.push(hooks);
     await execa('git', ['config', 'core.hooksPath', hooks], { cwd: root });
-    await writeFile(join(hooks, 'prepare-commit-msg'), '#!/bin/sh\nprintf hook-bytes > tracked.txt\ngit add tracked.txt\n');
+    await writeFile(
+      join(hooks, 'prepare-commit-msg'),
+      '#!/bin/sh\nprintf hook-bytes > tracked.txt\ngit add tracked.txt\n',
+    );
     await chmod(join(hooks, 'prepare-commit-msg'), 0o755);
     await writeFile(join(root, 'tracked.txt'), 'candidate bytes\n');
     const blob = (await execa('git', ['hash-object', '--', 'tracked.txt'], { cwd: root })).stdout;
@@ -325,13 +342,17 @@ describe('build command scope', () => {
       }),
     ).resolves.toMatchObject({ kind: 'refused', reason: 'command commit hooks changed the admitted candidate' });
     await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({ stdout: 'feature' });
+    await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'feature',
+    });
   });
 
   it('Fence stale results: leaves a hook-moved ref at the other writer tip and never publishes the candidate', async () => {
     const root = await featureRepo();
     const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const other = (await execa('git', ['commit-tree', `${before}^{tree}`, '-p', before, '-m', 'other writer'], { cwd: root })).stdout;
+    const other = (
+      await execa('git', ['commit-tree', `${before}^{tree}`, '-p', before, '-m', 'other writer'], { cwd: root })
+    ).stdout;
     const hooks = await mkdtemp(join(tmpdir(), 'build-command-hooks-'));
     roots.push(hooks);
     await execa('git', ['config', 'core.hooksPath', hooks], { cwd: root });
@@ -343,7 +364,9 @@ describe('build command scope', () => {
       commitEngineChange({ worktree: root, slug: 'feature', pathspec: ['tracked.txt'], message: 'candidate' }),
     ).resolves.toMatchObject({ kind: 'refused', reason: 'HEAD changed while command commit hooks ran' });
     await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: other });
-    await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({ stdout: 'feature' });
+    await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'feature',
+    });
   });
 
   it('Fence stale results: refuses while a restack journal is moving refs', async () => {
@@ -353,7 +376,10 @@ describe('build command scope', () => {
       opId: 'build-command-fence' as RestackOpId,
       cause: 'feature-repair',
       committer: { name: 'Test', email: 'test@example.invalid', date: '2030-01-01T00:00:00Z' },
-      dirtyPaths: [], refs: [], ranges: [], children: [],
+      dirtyPaths: [],
+      refs: [],
+      ranges: [],
+      children: [],
     };
     const created = await createRestackJournal(root, 'feature', draft);
     if (created.kind !== 'created') throw new Error('journal setup failed');
@@ -365,7 +391,9 @@ describe('build command scope', () => {
       commitEngineChange({ worktree: root, slug: 'feature', pathspec: ['tracked.txt'], message: 'candidate' }),
     ).resolves.toMatchObject({ kind: 'refused', reason: 'restack journal is moving refs' });
     await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({ stdout: 'feature' });
+    await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'feature',
+    });
   });
 
   // Covers: S5.3, task:8, task:13
