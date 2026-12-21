@@ -43,7 +43,9 @@ describe('build command guard', () => {
     const settled = vi.fn();
     events.on('build_command_settled', settled);
     const conductor = new Conductor({
-      stateFilePath: join(root, '.pipeline', 'conduct-state.json'), projectRoot: root, events,
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
       stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
       config: { test_suite: { command: 'npm test', pre_check: [{ command: `printf static > ${order}` }] } },
     }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
@@ -72,10 +74,15 @@ describe('build command guard', () => {
     await execa('git', ['commit', '-m', 'feature'], { cwd: root });
     const order = join(root, '..', `build-command-order-${Date.now()}`);
     const conductor = new Conductor({
-      stateFilePath: join(root, '.pipeline', 'conduct-state.json'), projectRoot: root,
-      events: new ConductorEventEmitter(), stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
       config: {
-        steps: { first: { at: 'before_build_pre_check', command: `printf first >> ${order}` }, second: { at: 'before_build_pre_check', command: `printf second >> ${order}` } },
+        steps: {
+          first: { at: 'before_build_pre_check', command: `printf first >> ${order}` },
+          second: { at: 'before_build_pre_check', command: `printf second >> ${order}` },
+        },
         test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}` }] },
       },
     }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
@@ -96,8 +103,10 @@ describe('build command guard', () => {
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
     const order = join(root, '..', `build-command-failed-validation-${Date.now()}`);
     const conductor = new Conductor({
-      stateFilePath: join(root, '.pipeline', 'conduct-state.json'), projectRoot: root,
-      events: new ConductorEventEmitter(), stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
       config: {
         steps: { format: { at: 'before_build_pre_check', command: `printf command >> ${order}` } },
         test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}; exit 1` }] },
@@ -121,8 +130,13 @@ describe('build command guard', () => {
     const seen: string[] = [];
     const lines = Array.from({ length: 50 }, (_, index) => String(index)).join('\n');
     const failed = await runBuildCommands({
-      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
-      entries: [{ name: 'broken', command: 'broken', timeoutSeconds: 1, commit: false }, { name: 'later', command: 'later', timeoutSeconds: 1, commit: false }],
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [
+        { name: 'broken', command: 'broken', timeoutSeconds: 1, commit: false },
+        { name: 'later', command: 'later', timeoutSeconds: 1, commit: false },
+      ],
       runner: async (command) => {
         seen.push(command);
         throw Object.assign(new Error('failed'), { timedOut: true, stdout: lines, stderr: '' });
@@ -159,11 +173,19 @@ describe('build command guard', () => {
         { name: 'later', command: 'later', timeoutSeconds: 1, commit: false },
       ],
       runner,
-      emit: async (outcome) => { outcomes.push(`${outcome.name}:${outcome.kind}`); },
+      emit: async (outcome) => {
+        outcomes.push(`${outcome.name}:${outcome.kind}`);
+      },
     });
     expect(seen).toEqual(['pass', 'fail']);
     expect(outcomes).toEqual(['first:unchanged', 'broken:failed']);
-    expect(result).toMatchObject({ kind: 'failed', name: 'broken', reason: 'nonzero_exit', retained: false, output: 'one\ntwo' });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      name: 'broken',
+      reason: 'nonzero_exit',
+      retained: false,
+      output: 'one\ntwo',
+    });
     await expect(inspectBuildCommandGuard(guard)).resolves.toEqual({ kind: 'absent' });
   });
 
@@ -177,18 +199,26 @@ describe('build command guard', () => {
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
     const guard = join(root, '.git', 'command-guard.json');
     const unchanged = await runBuildCommands({
-      projectRoot: root, guardPath: guard, slug: 'feature',
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
       entries: [{ name: 'noop', command: 'true', timeoutSeconds: 1, commit: false }],
       runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
     });
     expect(unchanged).toBeNull();
     await writeFile(join(root, 'unapproved.txt'), 'visible edit');
     const refused = await runBuildCommands({
-      projectRoot: root, guardPath: guard, slug: 'feature',
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
       entries: [{ name: 'edit', command: 'true', timeoutSeconds: 1, commit: false }],
       runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
     });
-    expect(refused).toMatchObject({ kind: 'failed', reason: 'command edited files without commit permission', retained: true });
+    expect(refused).toMatchObject({
+      kind: 'failed',
+      reason: 'command edited files without commit permission',
+      retained: true,
+    });
     await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
   });
 
@@ -203,27 +233,44 @@ describe('build command guard', () => {
     await writeFile(join(root, 'tracked.txt'), 'command candidate\n');
     await writeFile(join(root, 'outside.txt'), 'untracked companion\n');
     const refused = await runBuildCommands({
-      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
       entries: [{ name: 'commit', command: 'true', timeoutSeconds: 1, commit: true }],
       runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
     });
-    expect(refused).toMatchObject({ kind: 'failed', reason: 'command edits are outside the frozen feature scope', retained: true });
-    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: expect.stringContaining('outside.txt') });
+    expect(refused).toMatchObject({
+      kind: 'failed',
+      reason: 'command edits are outside the frozen feature scope',
+      retained: true,
+    });
+    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({
+      stdout: expect.stringContaining('outside.txt'),
+    });
   });
   // Covers: S6.2
   it('Protect interrupted output: grants exclusive ownership and preserves a retained writer for recovery', async () => {
     const path = await guardPath();
     const first = await claimBuildCommandGuard(path, {
-      owner: 'owner-a', command: 'format', branch: 'feat/example', child: 1,
+      owner: 'owner-a',
+      command: 'format',
+      branch: 'feat/example',
+      child: 1,
     });
     expect(first.kind).toBe('retained');
 
     const second = await claimBuildCommandGuard(path, {
-      owner: 'owner-b', command: 'format', branch: 'feat/example', child: 1,
+      owner: 'owner-b',
+      command: 'format',
+      branch: 'feat/example',
+      child: 1,
     });
     expect(second).toMatchObject({ kind: 'retained', record: { owner: 'owner-a' } });
     expect(retainedBuildCommandGuardReason(second)).toContain('owner-a');
-    await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({ kind: 'retained', record: { command: 'format' } });
+    await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({
+      kind: 'retained',
+      record: { command: 'format' },
+    });
   });
 
   // Covers: S6.2
@@ -232,7 +279,10 @@ describe('build command guard', () => {
     await claimBuildCommandGuard(path, { owner: 'owner-a', command: 'format', branch: 'feat/example' });
 
     await expect(releaseBuildCommandGuard(path, 'owner-b')).resolves.toMatchObject({ kind: 'malformed' });
-    await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({ kind: 'retained', record: { owner: 'owner-a' } });
+    await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({
+      kind: 'retained',
+      record: { owner: 'owner-a' },
+    });
     await expect(releaseBuildCommandGuard(path, 'owner-a')).resolves.toEqual({ kind: 'absent' });
   });
 
@@ -286,7 +336,10 @@ describe('build command guard', () => {
     expect(reason).toContain('retained command writer');
     expect(reason).toContain('operator authorization');
     await expect(execa('test', ['-e', preCheck])).rejects.toThrow();
-    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained', record: { owner: 'interrupted' } });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({
+      kind: 'retained',
+      record: { owner: 'interrupted' },
+    });
   });
 
   // Covers: S6.2

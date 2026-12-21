@@ -54,9 +54,15 @@ async function runHook(
   hook: 'pre-commit' | 'prepare-commit-msg' | 'commit-msg' | 'post-commit',
   args: readonly string[] = [],
 ): Promise<boolean> {
-  const result = await execa('git', ['hook', 'run', '--ignore-missing', hook, ...(args.length === 0 ? [] : ['--', ...args])], {
-    cwd, env, reject: false,
-  });
+  const result = await execa(
+    'git',
+    ['hook', 'run', '--ignore-missing', hook, ...(args.length === 0 ? [] : ['--', ...args])],
+    {
+      cwd,
+      env,
+      reject: false,
+    },
+  );
   return result.exitCode === 0;
 }
 
@@ -67,7 +73,7 @@ async function runHook(
  */
 export async function commitEngineChange(options: CommitEngineChangeOptions): Promise<CommitEngineChangeResult> {
   if (options.pathspec.length === 0) return { kind: 'noop' };
-  if (!await journalAllowsCommit(options.worktree, options.slug)) {
+  if (!(await journalAllowsCommit(options.worktree, options.slug))) {
     return { kind: 'refused', reason: 'restack journal is moving refs' };
   }
 
@@ -84,16 +90,23 @@ export async function commitEngineChange(options: CommitEngineChangeOptions): Pr
     }
     const seeded = await execa('git', ['read-tree', oldHead], { cwd: options.worktree, env, reject: false });
     if (seeded.exitCode !== 0) return { kind: 'failed', reason: commandFailure(seeded) };
-    const staged = await execa('git', ['add', '--', ...options.pathspec], { cwd: options.worktree, env, reject: false });
+    const staged = await execa('git', ['add', '--', ...options.pathspec], {
+      cwd: options.worktree,
+      env,
+      reject: false,
+    });
     if (staged.exitCode !== 0) return { kind: 'failed', reason: commandFailure(staged) };
     const changed = await execa('git', ['diff', '--cached', '--quiet'], { cwd: options.worktree, env, reject: false });
     if (changed.exitCode === 0) return { kind: 'noop' };
     if (changed.exitCode !== 1) return { kind: 'failed', reason: commandFailure(changed) };
 
     await writeFile(messagePath, withDaemonCoAuthorTrailer(options.message).replace(/\n?$/, '\n'), 'utf8');
-    if (!options.noVerify && !await runHook(options.worktree, env, 'pre-commit')) return { kind: 'failed', reason: 'pre-commit hook failed' };
-    if (!await runHook(options.worktree, env, 'prepare-commit-msg', [messagePath, 'message'])) return { kind: 'failed', reason: 'prepare-commit-msg hook failed' };
-    if (!options.noVerify && !await runHook(options.worktree, env, 'commit-msg', [messagePath])) return { kind: 'failed', reason: 'commit-msg hook failed' };
+    if (!options.noVerify && !(await runHook(options.worktree, env, 'pre-commit')))
+      return { kind: 'failed', reason: 'pre-commit hook failed' };
+    if (!(await runHook(options.worktree, env, 'prepare-commit-msg', [messagePath, 'message'])))
+      return { kind: 'failed', reason: 'prepare-commit-msg hook failed' };
+    if (!options.noVerify && !(await runHook(options.worktree, env, 'commit-msg', [messagePath])))
+      return { kind: 'failed', reason: 'commit-msg hook failed' };
 
     // Hooks are allowed to edit the message, not to advance the worktree. A
     // changed HEAD means this candidate was produced against stale authority.
@@ -104,26 +117,45 @@ export async function commitEngineChange(options: CommitEngineChangeOptions): Pr
 
     const tree = await execa('git', ['write-tree'], { cwd: options.worktree, env, reject: false });
     if (tree.exitCode !== 0 || tree.stdout.trim() === '') return { kind: 'failed', reason: commandFailure(tree) };
-    const signing = await execa('git', ['config', '--bool', 'commit.gpgSign'], { cwd: options.worktree, reject: false });
-    const commit = await execa('git', [
-      'commit-tree', tree.stdout.trim(), '-p', oldHead,
-      ...(signing.exitCode === 0 && signing.stdout.trim() === 'true' ? ['-S'] : []),
-    ], {
+    const signing = await execa('git', ['config', '--bool', 'commit.gpgSign'], {
       cwd: options.worktree,
-      env,
-      // Hooks may rewrite the message file; the helper is idempotent and
-      // restores the daemon trailer if a hook dropped it.
-      input: withDaemonCoAuthorTrailer(await readFile(messagePath, 'utf8')),
       reject: false,
     });
+    const commit = await execa(
+      'git',
+      [
+        'commit-tree',
+        tree.stdout.trim(),
+        '-p',
+        oldHead,
+        ...(signing.exitCode === 0 && signing.stdout.trim() === 'true' ? ['-S'] : []),
+      ],
+      {
+        cwd: options.worktree,
+        env,
+        // Hooks may rewrite the message file; the helper is idempotent and
+        // restores the daemon trailer if a hook dropped it.
+        input: withDaemonCoAuthorTrailer(await readFile(messagePath, 'utf8')),
+        reject: false,
+      },
+    );
     if (commit.exitCode !== 0 || commit.stdout.trim() === '') return { kind: 'failed', reason: commandFailure(commit) };
 
-    if (!await journalAllowsCommit(options.worktree, options.slug)) return { kind: 'refused', reason: 'restack journal began moving refs' };
-    const moved = await execa('git', ['update-ref', 'HEAD', commit.stdout.trim(), oldHead], { cwd: options.worktree, env, reject: false });
+    if (!(await journalAllowsCommit(options.worktree, options.slug)))
+      return { kind: 'refused', reason: 'restack journal began moving refs' };
+    const moved = await execa('git', ['update-ref', 'HEAD', commit.stdout.trim(), oldHead], {
+      cwd: options.worktree,
+      env,
+      reject: false,
+    });
     if (moved.exitCode !== 0) return { kind: 'failed', reason: commandFailure(moved) };
-    const updateIndex = await execa('git', ['add', '--', ...options.pathspec], { cwd: options.worktree, reject: false });
+    const updateIndex = await execa('git', ['add', '--', ...options.pathspec], {
+      cwd: options.worktree,
+      reject: false,
+    });
     if (updateIndex.exitCode !== 0) return { kind: 'failed', reason: commandFailure(updateIndex) };
-    if (!await runHook(options.worktree, env, 'post-commit')) return { kind: 'failed', reason: 'post-commit hook failed' };
+    if (!(await runHook(options.worktree, env, 'post-commit')))
+      return { kind: 'failed', reason: 'post-commit hook failed' };
     return { kind: 'written', sha: commit.stdout.trim() };
   } finally {
     await rm(indexDirectory, { recursive: true, force: true });

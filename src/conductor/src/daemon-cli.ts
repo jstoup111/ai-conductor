@@ -3483,7 +3483,9 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
   const dot = '';
   switch (event.type) {
     case 'build_command_settled':
-      log(`${dot} BUILD command ${event.name}: ${event.outcome}${event.revision ? ` (${event.revision.slice(0, 12)})` : ''}${event.reason ? ` — ${event.reason}` : ''}`);
+      log(
+        `${dot} BUILD command ${event.name}: ${event.outcome}${event.revision ? ` (${event.revision.slice(0, 12)})` : ''}${event.reason ? ` — ${event.reason}` : ''}`,
+      );
       break;
     case 'prd_audit_lap_recorded':
       log(`${dot} PRD audit lap ${event.lap} recorded (${event.cause})`);

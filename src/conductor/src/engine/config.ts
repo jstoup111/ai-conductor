@@ -1244,8 +1244,10 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
         if (typeof cfg.command !== 'string' || cfg.command.trim() === '') {
           return errVal(`${prefix}.command must be a non-empty string`);
         }
-        if (cfg.timeout_seconds !== undefined &&
-          (!Number.isInteger(cfg.timeout_seconds) || (cfg.timeout_seconds as number) <= 0)) {
+        if (
+          cfg.timeout_seconds !== undefined &&
+          (!Number.isInteger(cfg.timeout_seconds) || (cfg.timeout_seconds as number) <= 0)
+        ) {
           return errVal(`${prefix}.timeout_seconds must be a positive integer`);
         }
         if (cfg.commit !== undefined && typeof cfg.commit !== 'boolean') {

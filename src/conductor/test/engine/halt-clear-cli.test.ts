@@ -51,22 +51,35 @@ describe('halt clear CLI', () => {
   // Covers: S6.1
   it('Clear after cleanup releases an authorized stopped writer and lets BUILD resume', async () => {
     const { root, slug, worktree } = await fixture();
-    const guardPath = (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })).stdout.trim();
+    const guardPath = (
+      await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })
+    ).stdout.trim();
     await claimBuildCommandGuard(join(worktree, guardPath), {
-      owner: 'stopped-owner', command: 'format', branch: 'feature',
+      owner: 'stopped-owner',
+      command: 'format',
+      branch: 'feature',
     });
     const command = detectHaltClearCommand([
-      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'removed interrupted output',
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'removed interrupted output',
     ]);
 
-    await expect(dispatchHaltClearCommand(command!, {
-      cwd: root,
-      resolveMainRoot: async () => root,
-      resolveOperator: () => 'op',
-      isInteractive: () => true,
-      isGuardOwnerStopped: () => true,
-      print: () => {},
-    })).resolves.toBe(0);
+    await expect(
+      dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        isGuardOwnerStopped: () => true,
+        print: () => {},
+      }),
+    ).resolves.toBe(0);
 
     await expect(inspectBuildCommandGuard(join(worktree, guardPath))).resolves.toEqual({ kind: 'absent' });
     const git = async (args: string[], options: { cwd?: string } = {}) => {
@@ -90,22 +103,35 @@ describe('halt clear CLI', () => {
   // Covers: S6.1
   it('recovers a stopped command process through the production owner check', async () => {
     const { root, slug, worktree } = await fixture();
-    const guardPath = (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })).stdout.trim();
+    const guardPath = (
+      await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })
+    ).stdout.trim();
     await claimBuildCommandGuard(join(worktree, guardPath), {
       // A deliberately out-of-range PID is not live on supported platforms.
-      owner: '999999999', command: 'format', branch: 'feature',
+      owner: '999999999',
+      command: 'format',
+      branch: 'feature',
     });
     const command = detectHaltClearCommand([
-      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'removed interrupted output',
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'removed interrupted output',
     ]);
 
-    await expect(dispatchHaltClearCommand(command!, {
-      cwd: root,
-      resolveMainRoot: async () => root,
-      resolveOperator: () => 'op',
-      isInteractive: () => true,
-      print: () => {},
-    })).resolves.toBe(0);
+    await expect(
+      dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: () => {},
+      }),
+    ).resolves.toBe(0);
 
     await expect(inspectBuildCommandGuard(join(worktree, guardPath))).resolves.toEqual({ kind: 'absent' });
   });
@@ -113,25 +139,39 @@ describe('halt clear CLI', () => {
   // Covers: S6.3
   it('Block premature recovery leaves the halt and guard intact until the writer remains stopped through authorization', async () => {
     const { root, slug, worktree } = await fixture();
-    const guardPath = (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })).stdout.trim();
+    const guardPath = (
+      await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })
+    ).stdout.trim();
     const guard = join(worktree, guardPath);
     await claimBuildCommandGuard(guard, { owner: 'writer', command: 'format', branch: 'feature' });
     const command = detectHaltClearCommand([
-      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'writer output inspected and cleaned',
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'writer output inspected and cleaned',
     ]);
     let ownerChecks = 0;
 
-    await expect(dispatchHaltClearCommand(command!, {
-      cwd: root,
-      resolveMainRoot: async () => root,
-      resolveOperator: () => 'op',
-      isInteractive: () => true,
-      isGuardOwnerStopped: () => ++ownerChecks === 1,
-      print: () => {},
-    })).resolves.toBe(1);
+    await expect(
+      dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        isGuardOwnerStopped: () => ++ownerChecks === 1,
+        print: () => {},
+      }),
+    ).resolves.toBe(1);
 
     expect(ownerChecks).toBe(2);
-    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained', record: { owner: 'writer' } });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({
+      kind: 'retained',
+      record: { owner: 'writer' },
+    });
     await expect(access(join(worktree, '.pipeline', 'HALT'))).resolves.toBeUndefined();
     await expect(access(join(worktree, '.pipeline', 'HALT.class'))).resolves.toBeUndefined();
   });

@@ -2,7 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { withDaemonCoAuthorTrailer } from './bot-co-author.js';
-import { buildCommandGuardPath, inspectBuildCommandGuard, retainedBuildCommandGuardReason } from './build-command-guard.js';
+import {
+  buildCommandGuardPath,
+  inspectBuildCommandGuard,
+  retainedBuildCommandGuardReason,
+} from './build-command-guard.js';
 import { commitEngineChangeWhenStacked } from './guarded-engine-commit.js';
 import { TASK_ID_PATTERN } from './plan-task-parse.js';
 import type { GitRunner } from './pr-labels.js';

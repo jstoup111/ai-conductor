@@ -46,97 +46,174 @@ describe('build command scope', () => {
     };
 
     await expect(resolveBuildCommandScope(git)).resolves.toEqual({
-      base: 'abc1234', paths: ['src/a.ts', 'nested/file.ts'],
+      base: 'abc1234',
+      paths: ['src/a.ts', 'nested/file.ts'],
     });
     expect(calls).toContainEqual(['diff', '--name-only', '-z', '--diff-filter=ACMRT', 'abc1234', 'HEAD']);
   });
 
   // Covers: S4.1
-  describe('build command commits', () => it('Write approved results', async () => {
-    const root = await featureRepo();
-    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const result = await runBuildCommands({
-      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
-      entries: [{ name: 'format', command: 'format', timeoutSeconds: 1, commit: true }],
-      runner: async () => {
-        await writeFile(join(root, 'tracked.txt'), 'formatted bytes\n');
-        return { exitCode: 0, stdout: '', stderr: '' };
-      },
-    });
-    expect(result).toBeNull();
-    expect((await execa('git', ['rev-parse', 'HEAD^'], { cwd: root })).stdout).toBe(before);
-    await expect(execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked.txt' });
-    await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({ stdout: 'formatted bytes' });
-    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
-    await expect(execa('git', ['log', '-1', '--format=%B'], { cwd: root })).resolves.not.toMatchObject({ stdout: expect.stringContaining('Task:') });
-  }));
+  describe('build command commits', () =>
+    it('Write approved results', async () => {
+      const root = await featureRepo();
+      const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      const result = await runBuildCommands({
+        projectRoot: root,
+        guardPath: join(root, '.git', 'command-guard.json'),
+        slug: 'feature',
+        entries: [{ name: 'format', command: 'format', timeoutSeconds: 1, commit: true }],
+        runner: async () => {
+          await writeFile(join(root, 'tracked.txt'), 'formatted bytes\n');
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
+      });
+      expect(result).toBeNull();
+      expect((await execa('git', ['rev-parse', 'HEAD^'], { cwd: root })).stdout).toBe(before);
+      await expect(execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: root })).resolves.toMatchObject({
+        stdout: 'tracked.txt',
+      });
+      await expect(execa('git', ['show', 'HEAD:tracked.txt'], { cwd: root })).resolves.toMatchObject({
+        stdout: 'formatted bytes',
+      });
+      await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+      await expect(execa('git', ['log', '-1', '--format=%B'], { cwd: root })).resolves.not.toMatchObject({
+        stdout: expect.stringContaining('Task:'),
+      });
+    }));
 
   // Covers: S4.2
-  describe('build command no-ops', () => it('Skip empty results', async () => {
-    const root = await featureRepo();
-    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const called: string[] = [];
-    const result = await runBuildCommands({
-      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
-      entries: [
-        { name: 'noop', command: 'noop', timeoutSeconds: 1, commit: true },
-        { name: 'next', command: 'next', timeoutSeconds: 1, commit: true },
-      ],
-      runner: async (command) => { called.push(command); return { exitCode: 0, stdout: '', stderr: '' }; },
-    });
-    expect(result).toBeNull();
-    expect(called).toEqual(['noop', 'next']);
-    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
-  }));
+  describe('build command no-ops', () =>
+    it('Skip empty results', async () => {
+      const root = await featureRepo();
+      const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      const called: string[] = [];
+      const result = await runBuildCommands({
+        projectRoot: root,
+        guardPath: join(root, '.git', 'command-guard.json'),
+        slug: 'feature',
+        entries: [
+          { name: 'noop', command: 'noop', timeoutSeconds: 1, commit: true },
+          { name: 'next', command: 'next', timeoutSeconds: 1, commit: true },
+        ],
+        runner: async (command) => {
+          called.push(command);
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
+      });
+      expect(result).toBeNull();
+      expect(called).toEqual(['noop', 'next']);
+      await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+      await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+    }));
 
   // Covers: S4.3
-  describe('build command authorization', () => it('Refuse unauthorized edits', async () => {
-    const root = await featureRepo();
-    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const result = await runBuildCommands({
-      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
-      entries: [{ name: 'edit', command: 'edit', timeoutSeconds: 1, commit: false }],
-      runner: async () => { await writeFile(join(root, 'tracked.txt'), 'manual cleanup\n'); return { exitCode: 0, stdout: '', stderr: '' }; },
-    });
-    expect(result).toMatchObject({ kind: 'failed', retained: true, reason: 'command edited files without commit permission' });
-    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
-    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked.txt' });
-  }));
+  describe('build command authorization', () =>
+    it('Refuse unauthorized edits', async () => {
+      const root = await featureRepo();
+      const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      const result = await runBuildCommands({
+        projectRoot: root,
+        guardPath: join(root, '.git', 'command-guard.json'),
+        slug: 'feature',
+        entries: [{ name: 'edit', command: 'edit', timeoutSeconds: 1, commit: false }],
+        runner: async () => {
+          await writeFile(join(root, 'tracked.txt'), 'manual cleanup\n');
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
+      });
+      expect(result).toMatchObject({
+        kind: 'failed',
+        retained: true,
+        reason: 'command edited files without commit permission',
+      });
+      await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+      await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
+        stdout: '',
+      });
+      await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
+        stdout: 'tracked.txt',
+      });
+    }));
 
   // Covers: S5.2, task:12
   // Task citation: Reject mixed edits.
-  describe('build command scope fences', () => it.each([
-    ['protected', async (root: string) => { await writeFile(join(root, '.pipeline-state'), 'x'); }],
-    ['untracked nested', async (root: string) => { await writeFile(join(root, 'nested-untracked.txt'), 'x'); }],
-    ['deleted', async (root: string) => { await rm(join(root, 'tracked.txt')); }],
-    ['staged', async (root: string) => { await execa('git', ['add', 'tracked.txt'], { cwd: root }); }],
-    ['mode change', async (root: string) => { await chmod(join(root, 'tracked.txt'), 0o755); }],
-    ['symbolic link', async (root: string) => { await symlink('tracked.txt', join(root, 'tracked-link')); }],
-  ])('Reject mixed edits', async (_kind, mix) => {
-    const root = await featureRepo();
-    await writeFile(join(root, 'tracked.txt'), 'candidate\n');
-    await mix(root);
-    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const result = await runBuildCommands({
-      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
-      entries: [{ name: 'commit', command: 'commit', timeoutSeconds: 1, commit: true }],
-      runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
-    });
-    expect(result).toMatchObject({ kind: 'failed', reason: 'command edits are outside the frozen feature scope', retained: true });
-    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: _kind === 'staged' ? 'tracked.txt' : '' });
-  }));
+  describe('build command scope fences', () =>
+    it.each([
+      [
+        'protected',
+        async (root: string) => {
+          await writeFile(join(root, '.pipeline-state'), 'x');
+        },
+      ],
+      [
+        'untracked nested',
+        async (root: string) => {
+          await writeFile(join(root, 'nested-untracked.txt'), 'x');
+        },
+      ],
+      [
+        'deleted',
+        async (root: string) => {
+          await rm(join(root, 'tracked.txt'));
+        },
+      ],
+      [
+        'staged',
+        async (root: string) => {
+          await execa('git', ['add', 'tracked.txt'], { cwd: root });
+        },
+      ],
+      [
+        'mode change',
+        async (root: string) => {
+          await chmod(join(root, 'tracked.txt'), 0o755);
+        },
+      ],
+      [
+        'symbolic link',
+        async (root: string) => {
+          await symlink('tracked.txt', join(root, 'tracked-link'));
+        },
+      ],
+    ])('Reject mixed edits', async (_kind, mix) => {
+      const root = await featureRepo();
+      await writeFile(join(root, 'tracked.txt'), 'candidate\n');
+      await mix(root);
+      const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      const result = await runBuildCommands({
+        projectRoot: root,
+        guardPath: join(root, '.git', 'command-guard.json'),
+        slug: 'feature',
+        entries: [{ name: 'commit', command: 'commit', timeoutSeconds: 1, commit: true }],
+        runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+      });
+      expect(result).toMatchObject({
+        kind: 'failed',
+        reason: 'command edits are outside the frozen feature scope',
+        retained: true,
+      });
+      await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+      await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
+        stdout: _kind === 'staged' ? 'tracked.txt' : '',
+      });
+    }));
 
   // Covers: S5.3, task:13
   // Task citation: Fence stale results.
-  describe('build command revision fences', () => it('Fence stale results', async () => {
-    const root = await featureRepo();
-    await writeFile(join(root, 'tracked.txt'), 'candidate\n');
-    const head = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    await expect(commitEngineChange({ worktree: root, slug: 'feature', pathspec: ['tracked.txt'], message: 'candidate', expectedHead: `${head}-stale` }))
-      .resolves.toMatchObject({ kind: 'refused', reason: 'HEAD changed before command commit admission' });
-    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: head });
-  }));
+  describe('build command revision fences', () =>
+    it('Fence stale results', async () => {
+      const root = await featureRepo();
+      await writeFile(join(root, 'tracked.txt'), 'candidate\n');
+      const head = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      await expect(
+        commitEngineChange({
+          worktree: root,
+          slug: 'feature',
+          pathspec: ['tracked.txt'],
+          message: 'candidate',
+          expectedHead: `${head}-stale`,
+        }),
+      ).resolves.toMatchObject({ kind: 'refused', reason: 'HEAD changed before command commit admission' });
+      await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: head });
+    }));
 });

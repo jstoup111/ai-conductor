@@ -54,10 +54,7 @@ async function defaultGuardOwnerStopped(record: BuildCommandGuardRecord): Promis
   }
 }
 
-async function haltClearGit(
-  args: string[],
-  opts: { cwd: string },
-): Promise<{ stdout: string; exitCode?: number }> {
+async function haltClearGit(args: string[], opts: { cwd: string }): Promise<{ stdout: string; exitCode?: number }> {
   const result = await execa('git', args, { cwd: opts.cwd });
   return { stdout: result.stdout };
 }
@@ -67,7 +64,11 @@ async function recoverBuildCommandGuard(
   child: number | undefined,
   deps: HaltClearCliDeps,
   requireClean = true,
-): Promise<{ kind: 'none' } | { kind: 'ready'; path: string; record: BuildCommandGuardRecord } | { kind: 'refused'; reason: string }> {
+): Promise<
+  | { kind: 'none' }
+  | { kind: 'ready'; path: string; record: BuildCommandGuardRecord }
+  | { kind: 'refused'; reason: string }
+> {
   const git = deps.git ?? haltClearGit;
   const path = await buildCommandGuardPath(worktree, git);
   if (!path) return { kind: 'refused', reason: 'command writer guard path is unavailable' };
@@ -75,16 +76,24 @@ async function recoverBuildCommandGuard(
   if (inspection.kind === 'absent') return { kind: 'none' };
   if (inspection.kind !== 'retained') return { kind: 'refused', reason: `command writer guard is ${inspection.kind}` };
   const [branch, porcelain, stopped] = await Promise.all([
-    git(['branch', '--show-current'], { cwd: worktree }).then((result) => result.stdout.trim()).catch(() => undefined),
+    git(['branch', '--show-current'], { cwd: worktree })
+      .then((result) => result.stdout.trim())
+      .catch(() => undefined),
     requireClean
-      ? git(['status', '--porcelain=v1', '-z'], { cwd: worktree }).then((result) => result.stdout).catch(() => undefined)
+      ? git(['status', '--porcelain=v1', '-z'], { cwd: worktree })
+          .then((result) => result.stdout)
+          .catch(() => undefined)
       : Promise.resolve(''),
     Promise.resolve((deps.isGuardOwnerStopped ?? defaultGuardOwnerStopped)(inspection.record)).catch(() => false),
   ]);
-  if (branch !== inspection.record.branch) return { kind: 'refused', reason: 'command writer guard branch does not match this worktree' };
-  if (inspection.record.child !== child) return { kind: 'refused', reason: 'command writer guard child does not match this worktree' };
-  if (!stopped) return { kind: 'refused', reason: 'command writer owner is still active or cannot be verified stopped' };
-  if (porcelain === undefined || porcelain.length > 0) return { kind: 'refused', reason: 'worktree or index is not clean after command recovery' };
+  if (branch !== inspection.record.branch)
+    return { kind: 'refused', reason: 'command writer guard branch does not match this worktree' };
+  if (inspection.record.child !== child)
+    return { kind: 'refused', reason: 'command writer guard child does not match this worktree' };
+  if (!stopped)
+    return { kind: 'refused', reason: 'command writer owner is still active or cannot be verified stopped' };
+  if (porcelain === undefined || porcelain.length > 0)
+    return { kind: 'refused', reason: 'worktree or index is not clean after command recovery' };
   return { kind: 'ready', path, record: inspection.record };
 }
 
@@ -195,9 +204,10 @@ export async function dispatchHaltClearCommand(
       recheckedRecovery.path !== guardRecovery.path ||
       JSON.stringify(recheckedRecovery.record) !== JSON.stringify(guardRecovery.record)
     ) {
-      const reason = recheckedRecovery.kind === 'refused'
-        ? recheckedRecovery.reason
-        : 'command writer guard changed during authorization';
+      const reason =
+        recheckedRecovery.kind === 'refused'
+          ? recheckedRecovery.reason
+          : 'command writer guard changed during authorization';
       print(`halt clear: refused — ${reason}.`);
       return 1;
     }

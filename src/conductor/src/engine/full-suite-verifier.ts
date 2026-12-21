@@ -231,7 +231,10 @@ export interface FullSuiteSelectionOptions {
 }
 
 /** Shared comparison-base resolution for bounded BUILD writers and suite selection. */
-export async function resolveSelectionBase(git: FullSuiteGitRunner, options: FullSuiteSelectionOptions): Promise<string | undefined> {
+export async function resolveSelectionBase(
+  git: FullSuiteGitRunner,
+  options: FullSuiteSelectionOptions,
+): Promise<string | undefined> {
   if (options.childBase !== undefined) {
     // `projectRoot` is required whenever a child is supplied.  Treat a bad
     // caller identically to an unavailable parent: aggregate is safer than a

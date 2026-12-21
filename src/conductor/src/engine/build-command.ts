@@ -3,13 +3,23 @@ import { execa } from 'execa';
 import type { BuildCommandEntry } from './config.js';
 import { executeFullSuite, type FullSuiteCommandRunner } from './full-suite-executor.js';
 import { resolveBuildCommandScope } from './build-command-scope.js';
-import { claimBuildCommandGuard, releaseBuildCommandGuard, type BuildCommandGuardRecord } from './build-command-guard.js';
+import {
+  claimBuildCommandGuard,
+  releaseBuildCommandGuard,
+  type BuildCommandGuardRecord,
+} from './build-command-guard.js';
 import { commitEngineChange } from './guarded-engine-commit.js';
 
 export type BuildCommandOutcome =
   | { readonly kind: 'unchanged'; readonly name: string }
   | { readonly kind: 'committed'; readonly name: string; readonly sha: string }
-  | { readonly kind: 'failed'; readonly name: string; readonly reason: string; readonly output: string; readonly retained: boolean };
+  | {
+      readonly kind: 'failed';
+      readonly name: string;
+      readonly reason: string;
+      readonly output: string;
+      readonly retained: boolean;
+    };
 
 export interface RunBuildCommandsOptions {
   readonly projectRoot: string;
@@ -53,7 +63,11 @@ async function admittedPaths(root: string, allowed: readonly string[]): Promise<
   const changed = await git(root, ['diff', '--name-only', '-z', '--diff-filter=ACMRT', 'HEAD']);
   if (changed.exitCode !== 0) return undefined;
   const paths = changed.stdout.split('\0').filter(Boolean);
-  return paths.length > 0 && paths.every((path) => allowed.includes(path)) && paths.every((path) => visible.includes(path)) ? paths : undefined;
+  return paths.length > 0 &&
+    paths.every((path) => allowed.includes(path)) &&
+    paths.every((path) => visible.includes(path))
+    ? paths
+    : undefined;
 }
 
 async function release(path: string, owner: string, record: BuildCommandGuardRecord): Promise<boolean> {
@@ -69,7 +83,10 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
   for (const entry of options.entries) {
     // A clean feature still admits an idempotent/no-op command; any resulting
     // edit is refused because its frozen path set is empty.
-    const scope = (await resolveBuildCommandScope(async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }))) ?? { base: '', paths: [] };
+    const scope = (await resolveBuildCommandScope(async (args) => ({
+      ...(await git(options.projectRoot, args)),
+      stderr: '',
+    }))) ?? { base: '', paths: [] };
     const expectedHead = await git(options.projectRoot, ['rev-parse', '--verify', 'HEAD']);
     const branch = await git(options.projectRoot, ['branch', '--show-current']);
     if (branch.exitCode !== 0 || !branch.stdout || expectedHead.exitCode !== 0 || !expectedHead.stdout) {
@@ -78,9 +95,20 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     // Recovery verifies that the original conductor has stopped before an
     // operator can clear a retained guard, so the owner must be a live PID.
     const owner = String(process.pid);
-    const claimed = await claimBuildCommandGuard(options.guardPath, { owner, command: entry.name, branch: branch.stdout.trim(), child: options.child });
+    const claimed = await claimBuildCommandGuard(options.guardPath, {
+      owner,
+      command: entry.name,
+      branch: branch.stdout.trim(),
+      child: options.child,
+    });
     if (claimed.kind !== 'retained' || claimed.record.owner !== owner) {
-      return { kind: 'failed', name: entry.name, reason: 'command writer guard is already retained', output: '', retained: true };
+      return {
+        kind: 'failed',
+        name: entry.name,
+        reason: 'command writer guard is already retained',
+        output: '',
+        retained: true,
+      };
     }
     const result = await executeFullSuite({
       projectRoot: options.projectRoot,
@@ -88,29 +116,82 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       ...(options.runner === undefined ? {} : { runner: options.runner }),
     });
     if (!result.ok) {
-      const released = await clean(options.projectRoot) && await release(options.guardPath, owner, claimed.record);
-      const outcome: BuildCommandOutcome = { kind: 'failed', name: entry.name, reason: result.reason, output: outputTail(result.stdout, result.stderr), retained: !released };
+      const released = (await clean(options.projectRoot)) && (await release(options.guardPath, owner, claimed.record));
+      const outcome: BuildCommandOutcome = {
+        kind: 'failed',
+        name: entry.name,
+        reason: result.reason,
+        output: outputTail(result.stdout, result.stderr),
+        retained: !released,
+      };
       await options.emit?.(outcome);
       return outcome;
     }
     if (await clean(options.projectRoot)) {
       const outcome: BuildCommandOutcome = { kind: 'unchanged', name: entry.name };
-      if (!await release(options.guardPath, owner, claimed.record)) return { kind: 'failed', name: entry.name, reason: 'could not release command writer guard', output: '', retained: true };
+      if (!(await release(options.guardPath, owner, claimed.record)))
+        return {
+          kind: 'failed',
+          name: entry.name,
+          reason: 'could not release command writer guard',
+          output: '',
+          retained: true,
+        };
       await options.emit?.(outcome);
       continue;
     }
     if (!entry.commit) {
-      return { kind: 'failed', name: entry.name, reason: 'command edited files without commit permission', output: '', retained: true };
+      return {
+        kind: 'failed',
+        name: entry.name,
+        reason: 'command edited files without commit permission',
+        output: '',
+        retained: true,
+      };
     }
     const paths = await admittedPaths(options.projectRoot, scope.paths);
-    if (!paths) return { kind: 'failed', name: entry.name, reason: 'command edits are outside the frozen feature scope', output: '', retained: true };
-    const written = await commitEngineChange({ worktree: options.projectRoot, slug: options.slug, pathspec: paths, message: `chore(build): apply ${entry.name}`, expectedHead: expectedHead.stdout.trim() });
-    if (written.kind !== 'written') return { kind: 'failed', name: entry.name, reason: written.kind === 'noop' ? 'command result was not committed' : written.reason, output: '', retained: true };
+    if (!paths)
+      return {
+        kind: 'failed',
+        name: entry.name,
+        reason: 'command edits are outside the frozen feature scope',
+        output: '',
+        retained: true,
+      };
+    const written = await commitEngineChange({
+      worktree: options.projectRoot,
+      slug: options.slug,
+      pathspec: paths,
+      message: `chore(build): apply ${entry.name}`,
+      expectedHead: expectedHead.stdout.trim(),
+    });
+    if (written.kind !== 'written')
+      return {
+        kind: 'failed',
+        name: entry.name,
+        reason: written.kind === 'noop' ? 'command result was not committed' : written.reason,
+        output: '',
+        retained: true,
+      };
     // The helper's temporary index protects unrelated staged work.  Command
     // commits require a clean caller index as a postcondition.
     const reset = await git(options.projectRoot, ['reset', '--', ...paths]);
-    if (reset.exitCode !== 0 || !await clean(options.projectRoot)) return { kind: 'failed', name: entry.name, reason: 'command commit did not settle cleanly', output: '', retained: true };
-    if (!await release(options.guardPath, owner, claimed.record)) return { kind: 'failed', name: entry.name, reason: 'could not release command writer guard', output: '', retained: true };
+    if (reset.exitCode !== 0 || !(await clean(options.projectRoot)))
+      return {
+        kind: 'failed',
+        name: entry.name,
+        reason: 'command commit did not settle cleanly',
+        output: '',
+        retained: true,
+      };
+    if (!(await release(options.guardPath, owner, claimed.record)))
+      return {
+        kind: 'failed',
+        name: entry.name,
+        reason: 'could not release command writer guard',
+        output: '',
+        retained: true,
+      };
     const outcome: BuildCommandOutcome = { kind: 'committed', name: entry.name, sha: written.sha };
     await options.emit?.(outcome);
   }

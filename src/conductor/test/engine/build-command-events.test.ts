@@ -45,68 +45,91 @@ async function makeFeature(root: string) {
 }
 
 async function records(root: string) {
-  return (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').filter(Boolean)
-    .map((line) => JSON.parse(line) as { type: string; name?: string; outcome?: string; revision?: string; reason?: string });
+  return (await readFile(join(root, '.pipeline', 'events.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map(
+      (line) =>
+        JSON.parse(line) as { type: string; name?: string; outcome?: string; revision?: string; reason?: string },
+    );
 }
 
 describe('build command events', () => {
   // Covers: S8.1, task:19
   // Task citation: Publish command outcomes.
-  describe('command event persistence', () => it('Publish command outcomes', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'build-command-events-'));
-    roots.push(root);
-    await makeFeature(root);
-    await mkdir(join(root, '.pipeline'), { recursive: true });
-    const events = new ConductorEventEmitter();
-    const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), events);
-    persister.start();
-    try {
-      await expect(probe(root, {
-        steps: {
-          formatter: { at: 'before_build_pre_check', command: 'true' },
-          writer: { at: 'before_build_pre_check', command: 'printf command > surface.txt', commit: true },
-        },
-      }, events, 1)).resolves.toBeNull();
-    } finally {
-      persister.stop();
-    }
-    const settled = (await records(root)).filter((record) => record.type === 'build_command_settled');
-    expect(settled).toHaveLength(2);
-    expect(settled).toContainEqual(expect.objectContaining({ type: 'build_command_settled', name: 'formatter', outcome: 'unchanged', child: 1 }));
-    const committed = settled.find((record) => record.name === 'writer');
-    expect(committed).toMatchObject({ type: 'build_command_settled', outcome: 'committed', child: 1 });
-    expect(committed?.revision).toMatch(/^[0-9a-f]{40}$/);
-    expect(settled.find((record) => record.name === 'formatter')?.revision).toBeUndefined();
-    expect(JSON.stringify(settled)).not.toContain('printf command');
-  }));
+  describe('command event persistence', () =>
+    it('Publish command outcomes', async () => {
+      const root = await mkdtemp(join(tmpdir(), 'build-command-events-'));
+      roots.push(root);
+      await makeFeature(root);
+      await mkdir(join(root, '.pipeline'), { recursive: true });
+      const events = new ConductorEventEmitter();
+      const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), events);
+      persister.start();
+      try {
+        await expect(
+          probe(
+            root,
+            {
+              steps: {
+                formatter: { at: 'before_build_pre_check', command: 'true' },
+                writer: { at: 'before_build_pre_check', command: 'printf command > surface.txt', commit: true },
+              },
+            },
+            events,
+            1,
+          ),
+        ).resolves.toBeNull();
+      } finally {
+        persister.stop();
+      }
+      const settled = (await records(root)).filter((record) => record.type === 'build_command_settled');
+      expect(settled).toHaveLength(2);
+      expect(settled).toContainEqual(
+        expect.objectContaining({ type: 'build_command_settled', name: 'formatter', outcome: 'unchanged', child: 1 }),
+      );
+      const committed = settled.find((record) => record.name === 'writer');
+      expect(committed).toMatchObject({ type: 'build_command_settled', outcome: 'committed', child: 1 });
+      expect(committed?.revision).toMatch(/^[0-9a-f]{40}$/);
+      expect(settled.find((record) => record.name === 'formatter')?.revision).toBeUndefined();
+      expect(JSON.stringify(settled)).not.toContain('printf command');
+    }));
 
   // Covers: S8.2, task:20
   // Task citation: Report command failures.
-  describe('command event persistence', () => it('Report command failures', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'build-command-events-failure-'));
-    roots.push(root);
-    await makeFeature(root);
-    await mkdir(join(root, '.pipeline'), { recursive: true });
-    const events = new ConductorEventEmitter();
-    const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), events);
-    persister.start();
-    try {
-      await expect(probe(root, {
-        steps: { failing: { at: 'before_build_pre_check', command: 'false' } },
-      }, events)).resolves.toContain('command failing nonzero_exit');
-      const guard = join(root, '.git', 'ai-conductor-build-command-guard.json');
-      await claimBuildCommandGuard(guard, { owner: 'interrupted', command: 'x'.repeat(5000), branch: 'main' });
-      await expect(probe(root, {}, events)).resolves.toContain('retained command writer');
-    } finally {
-      persister.stop();
-    }
-    const settled = (await records(root)).filter((record) => record.type === 'build_command_settled');
-    expect(settled).toHaveLength(2);
-    expect(settled[0]).toMatchObject({ name: 'failing', outcome: 'failed', reason: 'nonzero_exit' });
-    expect(settled[0].reason!.length).toBeLessThanOrEqual(4096);
-    expect(settled[0].reason!.split('\n')).toHaveLength(1);
-    expect(settled[1]).toMatchObject({ name: 'x'.repeat(5000), outcome: 'failed', retained: true });
-    expect(settled[1].reason!.length).toBeLessThanOrEqual(4096);
-    expect(settled[1].reason!.split('\n').length).toBeLessThanOrEqual(40);
-  }));
+  describe('command event persistence', () =>
+    it('Report command failures', async () => {
+      const root = await mkdtemp(join(tmpdir(), 'build-command-events-failure-'));
+      roots.push(root);
+      await makeFeature(root);
+      await mkdir(join(root, '.pipeline'), { recursive: true });
+      const events = new ConductorEventEmitter();
+      const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), events);
+      persister.start();
+      try {
+        await expect(
+          probe(
+            root,
+            {
+              steps: { failing: { at: 'before_build_pre_check', command: 'false' } },
+            },
+            events,
+          ),
+        ).resolves.toContain('command failing nonzero_exit');
+        const guard = join(root, '.git', 'ai-conductor-build-command-guard.json');
+        await claimBuildCommandGuard(guard, { owner: 'interrupted', command: 'x'.repeat(5000), branch: 'main' });
+        await expect(probe(root, {}, events)).resolves.toContain('retained command writer');
+      } finally {
+        persister.stop();
+      }
+      const settled = (await records(root)).filter((record) => record.type === 'build_command_settled');
+      expect(settled).toHaveLength(2);
+      expect(settled[0]).toMatchObject({ name: 'failing', outcome: 'failed', reason: 'nonzero_exit' });
+      expect(settled[0].reason!.length).toBeLessThanOrEqual(4096);
+      expect(settled[0].reason!.split('\n')).toHaveLength(1);
+      expect(settled[1]).toMatchObject({ name: 'x'.repeat(5000), outcome: 'failed', retained: true });
+      expect(settled[1].reason!.length).toBeLessThanOrEqual(4096);
+      expect(settled[1].reason!.split('\n').length).toBeLessThanOrEqual(40);
+    }));
 });

@@ -28,10 +28,14 @@ function isRecord(value: unknown): value is BuildCommandGuardRecord {
   const record = value as Record<string, unknown>;
   return (
     record.version === 1 &&
-    typeof record.owner === 'string' && record.owner.length > 0 &&
-    typeof record.command === 'string' && record.command.length > 0 &&
-    typeof record.branch === 'string' && record.branch.length > 0 &&
-    typeof record.claimedAt === 'string' && record.claimedAt.length > 0 &&
+    typeof record.owner === 'string' &&
+    record.owner.length > 0 &&
+    typeof record.command === 'string' &&
+    record.command.length > 0 &&
+    typeof record.branch === 'string' &&
+    record.branch.length > 0 &&
+    typeof record.claimedAt === 'string' &&
+    record.claimedAt.length > 0 &&
     (record.child === undefined || (Number.isInteger(record.child) && (record.child as number) > 0))
   );
 }

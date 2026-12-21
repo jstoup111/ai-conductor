@@ -2723,9 +2723,15 @@ export class Conductor {
     if (guardReason !== undefined) {
       if (guardInspection.kind === 'retained') {
         const reason = guardReason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
-        await this.events.emit(this.withActiveRegionChild({
-          type: 'build_command_settled', name: guardInspection.record.command, outcome: 'failed', reason, retained: true,
-        }));
+        await this.events.emit(
+          this.withActiveRegionChild({
+            type: 'build_command_settled',
+            name: guardInspection.record.command,
+            outcome: 'failed',
+            reason,
+            retained: true,
+          }),
+        );
       }
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${guardReason}; preserve edits, stop any residual writer, then clear the halt with operator authorization`;
     }
@@ -2739,11 +2745,16 @@ export class Conductor {
         guardPath,
         slug: this.featureSlug ?? this.featureDesc ?? 'feature',
         child: this.activeRegionChild,
-        emit: async (outcome) => this.events.emit(this.withActiveRegionChild({
-          type: 'build_command_settled', name: outcome.name, outcome: outcome.kind,
-          ...(outcome.kind === 'committed' ? { revision: outcome.sha } : {}),
-          ...(outcome.kind === 'failed' ? { reason: outcome.reason, retained: outcome.retained } : {}),
-        })),
+        emit: async (outcome) =>
+          this.events.emit(
+            this.withActiveRegionChild({
+              type: 'build_command_settled',
+              name: outcome.name,
+              outcome: outcome.kind,
+              ...(outcome.kind === 'committed' ? { revision: outcome.sha } : {}),
+              ...(outcome.kind === 'failed' ? { reason: outcome.reason, retained: outcome.retained } : {}),
+            }),
+          ),
       });
       if (result?.kind === 'failed') {
         return `${BUILD_PRE_CHECK_FAILED_PREFIX} command ${result.name} ${result.reason}${result.output ? `; output tail:\n${result.output}` : ''}`;
