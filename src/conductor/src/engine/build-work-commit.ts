@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { withDaemonCoAuthorTrailer } from './bot-co-author.js';
+import { buildCommandGuardPath, inspectBuildCommandGuard, retainedBuildCommandGuardReason } from './build-command-guard.js';
 import { commitEngineChangeWhenStacked } from './guarded-engine-commit.js';
 import { TASK_ID_PATTERN } from './plan-task-parse.js';
 import type { GitRunner } from './pr-labels.js';
@@ -83,6 +84,14 @@ export async function commitUncommittedBuildWork(
     reason: `${ENGINE_BUILD_COMMIT_FAILURE_PREFIX} ${reason}`,
     taskIds,
   });
+
+  // A retained command guard means a prior command may still own the tree.
+  // Settled-work preservation stages files, so it must fail closed rather than
+  // racing that writer or turning its interrupted output into an engine commit.
+  const guardPath = await buildCommandGuardPath(input.projectRoot, input.git);
+  if (!guardPath) return fail('command writer guard path is unavailable; inspect and clear it before resuming');
+  const guardReason = retainedBuildCommandGuardReason(await inspectBuildCommandGuard(guardPath));
+  if (guardReason) return fail(`${guardReason}; preserve edits and clear the halt with operator authorization`);
 
   const committable = input.paths.filter((path) => path !== '.pipeline' && !path.startsWith('.pipeline/'));
   if (committable.length === 0) return fail('every uncommitted path is run state under .pipeline/');
