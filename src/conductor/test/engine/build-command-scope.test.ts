@@ -1,6 +1,6 @@
 // Covers: S5.1
 import { afterEach, describe, expect, it } from 'vitest';
-import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -8,6 +8,7 @@ import { execa } from 'execa';
 import { resolveBuildCommandScope } from '../../src/engine/build-command-scope.js';
 import { runBuildCommands } from '../../src/engine/build-command.js';
 import { commitEngineChange } from '../../src/engine/guarded-engine-commit.js';
+import { inspectBuildCommandGuard } from '../../src/engine/build-command-guard.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 
 const roots: string[] = [];
@@ -216,4 +217,55 @@ describe('build command scope', () => {
       ).resolves.toMatchObject({ kind: 'refused', reason: 'HEAD changed before command commit admission' });
       await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: head });
     }));
+
+  // Covers: S5.3, task:8, task:13
+  it('refuses an edited result after the command switches branches at the frozen revision', async () => {
+    const root = await featureRepo();
+    const guard = join(root, '.git', 'command-guard.json');
+    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'switch', command: 'switch', timeoutSeconds: 1, commit: true }],
+      runner: async () => {
+        await writeFile(join(root, 'tracked.txt'), 'candidate\n');
+        await execa('git', ['checkout', '-b', 'other'], { cwd: root });
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    expect(result).toMatchObject({ kind: 'failed', reason: 'command changed branch or HEAD', retained: true });
+    await expect(execa('git', ['rev-parse', 'refs/heads/feature'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+    await expect(execa('git', ['rev-parse', 'refs/heads/other'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked.txt' });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
+  // Covers: S5.2, task:8, task:10
+  it('refuses a retargeted tracked symlink before staging and retains its guard', async () => {
+    const root = await featureRepo();
+    await symlink('tracked.txt', join(root, 'tracked-link'));
+    await execa('git', ['add', 'tracked-link'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature symlink'], { cwd: root });
+    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    const guard = join(root, '.git', 'command-guard.json');
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'retarget', command: 'retarget', timeoutSeconds: 1, commit: true }],
+      runner: async () => {
+        await unlink(join(root, 'tracked-link'));
+        await symlink('other-target', join(root, 'tracked-link'));
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    expect(result).toMatchObject({ kind: 'failed', reason: 'command edits are outside the frozen feature scope', retained: true });
+    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked-link' });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
 });

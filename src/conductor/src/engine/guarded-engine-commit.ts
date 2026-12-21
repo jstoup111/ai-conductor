@@ -16,6 +16,8 @@ export interface CommitEngineChangeOptions {
   readonly noVerify?: boolean;
   /** Fail closed if the command's observed revision drifted before admission. */
   readonly expectedHead?: string;
+  /** Fail closed if the command changed branches before admission. */
+  readonly expectedBranch?: string;
 }
 
 export type CommitEngineChangeResult =
@@ -88,6 +90,12 @@ export async function commitEngineChange(options: CommitEngineChangeOptions): Pr
     if (options.expectedHead !== undefined && options.expectedHead !== oldHead) {
       return { kind: 'refused', reason: 'HEAD changed before command commit admission' };
     }
+    if (options.expectedBranch !== undefined) {
+      const branch = await execa('git', ['branch', '--show-current'], { cwd: options.worktree, reject: false });
+      if (branch.exitCode !== 0 || branch.stdout.trim() !== options.expectedBranch) {
+        return { kind: 'refused', reason: 'branch changed before command commit admission' };
+      }
+    }
     const seeded = await execa('git', ['read-tree', oldHead], { cwd: options.worktree, env, reject: false });
     if (seeded.exitCode !== 0) return { kind: 'failed', reason: commandFailure(seeded) };
     const staged = await execa('git', ['add', '--', ...options.pathspec], {
@@ -143,6 +151,12 @@ export async function commitEngineChange(options: CommitEngineChangeOptions): Pr
 
     if (!(await journalAllowsCommit(options.worktree, options.slug)))
       return { kind: 'refused', reason: 'restack journal began moving refs' };
+    if (options.expectedBranch !== undefined) {
+      const branch = await execa('git', ['branch', '--show-current'], { cwd: options.worktree, reject: false });
+      if (branch.exitCode !== 0 || branch.stdout.trim() !== options.expectedBranch) {
+        return { kind: 'refused', reason: 'branch changed before command commit ref update' };
+      }
+    }
     const moved = await execa('git', ['update-ref', 'HEAD', commit.stdout.trim(), oldHead], {
       cwd: options.worktree,
       env,

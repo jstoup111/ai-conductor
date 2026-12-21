@@ -240,8 +240,8 @@ import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from './build-pre-che
 import { buildCommandEntries } from './config.js';
 import { runBuildCommands } from './build-command.js';
 import {
-  buildCommandGuardPath,
   inspectBuildCommandGuard,
+  resolveBuildCommandGuardPath,
   retainedBuildCommandGuardReason,
 } from './build-command-guard.js';
 import { FEATURE_SIMPLIFY_REQUIRED_PREFIX } from './feature-simplify.js';
@@ -2716,17 +2716,30 @@ export class Conductor {
     // injectable PR/push runner, which may intentionally refuse local Git in
     // tests or remote-operation-only configurations.
     const commands = buildCommandEntries(this.config);
-    const guardPath = await buildCommandGuardPath(this.projectRoot, makeGitRunner(this.projectRoot));
-    if (guardPath === undefined) {
+    const guardPathResult = await resolveBuildCommandGuardPath(this.projectRoot, makeGitRunner(this.projectRoot));
+    if (guardPathResult.kind === 'discovery-failed') {
       // Existing projects without BUILD-owned commands can have lightweight
       // non-Git test fixtures. They cannot retain a Git-directory guard, so
       // preserve their historical pre-check behavior. A configured command,
       // however, needs a durable guard path before it can acquire write
       // authority and must fail closed when that proof is unavailable.
       if (commands.length > 0) {
+        const reason = guardPathResult.reason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
+        for (const command of commands) {
+          await this.events.emit(
+            this.withActiveRegionChild({
+              type: 'build_command_settled',
+              name: command.name,
+              outcome: 'failed',
+              reason: `command writer guard path is unavailable: ${reason}`,
+              retained: false,
+            }),
+          );
+        }
         return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
       }
     } else {
+      const guardPath = guardPathResult.path;
       const guardInspection = await inspectBuildCommandGuard(guardPath);
       const guardReason = retainedBuildCommandGuardReason(guardInspection);
       if (guardReason !== undefined) {
@@ -2750,13 +2763,13 @@ export class Conductor {
     if (commands.length > 0) {
       // The earlier branch returns when command declarations lack a durable
       // guard path; retain that proof for TypeScript and this execution seam.
-      if (guardPath === undefined) {
+      if (guardPathResult.kind === 'discovery-failed') {
         return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
       }
       const result = await runBuildCommands({
         projectRoot: this.projectRoot,
         entries: commands,
-        guardPath,
+        guardPath: guardPathResult.path,
         slug: this.featureSlug ?? this.featureDesc ?? 'feature',
         child: this.activeRegionChild,
         emit: async (outcome) =>

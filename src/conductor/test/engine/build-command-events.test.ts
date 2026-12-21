@@ -9,6 +9,7 @@ import { initTestRepo } from '../fixtures/git-repo.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { EventPersister } from '../../src/engine/event-persister.js';
 import { claimBuildCommandGuard } from '../../src/engine/build-command-guard.js';
+import { runBuildCommands } from '../../src/engine/build-command.js';
 
 const roots: string[] = [];
 
@@ -132,4 +133,47 @@ describe('build command events', () => {
       expect(settled[1].reason!.length).toBeLessThanOrEqual(4096);
       expect(settled[1].reason!.split('\n').length).toBeLessThanOrEqual(40);
     }));
+
+  // Covers: S6.2, S8.2, task:15, task:20
+  it('publishes bounded discovery and claim failures without inventing retained ownership', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-events-guard-failure-'));
+    roots.push(root);
+    await makeFeature(root);
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    const events = new ConductorEventEmitter();
+    const persister = new EventPersister(join(root, '.pipeline', 'events.jsonl'), events);
+    persister.start();
+    try {
+      await writeFile(join(root, 'not-a-directory'), 'guard parent\n');
+      const claim = await runBuildCommands({
+        projectRoot: root,
+        guardPath: join(root, 'not-a-directory', 'guard'),
+        slug: 'feature',
+        entries: [{ name: 'claim', command: 'true', timeoutSeconds: 1, commit: true }],
+        runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+        emit: async (outcome) => {
+          await events.emit({
+            type: 'build_command_settled',
+            name: outcome.name,
+            outcome: outcome.kind,
+            ...(outcome.kind === 'failed' ? { reason: outcome.reason, retained: outcome.retained } : {}),
+          });
+        },
+      });
+      expect(claim).toMatchObject({ kind: 'failed', retained: false });
+
+      await execa('mv', ['.git', '.git-unavailable'], { cwd: root });
+      await expect(
+        probe(root, { steps: { discover: { at: 'before_build_pre_check', command: 'true' } } }, events),
+      ).resolves.toContain('command writer guard path is unavailable');
+    } finally {
+      persister.stop();
+    }
+    const settled = (await records(root)).filter((record) => record.type === 'build_command_settled');
+    expect(settled).toContainEqual(expect.objectContaining({ name: 'discover', outcome: 'failed', retained: false }));
+    const claim = settled.find((record) => record.name === 'claim');
+    expect(claim).toMatchObject({ outcome: 'failed', retained: false });
+    expect(claim?.reason).toContain('could not claim command writer guard');
+    expect(claim?.reason?.length).toBeLessThanOrEqual(4096);
+  });
 });

@@ -35,6 +35,8 @@ export interface RunBuildCommandsOptions {
 const outputTail = (stdout: string, stderr: string) =>
   `${stdout}\n${stderr}`.split('\n').filter(Boolean).slice(-40).join('\n');
 
+const boundedReason = (reason: string) => reason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
+
 async function git(root: string, args: string[]): Promise<{ stdout: string; exitCode: number }> {
   const result = await execa('git', args, { cwd: root, reject: false });
   return { stdout: result.stdout, exitCode: result.exitCode ?? 1 };
@@ -56,6 +58,24 @@ async function unchangedRevision(root: string, branch: string, head: string): Pr
     currentBranch.stdout.trim() === branch &&
     currentHead.stdout.trim() === head
   );
+}
+
+async function regularFilePaths(root: string, paths: readonly string[]): Promise<boolean> {
+  const entries = await git(root, ['ls-tree', '-z', 'HEAD', '--', ...paths]);
+  if (entries.exitCode !== 0) return false;
+  const byPath = new Map(
+    entries.stdout
+      .split('\0')
+      .filter(Boolean)
+      .map((entry) => {
+        const [metadata, path] = entry.split('\t');
+        return [path, metadata.split(' ')[0]] as const;
+      }),
+  );
+  return paths.every((path) => {
+    const mode = byPath.get(path);
+    return mode === '100644' || mode === '100755';
+  });
 }
 
 /** Commands can only commit content in the feature surface frozen before they ran. */
@@ -115,9 +135,10 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         name: entry.name,
         reason: 'feature scope is unavailable',
         output: '',
-        retained: true,
+        retained: false,
       });
     }
+    const frozenRevision = () => unchangedRevision(options.projectRoot, branch.stdout.trim(), expectedHead.stdout.trim());
     // Recovery verifies that the original conductor has stopped before an
     // operator can clear a retained guard, so the owner must be a live PID.
     const owner = String(process.pid);
@@ -131,9 +152,12 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       return settle({
         kind: 'failed',
         name: entry.name,
-        reason: 'command writer guard is already retained',
+        reason:
+          claimed.kind === 'claim-failed'
+            ? `could not claim command writer guard: ${boundedReason(claimed.reason)}`
+            : 'command writer guard is already retained',
         output: '',
-        retained: true,
+        retained: claimed.kind !== 'claim-failed',
       });
     }
     const result = await executeFullSuite({
@@ -144,7 +168,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     if (!result.ok) {
       const released =
         (await clean(options.projectRoot)) &&
-        (await unchangedRevision(options.projectRoot, branch.stdout.trim(), expectedHead.stdout.trim())) &&
+        (await frozenRevision()) &&
         (await release(options.guardPath, owner, claimed.record));
       const outcome: BuildCommandOutcome = {
         kind: 'failed',
@@ -156,7 +180,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       return settle(outcome);
     }
     if (await clean(options.projectRoot)) {
-      if (!(await unchangedRevision(options.projectRoot, branch.stdout.trim(), expectedHead.stdout.trim()))) {
+      if (!(await frozenRevision())) {
         return settle({
           kind: 'failed',
           name: entry.name,
@@ -187,11 +211,19 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       });
     }
     const paths = await admittedPaths(options.projectRoot, scope.paths);
-    if (!paths)
+    if (!paths || !(await regularFilePaths(options.projectRoot, paths)))
       return settle({
         kind: 'failed',
         name: entry.name,
         reason: 'command edits are outside the frozen feature scope',
+        output: '',
+        retained: true,
+      });
+    if (!(await frozenRevision()))
+      return settle({
+        kind: 'failed',
+        name: entry.name,
+        reason: 'command changed branch or HEAD',
         output: '',
         retained: true,
       });
@@ -201,6 +233,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       pathspec: paths,
       message: `chore(build): apply ${entry.name}`,
       expectedHead: expectedHead.stdout.trim(),
+      expectedBranch: branch.stdout.trim(),
     });
     if (written.kind !== 'written')
       return settle({

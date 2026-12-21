@@ -25,7 +25,13 @@ export type BuildCommandGuardInspection =
 
 /** A claim is acquired only by the call which created the durable record. */
 export type BuildCommandGuardClaim =
-  BuildCommandGuardInspection | { kind: 'acquired'; record: BuildCommandGuardRecord };
+  | BuildCommandGuardInspection
+  | { kind: 'acquired'; record: BuildCommandGuardRecord }
+  | { kind: 'claim-failed'; reason: string };
+
+export type BuildCommandGuardPath =
+  | { kind: 'resolved'; path: string }
+  | { kind: 'discovery-failed'; reason: string };
 
 function isRecord(value: unknown): value is BuildCommandGuardRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -45,15 +51,21 @@ function isRecord(value: unknown): value is BuildCommandGuardRecord {
 }
 
 /** Resolve a worktree-local Git path rather than assuming `.git` is a directory. */
-export async function buildCommandGuardPath(projectRoot: string, git: GitRunner): Promise<string | undefined> {
+export async function resolveBuildCommandGuardPath(projectRoot: string, git: GitRunner): Promise<BuildCommandGuardPath> {
   try {
     const result = await git(['rev-parse', '--git-path', GUARD_FILE], { cwd: projectRoot });
     const path = result.stdout.trim();
-    if (!path) return undefined;
-    return isAbsolute(path) ? path : join(projectRoot, path);
-  } catch {
-    return undefined;
+    if (!path) return { kind: 'discovery-failed', reason: 'Git returned an empty guard path' };
+    return { kind: 'resolved', path: isAbsolute(path) ? path : join(projectRoot, path) };
+  } catch (error) {
+    return { kind: 'discovery-failed', reason: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Compatibility seam for callers that only need to know whether a path exists. */
+export async function buildCommandGuardPath(projectRoot: string, git: GitRunner): Promise<string | undefined> {
+  const result = await resolveBuildCommandGuardPath(projectRoot, git);
+  return result.kind === 'resolved' ? result.path : undefined;
 }
 
 export async function inspectBuildCommandGuard(path: string): Promise<BuildCommandGuardInspection> {
@@ -84,12 +96,16 @@ export async function claimBuildCommandGuard(
   const record: BuildCommandGuardRecord = { version: 1, ...identity, claimedAt: now.toISOString() };
   try {
     await mkdir(dirname(path), { recursive: true });
+  } catch (error) {
+    return { kind: 'claim-failed', reason: error instanceof Error ? error.message : String(error) };
+  }
+  try {
     await writeFile(path, `${JSON.stringify(record)}\n`, { encoding: 'utf8', flag: 'wx' });
     return { kind: 'acquired', record };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'EEXIST') return inspectBuildCommandGuard(path);
-    return { kind: 'unreadable', reason: error instanceof Error ? error.message : String(error) };
+    return { kind: 'claim-failed', reason: error instanceof Error ? error.message : String(error) };
   }
 }
 
