@@ -2727,11 +2727,11 @@ export class Conductor {
         guardPath,
         slug: this.featureSlug ?? this.featureDesc ?? 'feature',
         child: this.activeRegionChild,
-        emit: async (outcome) => this.events.emit({
+        emit: async (outcome) => this.events.emit(this.withActiveRegionChild({
           type: 'build_command_settled', name: outcome.name, outcome: outcome.kind,
           ...(outcome.kind === 'committed' ? { revision: outcome.sha } : {}),
           ...(outcome.kind === 'failed' ? { reason: outcome.reason, retained: outcome.retained } : {}),
-        }),
+        })),
       });
       if (result?.kind === 'failed') {
         return `${BUILD_PRE_CHECK_FAILED_PREFIX} command ${result.name} ${result.reason}${result.output ? `; output tail:\n${result.output}` : ''}`;
