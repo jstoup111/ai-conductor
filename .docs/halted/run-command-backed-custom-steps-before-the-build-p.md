@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-21T23:41:29.836Z
 Slug: run-command-backed-custom-steps-before-the-build-p
 Class: needs-human
 Halting step: prd_audit
