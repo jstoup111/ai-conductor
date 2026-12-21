@@ -87,6 +87,29 @@ describe('halt clear CLI', () => {
     expect(events).toContain('removed interrupted output');
   });
 
+  // Covers: S6.1
+  it('recovers a stopped command process through the production owner check', async () => {
+    const { root, slug, worktree } = await fixture();
+    const guardPath = (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })).stdout.trim();
+    await claimBuildCommandGuard(join(worktree, guardPath), {
+      // A deliberately out-of-range PID is not live on supported platforms.
+      owner: '999999999', command: 'format', branch: 'feature',
+    });
+    const command = detectHaltClearCommand([
+      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'removed interrupted output',
+    ]);
+
+    await expect(dispatchHaltClearCommand(command!, {
+      cwd: root,
+      resolveMainRoot: async () => root,
+      resolveOperator: () => 'op',
+      isInteractive: () => true,
+      print: () => {},
+    })).resolves.toBe(0);
+
+    await expect(inspectBuildCommandGuard(join(worktree, guardPath))).resolves.toEqual({ kind: 'absent' });
+  });
+
   // Covers: S6.3
   it('Block premature recovery leaves the halt and guard intact until the writer remains stopped through authorization', async () => {
     const { root, slug, worktree } = await fixture();

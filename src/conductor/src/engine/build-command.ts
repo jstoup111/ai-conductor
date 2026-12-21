@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { execa } from 'execa';
 
 import type { BuildCommandEntry } from './config.js';
@@ -71,7 +70,9 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     if (branch.exitCode !== 0 || !branch.stdout || expectedHead.exitCode !== 0 || !expectedHead.stdout) {
       return { kind: 'failed', name: entry.name, reason: 'feature scope is unavailable', output: '', retained: true };
     }
-    const owner = randomUUID();
+    // Recovery verifies that the original conductor has stopped before an
+    // operator can clear a retained guard, so the owner must be a live PID.
+    const owner = String(process.pid);
     const claimed = await claimBuildCommandGuard(options.guardPath, { owner, command: entry.name, branch: branch.stdout.trim(), child: options.child });
     if (claimed.kind !== 'retained' || claimed.record.owner !== owner) {
       return { kind: 'failed', name: entry.name, reason: 'command writer guard is already retained', output: '', retained: true };
