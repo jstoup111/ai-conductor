@@ -214,7 +214,9 @@ describe('routed leaf publication fence (real local Git)', () => {
     const effects = publicationEffects(subject.repo);
     try {
       const result = await advanceFinishPublication({
-        observe: async () => snapshot(),
+        // A resumed FINISH sees the leaf and child closures already pushed.
+        // The route guard must still run before any later publication phase.
+        observe: async () => snapshot('valid'),
         effects: { ...effects, establishChildPrs: effects.redraftAndCreateChildPr },
       });
       expect(result).toMatchObject({ kind: 'human_required', reason: 'stack_tip_diverged' });

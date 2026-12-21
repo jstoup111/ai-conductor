@@ -330,11 +330,17 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     const child = parseChildId(1)!;
     const base = await subject.git(['rev-parse', 'HEAD^']);
     const route: RouteRecord = {
-      roundId: parseRoundId('r1')!, kind: 'audit', phase: 'closed', execution: 'leaf',
+      roundId: parseRoundId('r1')!,
+      kind: 'audit',
+      phase: 'closed',
+      execution: 'leaf',
       items: [{ findingId: 'finding-1', kind: 'audit', owner: child, host: child, reason: 'repair', fallback: [] }],
       allocation: { [child]: { remTaskIds: ['rem-1'], blockBodies: ['### Task rem-1\n'] } },
-      hosts: { [child]: 'done' }, currentHostIndex: 0, receipt: emptyUnsettledReceipt(),
-      deferred: { [child]: { host: child, owner: child, base: base as never, tip: subject.leaf as never } }, outbox: [],
+      hosts: { [child]: 'done' },
+      currentHostIndex: 0,
+      receipt: emptyUnsettledReceipt(),
+      deferred: { [child]: { host: child, owner: child, base: base as never, tip: subject.leaf as never } },
+      outbox: [],
     };
     const fixturePath = join(subject.repo, '.route-fixture.json');
     await writeFile(fixturePath, JSON.stringify(route));
@@ -350,6 +356,7 @@ describe('FINISH rebase step on a stacked feature (real local Git)', () => {
     expect(await subject.git(['rev-parse', 'HEAD'])).toBe(before);
   });
 
+  // Covers: task:rem-prd-audit-rem-prd-audit-R7.9
   it('names an unreadable routed record at the finish-time rebase guard before moving HEAD', async () => {
     const subject = await stackedFixture();
     const route = routeRecordRefFor('demo', parseRoundId('r1')!);
