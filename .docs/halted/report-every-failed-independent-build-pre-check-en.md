@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-21T23:41:26.410Z
 Slug: report-every-failed-independent-build-pre-check-en
 Class: needs-human
 Halting step: prd_audit
