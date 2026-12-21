@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execa } from 'execa';
 
 import {
   claimBuildCommandGuard,
@@ -10,6 +11,9 @@ import {
   retainedBuildCommandGuardReason,
 } from '../../src/engine/build-command-guard.js';
 import { commitUncommittedBuildWork } from '../../src/engine/build-work-commit.js';
+import { Conductor } from '../test-conductor.js';
+import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { initTestRepo } from '../fixtures/git-repo.js';
 
 const roots: string[] = [];
 
@@ -72,5 +76,34 @@ describe('build command guard', () => {
     expect(result.kind === 'failed' && result.reason).toContain('retained command writer');
     expect(calls).not.toContainEqual(['add', '--', 'src/changed.ts']);
     await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
+  // Covers: S6.2
+  it('Protect interrupted output: a restarted Conductor with removed command config refuses a retained writer before validation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-restart-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const git = async (args: string[], options: { cwd?: string } = {}) => {
+      const result = await execa('git', args, { cwd: options.cwd ?? root });
+      return { stdout: result.stdout };
+    };
+    const guard = join(root, (await git(['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'])).stdout);
+    await claimBuildCommandGuard(guard, { owner: 'interrupted', command: 'format', branch: 'feat/example' });
+    const preCheck = join(root, 'pre-check-ran');
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      git,
+      config: {},
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    const reason = await conductor.buildPreCheckMissReason();
+
+    expect(reason).toContain('retained command writer');
+    expect(reason).toContain('operator authorization');
+    await expect(execa('test', ['-e', preCheck])).rejects.toThrow();
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained', record: { owner: 'interrupted' } });
   });
 });

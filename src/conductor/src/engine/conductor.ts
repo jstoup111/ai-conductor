@@ -237,6 +237,11 @@ import {
   type ChildId,
 } from './child-context.js';
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from './build-pre-check.js';
+import {
+  buildCommandGuardPath,
+  inspectBuildCommandGuard,
+  retainedBuildCommandGuardReason,
+} from './build-command-guard.js';
 import { FEATURE_SIMPLIFY_REQUIRED_PREFIX } from './feature-simplify.js';
 import { activePublicationRecord } from './stack-publication-record.js';
 import { publishedStackRefusal } from './stack-publication.js';
@@ -2697,6 +2702,19 @@ export class Conductor {
    * not re-run it; a failure is never held.
    */
   private async buildPreCheckMissReason(): Promise<string | null> {
+    // A retained command guard is durable write authority, not configuration
+    // state.  Check it even after the command declaration was removed so a
+    // restarted conductor cannot dispatch or advance over an interrupted
+    // writer.  The common pre-check path is reached from both normal and
+    // exhausted BUILD exits after their existing floors have cleared.
+    const guardPath = await buildCommandGuardPath(this.projectRoot, this.git);
+    if (guardPath === undefined) {
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
+    }
+    const guardReason = retainedBuildCommandGuardReason(await inspectBuildCommandGuard(guardPath));
+    if (guardReason !== undefined) {
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${guardReason}; preserve edits, stop any residual writer, then clear the halt with operator authorization`;
+    }
     const testSuite = this.config.test_suite;
     if (testSuite?.pre_check === undefined) return null;
     const head = await currentCommitSha(this.projectRoot);
