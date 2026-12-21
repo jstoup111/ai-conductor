@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -29,6 +29,107 @@ afterEach(async () => {
 });
 
 describe('build command guard', () => {
+  // Covers: S1.3
+  it('Preserve skill routing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-routing-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const order = join(root, '..', `build-command-routing-${Date.now()}`);
+    roots.push(order);
+    const events = new ConductorEventEmitter();
+    const settled = vi.fn();
+    events.on('build_command_settled', settled);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'), projectRoot: root, events,
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: { test_suite: { command: 'npm test', pre_check: [{ command: `printf static > ${order}` }] } },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(readFile(order, 'utf8')).resolves.toBe('static');
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  // Covers: S2.1, S7.1
+  it('Execute at both exits and Cache final validation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-final-validation-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'surface.txt'), 'base\n');
+    await execa('git', ['add', 'surface.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'surface.txt'), 'feature\n');
+    await execa('git', ['add', 'surface.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const order = join(root, '..', `build-command-order-${Date.now()}`);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'), projectRoot: root,
+      events: new ConductorEventEmitter(), stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: { first: { at: 'before_build_pre_check', command: `printf first >> ${order}` }, second: { at: 'before_build_pre_check', command: `printf second >> ${order}` } },
+        test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}` }] },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(readFile(order, 'utf8')).resolves.toBe('firstsecondstatic');
+  });
+
+  // Covers: S7.2
+  it('Reject failed validation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-retry-validation-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const order = join(root, '..', `build-command-failed-validation-${Date.now()}`);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'), projectRoot: root,
+      events: new ConductorEventEmitter(), stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: { format: { at: 'before_build_pre_check', command: `printf command >> ${order}` } },
+        test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}; exit 1` }] },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain('test_suite pre-check failed');
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain('test_suite pre-check failed');
+    await expect(readFile(order, 'utf8')).resolves.toBe('commandstaticcommandstatic');
+  });
+
+  // Covers: S3.1, S3.2
+  it('Retry clean failures and Bound command execution', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-failures-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const seen: string[] = [];
+    const lines = Array.from({ length: 50 }, (_, index) => String(index)).join('\n');
+    const failed = await runBuildCommands({
+      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
+      entries: [{ name: 'broken', command: 'broken', timeoutSeconds: 1, commit: false }, { name: 'later', command: 'later', timeoutSeconds: 1, commit: false }],
+      runner: async (command) => {
+        seen.push(command);
+        throw Object.assign(new Error('failed'), { timedOut: true, stdout: lines, stderr: '' });
+      },
+    });
+    expect(seen).toEqual(['broken']);
+    expect(failed).toMatchObject({ kind: 'failed', name: 'broken', reason: 'timeout', retained: false });
+    expect(failed?.kind === 'failed' && failed.output.split('\n')).toHaveLength(40);
+  });
+
   // Covers: S2.1, S2.2, S3.1, S3.2, S7.1, S7.2, S8.1, S8.2
   it('executes entries in order, publishes bounded outcomes, and stops on a clean failure', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-run-'));

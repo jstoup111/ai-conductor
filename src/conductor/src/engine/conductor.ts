@@ -1549,6 +1549,7 @@ export class Conductor {
         event.type === 'step_refused' ||
         event.type === 'gate_verdict') &&
         isRegionStep(event.step)) ||
+      event.type === 'build_command_settled' ||
       (event.type === 'kickback' && (isRegionStep(event.from) || isRegionStep(event.to))) ||
       (event.type === 'loop_halt' && event.step !== undefined && isRegionStep(event.step));
     return belongsToRegion ? { ...event, child: this.activeRegionChild } : event;
@@ -2717,8 +2718,15 @@ export class Conductor {
     if (guardPath === undefined) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
     }
-    const guardReason = retainedBuildCommandGuardReason(await inspectBuildCommandGuard(guardPath));
+    const guardInspection = await inspectBuildCommandGuard(guardPath);
+    const guardReason = retainedBuildCommandGuardReason(guardInspection);
     if (guardReason !== undefined) {
+      if (guardInspection.kind === 'retained') {
+        const reason = guardReason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
+        await this.events.emit(this.withActiveRegionChild({
+          type: 'build_command_settled', name: guardInspection.record.command, outcome: 'failed', reason, retained: true,
+        }));
+      }
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${guardReason}; preserve edits, stop any residual writer, then clear the halt with operator authorization`;
     }
     const initialHead = await currentCommitSha(this.projectRoot);

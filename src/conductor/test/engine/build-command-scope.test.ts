@@ -1,6 +1,6 @@
 // Covers: S5.1
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -111,6 +111,8 @@ describe('build command scope', () => {
     ['untracked nested', async (root: string) => { await writeFile(join(root, 'nested-untracked.txt'), 'x'); }],
     ['deleted', async (root: string) => { await rm(join(root, 'tracked.txt')); }],
     ['staged', async (root: string) => { await execa('git', ['add', 'tracked.txt'], { cwd: root }); }],
+    ['mode change', async (root: string) => { await chmod(join(root, 'tracked.txt'), 0o755); }],
+    ['symbolic link', async (root: string) => { await symlink('tracked.txt', join(root, 'tracked-link')); }],
   ])('Reject mixed edits', async (_kind, mix) => {
     const root = await featureRepo();
     await writeFile(join(root, 'tracked.txt'), 'candidate\n');

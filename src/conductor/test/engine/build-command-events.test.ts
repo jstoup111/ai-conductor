@@ -16,7 +16,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function probe(root: string, config: object, events: ConductorEventEmitter) {
+async function probe(root: string, config: object, events: ConductorEventEmitter, child?: number) {
   const conductor = new Conductor({
     projectRoot: root,
     stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
@@ -24,13 +24,15 @@ async function probe(root: string, config: object, events: ConductorEventEmitter
     config,
     stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
   }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+  if (child !== undefined) (conductor as unknown as { activeRegionChild?: number }).activeRegionChild = child;
   return conductor.buildPreCheckMissReason();
 }
 
 async function makeFeature(root: string) {
   await initTestRepo(root);
+  await writeFile(join(root, '.gitignore'), '.pipeline/\n');
   await writeFile(join(root, 'surface.txt'), 'base\n');
-  await execa('git', ['add', 'surface.txt'], { cwd: root });
+  await execa('git', ['add', '.gitignore', 'surface.txt'], { cwd: root });
   await execa('git', ['commit', '-m', 'base'], { cwd: root });
   const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
   await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
@@ -59,15 +61,22 @@ describe('build command events', () => {
     persister.start();
     try {
       await expect(probe(root, {
-        steps: { formatter: { at: 'before_build_pre_check', command: 'true' } },
-      }, events)).resolves.toBeNull();
+        steps: {
+          formatter: { at: 'before_build_pre_check', command: 'true' },
+          writer: { at: 'before_build_pre_check', command: 'printf command > surface.txt', commit: true },
+        },
+      }, events, 1)).resolves.toBeNull();
     } finally {
       persister.stop();
     }
     const settled = (await records(root)).filter((record) => record.type === 'build_command_settled');
-    expect(settled).toHaveLength(1);
-    expect(settled[0]).toMatchObject({ type: 'build_command_settled', name: 'formatter', outcome: 'unchanged' });
-    expect(JSON.stringify(settled)).not.toContain('true');
+    expect(settled).toHaveLength(2);
+    expect(settled).toContainEqual(expect.objectContaining({ type: 'build_command_settled', name: 'formatter', outcome: 'unchanged', child: 1 }));
+    const committed = settled.find((record) => record.name === 'writer');
+    expect(committed).toMatchObject({ type: 'build_command_settled', outcome: 'committed', child: 1 });
+    expect(committed?.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(settled.find((record) => record.name === 'formatter')?.revision).toBeUndefined();
+    expect(JSON.stringify(settled)).not.toContain('printf command');
   }));
 
   // Covers: S8.2
@@ -90,9 +99,12 @@ describe('build command events', () => {
       persister.stop();
     }
     const settled = (await records(root)).filter((record) => record.type === 'build_command_settled');
-    expect(settled).toHaveLength(1);
+    expect(settled).toHaveLength(2);
     expect(settled[0]).toMatchObject({ name: 'failing', outcome: 'failed', reason: 'nonzero_exit' });
     expect(settled[0].reason!.length).toBeLessThanOrEqual(4096);
     expect(settled[0].reason!.split('\n')).toHaveLength(1);
+    expect(settled[1]).toMatchObject({ name: 'x'.repeat(5000), outcome: 'failed', retained: true });
+    expect(settled[1].reason!.length).toBeLessThanOrEqual(4096);
+    expect(settled[1].reason!.split('\n').length).toBeLessThanOrEqual(40);
   }));
 });

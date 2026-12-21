@@ -45,6 +45,11 @@ async function admittedPaths(root: string, allowed: readonly string[]): Promise<
   if (records.some((record) => !record.startsWith(' M '))) return undefined;
   const visible = records.map((record) => record.slice(3));
   if (visible.some((path) => !allowed.includes(path))) return undefined;
+  // ` M` alone does not distinguish a content edit from a mode-only edit.
+  // The scoped command contract admits regular-file bytes only; summary output
+  // is empty for those edits and names every mode/type transition.
+  const summary = await git(root, ['diff', '--summary', 'HEAD']);
+  if (summary.exitCode > 1 || summary.stdout !== '') return undefined;
   const changed = await git(root, ['diff', '--name-only', '-z', '--diff-filter=ACMRT', 'HEAD']);
   if (changed.exitCode !== 0) return undefined;
   const paths = changed.stdout.split('\0').filter(Boolean);
