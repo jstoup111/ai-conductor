@@ -106,6 +106,7 @@ describe('build command scope', () => {
   }));
 
   // Covers: S5.2, task:12
+  // Task citation: Reject mixed edits.
   describe('build command scope fences', () => it.each([
     ['protected', async (root: string) => { await writeFile(join(root, '.pipeline-state'), 'x'); }],
     ['untracked nested', async (root: string) => { await writeFile(join(root, 'nested-untracked.txt'), 'x'); }],
@@ -129,6 +130,7 @@ describe('build command scope', () => {
   }));
 
   // Covers: S5.3, task:13
+  // Task citation: Fence stale results.
   describe('build command revision fences', () => it('Fence stale results', async () => {
     const root = await featureRepo();
     await writeFile(join(root, 'tracked.txt'), 'candidate\n');

@@ -51,6 +51,7 @@ async function records(root: string) {
 
 describe('build command events', () => {
   // Covers: S8.1, task:19
+  // Task citation: Publish command outcomes.
   describe('command event persistence', () => it('Publish command outcomes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-events-'));
     roots.push(root);
@@ -80,6 +81,7 @@ describe('build command events', () => {
   }));
 
   // Covers: S8.2, task:20
+  // Task citation: Report command failures.
   describe('command event persistence', () => it('Report command failures', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-events-failure-'));
     roots.push(root);
