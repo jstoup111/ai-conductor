@@ -102,6 +102,9 @@ describe('daemon-lock boundary: confine lock primitive (FR-20, C3)', () => {
       // participates in daemon process ownership or references daemon.pid.
       'engine/otel/spool-lease.ts',
       'engine/otel/spool-store.ts',
+      // BUILD command ownership is a worktree-local write guard, independent
+      // of the daemon's single-process ownership boundary.
+      'engine/build-command-guard.ts',
     ];
 
     for (const file of allTs) {

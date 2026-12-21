@@ -53,9 +53,10 @@ describe('commitUncommittedBuildWork', () => {
     });
 
     expect(result).toEqual({ kind: 'committed', sha: 'abc123', taskIds: ['remediation-2', '2'] });
-    expect(calls[0]).toEqual(['add', '--', 'src/a.ts', 'test/a.test.ts']);
-    expect(calls[1]?.slice(0, 2)).toEqual(['commit', '-m']);
-    const message = calls[1]?.[2] ?? '';
+    expect(calls[0]).toEqual(['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json']);
+    expect(calls[1]).toEqual(['add', '--', 'src/a.ts', 'test/a.test.ts']);
+    expect(calls[2]?.slice(0, 2)).toEqual(['commit', '-m']);
+    const message = calls[2]?.[2] ?? '';
     expect(message).toMatch(/^build: commit work left uncommitted by BUILD attempt 1\n/);
     expect(message).toContain('\nTask: remediation-2\nTask: 2');
     expect(message).not.toContain('Task: 1');
@@ -74,7 +75,7 @@ describe('commitUncommittedBuildWork', () => {
     const result = await commitUncommittedBuildWork({ projectRoot: dir, git, paths: ['src/a.ts'], attempt: 2 });
 
     expect(result).toEqual({ kind: 'committed', sha: 'abc123', taskIds: [] });
-    expect(calls[1]?.[2]).not.toMatch(/^Task:/m);
+    expect(calls[2]?.[2]).not.toMatch(/^Task:/m);
   });
 
   it('never stages run state under .pipeline/ and refuses when nothing else is dirty', async () => {
@@ -89,7 +90,7 @@ describe('commitUncommittedBuildWork', () => {
       kind: 'failed',
       reason: expect.stringContaining(ENGINE_BUILD_COMMIT_FAILURE_PREFIX),
     });
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json']]);
   });
 
   it('refuses the whole commit when a protected DECIDE artifact is among the dirty paths', async () => {
@@ -106,13 +107,16 @@ describe('commitUncommittedBuildWork', () => {
         'protected artifact path(s) cannot be committed by BUILD: .docs/plans/feature.md',
       ),
     });
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json']]);
   });
 
   it('reports a hook or git rejection as a failure carrying stderr, leaving attribution visible', async () => {
     await writeStatus([{ id: 4, status: 'in_progress' }]);
     const rejecting: GitRunner = async (args) => {
       calls.push(args);
+      if (args.join(' ') === 'rev-parse --git-path ai-conductor-build-command-guard.json') {
+        return { stdout: 'guard-path' };
+      }
       if (args[0] === 'commit') {
         throw Object.assign(new Error('Command failed: git commit'), {
           stderr: 'pre-commit: rejected protected artifact(s) during BUILD: x',
@@ -133,7 +137,7 @@ describe('commitUncommittedBuildWork', () => {
       reason: `${ENGINE_BUILD_COMMIT_FAILURE_PREFIX} pre-commit: rejected protected artifact(s) during BUILD: x`,
       taskIds: ['4'],
     });
-    expect(calls.map((args) => args[0])).toEqual(['add', 'commit']);
+    expect(calls.map((args) => args[0])).toEqual(['rev-parse', 'add', 'commit']);
   });
 });
 

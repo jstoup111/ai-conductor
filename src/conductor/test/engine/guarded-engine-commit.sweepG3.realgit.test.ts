@@ -233,12 +233,10 @@ describe('commitEngineChange sweep (real local Git)', () => {
       worktree, slug: 'demo', pathspec: ['note.txt'], message: 'chore: raced', noVerify: true,
     });
 
-    expect(result).toMatchObject({ kind: 'failed' });
+    expect(result).toMatchObject({ kind: 'refused' });
     expect(await git(worktree, ['rev-parse', 'refs/heads/feat/c1/demo'])).toBe(otherTip);
     expect(await git(worktree, ['rev-parse', 'HEAD'])).toBe(otherTip);
-    const updateRef = gitCalls.find((call) => call.args[0] === 'update-ref');
-    expect(updateRef?.args.slice(0, 2)).toEqual(['update-ref', 'HEAD']);
-    expect(updateRef?.args[3]).toBe(before);
+    expect(gitCalls.some((call) => call.args[0] === 'update-ref')).toBe(false);
   });
 
   // Covers: task:26

@@ -2714,31 +2714,44 @@ export class Conductor {
     // worktree-local guard through the local Git adapter rather than the
     // injectable PR/push runner, which may intentionally refuse local Git in
     // tests or remote-operation-only configurations.
+    const commands = buildCommandEntries(this.config);
     const guardPath = await buildCommandGuardPath(this.projectRoot, makeGitRunner(this.projectRoot));
     if (guardPath === undefined) {
-      return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
-    }
-    const guardInspection = await inspectBuildCommandGuard(guardPath);
-    const guardReason = retainedBuildCommandGuardReason(guardInspection);
-    if (guardReason !== undefined) {
-      if (guardInspection.kind === 'retained') {
-        const reason = guardReason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
-        await this.events.emit(
-          this.withActiveRegionChild({
-            type: 'build_command_settled',
-            name: guardInspection.record.command,
-            outcome: 'failed',
-            reason,
-            retained: true,
-          }),
-        );
+      // Existing projects without BUILD-owned commands can have lightweight
+      // non-Git test fixtures. They cannot retain a Git-directory guard, so
+      // preserve their historical pre-check behavior. A configured command,
+      // however, needs a durable guard path before it can acquire write
+      // authority and must fail closed when that proof is unavailable.
+      if (commands.length > 0) {
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
       }
-      return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${guardReason}; preserve edits, stop any residual writer, then clear the halt with operator authorization`;
+    } else {
+      const guardInspection = await inspectBuildCommandGuard(guardPath);
+      const guardReason = retainedBuildCommandGuardReason(guardInspection);
+      if (guardReason !== undefined) {
+        if (guardInspection.kind === 'retained') {
+          const reason = guardReason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
+          await this.events.emit(
+            this.withActiveRegionChild({
+              type: 'build_command_settled',
+              name: guardInspection.record.command,
+              outcome: 'failed',
+              reason,
+              retained: true,
+            }),
+          );
+        }
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${guardReason}; preserve edits, stop any residual writer, then clear the halt with operator authorization`;
+      }
     }
     const initialHead = await currentCommitSha(this.projectRoot);
     if (initialHead !== null && initialHead === this.buildPreCheckPassHead) return null;
-    const commands = buildCommandEntries(this.config);
     if (commands.length > 0) {
+      // The earlier branch returns when command declarations lack a durable
+      // guard path; retain that proof for TypeScript and this execution seam.
+      if (guardPath === undefined) {
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
+      }
       const result = await runBuildCommands({
         projectRoot: this.projectRoot,
         entries: commands,
