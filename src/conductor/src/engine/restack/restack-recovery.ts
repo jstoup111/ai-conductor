@@ -906,7 +906,9 @@ export async function recoverRestackJournal(
         }
         const leafWork =
           journal.journal.followOnCause === 'base-refresh'
-            ? await (await import('../routing/round-admission.js')).deferredLeafWork(options.worktree, options.slug, { git })
+            ? await (
+                await import('../routing/round-admission.js')
+              ).deferredLeafWork(options.worktree, options.slug, { git })
             : { kind: 'none' as const };
         if (
           journal.journal.followOnCause === 'base-refresh' &&

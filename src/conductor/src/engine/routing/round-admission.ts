@@ -582,7 +582,9 @@ export async function reconcileRounds(
       marker.marker.roundId === id &&
       marker.marker.host === Number(settledHost[0])
     ) {
-      const cleared = await writeRoutingTransaction(worktree, slug, [{ kind: 'delete-marker', old: marker.blob }], { git });
+      const cleared = await writeRoutingTransaction(worktree, slug, [{ kind: 'delete-marker', old: marker.blob }], {
+        git,
+      });
       if (cleared.kind !== 'updated') return stalled(id, `cannot clear settled leaf marker: ${cleared.kind}`);
       return reconcileRounds(worktree, slug, { git });
     }

@@ -71,7 +71,11 @@ export async function verifyMemberReachability(
     let observation: MemberMergeObservation;
     try {
       const stdout = await runTrackerRepositoryRead(
-        gh, root, 'pull-request.read', repository, { kind: 'pull-request', number: member.pr },
+        gh,
+        root,
+        'pull-request.read',
+        repository,
+        { kind: 'pull-request', number: member.pr },
         ['pr', 'view', String(member.pr), '-R', repository, '--json', 'state,mergeCommit'],
       );
       const parsed: unknown = JSON.parse(stdout);
@@ -111,11 +115,17 @@ export async function recordUnreachableMemberReport(
   dependencies: PublicationRecordDependencies = {},
 ): Promise<'recorded' | 'already-reported' | 'not-recorded'> {
   if (publication.record.unreachableReported === true) return 'already-reported';
-  const write = await writePublicationRecord(root, publication.slug, publication, {
-    ...publication.record,
-    unreachableReported: true,
-    tornDown: true,
-  }, dependencies);
+  const write = await writePublicationRecord(
+    root,
+    publication.slug,
+    publication,
+    {
+      ...publication.record,
+      unreachableReported: true,
+      tornDown: true,
+    },
+    dependencies,
+  );
   return write.kind === 'updated' ? 'recorded' : 'not-recorded';
 }
 
@@ -127,8 +137,8 @@ export async function haltStackTipDiverged(
   events?: { emit(event: Extract<ConductorEvent, { type: 'stack_tip_diverged' }>): Promise<void> },
   detail?: string,
 ): Promise<void> {
-  const prs = members.flatMap((member) => member.pr === undefined ? [] : [member.pr]);
-  const positions = members.flatMap((member) => member.position === undefined ? [] : [member.position]);
+  const prs = members.flatMap((member) => (member.pr === undefined ? [] : [member.pr]));
+  const positions = members.flatMap((member) => (member.position === undefined ? [] : [member.position]));
   const subject = positions.length > 0 ? `positions: ${positions.join(', ')}` : `PRs: ${prs.join(', ')}`;
   await writeHaltMarker(root, `${detail ?? 'published stack tip diverged'} for ${subject}\n`, 'stack-tip-diverged');
   await events?.emit({ type: 'stack_tip_diverged', prs });
@@ -136,15 +146,11 @@ export async function haltStackTipDiverged(
 
 /** The FINISH snapshot's independent view of stack publication. */
 export type StackDimension =
-  | 'not-applicable'
-  | 'members-missing'
-  | 'unassembled'
-  | 'valid'
-  | 'diverged'
-  | 'indeterminate';
+  'not-applicable' | 'members-missing' | 'unassembled' | 'valid' | 'diverged' | 'indeterminate';
 
 /** A divergence retains the affected durable members for the FINISH halt. */
-export type StackObservation = Exclude<StackDimension, 'diverged'>
+export type StackObservation =
+  | Exclude<StackDimension, 'diverged'>
   | { readonly dimension: 'diverged'; readonly members: readonly PublicationMember[] };
 
 export interface ObserveStackDimensionDependencies extends PublicationRecordDependencies {
@@ -179,7 +185,10 @@ export async function readSealedPositions(
     const positions = parsed.map((value) => parseChildId(value));
     if (positions.some((position) => position === undefined)) return 'unreadable';
     const values = positions as ChildId[];
-    if (new Set(values).size !== values.length || values.some((position, index) => index > 0 && values[index - 1]! >= position)) {
+    if (
+      new Set(values).size !== values.length ||
+      values.some((position, index) => index > 0 && values[index - 1]! >= position)
+    ) {
       return 'unreadable';
     }
     return values;
@@ -219,7 +228,10 @@ export async function readStackPublicationChildren(
   return children;
 }
 
-export type ChildChainVerification = { readonly kind: 'valid' } | { readonly kind: 'broken'; readonly position: ChildId } | { readonly kind: 'unreadable' };
+export type ChildChainVerification =
+  | { readonly kind: 'valid' }
+  | { readonly kind: 'broken'; readonly position: ChildId }
+  | { readonly kind: 'unreadable' };
 
 /** Every later child must include the closure of its direct predecessor. */
 export async function verifyChildChain(
@@ -269,8 +281,19 @@ export type PushChildClosureResult =
       readonly kind: 'routed-leaf-refused';
       readonly position: ChildId;
       readonly reason: 'active-leaf-work' | 'deferred-leaf-placement' | 'unreadable-route-record';
-      readonly active?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string };
-      readonly deferred?: { readonly roundId: string; readonly host: number; readonly owner: number; readonly base: string; readonly tip: string };
+      readonly active?: {
+        readonly roundId: string;
+        readonly host: number;
+        readonly owner: number;
+        readonly base: string;
+      };
+      readonly deferred?: {
+        readonly roundId: string;
+        readonly host: number;
+        readonly owner: number;
+        readonly base: string;
+        readonly tip: string;
+      };
       readonly unreadable?: { readonly roundId?: string; readonly ref?: string };
     }
   | { readonly kind: 'read-failed'; readonly position: ChildId };
@@ -309,10 +332,15 @@ async function adoptCompletedPushIntent(
     const contents = await git(['cat-file', '-p', intentObject]);
     if (contents.exitCode !== 0) return false;
     const parsed: unknown = JSON.parse(contents.stdout);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-      || typeof (parsed as { new?: unknown }).new !== 'string'
-      || ((parsed as { expected?: unknown }).expected !== undefined
-        && typeof (parsed as { expected?: unknown }).expected !== 'string')) return false;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      typeof (parsed as { new?: unknown }).new !== 'string' ||
+      ((parsed as { expected?: unknown }).expected !== undefined &&
+        typeof (parsed as { expected?: unknown }).expected !== 'string')
+    )
+      return false;
     const intent = parsed as { readonly new: string; readonly expected?: string };
     if (intent.new !== remoteTip) return true;
     const pushLeaseGit: PushLeaseGitRunner = async (args, input) => {
@@ -350,7 +378,7 @@ export async function pushChildClosure(
   }
   if (remote.exitCode !== 0) return { kind: 'read-failed', position: child.position };
   const remoteTip = lsRemoteTip(remote.stdout, destination);
-  if (!await adoptCompletedPushIntent(root, slug, child.branch, remoteTip, git)) {
+  if (!(await adoptCompletedPushIntent(root, slug, child.branch, remoteTip, git))) {
     return { kind: 'read-failed', position: child.position };
   }
   let recordedTip: string | undefined;
@@ -366,9 +394,10 @@ export async function pushChildClosure(
       : { kind: 'diverged', position: child.position };
   }
   if (!dependencies.remote) return { kind: 'read-failed', position: child.position };
-  const result = await (dependencies.remoteGit ?? executeRemoteGit)([
-    'push', 'origin', `${child.closure}:${destination}`,
-  ], { cwd: root, ...dependencies.remote });
+  const result = await (dependencies.remoteGit ?? executeRemoteGit)(
+    ['push', 'origin', `${child.closure}:${destination}`],
+    { cwd: root, ...dependencies.remote },
+  );
   return result.kind === 'executed'
     ? { kind: 'pushed', position: child.position, tip: child.closure }
     : result.kind === 'failed'
@@ -376,9 +405,13 @@ export async function pushChildClosure(
         ? { kind: 'diverged', position: child.position }
         : { kind: 'read-failed', position: child.position }
       : result.kind === 'refused' &&
-          (result.reason === 'active-leaf-work' || result.reason === 'deferred-leaf-placement' || result.reason === 'unreadable-route-record')
+          (result.reason === 'active-leaf-work' ||
+            result.reason === 'deferred-leaf-placement' ||
+            result.reason === 'unreadable-route-record')
         ? {
-            kind: 'routed-leaf-refused', position: child.position, reason: result.reason,
+            kind: 'routed-leaf-refused',
+            position: child.position,
+            reason: result.reason,
             ...(result.active === undefined ? {} : { active: result.active }),
             ...(result.deferred === undefined ? {} : { deferred: result.deferred }),
             ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
@@ -390,7 +423,9 @@ function recordHasEveryPosition(
   positions: readonly ChildId[],
   members: readonly { readonly position: ChildId }[],
 ): boolean {
-  return positions.length === members.length && positions.every((position, index) => members[index]?.position === position);
+  return (
+    positions.length === members.length && positions.every((position, index) => members[index]?.position === position)
+  );
 }
 
 /**
@@ -428,7 +463,9 @@ async function observeMembers(
   git: GitRunner,
   requireDraft: boolean,
   baseBranch: string | undefined,
-): Promise<{ kind: 'healthy' } | { kind: 'diverged'; members: readonly PublicationMember[] } | { kind: 'indeterminate' }> {
+): Promise<
+  { kind: 'healthy' } | { kind: 'diverged'; members: readonly PublicationMember[] } | { kind: 'indeterminate' }
+> {
   const preStackBase = record.retarget?.from ?? baseBranch;
   const mismatched: PublicationMember[] = [];
   for (const [index, member] of members.entries()) {
@@ -438,7 +475,11 @@ async function observeMembers(
     }
     try {
       const stdout = await runTrackerRepositoryRead(
-        gh, root, 'pull-request.read', repository, { kind: 'pull-request', number: member.pr },
+        gh,
+        root,
+        'pull-request.read',
+        repository,
+        { kind: 'pull-request', number: member.pr },
         ['pr', 'view', String(member.pr), '-R', repository, '--json', 'state,isDraft,baseRefName,headRefOid'],
       );
       const parsed: unknown = JSON.parse(stdout);
@@ -483,17 +524,20 @@ async function observeVerifiedStack(
   gh: GhRunner,
   record: PublicationRecord,
   git: GitRunner,
-): Promise<{ kind: 'valid' } | { kind: 'diverged'; members: readonly PublicationMember[] } | { kind: 'indeterminate' }> {
+): Promise<
+  { kind: 'valid' } | { kind: 'diverged'; members: readonly PublicationMember[] } | { kind: 'indeterminate' }
+> {
   try {
-    const stdout = await runTrackerRepositoryRead(
-      gh, root, 'repository.read', repository, { kind: 'repository' },
-      ['api', `repos/${repository}/stacks?pull_request=${record.members[0]!.pr}`],
-    );
+    const stdout = await runTrackerRepositoryRead(gh, root, 'repository.read', repository, { kind: 'repository' }, [
+      'api',
+      `repos/${repository}/stacks?pull_request=${record.members[0]!.pr}`,
+    ]);
     const parsed: unknown = JSON.parse(stdout);
     const stack = Array.isArray(parsed) ? parsed[0] : parsed;
     if (!stack || typeof stack !== 'object' || Array.isArray(stack)) return { kind: 'indeterminate' };
-    const rawMembers = (stack as { pull_requests?: unknown; pullRequests?: unknown }).pull_requests
-      ?? (stack as { pullRequests?: unknown }).pullRequests;
+    const rawMembers =
+      (stack as { pull_requests?: unknown; pullRequests?: unknown }).pull_requests ??
+      (stack as { pullRequests?: unknown }).pullRequests;
     if (!Array.isArray(rawMembers)) return { kind: 'indeterminate' };
     const mismatched: PublicationMember[] = [];
     for (const [index, expected] of record.members.entries()) {
@@ -507,9 +551,14 @@ async function observeVerifiedStack(
       }
       if (value === null || typeof value !== 'object' || Array.isArray(value)) return { kind: 'indeterminate' };
       const member = value as { number?: unknown; head?: { sha?: unknown }; headRefOid?: unknown; head_sha?: unknown };
-      const head = typeof member.head?.sha === 'string' ? member.head.sha
-        : typeof member.headRefOid === 'string' ? member.headRefOid
-          : typeof member.head_sha === 'string' ? member.head_sha : undefined;
+      const head =
+        typeof member.head?.sha === 'string'
+          ? member.head.sha
+          : typeof member.headRefOid === 'string'
+            ? member.headRefOid
+            : typeof member.head_sha === 'string'
+              ? member.head_sha
+              : undefined;
       if (member.number !== expected.pr) {
         mismatched.push(expected);
         continue;
@@ -555,7 +604,14 @@ export async function observeStackDimension(
   const { gh, repository } = dependencies;
   if (gh === undefined || repository === undefined) return 'indeterminate';
   const members = await observeMembers(
-    root, slug, repository, gh, stored.record.members, stored.record, git, stored.record.stack?.verified !== true,
+    root,
+    slug,
+    repository,
+    gh,
+    stored.record.members,
+    stored.record,
+    git,
+    stored.record.stack?.verified !== true,
     dependencies.baseBranch,
   );
   if (members.kind !== 'healthy') {

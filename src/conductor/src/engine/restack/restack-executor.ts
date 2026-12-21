@@ -695,9 +695,10 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
     const { deferredLeafWork } = await import('../routing/round-admission.js');
     const leafWork = await deferredLeafWork(options.worktree, options.slug, { git });
     if (leafWork.kind !== 'none') {
-      const detail = leafWork.kind === 'unreadable'
-        ? `cannot inspect routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${options.slug}/routes/`} (#3860)`
-        : `routed leaf work blocks restack: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+      const detail =
+        leafWork.kind === 'unreadable'
+          ? `cannot inspect routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${options.slug}/routes/`} (#3860)`
+          : `routed leaf work blocks restack: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
       await haltRestack(options.worktree, 'deferred-base-refresh', options.events, { detail });
       terminal = true;
       return haltedResult(options.worktree);

@@ -1156,9 +1156,10 @@ export async function resumeRebaseFirst(opts: {
   if (opts.slug) {
     const leafWork = await deferredLeafWork(opts.worktreePath, opts.slug);
     if (leafWork.kind !== 'none') {
-      const detail = leafWork.kind === 'unreadable'
-        ? `unreadable routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${opts.slug}/routes/`} (#3860)`
-        : `routed leaf work round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+      const detail =
+        leafWork.kind === 'unreadable'
+          ? `unreadable routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${opts.slug}/routes/`} (#3860)`
+          : `routed leaf work round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
       await opts.events.emit(emitRestackRefused({ reason: 'deferred-base-refresh', detail }));
       opts.log?.(`re-kick ${basename(opts.worktreePath)}: ${detail}`);
       return 'skipped';

@@ -537,7 +537,7 @@ export async function openShipDraftPr(deps: OpenShipDraftPrDeps): Promise<OpenSh
           : undefined;
         const unreadableIdentity = routedRefusal.unreadable?.roundId
           ? `round ${routedRefusal.unreadable.roundId}`
-          : routedRefusal.unreadable?.ref ?? 'the routed-round namespace';
+          : (routedRefusal.unreadable?.ref ?? 'the routed-round namespace');
         const detail =
           pushed.reason === 'active-leaf-work'
             ? `active durable routed-leaf work${identity ? `: ${identity}` : ''} (#3860)`

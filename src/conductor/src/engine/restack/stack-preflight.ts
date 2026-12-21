@@ -223,12 +223,24 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
         record?.execution === 'leaf' ? `refs/heads/${leafBranchFor(options.slug)}` : closureRefFor(options.slug, host);
       const pinnedTip = await resolveGitRef(options.git ?? makeGitRunner(options.worktree), pinnedRef);
       if (typeof pinnedTip !== 'string') {
-        return { kind: 'halted', detail: `cannot resolve routed ${record?.execution === 'leaf' ? 'leaf tip' : 'host closure'} ${pinnedRef} for round ${roundId} host ${host}` };
+        return {
+          kind: 'halted',
+          detail: `cannot resolve routed ${record?.execution === 'leaf' ? 'leaf tip' : 'host closure'} ${pinnedRef} for round ${roundId} host ${host}`,
+        };
       }
       if (record?.execution === 'leaf' && pinnedTip !== entry.pinnedBase) {
         const [ancestor, merges] = await Promise.all([
-          (options.git ?? makeGitRunner(options.worktree))(['merge-base', '--is-ancestor', entry.pinnedBase, pinnedTip]),
-          (options.git ?? makeGitRunner(options.worktree))(['rev-list', '--merges', `${entry.pinnedBase}..${pinnedTip}`]),
+          (options.git ?? makeGitRunner(options.worktree))([
+            'merge-base',
+            '--is-ancestor',
+            entry.pinnedBase,
+            pinnedTip,
+          ]),
+          (options.git ?? makeGitRunner(options.worktree))([
+            'rev-list',
+            '--merges',
+            `${entry.pinnedBase}..${pinnedTip}`,
+          ]),
         ]);
         if (ancestor.exitCode === 0 && merges.exitCode === 0 && merges.stdout.trim() === '') {
           // Plan and repair commits are legitimate first-parent progress on the

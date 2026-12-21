@@ -961,7 +961,8 @@ async function verifyOrSwitch(
     // replay attempts to resume this host.
     if (target.isLeaf) {
       const status = await git(['status', '--porcelain']);
-      if (status.exitCode !== 0) return { kind: 'refused', detail: `cannot inspect checkout before leaf host ${target.position} resume` };
+      if (status.exitCode !== 0)
+        return { kind: 'refused', detail: `cannot inspect checkout before leaf host ${target.position} resume` };
       if (status.stdout.trim())
         return { kind: 'refused', detail: `cannot resume leaf host ${target.position}: wrong checkout is dirty` };
     }

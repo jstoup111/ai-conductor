@@ -841,9 +841,10 @@ export async function assembleStack(input: {
   // This is before retained-PR re-drafting and every other publication effect.
   const leafWork = await deferredLeafWork(input.root, input.slug, { git: input.git });
   if (leafWork.kind !== 'none') {
-    const detail = leafWork.kind === 'unreadable'
-      ? `unreadable routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${input.slug}/routes/`} (#3860)`
-      : `pending routed leaf placement: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+    const detail =
+      leafWork.kind === 'unreadable'
+        ? `unreadable routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${input.slug}/routes/`} (#3860)`
+        : `pending routed leaf placement: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
     throw new StackPublicationHaltError('stack_tip_diverged', detail);
   }
   const leaf = repositoryAndNumber(input.leafUrl);
@@ -1482,11 +1483,12 @@ async function establishChildPrs(input: {
       );
     }
     if (pushed.kind === 'routed-leaf-refused') {
-      const work = pushed.reason === 'active-leaf-work'
-        ? pushed.active
-        : pushed.reason === 'deferred-leaf-placement'
-          ? pushed.deferred
-          : undefined;
+      const work =
+        pushed.reason === 'active-leaf-work'
+          ? pushed.active
+          : pushed.reason === 'deferred-leaf-placement'
+            ? pushed.deferred
+            : undefined;
       const detail = work
         ? `pending routed leaf placement: round ${work.roundId} host ${work.host} owner ${work.owner} range ${work.base}${'tip' in work ? `..${work.tip}` : '..pending'} (#3860)`
         : `pending routed leaf placement: ${pushed.unreadable?.roundId ?? pushed.unreadable?.ref ?? `refs/conductor/${input.slug}/routes/`} (#3860)`;
