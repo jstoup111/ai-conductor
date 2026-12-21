@@ -479,4 +479,86 @@ describe('checkpointComposerRun', () => {
     expect(f.events).toEqual([]);
     expect(f.calls.some(([command]) => command === 'add' || command === 'commit' || command === 'push')).toBe(false);
   });
+
+  // Covers: task:2
+  it('retries remote publication for an unchanged recorded checkpoint without another commit', async () => {
+    const f = fixture({ dirty: [] });
+    const pushed = vi.fn(async () => {});
+    const created = vi.fn(async () => ({ url: 'https://github.com/acme/demo/pull/8', body: '' }));
+    const track = '.docs/track/demo.md';
+    f.files.set(
+      '.docs/composer-runs/demo.json',
+      committedRunRecord({
+        explore: {
+          state: 'accepted',
+          actor: 'machine-owner',
+          provider: 'codex',
+          at: '2026-11-08T11:00:00.000Z',
+          artifacts: [digestArtifact(track, Buffer.from(f.files.get(track)!))],
+        },
+      }),
+    );
+    const result = await checkpointComposerRun(
+      { worktree: '/worktree', step: 'explore', state: 'accepted' },
+      {
+        ...f.deps,
+        publication: {
+          push: pushed,
+          findOpenPullRequest: async () => undefined,
+          createDraftPullRequest: created,
+        },
+      },
+    );
+    expect(result).toMatchObject({ committed: false, published: true, prUrl: 'https://github.com/acme/demo/pull/8' });
+    expect(pushed).toHaveBeenCalledWith('spec/demo');
+    expect(created).toHaveBeenCalledOnce();
+    expect(f.calls.some(([command]) => command === 'commit')).toBe(false);
+  });
+
+  // Covers: task:2
+  it.each([
+    ['draft creation', 'draft creation refused', 2, 2],
+    ['push', 'remote rejected', 2, 1],
+  ] as const)(
+    'finishes a clean retry after %s failed without duplicating its commit or draft',
+    async (failingOperation, failure, expectedPushCalls, expectedCreateCalls) => {
+      const dirty = ['?? .docs/track/demo.md'];
+      const f = fixture({ dirty });
+      let pushAttempts = 0;
+      let createAttempts = 0;
+      const pushed = vi.fn(async () => {
+        pushAttempts += 1;
+        if (failingOperation === 'push' && pushAttempts === 1) throw new Error(failure);
+      });
+      const created = vi.fn(async () => {
+        createAttempts += 1;
+        if (failingOperation === 'draft creation' && createAttempts === 1) throw new Error(failure);
+        return { url: 'https://github.com/acme/demo/pull/8', body: '' };
+      });
+      const deps = {
+        ...f.deps,
+        publication: {
+          push: pushed,
+          findOpenPullRequest: async () => undefined,
+          createDraftPullRequest: created,
+        },
+      };
+
+      await expect(
+        checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+      ).rejects.toThrow(failure);
+      dirty.length = 0;
+      await expect(
+        checkpointComposerRun({ worktree: '/worktree', step: 'explore', state: 'accepted' }, deps),
+      ).resolves.toMatchObject({
+        committed: false,
+        published: true,
+        prUrl: 'https://github.com/acme/demo/pull/8',
+      });
+
+      expect(pushed).toHaveBeenCalledTimes(expectedPushCalls);
+      expect(created).toHaveBeenCalledTimes(expectedCreateCalls);
+      expect(f.calls.filter(([command]) => command === 'commit')).toHaveLength(1);
+    },
+  );
 });

@@ -35,7 +35,7 @@ import { readUserConfig } from './user-config.js';
 import { readMachineOwnerConfig } from './owner-gate/machine-identity.js';
 import { resolveDaemonOwner } from './owner-gate/identity.js';
 import { findExistingSpecPullRequest, openSpecPr, type HandoffDeps } from './engineer/handoff.js';
-import { checkpointComposerRun, type CheckpointDeps } from './engineer/checkpoint.js';
+import { CheckpointPublicationError, checkpointComposerRun, type CheckpointDeps } from './engineer/checkpoint.js';
 import { resolveIdeaFiles } from './engineer/spec-change-set.js';
 import { parseRunRecord, serializeRunRecord, summarizeRun } from './engineer/run-record.js';
 import { parseResumeTarget, resumeComposerRun, resumeOwnershipMode, type ResumeTarget } from './engineer/resume.js';
@@ -1473,7 +1473,7 @@ async function handleComposerHostExit(input: {
     } catch (error) {
       // The local commit is deliberately durable before publication. Continue
       // to the boundary so the operator can retry or hand off.
-      input.printErr(`compose: draft is saved locally only. ${error instanceof Error ? error.message : String(error)}`);
+      input.printErr(formatComposerCheckpointHostExitFailure(error));
       saveFailed = true;
     }
   }
@@ -1485,6 +1485,16 @@ async function handleComposerHostExit(input: {
   }
   const summary = record && summarizeRun(record).nextStep !== 'delivery' ? summarizeRun(record) : undefined;
   return { record, ...(summary ? { summary } : {}), ...(saved ? { saved } : {}), saveFailed };
+}
+
+/** Render the interactive compose/resume checkpoint result after a host exits. */
+export function formatComposerCheckpointHostExitFailure(error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  // A publication error proves the branch push completed. Only failures before
+  // that confirmation may be described as local-only.
+  return error instanceof CheckpointPublicationError
+    ? `compose: ${detail}`
+    : `compose: draft is saved locally only. ${detail}`;
 }
 
 /** Run the deterministic checkpoint primitive without leaving its dispatch policy inline. */
@@ -1503,10 +1513,17 @@ async function runCheckpointCommand(input: {
     const result = input.opts.checkpoint
       ? await input.opts.checkpoint({ worktree, step, state, ...(notesFile ? { notesFile } : {}) })
       : await runLocalCheckpoint({ ...input, worktree, step, state, notesFile });
+    if (!result.committed) input.print('compose checkpoint: no new local changes to publish.');
     input.print(JSON.stringify({ kind: 'checkpoint', ...result }));
     return 0;
   } catch (error: unknown) {
-    input.printErr(`engineer checkpoint: ${error instanceof Error ? error.message : String(error)}`);
+    const detail = error instanceof Error ? error.message : String(error);
+    // CheckpointPublicationError is the typed proof that the branch push
+    // completed. Every other failure happened before that durable remote save.
+    const savedNothingRemotely = !(error instanceof CheckpointPublicationError);
+    input.printErr(
+      `engineer checkpoint: ${savedNothingRemotely ? 'This attempt saved nothing remotely. ' : ''}${detail}`,
+    );
     return 1;
   }
 }

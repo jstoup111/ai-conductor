@@ -95,6 +95,56 @@ export interface CheckpointResult {
   readonly warnings?: readonly string[];
 }
 
+/** A remote publication failure after the branch push, split at draft confirmation. */
+export type CheckpointPublicationFailure =
+  | { readonly operation: 'draft lookup' | 'default base resolution' | 'draft creation'; readonly prUrl?: never }
+  | { readonly operation: 'delivery recording' | 'checkpoint event'; readonly prUrl: string };
+
+/** A publication passed the branch push but did not complete a later remote step. */
+export class CheckpointPublicationError extends Error {
+  readonly afterPush = true;
+
+  constructor(
+    readonly branch: string,
+    readonly failure: CheckpointPublicationFailure,
+    override readonly cause: string,
+  ) {
+    const { operation, prUrl } = failure;
+    super(
+      `compose checkpoint: branch ${branch} was pushed, but ${operation} failed: ${cause}. ` +
+        `${
+          operation === 'delivery recording' || operation === 'checkpoint event'
+            ? 'Draft publication completed, but the follow-up delivery record did not complete.'
+            : 'Draft creation or refresh did not complete.'
+        }` +
+        (prUrl ? ` Confirmed draft URL: ${prUrl}.` : ''),
+    );
+    this.name = 'CheckpointPublicationError';
+  }
+
+  get operation(): CheckpointPublicationFailure['operation'] {
+    return this.failure.operation;
+  }
+
+  get prUrl(): string | undefined {
+    return this.failure.prUrl;
+  }
+}
+
+/** The branch push did not complete, so no remote save was confirmed. */
+export class CheckpointPushError extends Error {
+  readonly afterPush = false;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'CheckpointPushError';
+  }
+}
+
+function errorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 async function publishCheckpoint(
   slug: string,
   worktree: string,
@@ -122,16 +172,21 @@ async function publishCheckpoint(
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     if (/non-fast-forward|fetch first|rejected/i.test(detail)) {
-      throw new Error(
+      throw new CheckpointPushError(
         `compose checkpoint: checkpoint was not saved remotely (it is saved locally): ${detail}. Reconcile with compose resume ${branch}.`,
       );
     }
     const flag = state === 'accepted' ? '--accept' : '--draft';
-    throw new Error(
+    throw new CheckpointPushError(
       `compose checkpoint: checkpoint was not saved remotely (it is saved locally): ${detail}. Retry publication with compose checkpoint --worktree ${worktree} --step ${event.step} ${flag}`,
     );
   }
-  let pr = await publication.findOpenPullRequest(branch);
+  let pr: { url: string; body: string } | undefined;
+  try {
+    pr = await publication.findOpenPullRequest(branch);
+  } catch (error) {
+    throw new CheckpointPublicationError(branch, { operation: 'draft lookup' }, errorDetail(error));
+  }
   const warnings: string[] = [];
   const block = renderRunBlock(record);
   if (!pr) {
@@ -145,26 +200,48 @@ async function publishCheckpoint(
     sourceRef ??= record.sourceRef;
     const metadata = '## Release metadata\n\nRelease-Disposition: no-note';
     const refs = sourceRef ? `\n\nRefs ${sourceRef}` : '';
-    pr = await publication.createDraftPullRequest({
-      branch,
-      base: (await publication.resolveDefaultBase?.()) ?? publication.defaultBase ?? 'main',
-      title: `DECIDE: ${slug}`,
-      body: `${metadata}${refs}\n\n${upsertRunBlock('', block)}`,
-      draft: true,
-    });
+    let base: string;
+    try {
+      base = (await publication.resolveDefaultBase?.()) ?? publication.defaultBase ?? 'main';
+    } catch (error) {
+      throw new CheckpointPublicationError(branch, { operation: 'default base resolution' }, errorDetail(error));
+    }
+    try {
+      pr = await publication.createDraftPullRequest({
+        branch,
+        base,
+        title: `DECIDE: ${slug}`,
+        body: `${metadata}${refs}\n\n${upsertRunBlock('', block)}`,
+        draft: true,
+      });
+    } catch (error) {
+      throw new CheckpointPublicationError(branch, { operation: 'draft creation' }, errorDetail(error));
+    }
   } else if (publication.editPullRequest) {
     try {
       await publication.editPullRequest({ url: pr.url, body: upsertRunBlock(pr.body, block) });
-    } catch {
+    } catch (error) {
       // A presentation failure never invalidates the durable commit/push.  The
       // next checkpoint deliberately retries this edit even when it is clean.
       warnings.push(
-        'Composer PR run block could not be refreshed; the checkpoint is saved and will retry on the next checkpoint.',
+        `Composer PR run block refresh for ${branch} failed: ${errorDetail(error)}. The checkpoint is saved and will retry on the next checkpoint.`,
       );
     }
   }
-  await publication.published?.({ slug, branch, prUrl: pr.url });
-  await deps.emit({ ...event, published: true });
+  try {
+    await publication.published?.({ slug, branch, prUrl: pr.url });
+  } catch (error) {
+    throw new CheckpointPublicationError(
+      branch,
+      { operation: 'delivery recording', prUrl: pr.url },
+      errorDetail(error),
+    );
+  }
+  try {
+    await deps.emit({ ...event, published: true });
+  } catch (error) {
+    throw new CheckpointPublicationError(branch, { operation: 'checkpoint event', prUrl: pr.url }, errorDetail(error));
+  }
   return { slug, state, committed: false, published: true, prUrl: pr.url, ...(warnings.length ? { warnings } : {}) };
 }
 

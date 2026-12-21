@@ -389,8 +389,13 @@ ai-conductor compose checkpoint --worktree <worktreePath> --step <step> --accept
 `notes.json` holds `decisions` and `openQuestions` string arrays. With a GitHub remote, the first
 checkpoint opens one draft spec PR titled `DECIDE: <slug>` (with `Refs <owner/repo#N>` for an intake
 idea), and every later checkpoint refreshes its run block. Without a remote, checkpoints stay local
-and no PR opens. A failed push keeps the local commit and prints the retry command; a push rejected
-because someone saved newer progress tells you to reconcile with `compose resume spec/<slug>`.
+and no PR opens. A failed or refused push keeps the local commit, says this attempt saved nothing
+remotely, and prints the retry command; a push rejected because someone saved newer progress tells
+you to reconcile with `compose resume spec/<slug>`. If the push succeeds but draft lookup, creation,
+or later recording fails, the result names the pushed branch, failed operation, cause, and any
+confirmed draft URL; retry the checkpoint rather than repeating the authored work. A draft-refresh
+failure is a warning: the saved branch and existing draft URL remain usable and the next checkpoint
+retries the refresh.
 
 **Session boundary.** When a session exits before delivery, the launcher saves unfinished `.docs/`
 work as an unaccepted draft and prints the current step and active provider. Answer at the prompt:
