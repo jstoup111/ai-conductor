@@ -237,6 +237,8 @@ import {
   type ChildId,
 } from './child-context.js';
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from './build-pre-check.js';
+import { buildCommandEntries } from './config.js';
+import { runBuildCommands } from './build-command.js';
 import {
   buildCommandGuardPath,
   inspectBuildCommandGuard,
@@ -852,7 +854,7 @@ export class Conductor {
   private readonly transcriptCaptureDispatches = new Map<string, TranscriptCaptureDispatchIdentity>();
   /** Cursor-selected owner of the current stacked BUILD region. */
   private activeRegionChild: ChildId | undefined;
-  /** HEAD at which BUILD's configured pre-check last passed (process memory only). */
+  /** HEAD at which BUILD commands and configured pre-check last passed (process memory only). */
   private buildPreCheckPassHead: string | undefined;
   /** The cursor's leaf bit travels with child-local suite evidence. */
   private activeRegionIsLeaf: boolean | undefined;
@@ -2715,10 +2717,29 @@ export class Conductor {
     if (guardReason !== undefined) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${guardReason}; preserve edits, stop any residual writer, then clear the halt with operator authorization`;
     }
+    const initialHead = await currentCommitSha(this.projectRoot);
+    if (initialHead !== null && initialHead === this.buildPreCheckPassHead) return null;
+    const commands = buildCommandEntries(this.config);
+    if (commands.length > 0) {
+      const result = await runBuildCommands({
+        projectRoot: this.projectRoot,
+        entries: commands,
+        guardPath,
+        slug: this.featureSlug ?? this.featureDesc ?? 'feature',
+        child: this.activeRegionChild,
+        emit: async (outcome) => this.events.emit({
+          type: 'build_command_settled', name: outcome.name, outcome: outcome.kind,
+          ...(outcome.kind === 'committed' ? { revision: outcome.sha } : {}),
+          ...(outcome.kind === 'failed' ? { reason: outcome.reason, retained: outcome.retained } : {}),
+        }),
+      });
+      if (result?.kind === 'failed') {
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} command ${result.name} ${result.reason}${result.output ? `; output tail:\n${result.output}` : ''}`;
+      }
+    }
     const testSuite = this.config.test_suite;
     if (testSuite?.pre_check === undefined) return null;
     const head = await currentCommitSha(this.projectRoot);
-    if (head !== null && head === this.buildPreCheckPassHead) return null;
     const miss = await runBuildPreCheck(this.projectRoot, testSuite);
     if (miss === null && head !== null) this.buildPreCheckPassHead = head;
     return miss;

@@ -14,6 +14,8 @@ export interface CommitEngineChangeOptions {
   readonly pathspec: readonly string[];
   readonly message: string;
   readonly noVerify?: boolean;
+  /** Fail closed if the command's observed revision drifted before admission. */
+  readonly expectedHead?: string;
 }
 
 export type CommitEngineChangeResult =
@@ -77,6 +79,9 @@ export async function commitEngineChange(options: CommitEngineChangeOptions): Pr
     const head = await execa('git', ['rev-parse', '--verify', 'HEAD'], { cwd: options.worktree, reject: false });
     if (head.exitCode !== 0 || head.stdout.trim() === '') return { kind: 'failed', reason: commandFailure(head) };
     const oldHead = head.stdout.trim();
+    if (options.expectedHead !== undefined && options.expectedHead !== oldHead) {
+      return { kind: 'refused', reason: 'HEAD changed before command commit admission' };
+    }
     const seeded = await execa('git', ['read-tree', oldHead], { cwd: options.worktree, env, reject: false });
     if (seeded.exitCode !== 0) return { kind: 'failed', reason: commandFailure(seeded) };
     const staged = await execa('git', ['add', '--', ...options.pathspec], { cwd: options.worktree, env, reject: false });
@@ -89,6 +94,13 @@ export async function commitEngineChange(options: CommitEngineChangeOptions): Pr
     if (!options.noVerify && !await runHook(options.worktree, env, 'pre-commit')) return { kind: 'failed', reason: 'pre-commit hook failed' };
     if (!await runHook(options.worktree, env, 'prepare-commit-msg', [messagePath, 'message'])) return { kind: 'failed', reason: 'prepare-commit-msg hook failed' };
     if (!options.noVerify && !await runHook(options.worktree, env, 'commit-msg', [messagePath])) return { kind: 'failed', reason: 'commit-msg hook failed' };
+
+    // Hooks are allowed to edit the message, not to advance the worktree. A
+    // changed HEAD means this candidate was produced against stale authority.
+    const currentHead = await execa('git', ['rev-parse', '--verify', 'HEAD'], { cwd: options.worktree, reject: false });
+    if (currentHead.exitCode !== 0 || currentHead.stdout.trim() !== oldHead) {
+      return { kind: 'refused', reason: 'HEAD changed while command commit hooks ran' };
+    }
 
     const tree = await execa('git', ['write-tree'], { cwd: options.worktree, env, reject: false });
     if (tree.exitCode !== 0 || tree.stdout.trim() === '') return { kind: 'failed', reason: commandFailure(tree) };

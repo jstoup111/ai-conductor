@@ -14,6 +14,7 @@ import { commitUncommittedBuildWork } from '../../src/engine/build-work-commit.j
 import { Conductor } from '../test-conductor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
+import { runBuildCommands } from '../../src/engine/build-command.js';
 
 const roots: string[] = [];
 
@@ -28,6 +29,83 @@ afterEach(async () => {
 });
 
 describe('build command guard', () => {
+  // Covers: S2.1, S2.2, S3.1, S3.2, S7.1, S7.2, S8.1, S8.2
+  it('executes entries in order, publishes bounded outcomes, and stops on a clean failure', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-run-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const guard = join(root, '.git', 'command-guard.json');
+    const seen: string[] = [];
+    const outcomes: string[] = [];
+    const runner = async (command: string) => {
+      seen.push(command);
+      if (command === 'fail') throw Object.assign(new Error('failed'), { exitCode: 1, stdout: '', stderr: 'one\ntwo' });
+      return { exitCode: 0 as const, stdout: '', stderr: '' };
+    };
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [
+        { name: 'first', command: 'pass', timeoutSeconds: 1, commit: false },
+        { name: 'broken', command: 'fail', timeoutSeconds: 1, commit: false },
+        { name: 'later', command: 'later', timeoutSeconds: 1, commit: false },
+      ],
+      runner,
+      emit: async (outcome) => { outcomes.push(`${outcome.name}:${outcome.kind}`); },
+    });
+    expect(seen).toEqual(['pass', 'fail']);
+    expect(outcomes).toEqual(['first:unchanged', 'broken:failed']);
+    expect(result).toMatchObject({ kind: 'failed', name: 'broken', reason: 'nonzero_exit', retained: false, output: 'one\ntwo' });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toEqual({ kind: 'absent' });
+  });
+
+  // Covers: S4.2, S4.3
+  it('releases a no-op but retains authority for unauthorized edits', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-edits-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const guard = join(root, '.git', 'command-guard.json');
+    const unchanged = await runBuildCommands({
+      projectRoot: root, guardPath: guard, slug: 'feature',
+      entries: [{ name: 'noop', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    });
+    expect(unchanged).toBeNull();
+    await writeFile(join(root, 'unapproved.txt'), 'visible edit');
+    const refused = await runBuildCommands({
+      projectRoot: root, guardPath: guard, slug: 'feature',
+      entries: [{ name: 'edit', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    });
+    expect(refused).toMatchObject({ kind: 'failed', reason: 'command edited files without commit permission', retained: true });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
+  // Covers: S4.1, S5.2, S5.3
+  it('refuses mixed staged or untracked edits before an automatic command commit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-scope-fence-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'tracked.txt'), 'feature surface\n');
+    await execa('git', ['add', 'tracked.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature surface'], { cwd: root });
+    await writeFile(join(root, 'tracked.txt'), 'command candidate\n');
+    await writeFile(join(root, 'outside.txt'), 'untracked companion\n');
+    const refused = await runBuildCommands({
+      projectRoot: root, guardPath: join(root, '.git', 'command-guard.json'), slug: 'feature',
+      entries: [{ name: 'commit', command: 'true', timeoutSeconds: 1, commit: true }],
+      runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    });
+    expect(refused).toMatchObject({ kind: 'failed', reason: 'command edits are outside the frozen feature scope', retained: true });
+    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: expect.stringContaining('outside.txt') });
+  });
   // Covers: S6.2
   it('Protect interrupted output: grants exclusive ownership and preserves a retained writer for recovery', async () => {
     const path = await guardPath();

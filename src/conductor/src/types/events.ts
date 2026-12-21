@@ -533,6 +533,14 @@ export interface SessionEventDeliveryDiagnosticEvent {
 
 type ConductorEventBody =
   | {
+      type: 'build_command_settled';
+      name: string;
+      outcome: 'unchanged' | 'committed' | 'failed';
+      revision?: string;
+      reason?: string;
+      retained?: boolean;
+    }
+  | {
       /** Durable summary of a changed PRD-audit lap; detailed evidence stays in the history file. */
       type: 'prd_audit_lap_recorded';
       step: 'prd_audit';
