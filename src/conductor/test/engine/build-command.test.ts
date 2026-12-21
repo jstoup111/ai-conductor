@@ -54,6 +54,7 @@ describe('build command guard', () => {
   });
 
   // Covers: S2.1, S7.1, task:4, task:17
+  // Task citations: Execute at both exits; Cache final validation.
   it('Execute at both exits and Cache final validation', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-final-validation-'));
     roots.push(root);
@@ -85,6 +86,7 @@ describe('build command guard', () => {
   });
 
   // Covers: S7.2, task:18
+  // Task citation: Reject failed validation.
   it('Reject failed validation', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-retry-validation-'));
     roots.push(root);
@@ -108,6 +110,7 @@ describe('build command guard', () => {
   });
 
   // Covers: S3.1, S3.2, task:6, task:7
+  // Task citations: Retry clean failures; Bound command execution.
   it('Retry clean failures and Bound command execution', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-failures-'));
     roots.push(root);

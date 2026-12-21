@@ -85,6 +85,7 @@ describe('BUILD runs the configured test_suite pre-check', () => {
   });
 
   // Covers: task:5
+  // Task citation: Respect earlier floors.
   it('Respect earlier floors', async () => {
     await writeStatus('pending');
     const probe = vi.fn(async () => `${BUILD_PRE_CHECK_FAILED_PREFIX} x`);
