@@ -423,6 +423,40 @@ describe('build command guard', () => {
     });
   });
 
+  // Covers: S6.2, task:15
+  it('Protect interrupted output: a retained restart guard halts the Conductor before any provider dispatch', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-retained-run-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const guard = join(
+      root,
+      (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: root })).stdout,
+    );
+    await claimBuildCommandGuard(guard, { owner: 'interrupted', command: 'format', branch: 'feat/example' });
+    const run = vi.fn(async () => ({ success: true }));
+    const events = new ConductorEventEmitter();
+    const retries = vi.fn();
+    events.on('step_retry', retries);
+
+    await new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
+      stepRunner: { run, runInteractive: vi.fn() },
+      config: {},
+      fromStep: 'build',
+      daemon: true,
+      mode: 'auto',
+      verifyArtifacts: false,
+      maxRetries: 1,
+    } as never).run();
+
+    expect(run).not.toHaveBeenCalled();
+    expect(retries).not.toHaveBeenCalled();
+    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
   // Covers: S6.2
   it('Protect interrupted output: a restarted Conductor refuses a malformed guard without clearing it', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-malformed-'));

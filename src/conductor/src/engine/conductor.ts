@@ -857,6 +857,8 @@ export class Conductor {
   private activeRegionChild: ChildId | undefined;
   /** HEAD at which BUILD commands and configured pre-check last passed (process memory only). */
   private buildPreCheckPassHead: string | undefined;
+  /** A retained or unreadable command writer must stop BUILD, not consume a retry. */
+  private buildPreCheckManualStopReason: string | undefined;
   /** The cursor's leaf bit travels with child-local suite evidence. */
   private activeRegionIsLeaf: boolean | undefined;
 
@@ -2706,6 +2708,7 @@ export class Conductor {
    * not re-run it; a failure is never held.
    */
   private async buildPreCheckMissReason(): Promise<string | null> {
+    this.buildPreCheckManualStopReason = undefined;
     // A retained command guard is durable write authority, not configuration
     // state.  Check it even after the command declaration was removed so a
     // restarted conductor cannot dispatch or advance over an interrupted
@@ -2743,6 +2746,7 @@ export class Conductor {
       const guardInspection = await inspectBuildCommandGuard(guardPath);
       const guardReason = retainedBuildCommandGuardReason(guardInspection);
       if (guardReason !== undefined) {
+        this.buildPreCheckManualStopReason = guardReason;
         if (guardInspection.kind === 'retained') {
           const reason = guardReason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
           await this.events.emit(
@@ -2784,6 +2788,7 @@ export class Conductor {
           ),
       });
       if (result?.kind === 'failed') {
+        if (result.retained) this.buildPreCheckManualStopReason = `command ${result.name} ${result.reason}`;
         return `${BUILD_PRE_CHECK_FAILED_PREFIX} command ${result.name} ${result.reason}${result.output ? `; output tail:\n${result.output}` : ''}`;
       }
     }
@@ -15928,6 +15933,22 @@ export class Conductor {
               // rather than leaking it into a later completionCtx() call.
               this.currentAttemptStartedAt = undefined;
               this.currentRunId = undefined;
+
+              // A command writer that retained its guard (or whose guard cannot
+              // be read) owns durable, inspectable output.  Do not turn that
+              // into an ordinary completion miss: a retry could dispatch an
+              // agent before the next dispatch-boundary guard observes it.
+              const buildPreCheckManualStop = step.name === 'build' ? this.buildPreCheckManualStopReason : undefined;
+              if (buildPreCheckManualStop !== undefined) {
+                const reason = `BUILD halted: ${buildPreCheckManualStop}. Preserve the edits, inspect the worktree, stop any residual writer, then clear the halt with operator authorization.`;
+                await this.writeHaltMarker(reason + '\n', 'needs-human');
+                await this.recordStepRefusal(state, step.name, 'needs-human', reason, serialExecutionContext);
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                await this.emitLoopHalt(reason, await this.surfaceRemediationPr(reason));
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
             }
             if (mustCheckCompletion) {
               // D10: preserve a settled BUILD attempt's uncommitted work before
