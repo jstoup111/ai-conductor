@@ -148,6 +148,7 @@ function entered(subject: Awaited<ReturnType<typeof fixture>>, git: GitRunner = 
 }
 
 describe('leaf execution entry target', () => {
+  // Covers: task:rem-prd-audit-R1.1
   // Covers: task:rem-prd-audit-R1.2
   // Covers: task:1
   it('pins a non-leaf host to the leaf branch and tip when the admitted route executes on leaf', async () => {
