@@ -2124,8 +2124,10 @@ The matching `remediation_adjudication_failed` event carries `rejectedTransition
 `invariant`, `caseIds`, and `sourceIds`.
 
 **Diagnosis:** the remediation judgement proposed a next case-store state that breaks a case-store
-invariant: `source-linked-by-multiple-cases`, `duplicate-case-id`, `duplicate-effect-id`, or
-`invalid-next-state`. The store refused the transition and wrote nothing, so
+invariant: `source-linked-by-multiple-cases`, `duplicate-case-id`, `duplicate-effect-id`,
+`dangling-transfer-target`, `transfer-cycle`, `duplicate-transfer-owner`, `missing-transfer-backlink`, or
+`invalid-next-state`. The four transfer invariants mean the proposed state broke the link between an
+attempted case and the successor that took over its narrower remainder. The store refused the transition and wrote nothing, so
 `.pipeline/remediation-cases.json` is still the last valid history. Most often the judgement linked a
 source that another open case already owns to a new case. Only open cases own a source: re-raising a
 source that only resolved cases link opens a new case and does not trip this invariant. A halt that
@@ -2211,10 +2213,11 @@ build_review adjudication halted: semantic remediation case recurrence limit <ca
 ```
 
 **Diagnosis:** the judgement re-raised a concern over a resolved action case without declaring it
-distinct, and that recurrence lineage already consumed three applied BUILD attempts. Another BUILD
+distinct, or declared a `residual-gap` on a still-open attempted action case, and that recurrence
+lineage already consumed three applied BUILD attempts, counting the original. Another BUILD
 route is not progress. The engine bound the current source to `<case>` and emitted
 `remediation_semantic_repeat_halt` with reason `recurrence-limit` and `lineageCaseIds`. When the
-judgement bound the re-raise to a resolved, applied action case, the event also carries
+judgement bound the re-raise to an applied action case, the event also carries
 `reRaiseKind` (`residual-gap` or `undeclared`).
 
 **Recovery:**
@@ -2262,7 +2265,9 @@ or `regressed` for a regression. A declared-repeat regression also carries `reRa
 Another BUILD route would repeat that action, so the engine halts instead.
 
 - **Repeat:** the case is still open. Its action was applied (`effect.status: applied`), and the next
-  lap raised the same concern again.
+  lap raised the same concern again without declaring a `residual-gap`. A declared residual gap
+  instead transfers the narrower remainder to a new case and routes it to BUILD, halting only at the
+  [recurrence limit](#build_review-halted-on-a-recurrence-limit).
 - **Regression:** the case was resolved, and the finding came back. When the case's action was
   applied, the judgement declared the re-raise a `repeat`; a residual gap or an undeclared re-raise
   routes to BUILD as a recurrence instead and halts only at the

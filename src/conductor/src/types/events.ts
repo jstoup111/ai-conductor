@@ -1071,7 +1071,14 @@ type ConductorEventBody =
       /** Present when a proposed case-store transition was refused without corrupting persisted history. */
       rejectedTransition?: {
         readonly invariant:
-          'source-linked-by-multiple-cases' | 'duplicate-case-id' | 'duplicate-effect-id' | 'invalid-next-state';
+          | 'source-linked-by-multiple-cases'
+          | 'duplicate-case-id'
+          | 'duplicate-effect-id'
+          | 'dangling-transfer-target'
+          | 'transfer-cycle'
+          | 'duplicate-transfer-owner'
+          | 'missing-transfer-backlink'
+          | 'invalid-next-state';
         readonly caseIds: readonly string[];
         readonly sourceIds: readonly string[];
       };
@@ -1154,6 +1161,12 @@ type ConductorEventBody =
       caseId: string;
       effectId: string;
       effectKind: 'action' | 'deferral';
+      /** Stable outbox identity for an at-least-once retry grant. */
+      eventId?: string;
+      /** The predecessor action case when this action is a transferred retry. */
+      boundCaseId?: string;
+      /** One-based applied attempt count for a transferred retry. */
+      appliedAttempts?: number;
     }
   | {
       /** One reserved remediation effect completed successfully. */
@@ -1163,6 +1176,12 @@ type ConductorEventBody =
       caseId: string;
       effectId: string;
       effectKind: 'action' | 'deferral';
+      /** Stable identity when this application grants a transferred retry. */
+      eventId?: string;
+      /** The predecessor action case for a transferred retry grant. */
+      boundCaseId?: string;
+      /** One-based applied lineage count for a transferred retry grant. */
+      appliedAttempts?: number;
       /**
        * Deferrals only: `filed` when a follow-up issue was filed or reused;
        * `unfiled` when filing is off (`build_review.fileDeferredFindingIssues`)

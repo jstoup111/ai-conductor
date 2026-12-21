@@ -606,6 +606,66 @@ describe('remediation case effects', () => {
     });
   });
 
+  // Covers: task:6
+  it('refuses a transferred successor without a lap before publishing, charging, or granting', async () => {
+    const store = await storeWith({
+      version: 'v1',
+      feature,
+      cases: [
+        {
+          id: 'case-A',
+          domain: 'build_review',
+          disposition: 'act',
+          priority: 'high',
+          rationale: 'original repair',
+          confidence: 'high',
+          resolution: 'resolved',
+          transferredTo: 'case-B',
+          sources: [{ sourceId: 'source-A', outcome: 'acted', recordedAt: '2026-12-19T00:00:00.000Z' }],
+          effect: { id: 'effect-A', kind: 'action', status: 'applied', workOrderId: 'order-A' },
+        },
+        {
+          id: 'case-B',
+          domain: 'build_review',
+          disposition: 'act',
+          priority: 'high',
+          rationale: 'narrowed repair',
+          confidence: 'high',
+          resolution: 'open',
+          recurrenceOf: ['case-A'],
+          sources: [{ sourceId: 'source-B', outcome: 'acted', recordedAt: '2026-12-19T00:00:00.000Z' }],
+          effect: { id: 'effect-B', kind: 'action', status: 'reserved' },
+        },
+      ],
+    });
+    const publishWorkOrder = vi.fn();
+    const chargeEffect = vi.fn();
+
+    await expect(
+      applyBuildReviewActionEffects({
+        projectRoot: root,
+        feature,
+        store,
+        tasksByCaseId: new Map([['case-B', [{ title: 'Repair the remainder' }]]]),
+        chargeInput: { treeHash: 'tree', resolvedCount: 0, reason: 'case-B' },
+        publishWorkOrder,
+        chargeEffect,
+      }),
+    ).resolves.toEqual({ ok: false, reason: 'transferred successor requires a non-empty lap id' });
+
+    expect(publishWorkOrder).not.toHaveBeenCalled();
+    expect(chargeEffect).not.toHaveBeenCalled();
+    await expect(store.read()).resolves.toMatchObject({
+      ok: true,
+      state: {
+        cases: expect.arrayContaining([
+          expect.objectContaining({ id: 'case-B', effect: { id: 'effect-B', kind: 'action', status: 'reserved' } }),
+        ]),
+        outbox: [],
+      },
+    });
+  });
+
   it('publishes only current admitted acts with their custom source links and admission rationale', async () => {
     const store = await storeWith({
       version: 'v1',

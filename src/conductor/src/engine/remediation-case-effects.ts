@@ -23,6 +23,8 @@ import {
   type RemediationCaseTransitionViolation,
   RemediationCaseStore,
   appendRemediationCaseOutbox,
+  buildReviewRecurrenceLineage,
+  transferredPredecessorId,
 } from './remediation-case-store.js';
 import { retireOpenBuildReviewCase, retiresOpenBuildReviewCase } from './remediation-case-reconciler.js';
 
@@ -454,6 +456,8 @@ export async function applyBuildReviewActionEffects(input: {
   /** Testable I/O boundaries; production defaults retain the durable adapters. */
   readonly publishWorkOrder?: typeof publishBuildReviewWorkOrder;
   readonly chargeEffect?: typeof chargeBuildReviewEffectInLedger;
+  /** The review lap recorded on a durable transferred-retry grant. */
+  readonly lapId?: string;
 }): Promise<RemediationEffectResult> {
   const mutation = await input.store.mutate<RemediationEffectResult>(async (state) => {
     // The coordinator's authority read may suppress a newly accepted case
@@ -481,6 +485,16 @@ export async function applyBuildReviewActionEffects(input: {
         };
       }
       return { value: { ok: true as const, status: 'already-applied' as const, effectId: actionCases[0]!.effect.id } };
+    }
+    // A transferred successor emits a durable retry grant below. Validate its
+    // lap before publishing a work order or charging the ledger, otherwise a
+    // store-level event rejection strands an already-applied reservation.
+    const hasTransferredSuccessor = pending.some(
+      (record) => transferredPredecessorId(state.cases, record) !== undefined,
+    );
+    const transferredGrantLapId = input.lapId?.trim();
+    if (hasTransferredSuccessor && !transferredGrantLapId) {
+      return { value: { ok: false as const, reason: 'transferred successor requires a non-empty lap id' } };
     }
     const cases: BuildReviewWorkOrderCase[] = [];
     for (const record of actionCases) {
@@ -593,11 +607,43 @@ export async function applyBuildReviewActionEffects(input: {
       }
       return { value: { ok: false as const, reason: diagnostic, failedCaseIds }, nextState: failPending(diagnostic) };
     }
-    const next = replaceCases(state, (record) =>
+    const applied = replaceCases(state, (record) =>
       isSettling(record)
         ? { ...record, effect: { id: record.effect.id, kind: 'action', status: 'applied', workOrderId } }
         : record,
     );
+    const grants = pending.flatMap((record) => {
+      const predecessor = transferredPredecessorId(state.cases, record);
+      if (!predecessor || !state.cases.some((candidate) => candidate.id === predecessor)) return [];
+      // A predecessor makes this a transferred-successor grant, and the
+      // pre-publication guard above proved this lap is non-empty. Keeping the
+      // narrowed type here prevents an optional lap from reaching the event.
+      if (!transferredGrantLapId) return [];
+      const appliedAttempts = buildReviewRecurrenceLineage(applied.cases, [record.id]).appliedAttempts;
+      const eventId = randomUUID();
+      return [
+        {
+          eventId,
+          occurredAt: new Date().toISOString(),
+          event: {
+            type: 'remediation_effect_applied' as const,
+            eventId,
+            domain: 'build_review' as const,
+            lapId: transferredGrantLapId,
+            caseId: record.id,
+            effectId: record.effect.id,
+            effectKind: 'action' as const,
+            boundCaseId: predecessor,
+            appliedAttempts,
+          },
+        },
+      ];
+    });
+    const next = (() => {
+      if (grants.length === 0) return applied;
+      const upgraded = appendRemediationCaseOutbox(applied, grants[0]!);
+      return { ...upgraded, outbox: [...upgraded.outbox, ...grants.slice(1)] };
+    })();
     return { value: { ok: true as const, status: 'applied' as const, effectId: primaryEffectId }, nextState: next };
   });
   return mutation.ok ? mutation.value : { ok: false, reason: `case store ${mutation.reason}` };

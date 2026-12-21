@@ -53,15 +53,21 @@ export interface RemediationCaseValidationReferences {
   /** Rubric identity for each frozen source supplied to the judgement. */
   readonly sourceRubrics?: Readonly<Record<string, string>>;
   /** Reviewer-owned severity for each frozen source supplied to the judgement. */
-  readonly sourceReviewerSeverities?: Readonly<Partial<Record<string, import('./build-review-domain.js').BuildReviewSeverity>>>;
+  readonly sourceReviewerSeverities?: Readonly<
+    Partial<Record<string, import('./build-review-domain.js').BuildReviewSeverity>>
+  >;
   /** Resolved non-nit thresholds declared by the operator, keyed by rubric. */
-  readonly declaredSeverityThresholds?: Readonly<Partial<Record<string, import('./build-review-domain.js').BuildReviewSeverity>>>;
+  readonly declaredSeverityThresholds?: Readonly<
+    Partial<Record<string, import('./build-review-domain.js').BuildReviewSeverity>>
+  >;
   /** Engine-selected exact owners and repair provenance candidates for each proposed row. */
   readonly allowedDistinctFromCaseIdsByCaseRef?: Readonly<Record<string, readonly string[]>>;
   /** Resolved action cases with an applied action effect that may receive a re-raise declaration. */
   readonly reRaiseEligibleCaseIds?: readonly string[];
   /** Engine-owned disposition sets for bindings to each supplied prior case. */
-  readonly bindableDispositionsByCaseId?: Readonly<Record<string, readonly Exclude<RemediationCaseRow['disposition'], 'escalate'>[]>>;
+  readonly bindableDispositionsByCaseId?: Readonly<
+    Record<string, readonly Exclude<RemediationCaseRow['disposition'], 'escalate'>[]>
+  >;
 }
 
 export interface ProposedRemediationCase {
@@ -102,7 +108,10 @@ export type ValidateRemediationCaseGraphResult =
   | { readonly ok: true; readonly graph: RemediationCaseGraph }
   | UnknownAdmissionTaskRejection
   | InadmissibleCaseBindingRejection
-  | { readonly ok: false; readonly reason: Exclude<RemediationCaseGraphRejection, 'unknown-admission-task' | 'inadmissible-case-binding'> };
+  | {
+      readonly ok: false;
+      readonly reason: Exclude<RemediationCaseGraphRejection, 'unknown-admission-task' | 'inadmissible-case-binding'>;
+    };
 
 function hasOwn(value: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key);
@@ -114,23 +123,45 @@ function nonEmptyString(value: unknown): value is string {
 
 function hasValidDistinctFrom(caseRow: RemediationCaseRow): boolean {
   if (caseRow.distinctFrom === undefined) return true;
-  return Array.isArray(caseRow.distinctFrom) && caseRow.distinctFrom.length > 0 && caseRow.distinctFrom.length <= 128 &&
+  return (
+    Array.isArray(caseRow.distinctFrom) &&
+    caseRow.distinctFrom.length > 0 &&
+    caseRow.distinctFrom.length <= 128 &&
     caseRow.distinctFrom.every((entry) => {
       const candidate = entry as unknown as Record<string, unknown>;
-      return typeof entry === 'object' && entry !== null && !Array.isArray(entry) &&
-        Object.keys(candidate).length === 2 && Object.hasOwn(candidate, 'caseId') && Object.hasOwn(candidate, 'reason') &&
-        typeof candidate.caseId === 'string' && candidate.caseId.length > 0 && candidate.caseId.length <= 256 &&
-        typeof candidate.reason === 'string' && candidate.reason.length > 0 && candidate.reason.length <= 8_000;
-    });
+      return (
+        typeof entry === 'object' &&
+        entry !== null &&
+        !Array.isArray(entry) &&
+        Object.keys(candidate).length === 2 &&
+        Object.hasOwn(candidate, 'caseId') &&
+        Object.hasOwn(candidate, 'reason') &&
+        typeof candidate.caseId === 'string' &&
+        candidate.caseId.length > 0 &&
+        candidate.caseId.length <= 256 &&
+        typeof candidate.reason === 'string' &&
+        candidate.reason.length > 0 &&
+        candidate.reason.length <= 8_000
+      );
+    })
+  );
 }
 
 function hasValidReRaise(caseRow: RemediationCaseRow): boolean {
   if (caseRow.reRaise === undefined) return true;
   const reRaise = caseRow.reRaise as unknown as Record<string, unknown>;
-  return typeof reRaise === 'object' && reRaise !== null && !Array.isArray(reRaise) &&
-    Object.keys(reRaise).length === 2 && Object.hasOwn(reRaise, 'kind') && Object.hasOwn(reRaise, 'reason') &&
+  return (
+    typeof reRaise === 'object' &&
+    reRaise !== null &&
+    !Array.isArray(reRaise) &&
+    Object.keys(reRaise).length === 2 &&
+    Object.hasOwn(reRaise, 'kind') &&
+    Object.hasOwn(reRaise, 'reason') &&
     (reRaise.kind === 'residual-gap' || reRaise.kind === 'repeat') &&
-    typeof reRaise.reason === 'string' && reRaise.reason.length > 0 && reRaise.reason.length <= 8_000;
+    typeof reRaise.reason === 'string' &&
+    reRaise.reason.trim().length > 0 &&
+    reRaise.reason.length <= 8_000
+  );
 }
 
 function retainAllowedDistinctFrom(
@@ -152,8 +183,12 @@ function retainEligibleReRaise(
 ): RemediationCaseRow {
   if (caseRow.reRaise === undefined) return caseRow;
   const eligibleCaseIds = new Set(references.reRaiseEligibleCaseIds);
-  if (caseRow.disposition === 'act' && caseRow.existingCaseId !== undefined &&
-    eligibleCaseIds.has(caseRow.existingCaseId)) return caseRow;
+  if (
+    caseRow.disposition === 'act' &&
+    caseRow.existingCaseId !== undefined &&
+    eligibleCaseIds.has(caseRow.existingCaseId)
+  )
+    return caseRow;
   const { reRaise: _reRaise, ...withoutReRaise } = caseRow;
   return withoutReRaise;
 }
@@ -164,10 +199,9 @@ function hasProviderDurableId(caseRow: RemediationCaseRow): boolean {
   return ['caseId', 'effectId', 'id'].some((key) => hasOwn(candidate, key) || hasOwn(effect, key));
 }
 
-function providerOperatorOwnedState(caseRow: RemediationCaseRow):
-  | 'operator-owned-acceptance'
-  | 'operator-owned-resolution'
-  | undefined {
+function providerOperatorOwnedState(
+  caseRow: RemediationCaseRow,
+): 'operator-owned-acceptance' | 'operator-owned-resolution' | undefined {
   const candidate = caseRow as unknown as Record<string, unknown>;
   if (hasOwn(candidate, 'operatorAcceptance')) return 'operator-owned-acceptance';
   if (hasOwn(candidate, 'operatorResolution')) return 'operator-owned-resolution';
@@ -180,14 +214,20 @@ function validateEffect(
 ): Exclude<RemediationCaseGraphRejection, 'unknown-admission-task' | 'inadmissible-case-binding'> | undefined {
   const effect = caseRow.effect as unknown as Record<string, unknown>;
   if (caseRow.disposition === 'act') {
-    if (effect.kind !== 'action' || effect.route !== 'build' || !Array.isArray(effect.tasks) || effect.tasks.length === 0) {
+    if (
+      effect.kind !== 'action' ||
+      effect.route !== 'build' ||
+      !Array.isArray(effect.tasks) ||
+      effect.tasks.length === 0
+    ) {
       return 'invalid-action-effect';
     }
-    if (!effect.tasks.every((task) => (
-      typeof task === 'object'
-      && task !== null
-      && nonEmptyString((task as Record<string, unknown>).title)
-    ))) return 'invalid-action-effect';
+    if (
+      !effect.tasks.every(
+        (task) => typeof task === 'object' && task !== null && nonEmptyString((task as Record<string, unknown>).title),
+      )
+    )
+      return 'invalid-action-effect';
     if (judgement.mode !== 'case-v2') return undefined;
     for (const task of effect.tasks) {
       const admission = task as Record<string, unknown>;
@@ -218,7 +258,9 @@ function validateEffect(
     if (effect.kind === 'none') return undefined;
     return effect.kind === 'deferral' && nonEmptyString(effect.exclusionRationale)
       ? undefined
-      : effect.kind === 'deferral' ? 'invalid-deferral-effect' : 'invalid-refute-effect';
+      : effect.kind === 'deferral'
+        ? 'invalid-deferral-effect'
+        : 'invalid-refute-effect';
   }
   if (caseRow.disposition === 'advisory') return effect.kind === 'none' ? undefined : 'invalid-reject-effect';
   return effect.kind === 'none' ? undefined : 'invalid-reject-effect';
@@ -276,21 +318,21 @@ function unknownAdmissionTaskIds(
     }
   }
 
-  return indexOnlyTaskIds.length > 0 || absentTaskIds.length > 0
-    ? { indexOnlyTaskIds, absentTaskIds }
-    : undefined;
+  return indexOnlyTaskIds.length > 0 || absentTaskIds.length > 0 ? { indexOnlyTaskIds, absentTaskIds } : undefined;
 }
 
 function outcomeMatchesDisposition(
   outcome: RemediationCaseSourceRow['outcome'],
   disposition: RemediationCaseRow['disposition'],
 ): boolean {
-  return outcome === 'merged'
-    || (outcome === 'acted' && disposition === 'act')
-    || (outcome === 'deferred' && disposition === 'defer')
-    || (outcome === 'rejected' && disposition === 'reject')
-    || (outcome === 'refuted' && disposition === 'refute')
-    || (outcome === 'advisory' && disposition === 'advisory');
+  return (
+    outcome === 'merged' ||
+    (outcome === 'acted' && disposition === 'act') ||
+    (outcome === 'deferred' && disposition === 'defer') ||
+    (outcome === 'rejected' && disposition === 'reject') ||
+    (outcome === 'refuted' && disposition === 'refute') ||
+    (outcome === 'advisory' && disposition === 'advisory')
+  );
 }
 
 function advisoryThresholdForSource(
@@ -298,9 +340,7 @@ function advisoryThresholdForSource(
   references: RemediationCaseValidationReferences,
 ): import('./build-review-domain.js').BuildReviewSeverity | undefined {
   const rubric = references.sourceRubrics?.[sourceId];
-  const threshold = rubric === undefined
-    ? undefined
-    : references.declaredSeverityThresholds?.[rubric];
+  const threshold = rubric === undefined ? undefined : references.declaredSeverityThresholds?.[rubric];
   return threshold !== 'nit' ? threshold : undefined;
 }
 
@@ -321,7 +361,8 @@ function validateConsistency(
     if (consistencySources.has(sourceId)) return 'duplicate-consistency-source';
     consistencySources.add(sourceId);
   }
-  if (!Array.isArray(consistency.caseRefs) || consistency.caseRefs.length === 0) return 'missing-consistency-case-reference';
+  if (!Array.isArray(consistency.caseRefs) || consistency.caseRefs.length === 0)
+    return 'missing-consistency-case-reference';
   const consistencyCases = new Set<string>();
   for (const caseRef of consistency.caseRefs) {
     if (!nonEmptyString(caseRef) || !casesByRef.has(caseRef)) return 'unknown-consistency-case-reference';
@@ -354,8 +395,11 @@ export function validateRemediationCaseGraph(
     if (hasProviderDurableId(caseRow)) return { ok: false, reason: 'provider-durable-id' };
     const operatorState = providerOperatorOwnedState(caseRow);
     if (operatorState) return { ok: false, reason: operatorState };
-    if (judgement.mode === 'case-v2' && caseRow.existingCaseId &&
-      !(references.existingCaseIds ?? []).includes(caseRow.existingCaseId)) {
+    if (
+      judgement.mode === 'case-v2' &&
+      caseRow.existingCaseId &&
+      !(references.existingCaseIds ?? []).includes(caseRow.existingCaseId)
+    ) {
       return { ok: false, reason: 'unknown-existing-case' };
     }
     if (caseRow.disposition === 'advisory' && !nonEmptyString(caseRow.rationale)) {
@@ -368,9 +412,8 @@ export function validateRemediationCaseGraph(
     if (prior) {
       return {
         ok: false,
-        reason: prior.disposition === caseRow.disposition
-          ? 'duplicate-case-reference'
-          : 'contradictory-case-disposition',
+        reason:
+          prior.disposition === caseRow.disposition ? 'duplicate-case-reference' : 'contradictory-case-disposition',
       };
     }
     casesByRef.set(caseRow.caseRef, caseRow);
@@ -400,10 +443,13 @@ export function validateRemediationCaseGraph(
     if (caseRow.disposition === 'advisory') {
       const threshold = advisoryThresholdForSource(source.sourceId, references);
       const reviewerSeverity = references.sourceReviewerSeverities?.[source.sourceId];
-      if (threshold === undefined || caseRow.adjudicatedSeverity === undefined ||
+      if (
+        threshold === undefined ||
+        caseRow.adjudicatedSeverity === undefined ||
         reviewerSeverity === undefined ||
         !isBelowSeverityThreshold(caseRow.adjudicatedSeverity, threshold) ||
-        isBelowSeverityThreshold(reviewerSeverity, caseRow.adjudicatedSeverity)) {
+        isBelowSeverityThreshold(reviewerSeverity, caseRow.adjudicatedSeverity)
+      ) {
         return { ok: false, reason: 'invalid-advisory-threshold' };
       }
     }
@@ -461,10 +507,7 @@ export function classifyIndexOnlyAdmission(
   }
   const revalidation = validateRemediationCaseGraph(currentSourceIds, judgement, {
     ...references,
-    admittedTaskIds: [...new Set([
-      ...(references.admittedTaskIds ?? []),
-      ...rejection.indexOnlyTaskIds,
-    ])],
+    admittedTaskIds: [...new Set([...(references.admittedTaskIds ?? []), ...rejection.indexOnlyTaskIds])],
   });
   return revalidation.ok
     ? { kind: 'index-only', taskIds: rejection.indexOnlyTaskIds }

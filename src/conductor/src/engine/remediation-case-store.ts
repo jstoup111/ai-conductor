@@ -94,6 +94,8 @@ export interface RemediationCaseRecord {
   readonly adjudicatedSeverity?: import('./build-review-domain.js').BuildReviewSeverity;
   /** Prior cases that establish this case as a recurrence. */
   readonly recurrenceOf?: readonly string[];
+  /** The sole successor that took ownership of an explicitly narrowed remainder. */
+  readonly transferredTo?: string;
   /** Prior cases considered and retained as distinct from this case. */
   readonly distinctFrom?: readonly { readonly caseId: string; readonly reason: string }[];
   /** Operator acceptance retained independently from the autonomous disposition. */
@@ -217,6 +219,48 @@ export function currentBuildReviewSourceLinks(
   return current;
 }
 
+/**
+ * Resolve a transfer binding to its current owner. A transferred row is
+ * historical evidence, not a recurrence owner; retries may still name it
+ * after more than one narrowing lap.
+ */
+export function currentTransferredBuildReviewSuccessor(
+  cases: readonly RemediationCaseRecord[],
+  predecessorId: string,
+): RemediationCaseRecord | undefined {
+  const byId = new Map(cases.map((record) => [record.id, record]));
+  let current = byId.get(predecessorId);
+  const visited = new Set<string>();
+  while (current?.transferredTo !== undefined && !visited.has(current.id)) {
+    visited.add(current.id);
+    current = byId.get(current.transferredTo);
+  }
+  return current?.id === predecessorId ? undefined : current;
+}
+
+/**
+ * Recognize the durable successor that an exact transfer retry must reuse.
+ * This is shared by preflight and the store lease so a replay is never capped
+ * in one place and admitted in the other.
+ */
+export function transferredBuildReviewReplay(
+  cases: readonly RemediationCaseRecord[],
+  predecessorId: string,
+  sources: readonly Pick<RemediationCaseSourceLink, 'sourceId' | 'outcome'>[],
+): RemediationCaseRecord | undefined {
+  const successor = currentTransferredBuildReviewSuccessor(cases, predecessorId);
+  if (
+    successor?.resolution !== 'open' ||
+    successor.disposition !== 'act' ||
+    successor.sources.length !== sources.length ||
+    !sources.every((source) =>
+      successor.sources.some((link) => link.sourceId === source.sourceId && link.outcome === source.outcome),
+    )
+  )
+    return undefined;
+  return successor;
+}
+
 /** A recurrence lineage may consume no more than three applied BUILD attempts. */
 export const BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT = 3;
 
@@ -242,7 +286,10 @@ export function classifyBuildReviewRecurrence(
 ): BuildReviewRecurrenceClassification {
   const owners: string[] = [];
   const ownerIds = new Set<string>();
-  const sourceLinks = currentBuildReviewSourceLinks(cases);
+  // Transferred predecessors retain their original links for auditability, but
+  // their successor owns any recurrence decision. Do not let historical links
+  // re-enter exact-source ownership beside that successor.
+  const sourceLinks = currentBuildReviewSourceLinks(cases.filter((record) => record.transferredTo === undefined));
   for (const sourceId of sourceIds) {
     const source = sourceLinks.get(sourceId);
     if (
@@ -273,6 +320,26 @@ export function classifyBuildReviewRecurrence(
 export interface BuildReviewRecurrenceLineage {
   readonly caseIds: readonly string[];
   readonly appliedAttempts: number;
+}
+
+/**
+ * Returns the sole former owner of a transferred successor.  A transfer is a
+ * one-to-one identity, not merely one of several recurrence edges: consumers
+ * that deliver retry grants and suppress the ordinary application event must
+ * make exactly the same decision as persistence validation.
+ */
+export function transferredPredecessorId(
+  cases: readonly RemediationCaseRecord[],
+  successor: RemediationCaseRecord,
+): string | undefined {
+  const predecessors = cases.filter((record) => record.transferredTo === successor.id);
+  if (predecessors.length !== 1) return undefined;
+  const predecessorId = predecessors[0]!.id;
+  // A transfer carries every recurrence owner needed to account for the
+  // successor's sources. Its identifying edge is the predecessor's durable
+  // `transferredTo` link, while this membership check keeps that edge
+  // reciprocal without requiring it to be the successor's only ancestry.
+  return successor.recurrenceOf?.includes(predecessorId) === true ? predecessorId : undefined;
 }
 
 /** Walk recurrence ancestry once per case and count applied action attempts. */
@@ -440,6 +507,7 @@ type RemediationCaseOutboxEvent = Extract<
       | 'build_review_acceptance_carried'
       | 'remediation_case_operator_resolved'
       | 'remediation_case_reconciled'
+      | 'remediation_effect_applied'
       | 'as_built_finding_reconciled';
   }
 >;
@@ -529,7 +597,14 @@ export type RemediationCaseStoreFailureReason =
 /** The invariant that refused a proposed next case-store state. */
 export interface RemediationCaseTransitionViolation {
   readonly invariant:
-    'source-linked-by-multiple-cases' | 'duplicate-case-id' | 'duplicate-effect-id' | 'invalid-next-state';
+    | 'source-linked-by-multiple-cases'
+    | 'duplicate-case-id'
+    | 'duplicate-effect-id'
+    | 'dangling-transfer-target'
+    | 'transfer-cycle'
+    | 'duplicate-transfer-owner'
+    | 'missing-transfer-backlink'
+    | 'invalid-next-state';
   readonly caseIds: readonly string[];
   readonly sourceIds: readonly string[];
 }
@@ -810,6 +885,7 @@ function parseCase(
   ];
   const optionalRelationshipKeys = [
     ...(Object.hasOwn(value, 'recurrenceOf') ? ['recurrenceOf'] : []),
+    ...(Object.hasOwn(value, 'transferredTo') ? ['transferredTo'] : []),
     ...(Object.hasOwn(value, 'distinctFrom') ? ['distinctFrom'] : []),
   ];
   const expectedKeys =
@@ -918,6 +994,12 @@ function parseCase(
   const recurrenceOf = Object.hasOwn(value, 'recurrenceOf')
     ? parseRecurrenceOf(value.recurrenceOf, value.id)
     : undefined;
+  const transferredTo =
+    Object.hasOwn(value, 'transferredTo') &&
+    boundedString(value.transferredTo, MAX_REFERENCE_LENGTH) &&
+    value.transferredTo !== value.id
+      ? value.transferredTo
+      : undefined;
   const distinctFrom = Object.hasOwn(value, 'distinctFrom')
     ? parseDistinctFrom(value.distinctFrom, value.id)
     : undefined;
@@ -934,6 +1016,7 @@ function parseCase(
     (value.disposition === 'escalate' && escalation === undefined && consistencyStop === undefined) ||
     (value.disposition === 'advisory' && (adjudicatedSeverity === undefined || effect.kind !== 'none')) ||
     (Object.hasOwn(value, 'recurrenceOf') && recurrenceOf === undefined) ||
+    (Object.hasOwn(value, 'transferredTo') && transferredTo === undefined) ||
     (Object.hasOwn(value, 'distinctFrom') && distinctFrom === undefined) ||
     (Object.hasOwn(value, 'operatorAcceptance') &&
       (operatorAcceptance === undefined ||
@@ -958,6 +1041,7 @@ function parseCase(
       ...(consistencyStop === undefined ? {} : { consistencyStop }),
       ...(adjudicatedSeverity === undefined ? {} : { adjudicatedSeverity }),
       ...(recurrenceOf === undefined ? {} : { recurrenceOf }),
+      ...(transferredTo === undefined ? {} : { transferredTo }),
       ...(distinctFrom === undefined ? {} : { distinctFrom }),
       ...(operatorAcceptance === undefined ? {} : { operatorAcceptance }),
       ...(operatorResolution === undefined ? {} : { operatorResolution }),
@@ -1336,6 +1420,39 @@ function parseOutboxEvent(value: unknown): RemediationCaseOutboxEvent | undefine
     };
   }
   if (
+    value.type === 'remediation_effect_applied' &&
+    exactKeys(
+      value,
+      value.boundCaseId === undefined && value.appliedAttempts === undefined
+        ? ['type', 'eventId', 'domain', 'lapId', 'caseId', 'effectId', 'effectKind']
+        : ['type', 'eventId', 'domain', 'lapId', 'caseId', 'effectId', 'effectKind', 'boundCaseId', 'appliedAttempts'],
+    ) &&
+    value.domain === 'build_review' &&
+    boundedString(value.lapId, MAX_REFERENCE_LENGTH) &&
+    boundedString(value.caseId, MAX_REFERENCE_LENGTH) &&
+    boundedString(value.effectId, MAX_REFERENCE_LENGTH) &&
+    oneOf(value.effectKind, ['action', 'deferral'] as const) &&
+    ((value.boundCaseId === undefined && value.appliedAttempts === undefined) ||
+      (value.effectKind === 'action' &&
+        boundedString(value.boundCaseId, MAX_REFERENCE_LENGTH) &&
+        typeof value.appliedAttempts === 'number' &&
+        Number.isInteger(value.appliedAttempts) &&
+        value.appliedAttempts > 0))
+  ) {
+    return {
+      type: value.type,
+      eventId: value.eventId,
+      domain: 'build_review',
+      lapId: value.lapId,
+      caseId: value.caseId,
+      effectId: value.effectId,
+      effectKind: value.effectKind,
+      ...(value.boundCaseId === undefined
+        ? {}
+        : { boundCaseId: value.boundCaseId, appliedAttempts: value.appliedAttempts! }),
+    };
+  }
+  if (
     value.type === 'as_built_finding_reconciled' &&
     exactKeys(
       value,
@@ -1466,6 +1583,68 @@ function parseBuildReviewCases(value: unknown):
       }
     }
     cases.push(record);
+  }
+  const byId = new Map(cases.map((record) => [record.id, record]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visitTransfer = (id: string): boolean => {
+    if (visited.has(id)) return true;
+    if (visiting.has(id)) return false;
+    visiting.add(id);
+    const next = byId.get(id)?.transferredTo;
+    if (next !== undefined && !visitTransfer(next)) return false;
+    visiting.delete(id);
+    visited.add(id);
+    return true;
+  };
+  if (!cases.every((record) => visitTransfer(record.id)))
+    return {
+      ok: false,
+      reason: 'malformed-state',
+      violation: { invariant: 'transfer-cycle', caseIds: [], sourceIds: [] },
+    };
+  const successorOwners = new Map<string, string>();
+  // Reject ambiguous transfer ownership before asking the reciprocal-link
+  // helper for a sole predecessor. This preserves the more specific malformed
+  // state diagnostic while keeping `transferredPredecessorId` strict for
+  // callers that need one durable transfer edge.
+  for (const predecessor of cases) {
+    if (predecessor.transferredTo === undefined) continue;
+    const owner = successorOwners.get(predecessor.transferredTo);
+    if (owner !== undefined)
+      return {
+        ok: false,
+        reason: 'malformed-state',
+        violation: {
+          invariant: 'duplicate-transfer-owner',
+          caseIds: [owner, predecessor.id],
+          sourceIds: [],
+        },
+      };
+    successorOwners.set(predecessor.transferredTo, predecessor.id);
+  }
+  for (const predecessor of cases) {
+    if (predecessor.transferredTo === undefined) continue;
+    const successor = byId.get(predecessor.transferredTo);
+    if (successor === undefined)
+      return {
+        ok: false,
+        reason: 'malformed-state',
+        violation: { invariant: 'dangling-transfer-target', caseIds: [predecessor.id], sourceIds: [] },
+      };
+    if (
+      predecessor.resolution !== 'resolved' ||
+      predecessor.disposition !== 'act' ||
+      predecessor.effect.kind !== 'action' ||
+      predecessor.effect.status !== 'applied' ||
+      (successor.disposition !== 'act' && successor.disposition !== 'defer' && successor.disposition !== 'refute') ||
+      transferredPredecessorId(cases, successor) !== predecessor.id
+    )
+      return {
+        ok: false,
+        reason: 'malformed-state',
+        violation: { invariant: 'missing-transfer-backlink', caseIds: [predecessor.id, successor.id], sourceIds: [] },
+      };
   }
   return { ok: true, cases };
 }
