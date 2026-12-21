@@ -495,3 +495,66 @@ All criteria have scoped behavioral proofs in the task checks. The multi-host ha
 **Done when:**
 - adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 5 is satisfied by this task.
 - The repair for task rem-as-built-R7.4 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-R4.4: In src/conductor/src/engine/routing/round-admission.ts reconcileRounds, decide leftover leaf-marker cleanup from the state of the host named by the marker (hosts[marker.host] is 'done') rather than the first done host, leaving markers for unsettled or successor hosts untouched
+**Gate:** prd-audit
+**Rationale:** Confirmed in round-admission.ts reconcileRounds: settledHost is the first 'done' host found, and cleanup requires marker.host to equal it. A leftover marker for any later done host is never cleared, so the round stalls or stays deferred. Look up the state of the host the marker names instead. Task 4's third done-when admits this repair. The earlier R4.3 test never calls reconcileRounds with several done hosts. Keep the existing single-host cleanup and the rule that a successor's marker is never touched.
+**Criterion:** S4.4
+**Parent task:** 4
+**Done when:**
+- [test] S4.4 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-R4.4 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-R4.5: Add reconcileRounds tests in src/conductor/test/engine/routing/round-admission.realgit.test.ts for leaf execution with hosts {1: done, 3: done, 5: pending} and a leftover marker for host 3, and with host 3 as the last host: repeated resume advances or returns to the leaf exactly once, removes the marker, and adds no duplicate interval or receipt charge
+**Gate:** prd-audit
+**Rationale:** Confirmed in round-admission.ts reconcileRounds: settledHost is the first 'done' host found, and cleanup requires marker.host to equal it. A leftover marker for any later done host is never cleared, so the round stalls or stays deferred. Look up the state of the host the marker names instead. Task 4's third done-when admits this repair. The earlier R4.3 test never calls reconcileRounds with several done hosts. Keep the existing single-host cleanup and the rule that a successor's marker is never touched.
+**Criterion:** S4.4
+**Parent task:** 4
+**Done when:**
+- [test] S4.4 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-R4.5 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-R7.5: Run one shared deferredLeafWork check for stacked features before any finish publication transition is selected or executed (src/conductor/src/engine/finish-publication.ts, wired in finish-publication-production.ts), and at the start of establishChildPrs before the retained-PR re-draft, refusing with round, host, owner, available range and #3860; correct the misleading assembleStack guard comment
+**Gate:** prd-audit
+**Rationale:** Confirmed: establishChildPrs in finish-publication-production.ts can issue pull-request.draft before any leaf-work check, and the only publication-level guard is in assembleStack, which runs later. The establish_pr branch in finish-publication.ts also returns draft_pr_<outcome> without draftPr.reason, so the round, host, owner, range and #3860 are lost. Task 7 step 3 requires the durable route check before publication transitions and retries, so it admits both repairs. One shared check ahead of transition selection covers the sibling transitions (prose, shipped record, assembly, ready) as well. Keep the existing push-seam and finish-rebase guards and their tests.
+**Criterion:** S6.2
+**Parent task:** 7
+**Done when:**
+- [test] S6.2 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-R7.5 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-R7.6: In src/conductor/src/engine/finish-publication.ts establish_pr, carry the openShipDraftPr refusal reason into the returned result's detail so round, host, owner, range and #3860 reach the operator
+**Gate:** prd-audit
+**Rationale:** Confirmed: establishChildPrs in finish-publication-production.ts can issue pull-request.draft before any leaf-work check, and the only publication-level guard is in assembleStack, which runs later. The establish_pr branch in finish-publication.ts also returns draft_pr_<outcome> without draftPr.reason, so the round, host, owner, range and #3860 are lost. Task 7 step 3 requires the durable route check before publication transitions and retries, so it admits both repairs. One shared check ahead of transition selection covers the sibling transitions (prose, shipped record, assembly, ready) as well. Keep the existing push-seam and finish-rebase guards and their tests.
+**Criterion:** S6.2
+**Parent task:** 7
+**Done when:**
+- [test] S6.2 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-R7.6 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-R7.7: Add src/conductor/test/engine/routing/leaf-publication.test.ts covering finish publication and direct engine push with active and with deferred leaf work, initially and on restart retry: no re-draft, PR creation, push, shipped record or shipped success occurs, and the result names round, host, owner, available range and #3860; extend stacked-finish-rebase.test.ts with the deferred case before rebase
+**Gate:** prd-audit
+**Rationale:** Confirmed: establishChildPrs in finish-publication-production.ts can issue pull-request.draft before any leaf-work check, and the only publication-level guard is in assembleStack, which runs later. The establish_pr branch in finish-publication.ts also returns draft_pr_<outcome> without draftPr.reason, so the round, host, owner, range and #3860 are lost. Task 7 step 3 requires the durable route check before publication transitions and retries, so it admits both repairs. One shared check ahead of transition selection covers the sibling transitions (prose, shipped record, assembly, ready) as well. Keep the existing push-seam and finish-rebase guards and their tests.
+**Criterion:** S6.2
+**Parent task:** 7
+**Done when:**
+- [test] S6.2 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-R7.7 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-R7.8: Name the unreadable round or, when no round id exists, the unreadable ref in the finish rebase guard in src/conductor/src/engine/conductor.ts and in the shared finish publication check, sharing one leaf-work detail formatter across these guards instead of separate inline strings
+**Gate:** prd-audit
+**Rationale:** Confirmed: on a resumed finish with the leaf already pushed, transitions before assemble_stack (child PRs, prose authoring, shipped record) run without a publication-level route check, so an unreadable route does not give zero publication effects. The finish rebase guard in conductor.ts also omits leafWork.ref when there is no roundId. Task 7's second done-when admits this. The shared pre-transition check from S6.2 supplies the block; the work here is the unreadable identity and proof with a real unreadable ref, not a mocked deferredLeafWork. Clean legacy stacks must still publish.
+**Criterion:** S6.3
+**Parent task:** 7
+**Done when:**
+- [test] S6.3 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-R7.8 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-rem-prd-audit-R7.9: Add tests in src/conductor/test/engine/routing/leaf-publication.test.ts that use a real unreadable route ref without mocking deferredLeafWork: a resumed finish with the leaf and children already pushed names the round or ref and makes zero publication effects (no re-draft, child PR, prose write, shipped record or assembly), a malformed ref is named at the rebase guard, and a clean legacy stack reaches the existing publication adapter
+**Gate:** prd-audit
+**Rationale:** Confirmed: on a resumed finish with the leaf already pushed, transitions before assemble_stack (child PRs, prose authoring, shipped record) run without a publication-level route check, so an unreadable route does not give zero publication effects. The finish rebase guard in conductor.ts also omits leafWork.ref when there is no roundId. Task 7's second done-when admits this. The shared pre-transition check from S6.2 supplies the block; the work here is the unreadable identity and proof with a real unreadable ref, not a mocked deferredLeafWork. Clean legacy stacks must still publish.
+**Criterion:** S6.3
+**Parent task:** 7
+**Done when:**
+- [test] S6.3 is satisfied by this task.
+- The repair for task rem-prd-audit-rem-prd-audit-R7.9 is committed and its targeted tests pass.
