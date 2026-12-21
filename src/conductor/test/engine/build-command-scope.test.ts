@@ -105,7 +105,7 @@ describe('build command scope', () => {
     await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked.txt' });
   }));
 
-  // Covers: S5.2
+  // Covers: S5.2, task:12
   describe('build command scope fences', () => it.each([
     ['protected', async (root: string) => { await writeFile(join(root, '.pipeline-state'), 'x'); }],
     ['untracked nested', async (root: string) => { await writeFile(join(root, 'nested-untracked.txt'), 'x'); }],
@@ -128,7 +128,7 @@ describe('build command scope', () => {
     await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: _kind === 'staged' ? 'tracked.txt' : '' });
   }));
 
-  // Covers: S5.3
+  // Covers: S5.3, task:13
   describe('build command revision fences', () => it('Fence stale results', async () => {
     const root = await featureRepo();
     await writeFile(join(root, 'tracked.txt'), 'candidate\n');

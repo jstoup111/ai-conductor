@@ -50,7 +50,7 @@ async function records(root: string) {
 }
 
 describe('build command events', () => {
-  // Covers: S8.1
+  // Covers: S8.1, task:19
   describe('command event persistence', () => it('Publish command outcomes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-events-'));
     roots.push(root);
@@ -79,7 +79,7 @@ describe('build command events', () => {
     expect(JSON.stringify(settled)).not.toContain('printf command');
   }));
 
-  // Covers: S8.2
+  // Covers: S8.2, task:20
   describe('command event persistence', () => it('Report command failures', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-events-failure-'));
     roots.push(root);

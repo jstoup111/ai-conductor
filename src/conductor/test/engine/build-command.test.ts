@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 describe('build command guard', () => {
-  // Covers: S1.3
+  // Covers: S1.3, task:3
   it('Preserve skill routing', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-routing-'));
     roots.push(root);
@@ -53,7 +53,7 @@ describe('build command guard', () => {
     expect(settled).not.toHaveBeenCalled();
   });
 
-  // Covers: S2.1, S7.1
+  // Covers: S2.1, S7.1, task:4, task:17
   it('Execute at both exits and Cache final validation', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-final-validation-'));
     roots.push(root);
@@ -84,7 +84,7 @@ describe('build command guard', () => {
     await expect(readFile(order, 'utf8')).resolves.toBe('firstsecondstatic');
   });
 
-  // Covers: S7.2
+  // Covers: S7.2, task:18
   it('Reject failed validation', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-retry-validation-'));
     roots.push(root);
@@ -107,7 +107,7 @@ describe('build command guard', () => {
     await expect(readFile(order, 'utf8')).resolves.toBe('commandstaticcommandstatic');
   });
 
-  // Covers: S3.1, S3.2
+  // Covers: S3.1, S3.2, task:6, task:7
   it('Retry clean failures and Bound command execution', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-failures-'));
     roots.push(root);
