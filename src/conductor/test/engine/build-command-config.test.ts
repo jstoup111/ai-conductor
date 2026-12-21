@@ -51,4 +51,69 @@ describe('command-backed BUILD configuration', () => {
       expect.arrayContaining(['format-before-build', 'fix-before-build']),
     );
   });
+
+  // Covers: S1.2
+  it('Validate command declarations', async () => {
+    const cases = [
+      {
+        name: 'blank command',
+        step: ['at: before_build_pre_check', 'command: ""'],
+        error: 'steps.format-before-build.command',
+      },
+      {
+        name: 'invalid timeout',
+        step: ['at: before_build_pre_check', 'command: npm run format', 'timeout_seconds: 0'],
+        error: 'steps.format-before-build.timeout_seconds',
+      },
+      {
+        name: 'invalid commit',
+        step: ['at: before_build_pre_check', 'command: npm run format', 'commit: 1'],
+        error: 'steps.format-before-build.commit',
+      },
+      {
+        name: 'missing pre-check',
+        withoutPreCheck: true,
+        step: ['at: before_build_pre_check', 'command: npm run format'],
+        error: 'test_suite.pre_check',
+      },
+      {
+        name: 'mixed skill',
+        step: ['at: before_build_pre_check', 'command: npm run format', 'skill: skills/format/SKILL.md'],
+        error: 'steps.format-before-build.skill',
+      },
+      {
+        name: 'unsupported field',
+        step: ['at: before_build_pre_check', 'command: npm run format', 'gate: true'],
+        error: 'steps.format-before-build.gate',
+      },
+      {
+        name: 'built-in override',
+        entry: 'build',
+        step: ['at: before_build_pre_check', 'command: npm run format'],
+        error: 'steps.build',
+      },
+      {
+        name: 'sibling ordering reference',
+        step: ['at: before_build_pre_check', 'command: npm run format', 'after: other-command'],
+        error: 'steps.format-before-build.after',
+      },
+    ];
+
+    for (const invalid of cases) {
+      await writeFile(
+        join(projectRoot, '.ai-conductor', 'config.yml'),
+        [
+          'test_suite:',
+          ...(invalid.withoutPreCheck ? [] : ['  pre_check:', '    - command: npm run typecheck']),
+          'steps:',
+          `  ${invalid.entry ?? 'format-before-build'}:`,
+          ...invalid.step.map((line) => `    ${line}`),
+        ].join('\n'),
+      );
+
+      const loaded = await loadConfig(projectRoot);
+      expect(loaded.ok, invalid.name).toBe(false);
+      if (!loaded.ok) expect(loaded.error.message, invalid.name).toContain(invalid.error);
+    }
+  });
 });
