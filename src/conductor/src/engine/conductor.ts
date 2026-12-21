@@ -10626,8 +10626,8 @@ export class Conductor {
     // visible even when resume/settled-state short circuits skip the step loop.
     const refusedApplicabilitySteps = new Set<StepName>();
     if (resolveFeatureApplicabilityConfig(this.config).enabled) {
-      const customStepNames = Object.keys(this.config?.steps ?? {}).filter(
-        (name) => !ALL_STEPS.some((candidate) => candidate.name === name),
+      const customStepNames = Object.entries(this.config?.steps ?? {}).flatMap(([name, step]) =>
+        !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check' ? [name] : [],
       );
       for (const declaration of state.applicability_declarations ?? []) {
         const priorStatus = getStepStatus(state, declaration.step);
@@ -11033,8 +11033,10 @@ export class Conductor {
             ? state.applicability_declarations?.find((candidate) => candidate.step === step.name)
             : undefined;
         if (declaration) {
-          const customStepNames = Object.keys(this.config?.steps ?? {}).filter(
-            (name) => !ALL_STEPS.some((candidate) => candidate.name === name),
+          const customStepNames = Object.entries(this.config?.steps ?? {}).flatMap(([name, step]) =>
+            !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check'
+              ? [name]
+              : [],
           );
           if (!isFeatureDeclarable(declaration.step, customStepNames).ok) {
             await reportApplicabilityIgnored({

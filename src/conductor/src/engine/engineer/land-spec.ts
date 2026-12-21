@@ -572,8 +572,8 @@ export async function landSpec(
   if (applicabilityFiles.length > 0) {
     const configResult = await loadConfig(canonical);
     const config = configResult.ok ? configResult.config : undefined;
-    const customStepNames = Object.keys(config?.steps ?? {}).filter(
-      (name) => !ALL_STEPS.some((step) => step.name === name),
+    const customStepNames = Object.entries(config?.steps ?? {}).flatMap(([name, step]) =>
+      !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check' ? [name] : [],
     );
     for (const applicabilityFile of applicabilityFiles) {
       const applicabilityPath = relative(worktreePath, applicabilityFile).replaceAll('\\', '/');

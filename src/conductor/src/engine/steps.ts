@@ -552,6 +552,7 @@ export function buildStepRegistry(config: HarnessConfig): StepDefinition[] {
     if (builtInNames.has(name)) continue;
     if (!cfg || typeof cfg !== 'object') continue;
     const c = cfg as {
+      at?: string;
       after?: string;
       skill?: string;
       parallel?: unknown[];
@@ -559,6 +560,7 @@ export function buildStepRegistry(config: HarnessConfig): StepDefinition[] {
       gate?: boolean;
       kickback_target?: boolean;
     };
+    if (c.at === 'before_build_pre_check') continue;
     if (!c.after || (!c.skill && (!Array.isArray(c.parallel) || c.parallel.length === 0))) continue;
     additions.push({
       name,

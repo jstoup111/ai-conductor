@@ -2285,8 +2285,10 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           baseBranch: baseSha,
           baseSha,
           featureApplicabilityEnabled: resolveFeatureApplicabilityConfig(config).enabled,
-          featureApplicabilityCustomStepNames: Object.keys(config?.steps ?? {}).filter(
-            (name) => !ALL_STEPS.some((step) => step.name === name),
+          featureApplicabilityCustomStepNames: Object.entries(config?.steps ?? {}).flatMap(([name, step]) =>
+            !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check'
+              ? [name]
+              : [],
           ),
         });
       },

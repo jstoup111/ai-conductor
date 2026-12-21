@@ -149,6 +149,15 @@ interface SharedStepConfig {
    */
   kickback_target?: boolean;
 
+  /** BUILD-owned command execution point (custom command entries only). */
+  at?: 'before_build_pre_check';
+  /** Trusted repository command run by BUILD. */
+  command?: string;
+  /** Maximum command duration in seconds; defaults to 300. */
+  timeout_seconds?: number;
+  /** Whether BUILD may commit an admitted result; defaults to false. */
+  commit?: boolean;
+
   // --- Conditional + Parallel primitives ------------------------------------
 
   /**

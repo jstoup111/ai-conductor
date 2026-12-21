@@ -175,6 +175,10 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'kickback_target',
     'when',
     'parallel',
+    'at',
+    'command',
+    'timeout_seconds',
+    'commit',
   ],
   conductor: ['update_channel', 'auto_check', 'current_version', 'last_checked_at'],
   harness_self_host: [
@@ -1084,7 +1088,8 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
         };
       }
       const cfg = value as Record<string, unknown>;
-      const isCustom = !builtInNames.has(name as StepName);
+      const isBuildCommand = cfg.at === 'before_build_pre_check';
+      const isCustom = !builtInNames.has(name as StepName) && !isBuildCommand;
       const def = stepDefs.get(name as StepName);
 
       // `retro` was a built-in step before its removal. Reserve that retired
@@ -1219,7 +1224,11 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
         }
       }
 
-      if (isCustom) {
+      if (isBuildCommand) {
+        // Command-specific validation is deliberately narrow in Task 2. Task 1
+        // only recognizes the shape so BUILD can own it rather than registering
+        // it as an ordinary custom skill step.
+      } else if (isCustom) {
         if (cfg.completion_artifact !== undefined) {
           const field = `steps.${name}.completion_artifact`;
           if (typeof cfg.completion_artifact !== 'string' || cfg.completion_artifact.trim() === '') {
@@ -3747,6 +3756,28 @@ export function customStepEntries(config: HarnessConfig): Array<{
     });
   }
   return out;
+}
+
+export type BuildCommandEntry = {
+  name: string;
+  command: string;
+  timeoutSeconds: number;
+  commit: boolean;
+};
+
+/** Select BUILD-owned command entries in their declaration order. */
+export function buildCommandEntries(config: HarnessConfig): BuildCommandEntry[] {
+  return Object.entries(config.steps ?? {}).flatMap(([name, step]) => {
+    if (step?.at !== 'before_build_pre_check' || typeof step.command !== 'string') return [];
+    return [
+      {
+        name,
+        command: step.command,
+        timeoutSeconds: step.timeout_seconds ?? 300,
+        commit: step.commit ?? false,
+      },
+    ];
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
