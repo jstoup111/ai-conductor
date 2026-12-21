@@ -12,8 +12,11 @@ import type { ConductState } from '../../src/types/index.js';
 function remoteMutation(): GithubMutationExecutionContext {
   return {
     provenance: {
-      repository: 'acme/widget', defaultBranch: 'main', specBranch: 'feat/daemon-demo',
-      featureMarker: '.docs/intake/demo.md', publication: 'initial',
+      repository: 'acme/widget',
+      defaultBranch: 'main',
+      specBranch: 'feat/daemon-demo',
+      featureMarker: '.docs/intake/demo.md',
+      publication: 'initial',
     },
     dependencies: {
       resolveMachineOwner: async () => ({ resolved: true, id: 'alice' }),
@@ -97,10 +100,15 @@ describe('stacked FINISH publication (sweep G4)', () => {
       });
       const remoteGit = vi.fn(async (_args: readonly string[]) => ({
         kind: 'executed' as const,
-        targets: [{
-          operation: 'remote-ref.push' as const, repository: 'acme/widget', kind: 'remote-ref' as const,
-          ref: 'refs/heads/feat/daemon-demo', endpoint: 'https' as const,
-        }],
+        targets: [
+          {
+            operation: 'remote-ref.push' as const,
+            repository: 'acme/widget',
+            kind: 'remote-ref' as const,
+            ref: 'refs/heads/feat/daemon-demo',
+            endpoint: 'https' as const,
+          },
+        ],
       }));
       const coordinator = createProductionFinishPublicationCoordinator({
         projectRoot: root,

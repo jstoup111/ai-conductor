@@ -51,14 +51,25 @@ async function fixture() {
   await git(['add', 'leaf.txt']);
   await git(['commit', '-qm', 'leaf']);
   await mkdir(join(root, '.pipeline', 'children'), { recursive: true });
-  await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({
-    ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])), feature_desc: 'demo', complexity_tier: 'S',
-  }));
+  await writeFile(
+    join(root, '.pipeline', 'conduct-state.json'),
+    JSON.stringify({
+      ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+      feature_desc: 'demo',
+      complexity_tier: 'S',
+    }),
+  );
   for (const host of hosts) {
     await mkdir(join(root, '.pipeline', 'children', String(host)), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'children', String(host), 'conduct-state.json'), JSON.stringify({
-      acceptance_specs: 'done', build: 'pending', test_suite: 'pending', build_review: 'pending',
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'children', String(host), 'conduct-state.json'),
+      JSON.stringify({
+        acceptance_specs: 'done',
+        build: 'pending',
+        test_suite: 'pending',
+        build_review: 'pending',
+      }),
+    );
   }
   return { root, git };
 }
@@ -90,16 +101,24 @@ async function dispatchLeafRoutedHost(
     mode: 'auto',
     daemon: true,
     verifyArtifacts: false,
-    config: { stacked_prs: { enabled: true, max_slices: 4, route_whole_feature_fixes: true, execute_audit_on_leaf: true } },
+    config: {
+      stacked_prs: { enabled: true, max_slices: 4, route_whole_feature_fixes: true, execute_audit_on_leaf: true },
+    },
     events: new ConductorEventEmitter(),
     operatorParkBoundary: async () => park,
     childRegionLifecycle: {
       // The route and marker are real; this seam supplies the already-decoded
       // cursor so the probe stays focused on Conductor's region-entry boundary.
-      resolveActiveChild: async () => ({
-        kind: 'repair-pending', child: host, position: leaf, isLeaf: host === leaf, branch: leafBranchFor('demo'),
-        repairChildren: [host], routedRepair: { child: host, roundId, execution: 'leaf' },
-      }) as never,
+      resolveActiveChild: async () =>
+        ({
+          kind: 'repair-pending',
+          child: host,
+          position: leaf,
+          isLeaf: host === leaf,
+          branch: leafBranchFor('demo'),
+          repairChildren: [host],
+          routedRepair: { child: host, roundId, execution: 'leaf' },
+        }) as never,
     },
     stepRunner: {
       run: async (step) => {
@@ -113,8 +132,9 @@ async function dispatchLeafRoutedHost(
   });
 
   await conductor.run();
-  await expect(readFile(join(subject.root, '.pipeline', 'children', String(host), 'conduct-state.json'), 'utf8').then(JSON.parse))
-    .resolves.toMatchObject({ build: 'done' });
+  await expect(
+    readFile(join(subject.root, '.pipeline', 'children', String(host), 'conduct-state.json'), 'utf8').then(JSON.parse),
+  ).resolves.toMatchObject({ build: 'done' });
   await subject.git(['update-ref', '-d', routeRecordRefFor('demo', roundId)]);
   await subject.git(['update-ref', '-d', repairMarkerRefFor('demo')]);
 }
@@ -122,12 +142,15 @@ async function dispatchLeafRoutedHost(
 describe('leaf-routed host dispatch (real local Git)', () => {
   it('dispatches hosts 1, 3, and the leaf on the leaf branch with separate gate evidence and unchanged lower refs', async () => {
     const subject = await fixture();
-    const lowerRefs = (await subject.git(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/feat/c*/demo'])).stdout;
+    const lowerRefs = (
+      await subject.git(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/feat/c*/demo'])
+    ).stdout;
 
     for (const [index, host] of hosts.entries()) {
       await dispatchLeafRoutedHost(subject, host, index + 1);
-      await expect(subject.git(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/feat/c*/demo']))
-        .resolves.toMatchObject({ stdout: lowerRefs });
+      await expect(
+        subject.git(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/feat/c*/demo']),
+      ).resolves.toMatchObject({ stdout: lowerRefs });
     }
   });
 });
