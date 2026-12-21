@@ -108,6 +108,36 @@ describe('build command scope', () => {
       });
     }));
 
+  // Covers: S4.1, task:8
+  it('Write approved results: retains inspectable output when pre-commit refuses', async () => {
+    const root = await featureRepo();
+    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    const guard = join(root, '.git', 'command-guard.json');
+    const hooks = await mkdtemp(join(tmpdir(), 'build-command-hooks-'));
+    roots.push(hooks);
+    await execa('git', ['config', 'core.hooksPath', hooks], { cwd: root });
+    const hook = join(hooks, 'pre-commit');
+    await writeFile(hook, '#!/bin/sh\nexit 1\n');
+    await chmod(hook, 0o755);
+
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'format', command: 'format', timeoutSeconds: 1, commit: true }],
+      runner: async () => {
+        await writeFile(join(root, 'tracked.txt'), 'refused bytes\n');
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    expect(result).toMatchObject({ kind: 'failed', reason: 'pre-commit hook failed', retained: true });
+    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked.txt' });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
   // Covers: S4.2
   describe('build command no-ops', () =>
     it('Skip empty results', async () => {
