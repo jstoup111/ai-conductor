@@ -1,4 +1,4 @@
-// Covers: task:23
+// Covers: task:15, task:16, task:23
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,6 +35,7 @@ import {
 } from '../../src/engine/prd-audit-verdict-store.js';
 import { recordedShipmentFindings } from '../../src/engine/shipment-association.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { classifyPrdAuditWideningProjection } from '../../src/engine/artifacts.js';
 
 describe('PRD-audit recorded disposition projection', () => {
   let projectRoot: string;
@@ -107,6 +108,7 @@ describe('PRD-audit recorded disposition projection', () => {
       authority: 'refuse',
       rationale: 'The later operator revoked the widening approval.',
       operator: 'second@example.test',
+      supersedes: { id: first.decision.id, revision: first.decision.revision },
     });
     if (!reversal.ok) throw new Error(`reversal decision failed: ${reversal.reason}`);
     await expect(route.routeCurrentPrdAuditOverScope()).resolves.toMatchObject({
@@ -150,6 +152,26 @@ describe('PRD-audit recorded disposition projection', () => {
     ]);
   });
 
+  it('projects a story decision when no no-owner case store exists', async () => {
+    const decisions = new AcceptedWideningDecisionStore(projectRoot, {
+      version: 1,
+      repository: '/fixture/repository',
+      feature: 'recorded-projection',
+    });
+    const saved = await decisions.append({
+      criterion: 'S1.1',
+      authority: 'accept',
+      rationale: 'The operator accepted this story finding.',
+      operator: 'operator',
+    });
+    if (!saved.ok) throw new Error(`decision save failed: ${saved.reason}`);
+    await expect(
+      classifyPrdAuditWideningProjection(projectRoot, new Map([['S1.1', 'outside-visible']]), [
+        { criterion: 'S1.1', grade: 'OVER_SCOPE', evidence: 'src/unplanned.ts:1', prdIds: [] },
+      ]),
+    ).resolves.toEqual(new Map([['S1.1', expect.objectContaining({ kind: 'accepted' })]]));
+  });
+
   it('keeps a failed replacement projection routing-blocking without losing the durable reversal', async () => {
     const decisions = new AcceptedWideningDecisionStore(projectRoot, {
       version: 1,
@@ -179,6 +201,7 @@ describe('PRD-audit recorded disposition projection', () => {
       authority: 'refuse',
       rationale: 'The later operator revoked the widening approval.',
       operator: 'second@example.test',
+      supersedes: { id: first.decision.id, revision: first.decision.revision },
     });
     if (!reversal.ok) throw new Error(`reversal decision failed: ${reversal.reason}`);
     forceProjectionFailure.enabled = true;

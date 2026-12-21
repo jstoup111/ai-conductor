@@ -14,6 +14,7 @@ import { readRegionCaptures } from './pr-body-region-store.js';
 import { seedTaskStatus, TaskReopenError } from './task-seed.js';
 import type { GitRunner } from './rebase.js';
 import { makeGitRunner } from './rebase.js';
+import { resolveCurrentPolicyAuthority } from './prd-policy-authority.js';
 import { resolveChildBase } from './child-cursor.js';
 import {
   gateVerdictStillValid,
@@ -66,6 +67,7 @@ import { BUILD_REVIEW_RUBRIC_IDS } from './build-review-registry.js';
 import {
   buildReviewThresholds,
   resolveEffectiveBuildReviewVerdict,
+  resolveBuildReviewFeatureIdentity,
   type BuildReviewEffectiveResolverDeps,
   type BuildReviewEffectiveResolution,
 } from './build-review-effective.js';
@@ -5007,6 +5009,7 @@ export async function classifyPrdAuditWideningProjection(
   let decisions: readonly import('./accepted-widenings.js').AcceptedWideningDecision[] = [];
   let cases: readonly import('./remediation-case-store.js').RemediationCasePrdWideningRecord[] = [];
   let evidenceFault: Extract<PrdWideningClassification, { readonly kind: 'unresolved' }>['reason'] | undefined;
+  let identity: { readonly repository: string; readonly feature: string } | undefined;
 
   // Internal/non-visible scope observations require no reconciliation. Avoid
   // treating an absent historical store as a fault for those rows alone.
@@ -5014,34 +5017,58 @@ export async function classifyPrdAuditWideningProjection(
     const featureRead = await readRemediationCaseStoreFeature(dir);
     if (!featureRead.ok) {
       evidenceFault = 'corrupt-case-store';
-    } else if (featureRead.feature !== undefined) {
-      const caseStore = new RemediationCaseStore(dir, featureRead.feature);
-      const caseRead = await caseStore.read();
-      if (!caseRead.ok) {
+    } else {
+      // Story findings do not need an NC case before policy history exists.
+      // Recover the worktree identity so completion still reads that history.
+      const feature = featureRead.feature ?? (await resolveBuildReviewFeatureIdentity(dir));
+      if (feature === undefined) {
         evidenceFault = 'corrupt-case-store';
       } else {
-        cases = prdWideningCasesForState(caseRead.state);
-        const decisionStore = new AcceptedWideningDecisionStore(dir, {
-          version: 1,
-          repository: featureRead.feature.repository,
-          feature: featureRead.feature.feature,
-        });
-        const decisionRead = await decisionStore.read();
-        if (decisionRead.kind === 'valid') {
-          decisions = decisionRead.state.decisions;
-        } else if (decisionRead.kind !== 'absent') {
-          evidenceFault = 'corrupt-decision-store';
+        identity = feature;
+        const caseStore = new RemediationCaseStore(dir, feature);
+        const caseRead = await caseStore.read();
+        if (!caseRead.ok) {
+          if (featureRead.feature !== undefined) evidenceFault = 'corrupt-case-store';
+        } else {
+          cases = prdWideningCasesForState(caseRead.state);
+          const decisionStore = new AcceptedWideningDecisionStore(dir, {
+            version: 1,
+            repository: feature.repository,
+            feature: feature.feature,
+          });
+          const decisionRead = await decisionStore.read();
+          if (decisionRead.kind === 'valid') {
+            decisions = decisionRead.state.decisions;
+          } else if (decisionRead.kind !== 'absent') {
+            evidenceFault = 'corrupt-decision-store';
+          }
         }
       }
     }
   }
 
+  // A policy decision holds only while its authority is current. Resolve it
+  // exactly as the conductor's router does, so completion, gap classification
+  // and the FINISH fence agree with routing about every policy decision.
+  const currentPolicyAuthority =
+    identity && decisions.some((decision) => decision.actor === 'policy')
+      ? (
+          await resolveCurrentPolicyAuthority({
+            projectRoot: dir,
+            repository: identity.repository,
+            feature: identity.feature,
+            git: makeGitRunner(dir),
+            now: new Date(),
+          })
+        ).evidence.map((item) => ({ sourceId: item.sourceId, revision: item.revision, passage: item.passage }))
+      : undefined;
   const projected = new Map(
     classifyPrdWideningProjection({
       findings,
       decisions,
       cases,
       ...(evidenceFault ? { evidenceFault } : {}),
+      ...(currentPolicyAuthority ? { currentPolicyAuthority } : {}),
     }),
   );
   // Intent relation is raw reviewer classification, not authority. A row the

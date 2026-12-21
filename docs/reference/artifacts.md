@@ -640,7 +640,7 @@ Existence is the signal. Alphabetized.
 | `HALT.class` | the same writer, always, plus the daemon's startup migration for halts predating it | `needs-human`, `kickback-cap`, `mechanical`, `rebase-recovery`, `legacy`, `protected-artifact`, or `over-scope`. A `rebase-recovery` HALT body carries a `Rebase recovery generation: <id>` line bound to `rebase-recovery-attempt.json`; ordinary daemon maintenance clears it only when that generation and the replayed revision verify (see [halt classes](../runbooks/stalled-or-stuck-feature.md#1-read-the-halt-marker)). A matching one-use `kickback-budget` authorization is the only automatic path that clears an eligible `needs-human` or `kickback-cap` budget halt. An `over-scope` halt contains an operator-authored fenced `over-scope-decisions` block; its `pending` entries are inert until explicitly changed to `accept` or `refuse` with a rationale, and a refusal is retained as an explicit revision target rather than erased. `protected-artifact` identifies a genuine protected DECIDE-artifact violation; `legacy` is stamped once by the daemon's startup migration for a HALT it finds still unclassified; missing or unrecognized content reads as `unclassified` and never throws. Written atomically (temp file plus rename) after removing any stale sidecar, so a reader never observes a class from a prior HALT paired with a newer body |
 | `HALT.cleared` | the re-kick sweep | Records halt lifecycle closure; pairs with the `halt_cleared` event |
 | `HALT.rekicked` | the daemon dispatch boundary | Exact body of the last `mechanical` or `legacy` HALT cleared before a re-dispatch; pairs with a `halt_cleared` event. A live HALT whose body differs, or a missing or unreadable `HALT.rekicked`, earns one prompt re-dispatch; see [fresh retryable halts](../guides/running-the-daemon.md#fresh-retryable-halts-re-dispatch-at-the-dispatch-boundary) |
-| `accepted-widenings.json` | conductor | Version 2 durable operator authority: immutable source/case/offer references, engine decision ID, `accept` or `refuse`, rationale, resolved operator, and engine-ordered revision/supersession. Valid legacy rows are preserved as attributed source snapshots in original order; malformed or unsupported history never reads as an empty decision set. |
+| `accepted-widenings.json` | conductor, [`prd-policy-revise`](cli.md#ai-conductor-prd-policy-revise) | Version 2 durable operator authority: immutable source/case/offer references, engine decision ID, `accept` or `refuse`, rationale, resolved operator, and engine-ordered revision/supersession. An [explicit policy decision](../explanation/gates.md#explicit-policy-decisions) row adds `actor: 'policy'`, `operator: 'ai-conductor-policy-engine'`, `origin: 'explicit-policy'`, the `finding` text, its engine-derived `findingId`, and `evidence` (`sourceId`, `revision`, `passage`, `scope`); a no-owner policy row carries case and source references but no offer ID. Valid legacy rows are preserved as attributed source snapshots in original order; malformed or unsupported history never reads as an empty decision set. |
 | `QUARANTINE` | setup triage | The feature is quarantined from dispatch |
 | `REKICK` | the re-kick sweep or the daemon dispatch boundary | Body is literally `rekick` |
 | `conduct-session-id` | step runners | Durable conductor run identity. It survives daemon restart and redispatch; provider attempts use separate fresh IDs and do not rewrite it |
@@ -687,7 +687,7 @@ To clear a halt safely, use the procedure in
 
 ## `.daemon/`
 
-Daemon-scoped state at the main checkout root. Gitignored. Seventeen paths.
+Daemon-scoped state at the main checkout root. Gitignored. Eighteen paths.
 
 | Path | Contents | Notes |
 | --- | --- | --- |
@@ -705,6 +705,7 @@ Daemon-scoped state at the main checkout root. Gitignored. Seventeen paths.
 | `mergeable-watch.jsonl` | Append-only mergeable sweep ledger | — |
 | `migrations/halt-classification-v1` | `complete\n` once written | One-time watermark. The daemon stamps any pre-existing HALT still missing `.pipeline/HALT.class` as `legacy` before touching worktrees, then writes this file so the sweep never repeats. A lock loser never runs it |
 | `otel-spool/` | `traces/` and `metrics/` OTLP/HTTP protobuf batches (`<epoch-ms>-<pid>-<hex>-<items>.pb`), plus `lease.json` (`{ pid, uuid, heartbeatAt }`) and, while a writer holds it, the `.cap.lock/` directory naming its owner pid | Durable [OTel spool](configuration.md#otel-spool). Directories are mode `0700`. Each batch is fsynced, then renamed, so a final `.pb` is always complete; `.tmp` files are ignored. The lease heartbeats every 10 s; a successor reclaims it after 60 s without a heartbeat or when its pid is dead. Bounded by `otel.spool.max_bytes` |
+| `policy-approvals/<slug>.json` | `{ version: 1, approvals[] }`; each approval `{ version: 1, repository, feature, step, path, sha256, targetRevision, operator, approvedAt }` | Appended when the operator approves one displayed artifact in the terminal artifact review of a linked feature worktree; a skipped file or aggregate approval writes nothing. Read only as [explicit policy](../explanation/gates.md#explicit-policy-decisions) authority. Kept outside every worktree so a build cannot write its own approval. A malformed store fails the approval write |
 | `parked/<slug>` | Per-slug operator park | Resolved against the **main** repo root via `git rev-parse --git-common-dir`, so a worktree and its main checkout share one park namespace |
 | `processed/<slug>` | `{"status":"shipped","prUrl":…}` | Legacy plain-text `shipped` still parses |
 | `warned/<slug>` | Per-slug warn-once record | — |
@@ -1175,6 +1176,13 @@ reached `build_progress.active_stall_minutes` without task or HEAD movement: `mi
 an admitted repair), `findings`, `byGrade` (`FIXABLE`, `PLAN_GAP`, `OVER_SCOPE`), and `byDisposition`
 (`none`, `record`, `accept`, `refuse`). Finding detail stays in the history file. The daemon log
 renders it as `PRD audit lap <n> recorded (<cause>)`. It is not written to the audit trail.
+
+`prd_policy_finding_observed` records one current outside-visible `OVER_SCOPE` finding observed by
+[explicit policy routing](../explanation/gates.md#explicit-policy-decisions): `findingId` (stable case
+identity for a no-owner finding, canonical criterion evidence otherwise), `criterion`, `outcome`
+(`pending`, `manual-accept`, `manual-refuse`, `policy-accept`, or `policy-refuse`), and optional
+`decisionId`. `--report` aggregates it as PRD Policy Coverage. Persisted only; not rendered, audited,
+or exported to OpenTelemetry.
 
 `build_stall_stale_citation` records a child BUILD stall question that cites only a case resolved
 in, or owned by, another child's case store: `caseId`, `stalledChild`, `ownerChild`, `state`

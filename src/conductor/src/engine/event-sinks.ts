@@ -126,6 +126,9 @@ export const EVENT_SINKS = {
   as_built_finding_reconciled: { render: false, persist: true, audit: false, otel: false },
   remediation_case_refuted: { render: true, persist: true, audit: true, otel: false },
   prd_widening_reconciled: { render: false, persist: true, audit: false, otel: false },
+  // Finding observations are the reporting input, carried on the existing
+  // event schema and persister rather than a route-local status file.
+  prd_policy_finding_observed: { render: false, persist: true, audit: false, otel: false },
   remediation_effect_reserved: { render: false, persist: true, audit: false, otel: false },
   remediation_effect_applied: { render: false, persist: true, audit: false, otel: false },
   remediation_effect_failed: { render: false, persist: true, audit: false, otel: false },

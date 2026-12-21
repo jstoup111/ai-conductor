@@ -1,16 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { CLAUDE_DISPLAY_NAME } from '../../execution/provider-catalog.js';
 import * as readline from 'node:readline';
-import type {
-  StepName,
-  ComplexityTier,
-  RecoveryOption,
-  RecoveryContext,
-} from '../../types/index.js';
+import type { StepName, ComplexityTier, RecoveryOption, RecoveryContext } from '../../types/index.js';
 import type {
   CheckpointResponse,
   NavigableStep,
   ArtifactReviewResult,
+  ArtifactApprovalReceipt,
 } from '../../engine/conductor-options.js';
 import { getRecoveryOptions } from '../../engine/recovery.js';
 import type { LiveRegion } from '../live-region.js';
@@ -116,7 +112,11 @@ export class TerminalPromptHost implements UIPromptHost {
     return null;
   }
 
-  async reviewArtifacts(step: StepName, files: string[]): Promise<ArtifactReviewResult> {
+  async reviewArtifacts(
+    step: StepName,
+    files: string[],
+    onApprovedArtifact?: ArtifactApprovalReceipt,
+  ): Promise<ArtifactReviewResult> {
     const total = files.length;
     this.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
     this.log(`  Artifact review: ${step} (${total} file${total === 1 ? '' : 's'})`);
@@ -125,11 +125,13 @@ export class TerminalPromptHost implements UIPromptHost {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const basename = file.split('/').pop() ?? file;
+      let displayedContent: string | undefined;
 
       this.log(`━━━ [${i + 1}/${total}] ${basename} ━━━\n`);
 
       try {
         const content = await this.readFileFn(file);
+        displayedContent = content;
         this.log(content);
         // If the artifact carries diagrams, render them to a visual so the
         // human approves what they can actually see. Best-effort: a renderer
@@ -156,6 +158,12 @@ export class TerminalPromptHost implements UIPromptHost {
       while (true) {
         const answer = await this.ask('  [enter=approve / r=reject / s=skip remaining]: ');
         if (answer === '' || answer === 'a') {
+          // A receipt is intentionally emitted only after this exact content was
+          // readable, displayed, and explicitly approved. `skip` and aggregate
+          // review success must never manufacture per-file authority.
+          if (onApprovedArtifact && displayedContent !== undefined) {
+            await onApprovedArtifact(file, displayedContent);
+          }
           this.log(`  ✓ Approved: ${basename}`);
           break;
         }
@@ -176,11 +184,7 @@ export class TerminalPromptHost implements UIPromptHost {
     return 'approved';
   }
 
-  async recovery(
-    step: StepName,
-    isGating: boolean,
-    context?: RecoveryContext,
-  ): Promise<RecoveryOption> {
+  async recovery(step: StepName, isGating: boolean, context?: RecoveryContext): Promise<RecoveryOption> {
     let options = getRecoveryOptions(step, isGating);
     if (context?.retriesExhausted) {
       // Strip `retry` from the menu — the conductor has already seen this
@@ -188,9 +192,7 @@ export class TerminalPromptHost implements UIPromptHost {
       // it's not going to heal itself. Push the user toward interactive,
       // back, or quit instead.
       options = options.filter((o) => o !== 'retry');
-      this.log(
-        `\n  Retry budget exhausted for ${step} — pick a different path below.`,
-      );
+      this.log(`\n  Retry budget exhausted for ${step} — pick a different path below.`);
     }
     const labels = options.map((o) => RECOVERY_LABELS[o]).join(' / ');
     const keys = options.map((o) => o[0]).join('/');
@@ -209,9 +211,7 @@ export class TerminalPromptHost implements UIPromptHost {
   async complexityAssessment(recommended: ComplexityTier | null): Promise<ComplexityTier> {
     if (recommended) {
       this.log(`\n${CLAUDE_DISPLAY_NAME} recommends complexity tier: ${recommended}`);
-      const answer = await this.ask(
-        `  [enter=accept ${recommended} / S / M / L to override]: `,
-      );
+      const answer = await this.ask(`  [enter=accept ${recommended} / S / M / L to override]: `);
       if (answer === '') return recommended;
       if (answer === 's') return 'S';
       if (answer === 'm') return 'M';

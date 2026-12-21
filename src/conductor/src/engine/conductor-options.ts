@@ -59,6 +59,8 @@ export interface NavigableStep {
   phase: Phase;
 }
 export type ArtifactReviewResult = 'approved' | 'rejected' | 'skip';
+/** A single artifact the terminal displayed and the operator explicitly approved. */
+export type ArtifactApprovalReceipt = (file: string, content: string) => Promise<void>;
 
 /**
  * Engine-owned FINISH publication composition. The coordinator owns every
@@ -131,6 +133,8 @@ export interface ConductorOptions {
    */
   effectiveDaemonConcurrency?: number;
   projectRoot: string;
+  /** Clock seam for trusted policy grant validity. */
+  now?: () => Date;
   /** Feature-scoped daemon logger; defaults to console warnings outside a feature run. */
   log?: (message: string) => void;
   /** Injectable native aggregate-suite verifier; production uses FullSuiteVerifier. */
@@ -218,7 +222,11 @@ export interface ConductorOptions {
   acceptanceRedExec?: (command: string, cwd: string) => Promise<unknown>;
   onCheckpoint?: (step: StepName) => Promise<CheckpointResponse>;
   onNavigate?: (steps: NavigableStep[]) => Promise<StepName | null>;
-  onReviewArtifacts?: (step: StepName, files: string[]) => Promise<ArtifactReviewResult>;
+  onReviewArtifacts?: (
+    step: StepName,
+    files: string[],
+    onApprovedArtifact?: ArtifactApprovalReceipt,
+  ) => Promise<ArtifactReviewResult>;
   onRecovery?: (step: StepName, isGating: boolean, context?: RecoveryContext) => Promise<RecoveryOption>;
   onComplexityAssessment?: (recommended: ComplexityTier | null) => Promise<ComplexityTier>;
   /**

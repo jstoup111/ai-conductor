@@ -341,7 +341,7 @@ run exits 1.
 | `--cleanup` | boolean | `false` | — | Scans resumable features, reads `pr_url` from each `conduct-state.json`, checks whether the PR merged, and prompts `Remove merged worktree "<name>"? [y/n]` per merged feature. Prints a count. |
 | `--reset` | boolean | `false` | — | Writes an empty state object, prints `State cleared.`, and returns. |
 | `--diagnose` | boolean | `false` | — | Non-mutating. Resolves the worktree, then verifies state completeness. SHIP-gating steps recorded as `skipped` are satisfied without an artifact check; steps that ran still require their normal evidence. State OK prints `State OK…` and exits 0; gaps print a gap report plus remediation text to stderr and exit 1; an orphaned state exits 1. |
-| `--report` | boolean | `false` | — | Read-only. Renders `.pipeline/events.jsonl` as step durations, retry hotspots, token spend (one row per metered provider dispatch, successful or failed), and kickbacks by source gate (including BUILD re-entries), then exits 0. A report error exits 1. No provider session. |
+| `--report` | boolean | `false` | — | Read-only. Renders `.pipeline/events.jsonl` as step durations, retry hotspots, token spend (one row per metered provider dispatch, successful or failed), kickbacks by source gate (including BUILD re-entries), and, when `prd_policy_finding_observed` events exist, **PRD Policy Coverage** (automatic resolutions over distinct findings, plus operator stops), then exits 0. A report error exits 1. No provider session. |
 | `--cooldown <seconds>` | integer | `10` | no range check | Seconds to pause between steps. A non-numeric value parses to `NaN`. |
 | `--model <name>` | string | — | alias or full model ID | Overrides the model for every step. Beats every configured source. See [models](models.md). |
 | `--effort <level>` | string | — | one of `low`, `medium`, `high`, `xhigh`, `max` | Overrides the effort for every step. Beats every configured source. An invalid level exits 1, printing the invalid value and the valid levels. |
@@ -1605,6 +1605,36 @@ The matching grant is consumed immediately before the provider dispatches the na
 malformed, mismatched, or already-consumed grant authorizes nothing and the run remains fail-closed.
 Clearing `.pipeline/HALT` or `.pipeline/HALT.class` is not an authorization; use the
 [DECIDE-entry recovery procedure](../runbooks/stalled-or-stuck-feature.md#the-halt-refused-a-decide-entry).
+
+## `ai-conductor prd-policy-revise`
+
+```bash
+ai-conductor prd-policy-revise --feature <slug> --decision <id> --revision <n> --outcome accept|refuse --rationale "<why>"
+```
+
+Reverses one recorded `OVER_SCOPE` decision in the feature's `.pipeline/accepted-widenings.json`,
+typically an [explicit policy decision](../explanation/gates.md#explicit-policy-decisions) the engine
+made. It appends a superseding operator decision; it neither needs a halt nor starts a run. Run it from
+any directory inside the repository; it resolves the worktree `.worktrees/<slug>`.
+
+| Flag | Required | Effect |
+| --- | --- | --- |
+| `--feature <slug>` | yes | Feature worktree slug. A slash is rejected. |
+| `--decision <id>` | yes | Decision id to supersede. |
+| `--revision <n>` | yes | That decision's current revision, a positive integer. A stale revision is refused. |
+| `--outcome <accept\|refuse>` | yes | Replacement outcome. Must be the opposite of the recorded outcome. |
+| `--rationale <text>` | yes | Operator rationale. Must be non-empty and at most 2000 bytes. |
+
+**Interactive-operator only.** The command requires `process.stdin.isTTY` and a machine-scoped
+operator identity resolved like [`kickback-budget`](#ai-conductor-kickback-budget). The new row keeps
+the original criterion, case, and source references and records the operator as its author.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | Prints `Revised <id>@<revision> as <id>@<revision>.` |
+| `2` | Non-interactive terminal, unavailable worktree or operator identity, decision history for another feature or unreadable, stale or unknown decision, same outcome as recorded, or a rejected write. Nothing is recorded. |
+
+A missing, duplicated, unknown, or out-of-range flag is not recognized as a revision and records nothing.
 
 ## `ai-conductor halt clear`
 

@@ -12,6 +12,7 @@ import type {
   CheckpointResponse,
   NavigableStep,
   ArtifactReviewResult,
+  ArtifactApprovalReceipt,
 } from '../engine/conductor-options.js';
 
 export interface UIRenderer {
@@ -58,12 +59,12 @@ export type RenderPayload =
 
 export interface UIPromptHost {
   checkpoint(step: StepName): Promise<CheckpointResponse>;
-  recovery(
+  recovery(step: StepName, isGating: boolean, context?: RecoveryContext): Promise<RecoveryOption>;
+  reviewArtifacts(
     step: StepName,
-    isGating: boolean,
-    context?: RecoveryContext,
-  ): Promise<RecoveryOption>;
-  reviewArtifacts(step: StepName, files: string[]): Promise<ArtifactReviewResult>;
+    files: string[],
+    onApprovedArtifact?: ArtifactApprovalReceipt,
+  ): Promise<ArtifactReviewResult>;
   complexityAssessment(recommended: ComplexityTier | null): Promise<ComplexityTier>;
   navigate(steps: NavigableStep[]): Promise<StepName | null>;
 }

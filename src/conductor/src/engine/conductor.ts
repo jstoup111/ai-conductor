@@ -65,6 +65,7 @@ import {
   prdWideningCasesForState,
   readRemediationCaseStoreFeature,
   RemediationCaseStore,
+  withPrdWideningCases,
   type RemediationCaseFeatureIdentity,
 } from './remediation-case-store.js';
 import {
@@ -423,10 +424,18 @@ import {
   type OverScopeHaltClass,
 } from './halt-classification.js';
 import {
+  policyFindingIdentity,
   renderOverScopeDecisionBlock,
+  POLICY_DECISION_ACTOR,
   type IntentRelation,
   type OverScopeRenderableFinding,
 } from './accepted-widenings.js';
+import { classifyPrdPolicyClause, evaluatePrdWideningPolicy, type PolicyRule } from './prd-widening-policy.js';
+import {
+  parsePrdPolicyApplicability,
+  PRD_POLICY_APPLICABILITY_SCHEMA,
+  type PolicyApplicabilityLink,
+} from './prd-policy-applicability.js';
 import { selfHealAcceptanceRed, type AcceptanceRedExec } from './acceptance-red-runner.js';
 import {
   bypassesAcceptanceDispatch,
@@ -587,7 +596,6 @@ import {
   writeSealHalt,
   assertNeverRebaseOutcome,
   ProtectedArtifactSealRejection,
-  originDefaultBranch,
   resolveBase,
   filterCodeOrTestPaths,
   classifyMergeableSkip,
@@ -617,6 +625,9 @@ import {
   seedBuildTaskTelemetry,
 } from './build-review-halt-render.js';
 import { filterUnapprovedArtifacts, recordApprovals, recordActivePlanPath } from './artifact-approvals.js';
+import { recordDirectPolicyArtifactApproval, resolveDirectPolicyApprovalTarget } from './prd-policy-evidence.js';
+import { discoverLocalBaseBranch, resolveCurrentPolicyAuthority } from './prd-policy-authority.js';
+import { extractProposedPolicyQuantity } from './prd-policy-quantity.js';
 import { verifyMergedPrShipment, type VerifiedMergedPrResult } from './merged-pr-guard.js';
 import type { ShipmentEvidenceInput, ShipmentEvidenceResult } from './shipment-evidence.js';
 import { makeRetainedPrPresentable, clearHaltStateForResume } from './halt-pr-rehabilitation.js';
@@ -829,6 +840,7 @@ export class Conductor {
   private persistedStateSnapshot: ConductState | undefined;
   private stepRunner: StepRunner;
   private events: ConductorEventEmitter;
+  private readonly now: () => Date;
   /** Best-effort evidence retention; it must never alter a step verdict. */
   private readonly transcriptRetention: TranscriptRetention;
   /** Capture identity advances for every admitted self-host dispatch, independently of retries. */
@@ -1848,7 +1860,11 @@ export class Conductor {
   /** Breadcrumb of the last step index reached in the main loop, for terminal-verdict diagnostics. */
   private _breadcrumb: { lastAdvancedStep?: string; exitIndex?: number; lastEventType?: string } = {};
   private sleep: (ms: number) => Promise<void>;
-  private onReviewArtifacts: (step: StepName, files: string[]) => Promise<ArtifactReviewResult>;
+  private onReviewArtifacts: (
+    step: StepName,
+    files: string[],
+    onApprovedArtifact?: (file: string, content: string) => Promise<void>,
+  ) => Promise<ArtifactReviewResult>;
   private onRecovery?: (step: StepName, isGating: boolean, context?: RecoveryContext) => Promise<RecoveryOption>;
   private onComplexityAssessment?: (recommended: ComplexityTier | null) => Promise<ComplexityTier>;
   /** Escalation function — see ConductorOptions.escalateBuildFailure. */
@@ -3737,6 +3753,7 @@ export class Conductor {
     this.rootStateStore = this.stateStore;
     this.stepRunner = opts.stepRunner;
     this.events = opts.events;
+    this.now = opts.now ?? (() => new Date());
     this.resolveActiveChild = opts.childRegionLifecycle?.resolveActiveChild ?? resolveActiveChild;
     this.stackPreflight = opts.stackPreflight ?? runStackPreflight;
     this.enterChildRegion = opts.childRegionLifecycle?.enterChildRegion ?? enterChildRegion;
@@ -5186,11 +5203,329 @@ export class Conductor {
         refused: [],
       };
     }
+    let caseRows = prdWideningCasesForState(cases.state);
+    // Policy authority is deliberately resolved here, after reconciliation and
+    // before the common router.  The approval receipt belongs to the daemon
+    // baseline; never infer authority from the mutable candidate worktree.
+    const eligible = typed.report.findings.filter(
+      (finding) => finding.grade === 'OVER_SCOPE' && typed.relations.get(finding.criterion) === 'outside-visible',
+    );
+    // Reasons are presentation-only: they explain why automation stopped,
+    // but never become authority or alter a finding's stable identity.
+    const pendingPolicyReasons = new Map<string, string>();
+    let currentPolicyAuthority: Array<{ sourceId: string; revision: string; passage: string }> = [];
+    if (eligible.length) {
+      // Keep all authority probes on the conductor's Git seam. Besides
+      // making the read boundary injectable, a failed probe remains simply
+      // untrusted evidence rather than an exception from the policy route.
+      const resolveAuthority = () =>
+        resolveCurrentPolicyAuthority({
+          projectRoot: this.projectRoot,
+          repository: feature.repository,
+          feature: feature.feature,
+          git: this.prdAuditGit(),
+          now: this.now(),
+        });
+      const authority = await resolveAuthority();
+      for (const reason of authority.setAside)
+        for (const finding of eligible) pendingPolicyReasons.set(finding.criterion, reason);
+      const currentEvidence = authority.evidence;
+      currentPolicyAuthority = currentEvidence.map((item) => ({
+        sourceId: item.sourceId,
+        revision: item.revision,
+        passage: item.passage,
+      }));
+      const baseRules = currentEvidence.map((item, index): PolicyRule => ({
+        id: `${item.sourceId}:${index}`,
+        kind: classifyPrdPolicyClause(item.passage),
+        subject: item.subject,
+        scope: item.scope,
+        passage: item.passage,
+        ...(item.limit === undefined ? {} : { limit: item.limit }),
+        ...(item.unit === undefined ? {} : { unit: item.unit }),
+      }));
+      // Split only on explicit list separators.  Anything else remains one
+      // behavior and therefore cannot accidentally receive a partial grant.
+      const behaviorFragments = (evidence: string): string[] => {
+        const fragments = evidence
+          .split(/\s*(?:;|\band\b)\s*/i)
+          .map((value) => value.trim())
+          .filter(Boolean);
+        return fragments.length > 1 ? fragments : [evidence];
+      };
+      let applicability = new Map<string, readonly PolicyApplicabilityLink[]>();
+      let assessedSnapshotStale = false;
+      if (baseRules.length) {
+        const applicabilityFindings = eligible.map((finding) => ({
+          id: finding.criterion,
+          behaviors: behaviorFragments(finding.evidence),
+        }));
+        const assessment = await this.stepRunner.run('remediate', state ?? ({} as ConductState), {
+          remediationRequest: {
+            mode: 'prd-policy-applicability',
+            projection: JSON.stringify({
+              findings: applicabilityFindings,
+              rules: baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
+            }),
+            nativeSchema: PRD_POLICY_APPLICABILITY_SCHEMA,
+          },
+        });
+        const parsed = assessment.success
+          ? parsePrdPolicyApplicability(
+              assessment.finalStructuredResult,
+              applicabilityFindings,
+              baseRules.map((rule) => ({ id: rule.id, passage: rule.passage })),
+            )
+          : { ok: false as const };
+        if (parsed.ok)
+          applicability = new Map(
+            eligible.map((finding) => [
+              finding.criterion,
+              parsed.value.links.filter((link) => link.findingId === finding.criterion),
+            ]),
+          );
+        // The assessment is a provider call, so the report, code, authority
+        // (including expiry), cases and decisions can all move while it runs.
+        // Publish only against the snapshot that was assessed; otherwise every
+        // finding stays with the operator until the next evaluation.
+        const reportNow = await readCurrentPrdAuditVerdict(this.projectRoot, {
+          attemptRunId,
+          config: this.config,
+          git: this.prdAuditGit(),
+        });
+        const [casesNow, decisionsNow] = await Promise.all([caseStore.read(), decisionStore.read()]);
+        const authorityNow = await resolveAuthority();
+        assessedSnapshotStale =
+          reportNow.kind !== 'present' ||
+          JSON.stringify({ judgment: reportNow.value.judgment, diagnostics: reportNow.value.diagnostics }) !==
+            typedSnapshot ||
+          authorityNow.fingerprint !== authority.fingerprint ||
+          !casesNow.ok ||
+          JSON.stringify(casesNow.state) !== JSON.stringify(cases.state) ||
+          JSON.stringify(decisionsNow) !== JSON.stringify(decisions);
+        // Routing must consume the same rechecked authority that admitted
+        // publication, never the snapshot from before the provider await.
+        // A stale snapshot has no authority at all: retained policy decisions
+        // are history, not permission, until a later evaluation rechecks them.
+        if (!assessedSnapshotStale) {
+          currentPolicyAuthority = authorityNow.evidence.map((item) => ({
+            sourceId: item.sourceId,
+            revision: item.revision,
+            passage: item.passage,
+          }));
+        } else currentPolicyAuthority = [];
+        if (assessedSnapshotStale)
+          for (const finding of eligible)
+            pendingPolicyReasons.set(
+              finding.criterion,
+              'Policy evidence changed during the applicability assessment; it will be re-evaluated.',
+            );
+      }
+      for (const finding of assessedSnapshotStale ? [] : eligible) {
+        const links = applicability.get(finding.criterion) ?? [];
+        // An uncertain governing rule is not a mismatch. It remains an
+        // operator question even if another rule would otherwise permit it.
+        if (links.some((link) => link.relation === 'uncertain')) {
+          pendingPolicyReasons.set(finding.criterion, 'Policy applicability remains uncertain.');
+          continue;
+        }
+        const behaviors = [...new Set(links.map((link) => link.behavior))];
+        // A compound observation can still have one mechanically governed
+        // quantity.  Extract it for the behavior named by each matched
+        // ceiling, rather than requiring the *whole* observation to name one
+        // behavior.  Multiple distinct candidates remain ambiguous.
+        const ceilingBehaviors = [
+          ...new Set(
+            links
+              .filter(
+                (link) =>
+                  link.relation === 'matches' &&
+                  baseRules.some((rule) => rule.id === link.ruleId && rule.kind === 'ceiling'),
+              )
+              .map((link) => link.behavior),
+          ),
+        ];
+        const numericCandidates = ceilingBehaviors
+          .map((behavior) => extractProposedPolicyQuantity(finding.evidence, behavior))
+          .filter((value): value is { proposed: number; unit: string } => value !== undefined);
+        const numeric =
+          numericCandidates.length === 1 ||
+          (numericCandidates.length > 1 &&
+            numericCandidates.every(
+              (value) => value.proposed === numericCandidates[0]!.proposed && value.unit === numericCandidates[0]!.unit,
+            ))
+            ? numericCandidates[0]
+            : undefined;
+        const rules = links.flatMap((link) =>
+          link.relation !== 'matches'
+            ? []
+            : baseRules
+                .filter((rule) => rule.id === link.ruleId)
+                .map((rule) => ({
+                  ...rule,
+                  subject: link.behavior,
+                  scope: 'prd-audit',
+                })),
+        );
+        const evaluation = evaluatePrdWideningPolicy(
+          {
+            subject: finding.evidence,
+            behaviors,
+            scope: 'prd-audit',
+            ...(numeric ? numeric : {}),
+            ...(/\b(remove|removes|removed|delete|deletes|drop|drops|dropped|omit|omits|omitted)\b/i.test(
+              finding.evidence,
+            )
+              ? { removal: true }
+              : {}),
+          },
+          rules,
+        );
+        if (evaluation.kind === 'pending') {
+          pendingPolicyReasons.set(finding.criterion, evaluation.reason);
+          continue;
+        }
+        const resolved = currentEvidence.find((item) => item.passage === evaluation.rule.passage);
+        if (!resolved) continue;
+        const sourceId = prdWideningSourceId(finding);
+        const relationRecord = caseRows.find((candidate) =>
+          candidate.relationships.some((relationship) => relationship.currentSourceId === sourceId),
+        );
+        const relation = relationRecord?.relationships
+          .filter((relationship) => relationship.currentSourceId === sourceId)
+          .at(-1);
+        // On its first observation an NC source has an immutable offer but no
+        // current relation yet.  That is sufficient provenance to evaluate a
+        // deterministic policy; after saving the decision below we bind the
+        // source to this case so the common projection can consume it.
+        const caseRecord =
+          relation?.kind === 'same-case'
+            ? caseRows.find((candidate) => candidate.id === relation.caseId)
+            : caseRows.find((candidate) => candidate.originalSources.some((source) => source.sourceId === sourceId));
+        const original =
+          caseRecord?.originalSources.find((source) => source.sourceId === sourceId) ?? caseRecord?.originalSources[0];
+        const policyCase = isPrdAuditNoOwnerOrdinal(finding.criterion)
+          ? caseRecord && original
+            ? {
+                originalCaseId: caseRecord.id,
+                originalSource: { id: original.sourceId, snapshot: original.snapshot },
+              }
+            : undefined
+          : {};
+        // An automatic result must never become a substitute for an existing
+        // operator decision, and an NC row is meaningless without its offer.
+        if (
+          policyCase === undefined ||
+          (decisions.kind === 'valid' &&
+            decisions.state.decisions.some(
+              (decision) =>
+                decision.actor !== 'policy' &&
+                (isPrdAuditNoOwnerOrdinal(finding.criterion)
+                  ? decision.originalCaseId === policyCase.originalCaseId
+                  : decision.criterion === finding.criterion),
+            ))
+        )
+          continue;
+        const appended = await decisionStore.append({
+          criterion: finding.criterion,
+          authority: evaluation.kind,
+          rationale: evaluation.rationale,
+          actor: 'policy',
+          operator: POLICY_DECISION_ACTOR,
+          origin: 'explicit-policy',
+          finding: finding.evidence,
+          evidence: {
+            sourceId: resolved.sourceId,
+            revision: resolved.revision,
+            passage: resolved.passage,
+            scope: resolved.scope,
+          },
+          ...policyCase,
+        });
+        if (!appended.ok) {
+          return {
+            kind: 'halt',
+            haltClass: OVER_SCOPE_HALT_CLASS,
+            detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
+            findings: [],
+            undecided: [],
+            refused: [],
+          };
+        }
+        if (isPrdAuditNoOwnerOrdinal(finding.criterion) && caseRecord && relation?.kind !== 'same-case') {
+          const binding = await caseStore.mutate(async (stored) => {
+            const rows = prdWideningCasesForState(stored);
+            const current = rows.find((candidate) => candidate.id === caseRecord.id);
+            if (!current) return { value: false };
+            const next = {
+              ...current,
+              currentSources: [
+                ...current.currentSources.filter((entry) => entry.sourceId !== sourceId),
+                { sourceId, snapshot: finding.evidence, recordedAt: this.now().toISOString() },
+              ],
+              relationships: [
+                ...current.relationships.filter((entry) => entry.currentSourceId !== sourceId),
+                {
+                  currentSourceId: sourceId,
+                  kind: 'same-case' as const,
+                  caseId: current.id,
+                  reason: 'policy decision bound to original evidence',
+                },
+              ],
+            };
+            return {
+              value: true,
+              nextState: withPrdWideningCases(
+                stored,
+                rows.map((row) => (row.id === current.id ? next : row)),
+              ),
+            };
+          });
+          if (!binding.ok || !binding.value) {
+            return {
+              kind: 'halt',
+              haltClass: OVER_SCOPE_HALT_CLASS,
+              detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
+              findings: [],
+              undecided: [],
+              refused: [],
+            };
+          }
+          const refreshedCases = await caseStore.read();
+          if (!refreshedCases.ok) {
+            return {
+              kind: 'halt',
+              haltClass: OVER_SCOPE_HALT_CLASS,
+              detail: renderPrdWideningRecovery('persistence-failed', [finding.criterion]),
+              findings: [],
+              undecided: [],
+              refused: [],
+            };
+          }
+          caseRows = prdWideningCasesForState(refreshedCases.state);
+        }
+      }
+    }
+    // Re-read after publication: classification must consume the durable row,
+    // not the evaluator's transient result.
+    const refreshedDecisions = await decisionStore.read();
+    if (refreshedDecisions.kind !== 'absent' && refreshedDecisions.kind !== 'valid') {
+      return {
+        kind: 'halt',
+        haltClass: OVER_SCOPE_HALT_CLASS,
+        detail: renderPrdWideningRecovery('persistence-failed', [...blockingFindings.keys()]),
+        findings: [],
+        undecided: [],
+        refused: [],
+      };
+    }
     const route = routeTypedPrdAuditOverScope(
       typed.report,
       typed.relations,
-      decisions.kind === 'valid' ? decisions.state.decisions : [],
-      prdWideningCasesForState(cases.state),
+      refreshedDecisions.kind === 'valid' ? refreshedDecisions.state.decisions : [],
+      caseRows,
+      pendingPolicyReasons,
+      currentPolicyAuthority,
     );
     // D8: recorded decisions project into the verdict artifact whichever way
     // the route went. A halted route carries the same findings — including the
@@ -5265,6 +5600,61 @@ export class Conductor {
           defects,
         };
       }
+    }
+    // Emit only after the derived disposition is durably projected.  This is
+    // an occurrence, so it extends the shared event spine rather than adding
+    // a route-local status record. NC identity follows its reconciled case;
+    // story identity follows canonical evidence, never reviewer prose.
+    // Presentation ordinals are not identities: a reconciled NC.1 may be
+    // rendered as NC.2 on the next audit. Derive pending observations from
+    // the current report disposition, not a persisted offer's old key.
+    const pendingCriteria = new Set(
+      typed.report.findings
+        .filter(
+          (finding) =>
+            finding.grade === 'OVER_SCOPE' &&
+            typed.relations.get(finding.criterion) === 'outside-visible' &&
+            route.kind !== 'none' &&
+            route.findings.some((routed) => routed.criterion === finding.criterion && routed.decision === undefined),
+        )
+        .map((finding) => finding.criterion),
+    );
+    for (const finding of route.kind === 'none' ? [] : route.findings) {
+      const decision = finding.decision;
+      // Within-intent and outside-harmless observations are recorded by the
+      // router as non-blocking. They are not operator stops and therefore do
+      // not participate in the policy-observation coverage denominator.
+      if (decision === undefined && !pendingCriteria.has(finding.criterion)) continue;
+      const reportFinding = typed.report.findings.find((candidate) => candidate.criterion === finding.criterion);
+      const evidence = reportFinding?.evidence ?? finding.summary;
+      const sourceId = reportFinding ? prdWideningSourceId(reportFinding) : undefined;
+      const caseId =
+        sourceId === undefined
+          ? undefined
+          : caseRows.find(
+              (candidate) =>
+                candidate.currentSources.some((source) => source.sourceId === sourceId) ||
+                candidate.originalSources.some((source) => source.sourceId === sourceId),
+            )?.id;
+      const findingId =
+        isPrdAuditNoOwnerOrdinal(finding.criterion) && caseId !== undefined
+          ? createHash('sha256').update(`${feature.repository}\0${feature.feature}\0${caseId}`).digest('hex')
+          : policyFindingIdentity(finding.criterion, evidence);
+      await this.events.emit({
+        type: 'prd_policy_finding_observed',
+        findingId,
+        criterion: finding.criterion,
+        outcome:
+          decision === 'accept'
+            ? finding.operator === 'ai-conductor-policy-engine'
+              ? 'policy-accept'
+              : 'manual-accept'
+            : decision === 'refuse'
+              ? finding.operator === 'ai-conductor-policy-engine'
+                ? 'policy-refuse'
+                : 'manual-refuse'
+              : 'pending',
+      });
     }
     return route;
   }
@@ -18634,7 +19024,33 @@ export class Conductor {
                 // review === 'auto' → shouldPrompt stays false.
 
                 if (shouldPrompt) {
-                  reviewResult = await this.onReviewArtifacts(step.name, unapproved);
+                  reviewResult = await this.onReviewArtifacts(step.name, unapproved, async (file, content) => {
+                    // Foreground checkouts do not necessarily have a linked
+                    // worktree identity. Receipt capture is supplementary to
+                    // approval, so an ineligible store must not change the
+                    // operator's terminal decision.
+                    const approvalTarget = await resolveDirectPolicyApprovalTarget(this.projectRoot);
+                    if (approvalTarget === null) return;
+                    const identity = await resolveDaemonOwner(
+                      await readMachineOwnerConfig(),
+                      this.gh,
+                      this.projectRoot,
+                    );
+                    const targetRevision = await currentCommitSha(this.projectRoot);
+                    if (!identity.resolved || !targetRevision) {
+                      throw new Error('Direct artifact approval requires a resolved operator and target revision.');
+                    }
+                    await recordDirectPolicyArtifactApproval({
+                      projectRoot: this.projectRoot,
+                      step: step.name,
+                      file,
+                      content,
+                      operator: identity.id,
+                      targetRevision,
+                      now: new Date(),
+                      target: approvalTarget,
+                    });
+                  });
                 }
 
                 if (reviewResult === 'rejected') {
@@ -21105,20 +21521,7 @@ export class Conductor {
    * current HEAD. Returns 'main' only as a last resort when nothing is found.
    */
   private async discoverLocalBase(git: ReturnType<typeof makeGitRunner>): Promise<string> {
-    // origin default (name only) — works even if we later fall back to local.
-    const fromOrigin = await originDefaultBranch(git);
-    if (fromOrigin) return fromOrigin;
-    const current = (await git(['symbolic-ref', '--short', 'HEAD'])).stdout.trim();
-    const branchesOut = await git(['branch', '--format=%(refname:short)']);
-    const branches = branchesOut.stdout
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    for (const candidate of ['main', 'master', 'trunk']) {
-      if (branches.includes(candidate) && candidate !== current) return candidate;
-    }
-    const other = branches.find((b) => b !== current);
-    return other ?? 'main';
+    return discoverLocalBaseBranch(git);
   }
 
   /**

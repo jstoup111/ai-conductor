@@ -83,6 +83,7 @@ const VISIBLE_PRE_DISPATCH_COMMANDS = [
   'build-auth-status',
   'halt-issues',
   'plan-protected-targets',
+  'prd-policy-revise',
   'stack',
   'monitor',
   'daemon',
@@ -103,37 +104,141 @@ function fullHelpSection(help: string, path: string): string {
   return help.slice(start, nextSection === -1 ? undefined : nextSection);
 }
 
-function missingDaemonRunFlags(
-  flags: readonly string[],
-  daemon: Command,
-): string[] {
+function missingDaemonRunFlags(flags: readonly string[], daemon: Command): string[] {
   const declared = new Set(daemon.options.map((option) => option.long));
   return flags.filter((flag) => !declared.has(flag));
 }
 
 /** Commander keeps these declaration details as runtime fields, but omits them from its public types. */
-function commanderInternals(command: Command | undefined): {
-  _hidden?: boolean;
-  _actionHandler?: unknown;
-} | undefined {
+function commanderInternals(command: Command | undefined):
+  | {
+      _hidden?: boolean;
+      _actionHandler?: unknown;
+    }
+  | undefined {
   return command as (Command & { _hidden?: boolean; _actionHandler?: unknown }) | undefined;
 }
 
 describe('CLI', () => {
   it('detects only the explicit read-only build-review findings grammar', () => {
-    expect(detectBuildReviewFindingsCommand(['node', 'conduct', 'build-review', 'findings', '--feature', 'review-rubrics', '--json']))
-      .toEqual({ kind: 'findings', feature: 'review-rubrics', format: 'json' });
+    expect(
+      detectBuildReviewFindingsCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'findings',
+        '--feature',
+        'review-rubrics',
+        '--json',
+      ]),
+    ).toEqual({ kind: 'findings', feature: 'review-rubrics', format: 'json' });
     expect(detectBuildReviewFindingsCommand(['node', 'conduct', 'build-review', 'findings'])).toBeNull();
   });
   it('requires exact accept identity inputs and never accepts an operator override', () => {
     // Covers: task:5
-    expect(detectBuildReviewAcceptCommand(['node', 'conduct', 'build-review', 'accept', '--feature', 'review-rubrics', '--lap', 'lap-current', '--finding', 'sha256:abc', '--rationale', 'known risk']))
-      .toEqual({ kind: 'accept', feature: 'review-rubrics', lapId: 'lap-current', findingId: 'sha256:abc', rationale: 'known risk' });
-    expect(detectBuildReviewAcceptCommand(['node', 'conduct', 'build-review', 'accept', '--feature', 'review-rubrics', '--child', '2', '--lap', 'lap-current', '--finding', 'sha256:abc', '--rationale', 'known-risk']))
-      .toEqual({ kind: 'accept', feature: 'review-rubrics', child: '2', lapId: 'lap-current', findingId: 'sha256:abc', rationale: 'known-risk' });
-    expect(detectBuildReviewAcceptCommand(['node', 'conduct', 'build-review', 'accept', '--feature', 'review-rubrics', '--lap', 'lap-current', '--finding', 'sha256:abc', '--rationale', 'risk', '--operator', 'forged'])).toBeNull();
-    expect(detectBuildReviewAcceptCommand(['node', 'conduct', 'build-review', 'accept', '--feature', 'review-rubrics', '--lap', 'lap-current', '--child', '2', '--finding', 'sha256:abc', '--rationale', 'risk'])).toBeNull();
-    expect(detectBuildReviewAcceptCommand(['node', 'conduct', 'build-review', 'accept', '--feature', 'review-rubrics', '--child', '2', '--child', '3', '--lap', 'lap-current', '--finding', 'sha256:abc', '--rationale', 'risk'])).toBeNull();
+    expect(
+      detectBuildReviewAcceptCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'accept',
+        '--feature',
+        'review-rubrics',
+        '--lap',
+        'lap-current',
+        '--finding',
+        'sha256:abc',
+        '--rationale',
+        'known risk',
+      ]),
+    ).toEqual({
+      kind: 'accept',
+      feature: 'review-rubrics',
+      lapId: 'lap-current',
+      findingId: 'sha256:abc',
+      rationale: 'known risk',
+    });
+    expect(
+      detectBuildReviewAcceptCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'accept',
+        '--feature',
+        'review-rubrics',
+        '--child',
+        '2',
+        '--lap',
+        'lap-current',
+        '--finding',
+        'sha256:abc',
+        '--rationale',
+        'known-risk',
+      ]),
+    ).toEqual({
+      kind: 'accept',
+      feature: 'review-rubrics',
+      child: '2',
+      lapId: 'lap-current',
+      findingId: 'sha256:abc',
+      rationale: 'known-risk',
+    });
+    expect(
+      detectBuildReviewAcceptCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'accept',
+        '--feature',
+        'review-rubrics',
+        '--lap',
+        'lap-current',
+        '--finding',
+        'sha256:abc',
+        '--rationale',
+        'risk',
+        '--operator',
+        'forged',
+      ]),
+    ).toBeNull();
+    expect(
+      detectBuildReviewAcceptCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'accept',
+        '--feature',
+        'review-rubrics',
+        '--lap',
+        'lap-current',
+        '--child',
+        '2',
+        '--finding',
+        'sha256:abc',
+        '--rationale',
+        'risk',
+      ]),
+    ).toBeNull();
+    expect(
+      detectBuildReviewAcceptCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'accept',
+        '--feature',
+        'review-rubrics',
+        '--child',
+        '2',
+        '--child',
+        '3',
+        '--lap',
+        'lap-current',
+        '--finding',
+        'sha256:abc',
+        '--rationale',
+        'risk',
+      ]),
+    ).toBeNull();
   });
   it('documents the child scope on build-review accept', () => {
     // Covers: task:5
@@ -142,27 +247,128 @@ describe('CLI', () => {
     expect(accept?.helpInformation()).toContain('--child <child>');
   });
   it('requires the closed reduced-coverage command grammar without a caller-supplied cause', () => {
-    expect(detectBuildReviewRecordReducedCoverageCommand([
-      'node', 'conduct', 'build-review', 'record-reduced-coverage', '--feature', 'review-rubrics', '--lap', 'lap-current', '--rubric', 'rootCause', '--rationale', 'known provider risk',
-    ])).toEqual({ kind: 'record-reduced-coverage', feature: 'review-rubrics', lapId: 'lap-current', rubric: 'rootCause', rationale: 'known provider risk' });
-    expect(detectBuildReviewRecordReducedCoverageCommand([
-      'node', 'conduct', 'build-review', 'record-reduced-coverage', '--feature', 'review-rubrics', '--lap', 'lap-current', '--rubric', 'rootCause', '--rationale', 'risk', '--reason', 'provider-error',
-    ])).toBeNull();
-    expect(detectBuildReviewRecordReducedCoverageCommand([
-      'node', 'conduct', 'build-review', 'record-reduced-coverage', '--feature', 'review-rubrics', '--lap', 'lap-current', '--rubric', 'unknown', '--rationale', 'risk',
-    ])).toMatchObject({ kind: 'record-reduced-coverage', rubric: 'unknown' });
+    expect(
+      detectBuildReviewRecordReducedCoverageCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'record-reduced-coverage',
+        '--feature',
+        'review-rubrics',
+        '--lap',
+        'lap-current',
+        '--rubric',
+        'rootCause',
+        '--rationale',
+        'known provider risk',
+      ]),
+    ).toEqual({
+      kind: 'record-reduced-coverage',
+      feature: 'review-rubrics',
+      lapId: 'lap-current',
+      rubric: 'rootCause',
+      rationale: 'known provider risk',
+    });
+    expect(
+      detectBuildReviewRecordReducedCoverageCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'record-reduced-coverage',
+        '--feature',
+        'review-rubrics',
+        '--lap',
+        'lap-current',
+        '--rubric',
+        'rootCause',
+        '--rationale',
+        'risk',
+        '--reason',
+        'provider-error',
+      ]),
+    ).toBeNull();
+    expect(
+      detectBuildReviewRecordReducedCoverageCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'record-reduced-coverage',
+        '--feature',
+        'review-rubrics',
+        '--lap',
+        'lap-current',
+        '--rubric',
+        'unknown',
+        '--rationale',
+        'risk',
+      ]),
+    ).toMatchObject({ kind: 'record-reduced-coverage', rubric: 'unknown' });
   });
   it('accepts --child only between --feature and --lap for reduced coverage', () => {
     // Covers: task:1
-    expect(detectBuildReviewRecordReducedCoverageCommand([
-      'node', 'conduct', 'build-review', 'record-reduced-coverage', '--feature', 'review-rubrics', '--child', '2', '--lap', 'lap-current', '--rubric', 'testQuality', '--rationale', 'risk',
-    ])).toEqual({ kind: 'record-reduced-coverage', feature: 'review-rubrics', child: '2', lapId: 'lap-current', rubric: 'testQuality', rationale: 'risk' });
-    expect(detectBuildReviewRecordReducedCoverageCommand([
-      'node', 'conduct', 'build-review', 'record-reduced-coverage', '--feature', 'review-rubrics', '--lap', 'lap-current', '--child', '2', '--rubric', 'testQuality', '--rationale', 'risk',
-    ])).toBeNull();
-    expect(detectBuildReviewRecordReducedCoverageCommand([
-      'node', 'conduct', 'build-review', 'record-reduced-coverage', '--feature', 'review-rubrics', '--child', '2', '--child', '3', '--lap', 'lap-current', '--rubric', 'testQuality', '--rationale', 'risk',
-    ])).toBeNull();
+    expect(
+      detectBuildReviewRecordReducedCoverageCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'record-reduced-coverage',
+        '--feature',
+        'review-rubrics',
+        '--child',
+        '2',
+        '--lap',
+        'lap-current',
+        '--rubric',
+        'testQuality',
+        '--rationale',
+        'risk',
+      ]),
+    ).toEqual({
+      kind: 'record-reduced-coverage',
+      feature: 'review-rubrics',
+      child: '2',
+      lapId: 'lap-current',
+      rubric: 'testQuality',
+      rationale: 'risk',
+    });
+    expect(
+      detectBuildReviewRecordReducedCoverageCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'record-reduced-coverage',
+        '--feature',
+        'review-rubrics',
+        '--lap',
+        'lap-current',
+        '--child',
+        '2',
+        '--rubric',
+        'testQuality',
+        '--rationale',
+        'risk',
+      ]),
+    ).toBeNull();
+    expect(
+      detectBuildReviewRecordReducedCoverageCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'record-reduced-coverage',
+        '--feature',
+        'review-rubrics',
+        '--child',
+        '2',
+        '--child',
+        '3',
+        '--lap',
+        'lap-current',
+        '--rubric',
+        'testQuality',
+        '--rationale',
+        'risk',
+      ]),
+    ).toBeNull();
   });
   it('documents the child scope on build-review reduced coverage', () => {
     // Covers: task:1
@@ -171,9 +377,28 @@ describe('CLI', () => {
     expect(reducedCoverage?.helpInformation()).toContain('--child <child>');
   });
   it('accepts the child-scoped resolve-case command rendered in build-review halts', () => {
-    expect(detectBuildReviewResolveCaseCommand([
-      'node', 'conduct', 'build-review', 'resolve-case', '--feature', 'review-rubrics', '--child', '2', '--case', 'case-open', '--rationale', 'known risk',
-    ])).toEqual({ kind: 'resolve-case', feature: 'review-rubrics', child: '2', caseId: 'case-open', rationale: 'known risk' });
+    expect(
+      detectBuildReviewResolveCaseCommand([
+        'node',
+        'conduct',
+        'build-review',
+        'resolve-case',
+        '--feature',
+        'review-rubrics',
+        '--child',
+        '2',
+        '--case',
+        'case-open',
+        '--rationale',
+        'known risk',
+      ]),
+    ).toEqual({
+      kind: 'resolve-case',
+      feature: 'review-rubrics',
+      child: '2',
+      caseId: 'case-open',
+      rationale: 'known risk',
+    });
   });
   it('parses feature description as positional arg', () => {
     const opts = parseArgs(['node', 'conduct', 'URL shortener']);
@@ -320,9 +545,7 @@ describe('CLI', () => {
     });
 
     it('rejects an invalid --effort value', () => {
-      expect(() =>
-        parseArgs(['node', 'conduct', 'feature', '--effort', 'bogus']),
-      ).toThrow(/Invalid --effort/);
+      expect(() => parseArgs(['node', 'conduct', 'feature', '--effort', 'bogus'])).toThrow(/Invalid --effort/);
     });
 
     it('--help documents --effort', () => {
@@ -491,13 +714,13 @@ describe('CLI', () => {
 
     it('declares every formerly undeclared pre-dispatch top-level command as hidden', () => {
       const commands = createProgram().commands;
-      const declaredHiddenCommands = [...new Set(
-        PRE_DISPATCH_COMMANDS
-          .map(({ commandPath }) => commandPath[0])
-          .filter((name) => !VISIBLE_PRE_DISPATCH_COMMANDS.includes(
-            name as (typeof VISIBLE_PRE_DISPATCH_COMMANDS)[number],
-          )),
-      )].sort();
+      const declaredHiddenCommands = [
+        ...new Set(
+          PRE_DISPATCH_COMMANDS.map(({ commandPath }) => commandPath[0]).filter(
+            (name) => !VISIBLE_PRE_DISPATCH_COMMANDS.includes(name as (typeof VISIBLE_PRE_DISPATCH_COMMANDS)[number]),
+          ),
+        ),
+      ].sort();
       expect(declaredHiddenCommands).toEqual([...HIDDEN_PRE_DISPATCH_COMMANDS].sort());
       for (const name of HIDDEN_PRE_DISPATCH_COMMANDS) {
         expect(commanderInternals(commands.find((command) => command.name() === name))?._hidden, name).toBe(true);
@@ -632,7 +855,8 @@ describe('CLI', () => {
         await writeFile(siblingLedger, '{"type":"pipeline_closeout_started","obligation":"evaluator","ts":10}\n');
         await writeFile(canonicalLedger, '{"type":"step_started","step":"build","index":0}\n');
         const [siblingBefore, canonicalBefore] = await Promise.all([
-          readFile(siblingLedger, 'utf8'), readFile(canonicalLedger, 'utf8'),
+          readFile(siblingLedger, 'utf8'),
+          readFile(canonicalLedger, 'utf8'),
         ]);
 
         const result = await execa(
@@ -644,8 +868,9 @@ describe('CLI', () => {
         expect(result.exitCode).not.toBe(0);
         expect(result.all).toContain("error: unknown command 'closeout-event'");
         expect(result.all).not.toMatch(/uncaught|TypeError|ReferenceError/i);
-        await expect(Promise.all([readFile(siblingLedger, 'utf8'), readFile(canonicalLedger, 'utf8')]))
-          .resolves.toEqual([siblingBefore, canonicalBefore]);
+        await expect(
+          Promise.all([readFile(siblingLedger, 'utf8'), readFile(canonicalLedger, 'utf8')]),
+        ).resolves.toEqual([siblingBefore, canonicalBefore]);
       } finally {
         await rm(projectRoot, { recursive: true, force: true });
       }
@@ -670,11 +895,10 @@ describe('CLI', () => {
     });
 
     it('names a bare unknown command while preserving bare-feature guidance', async () => {
-      const invoke = (args: string[]) => execa(
-        process.execPath,
-        ['--import', 'tsx', join(process.cwd(), 'src', 'index.ts'), ...args],
-        { reject: false },
-      );
+      const invoke = (args: string[]) =>
+        execa(process.execPath, ['--import', 'tsx', join(process.cwd(), 'src', 'index.ts'), ...args], {
+          reject: false,
+        });
 
       const unknownCommand = await invoke(['deploy']);
       expect(unknownCommand.exitCode).toBe(1);

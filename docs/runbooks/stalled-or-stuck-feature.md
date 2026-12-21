@@ -1878,6 +1878,11 @@ routes the refusals to BUILD rework instead of re-halting (see
 [gates](../explanation/gates.md#prd_audits-grades-and-routing)). It halts again as “refused — rework
 required” when any finding is still `pending` or the rework cannot be planned or charged.
 
+A finding that [explicit policy](../explanation/gates.md#explicit-policy-decisions) decided is recorded
+in `accepted-widenings.json` as `ai-conductor-policy-engine` before the halt. To reverse it, run
+[`ai-conductor prd-policy-revise`](../reference/cli.md#ai-conductor-prd-policy-revise); do not edit or
+delete the recorded history.
+
 Keep the offered criterion and summary unchanged, including when a revision refers to an older
 report number or wording. Only the decision and rationale are editable.
 

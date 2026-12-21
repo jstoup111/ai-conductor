@@ -10,6 +10,7 @@ export {
   detectDoneWhenAcceptCommand,
   detectHaltClearCommand,
   detectKickbackBudgetCommand,
+  detectPrdPolicyReviseCommand,
   type CLIOptions,
 } from './cli.js';
 export { runShipmentReconcileAction } from './engine/shipment-reconcile-action.js';
@@ -93,6 +94,7 @@ import {
   dispatchDecideGrantCommand,
   detectHaltClearCommand,
   detectKickbackBudgetCommand,
+  detectPrdPolicyReviseCommand,
   detectStackLandCommand,
   detectStackRoundsCommand,
   dispatchStackRoundsIfDetected,
@@ -111,6 +113,7 @@ import {
 } from './cli.js';
 import { routeSubcommandHelp } from './cli-pre-dispatch.js';
 import { dispatchKickbackBudgetCommand } from './engine/kickback-budget-cli.js';
+import { dispatchPrdPolicyReviseCommand } from './engine/prd-policy-revise-cli.js';
 import { dispatchStackLandCommand } from './engine/stack-land-cli.js';
 import * as stackRoundsCli from './engine/stack-rounds-cli.js';
 import { dispatchStackOwnersCommand } from './engine/stack-owners-cli.js';
@@ -966,6 +969,12 @@ async function dispatchCliCommand(): Promise<void> {
   if (kickbackBudgetDiagnostic !== undefined) {
     process.stderr.write(`${kickbackBudgetDiagnostic}\n`);
     process.exitCode = 1;
+    return;
+  }
+
+  const prdPolicyReviseCmd = detectPrdPolicyReviseCommand(process.argv);
+  if (prdPolicyReviseCmd) {
+    process.exitCode = await dispatchPrdPolicyReviseCommand(prdPolicyReviseCmd);
     return;
   }
 
@@ -2040,7 +2049,7 @@ async function dispatchCliCommand(): Promise<void> {
       verifyArtifacts: true,
       onCheckpoint: (s) => promptHost.checkpoint(s),
       onNavigate: (steps) => promptHost.navigate(steps),
-      onReviewArtifacts: (s, files) => promptHost.reviewArtifacts(s, files),
+      onReviewArtifacts: (s, files, onApprovedArtifact) => promptHost.reviewArtifacts(s, files, onApprovedArtifact),
       onRecovery: (s, isGating) => promptHost.recovery(s, isGating),
       onComplexityAssessment: (r) => promptHost.complexityAssessment(r),
     });
