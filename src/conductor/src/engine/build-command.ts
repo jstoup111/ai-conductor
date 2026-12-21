@@ -1,4 +1,5 @@
 import { execa } from 'execa';
+import { lstat } from 'node:fs/promises';
 
 import type { BuildCommandEntry } from './config.js';
 import { executeFullSuite, type FullSuiteCommandRunner } from './full-suite-executor.js';
@@ -10,6 +11,7 @@ import {
 } from './build-command-guard.js';
 import { commitEngineChange } from './guarded-engine-commit.js';
 import type { ChildId } from './child-context.js';
+import { isProtectedArtifactPath } from './protected-artifact-seal.js';
 
 export type BuildCommandOutcome =
   | { readonly kind: 'unchanged'; readonly name: string }
@@ -78,6 +80,20 @@ async function regularFilePaths(root: string, paths: readonly string[]): Promise
   });
 }
 
+async function admittedContent(
+  root: string,
+  paths: readonly string[],
+): Promise<readonly { readonly path: string; readonly mode: string; readonly blob: string }[] | undefined> {
+  const content = await Promise.all(
+    paths.map(async (path) => {
+      const [stat, blob] = await Promise.all([lstat(`${root}/${path}`), git(root, ['hash-object', '--', path])]);
+      if (!stat.isFile() || blob.exitCode !== 0 || !blob.stdout.trim()) return undefined;
+      return { path, mode: stat.mode & 0o111 ? '100755' : '100644', blob: blob.stdout.trim() };
+    }),
+  );
+  return content.every((entry) => entry !== undefined) ? content : undefined;
+}
+
 /** Commands can only commit content in the feature surface frozen before they ran. */
 async function admittedPaths(root: string, allowed: readonly string[]): Promise<readonly string[] | undefined> {
   // Porcelain v1 records are deliberately not rename-folded: an untracked,
@@ -88,6 +104,8 @@ async function admittedPaths(root: string, allowed: readonly string[]): Promise<
   const records = status.stdout.split('\0').filter(Boolean);
   if (records.some((record) => !record.startsWith(' M '))) return undefined;
   const visible = records.map((record) => record.slice(3));
+  if (visible.some((path) => path === '.pipeline' || path.startsWith('.pipeline/') || isProtectedArtifactPath(path)))
+    return undefined;
   if (visible.some((path) => !allowed.includes(path))) return undefined;
   // ` M` alone does not distinguish a content edit from a mode-only edit.
   // The scoped command contract admits regular-file bytes only; summary output
@@ -126,7 +144,16 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       options.child === undefined
         ? {}
         : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
-    )) ?? { base: '', paths: [] };
+    ));
+    if (scope === undefined) {
+      return settle({
+        kind: 'failed',
+        name: entry.name,
+        reason: 'feature scope is indeterminate',
+        output: '',
+        retained: false,
+      });
+    }
     const expectedHead = await git(options.projectRoot, ['rev-parse', '--verify', 'HEAD']);
     const branch = await git(options.projectRoot, ['branch', '--show-current']);
     if (branch.exitCode !== 0 || !branch.stdout || expectedHead.exitCode !== 0 || !expectedHead.stdout) {
@@ -159,6 +186,19 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
             : 'command writer guard is already retained',
         output: '',
         retained: claimed.kind !== 'claim-failed',
+      });
+    }
+    // Claiming serializes writers, but does not make pre-existing work command
+    // output. Re-prove the frozen revision and pristine index/worktree at the
+    // last point before the runner can spawn.
+    if (!(await clean(options.projectRoot)) || !(await frozenRevision())) {
+      const released = await release(options.guardPath, owner, claimed.record);
+      return settle({
+        kind: 'failed',
+        name: entry.name,
+        reason: !(await frozenRevision()) ? 'feature revision changed before command start' : 'feature worktree is not clean before command start',
+        output: '',
+        retained: !released,
       });
     }
     const result = await executeFullSuite({
@@ -212,7 +252,8 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       });
     }
     const paths = await admittedPaths(options.projectRoot, scope.paths);
-    if (!paths || !(await regularFilePaths(options.projectRoot, paths)))
+    const content = paths === undefined ? undefined : await admittedContent(options.projectRoot, paths);
+    if (!paths || !content || !(await regularFilePaths(options.projectRoot, paths)))
       return settle({
         kind: 'failed',
         name: entry.name,
@@ -228,6 +269,25 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         output: '',
         retained: true,
       });
+    const resolvedAfter = await resolveBuildCommandScope(
+      async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
+      options.child === undefined
+        ? {}
+        : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
+    );
+    if (
+      resolvedAfter === undefined ||
+      resolvedAfter.base !== scope.base ||
+      resolvedAfter.paths.length !== scope.paths.length ||
+      resolvedAfter.paths.some((path, index) => path !== scope.paths[index])
+    )
+      return settle({
+        kind: 'failed',
+        name: entry.name,
+        reason: 'feature scope changed during command execution',
+        output: '',
+        retained: true,
+      });
     const written = await commitEngineChange({
       worktree: options.projectRoot,
       slug: options.slug,
@@ -235,6 +295,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       message: `chore(build): apply ${entry.name}`,
       expectedHead: expectedHead.stdout.trim(),
       expectedBranch: branch.stdout.trim(),
+      expectedContent: content,
     });
     if (written.kind !== 'written')
       return settle({

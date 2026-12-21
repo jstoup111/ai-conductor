@@ -28,6 +28,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
+async function prepareScope(root: string) {
+  const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+  await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+  await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+  await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+}
+
 describe('build command guard', () => {
   // Covers: S1.3, task:3
   it('Preserve skill routing', async () => {
@@ -37,6 +44,7 @@ describe('build command guard', () => {
     await writeFile(join(root, 'base.txt'), 'base\n');
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
     const order = join(root, '..', `build-command-routing-${Date.now()}`);
     roots.push(order);
     const events = new ConductorEventEmitter();
@@ -101,6 +109,7 @@ describe('build command guard', () => {
     await writeFile(join(root, 'base.txt'), 'base\n');
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
     const order = join(root, '..', `build-command-failed-validation-${Date.now()}`);
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
@@ -127,6 +136,7 @@ describe('build command guard', () => {
     await writeFile(join(root, 'base.txt'), 'base\n');
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
     const seen: string[] = [];
     const lines = Array.from({ length: 50 }, (_, index) => String(index)).join('\n');
     const failed = await runBuildCommands({
@@ -155,6 +165,7 @@ describe('build command guard', () => {
     await writeFile(join(root, 'base.txt'), 'base\n');
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
     const guard = join(root, '.git', 'command-guard.json');
     const seen: string[] = [];
     const outcomes: string[] = [];
@@ -197,6 +208,7 @@ describe('build command guard', () => {
     await writeFile(join(root, 'base.txt'), 'base\n');
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
     const guard = join(root, '.git', 'command-guard.json');
     const unchanged = await runBuildCommands({
       projectRoot: root,
@@ -206,13 +218,15 @@ describe('build command guard', () => {
       runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
     });
     expect(unchanged).toBeNull();
-    await writeFile(join(root, 'unapproved.txt'), 'visible edit');
     const refused = await runBuildCommands({
       projectRoot: root,
       guardPath: guard,
       slug: 'feature',
       entries: [{ name: 'edit', command: 'true', timeoutSeconds: 1, commit: false }],
-      runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+      runner: async () => {
+        await writeFile(join(root, 'unapproved.txt'), 'visible edit');
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
     });
     expect(refused).toMatchObject({
       kind: 'failed',
@@ -229,6 +243,7 @@ describe('build command guard', () => {
     await writeFile(join(root, 'base.txt'), 'base\n');
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
     const guard = join(root, '.git', 'command-guard.json');
     let launches = 0;
     let releaseRunner!: () => void;
@@ -267,6 +282,7 @@ describe('build command guard', () => {
     await writeFile(join(root, 'base.txt'), 'base\n');
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
     const guard = join(root, '.git', 'command-guard.json');
     const result = await runBuildCommands({
       projectRoot: root,
@@ -291,14 +307,17 @@ describe('build command guard', () => {
     await writeFile(join(root, 'tracked.txt'), 'feature surface\n');
     await execa('git', ['add', 'tracked.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'feature surface'], { cwd: root });
-    await writeFile(join(root, 'tracked.txt'), 'command candidate\n');
-    await writeFile(join(root, 'outside.txt'), 'untracked companion\n');
+    await prepareScope(root);
     const refused = await runBuildCommands({
       projectRoot: root,
       guardPath: join(root, '.git', 'command-guard.json'),
       slug: 'feature',
       entries: [{ name: 'commit', command: 'true', timeoutSeconds: 1, commit: true }],
-      runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+      runner: async () => {
+        await writeFile(join(root, 'tracked.txt'), 'command candidate\n');
+        await writeFile(join(root, 'outside.txt'), 'untracked companion\n');
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
     });
     expect(refused).toMatchObject({
       kind: 'failed',

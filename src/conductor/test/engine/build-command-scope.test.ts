@@ -1,6 +1,6 @@
 // Covers: S5.1
-import { afterEach, describe, expect, it } from 'vitest';
-import { chmod, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chmod, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -22,7 +22,11 @@ async function featureRepo() {
   roots.push(root);
   await initTestRepo(root);
   await writeFile(join(root, 'tracked.txt'), 'base\n');
-  await execa('git', ['add', 'tracked.txt'], { cwd: root });
+  await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+  await mkdir(join(root, '.pipeline'), { recursive: true });
+  await writeFile(join(root, '.docs', 'plans', 'feature.md'), 'base\n');
+  await writeFile(join(root, '.pipeline', 'state.json'), 'base\n');
+  await execa('git', ['add', 'tracked.txt', '.docs/plans/feature.md', '.pipeline/state.json'], { cwd: root });
   await execa('git', ['commit', '-m', 'base'], { cwd: root });
   const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
   await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
@@ -30,7 +34,9 @@ async function featureRepo() {
   await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
   await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
   await writeFile(join(root, 'tracked.txt'), 'feature\n');
-  await execa('git', ['add', 'tracked.txt'], { cwd: root });
+  await writeFile(join(root, '.docs/plans/feature.md'), 'feature\n');
+  await writeFile(join(root, '.pipeline/state.json'), 'feature\n');
+  await execa('git', ['add', 'tracked.txt', '.docs/plans/feature.md', '.pipeline/state.json'], { cwd: root });
   await execa('git', ['commit', '-m', 'feature surface'], { cwd: root });
   return root;
 }
@@ -53,14 +59,31 @@ describe('build command scope', () => {
     expect(calls).toContainEqual(['diff', '--name-only', '-z', '--diff-filter=ACMRT', 'abc1234', 'HEAD']);
   });
 
+  it('refuses an indeterminate feature scope before starting the runner', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-unknown-base-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const runner = vi.fn();
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [{ name: 'unknown-base', command: 'true', timeoutSeconds: 1, commit: true }],
+      runner,
+    });
+    expect(result).toMatchObject({ kind: 'failed', reason: 'feature scope is indeterminate', retained: false });
+    expect(runner).not.toHaveBeenCalled();
+  });
+
   // Covers: S4.1
   describe('build command commits', () =>
     it('Write approved results', async () => {
       const root = await featureRepo();
       const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      const guard = join(root, '.git', 'command-guard.json');
       const result = await runBuildCommands({
         projectRoot: root,
-        guardPath: join(root, '.git', 'command-guard.json'),
+        guardPath: guard,
         slug: 'feature',
         entries: [{ name: 'format', command: 'format', timeoutSeconds: 1, commit: true }],
         runner: async () => {
@@ -143,7 +166,8 @@ describe('build command scope', () => {
       [
         'protected',
         async (root: string) => {
-          await writeFile(join(root, '.pipeline-state'), 'x');
+          await writeFile(join(root, '.docs/plans/feature.md'), 'protected edit\n');
+          await writeFile(join(root, '.pipeline/state.json'), 'run-state edit\n');
         },
       ],
       [
@@ -178,15 +202,18 @@ describe('build command scope', () => {
       ],
     ])('Reject mixed edits', async (_kind, mix) => {
       const root = await featureRepo();
-      await writeFile(join(root, 'tracked.txt'), 'candidate\n');
-      await mix(root);
       const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      const guard = join(root, '.git', 'command-guard.json');
       const result = await runBuildCommands({
         projectRoot: root,
-        guardPath: join(root, '.git', 'command-guard.json'),
+        guardPath: guard,
         slug: 'feature',
         entries: [{ name: 'commit', command: 'commit', timeoutSeconds: 1, commit: true }],
-        runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+        runner: async () => {
+          await writeFile(join(root, 'tracked.txt'), 'candidate\n');
+          await mix(root);
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
       });
       expect(result).toMatchObject({
         kind: 'failed',
@@ -197,6 +224,15 @@ describe('build command scope', () => {
       await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
         stdout: _kind === 'staged' ? 'tracked.txt' : '',
       });
+      if (_kind === 'protected') {
+        await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
+          stdout: expect.stringContaining('.docs/plans/feature.md'),
+        });
+        await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
+          stdout: expect.stringContaining('.pipeline/state.json'),
+        });
+      }
+      await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
     }));
 
   // Covers: S5.3, task:13

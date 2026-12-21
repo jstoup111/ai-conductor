@@ -14419,6 +14419,39 @@ export class Conductor {
               }
             }
 
+            // A retained command guard is durable write authority, not command
+            // configuration. Refuse before every BUILD provider dispatch so a
+            // restart, a removed command declaration, or a retry can never ask
+            // an agent to overwrite or commit interrupted command output.
+            if (step.name === 'build') {
+              const guardPath = await resolveBuildCommandGuardPath(this.projectRoot, makeGitRunner(this.projectRoot));
+              if (guardPath.kind === 'resolved') {
+                const inspection = await inspectBuildCommandGuard(guardPath.path);
+                const guardReason = retainedBuildCommandGuardReason(inspection);
+                if (guardReason !== undefined) {
+                  const haltReason =
+                    `BUILD dispatch refused: ${guardReason}. Preserve the edits, inspect the worktree, stop any residual writer, then clear the halt with operator authorization.`;
+                  await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                  await this.recordStepRefusal(state, step.name, 'needs-human', haltReason, serialExecutionContext);
+                  await this.persistPendingStateChanges(state, 'persist conductor transition');
+                  await this.emitLoopHalt(haltReason, await this.surfaceRemediationPr(haltReason));
+                  process.off('SIGINT', sigintHandler);
+                  process.off('SIGTERM', sigterm);
+                  return;
+                }
+              } else if (buildCommandEntries(this.config).length > 0) {
+                const haltReason =
+                  `BUILD dispatch refused: command writer guard path is unavailable (${guardPath.reason}). Inspect the worktree and clear the halt with operator authorization.`;
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.recordStepRefusal(state, step.name, 'needs-human', haltReason, serialExecutionContext);
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                await this.emitLoopHalt(haltReason, await this.surfaceRemediationPr(haltReason));
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
+            }
+
             // #188 retry-as-escalation: recompute the per-attempt (model, effort)
             // as a pure function of the 1-based `attempt`. Attempt 1 returns the
             // base; attempt 2 bumps effort; attempt 3+ bumps the model tier. It

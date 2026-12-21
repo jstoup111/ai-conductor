@@ -16,5 +16,8 @@ export async function resolveBuildCommandScope(
   const result = await git(['diff', '--name-only', '-z', '--diff-filter=ACMRT', base, 'HEAD']);
   if (result.exitCode !== 0) return undefined;
   const paths = result.stdout.split('\0').filter(Boolean);
-  return paths.length > 0 ? { base, paths } : undefined;
+  // An empty, resolved feature surface is meaningful: idempotent commands may
+  // run, but any edit they produce is refused by command admission. `undefined`
+  // is reserved for an indeterminate base or failed diff and must fail closed.
+  return { base, paths };
 }
