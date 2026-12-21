@@ -70,7 +70,7 @@ describe('stacked FINISH publication (sweep G4)', () => {
         if (args[0] === 'remote') return { stdout: 'origin\n' };
         if (args[0] === 'rev-list') return { stdout: '3\n' };
         if (args[0] === 'rev-parse') return { stdout: `${remoteTip}\n` };
-        if (args[0] === 'for-each-ref') {
+        if (args[0] === 'for-each-ref' && args.at(-1) === 'refs/heads/') {
           return { stdout: 'refs/heads/feat/c1/demo\nrefs/heads/feat/c2/demo\nrefs/heads/feat/daemon-demo\n' };
         }
         if (args[0] === 'push') {
