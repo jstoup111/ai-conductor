@@ -70,7 +70,9 @@ async function regularFilePaths(root: string, paths: readonly string[]): Promise
       .split('\0')
       .filter(Boolean)
       .map((entry) => {
-        const [metadata, path] = entry.split('\t');
+        const tab = entry.indexOf('\t');
+        const metadata = entry.slice(0, tab);
+        const path = entry.slice(tab + 1);
         return [path, metadata.split(' ')[0]] as const;
       }),
   );

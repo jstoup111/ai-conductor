@@ -55,11 +55,17 @@ async function stagedEntries(
   env: NodeJS.ProcessEnv,
   paths: readonly string[],
 ): Promise<Map<string, { mode: string; blob: string }> | undefined> {
-  const listed = await execa('git', ['ls-files', '-s', '-z', '--', ...paths], { cwd, env, reject: false });
+  const listed = await execa('git', ['--literal-pathspecs', 'ls-files', '-s', '-z', '--', ...paths], {
+    cwd,
+    env,
+    reject: false,
+  });
   if (listed.exitCode !== 0) return undefined;
   const entries = new Map<string, { mode: string; blob: string }>();
   for (const record of listed.stdout.split('\0').filter(Boolean)) {
-    const [metadata, path] = record.split('\t');
+    const tab = record.indexOf('\t');
+    const metadata = record.slice(0, tab);
+    const path = record.slice(tab + 1);
     const [mode, blob] = metadata.split(' ');
     if (!path || !mode || !blob || entries.has(path)) return undefined;
     entries.set(path, { mode, blob });
@@ -224,7 +230,7 @@ export async function commitEngineChange(options: CommitEngineChangeOptions): Pr
         return { kind: 'failed', reason: 'published command commit did not match its admitted parent and tree' };
       }
     }
-    const updateIndex = await execa('git', ['add', '--', ...options.pathspec], {
+    const updateIndex = await execa('git', ['--literal-pathspecs', 'add', '--', ...options.pathspec], {
       cwd: options.worktree,
       reject: false,
     });

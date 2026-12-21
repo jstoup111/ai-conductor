@@ -24,7 +24,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function featureRepo() {
+async function featureRepo(extraBaseFiles: readonly string[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'build-command-scope-'));
   roots.push(root);
   await initTestRepo(root);
@@ -36,9 +36,14 @@ async function featureRepo() {
   await mkdir(join(root, '.pipeline'), { recursive: true });
   await writeFile(join(root, '.docs', 'plans', 'feature.md'), 'base\n');
   await writeFile(join(root, '.pipeline', 'state.json'), 'base\n');
-  await execa('git', ['add', 'tracked.txt', 'outside.txt', '.docs/plans/feature.md', '.pipeline/state.json'], {
-    cwd: root,
-  });
+  await Promise.all(extraBaseFiles.map((path) => writeFile(join(root, path), 'base sibling\n')));
+  await execa(
+    'git',
+    ['add', '--', 'tracked.txt', 'outside.txt', '.docs/plans/feature.md', '.pipeline/state.json', ...extraBaseFiles],
+    {
+      cwd: root,
+    },
+  );
   await execa('git', ['commit', '-m', 'base'], { cwd: root });
   const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
   await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
@@ -116,6 +121,39 @@ describe('build command scope', () => {
         stdout: expect.stringContaining('Task:'),
       });
     }));
+
+  // Covers: S4.1, task:8, task:12
+  it.each([
+    ['multiple tabs', 'eligible\twith\tmultiple-tabs.txt'],
+    ['glob characters', 'eligible-?.txt'],
+  ])('Write approved results: preserves an eligible filename with %s', async (_kind, filename) => {
+    const root = await featureRepo(filename.includes('?') ? ['eligible-x.txt'] : []);
+    await writeFile(join(root, filename), 'feature bytes\n');
+    await execa('git', ['--literal-pathspecs', 'add', '--', filename], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature special filename'], { cwd: root });
+    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [{ name: 'format', command: 'format', timeoutSeconds: 1, commit: true }],
+      runner: async () => {
+        await writeFile(join(root, filename), 'formatted special bytes\n');
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    expect(result).toBeNull();
+    await expect(execa('git', ['rev-parse', 'HEAD^'], { cwd: root })).resolves.toMatchObject({ stdout: before });
+    await expect(
+      execa('git', ['diff-tree', '--no-commit-id', '--name-only', '-z', '-r', 'HEAD'], { cwd: root }),
+    ).resolves.toMatchObject({ stdout: `${filename}\0` });
+    await expect(execa('git', ['show', `HEAD:${filename}`], { cwd: root })).resolves.toMatchObject({
+      stdout: 'formatted special bytes',
+    });
+    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+  });
 
   // Covers: S4.1, task:8
   it('Write approved results: retains inspectable output when pre-commit refuses', async () => {
