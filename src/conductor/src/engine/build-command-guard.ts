@@ -24,7 +24,8 @@ export type BuildCommandGuardInspection =
   | { kind: 'unreadable'; reason: string };
 
 /** A claim is acquired only by the call which created the durable record. */
-export type BuildCommandGuardClaim = BuildCommandGuardInspection | { kind: 'acquired'; record: BuildCommandGuardRecord };
+export type BuildCommandGuardClaim =
+  BuildCommandGuardInspection | { kind: 'acquired'; record: BuildCommandGuardRecord };
 
 function isRecord(value: unknown): value is BuildCommandGuardRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;

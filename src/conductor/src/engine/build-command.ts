@@ -101,17 +101,22 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     };
     // A clean feature still admits an idempotent/no-op command; any resulting
     // edit is refused because its frozen path set is empty.
-    const scope =
-      (await resolveBuildCommandScope(
-        async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
-        options.child === undefined
-          ? {}
-          : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
-      )) ?? { base: '', paths: [] };
+    const scope = (await resolveBuildCommandScope(
+      async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
+      options.child === undefined
+        ? {}
+        : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
+    )) ?? { base: '', paths: [] };
     const expectedHead = await git(options.projectRoot, ['rev-parse', '--verify', 'HEAD']);
     const branch = await git(options.projectRoot, ['branch', '--show-current']);
     if (branch.exitCode !== 0 || !branch.stdout || expectedHead.exitCode !== 0 || !expectedHead.stdout) {
-      return settle({ kind: 'failed', name: entry.name, reason: 'feature scope is unavailable', output: '', retained: true });
+      return settle({
+        kind: 'failed',
+        name: entry.name,
+        reason: 'feature scope is unavailable',
+        output: '',
+        retained: true,
+      });
     }
     // Recovery verifies that the original conductor has stopped before an
     // operator can clear a retained guard, so the owner must be a live PID.
@@ -153,7 +158,11 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     if (await clean(options.projectRoot)) {
       if (!(await unchangedRevision(options.projectRoot, branch.stdout.trim(), expectedHead.stdout.trim()))) {
         return settle({
-          kind: 'failed', name: entry.name, reason: 'command changed branch or HEAD', output: '', retained: true,
+          kind: 'failed',
+          name: entry.name,
+          reason: 'command changed branch or HEAD',
+          output: '',
+          retained: true,
         });
       }
       const outcome: BuildCommandOutcome = { kind: 'unchanged', name: entry.name };
@@ -214,7 +223,11 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       });
     if (!(await unchangedRevision(options.projectRoot, branch.stdout.trim(), written.sha)))
       return settle({
-        kind: 'failed', name: entry.name, reason: 'command changed branch or HEAD', output: '', retained: true,
+        kind: 'failed',
+        name: entry.name,
+        reason: 'command changed branch or HEAD',
+        output: '',
+        retained: true,
       });
     if (!(await release(options.guardPath, owner, claimed.record)))
       return settle({

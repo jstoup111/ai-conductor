@@ -326,6 +326,7 @@ describe('build command guard', () => {
       branch: 'feat/example',
       child: 1,
     });
+    if (second.kind !== 'retained') throw new Error(`expected retained guard, got ${second.kind}`);
     expect(second).toMatchObject({ kind: 'retained', record: { owner: 'owner-a' } });
     expect(retainedBuildCommandGuardReason(second)).toContain('owner-a');
     await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({

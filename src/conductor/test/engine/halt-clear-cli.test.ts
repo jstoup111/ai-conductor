@@ -178,10 +178,21 @@ describe('halt clear CLI', () => {
 
   it('retains the halt and guard when authorization introduces checkout dirt', async () => {
     const { root, slug, worktree } = await fixture();
-    const guardPath = (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })).stdout.trim();
+    const guardPath = (
+      await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })
+    ).stdout.trim();
     const guard = join(worktree, guardPath);
     await claimBuildCommandGuard(guard, { owner: 'writer', command: 'format', branch: 'feature' });
-    const command = detectHaltClearCommand(['node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'checked']);
+    const command = detectHaltClearCommand([
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'checked',
+    ]);
     await expect(
       dispatchHaltClearCommand(command!, {
         cwd: root,
