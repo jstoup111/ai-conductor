@@ -44,7 +44,7 @@ import {
 } from './stack-publication-record.js';
 import type { GitRunner as PublicationRecordGitRunner } from './rebase.js';
 import { leafBranchFor } from './feature-branch-identity.js';
-import { deferredLeafWork } from './routing/round-admission.js';
+import { deferredLeafWork, formatDeferredLeafWork } from './routing/round-admission.js';
 import { checkChildBodyPostconditions, renderChildBody, renderStackNavigation } from './stack-member-body.js';
 import { splitStoryBlocks } from './story-criteria.js';
 import { loadSliceTopology } from './slice-topology.js';
@@ -838,14 +838,11 @@ export async function assembleStack(input: {
   template?: string;
   events?: { emit(event: ConductorEvent): Promise<void> };
 }): Promise<void> {
-  // This is before retained-PR re-drafting and every other publication effect.
-  const leafWork = await deferredLeafWork(input.root, input.slug, { git: input.git });
+  // Defense in depth for direct assembly callers; the coordinator checks this
+  // before selecting any publication transition.
+  const leafWork = await deferredLeafWork(input.root, input.slug, { git: publicationRecordGit(input.git, input.root) });
   if (leafWork.kind !== 'none') {
-    const detail =
-      leafWork.kind === 'unreadable'
-        ? `unreadable routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${input.slug}/routes/`} (#3860)`
-        : `pending routed leaf placement: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
-    throw new StackPublicationHaltError('stack_tip_diverged', detail);
+    throw new StackPublicationHaltError('stack_tip_diverged', formatDeferredLeafWork(leafWork));
   }
   const leaf = repositoryAndNumber(input.leafUrl);
   if (!leaf || !input.operations) throw new Error('stack leaf retarget boundary unavailable');
@@ -1283,6 +1280,10 @@ async function establishChildPrs(input: {
   remoteGit?: typeof executeRemoteGit;
   events?: { emit(event: ConductorEvent): Promise<void> };
 }): Promise<void> {
+  const leafWork = await deferredLeafWork(input.root, input.slug, { git: publicationRecordGit(input.git, input.root) });
+  if (leafWork.kind !== 'none') {
+    throw new StackPublicationHaltError('stack_tip_diverged', formatDeferredLeafWork(leafWork));
+  }
   const leaf = repositoryAndNumber(input.leafUrl);
   if (!leaf || !input.operations || !input.remoteMutation)
     throw new Error('stack child publication boundary unavailable');
@@ -2263,6 +2264,16 @@ export function createProductionFinishPublicationCoordinator(
         },
         emit,
         effects: {
+          checkRoutedLeafWork: async () => {
+            if (!state.feature_desc) return;
+            if ((await resolveObservationChild()).kind === 'no-child') return;
+            const leafWork = await deferredLeafWork(deps.projectRoot, state.feature_desc, {
+              git: publicationRecordGit(deps.git, deps.projectRoot),
+            });
+            if (leafWork.kind !== 'none') {
+              throw new StackPublicationHaltError('stack_tip_diverged', formatDeferredLeafWork(leafWork));
+            }
+          },
           // Authoring is dispatched only when the engine itself observed an
           // unauthored body. The provider returns a handoff; the engine alone
           // re-splices, validates, and publishes it before re-observation

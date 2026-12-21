@@ -191,6 +191,40 @@ describe('routed work outstanding (real local Git)', () => {
 });
 
 describe('routed-round admission (real local Git)', () => {
+  // Covers: task:rem-prd-audit-R4.4
+  it('clears a settled leaf marker for its own host when an earlier host is also done', async () => {
+    const subject = await fixture();
+    try {
+      const created = await createRouteRecord(subject.repo, 'demo', {
+        ...input,
+        execution: 'leaf',
+        allocation: {
+          [c1]: { remTaskIds: [], blockBodies: [] },
+          [c2]: { remTaskIds: [], blockBodies: [] },
+          [c3]: { remTaskIds: [], blockBodies: [] },
+        },
+      });
+      if (created.kind !== 'created') throw new Error(created.kind);
+      await writeRecord(subject, openAudit(created.record, { [c1]: 'done', [c2]: 'pending', [c3]: 'done' }));
+      const markerBlob = (
+        await subject.git(['hash-object', '-w', '--stdin'], {
+          input: JSON.stringify({ host: c3, roundId: created.record.roundId, execution: 'leaf' }),
+        })
+      ).stdout.trim();
+      await subject.git(['update-ref', repairMarkerRefFor('demo'), markerBlob]);
+
+      await expect(reconcileRounds(subject.repo, 'demo')).resolves.not.toMatchObject({ kind: 'stalled' });
+      // The original host-3 marker is consumed; reconciliation then advances
+      // the pending host exactly once and installs its distinct marker.
+      await expect(readRepairMarker(subject.repo, 'demo')).resolves.toMatchObject({
+        kind: 'marker',
+        marker: { roundId: created.record.roundId, host: c2 },
+      });
+    } finally {
+      await rm(subject.repo, { recursive: true, force: true });
+    }
+  });
+
   it('admits a compatible leaf audit after reloading deferred leaf placement debt', async () => {
     const subject = await fixture();
     try {

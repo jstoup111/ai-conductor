@@ -2636,10 +2636,11 @@ describe('advanceFinishPublication PR identity', () => {
 
     await expect(
       advanceFinishPublication({ observe, effects: { dispatchJudgment, establishPr: draft.deps } }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       kind: 'publication_retry',
       transition: 'establish_pr',
       reason: 'draft_pr_failed',
+      detail: expect.stringContaining('could not open or resolve a draft PR'),
     });
 
     expect(observe).toHaveBeenCalledTimes(2);

@@ -292,6 +292,7 @@ import {
   admitRound,
   checkRoundAdmissionFence,
   deferredLeafWork,
+  formatDeferredLeafWork,
   diagnoseAffectedRounds,
   exitRoutedHostAndReconcile,
   recordRoundStall,
@@ -21137,10 +21138,7 @@ export class Conductor {
       // branch; a later remote-push fence cannot undo that local rewrite.
       const leafWork = await deferredLeafWork(this.projectRoot, stackSlug, { git });
       if (leafWork.kind !== 'none') {
-        const detail =
-          leafWork.kind === 'unreadable'
-            ? `routed leaf work is unreadable${leafWork.roundId ? ` for round ${leafWork.roundId}` : ''} (#3860)`
-            : `routed leaf work blocks finish rebase: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+        const detail = formatDeferredLeafWork(leafWork);
         return { success: false, output: detail };
       }
       const preflight = await this.stackPreflight({

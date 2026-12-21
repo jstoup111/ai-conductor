@@ -104,6 +104,20 @@ export async function deferredLeafWork(
 }
 
 /**
+ * Render the durable routed-work identity consistently at every finish fence.
+ * An unreadable record may have a round id or only the ref that could not be
+ * decoded; both are useful recovery identifiers.
+ */
+export function formatDeferredLeafWork(work: Exclude<DeferredLeafWork, { readonly kind: 'none' }>): string {
+  if (work.kind === 'unreadable') {
+    return `unreadable routed leaf work ${work.roundId ?? work.ref} (#3860)`;
+  }
+  return `round ${work.roundId} host ${work.host} owner ${work.owner} range ${work.base}${
+    work.kind === 'deferred' ? `..${work.tip}` : '..pending'
+  } (#3860)`;
+}
+
+/**
  * Reports routing work that must be reconciled before a whole-feature gate
  * starts. Marker precedence preserves the active host over the queue and
  * historical route records.
@@ -574,13 +588,15 @@ export async function reconcileRounds(
     // Replays can observe a settled/closed leaf record before the marker
     // deletion committed.  The marker is consumed only when it still names
     // this exact round and settled host; a successor is never touched.
-    const settledHost = Object.entries(stored.record.hosts).find(([, state]) => state === 'done');
+    const markerHostState =
+      marker.kind === 'marker' && marker.marker.roundId === id
+        ? stored.record.hosts[marker.marker.host as keyof typeof stored.record.hosts]
+        : undefined;
     if (
       stored.record.execution === 'leaf' &&
-      settledHost !== undefined &&
       marker.kind === 'marker' &&
       marker.marker.roundId === id &&
-      marker.marker.host === Number(settledHost[0])
+      markerHostState === 'done'
     ) {
       const cleared = await writeRoutingTransaction(worktree, slug, [{ kind: 'delete-marker', old: marker.blob }], {
         git,

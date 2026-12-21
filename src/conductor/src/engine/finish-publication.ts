@@ -1448,6 +1448,8 @@ export interface AdvanceFinishPublicationInput {
      * that already observed a stable identity never need this transition.
      */
     establishPr?: OpenShipDraftPrDeps;
+    /** Refuse all publication transitions while routed leaf work is unresolved. */
+    checkRoutedLeafWork?: () => Promise<void>;
     /**
      * Publish the immutable non-leaf closures and establish their chained
      * draft pull requests.  It is deliberately a single effect: the durable
@@ -1869,6 +1871,25 @@ async function advanceFinishPublicationUnreconciled(
     return { kind: 'human_required', reason: 'ambiguous_pr_identity' };
   }
 
+  // This is intentionally before transition selection: resumed publication
+  // may otherwise re-draft a retained PR, author prose, or write shipment
+  // state before assemble_stack reaches its historical guard.
+  if (input.effects.checkRoutedLeafWork) {
+    try {
+      await input.effects.checkRoutedLeafWork();
+    } catch (error) {
+      if (error instanceof StackPublicationHaltError) {
+        return { kind: 'human_required', reason: error.reason, detail: error.message };
+      }
+      return {
+        kind: 'publication_retry',
+        transition: nextFinishPublicationTransition(snapshot),
+        reason: 'publication_transition_failed',
+        detail: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
   // A changed native stack is terminal. Never route it through assembly,
   // which could turn an external change into another stack mutation.
   if (stackDimension(snapshot) === 'diverged') {
@@ -1902,6 +1923,7 @@ async function advanceFinishPublicationUnreconciled(
           kind: 'publication_retry',
           transition: 'establish_pr',
           reason: `draft_pr_${draftPr.outcome}`,
+          ...('reason' in draftPr ? { detail: draftPr.reason } : {}),
         };
       }
       if (draftPr.outcome === 'published' && input.effects.persistEstablishedPrUrl) {
