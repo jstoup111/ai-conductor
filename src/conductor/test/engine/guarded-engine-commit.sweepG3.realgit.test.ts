@@ -20,7 +20,8 @@ vi.mock('execa', async (importOriginal) => {
 const { execa } = await import('execa');
 const { commitEngineChange } = await import('../../src/engine/guarded-engine-commit.js');
 const { prepareWorktree } = await import('../../src/engine/worktree-prepare.js');
-const { createRestackJournal, journalRefFor, writeRestackJournalBlob } = await import('../../src/engine/restack/restack-journal.js');
+const { createRestackJournal, journalRefFor, writeRestackJournalBlob } =
+  await import('../../src/engine/restack/restack-journal.js');
 import type { RestackJournalDraft } from '../../src/engine/restack/restack-journal.js';
 import type { RestackOpId } from '../../src/engine/restack/restack-types.js';
 
@@ -62,7 +63,10 @@ async function fenceJournal(worktree: string, state: 'ready' | 'moved' | 'rollin
     opId: `sweep-fence-${state}` as RestackOpId,
     cause: 'feature-repair',
     committer: { name: 'Sweep', email: 'sweep@example.invalid', date: '2030-01-01T00:00:00Z' },
-    dirtyPaths: [], refs: [], ranges: [], children: [],
+    dirtyPaths: [],
+    refs: [],
+    ranges: [],
+    children: [],
   };
   const created = await createRestackJournal(worktree, 'demo', draft);
   if (created.kind !== 'created') throw new Error('journal was not created');
@@ -76,13 +80,16 @@ async function loggingHooks(root: string, worktree: string, extra: Record<string
   const log = join(root, 'hooks.log');
   await mkdir(hooks, { recursive: true });
   for (const name of ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit']) {
-    await writeFile(join(hooks, name), [
-      '#!/bin/sh',
-      `printf '%s index=%s head=%s\\n' ${name} "$GIT_INDEX_FILE" "$(git rev-parse HEAD)" >> '${log}'`,
-      extra[name] ?? '',
-      'exit 0',
-      '',
-    ].join('\n'));
+    await writeFile(
+      join(hooks, name),
+      [
+        '#!/bin/sh',
+        `printf '%s index=%s head=%s\\n' ${name} "$GIT_INDEX_FILE" "$(git rev-parse HEAD)" >> '${log}'`,
+        extra[name] ?? '',
+        'exit 0',
+        '',
+      ].join('\n'),
+    );
     await chmod(join(hooks, name), 0o755);
   }
   await git(worktree, ['config', 'core.hooksPath', hooks]);
@@ -91,10 +98,13 @@ async function loggingHooks(root: string, worktree: string, extra: Record<string
 
 async function hookLog(log: string): Promise<{ name: string; index: string; head: string }[]> {
   const text = await readFile(log, 'utf8').catch(() => '');
-  return text.split('\n').filter(Boolean).map((line) => {
-    const [name, index, head] = line.split(' ');
-    return { name, index: index.slice('index='.length), head: head.slice('head='.length) };
-  });
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [name, index, head] = line.split(' ');
+      return { name, index: index.slice('index='.length), head: head.slice('head='.length) };
+    });
 }
 
 function callIndex(predicate: (args: readonly string[]) => boolean): number {
@@ -111,7 +121,11 @@ describe('commitEngineChange sweep (real local Git)', () => {
       await writeFile(join(worktree, 'note.txt'), `fenced ${state}\n`);
 
       const result = await commitEngineChange({
-        worktree, slug: 'demo', pathspec: ['note.txt'], message: 'chore: fenced', noVerify: true,
+        worktree,
+        slug: 'demo',
+        pathspec: ['note.txt'],
+        message: 'chore: fenced',
+        noVerify: true,
       });
 
       expect(result, state).toMatchObject({ kind: 'refused' });
@@ -132,7 +146,11 @@ describe('commitEngineChange sweep (real local Git)', () => {
     gitCalls.length = 0;
 
     const result = await commitEngineChange({
-      worktree, slug: 'demo', pathspec: ['note.txt'], message: 'chore: engine note', noVerify: true,
+      worktree,
+      slug: 'demo',
+      pathspec: ['note.txt'],
+      message: 'chore: engine note',
+      noVerify: true,
     });
 
     expect(result).toMatchObject({ kind: 'written' });
@@ -140,7 +158,9 @@ describe('commitEngineChange sweep (real local Git)', () => {
     expect(head).not.toBe(before);
     expect(await git(worktree, ['rev-parse', 'HEAD^'])).toBe(before);
     // The commit carries only the site's own path.
-    expect((await git(worktree, ['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'])).split('\n')).toEqual(['note.txt']);
+    expect((await git(worktree, ['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'])).split('\n')).toEqual([
+      'note.txt',
+    ]);
     // The tree was built from a temporary index seeded from HEAD, not the worktree index.
     const seed = gitCalls.find((call) => call.args[0] === 'read-tree');
     const writeTree = gitCalls.find((call) => call.args[0] === 'write-tree');
@@ -177,15 +197,21 @@ describe('commitEngineChange sweep (real local Git)', () => {
       gitCalls.length = 0;
 
       const result = await commitEngineChange({
-        worktree, slug: 'demo', pathspec: ['note.txt'], message: 'chore: hooked', noVerify,
+        worktree,
+        slug: 'demo',
+        pathspec: ['note.txt'],
+        message: 'chore: hooked',
+        noVerify,
       });
 
       expect(result, `noVerify=${String(noVerify)}`).toMatchObject({ kind: 'written' });
       const head = await git(worktree, ['rev-parse', 'HEAD']);
       const entries = await hookLog(log);
-      expect(entries.map((entry) => entry.name)).toEqual(noVerify
-        ? ['prepare-commit-msg', 'post-commit']
-        : ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit']);
+      expect(entries.map((entry) => entry.name)).toEqual(
+        noVerify
+          ? ['prepare-commit-msg', 'post-commit']
+          : ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'],
+      );
       // Pre-commit hooks see the temporary index and the old HEAD; post-commit sees the moved HEAD.
       for (const entry of entries.filter((item) => item.name !== 'post-commit')) {
         expect(entry.index).not.toBe('');
@@ -195,9 +221,11 @@ describe('commitEngineChange sweep (real local Git)', () => {
       expect(entries.at(-1)).toMatchObject({ name: 'post-commit', head });
       // Hooks are run through `git hook run`, in the recorded order.
       const hookRuns = gitCalls.filter((call) => call.args[0] === 'hook').map((call) => call.args[3]);
-      expect(hookRuns).toEqual(noVerify
-        ? ['prepare-commit-msg', 'post-commit']
-        : ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit']);
+      expect(hookRuns).toEqual(
+        noVerify
+          ? ['prepare-commit-msg', 'post-commit']
+          : ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit'],
+      );
       // write-tree and commit-tree (signed) build the commit; update-ref CASes from the pre-staging HEAD.
       const headRead = callIndex((args) => args[0] === 'rev-parse' && args.includes('HEAD'));
       const seeded = callIndex((args) => args[0] === 'read-tree');
@@ -210,7 +238,12 @@ describe('commitEngineChange sweep (real local Git)', () => {
       expect(writeTree).toBeGreaterThan(callIndex((args) => args[0] === 'hook' && args[3] === 'prepare-commit-msg'));
       expect(commitTree).toBeGreaterThan(writeTree);
       expect(gitCalls[commitTree].args).toContain('-S');
-      expect(gitCalls[commitTree].args.slice(0, 4)).toEqual(['commit-tree', await git(worktree, ['rev-parse', 'HEAD^{tree}']), '-p', before]);
+      expect(gitCalls[commitTree].args.slice(0, 4)).toEqual([
+        'commit-tree',
+        await git(worktree, ['rev-parse', 'HEAD^{tree}']),
+        '-p',
+        before,
+      ]);
       expect(gitCalls[updateRef].args).toEqual(['update-ref', 'HEAD', head, before]);
       expect(postCommit).toBeGreaterThan(updateRef);
       await expect(execa('git', ['verify-commit', head], { cwd: worktree })).resolves.toMatchObject({ exitCode: 0 });
@@ -230,7 +263,11 @@ describe('commitEngineChange sweep (real local Git)', () => {
     gitCalls.length = 0;
 
     const result = await commitEngineChange({
-      worktree, slug: 'demo', pathspec: ['note.txt'], message: 'chore: raced', noVerify: true,
+      worktree,
+      slug: 'demo',
+      pathspec: ['note.txt'],
+      message: 'chore: raced',
+      noVerify: true,
     });
 
     expect(result).toMatchObject({ kind: 'refused' });
@@ -250,18 +287,20 @@ describe('commitEngineChange sweep (real local Git)', () => {
     const commonHooks = join(root, 'primary', '.git', 'hooks');
     const log = join(root, 'reference-transaction.log');
     await mkdir(commonHooks, { recursive: true });
-    await writeFile(join(commonHooks, 'reference-transaction'), [
-      '#!/bin/sh',
-      `{ echo "state=$1"; cat; } >> '${log}'`,
-      'exit 0',
-      '',
-    ].join('\n'));
+    await writeFile(
+      join(commonHooks, 'reference-transaction'),
+      ['#!/bin/sh', `{ echo "state=$1"; cat; } >> '${log}'`, 'exit 0', ''].join('\n'),
+    );
     await chmod(join(commonHooks, 'reference-transaction'), 0o755);
     const before = await git(worktree, ['rev-parse', 'HEAD']);
     await writeFile(join(worktree, 'note.txt'), 'through the installed hook\n');
 
     const result = await commitEngineChange({
-      worktree, slug: 'demo', pathspec: ['note.txt'], message: 'chore: hooked ref', noVerify: true,
+      worktree,
+      slug: 'demo',
+      pathspec: ['note.txt'],
+      message: 'chore: hooked ref',
+      noVerify: true,
     });
 
     expect(result).toMatchObject({ kind: 'written' });
