@@ -29,9 +29,7 @@ export type BuildCommandGuardClaim =
   | { kind: 'acquired'; record: BuildCommandGuardRecord }
   | { kind: 'claim-failed'; reason: string };
 
-export type BuildCommandGuardPath =
-  | { kind: 'resolved'; path: string }
-  | { kind: 'discovery-failed'; reason: string };
+export type BuildCommandGuardPath = { kind: 'resolved'; path: string } | { kind: 'discovery-failed'; reason: string };
 
 function isRecord(value: unknown): value is BuildCommandGuardRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -51,7 +49,10 @@ function isRecord(value: unknown): value is BuildCommandGuardRecord {
 }
 
 /** Resolve a worktree-local Git path rather than assuming `.git` is a directory. */
-export async function resolveBuildCommandGuardPath(projectRoot: string, git: GitRunner): Promise<BuildCommandGuardPath> {
+export async function resolveBuildCommandGuardPath(
+  projectRoot: string,
+  git: GitRunner,
+): Promise<BuildCommandGuardPath> {
   try {
     const result = await git(['rev-parse', '--git-path', GUARD_FILE], { cwd: projectRoot });
     const path = result.stdout.trim();

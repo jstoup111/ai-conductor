@@ -138,7 +138,8 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         retained: false,
       });
     }
-    const frozenRevision = () => unchangedRevision(options.projectRoot, branch.stdout.trim(), expectedHead.stdout.trim());
+    const frozenRevision = () =>
+      unchangedRevision(options.projectRoot, branch.stdout.trim(), expectedHead.stdout.trim());
     // Recovery verifies that the original conductor has stopped before an
     // operator can clear a retained guard, so the owner must be a live PID.
     const owner = String(process.pid);

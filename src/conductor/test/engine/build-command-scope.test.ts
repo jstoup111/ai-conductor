@@ -236,9 +236,15 @@ describe('build command scope', () => {
     });
 
     expect(result).toMatchObject({ kind: 'failed', reason: 'command changed branch or HEAD', retained: true });
-    await expect(execa('git', ['rev-parse', 'refs/heads/feature'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['rev-parse', 'refs/heads/other'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked.txt' });
+    await expect(execa('git', ['rev-parse', 'refs/heads/feature'], { cwd: root })).resolves.toMatchObject({
+      stdout: before,
+    });
+    await expect(execa('git', ['rev-parse', 'refs/heads/other'], { cwd: root })).resolves.toMatchObject({
+      stdout: before,
+    });
+    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'tracked.txt',
+    });
     await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
   });
 
@@ -262,10 +268,18 @@ describe('build command scope', () => {
       },
     });
 
-    expect(result).toMatchObject({ kind: 'failed', reason: 'command edits are outside the frozen feature scope', retained: true });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      reason: 'command edits are outside the frozen feature scope',
+      retained: true,
+    });
     await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: before });
-    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
-    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: 'tracked-link' });
+    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
+      stdout: '',
+    });
+    await expect(execa('git', ['diff', '--name-only'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'tracked-link',
+    });
     await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
   });
 });
