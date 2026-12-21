@@ -157,6 +157,30 @@ describe('build command guard', () => {
     expect(failed?.kind === 'failed' && failed.output.split('\n')).toHaveLength(40);
   });
 
+  // Covers: S2.2, task:4
+  it('refuses a dirty start before spawning the configured command', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-dirty-start-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'tracked.txt'), 'base\n');
+    await execa('git', ['add', 'tracked.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    await writeFile(join(root, 'tracked.txt'), 'dirty\n');
+    const runner = vi.fn();
+
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [{ name: 'format', command: 'format', timeoutSeconds: 1, commit: true }],
+      runner,
+    });
+
+    expect(result).toMatchObject({ kind: 'failed', reason: 'feature worktree is not clean before command start' });
+    expect(runner).not.toHaveBeenCalled();
+  });
+
   // Covers: S2.1, S2.2, S3.1, S3.2, S7.1, S7.2, S8.1, S8.2
   it('executes entries in order, publishes bounded outcomes, and stops on a clean failure', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-run-'));
@@ -453,7 +477,9 @@ describe('build command guard', () => {
 
     expect(run).not.toHaveBeenCalled();
     expect(retries).not.toHaveBeenCalled();
-    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
+      stdout: '',
+    });
     await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
   });
 

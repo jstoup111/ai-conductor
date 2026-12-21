@@ -14434,8 +14434,7 @@ export class Conductor {
                 const inspection = await inspectBuildCommandGuard(guardPath.path);
                 const guardReason = retainedBuildCommandGuardReason(inspection);
                 if (guardReason !== undefined) {
-                  const haltReason =
-                    `BUILD dispatch refused: ${guardReason}. Preserve the edits, inspect the worktree, stop any residual writer, then clear the halt with operator authorization.`;
+                  const haltReason = `BUILD dispatch refused: ${guardReason}. Preserve the edits, inspect the worktree, stop any residual writer, then clear the halt with operator authorization.`;
                   await this.writeHaltMarker(haltReason + '\n', 'needs-human');
                   await this.recordStepRefusal(state, step.name, 'needs-human', haltReason, serialExecutionContext);
                   await this.persistPendingStateChanges(state, 'persist conductor transition');
@@ -14445,8 +14444,7 @@ export class Conductor {
                   return;
                 }
               } else if (buildCommandEntries(this.config).length > 0) {
-                const haltReason =
-                  `BUILD dispatch refused: command writer guard path is unavailable (${guardPath.reason}). Inspect the worktree and clear the halt with operator authorization.`;
+                const haltReason = `BUILD dispatch refused: command writer guard path is unavailable (${guardPath.reason}). Inspect the worktree and clear the halt with operator authorization.`;
                 await this.writeHaltMarker(haltReason + '\n', 'needs-human');
                 await this.recordStepRefusal(state, step.name, 'needs-human', haltReason, serialExecutionContext);
                 await this.persistPendingStateChanges(state, 'persist conductor transition');

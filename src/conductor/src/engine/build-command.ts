@@ -139,12 +139,12 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     };
     // A clean feature still admits an idempotent/no-op command; any resulting
     // edit is refused because its frozen path set is empty.
-    const scope = (await resolveBuildCommandScope(
+    const scope = await resolveBuildCommandScope(
       async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
       options.child === undefined
         ? {}
         : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
-    ));
+    );
     if (scope === undefined) {
       return settle({
         kind: 'failed',
@@ -196,7 +196,9 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
       return settle({
         kind: 'failed',
         name: entry.name,
-        reason: !(await frozenRevision()) ? 'feature revision changed before command start' : 'feature worktree is not clean before command start',
+        reason: !(await frozenRevision())
+          ? 'feature revision changed before command start'
+          : 'feature worktree is not clean before command start',
         output: '',
         retained: !released,
       });
