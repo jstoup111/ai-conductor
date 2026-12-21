@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -105,5 +105,29 @@ describe('build command guard', () => {
     expect(reason).toContain('operator authorization');
     await expect(execa('test', ['-e', preCheck])).rejects.toThrow();
     await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained', record: { owner: 'interrupted' } });
+  });
+
+  // Covers: S6.2
+  it('Protect interrupted output: a restarted Conductor refuses a malformed guard without clearing it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-malformed-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const git = async (args: string[], options: { cwd?: string } = {}) => {
+      const result = await execa('git', args, { cwd: options.cwd ?? root });
+      return { stdout: result.stdout };
+    };
+    const guard = join(root, (await git(['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'])).stdout);
+    await writeFile(guard, '{not-json\n');
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      git,
+      config: {},
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain('indeterminate command writer guard');
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'malformed' });
   });
 });
