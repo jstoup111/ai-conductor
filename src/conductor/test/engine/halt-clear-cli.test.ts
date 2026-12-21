@@ -87,6 +87,32 @@ describe('halt clear CLI', () => {
     expect(events).toContain('removed interrupted output');
   });
 
+  // Covers: S6.3
+  it('Block premature recovery leaves the halt and guard intact until the writer remains stopped through authorization', async () => {
+    const { root, slug, worktree } = await fixture();
+    const guardPath = (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: worktree })).stdout.trim();
+    const guard = join(worktree, guardPath);
+    await claimBuildCommandGuard(guard, { owner: 'writer', command: 'format', branch: 'feature' });
+    const command = detectHaltClearCommand([
+      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'writer output inspected and cleaned',
+    ]);
+    let ownerChecks = 0;
+
+    await expect(dispatchHaltClearCommand(command!, {
+      cwd: root,
+      resolveMainRoot: async () => root,
+      resolveOperator: () => 'op',
+      isInteractive: () => true,
+      isGuardOwnerStopped: () => ++ownerChecks === 1,
+      print: () => {},
+    })).resolves.toBe(1);
+
+    expect(ownerChecks).toBe(2);
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained', record: { owner: 'writer' } });
+    await expect(access(join(worktree, '.pipeline', 'HALT'))).resolves.toBeUndefined();
+    await expect(access(join(worktree, '.pipeline', 'HALT.class'))).resolves.toBeUndefined();
+  });
+
   it('clears an interactive needs-human halt, audits it first, and resolves its record', async () => {
     const { root, slug, worktree } = await fixture();
     const statePath = join(worktree, '.pipeline', 'conduct-state.json');

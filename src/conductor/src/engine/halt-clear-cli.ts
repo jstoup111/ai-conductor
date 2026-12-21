@@ -66,6 +66,7 @@ async function recoverBuildCommandGuard(
   worktree: string,
   child: number | undefined,
   deps: HaltClearCliDeps,
+  requireClean = true,
 ): Promise<{ kind: 'none' } | { kind: 'ready'; path: string; record: BuildCommandGuardRecord } | { kind: 'refused'; reason: string }> {
   const git = deps.git ?? haltClearGit;
   const path = await buildCommandGuardPath(worktree, git);
@@ -75,7 +76,9 @@ async function recoverBuildCommandGuard(
   if (inspection.kind !== 'retained') return { kind: 'refused', reason: `command writer guard is ${inspection.kind}` };
   const [branch, porcelain, stopped] = await Promise.all([
     git(['branch', '--show-current'], { cwd: worktree }).then((result) => result.stdout.trim()).catch(() => undefined),
-    git(['status', '--porcelain=v1', '-z'], { cwd: worktree }).then((result) => result.stdout).catch(() => undefined),
+    requireClean
+      ? git(['status', '--porcelain=v1', '-z'], { cwd: worktree }).then((result) => result.stdout).catch(() => undefined)
+      : Promise.resolve(''),
     Promise.resolve((deps.isGuardOwnerStopped ?? defaultGuardOwnerStopped)(inspection.record)).catch(() => false),
   ]);
   if (branch !== inspection.record.branch) return { kind: 'refused', reason: 'command writer guard branch does not match this worktree' };
@@ -182,7 +185,27 @@ export async function dispatchHaltClearCommand(
     return 1;
   }
   if (guardRecovery.kind === 'ready') {
-    const released = await releaseBuildCommandGuard(guardRecovery.path, guardRecovery.record.owner, guardRecovery.record);
+    // Authorization can take long enough for a stopped writer to resume or
+    // for cleanup to become dirty again. Re-read every recovery condition at
+    // the exclusive-release boundary instead of treating the earlier probe as
+    // permission to unlock the worktree indefinitely.
+    const recheckedRecovery = await recoverBuildCommandGuard(worktree, activeChild, deps, false);
+    if (
+      recheckedRecovery.kind !== 'ready' ||
+      recheckedRecovery.path !== guardRecovery.path ||
+      JSON.stringify(recheckedRecovery.record) !== JSON.stringify(guardRecovery.record)
+    ) {
+      const reason = recheckedRecovery.kind === 'refused'
+        ? recheckedRecovery.reason
+        : 'command writer guard changed during authorization';
+      print(`halt clear: refused — ${reason}.`);
+      return 1;
+    }
+    const released = await releaseBuildCommandGuard(
+      recheckedRecovery.path,
+      recheckedRecovery.record.owner,
+      recheckedRecovery.record,
+    );
     if (released.kind !== 'absent') {
       print(`halt clear: refused — command writer guard could not be released (${released.kind}).`);
       return 1;
