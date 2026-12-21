@@ -86,11 +86,18 @@ export async function claimBuildCommandGuard(
 }
 
 /** Only the exact owner that claimed the record can release it. */
-export async function releaseBuildCommandGuard(path: string, owner: string): Promise<BuildCommandGuardInspection> {
+export async function releaseBuildCommandGuard(
+  path: string,
+  owner: string,
+  expected?: BuildCommandGuardRecord,
+): Promise<BuildCommandGuardInspection> {
   const inspection = await inspectBuildCommandGuard(path);
   if (inspection.kind !== 'retained') return inspection;
   if (inspection.record.owner !== owner) {
     return { kind: 'malformed', reason: 'guard owner does not match the releasing owner' };
+  }
+  if (expected !== undefined && JSON.stringify(inspection.record) !== JSON.stringify(expected)) {
+    return { kind: 'malformed', reason: 'guard record changed before exclusive release' };
   }
   try {
     await unlink(path);

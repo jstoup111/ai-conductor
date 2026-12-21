@@ -1,5 +1,6 @@
 import { access, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { execa } from 'execa';
 
 import type { HaltClearDispatch } from '../types/cli.js';
 import type { ConductorEvent } from '../types/events.js';
@@ -18,6 +19,13 @@ import { EventPersister } from './event-persister.js';
 import { HALT_CLASS_MARKER, HALT_MARKER } from './halt-marker.js';
 import { supersedeHaltRecord } from './halt-record.js';
 import { resolveMainRepoRoot } from './park-marker.js';
+import {
+  buildCommandGuardPath,
+  inspectBuildCommandGuard,
+  releaseBuildCommandGuard,
+  type BuildCommandGuardRecord,
+} from './build-command-guard.js';
+import type { GitRunner } from './pr-labels.js';
 
 /** Matches the editable decision block the next prd_audit lap harvests from HALT.cleared. */
 const OVER_SCOPE_DECISIONS_FENCE = /```json\s+over-scope-decisions\s*\n[\s\S]*?\n```/i;
@@ -32,6 +40,49 @@ export interface HaltClearCliDeps {
   resolveMainRoot?: (cwd: string) => Promise<string>;
   appendEvent?: (worktree: string, event: HaltClearEvent) => void | Promise<void>;
   supersedeRecord?: typeof supersedeHaltRecord;
+  git?: GitRunner;
+  isGuardOwnerStopped?: (record: BuildCommandGuardRecord) => boolean | Promise<boolean>;
+}
+
+async function defaultGuardOwnerStopped(record: BuildCommandGuardRecord): Promise<boolean> {
+  if (!/^\d+$/.test(record.owner)) return false;
+  try {
+    process.kill(Number(record.owner), 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
+async function haltClearGit(
+  args: string[],
+  opts: { cwd: string },
+): Promise<{ stdout: string; exitCode?: number }> {
+  const result = await execa('git', args, { cwd: opts.cwd });
+  return { stdout: result.stdout };
+}
+
+async function recoverBuildCommandGuard(
+  worktree: string,
+  child: number | undefined,
+  deps: HaltClearCliDeps,
+): Promise<{ kind: 'none' } | { kind: 'ready'; path: string; record: BuildCommandGuardRecord } | { kind: 'refused'; reason: string }> {
+  const git = deps.git ?? haltClearGit;
+  const path = await buildCommandGuardPath(worktree, git);
+  if (!path) return { kind: 'refused', reason: 'command writer guard path is unavailable' };
+  const inspection = await inspectBuildCommandGuard(path);
+  if (inspection.kind === 'absent') return { kind: 'none' };
+  if (inspection.kind !== 'retained') return { kind: 'refused', reason: `command writer guard is ${inspection.kind}` };
+  const [branch, porcelain, stopped] = await Promise.all([
+    git(['branch', '--show-current'], { cwd: worktree }).then((result) => result.stdout.trim()).catch(() => undefined),
+    git(['status', '--porcelain=v1', '-z'], { cwd: worktree }).then((result) => result.stdout).catch(() => undefined),
+    Promise.resolve((deps.isGuardOwnerStopped ?? defaultGuardOwnerStopped)(inspection.record)).catch(() => false),
+  ]);
+  if (branch !== inspection.record.branch) return { kind: 'refused', reason: 'command writer guard branch does not match this worktree' };
+  if (inspection.record.child !== child) return { kind: 'refused', reason: 'command writer guard child does not match this worktree' };
+  if (!stopped) return { kind: 'refused', reason: 'command writer owner is still active or cannot be verified stopped' };
+  if (porcelain === undefined || porcelain.length > 0) return { kind: 'refused', reason: 'worktree or index is not clean after command recovery' };
+  return { kind: 'ready', path, record: inspection.record };
 }
 
 async function appendAuthorizationEvent(
@@ -90,9 +141,11 @@ export async function dispatchHaltClearCommand(
     return 1;
   }
   let step: StepName = 'build';
+  let activeChild: number | undefined;
   try {
     const cursor = await resolveActiveChild(worktree, command.feature);
     if (cursor.kind === 'active') {
+      activeChild = cursor.child;
       const [overlay, childState] = await Promise.all([
         readConductStateOverlay(worktree, cursor.child),
         readFile(pipelinePathFor(worktree, 'conduct-state.json', cursor.child), 'utf8').then(
@@ -109,6 +162,11 @@ export async function dispatchHaltClearCommand(
   } catch {
     // Halt clearing must not rewrite state merely to enrich an audit event.
   }
+  const guardRecovery = await recoverBuildCommandGuard(worktree, activeChild, deps);
+  if (guardRecovery.kind === 'refused') {
+    print(`halt clear: refused — ${guardRecovery.reason}.`);
+    return 1;
+  }
   const event: HaltClearEvent = {
     type: 'halt_clear_authorized',
     feature: command.feature,
@@ -122,6 +180,13 @@ export async function dispatchHaltClearCommand(
   } catch (error) {
     print(`halt clear: refused — ${error instanceof Error ? error.message : String(error)}`);
     return 1;
+  }
+  if (guardRecovery.kind === 'ready') {
+    const released = await releaseBuildCommandGuard(guardRecovery.path, guardRecovery.record.owner, guardRecovery.record);
+    if (released.kind !== 'absent') {
+      print(`halt clear: refused — command writer guard could not be released (${released.kind}).`);
+      return 1;
+    }
   }
   // A refusal-rework halt at the lap cap is classed kickback-cap yet still
   // carries an editable decision block, so the body decides, not the class.
