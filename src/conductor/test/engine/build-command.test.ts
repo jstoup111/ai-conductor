@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -15,6 +15,8 @@ import { Conductor } from '../test-conductor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { runBuildCommands } from '../../src/engine/build-command.js';
+import { ALL_STEPS } from '../../src/engine/steps.js';
+import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
 
 const roots: string[] = [];
 
@@ -33,6 +35,40 @@ async function prepareScope(root: string) {
   await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
   await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
   await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+}
+
+/** A clean feature with enough BUILD authority to reach a bounded exit route. */
+async function prepareBuildExitFixture(root: string) {
+  await initTestRepo(root);
+  await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+  await writeFile(join(root, 'surface.txt'), 'base\n');
+  await writeFile(join(root, '.docs', 'plans', 'demo.md'), '### Task 1: Fixture work\n');
+  await execa('git', ['add', '.'], { cwd: root });
+  await execa('git', ['commit', '-m', 'base'], { cwd: root });
+  await prepareScope(root);
+  await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+  await writeFile(join(root, 'surface.txt'), 'feature\n');
+  await execa('git', ['add', 'surface.txt'], { cwd: root });
+  await execa('git', ['commit', '-m', 'feature work', '-m', 'Task: 1'], { cwd: root });
+  await writeFile(join(root, '.git', 'info', 'exclude'), '.pipeline/\n');
+  await mkdir(join(root, '.pipeline'), { recursive: true });
+  await writeFile(
+    join(root, '.pipeline', 'task-status.json'),
+    JSON.stringify({ tasks: [{ id: '1', name: 'fixture work', status: 'completed', files: ['surface.txt'] }] }),
+  );
+  await seedCleanFeatureSimplifyRecord(root);
+  const state = {
+    ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+    build: 'pending',
+    test_suite: 'pending',
+    build_review: 'pending',
+    feature_desc: 'demo',
+    session_started_at: Date.now() - 1_000,
+    run_started_at: Date.now() - 1_000,
+  };
+  const statePath = join(root, '.pipeline', 'conduct-state.json');
+  await writeFile(statePath, JSON.stringify(state));
+  return { statePath };
 }
 
 describe('build command guard', () => {
@@ -98,6 +134,72 @@ describe('build command guard', () => {
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     await expect(readFile(order, 'utf8')).resolves.toBe('firstsecondstatic');
+  });
+
+  // Covers: S2.1, task:4
+  // Task citations: Execute at both exits; no-work confirmation.
+  it('runs guarded commands at normal completion and no-work exits before the static check', async () => {
+    const commandSequence = async (fromStep?: 'build') => {
+      const root = await mkdtemp(join(tmpdir(), 'build-command-exit-'));
+      roots.push(root);
+      const { statePath } = await prepareBuildExitFixture(root);
+      const order = join(root, '..', `build-command-exit-order-${Date.now()}`);
+      roots.push(order);
+      const calls: string[] = [];
+      const ensure = vi.fn(async () => ({ status: 'REUSED' as const, evidence: {} as never }));
+      const runner = {
+        run: vi.fn(async (step: string) => {
+          calls.push(step);
+          if (step !== 'build') throw new Error('stop after BUILD exit');
+          return { success: true };
+        }),
+        runInteractive: vi.fn(),
+      };
+      const conductor = new Conductor({
+        projectRoot: root,
+        stateFilePath: statePath,
+        ...(fromStep === undefined ? {} : { fromStep }),
+        mode: 'auto',
+        verifyArtifacts: true,
+        events: new ConductorEventEmitter(),
+        stepRunner: runner,
+        fullSuiteVerifier: {
+          ensure,
+          inspect: async () => ({ status: 'CURRENT' as const, evidence: {} as never }),
+        },
+        config: {
+          steps: {
+            first: { at: 'before_build_pre_check', command: `printf first >> ${order}` },
+            second: { at: 'before_build_pre_check', command: `printf second >> ${order}` },
+          },
+          test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}` }] },
+        },
+      });
+      await conductor.run().catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== 'stop after BUILD exit') throw error;
+      });
+      return {
+        order: await readFile(order, 'utf8').catch(() => '<missing>'),
+        calls,
+        ensure,
+        root,
+      };
+    };
+
+    // --from build skips the no-work shortcut and reaches ordinary completion
+    // after exactly one BUILD dispatch.
+    const normal = await commandSequence('build');
+    expect(normal.calls).toEqual(['build', 'build_review']);
+    expect(normal.order).toBe('firstsecondstatic');
+
+    // With the same completed work and no explicit dispatch, BUILD settles at
+    // the no-work confirmation boundary: no model call, suite evidence, or
+    // second checkout is needed before the guarded sequence has run.
+    const noWork = await commandSequence();
+    expect(noWork.order).toBe('firstsecondstatic');
+    expect(noWork.calls).toEqual(['build_review']);
+    expect(noWork.ensure).toHaveBeenCalledOnce();
+    await expect(readFile(join(noWork.root, '.pipeline', 'task-status.json'), 'utf8')).resolves.toContain('completed');
   });
 
   // Covers: S7.2, task:18
