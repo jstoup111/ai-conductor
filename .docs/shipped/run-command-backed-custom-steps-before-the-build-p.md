@@ -22,8 +22,10 @@ providers:
   claude: input: 316, output: 231050, cache_read: 20111249, cache_creation: 3977487, cost_usd: 40.8161, dispatches: 30, cost_unmetered: 0
 
 ## Time
-state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","0e7017e1-e3e8-47c2-a28e-c0435609ee6b","lifecycle-step","finish"]
+state: measured
+active_ms: 24778899
+provider_active_ms: 14059247
+no_provider_active_ms: 10719652
 
 ## Build Review
 laps_to_pass: 3
