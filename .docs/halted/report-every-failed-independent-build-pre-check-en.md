@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-23T19:40:06.663Z
 Slug: report-every-failed-independent-build-pre-check-en
 Class: needs-human
 Halting step: architecture_review_as_built
