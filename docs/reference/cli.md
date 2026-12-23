@@ -1657,20 +1657,26 @@ operator identity resolved like [`kickback-budget`](#ai-conductor-kickback-budge
 
 In order, it:
 
-1. Appends a `halt_clear_authorized` event (feature, operator, rationale, halt class, and the
+1. When a [BUILD command](configuration.md#build-commands) writer guard is present, refuses with
+   `halt clear: refused — <reason>.` unless the guard is readable, matches the worktree's current
+   branch and active stacked child, its recorded owner process has exited, and the worktree and
+   index are clean apart from `.pipeline/events.jsonl` and `.pipeline/audit-trail/events.jsonl`.
+2. Appends a `halt_clear_authorized` event (feature, operator, rationale, halt class, and the
    recorded `last_step`) to the worktree's `events.jsonl` and an `operator`-origin record to the
    audit trail. The audit writer is fail-closed: if either write fails, the command refuses and
    leaves the halt in place.
-2. Removes `HALT.class`, then removes `HALT` — except for an `over-scope` halt, whose body is
+3. Re-checks every guard condition and releases the guard; any change since step 1, or a failed
+   release, refuses and leaves the halt in place.
+4. Removes `HALT.class`, then removes `HALT` — except for an `over-scope` halt, whose body is
    **renamed** to `.pipeline/HALT.cleared` so the next `prd_audit` lap can harvest the edited
    `over-scope-decisions` block. Edit that block before running the command.
-3. Supersedes the feature's halt record with cause `operator`. A record failure prints
+5. Supersedes the feature's halt record with cause `operator`. A record failure prints
    `halt clear: warning — halt record …` but does not undo the clear.
 
 | Exit | Meaning |
 | --- | --- |
 | `0` | Halt cleared. |
-| `1` | Worktree missing, feature not halted, no operator identity, or the authorization event could not be recorded. Nothing is cleared. |
+| `1` | Worktree missing, feature not halted, no operator identity, a BUILD command writer guard cannot be released, or the authorization event could not be recorded. Nothing is cleared. |
 | `2` | Non-interactive terminal or invalid rationale. Nothing is cleared. |
 
 Any halt class is accepted, including `kickback-cap`. A direct clear changes no budget, so an
