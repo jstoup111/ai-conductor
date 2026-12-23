@@ -197,7 +197,7 @@ describe('routed verified repair BUILD dispatch', () => {
     expect(record.record.receipt.settlementId).toBeUndefined();
     await expect(readKickbackLedger(root)).resolves.toMatchObject({ gates: {} });
   });
-  it('refuses an unbound routed grant rather than spending a pre-lease authorization', async () => {
+  it('refuses a routed grant whose exact receipt task set no longer matches under the lease', async () => {
     const { root, git } = await setup();
     await mkdir(join(root, '.pipeline'), { recursive: true });
     await writeFile(
@@ -229,9 +229,16 @@ describe('routed verified repair BUILD dispatch', () => {
         budgets,
         routing,
         git,
-        // This has the old persisted-grant shape, but callbacks authorize a
-        // new spend and must be rebound to the record held by the lease.
-        revalidateVerifiedRepairGrant: async ({ settlementId }) => ({ ...grant, settlementId }),
+        // The candidate otherwise looks current, but its work order was
+        // changed before the receipt transition. The lease-held receipt, not
+        // the callback's precomputed task list, remains authoritative.
+        revalidateVerifiedRepairGrant: async ({ settlementId, record }) => ({
+          ...grant,
+          settlementId,
+          admissionRevision: record.baseline?.reviewedRevision,
+          gates: ['prd_audit', 'architecture_review_as_built'],
+          taskIds: ['rem-prd-C', 'substituted-task'],
+        }),
       }),
     ).resolves.toMatchObject({ kind: 'exhausted' });
     const ledger = await readKickbackLedger(root);

@@ -334,7 +334,7 @@ function nextLedgerForReceipt(
   ledger: KickbackLedger,
   record: RouteRecord,
   budgets: readonly PendingRepairSettlementBudget[],
-  verifiedRepairGrant?: import('../kickback-ledger.js').VerifiedRepairGrant,
+  candidateGrant?: import('../kickback-ledger.js').VerifiedRepairGrant,
 ): {
   readonly ledger: KickbackLedger;
   readonly exhausted?: { gate: string; allowance: 'laps' | 'growth'; round: RefusedRoundDetail };
@@ -342,6 +342,30 @@ function nextLedgerForReceipt(
   readonly durableGrant?: import('../kickback-ledger.js').VerifiedRepairGrant;
 } {
   const charges = receiptCharges(record);
+  // The callback is an adapter boundary, even though it is called while this
+  // lease is held.  Bind its candidate here, at the receipt transition that
+  // can actually consume the exception, so no caller can accidentally carry
+  // a pre-lease authorization past a changed routed record.
+  const settlementId = record.receipt.settlementId;
+  const verifiedRepairGrant =
+    candidateGrant !== undefined &&
+    settlementId !== undefined &&
+    grantMatchesVerifiedRepairSettlement({
+      ledger,
+      receiptId: settlementId,
+      charges: Object.fromEntries(
+        Object.entries(record.receipt.laps ?? {}).map(([gate, laps]) => [gate, { laps, growth: 0 }]),
+      ),
+      taskIds: [
+        ...record.items.flatMap((item) => (item.existingTask ? item.taskIds : [])),
+        ...Object.values(record.allocation).flatMap((allocation) => allocation.remTaskIds),
+      ].sort(),
+      verifiedRepair: record.verifiedRepair,
+      baseline: record.baseline,
+      grant: candidateGrant,
+    })
+      ? candidateGrant
+      : undefined;
   const budgetByGate = new Map(budgets.map((budget) => [budget.gate, budget]));
   const exceededGates = WHOLE_FEATURE_BUDGET_GATES.filter((gate) => {
     const charge = charges.laps[gate] ?? 0;
@@ -564,30 +588,11 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         input.revalidateVerifiedRepairGrant === undefined
           ? undefined
           : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
-      const boundGrant =
-        verifiedRepairGrant !== undefined &&
-        grantMatchesVerifiedRepairSettlement({
-          ledger,
-          receiptId: settlementId,
-          charges: Object.fromEntries(
-            Object.entries(stored.record.receipt.laps ?? {}).map(([gate, laps]) => [gate, { laps, growth: 0 }]),
-          ),
-          taskIds: [
-            ...stored.record.items.flatMap((item) => (item.existingTask ? item.taskIds : [])),
-            ...Object.values(stored.record.allocation).flatMap((allocation) => allocation.remTaskIds),
-          ].sort(),
-          verifiedRepair: stored.record.verifiedRepair,
-          baseline: stored.record.baseline,
-          grant: verifiedRepairGrant,
-        });
       const next = nextLedgerForReceipt(
         ledger,
         unsettledRecord,
         input.budgets,
-        // A revalidated grant is eligible for this settlement only after its
-        // receipt, tasks, baseline and admission revision have all matched
-        // the record read under this lease.
-        boundGrant ? verifiedRepairGrant : undefined,
+        verifiedRepairGrant,
       );
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {

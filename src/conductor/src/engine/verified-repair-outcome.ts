@@ -78,17 +78,19 @@ export function deriveVerifiedRepairOutcome(input: {
         comparison.currentLinks.some((link) => !currentFindingIds.includes(link.findingId)))
     )
       valid = false;
-    const linked = new Set(
-      comparison.currentLinks.filter((link) => link.priorReference !== undefined).map((link) => link.priorReference!),
-    );
     // A link is evidence about a retained finding, not merely a label supplied
-    // by the current verdict.  Keep the current blocker visible even when its
-    // claimed target is unknown, while making that malformed comparison unable
-    // to prove a closure or an ordinary pass.
-    const linksUnknownBaseline = comparison.currentLinks.some(
-      (link) => link.priorReference !== undefined && !baselineReferences.has(link.priorReference),
+    // by the current verdict. Validate every claimed target before deriving
+    // closure; retain the current finding id as the durable blocker when a
+    // reviewer links it to an unknown prior reference.
+    const invalidLinkFindings = comparison.currentLinks
+      .filter((link) => link.priorReference !== undefined && !baselineReferences.has(link.priorReference))
+      .map((link) => link.findingId);
+    if (invalidLinkFindings.length > 0) valid = false;
+    const linked = new Set(
+      comparison.currentLinks
+        .filter((link) => link.priorReference !== undefined && baselineReferences.has(link.priorReference))
+        .map((link) => link.priorReference!),
     );
-    if (linksUnknownBaseline) valid = false;
     for (const [reference, row] of rows) {
       const grantReference = input.grant.referenceLinks?.[reference] ?? reference;
       if (row.kind === 'closed') {
@@ -110,8 +112,8 @@ export function deriveVerifiedRepairOutcome(input: {
     if (!valid) blockers.add(entry!.gate);
     else for (const reference of verifiedClosed) closed.add(reference);
     for (const link of comparison.currentLinks)
-      if (link.priorReference === undefined || !baselineReferences.has(link.priorReference))
-        blockers.add(link.findingId);
+      if (link.priorReference === undefined) blockers.add(link.findingId);
+    for (const findingId of invalidLinkFindings) blockers.add(findingId);
   }
   const outstanding = [...outstandingGrantReferences].filter((reference) => !closed.has(reference));
   const status =
