@@ -334,6 +334,7 @@ function nextLedgerForReceipt(
   ledger: KickbackLedger,
   record: RouteRecord,
   budgets: readonly PendingRepairSettlementBudget[],
+  grantBindingBaseline: RouteRecord['baseline'],
   candidateGrant?: import('../kickback-ledger.js').VerifiedRepairGrant,
 ): {
   readonly ledger: KickbackLedger;
@@ -361,7 +362,10 @@ function nextLedgerForReceipt(
         ...Object.values(record.allocation).flatMap((allocation) => allocation.remTaskIds),
       ].sort(),
       verifiedRepair: record.verifiedRepair,
-      baseline: record.baseline,
+      // Cost-history continuity governs whether the incoming baseline may be
+      // persisted. It must not erase the lease-read admission identity used
+      // to bind a no-threshold verified-repair grant at this settlement.
+      baseline: grantBindingBaseline,
       grant: candidateGrant,
     })
       ? candidateGrant
@@ -588,7 +592,13 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         input.revalidateVerifiedRepairGrant === undefined
           ? undefined
           : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
-      const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, verifiedRepairGrant);
+      const next = nextLedgerForReceipt(
+        ledger,
+        unsettledRecord,
+        input.budgets,
+        stored.record.baseline,
+        verifiedRepairGrant,
+      );
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {
         ...unsettledRecord,
