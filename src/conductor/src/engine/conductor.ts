@@ -2031,6 +2031,9 @@ export class Conductor {
         codeStamp: stored.value.codeStamp,
         policy: stored.value.policy,
         recordedFindings,
+        ...(stored.value.verifiedRepairComparison === undefined
+          ? {}
+          : { verifiedRepairComparison: stored.value.verifiedRepairComparison }),
       });
     } catch (error) {
       return `as-built typed verdict could not record remediation findings: ${error instanceof Error ? error.message : String(error)}`;
@@ -4623,6 +4626,9 @@ export class Conductor {
           judgment: value.judgment,
           diagnostics: value.diagnostics,
           recordedDispositions,
+          ...(value.verifiedRepairComparison === undefined
+            ? {}
+            : { verifiedRepairComparison: value.verifiedRepairComparison }),
         },
         { attemptId: value.attemptId, codeStamp: value.codeStamp },
         { events: this.events },
@@ -5210,6 +5216,9 @@ export class Conductor {
             judgment: value.judgment,
             diagnostics: value.diagnostics,
             recordedDispositions,
+            ...(value.verifiedRepairComparison === undefined
+              ? {}
+              : { verifiedRepairComparison: value.verifiedRepairComparison }),
           },
           { attemptId: value.attemptId, codeStamp: value.codeStamp },
           { events: this.events },

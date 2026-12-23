@@ -30,6 +30,36 @@ const policy: AsBuiltPolicy = {
   diagramDrift: { enabled: false, reason: 'no diagrams' },
 };
 
+const verifiedRepairComparison = {
+  identity: {
+    featureId: 'feature-one',
+    repairId: 'repair-17',
+    reviewedRevision: 'b'.repeat(40),
+    gate: 'architecture_review_as_built' as const,
+  },
+  dispositions: [
+    {
+      priorReference: 'B',
+      kind: 'closed' as const,
+      closure: {
+        featureId: 'feature-one', repairId: 'repair-17', reviewedRevision: 'b'.repeat(40),
+        gate: 'architecture_review_as_built' as const,
+      },
+      evidence: 'The repaired implementation closes B.',
+    },
+    {
+      priorReference: 'C',
+      kind: 'closed' as const,
+      closure: {
+        featureId: 'feature-one', repairId: 'repair-17', reviewedRevision: 'b'.repeat(40),
+        gate: 'architecture_review_as_built' as const,
+      },
+      evidence: 'The repaired implementation closes C.',
+    },
+  ],
+  currentLinks: [],
+};
+
 describe('as-built recorded-findings projection', () => {
   it('treats an absent verdict as a no-op when no remediation finding is pending', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'as-built-empty-projection-'));
@@ -51,7 +81,7 @@ describe('as-built recorded-findings projection', () => {
     dirs.push(dir);
     await persistAsBuiltVerdict(dir, {
       version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [],
-    }, { attemptId: 'attempt-2', codeStamp: 'abc123', policy });
+    }, { attemptId: 'attempt-2', codeStamp: 'abc123', policy, verifiedRepairComparison });
     expect(await readFile(join(dir, AS_BUILT_REPORT_PATH), 'utf8')).not.toContain('Recorded remediation findings');
     await mkdir(join(dir, '.pipeline'), { recursive: true });
     await writeFile(join(dir, '.pipeline', 'kickback-ledger.json'), JSON.stringify({
@@ -92,6 +122,7 @@ describe('as-built recorded-findings projection', () => {
           id: 'as-built:attempt-2:1', class: 'REMEDIABLE', reference: { kind: 'plan-task', taskId: '4' },
           summary: 'wire the renderer', outcome: 'remediated',
         }],
+        verifiedRepairComparison,
       },
     });
     expect(await readFile(join(dir, AS_BUILT_REPORT_PATH), 'utf8')).toContain(

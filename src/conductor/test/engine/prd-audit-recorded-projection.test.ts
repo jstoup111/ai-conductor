@@ -32,6 +32,25 @@ import { persistPrdAuditVerdict, readPrdAuditVerdict } from '../../src/engine/pr
 import { recordedShipmentFindings } from '../../src/engine/shipment-association.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 
+const verifiedRepairComparison = {
+  identity: {
+    featureId: 'feature-one', repairId: 'repair-17', reviewedRevision: 'b'.repeat(40), gate: 'prd_audit' as const,
+  },
+  dispositions: [
+    {
+      priorReference: 'B', kind: 'closed' as const,
+      closure: { featureId: 'feature-one', repairId: 'repair-17', reviewedRevision: 'b'.repeat(40), gate: 'prd_audit' as const },
+      evidence: 'The repaired implementation closes B.',
+    },
+    {
+      priorReference: 'C', kind: 'closed' as const,
+      closure: { featureId: 'feature-one', repairId: 'repair-17', reviewedRevision: 'b'.repeat(40), gate: 'prd_audit' as const },
+      evidence: 'The repaired implementation closes C.',
+    },
+  ],
+  currentLinks: [],
+};
+
 describe('PRD-audit recorded disposition projection', () => {
   let projectRoot: string;
 
@@ -52,6 +71,7 @@ describe('PRD-audit recorded disposition projection', () => {
       },
       diagnostics: [],
       recordedDispositions: [],
+      verifiedRepairComparison,
     }, { attemptId: 'typed-audit', codeStamp: null });
   });
 
@@ -103,6 +123,7 @@ describe('PRD-audit recorded disposition projection', () => {
         criterionId: 'S1.1', grade: 'OVER_SCOPE', decision: 'refuse',
         rationale: 'The later operator revoked the widening approval.', authority: 'second@example.test',
       }],
+      verifiedRepairComparison,
     });
     expect(recordedShipmentFindings({ prdAudit: stored.value })).toEqual([{
       gate: 'prd_audit', grade: 'OVER_SCOPE', criterion: 'S1.1',
