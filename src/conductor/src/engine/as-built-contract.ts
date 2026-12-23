@@ -344,18 +344,21 @@ function parseRemovals(value: unknown): Parsed<readonly AsBuiltRemovalAssessment
  * A clean verdict proves nothing for a scoped review unless every requested
  * obligation has one positive, current evidence record.  The caller owns the
  * projection and decides how an incomplete result is routed.
+ *
+ * Completeness is judged by obligation key alone. The obligation's references
+ * are engine-owned (the projection computes and digests them), so requiring
+ * the provider to echo them verbatim only tests string-copying: providers cite
+ * `path:line` evidence, and the prompt itself renders references as
+ * `kind:path`, so an exact-match rule rejected every clean verdict.
  */
 export function hasCompleteAsBuiltCoverage(
   coverage: readonly AsBuiltPositiveCoverage[] | undefined,
-  assignment: readonly AsBuiltCoverageAssignment[],
+  assignment: readonly Pick<AsBuiltCoverageAssignment, 'key'>[],
 ): boolean {
   if (coverage === undefined || coverage.length !== assignment.length) return false;
-  const byKey = new Map(coverage.map((entry) => [entry.key, entry]));
-  if (byKey.size !== coverage.length) return false;
-  return assignment.every((obligation) => {
-    const entry = byKey.get(obligation.key);
-    return entry !== undefined && obligation.references.every((reference) => entry.references.includes(reference.path));
-  });
+  const keys = new Set(coverage.map((entry) => entry.key));
+  if (keys.size !== coverage.length) return false;
+  return assignment.every((obligation) => keys.has(obligation.key));
 }
 
 function parseReference(value: unknown, field: string): Parsed<AsBuiltGoverningReference> {

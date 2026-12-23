@@ -840,7 +840,7 @@ describe('as-built verdict contract', () => {
     expect(hasCompleteAsBuiltCoverage(undefined, assignment)).toBe(false);
     expect(hasCompleteAsBuiltCoverage([], assignment)).toBe(false);
     expect(
-      hasCompleteAsBuiltCoverage([{ key: 'reachability:src/component.ts', references: ['stale.ts'] }], assignment),
+      hasCompleteAsBuiltCoverage([{ key: 'reachability:src/other.ts', references: ['src/component.ts'] }], assignment),
     ).toBe(false);
     expect(
       hasCompleteAsBuiltCoverage(
@@ -848,5 +848,35 @@ describe('as-built verdict contract', () => {
         assignment,
       ),
     ).toBe(true);
+  });
+
+  it('accepts complete key coverage whose evidence cites lines or prompt-rendered reference labels', () => {
+    // References are engine-owned; the provider cites its own evidence, so
+    // completeness must not depend on echoing the engine's reference strings.
+    const assignment = [
+      {
+        key: 'adrCompliance:src/component.ts',
+        references: [{ path: 'src/component.ts' }, { path: '.docs/decisions/adr-x.md' }],
+      },
+      { key: 'reachability:src/component.ts', references: [{ path: 'src/component.ts' }] },
+    ];
+    expect(
+      hasCompleteAsBuiltCoverage(
+        [
+          { key: 'adrCompliance:src/component.ts', references: ['adr-x D1', 'src/component.ts:42'] },
+          { key: 'reachability:src/component.ts', references: ['source:src/component.ts'] },
+        ],
+        assignment,
+      ),
+    ).toBe(true);
+    expect(
+      hasCompleteAsBuiltCoverage(
+        [
+          { key: 'adrCompliance:src/component.ts', references: ['adr-x D1'] },
+          { key: 'adrCompliance:src/component.ts', references: ['src/component.ts:42'] },
+        ],
+        assignment,
+      ),
+    ).toBe(false);
   });
 });
