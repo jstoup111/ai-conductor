@@ -111,8 +111,7 @@ export function deriveVerifiedRepairOutcome(input: {
     }
     if (!valid) blockers.add(entry!.gate);
     else for (const reference of verifiedClosed) closed.add(reference);
-    for (const link of comparison.currentLinks)
-      if (link.priorReference === undefined) blockers.add(link.findingId);
+    for (const link of comparison.currentLinks) if (link.priorReference === undefined) blockers.add(link.findingId);
     for (const findingId of invalidLinkFindings) blockers.add(findingId);
   }
   const outstanding = [...outstandingGrantReferences].filter((reference) => !closed.has(reference));

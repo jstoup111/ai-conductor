@@ -24,8 +24,12 @@ import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
 // The route's feature identity is an external build-review seam, not the
 // subject of these verdict-preservation tests.
 vi.mock('../../src/engine/build-review-effective.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../src/engine/build-review-effective.js')>(),
-  resolveBuildReviewFeatureIdentity: vi.fn(async () => ({ version: 'v1' as const, repository: '/fixture', feature: 'repair' })),
+  ...(await importOriginal<typeof import('../../src/engine/build-review-effective.js')>()),
+  resolveBuildReviewFeatureIdentity: vi.fn(async () => ({
+    version: 'v1' as const,
+    repository: '/fixture',
+    feature: 'repair',
+  })),
 }));
 
 const asBuiltPolicy: AsBuiltPolicy = {
@@ -35,7 +39,11 @@ const asBuiltPolicy: AsBuiltPolicy = {
   diagramDrift: { enabled: false, reason: 'fixture' },
 };
 
-async function prepareConductorSettlementRoot(): Promise<{ root: string; baselineRevision: string; reviewedRevision: string }> {
+async function prepareConductorSettlementRoot(): Promise<{
+  root: string;
+  baselineRevision: string;
+  reviewedRevision: string;
+}> {
   const root = await mkdtemp(join(tmpdir(), 'verified-repair-conductor-'));
   await initTestRepo(root);
   await writeFile(join(root, 'fixture.txt'), 'baseline\n');
@@ -72,7 +80,12 @@ async function prepareConductorSettlementRoot(): Promise<{ root: string; baselin
 }
 
 function matchingPrdComparison(reviewedRevision: string) {
-  const identity = { featureId: grant.featureId, repairId: grant.repairId, reviewedRevision, gate: 'prd_audit' as const };
+  const identity = {
+    featureId: grant.featureId,
+    repairId: grant.repairId,
+    reviewedRevision,
+    gate: 'prd_audit' as const,
+  };
   return {
     identity,
     dispositions: [
@@ -602,20 +615,49 @@ describe('verified repair outcomes', () => {
     const fixture = await prepareConductorSettlementRoot();
     try {
       const comparison = matchingPrdComparison(fixture.reviewedRevision);
-      await persistPrdAuditVerdict(fixture.root, {
-        complete: true,
-        judgment: {
-          version: 'v1',
-          criterionJudgments: [
-            { criterion: { storyId: '9', ordinal: 1 }, criterionId: 'S9.1', grade: 'PASS', evidence: 'implemented', rationale: 'passes', requirementAssociations: [], evidenceTaskIds: [] },
-          ],
-          noOwnerObservations: [{ presentationOrdinal: 'NC-1', grade: 'OVER_SCOPE', evidence: 'internal cleanup', rationale: 'non-visible', intentRelation: 'outside-harmless' }],
+      await persistPrdAuditVerdict(
+        fixture.root,
+        {
+          complete: true,
+          judgment: {
+            version: 'v1',
+            criterionJudgments: [
+              {
+                criterion: { storyId: '9', ordinal: 1 },
+                criterionId: 'S9.1',
+                grade: 'PASS',
+                evidence: 'implemented',
+                rationale: 'passes',
+                requirementAssociations: [],
+                evidenceTaskIds: [],
+              },
+            ],
+            noOwnerObservations: [
+              {
+                presentationOrdinal: 'NC-1',
+                grade: 'OVER_SCOPE',
+                evidence: 'internal cleanup',
+                rationale: 'non-visible',
+                intentRelation: 'outside-harmless',
+              },
+            ],
+          },
+          diagnostics: [],
+          recordedDispositions: [],
+          verifiedRepairComparison: comparison,
         },
-        diagnostics: [], recordedDispositions: [], verifiedRepairComparison: comparison,
-      }, { attemptId: 'serial-or-group', codeStamp: null });
-      await persistAsBuiltVerdict(fixture.root, {
-        version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [],
-      }, { attemptId: 'serial-or-group', codeStamp: fixture.reviewedRevision, policy: asBuiltPolicy });
+        { attemptId: 'serial-or-group', codeStamp: null },
+      );
+      await persistAsBuiltVerdict(
+        fixture.root,
+        {
+          version: 'v2',
+          verdict: 'APPROVED',
+          reachability: [],
+          driftNotes: [],
+        },
+        { attemptId: 'serial-or-group', codeStamp: fixture.reviewedRevision, policy: asBuiltPolicy },
+      );
       const conductor = new Conductor({
         projectRoot: fixture.root,
         stateFilePath: join(fixture.root, '.pipeline', 'conduct-state.json'),
@@ -633,7 +675,11 @@ describe('verified repair outcomes', () => {
       await privateConductor.recordVerifiedRepairOutcomeFromShip();
 
       await expect(readPrdAuditVerdict(fixture.root)).resolves.toMatchObject({
-        kind: 'present', value: { verifiedRepairComparison: comparison, recordedDispositions: [{ criterionId: 'NC-1', decision: 'record' }] },
+        kind: 'present',
+        value: {
+          verifiedRepairComparison: comparison,
+          recordedDispositions: [{ criterionId: 'NC-1', decision: 'record' }],
+        },
       });
       await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({
         verifiedRepairOutcome: { status: 'passed', closedReferences: ['B', 'C'] },
@@ -649,25 +695,63 @@ describe('verified repair outcomes', () => {
     try {
       const comparison = matchingPrdComparison(fixture.reviewedRevision);
       await mkdir(join(fixture.root, '.docs', 'stories'), { recursive: true });
-      await writeFile(join(fixture.root, '.docs', 'stories', 'fixture.md'), '| Story 9 negative: Given a negative path, then it is recordable. | 16 | proof |\n');
-      await persistPrdAuditVerdict(fixture.root, {
-        complete: true,
-        judgment: {
-          version: 'v1',
-          criterionJudgments: [{ criterion: { storyId: '9', ordinal: 1 }, criterionId: 'S9.1', grade: 'PLAN_GAP', evidence: 'negative path', rationale: 'recordable', requirementAssociations: [], evidenceTaskIds: [] }],
-          noOwnerObservations: [],
-        }, diagnostics: [], recordedDispositions: [], verifiedRepairComparison: comparison,
-      }, { attemptId: 'serial-plan-gap', codeStamp: null });
+      await writeFile(
+        join(fixture.root, '.docs', 'stories', 'fixture.md'),
+        '| Story 9 negative: Given a negative path, then it is recordable. | 16 | proof |\n',
+      );
+      await persistPrdAuditVerdict(
+        fixture.root,
+        {
+          complete: true,
+          judgment: {
+            version: 'v1',
+            criterionJudgments: [
+              {
+                criterion: { storyId: '9', ordinal: 1 },
+                criterionId: 'S9.1',
+                grade: 'PLAN_GAP',
+                evidence: 'negative path',
+                rationale: 'recordable',
+                requirementAssociations: [],
+                evidenceTaskIds: [],
+              },
+            ],
+            noOwnerObservations: [],
+          },
+          diagnostics: [],
+          recordedDispositions: [],
+          verifiedRepairComparison: comparison,
+        },
+        { attemptId: 'serial-plan-gap', codeStamp: null },
+      );
       const beforePlanGapRecord = await readPrdAuditVerdict(fixture.root);
       if (beforePlanGapRecord.kind !== 'present') throw new Error('expected PRD verdict before PLAN_GAP projection');
-      await persistPrdAuditVerdict(fixture.root, {
-        complete: true,
-        judgment: beforePlanGapRecord.value.judgment,
-        diagnostics: [],
-        recordedDispositions: [{ criterionId: 'S9.1', grade: 'PLAN_GAP', decision: 'record', rationale: 'Negative-path PLAN_GAP is recordable.', authority: 'engine' }],
-        verifiedRepairComparison: comparison,
-      }, { attemptId: 'serial-plan-gap', codeStamp: null });
-      await expect(readPrdAuditVerdict(fixture.root)).resolves.toMatchObject({ kind: 'present', value: { verifiedRepairComparison: comparison, recordedDispositions: [{ criterionId: 'S9.1', grade: 'PLAN_GAP', decision: 'record' }] } });
+      await persistPrdAuditVerdict(
+        fixture.root,
+        {
+          complete: true,
+          judgment: beforePlanGapRecord.value.judgment,
+          diagnostics: [],
+          recordedDispositions: [
+            {
+              criterionId: 'S9.1',
+              grade: 'PLAN_GAP',
+              decision: 'record',
+              rationale: 'Negative-path PLAN_GAP is recordable.',
+              authority: 'engine',
+            },
+          ],
+          verifiedRepairComparison: comparison,
+        },
+        { attemptId: 'serial-plan-gap', codeStamp: null },
+      );
+      await expect(readPrdAuditVerdict(fixture.root)).resolves.toMatchObject({
+        kind: 'present',
+        value: {
+          verifiedRepairComparison: comparison,
+          recordedDispositions: [{ criterionId: 'S9.1', grade: 'PLAN_GAP', decision: 'record' }],
+        },
+      });
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
     }
@@ -678,11 +762,31 @@ describe('verified repair outcomes', () => {
     const fixture = await prepareConductorSettlementRoot();
     try {
       const prdComparison = matchingPrdComparison(fixture.reviewedRevision);
-      await persistPrdAuditVerdict(fixture.root, {
-        complete: true,
-        judgment: { version: 'v1', criterionJudgments: [{ criterion: { storyId: '9', ordinal: 1 }, criterionId: 'S9.1', grade: 'PASS', evidence: 'implemented', rationale: 'passes', requirementAssociations: [], evidenceTaskIds: [] }], noOwnerObservations: [] },
-        diagnostics: [], recordedDispositions: [], verifiedRepairComparison: prdComparison,
-      }, { attemptId: 'serial-as-built', codeStamp: fixture.reviewedRevision });
+      await persistPrdAuditVerdict(
+        fixture.root,
+        {
+          complete: true,
+          judgment: {
+            version: 'v1',
+            criterionJudgments: [
+              {
+                criterion: { storyId: '9', ordinal: 1 },
+                criterionId: 'S9.1',
+                grade: 'PASS',
+                evidence: 'implemented',
+                rationale: 'passes',
+                requirementAssociations: [],
+                evidenceTaskIds: [],
+              },
+            ],
+            noOwnerObservations: [],
+          },
+          diagnostics: [],
+          recordedDispositions: [],
+          verifiedRepairComparison: prdComparison,
+        },
+        { attemptId: 'serial-as-built', codeStamp: fixture.reviewedRevision },
+      );
       const asBuiltComparison = {
         ...prdComparison,
         identity: { ...prdComparison.identity, gate: 'architecture_review_as_built' as const },
@@ -691,19 +795,52 @@ describe('verified repair outcomes', () => {
           closure: { ...disposition.closure, gate: 'architecture_review_as_built' as const },
         })),
       };
-      await persistAsBuiltVerdict(fixture.root, { version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [] }, {
-        attemptId: 'serial-as-built', codeStamp: fixture.reviewedRevision, policy: asBuiltPolicy, verifiedRepairComparison: asBuiltComparison,
+      await persistAsBuiltVerdict(
+        fixture.root,
+        { version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [] },
+        {
+          attemptId: 'serial-as-built',
+          codeStamp: fixture.reviewedRevision,
+          policy: asBuiltPolicy,
+          verifiedRepairComparison: asBuiltComparison,
+        },
+      );
+      await updateKickbackLedger(fixture.root, (ledger) => ({
+        ledger: {
+          ...ledger,
+          pendingAsBuiltRemediationFindings: [
+            {
+              gate: 'architecture_review_as_built',
+              finding: 'as-built:serial:1',
+              class: 'REMEDIABLE',
+              governingClause: 'Task 16',
+              reference: { kind: 'plan-task', taskId: '16' },
+              summary: 'record this repaired finding',
+              outcome: 'remediated',
+            },
+          ],
+        },
+        result: undefined,
+      }));
+      const conductor = new Conductor({
+        projectRoot: fixture.root,
+        stateFilePath: join(fixture.root, '.pipeline', 'conduct-state.json'),
+        stepRunner: { run: vi.fn(async () => ({ success: true })) },
+        events: new ConductorEventEmitter(),
       });
-      await updateKickbackLedger(fixture.root, (ledger) => ({ ledger: {
-        ...ledger,
-        pendingAsBuiltRemediationFindings: [{ gate: 'architecture_review_as_built', finding: 'as-built:serial:1', class: 'REMEDIABLE', governingClause: 'Task 16', reference: { kind: 'plan-task', taskId: '16' }, summary: 'record this repaired finding', outcome: 'remediated' }],
-      }, result: undefined }));
-      const conductor = new Conductor({ projectRoot: fixture.root, stateFilePath: join(fixture.root, '.pipeline', 'conduct-state.json'), stepRunner: { run: vi.fn(async () => ({ success: true })) }, events: new ConductorEventEmitter() });
-      const privateConductor = conductor as unknown as { projectPendingAsBuiltRemediationFindings(): Promise<string | undefined>; recordVerifiedRepairOutcomeFromShip(): Promise<void> };
+      const privateConductor = conductor as unknown as {
+        projectPendingAsBuiltRemediationFindings(): Promise<string | undefined>;
+        recordVerifiedRepairOutcomeFromShip(): Promise<void>;
+      };
       await expect(privateConductor.projectPendingAsBuiltRemediationFindings()).resolves.toBeUndefined();
       await privateConductor.recordVerifiedRepairOutcomeFromShip();
-      await expect(readAsBuiltVerdict(fixture.root)).resolves.toMatchObject({ kind: 'present', value: { verifiedRepairComparison: asBuiltComparison, recordedFindings: [{ id: 'as-built:serial:1' }] } });
-      await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({ verifiedRepairOutcome: { status: 'passed', closedReferences: ['B', 'C'] } });
+      await expect(readAsBuiltVerdict(fixture.root)).resolves.toMatchObject({
+        kind: 'present',
+        value: { verifiedRepairComparison: asBuiltComparison, recordedFindings: [{ id: 'as-built:serial:1' }] },
+      });
+      await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({
+        verifiedRepairOutcome: { status: 'passed', closedReferences: ['B', 'C'] },
+      });
       expect((await readKickbackLedger(fixture.root)).pendingAsBuiltRemediationFindings).toBeUndefined();
     } finally {
       await rm(fixture.root, { recursive: true, force: true });

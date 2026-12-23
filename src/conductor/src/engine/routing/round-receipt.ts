@@ -588,12 +588,7 @@ export async function settleRoundAtDispatch(input: SettleRoundAtDispatchInput): 
         input.revalidateVerifiedRepairGrant === undefined
           ? undefined
           : await input.revalidateVerifiedRepairGrant({ ledger, record: stored.record, settlementId });
-      const next = nextLedgerForReceipt(
-        ledger,
-        unsettledRecord,
-        input.budgets,
-        verifiedRepairGrant,
-      );
+      const next = nextLedgerForReceipt(ledger, unsettledRecord, input.budgets, verifiedRepairGrant);
       if (next.exhausted) return { kind: 'exhausted', ...next.exhausted } as const;
       const settledRecord = {
         ...unsettledRecord,
