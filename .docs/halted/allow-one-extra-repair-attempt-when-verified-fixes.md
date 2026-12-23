@@ -1,27 +1,24 @@
 # Halt record
 
-Status: resolved
-Resolution cause: operator
-Resolved at: 2026-12-17T11:41:51.327Z
+Status: halted
 Slug: allow-one-extra-repair-attempt-when-verified-fixes
 Class: needs-human
 Halting step: unknown
 Phase: unknown
 Branch: feat/daemon-allow-one-extra-repair-attempt-when-verified-fixes
-Head SHA: ac60bb9da5eafab47e119beca1c8a7a730f09e32
-Halted at: 2026-12-15T18:30:59.466Z
+Head SHA: 388b436328690c8c48c9aced8d6dacd4f8cd1986
+Halted at: 2026-12-23T20:16:32.034Z
 
 Push status: this record may be ahead of the remote; push is not guaranteed.
 
 ## HALT
 
 ```text
-conductor error: Error: citation judgement unavailable: unknown done-when close source: author
-    at _Conductor.run (file:///home/james-stoup/code/ai-conductor/src/conductor/dist-versions/20261215T151900Z-42d48ef0629d/chunk-JNXKK44R.js:31440:27)
-    at async runDaemonFeatureConductor (file:///home/james-stoup/code/ai-conductor/src/conductor/dist-versions/20261215T151900Z-42d48ef0629d/chunk-OE5GZRXE.js:948:34)
-    at async Object.runConductorInWorktree (file:///home/james-stoup/code/ai-conductor/src/conductor/dist-versions/20261215T151900Z-42d48ef0629d/executor-child-runtime-NQQCYJTJ.js:333:16)
-    at async file:///home/james-stoup/code/ai-conductor/src/conductor/dist-versions/20261215T151900Z-42d48ef0629d/chunk-OE5GZRXE.js:367:36
-    at async runExecutorChildFeature (file:///home/james-stoup/code/ai-conductor/src/conductor/dist-versions/20261215T151900Z-42d48ef0629d/executor-child-runtime-NQQCYJTJ.js:373:20)
-    at async Object.run (file:///home/james-stoup/code/ai-conductor/src/conductor/dist-versions/20261215T151900Z-42d48ef0629d/executor-child-MGJLHNOY.js:228:16)
-    at async file:///home/james-stoup/code/ai-conductor/src/conductor/dist-versions/20261215T151900Z-42d48ef0629d/executor-child-MGJLHNOY.js:355:149
+Step 'build' completed but completion check failed: test_suite pre-check failed: `npm run format:check --silent && npm run typecheck --silent && npm run typecheck:test --silent` (/home/james-stoup/code/ai-conductor/.worktrees/allow-one-extra-repair-attempt-when-verified-fixes/src/conductor) nonzero_exit; output tail:
+not canonical: src/conductor/src/engine/routing/round-receipt.ts
+not canonical: src/conductor/src/engine/verified-repair-outcome.ts
+not canonical: src/conductor/test/engine/as-built-recorded-findings-projection.test.ts
+not canonical: src/conductor/test/engine/prd-audit-recorded-projection.test.ts
+not canonical: src/conductor/test/engine/verified-repair-outcomes.test.ts
+Command failed with exit code 1: 'npm run format:check --silent && npm run typecheck --silent && npm run typecheck:test --silent'
 ```
