@@ -37,7 +37,7 @@ function snapshot(stack: 'members-missing' | 'valid' = 'members-missing'): Publi
   };
 }
 
-async function fixture(kind: 'active' | 'deferred' | 'unreadable') {
+async function fixture(kind: 'active' | 'admitted' | 'deferred' | 'unreadable') {
   const repo = await mkdtemp(join(tmpdir(), 'leaf-publication-'));
   const git = makeGitRunner(repo);
   await git(['init', '-q', '-b', 'main']);
@@ -66,7 +66,7 @@ async function fixture(kind: 'active' | 'deferred' | 'unreadable') {
   const record: RouteRecord = {
     ...created.record,
     phase: kind === 'deferred' ? 'closed' : 'open',
-    hosts: { [c1]: kind === 'active' ? 'repairing' : 'done' },
+    hosts: { [c1]: kind === 'active' ? 'repairing' : kind === 'admitted' ? 'admitted' : 'done' },
     receipt: emptyUnsettledReceipt(),
     outbox: [],
     ...(kind === 'active'
@@ -166,6 +166,48 @@ describe('routed leaf publication fence (real local Git)', () => {
       }
     },
   );
+
+  // Covers: task:rem-as-built-R7.4
+  it('refuses a direct engine push for an admitted leaf round before host entry', async () => {
+    const subject = await fixture('admitted');
+    const push = vi.fn(async () => ({ stdout: '' }));
+    const mutation = {
+      provenance: {
+        repository: 'acme/widget',
+        defaultBranch: 'main',
+        specBranch: 'feat/daemon-demo',
+        featureMarker: '.docs/specs/demo.md',
+        publication: 'initial' as const,
+      },
+      dependencies: {
+        resolveMachineOwner: async () => ({ resolved: true as const, id: 'leaf-bot' }),
+        provenanceDiscovery: {
+          readCommittedRecords: async () => [{ path: '.docs/specs/demo.md', content: 'Owner: leaf-bot\n' }],
+        },
+      },
+    };
+    try {
+      const preEntry = await deferredLeafWork(subject.repo, 'demo');
+      expect(preEntry).toMatchObject({ kind: 'active', roundId: 'r1', host: 1, owner: 1 });
+      if (preEntry.kind === 'active') expect(formatDeferredLeafWork(preEntry)).toContain('awaiting host entry');
+
+      const result = await executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/feat/daemon-demo'], {
+        cwd: subject.repo,
+        config: async () => ({ stdout: 'git@github.com:acme/widget.git\n' }),
+        runRemoteGit: push,
+        mutation,
+      });
+      expect(result).toMatchObject({
+        kind: 'refused',
+        reason: 'active-leaf-work',
+        members: [{ position: 1 }],
+        active: { roundId: 'r1', host: 1, owner: 1 },
+      });
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      await rm(subject.repo, { recursive: true, force: true });
+    }
+  });
 
   // Covers: task:rem-prd-audit-rem-prd-audit-R7.7
   it.each(['active', 'deferred'] as const)(

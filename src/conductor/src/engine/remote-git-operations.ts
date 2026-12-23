@@ -77,9 +77,9 @@ export type RemoteGitExecutionResult =
       readonly members?: readonly Pick<PublicationMember, 'position'>[];
       readonly active?: {
         readonly roundId: string;
-        readonly host: number;
-        readonly owner: number;
-        readonly base: string;
+        readonly host?: number;
+        readonly owner?: number;
+        readonly base?: string;
       };
       readonly deferred?: {
         readonly roundId: string;
@@ -216,9 +216,9 @@ async function guardPublishedStackPushes(
       readonly reason?: 'active-leaf-work' | 'deferred-leaf-placement' | 'unreadable-route-record';
       readonly active?: {
         readonly roundId: string;
-        readonly host: number;
-        readonly owner: number;
-        readonly base: string;
+        readonly host?: number;
+        readonly owner?: number;
+        readonly base?: string;
       };
       readonly deferred?: {
         readonly roundId: string;
@@ -283,9 +283,15 @@ async function guardPublishedStackPushes(
       },
     });
     if (deferred.kind !== 'none') {
+      const members =
+        deferred.kind === 'deferred'
+          ? [{ position: deferred.host }]
+          : deferred.kind === 'active' && deferred.host !== undefined
+            ? [{ position: deferred.host }]
+            : [];
       return {
         kind: 'refuse',
-        members: deferred.kind === 'deferred' || deferred.kind === 'active' ? [{ position: deferred.host }] : [],
+        members,
         reason:
           deferred.kind === 'active'
             ? 'active-leaf-work'

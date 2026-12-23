@@ -283,9 +283,9 @@ export type PushChildClosureResult =
       readonly reason: 'active-leaf-work' | 'deferred-leaf-placement' | 'unreadable-route-record';
       readonly active?: {
         readonly roundId: string;
-        readonly host: number;
-        readonly owner: number;
-        readonly base: string;
+        readonly host?: number;
+        readonly owner?: number;
+        readonly base?: string;
       };
       readonly deferred?: {
         readonly roundId: string;

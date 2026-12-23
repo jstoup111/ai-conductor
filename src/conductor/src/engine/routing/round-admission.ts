@@ -17,6 +17,7 @@ import {
 } from './route-record-store.js';
 import {
   assertNever,
+  currentHostOf,
   isLegalRoundPhaseTransition,
   parseRoundId,
   type HostState,
@@ -52,12 +53,16 @@ export type DeferredLeafWork =
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable'; readonly roundId?: RoundId; readonly ref?: string }
   | {
-      /** An entered leaf host has unresolved history even before exit records an interval. */
+      /**
+       * An admitted leaf round blocks publication before host entry as well as
+       * while an entered host awaits its exit. Entry-derived identity is
+       * consequently absent during the former interval.
+       */
       readonly kind: 'active';
       readonly roundId: RoundId;
-      readonly host: ChildId;
-      readonly owner: ChildId;
-      readonly base: string;
+      readonly host?: ChildId;
+      readonly owner?: ChildId;
+      readonly base?: string;
     }
   | {
       readonly kind: 'deferred';
@@ -86,15 +91,23 @@ export async function deferredLeafWork(
     if (!roundId) return { kind: 'unreadable', ref };
     const stored = await readRouteRecord(worktree, slug, roundId, { git });
     if (stored.kind !== 'record') return { kind: 'unreadable', roundId };
-    // An entered leaf-mode host has not yet recorded a completed interval, but
-    // publishing its execution branch would still expose unplaced work.
-    if (stored.record.execution === 'leaf' && stored.record.entry?.owner !== undefined) {
+    // An admitted leaf-mode round has not yet recorded a completed interval,
+    // and may not have entered its host region yet. Publishing its execution
+    // branch during either interval would expose unplaced work.
+    if (stored.record.execution === 'leaf' && stored.record.phase === 'open') {
+      const entry = stored.record.entry;
+      const host = entry?.host ?? currentHostOf(stored.record);
+      const owners =
+        entry === undefined && host !== undefined
+          ? [...new Set(stored.record.items.filter((item) => item.host === host).map((item) => item.owner))]
+          : [];
+      const owner = entry?.owner ?? (owners.length === 1 ? owners[0] : undefined);
       return {
         kind: 'active',
         roundId,
-        host: stored.record.entry.host,
-        owner: stored.record.entry.owner,
-        base: stored.record.entry.pinnedBase,
+        ...(host === undefined ? {} : { host }),
+        ...(owner === undefined ? {} : { owner }),
+        ...(entry === undefined ? {} : { base: entry.pinnedBase }),
       };
     }
     const interval = Object.values(stored.record.deferred ?? {})[0];
@@ -112,9 +125,16 @@ export function formatDeferredLeafWork(work: Exclude<DeferredLeafWork, { readonl
   if (work.kind === 'unreadable') {
     return `unreadable routed leaf work ${work.roundId ?? work.ref} (#3860)`;
   }
-  return `round ${work.roundId} host ${work.host} owner ${work.owner} range ${work.base}${
-    work.kind === 'deferred' ? `..${work.tip}` : '..pending'
-  } (#3860)`;
+  if (work.kind === 'deferred') {
+    return `round ${work.roundId} host ${work.host} owner ${work.owner} range ${work.base}..${work.tip} (#3860)`;
+  }
+  const identity = [
+    `round ${work.roundId}`,
+    ...(work.host === undefined ? [] : [`host ${work.host}`]),
+    ...(work.owner === undefined ? [] : [`owner ${work.owner}`]),
+    work.base === undefined ? 'awaiting host entry' : `range ${work.base}..pending`,
+  ];
+  return `${identity.join(' ')} (#3860)`;
 }
 
 /**
