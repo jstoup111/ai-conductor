@@ -478,6 +478,25 @@ function validBase(
 }
 
 /**
+ * Strip every engine-added field (criterionId, judgingAttempt, presentationOrdinal) so an
+ * already-validated judgment can be re-run through `validatePrdAuditJudgment`, which rejects
+ * reviewer-supplied engine fields.
+ */
+export function toReviewerShapedPrdAuditJudgment(
+  judgment: Pick<PrdAuditJudgment, 'criterionJudgments' | 'noOwnerObservations'>,
+) {
+  return {
+    version: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
+    criterionJudgments: judgment.criterionJudgments.map(
+      ({ criterionId: _criterionId, judgingAttempt: _judgingAttempt, ...reviewerFields }) => reviewerFields,
+    ),
+    noOwnerObservations: judgment.noOwnerObservations.map(
+      ({ presentationOrdinal: _presentationOrdinal, ...reviewerFields }) => reviewerFields,
+    ),
+  };
+}
+
+/**
  * Validate a provider's terminal structured result and resolve every reference against the
  * independently prepared feature context. The engine, never the reviewer, adds display IDs.
  */

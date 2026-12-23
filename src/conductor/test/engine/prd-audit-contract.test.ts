@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PRD_AUDIT_JUDGMENT_SCHEMA,
   renderPrdAuditJudgmentShape,
+  toReviewerShapedPrdAuditJudgment,
   validatePrdAuditJudgment,
 } from '../../src/engine/prd-audit-contract.js';
 
@@ -601,6 +602,38 @@ describe('PRD audit judgment contract', () => {
       ok: false,
       diagnostics: [expect.stringMatching(/presentationOrdinal/)],
     });
+  });
+
+  it('re-validates an engine-stamped judgment with no-owner observations once reviewer-shaped', () => {
+    const context = { criteria: [{ id: 'Salpha.1.1' }], taskIds: new Set<string>(), requirements: [] };
+    const first = validatePrdAuditJudgment(
+      {
+        version: 'v1',
+        criterionJudgments: [
+          {
+            criterion: { storyId: 'alpha.1', ordinal: 1 },
+            grade: 'PASS',
+            evidence: 'The delivered behavior meets the criterion.',
+            rationale: 'The observed result matches the obligation.',
+            requirementAssociations: [],
+            evidenceTaskIds: [],
+          },
+        ],
+        noOwnerObservations: [
+          {
+            grade: 'OVER_SCOPE',
+            evidence: 'An outlying change remains within the declared intent.',
+            rationale: 'It needs no repair owner.',
+            intentRelation: 'within',
+          },
+        ],
+      },
+      context,
+    );
+    if (!first.ok) throw new Error(first.diagnostics.join('; '));
+    expect(first.judgment.noOwnerObservations[0].presentationOrdinal).toBe('NC-1');
+
+    expect(validatePrdAuditJudgment(toReviewerShapedPrdAuditJudgment(first.judgment), context)).toEqual(first);
   });
 
   // Covers: S4.3
