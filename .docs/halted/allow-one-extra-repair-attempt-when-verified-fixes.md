@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-23T22:12:39.319Z
 Slug: allow-one-extra-repair-attempt-when-verified-fixes
 Class: needs-human
 Halting step: unknown
