@@ -639,3 +639,12 @@ All 42 criteria have explicit local proof in the task checks. The feature uses t
 **Done when:**
 - [test] S9.1 is satisfied by this task.
 - The repair for task rem-prd-audit-rem-S9.1-as-built-comparison-preserved is committed and its targeted tests pass.
+
+### Task rem-prd-audit-11-r1: src/conductor/src/engine/routing/round-receipt.ts: bind the routed verified-repair grant in nextLedgerForReceipt against the lease-read stored.record.baseline, not the checkpoint-stripped unsettledRecord. Keep retainPriorBaseline's stripped baseline for the persisted record and ledger only. Add a routed-settlement test in which the checkpoints are not continuous and no threshold is set. Assert that the revalidated grant is applied, the round settles, and it does not report 'exhausted', matching the flat path.
+**Gate:** prd-audit
+**Rationale:** Verified in code: in routing/round-receipt.ts the routed settlement builds recordForSettlement with baseline: undefined whenever retainPriorBaseline is true (prior and new cost checkpoints not continuous), and passes that stripped unsettledRecord to nextLedgerForReceipt (line 591). nextLedgerForReceipt binds the candidate grant through grantMatchesVerifiedRepairSettlement using record.baseline, which returns false when baseline is undefined (kickback-ledger.ts ~765), so a legitimately revalidated routed grant is dropped and the over-cap round reports 'exhausted'. The flat path keeps the grant when the cost decision is 'not-configured', so routed and flat settlement disagree. Approved architecture is unchanged and task 11 (apply the spending threshold at settlement) admits the fix: bind the grant against the baseline read under the lease (stored.record.baseline) and keep stripping the baseline only for what is persisted. This is conforming implementation and test work, not an architecture or product decision. Keep task 11's existing threshold-stop and no-threshold dispatch tests passing.
+**Criterion:** S10.2
+**Parent task:** 11
+**Done when:**
+- [test] S10.2 is satisfied by this task.
+- The repair for task rem-prd-audit-11-r1 is committed and its targeted tests pass.
