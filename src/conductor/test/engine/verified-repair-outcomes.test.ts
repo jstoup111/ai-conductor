@@ -610,7 +610,7 @@ describe('verified repair outcomes', () => {
     );
   });
 
-  // Covers: rem-prd-audit-rem-S9.1-prd-comparison-preserved
+  // Covers: S9.1
   it('keeps a matching comparison through the shared OVER_SCOPE record route and settles the charged PRD grant', async () => {
     const fixture = await prepareConductorSettlementRoot();
     try {
@@ -689,7 +689,7 @@ describe('verified repair outcomes', () => {
     }
   });
 
-  // Covers: rem-prd-audit-rem-S9.1-prd-comparison-preserved
+  // Covers: S9.1
   it('keeps the comparison when the serial negative PLAN_GAP projection records a disposition', async () => {
     const fixture = await prepareConductorSettlementRoot();
     try {
@@ -757,7 +757,7 @@ describe('verified repair outcomes', () => {
     }
   });
 
-  // Covers: rem-prd-audit-rem-S9.1-as-built-comparison-preserved
+  // Covers: S9.1
   it('keeps the as-built comparison while serial SHIP projects remediated findings and settles the grant', async () => {
     const fixture = await prepareConductorSettlementRoot();
     try {
