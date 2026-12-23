@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-23T19:40:02.273Z
 Slug: run-command-backed-custom-steps-before-the-build-p
 Class: needs-human
 Halting step: architecture_review_as_built
