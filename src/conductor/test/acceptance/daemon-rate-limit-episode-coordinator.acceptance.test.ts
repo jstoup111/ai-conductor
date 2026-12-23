@@ -1,4 +1,3 @@
-
 /**
  * RED acceptance specs for "Daemon rate-limit episode coordinator"
  * (jstoup111/ai-conductor#270; ADR adr-2026-07-05-daemon-rate-limit-episode-coordinator.md).
@@ -161,8 +160,7 @@ describe('acceptance: dispatch loop pauses NEW dispatch during an active rate-li
 // no cascading HALT -> retry budget preserved.
 // ─────────────────────────────────────────────────────────────────────────────
 describe('acceptance: the exact observed session-limit message routes to a coordinated wait, not a cascading HALT', () => {
-  const SESSION_LIMIT_MESSAGE =
-    "You've hit your session limit · resets 3:20pm (America/New_York)";
+  const SESSION_LIMIT_MESSAGE = "You've hit your session limit · resets 3:20pm (America/New_York)";
 
   const READY_STATE: ConductState = {
     worktree: 'done',

@@ -174,9 +174,7 @@ describe('commitEngineChange sweep (real local Git)', () => {
     expect(await git(worktree, ['cat-file', '-e', 'HEAD:stray.txt']).catch(() => 'absent')).toBe('absent');
     // The worktree index was refreshed for the site's own path only.
     expect(await git(worktree, ['status', '--porcelain', '--', 'note.txt'])).toBe('');
-    const indexRefresh = gitCalls.filter(
-      (call) => call.args[1] === 'add' && call.env?.GIT_INDEX_FILE === undefined,
-    );
+    const indexRefresh = gitCalls.filter((call) => call.args[1] === 'add' && call.env?.GIT_INDEX_FILE === undefined);
     expect(indexRefresh.map((call) => call.args)).toEqual([['--literal-pathspecs', 'add', '--', 'note.txt']]);
   });
 
