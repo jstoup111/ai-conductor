@@ -38,6 +38,7 @@ engine/bot-co-author.ts -> filesystem
 engine/brain-supervisor-cli.ts -> filesystem
 engine/build-command-guard.ts -> clock
 engine/build-command-guard.ts -> filesystem
+engine/build-command.ts -> filesystem
 engine/build-command.ts -> git
 engine/build-command.ts -> process
 engine/build-outcome.ts -> filesystem

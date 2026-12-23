@@ -174,8 +174,10 @@ describe('commitEngineChange sweep (real local Git)', () => {
     expect(await git(worktree, ['cat-file', '-e', 'HEAD:stray.txt']).catch(() => 'absent')).toBe('absent');
     // The worktree index was refreshed for the site's own path only.
     expect(await git(worktree, ['status', '--porcelain', '--', 'note.txt'])).toBe('');
-    const indexRefresh = gitCalls.filter((call) => call.args[0] === 'add' && call.env?.GIT_INDEX_FILE === undefined);
-    expect(indexRefresh.map((call) => call.args)).toEqual([['add', '--', 'note.txt']]);
+    const indexRefresh = gitCalls.filter(
+      (call) => call.args[1] === 'add' && call.env?.GIT_INDEX_FILE === undefined,
+    );
+    expect(indexRefresh.map((call) => call.args)).toEqual([['--literal-pathspecs', 'add', '--', 'note.txt']]);
   });
 
   // Covers: task:26
@@ -229,12 +231,16 @@ describe('commitEngineChange sweep (real local Git)', () => {
       // write-tree and commit-tree (signed) build the commit; update-ref CASes from the pre-staging HEAD.
       const headRead = callIndex((args) => args[0] === 'rev-parse' && args.includes('HEAD'));
       const seeded = callIndex((args) => args[0] === 'read-tree');
-      const writeTree = callIndex((args) => args[0] === 'write-tree');
+      const writeTrees = gitCalls
+        .map((call, index) => (call.args[0] === 'write-tree' ? index : -1))
+        .filter((index) => index >= 0);
+      const writeTree = writeTrees.at(-1) ?? -1;
       const commitTree = callIndex((args) => args[0] === 'commit-tree');
       const updateRef = callIndex((args) => args[0] === 'update-ref');
       const postCommit = callIndex((args) => args[0] === 'hook' && args[3] === 'post-commit');
       expect(headRead).toBeGreaterThanOrEqual(0);
       expect(headRead).toBeLessThan(seeded);
+      expect(writeTrees).toHaveLength(2);
       expect(writeTree).toBeGreaterThan(callIndex((args) => args[0] === 'hook' && args[3] === 'prepare-commit-msg'));
       expect(commitTree).toBeGreaterThan(writeTree);
       expect(gitCalls[commitTree].args).toContain('-S');
