@@ -20,6 +20,9 @@ import { initTestRepo, commitAll } from '../fixtures/git-repo.js';
 import { persistPrdAuditVerdict, readPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { persistAsBuiltVerdict, readAsBuiltVerdict } from '../../src/engine/as-built-verdict-store.js';
 import type { AsBuiltPolicy } from '../../src/engine/as-built-policy.js';
+import { writeState } from '../../src/engine/state.js';
+import type { ConductState, StepName } from '../../src/types/index.js';
+import type { StepRunner } from '../../src/engine/conductor.js';
 
 // The route's feature identity is an external build-review seam, not the
 // subject of these verdict-preservation tests.
@@ -842,6 +845,85 @@ describe('verified repair outcomes', () => {
         verifiedRepairOutcome: { status: 'passed', closedReferences: ['B', 'C'] },
       });
       expect((await readKickbackLedger(fixture.root)).pendingAsBuiltRemediationFindings).toBeUndefined();
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  // Covers: task:rem-as-built-R16-4. This intentionally reaches the auto-mode
+  // validation-group join instead of calling its shared recorder directly.
+  it('records the matching verified-repair outcome when the validation group completes', async () => {
+    const fixture = await prepareConductorSettlementRoot();
+    try {
+      const statePath = join(fixture.root, '.pipeline', 'conduct-state.json');
+      await writeState(statePath, {
+        worktree: 'done', memory: 'done', explore: 'done', complexity: 'done', prd: 'done',
+        stories: 'done', conflict_check: 'done', plan: 'done', coherence_check: 'done',
+        architecture_diagram: 'done', architecture_review: 'done', acceptance_specs: 'done',
+        build: 'done', build_review: 'done', wiring_check: 'skipped', test_suite: 'done',
+        manual_test: 'pending', prd_audit: 'pending', architecture_review_as_built: 'pending',
+        rebase: 'skipped', finish: 'skipped', track: 'product', complexity_tier: 'M',
+        // Preserve the repair grant: this is a resumed repair session, not a
+        // fresh feature session (which correctly clears old ledger authority).
+        run_started_at: 1,
+      } as ConductState);
+      const prdComparison = matchingPrdComparison(fixture.reviewedRevision);
+      const asBuiltComparison = {
+        ...prdComparison,
+        identity: { ...prdComparison.identity, gate: 'architecture_review_as_built' as const },
+        dispositions: prdComparison.dispositions.map((disposition) => ({
+          ...disposition,
+          closure: { ...disposition.closure, gate: 'architecture_review_as_built' as const },
+        })),
+      };
+      const runner: StepRunner = {
+        run: async (step: StepName, _state, options) => {
+          if (step === 'prd_audit') {
+            await persistPrdAuditVerdict(
+              fixture.root,
+              {
+                complete: true,
+                judgment: {
+                  version: 'v1',
+                  criterionJudgments: [{
+                    criterion: { storyId: '9', ordinal: 1 }, criterionId: 'S9.1', grade: 'PASS',
+                    evidence: 'implemented', rationale: 'passes', requirementAssociations: [], evidenceTaskIds: [],
+                  }],
+                  noOwnerObservations: [],
+                },
+                diagnostics: [], recordedDispositions: [], verifiedRepairComparison: prdComparison,
+              },
+              { attemptId: options?.runId ?? 'validation-group', codeStamp: fixture.reviewedRevision },
+            );
+          }
+          if (step === 'architecture_review_as_built') {
+            await persistAsBuiltVerdict(
+              fixture.root,
+              { version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [] },
+              {
+                attemptId: options?.runId ?? 'validation-group', codeStamp: fixture.reviewedRevision,
+                policy: asBuiltPolicy, verifiedRepairComparison: asBuiltComparison,
+              },
+            );
+          }
+          return { success: true };
+        },
+      };
+      const conductor = new Conductor({
+        projectRoot: fixture.root,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events: new ConductorEventEmitter(),
+        fromStep: 'manual_test',
+        mode: 'auto',
+        config: { validation_concurrency: 3 },
+      });
+
+      await conductor.run();
+
+      await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({
+        verifiedRepairOutcome: { status: 'passed', closedReferences: ['B', 'C'] },
+      });
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
     }
