@@ -38,11 +38,14 @@ async function prepareScope(root: string) {
 }
 
 /** A clean feature with enough BUILD authority to reach a bounded exit route. */
-async function prepareBuildExitFixture(root: string) {
+async function prepareBuildExitFixture(root: string, unresolvedTask = false) {
   await initTestRepo(root);
   await mkdir(join(root, '.docs', 'plans'), { recursive: true });
   await writeFile(join(root, 'surface.txt'), 'base\n');
-  await writeFile(join(root, '.docs', 'plans', 'demo.md'), '### Task 1: Fixture work\n');
+  await writeFile(
+    join(root, '.docs', 'plans', 'demo.md'),
+    `### Task 1: Fixture work\n${unresolvedTask ? '\n### Task 2: Unresolved fixture work\n' : ''}`,
+  );
   await execa('git', ['add', '.'], { cwd: root });
   await execa('git', ['commit', '-m', 'base'], { cwd: root });
   await prepareScope(root);
@@ -54,7 +57,14 @@ async function prepareBuildExitFixture(root: string) {
   await mkdir(join(root, '.pipeline'), { recursive: true });
   await writeFile(
     join(root, '.pipeline', 'task-status.json'),
-    JSON.stringify({ tasks: [{ id: '1', name: 'fixture work', status: 'completed', files: ['surface.txt'] }] }),
+    JSON.stringify({
+      tasks: [
+        { id: '1', name: 'fixture work', status: 'completed', files: ['surface.txt'] },
+        ...(unresolvedTask
+          ? [{ id: '2', name: 'unresolved fixture work', status: 'in_progress', files: ['surface.txt'] }]
+          : []),
+      ],
+    }),
   );
   await seedCleanFeatureSimplifyRecord(root);
   const state = {
@@ -138,11 +148,11 @@ describe('build command guard', () => {
 
   // Covers: S2.1, task:4
   // Task citations: Execute at both exits; no-work confirmation.
-  it('runs guarded commands at normal completion and no-work exits before the static check', async () => {
-    const commandSequence = async (fromStep?: 'build') => {
+  it('runs guarded commands at normal, exhausted, and no-work exits before the static check', async () => {
+    const commandSequence = async (route: 'normal' | 'exhausted' | 'no-work') => {
       const root = await mkdtemp(join(tmpdir(), 'build-command-exit-'));
       roots.push(root);
-      const { statePath } = await prepareBuildExitFixture(root);
+      const { statePath } = await prepareBuildExitFixture(root, route === 'exhausted');
       const order = join(root, '..', `build-command-exit-order-${Date.now()}`);
       roots.push(order);
       const calls: string[] = [];
@@ -150,6 +160,13 @@ describe('build command guard', () => {
       const runner = {
         run: vi.fn(async (step: string) => {
           calls.push(step);
+          if (route === 'exhausted' && step === 'build') {
+            const attempt = calls.filter((call) => call === 'build').length;
+            const file = `routed-${attempt}.txt`;
+            await writeFile(join(root, file), 'unattributed build output\n');
+            await execa('git', ['add', file], { cwd: root });
+            await execa('git', ['commit', '-m', `unattributed build output ${attempt}`], { cwd: root });
+          }
           if (step !== 'build') throw new Error('stop after BUILD exit');
           return { success: true };
         }),
@@ -158,7 +175,7 @@ describe('build command guard', () => {
       const conductor = new Conductor({
         projectRoot: root,
         stateFilePath: statePath,
-        ...(fromStep === undefined ? {} : { fromStep }),
+        ...(route === 'no-work' ? {} : { fromStep: 'build' as const }),
         mode: 'auto',
         verifyArtifacts: true,
         events: new ConductorEventEmitter(),
@@ -168,6 +185,7 @@ describe('build command guard', () => {
           inspect: async () => ({ status: 'CURRENT' as const, evidence: {} as never }),
         },
         config: {
+          kickback_escalation: { enabled: false },
           steps: {
             first: { at: 'before_build_pre_check', command: `printf first >> ${order}` },
             second: { at: 'before_build_pre_check', command: `printf second >> ${order}` },
@@ -188,18 +206,28 @@ describe('build command guard', () => {
 
     // --from build skips the no-work shortcut and reaches ordinary completion
     // after exactly one BUILD dispatch.
-    const normal = await commandSequence('build');
+    const normal = await commandSequence('normal');
     expect(normal.calls).toEqual(['build', 'build_review']);
     expect(normal.order).toBe('firstsecondstatic');
+
+    // A BUILD attempt that moves HEAD but cannot resolve its task escapes only
+    // after its ordinary retry budget. Its final completion route must execute
+    // the same worktree-local sequence before advancing to static validation.
+    const exhausted = await commandSequence('exhausted');
+    expect(exhausted.calls).toEqual(['build', 'build', 'build', 'build_review']);
+    expect(exhausted.order).toBe('firstsecondstatic');
 
     // With the same completed work and no explicit dispatch, BUILD settles at
     // the no-work confirmation boundary: no model call, suite evidence, or
     // second checkout is needed before the guarded sequence has run.
-    const noWork = await commandSequence();
+    const noWork = await commandSequence('no-work');
     expect(noWork.order).toBe('firstsecondstatic');
     expect(noWork.calls).toEqual(['build_review']);
     expect(noWork.ensure).toHaveBeenCalledOnce();
     await expect(readFile(join(noWork.root, '.pipeline', 'task-status.json'), 'utf8')).resolves.toContain('completed');
+    await expect(readFile(join(noWork.root, '.pipeline', 'test-suite-evidence.json'), 'utf8')).rejects.toThrow();
+    const worktrees = await execa('git', ['worktree', 'list', '--porcelain'], { cwd: noWork.root });
+    expect(worktrees.stdout.match(/^worktree /gm)).toHaveLength(1);
   });
 
   // Covers: S7.2, task:18
