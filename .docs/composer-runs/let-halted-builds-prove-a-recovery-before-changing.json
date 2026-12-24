@@ -56,11 +56,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:10:55.040Z",
+      "at": "2026-12-24T21:21:00.925Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-12-24-task-recovery-rehearsal.md",
-          "sha256": "1e1376b20036f4040f7d68c9c3bb892cbc0807f61ff5bbca63419a748131335b"
+          "sha256": "c1f1f5bfd85d32ecd952c7a724169c115a67a8e76d0c988f2e7e8d232c0f60d9"
         },
         {
           "path": ".docs/decisions/architecture-review-2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
@@ -152,7 +152,7 @@
     "architecture_review": [
       {
         "path": ".docs/decisions/adr-2026-12-24-task-recovery-rehearsal.md",
-        "sha256": "1e1376b20036f4040f7d68c9c3bb892cbc0807f61ff5bbca63419a748131335b"
+        "sha256": "c1f1f5bfd85d32ecd952c7a724169c115a67a8e76d0c988f2e7e8d232c0f60d9"
       },
       {
         "path": ".docs/decisions/architecture-review-2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
@@ -185,7 +185,13 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "stories",
+    "conflict_check",
+    "plan",
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -219,7 +225,7 @@
     },
     "architecture_review": {
       "decisions": [
-        "Approved one-use authorization, effect-free preparation and independent live verification."
+        "Verified and recorded existing task-close ordering and flat halt producers. Stacked replay returns before this halt."
       ],
       "openQuestions": []
     },
@@ -257,6 +263,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:20:00.445Z"
+    "at": "2026-12-24T21:21:00.925Z"
   }
 }
