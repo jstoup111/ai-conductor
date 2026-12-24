@@ -857,12 +857,29 @@ describe('verified repair outcomes', () => {
     try {
       const statePath = join(fixture.root, '.pipeline', 'conduct-state.json');
       await writeState(statePath, {
-        worktree: 'done', memory: 'done', explore: 'done', complexity: 'done', prd: 'done',
-        stories: 'done', conflict_check: 'done', plan: 'done', coherence_check: 'done',
-        architecture_diagram: 'done', architecture_review: 'done', acceptance_specs: 'done',
-        build: 'done', build_review: 'done', wiring_check: 'skipped', test_suite: 'done',
-        manual_test: 'pending', prd_audit: 'pending', architecture_review_as_built: 'pending',
-        rebase: 'skipped', finish: 'skipped', track: 'product', complexity_tier: 'M',
+        worktree: 'done',
+        memory: 'done',
+        explore: 'done',
+        complexity: 'done',
+        prd: 'done',
+        stories: 'done',
+        conflict_check: 'done',
+        plan: 'done',
+        coherence_check: 'done',
+        architecture_diagram: 'done',
+        architecture_review: 'done',
+        acceptance_specs: 'done',
+        build: 'done',
+        build_review: 'done',
+        wiring_check: 'skipped',
+        test_suite: 'done',
+        manual_test: 'pending',
+        prd_audit: 'pending',
+        architecture_review_as_built: 'pending',
+        rebase: 'skipped',
+        finish: 'skipped',
+        track: 'product',
+        complexity_tier: 'M',
         // Preserve the repair grant: this is a resumed repair session, not a
         // fresh feature session (which correctly clears old ledger authority).
         run_started_at: 1,
@@ -885,13 +902,22 @@ describe('verified repair outcomes', () => {
                 complete: true,
                 judgment: {
                   version: 'v1',
-                  criterionJudgments: [{
-                    criterion: { storyId: '9', ordinal: 1 }, criterionId: 'S9.1', grade: 'PASS',
-                    evidence: 'implemented', rationale: 'passes', requirementAssociations: [], evidenceTaskIds: [],
-                  }],
+                  criterionJudgments: [
+                    {
+                      criterion: { storyId: '9', ordinal: 1 },
+                      criterionId: 'S9.1',
+                      grade: 'PASS',
+                      evidence: 'implemented',
+                      rationale: 'passes',
+                      requirementAssociations: [],
+                      evidenceTaskIds: [],
+                    },
+                  ],
                   noOwnerObservations: [],
                 },
-                diagnostics: [], recordedDispositions: [], verifiedRepairComparison: prdComparison,
+                diagnostics: [],
+                recordedDispositions: [],
+                verifiedRepairComparison: prdComparison,
               },
               { attemptId: options?.runId ?? 'validation-group', codeStamp: fixture.reviewedRevision },
             );
@@ -901,8 +927,10 @@ describe('verified repair outcomes', () => {
               fixture.root,
               { version: 'v2', verdict: 'APPROVED', reachability: [], driftNotes: [] },
               {
-                attemptId: options?.runId ?? 'validation-group', codeStamp: fixture.reviewedRevision,
-                policy: asBuiltPolicy, verifiedRepairComparison: asBuiltComparison,
+                attemptId: options?.runId ?? 'validation-group',
+                codeStamp: fixture.reviewedRevision,
+                policy: asBuiltPolicy,
+                verifiedRepairComparison: asBuiltComparison,
               },
             );
           }
