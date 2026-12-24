@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "slug": "resolving-a-build-review-case-re-halts-on-the-next",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-24-resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/resolving-a-build-review-case-re-halts-on-the-next.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/resolving-a-build-review-case-re-halts-on-the-next.md"
+    }
+  ]
+}
