@@ -10,6 +10,7 @@ export interface SinkDeclaration {
 }
 
 export const EVENT_SINKS = {
+  build_command_settled: { render: true, persist: true, audit: false, otel: false },
   prd_audit_lap_recorded: { render: true, persist: true, audit: false, otel: false },
   decide_artifacts_pruned: { render: false, persist: true, audit: true, otel: false },
   // ADR-014 D17: spool health must survive the process without becoming input

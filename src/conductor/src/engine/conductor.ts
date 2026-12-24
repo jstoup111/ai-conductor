@@ -237,6 +237,13 @@ import {
   type ChildId,
 } from './child-context.js';
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from './build-pre-check.js';
+import { buildCommandEntries } from './config.js';
+import { runBuildCommands } from './build-command.js';
+import {
+  inspectBuildCommandGuard,
+  resolveBuildCommandGuardPath,
+  retainedBuildCommandGuardReason,
+} from './build-command-guard.js';
 import { FEATURE_SIMPLIFY_REQUIRED_PREFIX } from './feature-simplify.js';
 import { activePublicationRecord } from './stack-publication-record.js';
 import { publishedStackRefusal } from './stack-publication.js';
@@ -333,6 +340,7 @@ import {
   shouldSkipForBootstrapMode,
   shouldSkipForUpstreamSkip,
   getGroupForStep,
+  featureApplicabilityCustomStepNames,
   isFeatureDeclarable,
   VALIDATION_GROUP,
   SHIP_VALIDATOR_STEPS,
@@ -849,8 +857,10 @@ export class Conductor {
   private readonly transcriptCaptureDispatches = new Map<string, TranscriptCaptureDispatchIdentity>();
   /** Cursor-selected owner of the current stacked BUILD region. */
   private activeRegionChild: ChildId | undefined;
-  /** HEAD at which BUILD's configured pre-check last passed (process memory only). */
+  /** HEAD at which BUILD commands and configured pre-check last passed (process memory only). */
   private buildPreCheckPassHead: string | undefined;
+  /** A retained or unreadable command writer must stop BUILD, not consume a retry. */
+  private buildPreCheckManualStopReason: string | undefined;
   /** The cursor's leaf bit travels with child-local suite evidence. */
   private activeRegionIsLeaf: boolean | undefined;
 
@@ -1544,6 +1554,7 @@ export class Conductor {
         event.type === 'step_refused' ||
         event.type === 'gate_verdict') &&
         isRegionStep(event.step)) ||
+      event.type === 'build_command_settled' ||
       (event.type === 'kickback' && (isRegionStep(event.from) || isRegionStep(event.to))) ||
       (event.type === 'loop_halt' && event.step !== undefined && isRegionStep(event.step));
     return belongsToRegion ? { ...event, child: this.activeRegionChild } : event;
@@ -2699,10 +2710,93 @@ export class Conductor {
    * not re-run it; a failure is never held.
    */
   private async buildPreCheckMissReason(): Promise<string | null> {
+    this.buildPreCheckManualStopReason = undefined;
+    // A retained command guard is durable write authority, not configuration
+    // state.  Check it even after the command declaration was removed so a
+    // restarted conductor cannot dispatch or advance over an interrupted
+    // writer.  The common pre-check path is reached from both normal and
+    // exhausted BUILD exits after their existing floors have cleared.
+    // The configured command owns this worktree directly.  Resolve its
+    // worktree-local guard through the local Git adapter rather than the
+    // injectable PR/push runner, which may intentionally refuse local Git in
+    // tests or remote-operation-only configurations.
+    const commands = buildCommandEntries(this.config);
+    const guardPathResult = await resolveBuildCommandGuardPath(this.projectRoot, makeGitRunner(this.projectRoot));
+    if (guardPathResult.kind === 'discovery-failed') {
+      // Existing projects without BUILD-owned commands can have lightweight
+      // non-Git test fixtures. They cannot retain a Git-directory guard, so
+      // preserve their historical pre-check behavior. A configured command,
+      // however, needs a durable guard path before it can acquire write
+      // authority and must fail closed when that proof is unavailable.
+      if (commands.length > 0) {
+        const reason = guardPathResult.reason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
+        for (const command of commands) {
+          await this.events.emit(
+            this.withActiveRegionChild({
+              type: 'build_command_settled',
+              name: command.name,
+              outcome: 'failed',
+              reason: `command writer guard path is unavailable: ${reason}`,
+              retained: false,
+            }),
+          );
+        }
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
+      }
+    } else {
+      const guardPath = guardPathResult.path;
+      const guardInspection = await inspectBuildCommandGuard(guardPath);
+      const guardReason = retainedBuildCommandGuardReason(guardInspection);
+      if (guardReason !== undefined) {
+        this.buildPreCheckManualStopReason = guardReason;
+        if (guardInspection.kind === 'retained') {
+          const reason = guardReason.split('\n').filter(Boolean).slice(-40).join('\n').slice(-4096);
+          await this.events.emit(
+            this.withActiveRegionChild({
+              type: 'build_command_settled',
+              name: guardInspection.record.command,
+              outcome: 'failed',
+              reason,
+              retained: true,
+            }),
+          );
+        }
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} ${guardReason}; preserve edits, stop any residual writer, then clear the halt with operator authorization`;
+      }
+    }
+    const initialHead = await currentCommitSha(this.projectRoot);
+    if (initialHead !== null && initialHead === this.buildPreCheckPassHead) return null;
+    if (commands.length > 0) {
+      // The earlier branch returns when command declarations lack a durable
+      // guard path; retain that proof for TypeScript and this execution seam.
+      if (guardPathResult.kind === 'discovery-failed') {
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} command writer guard path is unavailable; inspect the worktree and clear the halt with operator authorization`;
+      }
+      const result = await runBuildCommands({
+        projectRoot: this.projectRoot,
+        entries: commands,
+        guardPath: guardPathResult.path,
+        slug: this.featureSlug ?? this.featureDesc ?? 'feature',
+        child: this.activeRegionChild,
+        emit: async (outcome) =>
+          this.events.emit(
+            this.withActiveRegionChild({
+              type: 'build_command_settled',
+              name: outcome.name,
+              outcome: outcome.kind,
+              ...(outcome.kind === 'committed' ? { revision: outcome.sha } : {}),
+              ...(outcome.kind === 'failed' ? { reason: outcome.reason, retained: outcome.retained } : {}),
+            }),
+          ),
+      });
+      if (result?.kind === 'failed') {
+        if (result.retained) this.buildPreCheckManualStopReason = `command ${result.name} ${result.reason}`;
+        return `${BUILD_PRE_CHECK_FAILED_PREFIX} command ${result.name} ${result.reason}${result.output ? `; output tail:\n${result.output}` : ''}`;
+      }
+    }
     const testSuite = this.config.test_suite;
     if (testSuite?.pre_check === undefined) return null;
     const head = await currentCommitSha(this.projectRoot);
-    if (head !== null && head === this.buildPreCheckPassHead) return null;
     const miss = await runBuildPreCheck(this.projectRoot, testSuite);
     if (miss === null && head !== null) this.buildPreCheckPassHead = head;
     return miss;
@@ -10630,9 +10724,7 @@ export class Conductor {
     // visible even when resume/settled-state short circuits skip the step loop.
     const refusedApplicabilitySteps = new Set<StepName>();
     if (resolveFeatureApplicabilityConfig(this.config).enabled) {
-      const customStepNames = Object.keys(this.config?.steps ?? {}).filter(
-        (name) => !ALL_STEPS.some((candidate) => candidate.name === name),
-      );
+      const customStepNames = featureApplicabilityCustomStepNames(this.config);
       for (const declaration of state.applicability_declarations ?? []) {
         const priorStatus = getStepStatus(state, declaration.step);
         if (
@@ -11037,9 +11129,7 @@ export class Conductor {
             ? state.applicability_declarations?.find((candidate) => candidate.step === step.name)
             : undefined;
         if (declaration) {
-          const customStepNames = Object.keys(this.config?.steps ?? {}).filter(
-            (name) => !ALL_STEPS.some((candidate) => candidate.name === name),
-          );
+          const customStepNames = featureApplicabilityCustomStepNames(this.config);
           if (!isFeatureDeclarable(declaration.step, customStepNames).ok) {
             await reportApplicabilityIgnored({
               type: 'step_inapplicable_ignored',
@@ -14338,6 +14428,37 @@ export class Conductor {
               }
             }
 
+            // A retained command guard is durable write authority, not command
+            // configuration. Refuse before every BUILD provider dispatch so a
+            // restart, a removed command declaration, or a retry can never ask
+            // an agent to overwrite or commit interrupted command output.
+            if (step.name === 'build') {
+              const guardPath = await resolveBuildCommandGuardPath(this.projectRoot, makeGitRunner(this.projectRoot));
+              if (guardPath.kind === 'resolved') {
+                const inspection = await inspectBuildCommandGuard(guardPath.path);
+                const guardReason = retainedBuildCommandGuardReason(inspection);
+                if (guardReason !== undefined) {
+                  const haltReason = `BUILD dispatch refused: ${guardReason}. Preserve the edits, inspect the worktree, stop any residual writer, then clear the halt with operator authorization.`;
+                  await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                  await this.recordStepRefusal(state, step.name, 'needs-human', haltReason, serialExecutionContext);
+                  await this.persistPendingStateChanges(state, 'persist conductor transition');
+                  await this.emitLoopHalt(haltReason, await this.surfaceRemediationPr(haltReason));
+                  process.off('SIGINT', sigintHandler);
+                  process.off('SIGTERM', sigterm);
+                  return;
+                }
+              } else if (buildCommandEntries(this.config).length > 0) {
+                const haltReason = `BUILD dispatch refused: command writer guard path is unavailable (${guardPath.reason}). Inspect the worktree and clear the halt with operator authorization.`;
+                await this.writeHaltMarker(haltReason + '\n', 'needs-human');
+                await this.recordStepRefusal(state, step.name, 'needs-human', haltReason, serialExecutionContext);
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                await this.emitLoopHalt(haltReason, await this.surfaceRemediationPr(haltReason));
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
+            }
+
             // #188 retry-as-escalation: recompute the per-attempt (model, effort)
             // as a pure function of the 1-based `attempt`. Attempt 1 returns the
             // base; attempt 2 bumps effort; attempt 3+ bumps the model tier. It
@@ -15814,6 +15935,22 @@ export class Conductor {
               // rather than leaking it into a later completionCtx() call.
               this.currentAttemptStartedAt = undefined;
               this.currentRunId = undefined;
+
+              // A command writer that retained its guard (or whose guard cannot
+              // be read) owns durable, inspectable output.  Do not turn that
+              // into an ordinary completion miss: a retry could dispatch an
+              // agent before the next dispatch-boundary guard observes it.
+              const buildPreCheckManualStop = step.name === 'build' ? this.buildPreCheckManualStopReason : undefined;
+              if (buildPreCheckManualStop !== undefined) {
+                const reason = `BUILD halted: ${buildPreCheckManualStop}. Preserve the edits, inspect the worktree, stop any residual writer, then clear the halt with operator authorization.`;
+                await this.writeHaltMarker(reason + '\n', 'needs-human');
+                await this.recordStepRefusal(state, step.name, 'needs-human', reason, serialExecutionContext);
+                await this.persistPendingStateChanges(state, 'persist conductor transition');
+                await this.emitLoopHalt(reason, await this.surfaceRemediationPr(reason));
+                process.off('SIGINT', sigintHandler);
+                process.off('SIGTERM', sigterm);
+                return;
+              }
             }
             if (mustCheckCompletion) {
               // D10: preserve a settled BUILD attempt's uncommitted work before

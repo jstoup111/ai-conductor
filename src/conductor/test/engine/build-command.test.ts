@@ -1,0 +1,639 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execa } from 'execa';
+
+import {
+  claimBuildCommandGuard,
+  inspectBuildCommandGuard,
+  releaseBuildCommandGuard,
+  retainedBuildCommandGuardReason,
+} from '../../src/engine/build-command-guard.js';
+import { commitUncommittedBuildWork } from '../../src/engine/build-work-commit.js';
+import { Conductor } from '../test-conductor.js';
+import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { initTestRepo } from '../fixtures/git-repo.js';
+import { runBuildCommands } from '../../src/engine/build-command.js';
+import { ALL_STEPS } from '../../src/engine/steps.js';
+import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+
+const roots: string[] = [];
+
+async function guardPath() {
+  const root = await mkdtemp(join(tmpdir(), 'build-command-guard-'));
+  roots.push(root);
+  return join(root, 'git', 'ai-conductor-build-command-guard.json');
+}
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function prepareScope(root: string) {
+  const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+  await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+  await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+  await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+}
+
+/** A clean feature with enough BUILD authority to reach a bounded exit route. */
+async function prepareBuildExitFixture(root: string, unresolvedTask = false) {
+  await initTestRepo(root);
+  await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+  await writeFile(join(root, 'surface.txt'), 'base\n');
+  await writeFile(
+    join(root, '.docs', 'plans', 'demo.md'),
+    `### Task 1: Fixture work\n${unresolvedTask ? '\n### Task 2: Unresolved fixture work\n' : ''}`,
+  );
+  await execa('git', ['add', '.'], { cwd: root });
+  await execa('git', ['commit', '-m', 'base'], { cwd: root });
+  await prepareScope(root);
+  await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+  await writeFile(join(root, 'surface.txt'), 'feature\n');
+  await execa('git', ['add', 'surface.txt'], { cwd: root });
+  await execa('git', ['commit', '-m', 'feature work', '-m', 'Task: 1'], { cwd: root });
+  await writeFile(join(root, '.git', 'info', 'exclude'), '.pipeline/\n');
+  await mkdir(join(root, '.pipeline'), { recursive: true });
+  await writeFile(
+    join(root, '.pipeline', 'task-status.json'),
+    JSON.stringify({
+      tasks: [
+        { id: '1', name: 'fixture work', status: 'completed', files: ['surface.txt'] },
+        ...(unresolvedTask
+          ? [{ id: '2', name: 'unresolved fixture work', status: 'in_progress', files: ['surface.txt'] }]
+          : []),
+      ],
+    }),
+  );
+  await seedCleanFeatureSimplifyRecord(root);
+  const state = {
+    ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
+    build: 'pending',
+    test_suite: 'pending',
+    build_review: 'pending',
+    feature_desc: 'demo',
+    session_started_at: Date.now() - 1_000,
+    run_started_at: Date.now() - 1_000,
+  };
+  const statePath = join(root, '.pipeline', 'conduct-state.json');
+  await writeFile(statePath, JSON.stringify(state));
+  return { statePath };
+}
+
+describe('build command guard', () => {
+  // Covers: S1.3, task:3
+  it('Preserve skill routing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-routing-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const order = join(root, '..', `build-command-routing-${Date.now()}`);
+    roots.push(order);
+    const events = new ConductorEventEmitter();
+    const settled = vi.fn();
+    events.on('build_command_settled', settled);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: { test_suite: { command: 'npm test', pre_check: [{ command: `printf static > ${order}` }] } },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(readFile(order, 'utf8')).resolves.toBe('static');
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  // Covers: S2.1, S7.1, task:4, task:17
+  // Task citations: Execute at both exits; Cache final validation.
+  it('Execute at both exits and Cache final validation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-final-validation-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'surface.txt'), 'base\n');
+    await execa('git', ['add', 'surface.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'surface.txt'), 'feature\n');
+    await execa('git', ['add', 'surface.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const order = join(root, '..', `build-command-order-${Date.now()}`);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: {
+          first: { at: 'before_build_pre_check', command: `printf first >> ${order}` },
+          second: { at: 'before_build_pre_check', command: `printf second >> ${order}` },
+        },
+        test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}` }] },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(readFile(order, 'utf8')).resolves.toBe('firstsecondstatic');
+  });
+
+  // Covers: S2.1, task:4
+  // Task citations: Execute at both exits; no-work confirmation.
+  it('runs guarded commands at normal, exhausted, and no-work exits before the static check', async () => {
+    const commandSequence = async (route: 'normal' | 'exhausted' | 'no-work') => {
+      const root = await mkdtemp(join(tmpdir(), 'build-command-exit-'));
+      roots.push(root);
+      const { statePath } = await prepareBuildExitFixture(root, route === 'exhausted');
+      const order = join(root, '..', `build-command-exit-order-${Date.now()}`);
+      roots.push(order);
+      const calls: string[] = [];
+      const ensure = vi.fn(async () => ({ status: 'REUSED' as const, evidence: {} as never }));
+      const runner = {
+        run: vi.fn(async (step: string) => {
+          calls.push(step);
+          if (route === 'exhausted' && step === 'build') {
+            const attempt = calls.filter((call) => call === 'build').length;
+            const file = `routed-${attempt}.txt`;
+            await writeFile(join(root, file), 'unattributed build output\n');
+            await execa('git', ['add', file], { cwd: root });
+            await execa('git', ['commit', '-m', `unattributed build output ${attempt}`], { cwd: root });
+          }
+          if (step !== 'build') throw new Error('stop after BUILD exit');
+          return { success: true };
+        }),
+        runInteractive: vi.fn(),
+      };
+      const conductor = new Conductor({
+        projectRoot: root,
+        stateFilePath: statePath,
+        ...(route === 'no-work' ? {} : { fromStep: 'build' as const }),
+        mode: 'auto',
+        verifyArtifacts: true,
+        events: new ConductorEventEmitter(),
+        stepRunner: runner,
+        fullSuiteVerifier: {
+          ensure,
+          inspect: async () => ({ status: 'CURRENT' as const, evidence: {} as never }),
+        },
+        config: {
+          kickback_escalation: { enabled: false },
+          steps: {
+            first: { at: 'before_build_pre_check', command: `printf first >> ${order}` },
+            second: { at: 'before_build_pre_check', command: `printf second >> ${order}` },
+          },
+          test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}` }] },
+        },
+      });
+      await conductor.run().catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== 'stop after BUILD exit') throw error;
+      });
+      return {
+        order: await readFile(order, 'utf8').catch(() => '<missing>'),
+        calls,
+        ensure,
+        root,
+      };
+    };
+
+    // --from build skips the no-work shortcut and reaches ordinary completion
+    // after exactly one BUILD dispatch.
+    const normal = await commandSequence('normal');
+    expect(normal.calls).toEqual(['build', 'build_review']);
+    expect(normal.order).toBe('firstsecondstatic');
+
+    // A BUILD attempt that moves HEAD but cannot resolve its task escapes only
+    // after its ordinary retry budget. Its final completion route must execute
+    // the same worktree-local sequence before advancing to static validation.
+    const exhausted = await commandSequence('exhausted');
+    expect(exhausted.calls).toEqual(['build', 'build', 'build', 'build_review']);
+    expect(exhausted.order).toBe('firstsecondstatic');
+
+    // With the same completed work and no explicit dispatch, BUILD settles at
+    // the no-work confirmation boundary: no model call, suite evidence, or
+    // second checkout is needed before the guarded sequence has run.
+    const noWork = await commandSequence('no-work');
+    expect(noWork.order).toBe('firstsecondstatic');
+    expect(noWork.calls).toEqual(['build_review']);
+    expect(noWork.ensure).toHaveBeenCalledOnce();
+    await expect(readFile(join(noWork.root, '.pipeline', 'task-status.json'), 'utf8')).resolves.toContain('completed');
+    await expect(readFile(join(noWork.root, '.pipeline', 'test-suite-evidence.json'), 'utf8')).rejects.toThrow();
+    const worktrees = await execa('git', ['worktree', 'list', '--porcelain'], { cwd: noWork.root });
+    expect(worktrees.stdout.match(/^worktree /gm)).toHaveLength(1);
+  });
+
+  // Covers: S7.2, task:18
+  // Task citation: Reject failed validation.
+  it('Reject failed validation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-retry-validation-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const order = join(root, '..', `build-command-failed-validation-${Date.now()}`);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: { format: { at: 'before_build_pre_check', command: `printf command >> ${order}` } },
+        test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${order}; exit 1` }] },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain('test_suite pre-check failed');
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain('test_suite pre-check failed');
+    await expect(readFile(order, 'utf8')).resolves.toBe('commandstaticcommandstatic');
+  });
+
+  // Covers: S3.1, S3.2, task:6, task:7
+  // Task citations: Retry clean failures; Bound command execution.
+  it('Retry clean failures and Bound command execution', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-failures-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const seen: string[] = [];
+    const lines = Array.from({ length: 50 }, (_, index) => String(index)).join('\n');
+    const failed = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [
+        { name: 'broken', command: 'broken', timeoutSeconds: 1, commit: false },
+        { name: 'later', command: 'later', timeoutSeconds: 1, commit: false },
+      ],
+      runner: async (command) => {
+        seen.push(command);
+        throw Object.assign(new Error('failed'), { timedOut: true, stdout: lines, stderr: '' });
+      },
+    });
+    expect(seen).toEqual(['broken']);
+    expect(failed).toMatchObject({ kind: 'failed', name: 'broken', reason: 'timeout', retained: false });
+    expect(failed?.kind === 'failed' && failed.output.split('\n')).toHaveLength(40);
+  });
+
+  // Covers: S2.2, task:4
+  it('refuses a dirty start before spawning the configured command', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-dirty-start-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'tracked.txt'), 'base\n');
+    await execa('git', ['add', 'tracked.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    await writeFile(join(root, 'tracked.txt'), 'dirty\n');
+    const runner = vi.fn();
+
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [{ name: 'format', command: 'format', timeoutSeconds: 1, commit: true }],
+      runner,
+    });
+
+    expect(result).toMatchObject({ kind: 'failed', reason: 'feature worktree is not clean before command start' });
+    expect(runner).not.toHaveBeenCalled();
+  });
+
+  // Covers: S2.1, S2.2, S3.1, S3.2, S7.1, S7.2, S8.1, S8.2
+  it('executes entries in order, publishes bounded outcomes, and stops on a clean failure', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-run-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const guard = join(root, '.git', 'command-guard.json');
+    const seen: string[] = [];
+    const outcomes: string[] = [];
+    const runner = async (command: string) => {
+      seen.push(command);
+      if (command === 'fail') throw Object.assign(new Error('failed'), { exitCode: 1, stdout: '', stderr: 'one\ntwo' });
+      return { exitCode: 0 as const, stdout: '', stderr: '' };
+    };
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [
+        { name: 'first', command: 'pass', timeoutSeconds: 1, commit: false },
+        { name: 'broken', command: 'fail', timeoutSeconds: 1, commit: false },
+        { name: 'later', command: 'later', timeoutSeconds: 1, commit: false },
+      ],
+      runner,
+      emit: async (outcome) => {
+        outcomes.push(`${outcome.name}:${outcome.kind}`);
+      },
+    });
+    expect(seen).toEqual(['pass', 'fail']);
+    expect(outcomes).toEqual(['first:unchanged', 'broken:failed']);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      name: 'broken',
+      reason: 'nonzero_exit',
+      retained: false,
+      output: 'one\ntwo',
+    });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toEqual({ kind: 'absent' });
+  });
+
+  // Covers: S4.2, S4.3
+  it('releases a no-op but retains authority for unauthorized edits', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-edits-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const guard = join(root, '.git', 'command-guard.json');
+    const unchanged = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'noop', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    });
+    expect(unchanged).toBeNull();
+    const refused = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'edit', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => {
+        await writeFile(join(root, 'unapproved.txt'), 'visible edit');
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+    expect(refused).toMatchObject({
+      kind: 'failed',
+      reason: 'command edited files without commit permission',
+      retained: true,
+    });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
+  it('launches exactly one overlapping same-process command', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-overlap-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const guard = join(root, '.git', 'command-guard.json');
+    let launches = 0;
+    let releaseRunner!: () => void;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => {
+      releaseRunner = resolve;
+    });
+    const startedRunning = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const options = {
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'noop', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => {
+        launches += 1;
+        started();
+        await running;
+        return { exitCode: 0 as const, stdout: '', stderr: '' };
+      },
+    };
+    const first = runBuildCommands(options);
+    await startedRunning;
+    const second = await runBuildCommands(options);
+    releaseRunner();
+    await expect(first).resolves.toBeNull();
+    expect(second).toMatchObject({ kind: 'failed', reason: 'command writer guard is already retained' });
+    expect(launches).toBe(1);
+  });
+
+  it.each([0, 1])('retains the guard when a clean command exit moves HEAD (%s)', async (exitCode) => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-revision-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const guard = join(root, '.git', 'command-guard.json');
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: guard,
+      slug: 'feature',
+      entries: [{ name: 'moves-head', command: 'true', timeoutSeconds: 1, commit: false }],
+      runner: async () => {
+        await execa('git', ['commit', '--allow-empty', '-m', 'moved by command'], { cwd: root });
+        if (exitCode === 1) throw Object.assign(new Error('failed'), { exitCode: 1, stdout: '', stderr: '' });
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+    expect(result).toMatchObject({ kind: 'failed', retained: true });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
+  // Covers: S4.1, S5.2, S5.3
+  it('refuses mixed staged or untracked edits before an automatic command commit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-scope-fence-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'tracked.txt'), 'feature surface\n');
+    await execa('git', ['add', 'tracked.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature surface'], { cwd: root });
+    await prepareScope(root);
+    const refused = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [{ name: 'commit', command: 'true', timeoutSeconds: 1, commit: true }],
+      runner: async () => {
+        await writeFile(join(root, 'tracked.txt'), 'command candidate\n');
+        await writeFile(join(root, 'outside.txt'), 'untracked companion\n');
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+    expect(refused).toMatchObject({
+      kind: 'failed',
+      reason: 'command edits are outside the frozen feature scope',
+      retained: true,
+    });
+    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({
+      stdout: expect.stringContaining('outside.txt'),
+    });
+  });
+  // Covers: S6.2
+  it('Protect interrupted output: grants exclusive ownership and preserves a retained writer for recovery', async () => {
+    const path = await guardPath();
+    const first = await claimBuildCommandGuard(path, {
+      owner: 'owner-a',
+      command: 'format',
+      branch: 'feat/example',
+      child: 1,
+    });
+    expect(first.kind).toBe('acquired');
+
+    const second = await claimBuildCommandGuard(path, {
+      owner: 'owner-b',
+      command: 'format',
+      branch: 'feat/example',
+      child: 1,
+    });
+    if (second.kind !== 'retained') throw new Error(`expected retained guard, got ${second.kind}`);
+    expect(second).toMatchObject({ kind: 'retained', record: { owner: 'owner-a' } });
+    expect(retainedBuildCommandGuardReason(second)).toContain('owner-a');
+    await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({
+      kind: 'retained',
+      record: { command: 'format' },
+    });
+  });
+
+  // Covers: S6.2
+  it('refuses a different owner release and only clears the exact owner record', async () => {
+    const path = await guardPath();
+    await claimBuildCommandGuard(path, { owner: 'owner-a', command: 'format', branch: 'feat/example' });
+
+    await expect(releaseBuildCommandGuard(path, 'owner-b')).resolves.toMatchObject({ kind: 'malformed' });
+    await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({
+      kind: 'retained',
+      record: { owner: 'owner-a' },
+    });
+    await expect(releaseBuildCommandGuard(path, 'owner-a')).resolves.toEqual({ kind: 'absent' });
+  });
+
+  // Covers: S6.2
+  it('Protect interrupted output: blocks settled-work staging while interrupted ownership is retained', async () => {
+    const path = await guardPath();
+    await claimBuildCommandGuard(path, { owner: 'interrupted', command: 'format', branch: 'feat/example' });
+    const calls: string[][] = [];
+    const result = await commitUncommittedBuildWork({
+      projectRoot: join(path, '..', '..'),
+      paths: ['src/changed.ts'],
+      attempt: 1,
+      git: async (args) => {
+        calls.push(args);
+        if (args.join(' ') === 'rev-parse --git-path ai-conductor-build-command-guard.json') {
+          return { stdout: path };
+        }
+        return { stdout: '' };
+      },
+    });
+
+    expect(result).toMatchObject({ kind: 'failed' });
+    expect(result.kind === 'failed' && result.reason).toContain('retained command writer');
+    expect(calls).not.toContainEqual(['add', '--', 'src/changed.ts']);
+    await expect(inspectBuildCommandGuard(path)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
+  // Covers: S6.2
+  it('Protect interrupted output: a restarted Conductor with removed command config refuses a retained writer before validation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-restart-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const git = async (args: string[], options: { cwd?: string } = {}) => {
+      const result = await execa('git', args, { cwd: options.cwd ?? root });
+      return { stdout: result.stdout };
+    };
+    const guard = join(root, (await git(['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'])).stdout);
+    await claimBuildCommandGuard(guard, { owner: 'interrupted', command: 'format', branch: 'feat/example' });
+    const preCheck = join(root, 'pre-check-ran');
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      git,
+      config: {},
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    const reason = await conductor.buildPreCheckMissReason();
+
+    expect(reason).toContain('retained command writer');
+    expect(reason).toContain('operator authorization');
+    await expect(execa('test', ['-e', preCheck])).rejects.toThrow();
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({
+      kind: 'retained',
+      record: { owner: 'interrupted' },
+    });
+  });
+
+  // Covers: S6.2, task:15
+  it('Protect interrupted output: a retained restart guard halts the Conductor before any provider dispatch', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-retained-run-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const guard = join(
+      root,
+      (await execa('git', ['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'], { cwd: root })).stdout,
+    );
+    await claimBuildCommandGuard(guard, { owner: 'interrupted', command: 'format', branch: 'feat/example' });
+    const run = vi.fn(async () => ({ success: true }));
+    const events = new ConductorEventEmitter();
+    const retries = vi.fn();
+    events.on('step_retry', retries);
+
+    await new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
+      stepRunner: { run, runInteractive: vi.fn() },
+      config: {},
+      fromStep: 'build',
+      daemon: true,
+      mode: 'auto',
+      verifyArtifacts: false,
+      maxRetries: 1,
+    } as never).run();
+
+    expect(run).not.toHaveBeenCalled();
+    expect(retries).not.toHaveBeenCalled();
+    await expect(execa('git', ['diff', '--cached', '--name-only'], { cwd: root })).resolves.toMatchObject({
+      stdout: '',
+    });
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'retained' });
+  });
+
+  // Covers: S6.2
+  it('Protect interrupted output: a restarted Conductor refuses a malformed guard without clearing it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-malformed-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const git = async (args: string[], options: { cwd?: string } = {}) => {
+      const result = await execa('git', args, { cwd: options.cwd ?? root });
+      return { stdout: result.stdout };
+    };
+    const guard = join(root, (await git(['rev-parse', '--git-path', 'ai-conductor-build-command-guard.json'])).stdout);
+    await writeFile(guard, '{not-json\n');
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      git,
+      config: {},
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain('indeterminate command writer guard');
+    await expect(inspectBuildCommandGuard(guard)).resolves.toMatchObject({ kind: 'malformed' });
+  });
+});

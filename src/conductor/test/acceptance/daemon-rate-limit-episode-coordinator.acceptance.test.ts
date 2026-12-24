@@ -1,5 +1,3 @@
-import { dispatchGitGuard } from '../fixtures/dispatch-git-guard.js';
-
 /**
  * RED acceptance specs for "Daemon rate-limit episode coordinator"
  * (jstoup111/ai-conductor#270; ADR adr-2026-07-05-daemon-rate-limit-episode-coordinator.md).
@@ -67,8 +65,17 @@ import { Conductor } from '../../src/engine/conductor.js';
 import type { StepRunner, StepRunResult } from '../../src/engine/conductor.js';
 import { HALT_MARKER } from '../../src/engine/halt-marker.js';
 
-vi.mock('execa', () => ({ execa: vi.fn() }));
-import { execa } from 'execa';
+const { mockClaudeProcess } = vi.hoisted(() => ({ mockClaudeProcess: vi.fn() }));
+vi.mock('execa', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('execa')>();
+  return {
+    ...actual,
+    execa: ((file: string, ...args: unknown[]) =>
+      file === 'claude'
+        ? mockClaudeProcess(file, ...args)
+        : (actual.execa as (...input: unknown[]) => unknown)(file, ...args)) as typeof actual.execa,
+  };
+});
 import { ClaudeProvider } from '../../src/execution/claude-provider.js';
 
 function items(n: number): BacklogItem[] {
@@ -153,8 +160,7 @@ describe('acceptance: dispatch loop pauses NEW dispatch during an active rate-li
 // no cascading HALT -> retry budget preserved.
 // ─────────────────────────────────────────────────────────────────────────────
 describe('acceptance: the exact observed session-limit message routes to a coordinated wait, not a cascading HALT', () => {
-  const SESSION_LIMIT_MESSAGE =
-    "You've hit your session limit · resets 3:20pm (America/New_York)";
+  const SESSION_LIMIT_MESSAGE = "You've hit your session limit · resets 3:20pm (America/New_York)";
 
   const READY_STATE: ConductState = {
     worktree: 'done',
@@ -183,15 +189,13 @@ describe('acceptance: the exact observed session-limit message routes to a coord
   let dir: string;
   let statePath: string;
   let events: ConductorEventEmitter;
-  const mockedExeca = vi.mocked(execa);
-
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'rate-limit-episode-acceptance-'));
     statePath = join(dir, 'conduct-state.json');
     events = new ConductorEventEmitter();
     await mkdir(join(dir, '.pipeline'), { recursive: true });
     await writeState(statePath, BUILD_ONLY_READY_STATE);
-    mockedExeca.mockReset();
+    mockClaudeProcess.mockReset();
   });
 
   afterEach(async () => {
@@ -204,7 +208,7 @@ describe('acceptance: the exact observed session-limit message routes to a coord
 
   it('the literal observed message (regression fixture, .daemon/daemon.log 2026-07-03T18:04) waits and enters the shared episode, never cascading to a HALT nor burning the retry budget', async () => {
     let claudeCalls = 0;
-    mockedExeca.mockImplementation((() => {
+    mockClaudeProcess.mockImplementation((() => {
       claudeCalls++;
       if (claudeCalls === 1) {
         return Promise.resolve({ stdout: SESSION_LIMIT_MESSAGE, stderr: '', exitCode: 1 });
@@ -216,7 +220,9 @@ describe('acceptance: the exact observed session-limit message routes to a coord
       });
     }) as never);
 
-    const provider = new ClaudeProvider(dispatchGitGuard, undefined, mockedExeca as never);
+    // The git-guard adapter has its own process boundary. Keep it stubbed so
+    // the mocked Claude runner consumes the literal session-limit response.
+    const provider = new ClaudeProvider(async () => null, undefined, mockClaudeProcess as never);
     const runner: StepRunner = {
       run: async (): Promise<StepRunResult> => {
         const result = await provider.invoke({

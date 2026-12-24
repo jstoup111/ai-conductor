@@ -55,7 +55,7 @@ import { ConductorEventEmitter } from './ui/events.js';
 import { formatProviderStartLine } from './ui/provider-start-line.js';
 import type { TerminalRendererOptions } from './ui/terminal-renderer.js';
 import type { UIRenderer } from './ui/types.js';
-import { ALL_STEPS } from './engine/steps.js';
+import { ALL_STEPS, featureApplicabilityCustomStepNames } from './engine/steps.js';
 import { rebaseRecoveryInvalidationSteps } from './engine/gate-invalidation.js';
 import { pipelinePathFor } from './engine/child-context.js';
 import { DefaultStepRunner } from './engine/step-runners.js';
@@ -2285,9 +2285,7 @@ export async function runDaemonMode(opts: DaemonModeOptions): Promise<DaemonResu
           baseBranch: baseSha,
           baseSha,
           featureApplicabilityEnabled: resolveFeatureApplicabilityConfig(config).enabled,
-          featureApplicabilityCustomStepNames: Object.keys(config?.steps ?? {}).filter(
-            (name) => !ALL_STEPS.some((step) => step.name === name),
-          ),
+          featureApplicabilityCustomStepNames: featureApplicabilityCustomStepNames(config),
         });
       },
       resolveDaemonOwner: makeMachineOwnerResolver(ownerGh, projectRoot),
@@ -3480,6 +3478,11 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
   // removes their former leading spacing.
   const dot = '';
   switch (event.type) {
+    case 'build_command_settled':
+      log(
+        `${dot} BUILD command ${event.name}: ${event.outcome}${event.revision ? ` (${event.revision.slice(0, 12)})` : ''}${event.reason ? ` — ${event.reason}` : ''}`,
+      );
+      break;
     case 'prd_audit_lap_recorded':
       log(`${dot} PRD audit lap ${event.lap} recorded (${event.cause})`);
       break;

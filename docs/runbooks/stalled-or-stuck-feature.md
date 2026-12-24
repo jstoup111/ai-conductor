@@ -1966,6 +1966,37 @@ it does not mean FINISH is running. If it instead logs `skip <slug>: shipped ded
 *did* record an outcome (`.pipeline/finish-choice` exists) — the work really is complete and waiting
 on your merge.
 
+### BUILD halted on a retained command writer
+
+**Symptom:** `.pipeline/HALT` is classed `needs-human` and reads `BUILD halted: …` or
+`BUILD dispatch refused: …`, naming `retained command writer (<name>) owned by <pid>`,
+`indeterminate command writer guard: …`, or `command writer guard path is unavailable`.
+
+**Diagnosis:** a [BUILD command](../reference/configuration.md#build-commands) left output BUILD would
+not admit, or its run was interrupted, so the worktree-local writer guard stayed in place. Read the
+outcome and the guard:
+
+```bash
+cd .worktrees/<slug>
+grep '"type":"build_command_settled"' .pipeline/events.jsonl | tail -n 3
+cat "$(git rev-parse --git-path ai-conductor-build-command-guard.json)"
+git status --porcelain --untracked-files=all
+```
+
+**Recovery:**
+
+1. Confirm the guard's `owner` process has exited (`kill -0 <owner>` reports no such process). If it
+   is still running, [stop the feature](emergency-stop-a-running-feature.md) first.
+2. Inspect the command's edits. Commit the ones the feature needs, or discard them, until
+   `git status` shows only `.pipeline/events.jsonl` or `.pipeline/audit-trail/events.jsonl`. Fix the
+   command or its `commit`/scope expectations if it will edit the same files again.
+3. Clear with [`ai-conductor halt clear`](../reference/cli.md#ai-conductor-halt-clear); it releases
+   the guard only after re-verifying the owner, branch, stacked child, and clean tree. Never delete
+   the guard file by hand. `halt clear` refuses a malformed or unreadable guard.
+
+**Verification:** the guard file is gone, and the next BUILD pre-check emits `build_command_settled`
+with `unchanged` or `committed`.
+
 ### An auth park timed out
 
 Refresh the credential the halt body names, then clear the halt as above. Re-check with

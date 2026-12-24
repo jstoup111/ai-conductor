@@ -514,6 +514,13 @@ export function isFeatureDeclarable(name: string, customStepNames: readonly stri
   return { ok: false, step: name, reason: 'not-declarable' };
 }
 
+/** Custom skill steps eligible for feature-applicability validation. */
+export function featureApplicabilityCustomStepNames(config: HarnessConfig | undefined): string[] {
+  return Object.entries(config?.steps ?? {}).flatMap(([name, step]) =>
+    !ALL_STEPS.some((candidate) => candidate.name === name) && step?.at !== 'before_build_pre_check' ? [name] : [],
+  );
+}
+
 export function isCheckpointStep(step: StepName): boolean {
   return getStepDefinition(step).isCheckpoint;
 }
@@ -552,6 +559,7 @@ export function buildStepRegistry(config: HarnessConfig): StepDefinition[] {
     if (builtInNames.has(name)) continue;
     if (!cfg || typeof cfg !== 'object') continue;
     const c = cfg as {
+      at?: string;
       after?: string;
       skill?: string;
       parallel?: unknown[];
@@ -559,6 +567,7 @@ export function buildStepRegistry(config: HarnessConfig): StepDefinition[] {
       gate?: boolean;
       kickback_target?: boolean;
     };
+    if (c.at === 'before_build_pre_check') continue;
     if (!c.after || (!c.skill && (!Array.isArray(c.parallel) || c.parallel.length === 0))) continue;
     additions.push({
       name,

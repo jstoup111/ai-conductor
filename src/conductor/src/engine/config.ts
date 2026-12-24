@@ -175,6 +175,10 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'kickback_target',
     'when',
     'parallel',
+    'at',
+    'command',
+    'timeout_seconds',
+    'commit',
   ],
   conductor: ['update_channel', 'auto_check', 'current_version', 'last_checked_at'],
   harness_self_host: [
@@ -1066,9 +1070,13 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
     // Collect all custom-step names up-front so a custom can legally point
     // `after` at a sibling custom (chain ordering). Validation still rejects
     // references that don't resolve to either built-in or declared custom.
+    const buildCommandNames = new Set<string>();
     const customStepNames = new Set<string>();
     for (const [n, v] of Object.entries(obj.steps as Record<string, unknown>)) {
-      if (!builtInNames.has(n as StepName) && isPlainObject(v)) {
+      if (!isPlainObject(v) || builtInNames.has(n as StepName)) continue;
+      if (v.at === 'before_build_pre_check') {
+        buildCommandNames.add(n);
+      } else {
         customStepNames.add(n);
       }
     }
@@ -1084,8 +1092,16 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
         };
       }
       const cfg = value as Record<string, unknown>;
-      const isCustom = !builtInNames.has(name as StepName);
+      const isBuildCommand = cfg.at === 'before_build_pre_check';
+      const isCommandDeclaration = cfg.at !== undefined || cfg.command !== undefined;
+      const isCustom = !builtInNames.has(name as StepName) && !isCommandDeclaration;
       const def = stepDefs.get(name as StepName);
+
+      if (!isBuildCommand) {
+        for (const field of ['commit', 'timeout_seconds'] as const) {
+          if (cfg[field] !== undefined) return errVal(`steps.${name}.${field} is only valid for BUILD commands`);
+        }
+      }
 
       // `retro` was a built-in step before its removal. Reserve that retired
       // name so old routing config reaches the registry's normal unknown-step
@@ -1219,7 +1235,35 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
         }
       }
 
-      if (isCustom) {
+      if (isCommandDeclaration) {
+        const prefix = `steps.${name}`;
+        if (builtInNames.has(name as StepName)) {
+          return errVal(`${prefix} cannot override a built-in step as a BUILD command`);
+        }
+        if (!isBuildCommand) {
+          return errVal(`${prefix}.at must be "before_build_pre_check" for a BUILD command`);
+        }
+        const allowed = new Set(['at', 'command', 'timeout_seconds', 'commit']);
+        for (const key of Object.keys(cfg)) {
+          if (!allowed.has(key)) return errVal(`${prefix}.${key} is not valid for BUILD commands`);
+        }
+        if (typeof cfg.command !== 'string' || cfg.command.trim() === '') {
+          return errVal(`${prefix}.command must be a non-empty string`);
+        }
+        if (
+          cfg.timeout_seconds !== undefined &&
+          (!Number.isInteger(cfg.timeout_seconds) || (cfg.timeout_seconds as number) <= 0)
+        ) {
+          return errVal(`${prefix}.timeout_seconds must be a positive integer`);
+        }
+        if (cfg.commit !== undefined && typeof cfg.commit !== 'boolean') {
+          return errVal(`${prefix}.commit must be a boolean`);
+        }
+        const suite = isPlainObject(obj.test_suite) ? obj.test_suite : undefined;
+        if (!Array.isArray(suite?.pre_check) || suite.pre_check.length === 0) {
+          return errVal('test_suite.pre_check must be configured for BUILD commands');
+        }
+      } else if (isCustom) {
         if (cfg.completion_artifact !== undefined) {
           const field = `steps.${name}.completion_artifact`;
           if (typeof cfg.completion_artifact !== 'string' || cfg.completion_artifact.trim() === '') {
@@ -1248,6 +1292,9 @@ export function validateConfig(raw: unknown, projectRoot?: string, opts: Validat
         }
         const afterTarget = cfg.after as string;
         const isBuiltIn = builtInNames.has(afterTarget as StepName);
+        if (buildCommandNames.has(afterTarget)) {
+          return errVal(`Custom step "${name}" cannot reference BUILD command "${afterTarget}" in after`);
+        }
         const isSiblingCustom = customStepNames.has(afterTarget) && afterTarget !== name;
         if (!isBuiltIn && !isSiblingCustom) {
           return errVal(`Custom step "${name}" references unknown after target: "${afterTarget}"`);
@@ -3755,6 +3802,28 @@ export function customStepEntries(config: HarnessConfig): Array<{
     });
   }
   return out;
+}
+
+export type BuildCommandEntry = {
+  name: string;
+  command: string;
+  timeoutSeconds: number;
+  commit: boolean;
+};
+
+/** Select BUILD-owned command entries in their declaration order. */
+export function buildCommandEntries(config: HarnessConfig): BuildCommandEntry[] {
+  return Object.entries(config.steps ?? {}).flatMap(([name, step]) => {
+    if (step?.at !== 'before_build_pre_check' || typeof step.command !== 'string') return [];
+    return [
+      {
+        name,
+        command: step.command,
+        timeoutSeconds: step.timeout_seconds ?? 300,
+        commit: step.commit ?? false,
+      },
+    ];
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

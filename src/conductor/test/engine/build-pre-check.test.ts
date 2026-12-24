@@ -84,7 +84,9 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     await expect(checkStepCompletion(root, 'build', context())).resolves.toEqual({ done: true });
   });
 
-  it('never runs the pre-check while a task is unresolved', async () => {
+  // Covers: task:5
+  // Task citation: Respect earlier floors.
+  it('Respect earlier floors', async () => {
     await writeStatus('pending');
     const probe = vi.fn(async () => `${BUILD_PRE_CHECK_FAILED_PREFIX} x`);
 

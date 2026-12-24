@@ -36,6 +36,11 @@ engine/autoresolve.ts -> git
 engine/autoresolve.ts -> process
 engine/bot-co-author.ts -> filesystem
 engine/brain-supervisor-cli.ts -> filesystem
+engine/build-command-guard.ts -> clock
+engine/build-command-guard.ts -> filesystem
+engine/build-command.ts -> filesystem
+engine/build-command.ts -> git
+engine/build-command.ts -> process
 engine/build-outcome.ts -> filesystem
 engine/build-progress-watcher.ts -> filesystem
 engine/build-review-adjudication-artifact-facts.ts -> filesystem
@@ -215,6 +220,8 @@ engine/guarded-engine-commit.ts -> git
 engine/guarded-engine-commit.ts -> process
 engine/halt-class-migration.ts -> filesystem
 engine/halt-clear-cli.ts -> filesystem
+engine/halt-clear-cli.ts -> git
+engine/halt-clear-cli.ts -> process
 engine/halt-issues/closer.ts -> clock
 engine/halt-issues/halt-issues-cli.ts -> clock
 engine/halt-issues/halt-issues-cli.ts -> filesystem

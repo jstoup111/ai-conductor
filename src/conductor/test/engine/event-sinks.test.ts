@@ -426,6 +426,7 @@ const PRE_SETTLE_DECISION_PERSISTED_EVENT_TYPES = [
 // This is deliberately an exact set rather than a volume count: a newly-persisted
 // non-halt event must update this contract explicitly.
 const PINNED_PERSISTED_EVENT_TYPES = [
+  'build_command_settled',
   'prd_audit_lap_recorded',
   'decide_artifacts_pruned',
   'otel_spool_drop',
@@ -576,6 +577,7 @@ const PRE_REFACTOR_AUDITED_EVENT_TYPES = [
 ] satisfies Array<ConductorEvent['type']>;
 
 const DAEMON_SWITCH_HANDLED_EVENT_TYPES = [
+  'build_command_settled',
   'process_death_attributed',
   'prd_audit_lap_recorded',
   'github_write_credential_fallback',

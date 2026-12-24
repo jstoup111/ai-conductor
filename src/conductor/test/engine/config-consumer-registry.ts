@@ -153,6 +153,11 @@ export const configConsumerRegistry: Record<string, ConsumerDeclaration> = {
   'steps.kickback_target': consumer(STEPS),
   'steps.when': consumer(CONDUCTOR),
   'steps.parallel': consumer(CONDUCTOR),
+  // BUILD-owned command declarations are selected by `buildCommandEntries`.
+  'steps.at': consumer(CONDUCTOR),
+  'steps.command': consumer(CONDUCTOR),
+  'steps.timeout_seconds': consumer(CONDUCTOR),
+  'steps.commit': consumer(CONDUCTOR),
 
   // ── steps.<name>.by_tier ──────────────────────────────────────────────────
   'steps.by_tier.model': consumer(RESOLVED_CONFIG),

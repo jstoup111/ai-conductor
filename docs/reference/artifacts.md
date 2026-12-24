@@ -954,7 +954,7 @@ owner, `host` and `roundId`); see [validator write protection](steps.md#validato
 `remediation_disposition_rejected`,
 `verdict_freshness`, `build_review_repair_context`, `mode_skip`, `build_done_when_unverified`,
 `done_when_citation_judged`, `done_when_citation_accepted`, `remediation_closure_judged`, `build_stall`, `build_stall_stale_citation`, `build_progress`,
-`prd_audit_lap_recorded`,
+`prd_audit_lap_recorded`, `build_command_settled`,
 `step_in_flight`, `build_no_progress`, `build_active_stall`, `renderer_error`, `when_skip`, `parallel_started`, `parallel_completed`,
 `parallel_failure`, `gate_verdict`, `test_suite_verification`, `build_member_evidence_reused`,
 `build_member_evidence_recomputed`, `kickback`, `loop_halt`, `over_scope_decision`,
@@ -1176,6 +1176,14 @@ reached `build_progress.active_stall_minutes` without task or HEAD movement: `mi
 an admitted repair), `findings`, `byGrade` (`FIXABLE`, `PLAN_GAP`, `OVER_SCOPE`), and `byDisposition`
 (`none`, `record`, `accept`, `refuse`). Finding detail stays in the history file. The daemon log
 renders it as `PRD audit lap <n> recorded (<cause>)`. It is not written to the audit trail.
+
+`build_command_settled` records one [BUILD command](configuration.md#build-commands) result: `name`,
+`outcome` (`unchanged`, `committed`, or `failed`), `revision` (the commit SHA, when `committed`), and
+`reason` and `retained` (whether the writer guard stayed in place, when `failed`). A stacked BUILD
+region stamps its active `child`. BUILD also emits a `failed` record for a retained guard it finds at
+the pre-check point. The daemon log renders it as
+`BUILD command <name>: <outcome> (<12-char revision>) — <reason>`. Persisted and rendered only; not
+written to the audit trail or exported to OpenTelemetry.
 
 `prd_policy_finding_observed` records one current outside-visible `OVER_SCOPE` finding observed by
 [explicit policy routing](../explanation/gates.md#explicit-policy-decisions): `findingId` (stable case

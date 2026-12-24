@@ -339,8 +339,9 @@ other key declares a custom step. `steps` must be an object, and each value must
 
 ### Per-step keys
 
-16 keys are allow-listed (`knownStepKeys`, `config.ts`). An unknown key is a hard error
-`Unknown key in steps.<name>: "<k>"`.
+21 keys are allow-listed (`CONFIG_CONSUMER_KEY_SETS.steps`, `config.ts`). An unknown key is a hard
+error `Unknown key in steps.<name>: "<k>"`. `provider_substitution` is described in
+[provider_substitution](#provider_substitution).
 
 | Key | Type | Validation | Default | Consumer |
 | --- | --- | --- | --- | --- |
@@ -360,6 +361,10 @@ other key declares a custom step. `steps` must be an object, and each value must
 | `completion_artifact` | string | **Custom steps only** (`config.ts:535-537`); 7 constraints below | none | `src/conductor/src/engine/artifacts.ts:3128-3177` |
 | `gate` | boolean | **Custom steps only**; a built-in step is a hard error | inherits the `after` target | `steps.ts:605` |
 | `kickback_target` | boolean | **Custom steps only**; a built-in step is a hard error | `false` | `steps.ts:606` |
+| `at` | string | **BUILD commands only**; must be `before_build_pre_check` | none | `config.ts` (`buildCommandEntries`) |
+| `command` | string | **BUILD commands only**; non-empty after trim | none | `src/conductor/src/engine/build-command.ts` |
+| `timeout_seconds` | integer | **BUILD commands only**; positive integer | `300` | `build-command.ts` |
+| `commit` | boolean | **BUILD commands only** | `false` | `build-command.ts` |
 
 `steps.<name>.hooks` takes two sub-keys, `before` and `after`, each a project-relative script path.
 
@@ -453,8 +458,9 @@ use the same distinction and say whether the step may be conditional.
 
 ### Custom step registry contract
 
-Any `steps.<name>` key that is not a built-in step name declares a custom step
-(`src/conductor/src/engine/steps.ts:538, 549`). `buildStepRegistry` splices it into the sequence at
+Any `steps.<name>` key that is not a built-in step name and sets neither `at` nor `command` declares a
+custom step (`src/conductor/src/engine/steps.ts:538, 549`); an entry with either key is a
+[BUILD command](#build-commands). `buildStepRegistry` splices it into the sequence at
 `indexOf(after) + 1` using an iterative fixed-point loop, so chains of custom steps resolve
 (`steps.ts:578-620`). Siblings sharing an `after` target keep config-file order.
 
@@ -521,6 +527,68 @@ contracts or configured extra artifact globs. A custom step that declares only a
 therefore completes without an empty review prompt; its marker is still checked fail-closed.
 
 This repo's own custom step is documented in [self-hosting](../guides/self-hosting.md).
+
+### BUILD commands
+
+A `steps.<name>` entry with `at: before_build_pre_check` declares a trusted repository command that
+BUILD runs itself. It is not a lifecycle step: it holds no registry slot, dispatches no provider, and
+cannot be named by `after` or by a per-feature applicability declaration.
+
+```yaml
+steps:
+  format:
+    at: before_build_pre_check
+    command: npm run format
+    timeout_seconds: 120   # optional; default 300
+    commit: true           # optional; default false
+test_suite:
+  command: npm test
+  pre_check:
+    - command: npm run lint
+```
+
+| Constraint | Error |
+| --- | --- |
+| `at` or `command` on a built-in step name | `steps.<n> cannot override a built-in step as a BUILD command` |
+| `at` other than `before_build_pre_check` | `steps.<n>.at must be "before_build_pre_check" for a BUILD command` |
+| Any key other than `at`, `command`, `timeout_seconds`, `commit` | `steps.<n>.<k> is not valid for BUILD commands` |
+| Missing or blank `command` | `steps.<n>.command must be a non-empty string` |
+| `timeout_seconds` not a positive integer | `steps.<n>.timeout_seconds must be a positive integer` |
+| `commit` not a boolean | `steps.<n>.commit must be a boolean` |
+| `timeout_seconds` or `commit` on any other step | `steps.<n>.<k> is only valid for BUILD commands` |
+| No non-empty [`test_suite.pre_check`](#test_suite) | `test_suite.pre_check must be configured for BUILD commands` |
+| A custom step's `after` names a BUILD command | `Custom step "<n>" cannot reference BUILD command "<t>" in after` |
+
+**Execution.** At BUILD's pre-check point (every task resolved and the tree clean, or the
+retries-exhausted escape), BUILD runs the commands serially in declaration order from the project
+root, then `test_suite.pre_check`. Both are skipped when they already passed at the current HEAD in
+this conductor process.
+
+For each command BUILD:
+
+1. Freezes the feature scope: the tracked paths added, copied, modified, renamed, or type-changed
+   between the feature's comparison base (the child base for a stacked child) and HEAD.
+2. Claims a worktree-local writer guard at `$(git rev-parse --git-path
+   ai-conductor-build-command-guard.json)`, recording the conductor PID, command name, branch, and
+   stacked child.
+3. Requires a clean worktree and index and an unchanged branch and HEAD, then runs the command.
+4. Settles the result:
+
+| Result | Outcome | Guard |
+| --- | --- | --- |
+| Command fails or times out and leaves the tree clean | `failed`; the reason and a 40-line output tail return to the builder as a pre-check miss | released |
+| Tree clean, branch and HEAD unchanged | `unchanged`; the next command runs | released |
+| Tree changed and `commit: false` | `failed` — `command edited files without commit permission` | **retained** |
+| Tree changed, `commit: true`, and every edit is an in-place content change to a regular file inside the frozen scope | `committed` as `chore(build): apply <name>`; the next command runs | released |
+| Any other edit — untracked, staged, deleted, renamed, or mode-changed paths; `.pipeline/`; protected artifacts; paths outside the frozen scope — or a branch, HEAD, or scope change | `failed` | **retained** |
+
+A clean feature has an empty frozen scope: an idempotent command still runs, but any edit it makes is
+refused. Each outcome emits [`build_command_settled`](artifacts.md#pipelineeventsjsonl).
+
+**Retained guard.** A retained, malformed, or unreadable guard halts BUILD `needs-human` instead of
+consuming a retry, refuses every later BUILD dispatch, and blocks the engine from committing settled
+BUILD work — even after the command declaration is removed. Recover with
+[BUILD halted on a retained command writer](../runbooks/stalled-or-stuck-feature.md#build-halted-on-a-retained-command-writer).
 
 ### Pull-request template regions
 
@@ -674,7 +742,7 @@ The project-owned aggregate verification command run by the pre-SHIP `test_suite
 | `test_suite.commands[].timeout_seconds` | number | No | Finite and `> 0`. Overrides `test_suite.timeout_seconds` for that entry. | shared setting, then 1800 s |
 | `test_suite.scoped_command` | string | No | Non-empty after trim and must contain `{selectors}`. `ai-conductor scoped-run <selectors...>` replaces that placeholder with the selected tests; it never falls back to `command`. (`config.ts:1223-1236`) | none; scoped runs are unavailable |
 | `test_suite.changed_command` | string | No | Non-empty after trim and must contain `{base}`, which is replaced with the merge-base SHA against `origin/<default>`. Used only by `verification.mode: changed`. | none |
-| `test_suite.pre_check` | object[] | No | Non-empty ordered list in the `test_suite.commands` entry shape (`command`, optional `working_directory` and `timeout_seconds`; unknown keys rejected). BUILD runs it after every task is resolved and the tree is clean, and at its retries-exhausted escape; a failure returns the command and its output tail to the builder and withholds `build_review`. A PASS is reused for the same HEAD. It writes no aggregate evidence and never satisfies `test_suite`. | none; BUILD runs no pre-check |
+| `test_suite.pre_check` | object[] | No | Non-empty ordered list in the `test_suite.commands` entry shape (`command`, optional `working_directory` and `timeout_seconds`; unknown keys rejected). BUILD runs it after every task is resolved and the tree is clean, and at its retries-exhausted escape, after any [BUILD commands](#build-commands); a failure returns the command and its output tail to the builder and withholds `build_review`. A PASS is reused for the same HEAD. It writes no aggregate evidence and never satisfies `test_suite`. | none; BUILD runs no pre-check |
 | `test_suite.working_directory` | string | No | Must be relative and resolve inside the project root. Absolute paths, `..` escapes, and symlinks whose realpath escapes the root are hard errors. Applies to scalar aggregate and scoped commands, and is the shared fallback for list entries; `ai-conductor scoped-run` rebases project-root-relative selectors onto it. | project root |
 | `test_suite.timeout_seconds` | number | No | Finite and `> 0`. Shared fallback for list entries. | 1800 s (`DEFAULT_FULL_SUITE_TIMEOUT_MS`, `src/conductor/src/engine/full-suite-executor.ts`) |
 | `test_suite.inputs` | string[] | No | Array of strings (`config.ts:1276-1287`) | none |
