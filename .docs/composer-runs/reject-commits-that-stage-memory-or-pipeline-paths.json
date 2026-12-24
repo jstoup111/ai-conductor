@@ -91,6 +91,18 @@
           "sha256": "3c093d47352d3f1723586fb0785c9f31a8d97fbbb06aceef92c07e0e0bb68338"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:08:08.342Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "4776b7b99064665562a80c8504c2fa08c0a8d69a976d5f7c26105d83d31f4608"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -138,6 +150,12 @@
       {
         "path": ".docs/conflicts/reject-commits-that-stage-memory-or-pipeline-paths.md",
         "sha256": "3c093d47352d3f1723586fb0785c9f31a8d97fbbb06aceef92c07e0e0bb68338"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "4776b7b99064665562a80c8504c2fa08c0a8d69a976d5f7c26105d83d31f4608"
       }
     ]
   },
@@ -190,11 +208,17 @@
         "No conflict. Registration installs ordinary coverage separately from engine preparation. Existing stack and design-artifact gates keep their authority."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "13 tasks in one plan, protected-target scan clean. Independent coverage review accepted all 19 criterion claims."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:05:44.109Z"
+    "at": "2026-12-24T21:08:08.343Z"
   }
 }
