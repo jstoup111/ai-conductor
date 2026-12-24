@@ -937,11 +937,18 @@ describe('verified repair outcomes', () => {
           return { success: true };
         },
       };
+      let groupCompleted = false;
       const conductor = new Conductor({
         projectRoot: fixture.root,
         stateFilePath: statePath,
         stepRunner: runner,
-        events: new ConductorEventEmitter(),
+        events: (() => {
+          const events = new ConductorEventEmitter();
+          events.on('parallel_completed', (event) => {
+            if (event.type === 'parallel_completed' && event.step === 'manual_test') groupCompleted = true;
+          });
+          return events;
+        })(),
         fromStep: 'manual_test',
         mode: 'auto',
         config: { validation_concurrency: 3 },
@@ -949,6 +956,7 @@ describe('verified repair outcomes', () => {
 
       await conductor.run();
 
+      expect(groupCompleted).toBe(true);
       await expect(readKickbackLedger(fixture.root)).resolves.toMatchObject({
         verifiedRepairOutcome: { status: 'passed', closedReferences: ['B', 'C'] },
       });
