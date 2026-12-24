@@ -91,6 +91,18 @@
           "sha256": "efc3435c9343c6a97d3b6f8faa9264670cef4fec39965b1bf2a69b12b9147d3c"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:13:21.973Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md",
+          "sha256": "e51035110905b0cd4388cbde3ed15a9ce5ef1d42b66f77b1c138ff75f78c0911"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -138,6 +150,12 @@
       {
         "path": ".docs/conflicts/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
         "sha256": "efc3435c9343c6a97d3b6f8faa9264670cef4fec39965b1bf2a69b12b9147d3c"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md",
+        "sha256": "e51035110905b0cd4388cbde3ed15a9ce5ef1d42b66f77b1c138ff75f78c0911"
       }
     ]
   },
@@ -190,11 +208,17 @@
         "Clean bidirectional review. Preserve approvals, existing halt guards, original verifier and one attempt."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Eleven tasks cover all ten scenarios and four ADR decisions. No operator interaction in BUILD or SHIP."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:11:57.405Z"
+    "at": "2026-12-24T21:13:21.973Z"
   }
 }
