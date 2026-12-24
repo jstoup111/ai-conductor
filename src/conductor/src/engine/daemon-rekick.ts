@@ -1153,6 +1153,10 @@ export async function resumeRebaseFirst(opts: {
 
   // One-shot: consume the sentinel up front so a crash can't loop on it.
   await rm(sentinel, { force: true });
+  // A deferred stacked refresh is deliberately not a completed one-shot: the
+  // next safe preflight owns the pending base refresh. Restore the sentinel
+  // before reporting that refusal.
+  const retainDeferredRefresh = () => writeFile(sentinel, 'rekick\n', 'utf8');
 
   // Check and verify merged history BEFORE rebasing. Merge state alone is never
   // completion evidence: every refusal and unavailable dependency parks the
@@ -1203,6 +1207,7 @@ export async function resumeRebaseFirst(opts: {
         leafWork.kind === 'unreadable'
           ? `unreadable routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${stackSlug}/routes/`} (#3860)`
           : `routed leaf work round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+      await retainDeferredRefresh();
       await opts.events.emit(emitRestackRefused({ reason: 'deferred-base-refresh', detail }));
       opts.log?.(`re-kick ${basename(opts.worktreePath)}: ${detail}`);
       return 'skipped';
@@ -1211,6 +1216,7 @@ export async function resumeRebaseFirst(opts: {
     // An open routed round owns the stack. Keep the sentinel so its eventual
     // close can perform the deferred refresh instead of silently losing it.
     if (await routedRoundOpen(opts.worktreePath, stackSlug)) {
+      await retainDeferredRefresh();
       await opts.events.emit(emitRestackRefused({ reason: 'deferred-base-refresh' }));
       return 'skipped';
     }
