@@ -202,6 +202,10 @@ with existing stories.
 - [ ] At least one negative path per acceptance criterion
 - [ ] All negative paths are concrete Given/When/Then (not vague)
 - [ ] Every story has a "Done When" section with concrete, verifiable output checkboxes
+- [ ] BUILD and SHIP can meet every criterion with zero operator interaction: each criterion is
+      verifiable by the build itself, and every operator decision, credential, or access need is
+      resolved now, in DECIDE. This moves human input earlier; it never replaces a HALT on an
+      unconfirmed load-bearing assumption
 - [ ] Stack-specific negative paths included if tech-context loaded
 - [ ] Stories saved to `.docs/stories/<feature-name>.md`
 - [ ] No duplicate stories with existing content

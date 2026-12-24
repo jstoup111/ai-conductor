@@ -699,6 +699,10 @@ any code is written. The full flow from here is:
 - [ ] Dependencies are declared and acyclic
 - [ ] Tasks do not invalidate each other's fixtures or assertions; plan review sweeps this
       at Medium and Large tier, and Small tier gains no required step for it
+- [ ] BUILD and SHIP can complete every task with zero operator interaction: no task waits on an
+      operator decision, credential, access grant, or human-only verification; resolve each now,
+      in DECIDE. This moves human input earlier; it never replaces a HALT on an unconfirmed
+      load-bearing assumption
 - [ ] `ai-conductor plan-protected-targets .docs/plans/<feature>.md` passes with no task/path
       violations; no task targets another feature's sealed artifact
 - [ ] Plan saved to `.docs/plans/`
