@@ -108,7 +108,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:13:44.602Z",
+      "at": "2026-12-24T21:16:58.651Z",
       "artifacts": [
         {
           "path": ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md",
@@ -186,7 +186,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "coherence_check",
     "plan_review"
   ],
   "ownerHistory": [
@@ -246,7 +245,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "Five intake outcomes, five FRs, five stories, eleven tasks and four ADR decisions mapped."
+        "Reconfirmed all existing mapped checks unchanged with additional explicit edge tests."
       ],
       "openQuestions": []
     },
@@ -260,6 +259,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:16:54.158Z"
+    "at": "2026-12-24T21:16:58.651Z"
   }
 }
