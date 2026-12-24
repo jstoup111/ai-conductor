@@ -1,7 +1,4 @@
-import type {
-  ConductorEvent,
-  GithubOperationRefusalRemedy,
-} from '../types/events.js';
+import type { ConductorEvent, GithubOperationRefusalRemedy } from '../types/events.js';
 import type {
   GithubOperationName as GithubOperationNameFromTypes,
   GithubOperationRefusalReason,
@@ -21,11 +18,7 @@ export type {
   GithubLabelDefinitionTarget,
   GithubRemoteRefTarget,
 };
-import {
-  resolveGithubTarget,
-  type GithubTargetDiscovery,
-  type GithubTargetInput,
-} from './github-target.js';
+import { resolveGithubTarget, type GithubTargetDiscovery, type GithubTargetInput } from './github-target.js';
 
 /**
  * Closed request vocabulary for the GitHub and remote-Git guards.
@@ -35,20 +28,9 @@ import {
  */
 
 export type GithubOperationAccess =
-  | 'read'
-  | 'feature-write'
-  | 'intake-write'
-  | 'create'
-  | 'shared-write'
-  | 'remote-ref-write';
+  'read' | 'feature-write' | 'intake-write' | 'create' | 'shared-write' | 'remote-ref-write';
 
-export type GithubResourceKind =
-  | 'issue'
-  | 'pull-request'
-  | 'stack'
-  | 'label-definition'
-  | 'remote-ref'
-  | 'repository';
+export type GithubResourceKind = 'issue' | 'pull-request' | 'stack' | 'label-definition' | 'remote-ref' | 'repository';
 
 export interface GithubPullRequestEditPayload {
   readonly title?: string;
@@ -99,7 +81,13 @@ export type GithubOperationPayload =
   | { readonly body: string }
   | { readonly label: string }
   | { readonly title: string; readonly body: string }
-  | { readonly title: string; readonly body: string; readonly head: string; readonly base: string; readonly draft?: boolean }
+  | {
+      readonly title: string;
+      readonly body: string;
+      readonly head: string;
+      readonly base: string;
+      readonly draft?: boolean;
+    }
   | { readonly name: string; readonly color?: string; readonly description?: string }
   | GithubPullRequestEditPayload
   | GithubStackReadPayload
@@ -118,11 +106,17 @@ export type GithubOperationPayload =
  * read operation instead.
  */
 export const GITHUB_AMBIENT_READ_REGISTRY = {
-  'ambient.identity.read': [['api', 'user'], ['auth', 'status']],
+  'ambient.identity.read': [
+    ['api', 'user'],
+    ['auth', 'status'],
+  ],
   /** Bot attribution is deliberately the bare account document, not a general ambient read capability. */
   'ambient.bot-identity.read': [['api', 'user']],
   'ambient.repository.read': [['repo', 'view']],
-  'ambient.pull-request.read': [['pr', 'view'], ['pr', 'list']],
+  'ambient.pull-request.read': [
+    ['pr', 'view'],
+    ['pr', 'list'],
+  ],
   'ambient.issue.read': [['issue', 'view']],
   /** The `gh --version` banner: a local CLI probe that never reaches GitHub, but is still a `gh` invocation. */
   'ambient.cli.read': [['--version']],
@@ -141,7 +135,9 @@ const AMBIENT_REPOSITORY_FLAG = /^(?:-R|--repo)(?:=|$|.)/;
 /** Decode an ambient read; every refusal happens before a transport is reached. */
 export function decodeGithubAmbientRead(
   value: unknown,
-): { readonly kind: 'accepted'; readonly request: GithubAmbientReadRequest } | { readonly kind: 'refused'; readonly reason: GithubOperationRefusalReason } {
+):
+  | { readonly kind: 'accepted'; readonly request: GithubAmbientReadRequest }
+  | { readonly kind: 'refused'; readonly reason: GithubOperationRefusalReason } {
   if (typeof value !== 'object' || value === null) return { kind: 'refused', reason: 'invalid-target' };
   const { operation, args } = value as { operation?: unknown; args?: unknown };
   if (typeof operation !== 'string' || !Object.hasOwn(GITHUB_AMBIENT_READ_REGISTRY, operation)) {
@@ -153,8 +149,7 @@ export function decodeGithubAmbientRead(
   const shapes = GITHUB_AMBIENT_READ_REGISTRY[operation as GithubAmbientReadOperation];
   const registered = shapes.some((shape) => {
     const exactShape = operation === 'ambient.bot-identity.read' || shape.length === 1;
-    return shape.every((word, index) => args[index] === word)
-      && (!exactShape || args.length === shape.length);
+    return shape.every((word, index) => args[index] === word) && (!exactShape || args.length === shape.length);
   });
   const bound = args.some((arg) => AMBIENT_REPOSITORY_FLAG.test(arg) || /(?:^|\/)repos\//.test(arg));
   const writes = args[0] === 'api' && args.slice(2).some((arg) => AMBIENT_WRITE_FLAG.test(arg));
@@ -185,7 +180,9 @@ const GRAPHQL_VARIABLE_NAME = /^[_A-Za-z][_0-9A-Za-z]*$/;
 /** Decode the structured GraphQL read before its argv is constructed. */
 export function decodeGithubGraphqlRead(
   value: unknown,
-): { readonly kind: 'accepted'; readonly request: GithubGraphqlReadRequest } | { readonly kind: 'refused'; readonly reason: GithubOperationRefusalReason } {
+):
+  | { readonly kind: 'accepted'; readonly request: GithubGraphqlReadRequest }
+  | { readonly kind: 'refused'; readonly reason: GithubOperationRefusalReason } {
   if (typeof value !== 'object' || value === null) return { kind: 'refused', reason: 'invalid-target' };
   const { operation, query, variables } = value as { operation?: unknown; query?: unknown; variables?: unknown };
   if (typeof operation !== 'string' || !Object.hasOwn(GITHUB_GRAPHQL_READ_REGISTRY, operation)) {
@@ -197,10 +194,13 @@ export function decodeGithubGraphqlRead(
   if (typeof variables !== 'object' || variables === null || Array.isArray(variables)) {
     return { kind: 'refused', reason: 'invalid-target' };
   }
-  if (!Object.entries(variables).every(([name, variable]) => (
-    GRAPHQL_VARIABLE_NAME.test(name)
-    && (typeof variable === 'string' || typeof variable === 'number' || typeof variable === 'boolean')
-  ))) {
+  if (
+    !Object.entries(variables).every(
+      ([name, variable]) =>
+        GRAPHQL_VARIABLE_NAME.test(name) &&
+        (typeof variable === 'string' || typeof variable === 'number' || typeof variable === 'boolean'),
+    )
+  ) {
     return { kind: 'refused', reason: 'invalid-target' };
   }
   return {
@@ -229,7 +229,20 @@ export function githubGraphqlReadArgs(request: GithubGraphqlReadRequest): string
 interface GithubOperationDefinition {
   readonly access: GithubOperationAccess;
   readonly targetKinds: readonly GithubResourceKind[];
-  readonly payload?: 'body' | 'label' | 'issue-create' | 'pull-request-create' | 'repository-create' | 'label-definition' | 'pull-request-edit' | 'pull-request-retarget' | 'comment-update' | 'dependency' | 'commit-status' | 'stack-read' | 'stack-members';
+  readonly payload?:
+    | 'body'
+    | 'label'
+    | 'issue-create'
+    | 'pull-request-create'
+    | 'repository-create'
+    | 'label-definition'
+    | 'pull-request-edit'
+    | 'pull-request-retarget'
+    | 'comment-update'
+    | 'dependency'
+    | 'commit-status'
+    | 'stack-read'
+    | 'stack-members';
 }
 
 /** Every operation admitted by this boundary is named here. */
@@ -311,15 +324,20 @@ export type GithubOperationDecodeResult =
   | { readonly kind: 'refused'; readonly reason: GithubOperationRefusalReason };
 
 export type GithubOperationResult =
-  | { readonly kind: 'executed'; readonly operation: GithubOperationName; readonly target: GithubOperationTarget; readonly url?: string }
+  | {
+      readonly kind: 'executed';
+      readonly operation: GithubOperationName;
+      readonly target: GithubOperationTarget;
+      readonly url?: string;
+    }
   | { readonly kind: 'refused'; readonly operation: GithubOperationName; readonly reason: GithubOperationRefusalReason }
   | { readonly kind: 'failed'; readonly operation: GithubOperationName; readonly error: string }
   | {
-    readonly kind: 'partial';
-    readonly operation: GithubOperationName;
-    readonly created: GithubOperationTarget;
-    readonly metadataFailures: readonly { readonly operation: GithubOperationName; readonly error: string }[];
-  };
+      readonly kind: 'partial';
+      readonly operation: GithubOperationName;
+      readonly created: GithubOperationTarget;
+      readonly metadataFailures: readonly { readonly operation: GithubOperationName; readonly error: string }[];
+    };
 
 export interface GithubOperationRunnerResponse {
   readonly created?: GithubOperationTarget;
@@ -343,7 +361,9 @@ export interface GithubOperationRunner {
 
 /** The existing event spine boundary needed to report a denied mutation. */
 export interface GithubOperationEventEmitter {
-  emit(event: Extract<ConductorEvent, { type: 'github_operation_refused' | 'github_write_credential_fallback' }>): Promise<void>;
+  emit(
+    event: Extract<ConductorEvent, { type: 'github_operation_refused' | 'github_write_credential_fallback' }>,
+  ): Promise<void>;
 }
 
 export interface GithubOperationExecutionOptions {
@@ -358,32 +378,50 @@ function isRunnerRefusal(
   return 'kind' in response && response.kind === 'refused';
 }
 
-export function githubOperationRefusalRemedy(
-  reason: GithubOperationRefusalReason,
-): GithubOperationRefusalRemedy {
+export function githubOperationRefusalRemedy(reason: GithubOperationRefusalReason): GithubOperationRefusalRemedy {
   switch (reason) {
-    case 'other-owner': return 'ask-resource-owner';
-    case 'unresolved-actor': return 'configure-operator-identity';
-    case 'missing-provenance': return 'record-feature-ownership';
-    case 'conflicting-provenance': return 'repair-ownership-provenance';
+    case 'other-owner':
+      return 'ask-resource-owner';
+    case 'unresolved-actor':
+      return 'configure-operator-identity';
+    case 'missing-provenance':
+      return 'record-feature-ownership';
+    case 'conflicting-provenance':
+      return 'repair-ownership-provenance';
     case 'provenance-unreadable':
-    case 'provenance-timeout': return 'retry-provenance-read';
-    case 'invalid-target': return 'correct-operation-target';
-    case 'invalid-payload': return 'correct-operation-payload';
-    case 'stack-tip-mismatch': return 'correct-operation-target';
-    case 'unsupported-operation': return 'use-supported-operation';
-    case 'explicit-authorization-required': return 'request-explicit-authorization';
+    case 'provenance-timeout':
+      return 'retry-provenance-read';
+    case 'invalid-target':
+      return 'correct-operation-target';
+    case 'invalid-payload':
+      return 'correct-operation-payload';
+    case 'stack-tip-mismatch':
+      return 'correct-operation-target';
+    case 'active-leaf-work':
+    case 'deferred-leaf-placement':
+    case 'unreadable-route-record':
+      return 'correct-operation-target';
+    case 'unsupported-operation':
+      return 'use-supported-operation';
+    case 'explicit-authorization-required':
+      return 'request-explicit-authorization';
   }
 }
 
 export function formatGithubOperationTarget(target: GithubOperationTarget): string {
   switch (target.kind) {
-    case 'issue': return `${target.repository}#${target.number}`;
-    case 'pull-request': return `${target.repository}#${target.number}`;
-    case 'stack': return `${target.repository} stack:${target.number}`;
-    case 'label-definition': return `${target.repository} label:${target.name}`;
-    case 'remote-ref': return `${target.repository} ${target.ref}`;
-    case 'repository': return target.repository;
+    case 'issue':
+      return `${target.repository}#${target.number}`;
+    case 'pull-request':
+      return `${target.repository}#${target.number}`;
+    case 'stack':
+      return `${target.repository} stack:${target.number}`;
+    case 'label-definition':
+      return `${target.repository} label:${target.name}`;
+    case 'remote-ref':
+      return `${target.repository} ${target.ref}`;
+    case 'repository':
+      return target.repository;
   }
 }
 
@@ -439,7 +477,8 @@ function targetFrom(resource: unknown, repository: unknown): GithubOperationTarg
   if (typeof repository !== 'string' || !/^[^/\s]+\/[^/\s]+$/.test(repository)) return undefined;
   if (!record(resource) || typeof resource.kind !== 'string') return undefined;
   const kind = resource.kind;
-  if (!['issue', 'pull-request', 'stack', 'label-definition', 'remote-ref', 'repository'].includes(kind)) return undefined;
+  if (!['issue', 'pull-request', 'stack', 'label-definition', 'remote-ref', 'repository'].includes(kind))
+    return undefined;
   if (kind === 'label-definition' && (typeof resource.name !== 'string' || resource.name === '')) return undefined;
   if (kind === 'remote-ref' && (typeof resource.ref !== 'string' || resource.ref === '')) return undefined;
   switch (kind) {
@@ -465,10 +504,7 @@ function refused(reason: GithubOperationRefusalReason): GithubOperationDecodeRes
   return { kind: 'refused', reason };
 }
 
-function targetInputFrom(
-  value: unknown,
-  target: GithubOperationTarget,
-): GithubTargetInput {
+function targetInputFrom(value: unknown, target: GithubOperationTarget): GithubTargetInput {
   const raw = record(value) ? value : {};
   const rawUrl = typeof raw.url === 'string' ? raw.url : undefined;
   const rawRef = typeof raw.ref === 'string' ? raw.ref : undefined;
@@ -476,9 +512,7 @@ function targetInputFrom(
     repository: target.repository,
     resource: target,
     ...(rawUrl === undefined ? {} : { url: rawUrl }),
-    ...(rawRef === undefined
-      ? target.kind === 'remote-ref' ? { ref: target.ref } : {}
-      : { ref: rawRef }),
+    ...(rawRef === undefined ? (target.kind === 'remote-ref' ? { ref: target.ref } : {}) : { ref: rawRef }),
   };
 }
 
@@ -494,14 +528,14 @@ const directTargetDiscovery: GithubTargetDiscovery = {
   },
 };
 
-function withResolvedTarget(
-  request: GithubOperationRequest,
-  target: GithubOperationTarget,
-): GithubOperationRequest {
+function withResolvedTarget(request: GithubOperationRequest, target: GithubOperationTarget): GithubOperationRequest {
   return { ...request, target } as GithubOperationRequest;
 }
 
-function payloadFrom(value: unknown, required: GithubOperationDefinition['payload']): GithubOperationPayload | undefined {
+function payloadFrom(
+  value: unknown,
+  required: GithubOperationDefinition['payload'],
+): GithubOperationPayload | undefined {
   if (required === undefined) return undefined;
   if (!record(value)) return undefined;
   if (required === 'body' && typeof value.body === 'string') return { body: value.body };
@@ -512,11 +546,13 @@ function payloadFrom(value: unknown, required: GithubOperationDefinition['payloa
   if (required === 'repository-create' && (value.body === 'private' || value.body === 'public')) {
     return { body: value.body };
   }
-  if (required === 'pull-request-create'
-    && typeof value.title === 'string'
-    && typeof value.body === 'string'
-    && typeof value.head === 'string'
-    && typeof value.base === 'string') {
+  if (
+    required === 'pull-request-create' &&
+    typeof value.title === 'string' &&
+    typeof value.body === 'string' &&
+    typeof value.head === 'string' &&
+    typeof value.base === 'string'
+  ) {
     return {
       title: value.title,
       body: value.body,
@@ -532,32 +568,42 @@ function payloadFrom(value: unknown, required: GithubOperationDefinition['payloa
       ...(typeof value.description === 'string' ? { description: value.description } : {}),
     };
   }
-  if (required === 'pull-request-edit'
-    && !Object.hasOwn(value, 'base')
-    && (typeof value.title === 'string' || typeof value.body === 'string')) {
+  if (
+    required === 'pull-request-edit' &&
+    !Object.hasOwn(value, 'base') &&
+    (typeof value.title === 'string' || typeof value.body === 'string')
+  ) {
     return {
       ...(typeof value.title === 'string' ? { title: value.title } : {}),
       ...(typeof value.body === 'string' ? { body: value.body } : {}),
     };
   }
-  if (required === 'pull-request-retarget'
-    && Object.keys(value).length === 1
-    && typeof value.base === 'string'
-    && value.base !== '') {
+  if (
+    required === 'pull-request-retarget' &&
+    Object.keys(value).length === 1 &&
+    typeof value.base === 'string' &&
+    value.base !== ''
+  ) {
     return { base: value.base };
   }
-  if (required === 'comment-update'
-    && typeof value.commentId === 'string'
-    && /^\d+$/.test(value.commentId)
-    && typeof value.body === 'string') {
+  if (
+    required === 'comment-update' &&
+    typeof value.commentId === 'string' &&
+    /^\d+$/.test(value.commentId) &&
+    typeof value.body === 'string'
+  ) {
     return { commentId: value.commentId, body: value.body };
   }
   if (required === 'dependency' && record(value.dependency)) {
     const dependency = targetFrom(value.dependency.resource, value.dependency.repository);
     if (dependency?.kind === 'issue') {
       const dependencyDatabaseId = value.dependencyDatabaseId;
-      if (dependencyDatabaseId !== undefined
-        && (typeof dependencyDatabaseId !== 'number' || !Number.isSafeInteger(dependencyDatabaseId) || dependencyDatabaseId <= 0)) {
+      if (
+        dependencyDatabaseId !== undefined &&
+        (typeof dependencyDatabaseId !== 'number' ||
+          !Number.isSafeInteger(dependencyDatabaseId) ||
+          dependencyDatabaseId <= 0)
+      ) {
         return undefined;
       }
       return {
@@ -566,11 +612,16 @@ function payloadFrom(value: unknown, required: GithubOperationDefinition['payloa
       };
     }
   }
-  if (required === 'commit-status'
-    && typeof value.sha === 'string' && value.sha !== ''
-    && (value.state === 'success' || value.state === 'failure')
-    && typeof value.context === 'string' && value.context !== ''
-    && typeof value.description === 'string' && value.description !== '') {
+  if (
+    required === 'commit-status' &&
+    typeof value.sha === 'string' &&
+    value.sha !== '' &&
+    (value.state === 'success' || value.state === 'failure') &&
+    typeof value.context === 'string' &&
+    value.context !== '' &&
+    typeof value.description === 'string' &&
+    value.description !== ''
+  ) {
     return {
       sha: value.sha,
       state: value.state,
@@ -578,18 +629,22 @@ function payloadFrom(value: unknown, required: GithubOperationDefinition['payloa
       description: value.description,
     };
   }
-  if (required === 'stack-read'
-    && Object.keys(value).length === 1
-    && typeof value.pullRequest === 'number'
-    && Number.isSafeInteger(value.pullRequest)
-    && value.pullRequest > 0) {
+  if (
+    required === 'stack-read' &&
+    Object.keys(value).length === 1 &&
+    typeof value.pullRequest === 'number' &&
+    Number.isSafeInteger(value.pullRequest) &&
+    value.pullRequest > 0
+  ) {
     return { pullRequest: value.pullRequest };
   }
-  if (required === 'stack-members'
-    && Object.keys(value).length === 1
-    && Array.isArray(value.pullRequests)
-    && value.pullRequests.length > 0
-    && value.pullRequests.every((number) => typeof number === 'number' && Number.isSafeInteger(number) && number > 0)) {
+  if (
+    required === 'stack-members' &&
+    Object.keys(value).length === 1 &&
+    Array.isArray(value.pullRequests) &&
+    value.pullRequests.length > 0 &&
+    value.pullRequests.every((number) => typeof number === 'number' && Number.isSafeInteger(number) && number > 0)
+  ) {
     return { pullRequests: value.pullRequests };
   }
   return undefined;
@@ -609,10 +664,7 @@ export function decodeGithubOperationRequest(value: unknown): GithubOperationDec
   if (definition.payload !== undefined && !payload) {
     return refused('invalid-payload');
   }
-  if (target.kind === 'label-definition'
-    && payload
-    && 'name' in payload
-    && payload.name !== target.name) {
+  if (target.kind === 'label-definition' && payload && 'name' in payload && payload.name !== target.name) {
     return refused('invalid-target');
   }
   if (definition.payload === undefined && Object.hasOwn(value, 'payload')) {
@@ -656,11 +708,15 @@ export async function executeGithubOperation(
         reason: response.reason,
       } as const;
       if (request.access !== 'read') {
-        await emitGithubOperationRefusal({
-          operator: request.context.actor,
-          target: request.target,
-          operation: request.operation,
-        }, response.reason, options.events ?? runner.events);
+        await emitGithubOperationRefusal(
+          {
+            operator: request.context.actor,
+            target: request.target,
+            operation: request.operation,
+          },
+          response.reason,
+          options.events ?? runner.events,
+        );
       }
       return result;
     }

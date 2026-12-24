@@ -11,10 +11,7 @@ export type ExecutionChildResolution =
   | { readonly source: 'revalidating'; readonly target: ActiveChildLifecycleTarget; readonly generation: number };
 
 /** The executable cursor variants which own a concrete child region. */
-export type ExecutionChildTargetResolution = Exclude<
-  ExecutionChildResolution,
-  { readonly source: 'none' | 'refused' }
->;
+export type ExecutionChildTargetResolution = Exclude<ExecutionChildResolution, { readonly source: 'none' | 'refused' }>;
 
 /**
  * A repair requires stack preflight until routing or revalidation selects its
@@ -34,13 +31,16 @@ export function isUnroutedRepairPending(
  */
 export function resolveExecutionChild(cursor: ActiveChildResolution, slug: string): ExecutionChildResolution {
   switch (cursor.kind) {
-    case 'no-child': return { source: 'none' };
+    case 'no-child':
+      return { source: 'none' };
     case 'topology-unavailable':
     case 'detached-head':
     case 'git-error':
-    case 'divergent': return { source: 'refused', cursor };
+    case 'divergent':
+      return { source: 'refused', cursor };
     case 'active':
-    case 'repair-pending': return resolveActiveExecutionChild(cursor, slug);
+    case 'repair-pending':
+      return resolveActiveExecutionChild(cursor, slug);
   }
   return assertNever(cursor);
 }
@@ -52,10 +52,17 @@ function resolveActiveExecutionChild(
   const routed = cursor.routedRepair;
   const revalidating = cursor.revalidating;
   const child = routed?.child ?? revalidating?.child ?? cursor.child;
-  const branch = child === cursor.position && cursor.isLeaf ? leafBranchFor(slug) : childBranchFor(slug, child);
+  const branch =
+    routed?.execution === 'leaf'
+      ? leafBranchFor(slug)
+      : child === cursor.position && cursor.isLeaf
+        ? leafBranchFor(slug)
+        : childBranchFor(slug, child);
   if (typeof branch !== 'string' && !branch.ok) return { source: 'refused', cursor };
   const target: ActiveChildLifecycleTarget = {
-    child, position: child, isLeaf: child === cursor.position && cursor.isLeaf,
+    child,
+    position: child,
+    isLeaf: child === cursor.position && cursor.isLeaf,
     branch: typeof branch === 'string' ? branch : branch.branch,
     ...(child === cursor.child && cursor.leafMovePending ? { leafMovePending: true } : {}),
   };

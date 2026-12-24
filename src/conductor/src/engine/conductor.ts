@@ -291,6 +291,8 @@ import { changedPathsByPosition, resolveCitedPaths, selectHost } from './routing
 import {
   admitRound,
   checkRoundAdmissionFence,
+  deferredLeafWork,
+  formatDeferredLeafWork,
   diagnoseAffectedRounds,
   exitRoutedHostAndReconcile,
   recordRoundStall,
@@ -7061,6 +7063,7 @@ export class Conductor {
               const fence = await checkRoundAdmissionFence(this.projectRoot, this.featureSlug, {
                 roundId,
                 kind: 'audit',
+                execution: this.config.stacked_prs?.execute_audit_on_leaf === true ? 'leaf' : 'host',
               });
               if (fence !== undefined) {
                 return fence.fence
@@ -7074,6 +7077,7 @@ export class Conductor {
                 allocation: routed.allocation,
                 receipt,
                 sealedAuthored,
+                execution: this.config.stacked_prs?.execute_audit_on_leaf === true ? 'leaf' : 'host',
                 pendingAsBuiltFindings: [...this.pendingAsBuiltRemediationFindings.values()],
               });
               if (created.kind !== 'created')
@@ -19914,6 +19918,7 @@ export class Conductor {
         },
       },
       sealedAuthored,
+      execution: this.config.stacked_prs?.execute_audit_on_leaf === true ? 'leaf' : 'host',
     });
     if (created.kind !== 'created')
       return { kind: 'halted', reason: `routing round ${roundId} record creation failed: ${created.kind}` };
@@ -21127,6 +21132,14 @@ export class Conductor {
       if (await publishedStackRefusal(this.projectRoot, stackSlug, { git })) {
         await this.events.emit(emitRestackRefused({ reason: 'published-stack' }));
         return { success: true };
+      }
+      // This is the first mutation boundary of FINISH.  Do not allow the
+      // finish-time rebase to rewrite an entered or deferred leaf execution
+      // branch; a later remote-push fence cannot undo that local rewrite.
+      const leafWork = await deferredLeafWork(this.projectRoot, stackSlug, { git });
+      if (leafWork.kind !== 'none') {
+        const detail = formatDeferredLeafWork(leafWork);
+        return { success: false, output: detail };
       }
       const preflight = await this.stackPreflight({
         worktree: this.projectRoot,

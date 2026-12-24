@@ -225,6 +225,7 @@ export const configConsumerRegistry: Record<string, ConsumerDeclaration> = {
   ]),
   'stacked_prs.max_slices': consumer(['src/conductor/src/engine/engineer/land-spec.ts', STEP_RUNNERS]),
   'stacked_prs.route_whole_feature_fixes': consumer(ROUTE_TYPES),
+  'stacked_prs.execute_audit_on_leaf': consumer(CONDUCTOR),
   'stacked_prs.max_restack_cascades': consumer(CASCADE_ALLOWANCE),
 
   // ── build_review ──────────────────────────────────────────────────────────

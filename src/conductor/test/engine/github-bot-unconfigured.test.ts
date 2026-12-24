@@ -13,7 +13,12 @@ const boundary = {
   failure: undefined as Error | undefined,
 };
 
-const mockExecFile = ((file: string, args: string[], options: Record<string, unknown>, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+const mockExecFile = ((
+  file: string,
+  args: string[],
+  options: Record<string, unknown>,
+  callback: (error: Error | null, stdout: string, stderr: string) => void,
+) => {
   boundary.calls.push({ file, args, options });
   queueMicrotask(() => callback(boundary.failure ?? null, '{}', ''));
   return {};
@@ -27,8 +32,11 @@ import type { GithubMutationExecutionContext } from '../../src/engine/tracker-cl
 function featureMutation(): GithubMutationExecutionContext {
   return {
     provenance: {
-      repository: 'acme/repo', defaultBranch: 'main', specBranch: 'feature/topic',
-      featureMarker: '.docs/intake/topic.md', publication: 'initial',
+      repository: 'acme/repo',
+      defaultBranch: 'main',
+      specBranch: 'feature/topic',
+      featureMarker: '.docs/intake/topic.md',
+      publication: 'initial',
     },
     dependencies: {
       resolveMachineOwner: async () => ({ resolved: true, id: 'alice' }),
@@ -41,14 +49,18 @@ function featureMutation(): GithubMutationExecutionContext {
 
 describe('unconfigured GitHub bot credential', () => {
   let root: string;
+  const originalGhObserverExecutable = process.env.CONDUCT_GH_REAL_EXECUTABLE;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'github-bot-unconfigured-'));
     boundary.calls.length = 0;
     boundary.failure = undefined;
+    delete process.env.CONDUCT_GH_REAL_EXECUTABLE;
   });
 
   afterEach(async () => {
+    if (originalGhObserverExecutable === undefined) delete process.env.CONDUCT_GH_REAL_EXECUTABLE;
+    else process.env.CONDUCT_GH_REAL_EXECUTABLE = originalGhObserverExecutable;
     await rm(root, { recursive: true, force: true });
   });
 
@@ -63,34 +75,48 @@ describe('unconfigured GitHub bot credential', () => {
     const guarded = createGuardedGithubOperationRunner(makeProductionGh(productionDependencies), {
       cwd: root,
       creation: { authorize: async () => ({}) },
-      events: { emit: async (event) => { events.push(event); } },
+      events: {
+        emit: async (event) => {
+          events.push(event);
+        },
+      },
     });
 
     await guarded.run({
-      operation: 'issue.comment.create', access: 'feature-write',
+      operation: 'issue.comment.create',
+      access: 'feature-write',
       target: { repository: 'acme/repo', kind: 'issue', number: 1 },
-      context: { actor: 'operator' }, payload: { body: 'comment' },
+      context: { actor: 'operator' },
+      payload: { body: 'comment' },
     });
 
     // Prove the process boundary was reached before checking its unchanged options.
     expect(boundary.calls).toHaveLength(1);
     expect(boundary.calls[0]).toEqual({
-      file: 'gh', args: ['issue', 'comment', '1', '-R', 'acme/repo', '--body', 'comment'],
+      file: 'gh',
+      args: ['issue', 'comment', '1', '-R', 'acme/repo', '--body', 'comment'],
       options: { cwd: root, maxBuffer: 32 * 1024 * 1024, timeout: undefined },
     });
 
     boundary.calls.length = 0;
-    await expect(executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/topic'], {
-      cwd: root,
-      config: async () => ({ stdout: 'https://github.com/acme/repo.git\n' }),
-      runRemoteGit: makeProductionGit(productionDependencies),
-      mutation: featureMutation(),
-      events: { emit: async (event) => { events.push(event); } },
-    })).resolves.toMatchObject({ kind: 'executed' });
+    await expect(
+      executeRemoteGit(['push', 'origin', 'HEAD:refs/heads/topic'], {
+        cwd: root,
+        config: async () => ({ stdout: 'https://github.com/acme/repo.git\n' }),
+        runRemoteGit: makeProductionGit(productionDependencies),
+        mutation: featureMutation(),
+        events: {
+          emit: async (event) => {
+            events.push(event);
+          },
+        },
+      }),
+    ).resolves.toMatchObject({ kind: 'executed' });
 
     expect(boundary.calls).toHaveLength(1);
     expect(boundary.calls[0]).toEqual({
-      file: 'git', args: ['push', 'origin', 'HEAD:refs/heads/topic'],
+      file: 'git',
+      args: ['push', 'origin', 'HEAD:refs/heads/topic'],
       options: { cwd: root, maxBuffer: 32 * 1024 * 1024 },
     });
     expect(events).toEqual([]);
@@ -103,22 +129,33 @@ describe('unconfigured GitHub bot credential', () => {
     });
     boundary.failure = failure;
     const events: unknown[] = [];
-    const guarded = createGuardedGithubOperationRunner(makeProductionGh({
-      execFile: mockExecFile,
-      readCredential: async () => ({ kind: 'unconfigured' }),
-      readToken: async () => ({ kind: 'unavailable' }),
-      assertRealExecAllowed: () => {},
-    }), {
-      cwd: root,
-      creation: { authorize: async () => ({}) },
-      events: { emit: async (event) => { events.push(event); } },
-    });
+    const guarded = createGuardedGithubOperationRunner(
+      makeProductionGh({
+        execFile: mockExecFile,
+        readCredential: async () => ({ kind: 'unconfigured' }),
+        readToken: async () => ({ kind: 'unavailable' }),
+        assertRealExecAllowed: () => {},
+      }),
+      {
+        cwd: root,
+        creation: { authorize: async () => ({}) },
+        events: {
+          emit: async (event) => {
+            events.push(event);
+          },
+        },
+      },
+    );
 
-    await expect(guarded.run({
-      operation: 'issue.comment.create', access: 'feature-write',
-      target: { repository: 'acme/repo', kind: 'issue', number: 1 },
-      context: { actor: 'operator' }, payload: { body: 'comment' },
-    })).rejects.toBe(failure);
+    await expect(
+      guarded.run({
+        operation: 'issue.comment.create',
+        access: 'feature-write',
+        target: { repository: 'acme/repo', kind: 'issue', number: 1 },
+        context: { actor: 'operator' },
+        payload: { body: 'comment' },
+      }),
+    ).rejects.toBe(failure);
 
     expect(boundary.calls).toHaveLength(1);
     expect(events).toEqual([]);

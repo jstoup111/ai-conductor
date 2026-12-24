@@ -904,9 +904,15 @@ export async function recoverRestackJournal(
             ? { kind: 'cleaned' }
             : { kind: 'unavailable', detail: 'cannot remove applied restack journal' };
         }
+        const leafWork =
+          journal.journal.followOnCause === 'base-refresh'
+            ? await (
+                await import('../routing/round-admission.js')
+              ).deferredLeafWork(options.worktree, options.slug, { git })
+            : { kind: 'none' as const };
         if (
           journal.journal.followOnCause === 'base-refresh' &&
-          (await routedRoundOpen(options.worktree, options.slug, { git }))
+          (leafWork.kind !== 'none' || (await routedRoundOpen(options.worktree, options.slug, { git })))
         ) {
           await options.rearmRekick?.();
           await options.events?.emit(emitRestackRefused({ reason: 'deferred-base-refresh' }));

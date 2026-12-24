@@ -689,6 +689,20 @@ export async function runRestack(options: RunRestackOptions): Promise<RunRestack
   let moves: RestackMoveRef[] = [];
   let terminal = false;
   try {
+    // This is the shared rewrite seam.  Preflight deliberately reads this
+    // lazily, but callers such as journal recovery and daemon base-refresh can
+    // arrive here directly; none may rewrite active or deferred leaf work.
+    const { deferredLeafWork } = await import('../routing/round-admission.js');
+    const leafWork = await deferredLeafWork(options.worktree, options.slug, { git });
+    if (leafWork.kind !== 'none') {
+      const detail =
+        leafWork.kind === 'unreadable'
+          ? `cannot inspect routed leaf work ${leafWork.roundId ?? leafWork.ref ?? `refs/conductor/${options.slug}/routes/`} (#3860)`
+          : `routed leaf work blocks restack: round ${leafWork.roundId} host ${leafWork.host} owner ${leafWork.owner} range ${leafWork.base}${leafWork.kind === 'deferred' ? `..${leafWork.tip}` : '..pending'} (#3860)`;
+      await haltRestack(options.worktree, 'deferred-base-refresh', options.events, { detail });
+      terminal = true;
+      return haltedResult(options.worktree);
+    }
     // The seal is the authority boundary for the plan that now supplies stack
     // topology. Verify it before loading that topology so a tampered plan
     // cannot turn a protected-artifact refusal into a cursor-unavailable

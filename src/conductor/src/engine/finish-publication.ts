@@ -1,11 +1,5 @@
-import {
-  openShipDraftPr,
-  type OpenShipDraftPrDeps,
-} from './ship-draft-pr.js';
-import type {
-  FinishPublicationEvent,
-  FinishPublicationTransition,
-} from '../types/events.js';
+import { openShipDraftPr, type OpenShipDraftPrDeps } from './ship-draft-pr.js';
+import type { FinishPublicationEvent, FinishPublicationTransition } from '../types/events.js';
 import { isRegionRestoreError } from './region-restore-error.js';
 import type { StackDimension, StackObservation } from './stack-publication.js';
 
@@ -42,9 +36,7 @@ export class PublicationOperationFailedError extends Error {
   }
 }
 
-export function isPublicationOperationFailedError(
-  error: unknown,
-): error is PublicationOperationFailedError {
+export function isPublicationOperationFailedError(error: unknown): error is PublicationOperationFailedError {
   return error instanceof PublicationOperationFailedError;
 }
 
@@ -60,9 +52,7 @@ export class PrProseAuthoringFailedError extends Error {
   }
 }
 
-export function isPrProseAuthoringFailedError(
-  error: unknown,
-): error is PrProseAuthoringFailedError {
+export function isPrProseAuthoringFailedError(error: unknown): error is PrProseAuthoringFailedError {
   return error instanceof PrProseAuthoringFailedError;
 }
 
@@ -100,10 +90,7 @@ export type PublicationIntent =
       authority: { kind: 'operator_confirmed'; mode: 'interactive' };
     };
 
-type DaemonPublicationIntent = Extract<
-  PublicationIntent,
-  { authority: { kind: 'unattended_policy'; mode: 'daemon' } }
->;
+type DaemonPublicationIntent = Extract<PublicationIntent, { authority: { kind: 'unattended_policy'; mode: 'daemon' } }>;
 type ForegroundAutoPublicationIntent = Extract<
   PublicationIntent,
   { authority: { kind: 'unattended_policy'; mode: 'foreground-auto' } }
@@ -177,35 +164,21 @@ export type PublicationSnapshot =
  * receive the benefit of the doubt. `unavailable` covers a failed adapter
  * call, so a transient dependency outage cannot manufacture completion.
  */
-export type PublicationEvidenceObservation =
-  | 'present'
-  | 'missing'
-  | 'stale'
-  | 'malformed'
-  | 'unavailable';
+export type PublicationEvidenceObservation = 'present' | 'missing' | 'stale' | 'malformed' | 'unavailable';
 
 export type ImplementationEvidenceMember = 'build_review' | 'test_suite';
 export type UnsatisfiedImplementationEvidenceMembers =
-  | readonly ['build_review']
-  | readonly ['test_suite']
-  | readonly ['build_review', 'test_suite'];
+  readonly ['build_review'] | readonly ['test_suite'] | readonly ['build_review', 'test_suite'];
 
 /** The implementation-evidence observer retains the failed members as data. */
 export type ImplementationEvidenceObservation =
-  | { state: 'present' }
-  | { state: 'missing'; unsatisfiedMembers: UnsatisfiedImplementationEvidenceMembers };
+  { state: 'present' } | { state: 'missing'; unsatisfiedMembers: UnsatisfiedImplementationEvidenceMembers };
 
-export type PushEvidenceObservation =
-  | 'pushed'
-  | 'unpushed'
-  | 'stale'
-  | 'malformed'
-  | 'unavailable';
+export type PushEvidenceObservation = 'pushed' | 'unpushed' | 'stale' | 'malformed' | 'unavailable';
 
 /** Release readiness may retain the prerequisite keys that prevented publication. */
 export type ReleaseReadinessObservation =
-  | PublicationEvidenceObservation
-  | { observation: PublicationEvidenceObservation; steps: readonly string[] };
+  PublicationEvidenceObservation | { observation: PublicationEvidenceObservation; steps: readonly string[] };
 
 /** GitHub's authoritative view of the one PR eligible for this feature. */
 export type PullRequestObservation =
@@ -271,17 +244,8 @@ export type ObservePublicationSnapshotInput = PublicationObservationContext & {
  * indeterminate rather than escaping as an exception or being treated as
  * evidence of absence.
  */
-export async function observePublicationSnapshot(
-  input: ObservePublicationSnapshotInput,
-): Promise<PublicationSnapshot> {
-  const {
-    filesystem,
-    git,
-    github,
-    shippedRecord,
-    releaseReadiness,
-    stack,
-  } = input.ports;
+export async function observePublicationSnapshot(input: ObservePublicationSnapshotInput): Promise<PublicationSnapshot> {
+  const { filesystem, git, github, shippedRecord, releaseReadiness, stack } = input.ports;
 
   const implementationEvidence = mapImplementationEvidence(
     await safelyObserve(filesystem.observeImplementationEvidence),
@@ -291,18 +255,14 @@ export async function observePublicationSnapshot(
   const branchPushed = mapPushEvidence(await safelyObserve(git.observePushEvidence));
   const pr = mapPullRequest(await safelyObserve(github.observePullRequest));
   const shipped = mapOptionalEvidence(await safelyObserve(shippedRecord.observeShippedRecord));
-  const readiness = mapReleaseReadiness(
-    await safelyObserve(releaseReadiness.observeReleaseReadiness),
-  );
-  const stackObservation = stack === undefined
-    ? undefined
-    : await safelyObserve(stack.observeStackDimension);
-  const stackDimension = typeof stackObservation === 'object' && stackObservation !== null
-    ? stackObservation.dimension
-    : stackObservation;
-  const stackDivergenceDetail = typeof stackObservation === 'object' && stackObservation !== null
-    ? `published stack tip diverged at positions: ${stackObservation.members.map((member) => member.position).join(', ')}`
-    : undefined;
+  const readiness = mapReleaseReadiness(await safelyObserve(releaseReadiness.observeReleaseReadiness));
+  const stackObservation = stack === undefined ? undefined : await safelyObserve(stack.observeStackDimension);
+  const stackDimension =
+    typeof stackObservation === 'object' && stackObservation !== null ? stackObservation.dimension : stackObservation;
+  const stackDivergenceDetail =
+    typeof stackObservation === 'object' && stackObservation !== null
+      ? `published stack tip diverged at positions: ${stackObservation.members.map((member) => member.position).join(', ')}`
+      : undefined;
 
   return {
     mode: input.mode,
@@ -384,9 +344,7 @@ function mapReleaseReadiness(
   };
 }
 
-function mapPushEvidence(
-  observation: PushEvidenceObservation | 'unavailable',
-): PublicationEvidence['branchPushed'] {
+function mapPushEvidence(observation: PushEvidenceObservation | 'unavailable'): PublicationEvidence['branchPushed'] {
   switch (observation) {
     case 'pushed':
       return 'valid';
@@ -400,9 +358,7 @@ function mapPushEvidence(
   }
 }
 
-function mapPullRequest(
-  observation: PullRequestObservation | 'unavailable',
-): PublicationEvidence['pr'] {
+function mapPullRequest(observation: PullRequestObservation | 'unavailable'): PublicationEvidence['pr'] {
   if (observation === 'unavailable') {
     return { identity: 'indeterminate' };
   }
@@ -414,9 +370,7 @@ function mapPullRequest(
         url: observation.url,
         prose: observation.prose,
         ...(observation.proseRevision === undefined ? {} : { proseRevision: observation.proseRevision }),
-        ...(observation.revisionGuidance === undefined
-          ? {}
-          : { revisionGuidance: observation.revisionGuidance }),
+        ...(observation.revisionGuidance === undefined ? {} : { revisionGuidance: observation.revisionGuidance }),
         ...(observation.halted === true ? { halted: true } : {}),
         ready: observation.ready,
       };
@@ -438,23 +392,15 @@ export type PublicationSnapshotValidation =
     }
   | {
       kind: 'indeterminate';
-      reason:
-        | 'outcome_record_indeterminate'
-        | 'external_pr_identity_indeterminate';
+      reason: 'outcome_record_indeterminate' | 'external_pr_identity_indeterminate';
     };
 
 /**
  * Validates whether the repository and external observations can describe the
  * same publication state. This is deliberately not a completion decision.
  */
-function validatePublicationSnapshot(
-  snapshot: PublicationSnapshot,
-): PublicationSnapshotValidation {
-  if (
-    snapshot.intent.outcome !== 'keep' &&
-    snapshot.outcomeRecord === 'valid' &&
-    snapshot.pr.identity === 'none'
-  ) {
+function validatePublicationSnapshot(snapshot: PublicationSnapshot): PublicationSnapshotValidation {
+  if (snapshot.intent.outcome !== 'keep' && snapshot.outcomeRecord === 'valid' && snapshot.pr.identity === 'none') {
     return {
       kind: 'incoherent',
       reason: 'valid_outcome_record_requires_external_pr',
@@ -524,9 +470,7 @@ type PublicationEventEmitter = (event: FinishPublicationEvent) => void | Promise
  * Every result is a resumable transition; the coordinator owns performing it
  * and obtaining the next authoritative snapshot.
  */
-export function nextFinishPublicationTransition(
-  snapshot: PublicationSnapshot,
-): PublicationTransition {
+export function nextFinishPublicationTransition(snapshot: PublicationSnapshot): PublicationTransition {
   // An authorized keep outcome deliberately has no GitHub identity. Its
   // durable finish record is the only remaining publication transition; do
   // not manufacture a PR merely to satisfy the PR publication ordering.
@@ -550,10 +494,7 @@ export function nextFinishPublicationTransition(
   // carries the engine's own body-floor marker and "not yet authored" sections.
   // Nothing can judge prose that was never written, so author it FIRST. The
   // judgment transition therefore only ever sees authored prose.
-  if (
-    snapshot.pr.prose === 'placeholder' ||
-    snapshot.pr.prose === 'revision_required'
-  ) {
+  if (snapshot.pr.prose === 'placeholder' || snapshot.pr.prose === 'revision_required') {
     return 'author_pr_prose';
   }
 
@@ -651,7 +592,8 @@ const PUBLICATION_CONDITIONS = {
     nextAction: 'rerun_build_verification',
   },
   implementation_evidence_indeterminate: {
-    message: 'Implementation evidence could not be determined. Restore the implementation evidence observer, then retry FINISH.',
+    message:
+      'Implementation evidence could not be determined. Restore the implementation evidence observer, then retry FINISH.',
     nextAction: 'restore_implementation_observation',
   },
   ship_evidence_invalid: {
@@ -845,8 +787,7 @@ const NON_RETRYABLE_PUBLICATION_REASONS: Readonly<Record<string, string>> = {
     'the presentation-repair effect is not wired into this coordinator, and the effect set is identical on every attempt',
   outcome_record_effect_unavailable:
     'the outcome-record effect is not wired into this coordinator, and the effect set is identical on every attempt',
-  'draft_pr_no-commits':
-    'the feature branch has no commits over its base, and no FINISH retry authors commits',
+  'draft_pr_no-commits': 'the feature branch has no commits over its base, and no FINISH retry authors commits',
   draft_pr_skipped:
     'the publisher could not resolve a branch, a base, or the comparison between them (no branch recorded, detached HEAD, or an unresolvable base ref), and no FINISH retry changes any of them',
   'draft_pr_lease-rejected':
@@ -874,9 +815,7 @@ export function nonRetryablePublicationReason(reason: string): string | undefine
 function renderHumanRequiredHaltReason(
   disposition: Extract<PublicationDisposition, { kind: 'human_required' }>,
 ): string {
-  const guidance = HUMAN_REQUIRED_REASONS[disposition.reason] as
-    | { message: string; nextAction: string }
-    | undefined;
+  const guidance = HUMAN_REQUIRED_REASONS[disposition.reason] as { message: string; nextAction: string } | undefined;
   if (!guidance) {
     return `Human-required reason ${disposition.reason}: no guidance is registered.`;
   }
@@ -893,9 +832,7 @@ function renderHumanRequiredHaltReason(
  * `unknown` is intentional: the boundary can receive a malformed result from
  * a future adapter, so compile-time exhaustiveness alone is insufficient.
  */
-export function routeFinishPublicationDisposition(
-  disposition: unknown,
-): FinishPublicationRoute {
+export function routeFinishPublicationDisposition(disposition: unknown): FinishPublicationRoute {
   if (!isExactDisposition(disposition)) {
     return {
       kind: 'halt',
@@ -953,9 +890,7 @@ export function isHumanRequiredPublicationDisposition(
   return isExactDisposition(disposition) && disposition.kind === 'human_required';
 }
 
-function isExactDisposition(
-  disposition: unknown,
-): disposition is PublicationDisposition {
+function isExactDisposition(disposition: unknown): disposition is PublicationDisposition {
   if (!disposition || typeof disposition !== 'object' || Array.isArray(disposition)) return false;
   const value = disposition as Record<string, unknown>;
   const keys = Object.keys(value).sort();
@@ -991,10 +926,7 @@ function isExactDisposition(
           value.detail.trim().length > 0
         );
       }
-      return (
-        hasOnly('kind', 'condition') &&
-        isPublicationCondition(value.condition)
-      );
+      return hasOnly('kind', 'condition') && isPublicationCondition(value.condition);
     case 'implementation_invalid':
       return (
         hasOnly('kind', 'evidence', 'unsatisfiedMembers') &&
@@ -1006,14 +938,8 @@ function isExactDisposition(
       return (
         typeof value.reason === 'string' &&
         value.reason.length > 0 &&
-        (
-          hasOnly('kind', 'reason') ||
-          (
-            hasOnly('kind', 'reason', 'detail') &&
-            typeof value.detail === 'string' &&
-            value.detail.trim().length > 0
-          )
-        )
+        (hasOnly('kind', 'reason') ||
+          (hasOnly('kind', 'reason', 'detail') && typeof value.detail === 'string' && value.detail.trim().length > 0))
       );
     default:
       return false;
@@ -1048,8 +974,7 @@ function isPublicationCondition(value: unknown): value is PublicationCondition {
     isPublicationConditionMessage(condition, expected) &&
     expected.nextAction === condition.nextAction &&
     (condition.code === 'implementation_evidence_invalid'
-      ? Object.keys(condition).length === 4 &&
-        isUnsatisfiedImplementationEvidenceMembers(condition.unsatisfiedMembers)
+      ? Object.keys(condition).length === 4 && isUnsatisfiedImplementationEvidenceMembers(condition.unsatisfiedMembers)
       : isReleaseReadinessCondition(condition.code)
         ? (Object.keys(condition).length === 3 || Object.keys(condition).length === 4) &&
           (condition.steps === undefined || isReleaseReadinessSteps(condition.steps))
@@ -1057,8 +982,14 @@ function isPublicationCondition(value: unknown): value is PublicationCondition {
   );
 }
 
-function isReleaseReadinessCondition(code: unknown): code is Extract<PublicationCondition['code'], `release_readiness_${string}`> {
-  return code === 'release_readiness_missing' || code === 'release_readiness_invalid' || code === 'release_readiness_indeterminate';
+function isReleaseReadinessCondition(
+  code: unknown,
+): code is Extract<PublicationCondition['code'], `release_readiness_${string}`> {
+  return (
+    code === 'release_readiness_missing' ||
+    code === 'release_readiness_invalid' ||
+    code === 'release_readiness_indeterminate'
+  );
 }
 
 function isReleaseReadinessSteps(value: unknown): value is readonly string[] {
@@ -1080,15 +1011,11 @@ function releaseReadinessMessage(message: string, steps: unknown): string {
     : message;
 }
 
-function isUnsatisfiedImplementationEvidenceMembers(
-  value: unknown,
-): value is UnsatisfiedImplementationEvidenceMembers {
+function isUnsatisfiedImplementationEvidenceMembers(value: unknown): value is UnsatisfiedImplementationEvidenceMembers {
   return (
     Array.isArray(value) &&
-    (
-      (value.length === 1 && (value[0] === 'build_review' || value[0] === 'test_suite')) ||
-      (value.length === 2 && value[0] === 'build_review' && value[1] === 'test_suite')
-    )
+    ((value.length === 1 && (value[0] === 'build_review' || value[0] === 'test_suite')) ||
+      (value.length === 2 && value[0] === 'build_review' && value[1] === 'test_suite'))
   );
 }
 
@@ -1172,8 +1099,7 @@ const PUBLICATION_CONDITION_ROUTES: {
 };
 
 export type PublicationPreflightResult =
-  | { kind: 'ready_for_judgment' }
-  | { kind: 'blocked'; condition: PublicationCondition };
+  { kind: 'ready_for_judgment' } | { kind: 'blocked'; condition: PublicationCondition };
 
 /**
  * Checks only evidence that can block a judgment call without making any
@@ -1181,9 +1107,7 @@ export type PublicationPreflightResult =
  * stable, actionable condition and never asks a judgment provider to infer
  * deterministic repository or release state.
  */
-export function preflightFinishPublication(
-  snapshot: PublicationSnapshot,
-): PublicationPreflightResult {
+export function preflightFinishPublication(snapshot: PublicationSnapshot): PublicationPreflightResult {
   const validation = validatePublicationSnapshot(snapshot);
   if (validation.kind === 'incoherent') {
     return {
@@ -1213,7 +1137,8 @@ export function preflightFinishPublication(
         kind: 'blocked',
         condition: {
           code: 'implementation_evidence_indeterminate',
-          message: 'Implementation evidence could not be determined. Restore the implementation evidence observer, then retry FINISH.',
+          message:
+            'Implementation evidence could not be determined. Restore the implementation evidence observer, then retry FINISH.',
           nextAction: 'restore_implementation_observation',
         },
       };
@@ -1233,7 +1158,8 @@ export function preflightFinishPublication(
       kind: 'blocked',
       condition: {
         code: 'implementation_evidence_indeterminate',
-        message: 'Implementation evidence could not be determined. Restore the implementation evidence observer, then retry FINISH.',
+        message:
+          'Implementation evidence could not be determined. Restore the implementation evidence observer, then retry FINISH.',
         nextAction: 'restore_implementation_observation',
       },
     };
@@ -1348,10 +1274,10 @@ export type PrProseAuthoringRequest = {
 export type PrProseJudgmentResult =
   | { kind: 'accepted' }
   | {
-    kind: 'revision_required';
-    reason: 'placeholder' | 'halt' | 'structurally_incomplete';
-    detail?: string;
-  }
+      kind: 'revision_required';
+      reason: 'placeholder' | 'halt' | 'structurally_incomplete';
+      detail?: string;
+    }
   | { kind: 'timed_out' }
   | { kind: 'provider_unavailable' }
   | { kind: 'refused'; detail?: string }
@@ -1362,9 +1288,7 @@ export type PrProseJudgmentResult =
  * fail-closed recorder. Path validation and marker-last persistence remain
  * inside that boundary; this domain layer never writes completion files.
  */
-export type FinishOutcomeRecordRequest =
-  | { choice: 'pr'; prUrl: string }
-  | { choice: 'keep' };
+export type FinishOutcomeRecordRequest = { choice: 'pr'; prUrl: string } | { choice: 'keep' };
 
 type PrWithJudgmentNeeded = Extract<PublicationPullRequest, { identity: 'one' }> & {
   prose: 'stale' | 'halt' | 'indeterminate';
@@ -1381,25 +1305,15 @@ type PrWithAuthoringNeeded = Extract<PublicationPullRequest, { identity: 'one' }
  * they need authoring, not another judgment. The predicate performs no
  * provider work itself.
  */
-function isPrProseJudgmentNeeded(
-  pr: PublicationPullRequest,
-): pr is PrWithJudgmentNeeded {
+function isPrProseJudgmentNeeded(pr: PublicationPullRequest): pr is PrWithJudgmentNeeded {
   return (
-    pr.identity === 'one' &&
-    pr.prose !== 'accepted' &&
-    pr.prose !== 'placeholder' &&
-    pr.prose !== 'revision_required'
+    pr.identity === 'one' && pr.prose !== 'accepted' && pr.prose !== 'placeholder' && pr.prose !== 'revision_required'
   );
 }
 
 /** The deterministic complement: unauthored or judged-deficient prose needs authoring. */
-function isPrProseAuthoringNeeded(
-  pr: PublicationPullRequest,
-): pr is PrWithAuthoringNeeded {
-  return (
-    pr.identity === 'one' &&
-    (pr.prose === 'placeholder' || pr.prose === 'revision_required')
-  );
+function isPrProseAuthoringNeeded(pr: PublicationPullRequest): pr is PrWithAuthoringNeeded {
+  return pr.identity === 'one' && (pr.prose === 'placeholder' || pr.prose === 'revision_required');
 }
 
 function prProseAuthoringRequest(pr: PrWithAuthoringNeeded): PrProseAuthoringRequest {
@@ -1448,6 +1362,8 @@ export interface AdvanceFinishPublicationInput {
      * that already observed a stable identity never need this transition.
      */
     establishPr?: OpenShipDraftPrDeps;
+    /** Refuse all publication transitions while routed leaf work is unresolved. */
+    checkRoutedLeafWork?: () => Promise<void>;
     /**
      * Publish the immutable non-leaf closures and establish their chained
      * draft pull requests.  It is deliberately a single effect: the durable
@@ -1499,9 +1415,7 @@ export type AdvanceFinishPublicationResult =
       kind: 'publication_retry';
       transition: 'record_outcome';
       reason:
-        | 'outcome_record_effect_unavailable'
-        | 'outcome_record_write_failed'
-        | 'outcome_record_not_verified_after_write';
+        'outcome_record_effect_unavailable' | 'outcome_record_write_failed' | 'outcome_record_not_verified_after_write';
     }
   | {
       kind: 'human_required';
@@ -1565,9 +1479,7 @@ async function coalescePublicationEffect(
   }
 }
 
-export function mapPrProseJudgmentResult(
-  result: PrProseJudgmentResult,
-): AdvanceFinishPublicationResult {
+export function mapPrProseJudgmentResult(result: PrProseJudgmentResult): AdvanceFinishPublicationResult {
   switch (result.kind) {
     case 'accepted':
       return { kind: 'advanced', transition: 'judge_pr_prose' };
@@ -1626,9 +1538,12 @@ export function mapPrProseJudgmentResult(
  * retry promises and would only consume its bounded retry allowance.
  */
 async function reconcileSelectablePublicationRetry(
-  retry: Extract<AdvanceFinishPublicationResult, {
-    kind: 'publication_retry' | 'publication_revision_progress';
-  }> & {
+  retry: Extract<
+    AdvanceFinishPublicationResult,
+    {
+      kind: 'publication_retry' | 'publication_revision_progress';
+    }
+  > & {
     transition: PublicationTransition;
   },
   observe: AdvanceFinishPublicationInput['observe'],
@@ -1666,7 +1581,8 @@ async function reconcileSelectablePublicationRetry(
 }
 
 function hasIndeterminatePublicationEvidence(snapshot: PublicationSnapshot): boolean {
-  return snapshot.implementationEvidence === 'indeterminate' ||
+  return (
+    snapshot.implementationEvidence === 'indeterminate' ||
     snapshot.shipEvidence === 'indeterminate' ||
     snapshot.releaseReadiness === 'indeterminate' ||
     snapshot.branchPushed === 'indeterminate' ||
@@ -1674,7 +1590,8 @@ function hasIndeterminatePublicationEvidence(snapshot: PublicationSnapshot): boo
     snapshot.outcomeRecord === 'indeterminate' ||
     stackDimension(snapshot) === 'indeterminate' ||
     snapshot.pr.identity === 'indeterminate' ||
-    (snapshot.pr.identity === 'one' && snapshot.pr.prose === 'indeterminate');
+    (snapshot.pr.identity === 'one' && snapshot.pr.prose === 'indeterminate')
+  );
 }
 
 async function emitPublicationEvent(
@@ -1693,12 +1610,7 @@ export async function advancedPublicationTransition(
   transition: PublicationTransition,
   before: PublicationSnapshot,
   after: PublicationSnapshot,
-): Promise<
-  Extract<
-    AdvanceFinishPublicationResult,
-    { kind: 'advanced' | 'human_required' | 'publication_retry' }
-  >
-> {
+): Promise<Extract<AdvanceFinishPublicationResult, { kind: 'advanced' | 'human_required' | 'publication_retry' }>> {
   const movement = publicationTransitionDimensionMovement(transition, before, after);
   // The post-effect observation is the authority for this guard. An
   // indeterminate result cannot establish either advancement or a stuck
@@ -1726,7 +1638,9 @@ export async function advancedPublicationTransition(
   }
 
   await emitPublicationEvent(emit, {
-    type: 'finish_publication_transition', phase: 'completed', transition,
+    type: 'finish_publication_transition',
+    phase: 'completed',
+    transition,
   });
   return { kind: 'advanced', transition };
 }
@@ -1742,10 +1656,7 @@ export function renderProseHumanRequiredDetail(
   detail: string,
   revisionGuidance: string | undefined,
 ): string {
-  if (
-    (transition !== 'author_pr_prose' && transition !== 'judge_pr_prose') ||
-    revisionGuidance === undefined
-  ) {
+  if ((transition !== 'author_pr_prose' && transition !== 'judge_pr_prose') || revisionGuidance === undefined) {
     return detail;
   }
   return `${detail} Detail: ${revisionGuidance}`;
@@ -1760,9 +1671,7 @@ function publicationTransitionDimensionMovement(
   const afterValue = publicationTransitionDimensionValue(dimension, after);
   if (afterValue === undefined) return 'indeterminate';
 
-  return publicationTransitionDimensionValue(dimension, before) === afterValue
-    ? 'unmoved'
-    : 'moved';
+  return publicationTransitionDimensionValue(dimension, before) === afterValue ? 'unmoved' : 'moved';
 }
 
 function publicationTransitionDimensionValue(
@@ -1776,9 +1685,7 @@ function publicationTransitionDimensionValue(
       }
       return snapshot.pr.identity === 'one' && snapshot.branchPushed === 'valid';
     case 'releaseReadiness':
-      return snapshot.releaseReadiness === 'indeterminate'
-        ? undefined
-        : snapshot.releaseReadiness;
+      return snapshot.releaseReadiness === 'indeterminate' ? undefined : snapshot.releaseReadiness;
     case 'pr.prose':
       return publicationPrProse(snapshot);
     case 'shippedRecord':
@@ -1797,14 +1704,10 @@ function stackDimension(snapshot: PublicationSnapshot): StackDimension {
   return snapshot.stack ?? 'not-applicable';
 }
 
-function publicationPrProse(snapshot: PublicationSnapshot):
-  | PublicationPullRequest['identity']
-  | 'accepted'
-  | 'revision_required'
-  | 'stale'
-  | 'placeholder'
-  | 'halt'
-  | undefined {
+function publicationPrProse(
+  snapshot: PublicationSnapshot,
+):
+  PublicationPullRequest['identity'] | 'accepted' | 'revision_required' | 'stale' | 'placeholder' | 'halt' | undefined {
   if (snapshot.pr.identity === 'indeterminate') return undefined;
   return snapshot.pr.identity === 'one' && snapshot.pr.prose === 'indeterminate'
     ? undefined
@@ -1832,13 +1735,11 @@ export async function advanceFinishPublication(
   // An indeterminate post-effect observation cannot establish its owned
   // dimension. It remains a bounded retry rather than proof that the named
   // transition is no longer selectable.
-  return (
-    result.kind === 'publication_revision_progress' ||
+  return result.kind === 'publication_revision_progress' ||
     (result.kind === 'publication_retry' &&
       'transition' in result &&
       result.reason !== 'publication_transition_indeterminate' &&
       result.reason !== 'judgment_revision_changed')
-  )
     ? reconcileSelectablePublicationRetry(result, input.observe)
     : result;
 }
@@ -1851,9 +1752,10 @@ async function advanceFinishPublicationUnreconciled(
   if (preflight.kind === 'blocked') {
     await emitPublicationEvent(input.emit, {
       type: 'finish_publication_blocked',
-      condition: 'steps' in preflight.condition && preflight.condition.steps !== undefined
-        ? { code: preflight.condition.code, steps: preflight.condition.steps }
-        : preflight.condition.code,
+      condition:
+        'steps' in preflight.condition && preflight.condition.steps !== undefined
+          ? { code: preflight.condition.code, steps: preflight.condition.steps }
+          : preflight.condition.code,
     });
     if (preflight.condition.code === 'implementation_evidence_invalid') {
       return {
@@ -1867,6 +1769,25 @@ async function advanceFinishPublicationUnreconciled(
 
   if (snapshot.pr.identity === 'ambiguous') {
     return { kind: 'human_required', reason: 'ambiguous_pr_identity' };
+  }
+
+  // This is intentionally before transition selection: resumed publication
+  // may otherwise re-draft a retained PR, author prose, or write shipment
+  // state before assemble_stack reaches its historical guard.
+  if (input.effects.checkRoutedLeafWork) {
+    try {
+      await input.effects.checkRoutedLeafWork();
+    } catch (error) {
+      if (error instanceof StackPublicationHaltError) {
+        return { kind: 'human_required', reason: error.reason, detail: error.message };
+      }
+      return {
+        kind: 'publication_retry',
+        transition: nextFinishPublicationTransition(snapshot),
+        reason: 'publication_transition_failed',
+        detail: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   // A changed native stack is terminal. Never route it through assembly,
@@ -1890,7 +1811,9 @@ async function advanceFinishPublicationUnreconciled(
       }
 
       await emitPublicationEvent(input.emit, {
-        type: 'finish_publication_transition', phase: 'started', transition: 'establish_pr',
+        type: 'finish_publication_transition',
+        phase: 'started',
+        transition: 'establish_pr',
       });
 
       const draftPr = await openShipDraftPr(input.effects.establishPr);
@@ -1902,6 +1825,7 @@ async function advanceFinishPublicationUnreconciled(
           kind: 'publication_retry',
           transition: 'establish_pr',
           reason: `draft_pr_${draftPr.outcome}`,
+          ...('reason' in draftPr ? { detail: draftPr.reason } : {}),
         };
       }
       if (draftPr.outcome === 'published' && input.effects.persistEstablishedPrUrl) {
@@ -1923,10 +1847,7 @@ async function advanceFinishPublicationUnreconciled(
         observedAfterEstablish,
       );
       if (transition) return transition;
-      if (
-        observedAfterEstablish.pr.identity === 'one' &&
-        observedAfterEstablish.branchPushed === 'valid'
-      ) {
+      if (observedAfterEstablish.pr.identity === 'one' && observedAfterEstablish.branchPushed === 'valid') {
         return { kind: 'advanced', transition: 'establish_pr' };
       }
       if (observedAfterEstablish.pr.identity === 'ambiguous') {
@@ -1951,7 +1872,9 @@ async function advanceFinishPublicationUnreconciled(
         };
       }
       await emitPublicationEvent(input.emit, {
-        type: 'finish_publication_transition', phase: 'started', transition: 'establish_child_prs',
+        type: 'finish_publication_transition',
+        phase: 'started',
+        transition: 'establish_child_prs',
       });
       try {
         await input.effects.establishChildPrs();
@@ -1995,7 +1918,9 @@ async function advanceFinishPublicationUnreconciled(
     }
 
     await emitPublicationEvent(input.emit, {
-      type: 'finish_publication_transition', phase: 'started', transition: 'author_pr_prose',
+      type: 'finish_publication_transition',
+      phase: 'started',
+      transition: 'author_pr_prose',
     });
     return coalescePublicationEffect(input.effects, 'author_pr_prose', async () => {
       let dispatchFailure = false;
@@ -2034,12 +1959,7 @@ async function advanceFinishPublicationUnreconciled(
           observedAfterAuthoring.pr.prose !== 'indeterminate' &&
           observedAfterAuthoring.pr.prose !== pr.prose
         ) {
-          return advancedPublicationTransition(
-            input.emit,
-            'author_pr_prose',
-            snapshot,
-            observedAfterAuthoring,
-          );
+          return advancedPublicationTransition(input.emit, 'author_pr_prose', snapshot, observedAfterAuthoring);
         }
         return {
           kind: 'human_required',
@@ -2055,12 +1975,7 @@ async function advanceFinishPublicationUnreconciled(
           observedAfterAuthoring.pr.prose !== 'indeterminate' &&
           observedAfterAuthoring.pr.prose !== pr.prose
         ) {
-          return advancedPublicationTransition(
-            input.emit,
-            'author_pr_prose',
-            snapshot,
-            observedAfterAuthoring,
-          );
+          return advancedPublicationTransition(input.emit, 'author_pr_prose', snapshot, observedAfterAuthoring);
         }
         return {
           kind: 'publication_retry',
@@ -2082,12 +1997,7 @@ async function advanceFinishPublicationUnreconciled(
           observedAfterAuthoring.pr.prose !== 'indeterminate' &&
           observedAfterAuthoring.pr.prose !== pr.prose
         ) {
-          return advancedPublicationTransition(
-            input.emit,
-            'author_pr_prose',
-            snapshot,
-            observedAfterAuthoring,
-          );
+          return advancedPublicationTransition(input.emit, 'author_pr_prose', snapshot, observedAfterAuthoring);
         }
         return {
           kind: 'publication_retry',
@@ -2126,14 +2036,14 @@ async function advanceFinishPublicationUnreconciled(
   if (isPrProseJudgmentNeeded(snapshot.pr)) {
     const pr = snapshot.pr;
     await emitPublicationEvent(input.emit, {
-      type: 'finish_publication_transition', phase: 'started', transition: 'judge_pr_prose',
+      type: 'finish_publication_transition',
+      phase: 'started',
+      transition: 'judge_pr_prose',
     });
     return coalescePublicationEffect(input.effects, 'judge_pr_prose', async () => {
       let result: AdvanceFinishPublicationResult;
       try {
-        result = mapPrProseJudgmentResult(
-          await input.effects.dispatchJudgment(prProseJudgmentRequest(pr)),
-        );
+        result = mapPrProseJudgmentResult(await input.effects.dispatchJudgment(prProseJudgmentRequest(pr)));
       } catch (error) {
         if (isRegionRestoreError(error)) {
           return {
@@ -2193,16 +2103,13 @@ async function advanceFinishPublicationUnreconciled(
           reason: 'judgment_revision_changed',
         };
       }
-      return (await advancedPublicationTransition(
-        input.emit,
-        'judge_pr_prose',
-        snapshot,
-        observedAfterJudgment,
-      )) ?? {
-        kind: 'publication_retry',
-        transition: 'judge_pr_prose',
-        reason: 'judgment_dispatch_failed',
-      };
+      return (
+        (await advancedPublicationTransition(input.emit, 'judge_pr_prose', snapshot, observedAfterJudgment)) ?? {
+          kind: 'publication_retry',
+          transition: 'judge_pr_prose',
+          reason: 'judgment_dispatch_failed',
+        }
+      );
     });
   }
 
@@ -2223,7 +2130,9 @@ async function advanceFinishPublicationUnreconciled(
     }
 
     await emitPublicationEvent(input.emit, {
-      type: 'finish_publication_transition', phase: 'started', transition: 'write_shipped_record',
+      type: 'finish_publication_transition',
+      phase: 'started',
+      transition: 'write_shipped_record',
     });
     return coalescePublicationEffect(input.effects, 'write_shipped_record', async () => {
       let writeFailure: unknown;
@@ -2238,12 +2147,7 @@ async function advanceFinishPublicationUnreconciled(
       const observedAfterWrite = await input.observe();
       if (writeFailure) {
         if (observedAfterWrite.shippedRecord === 'valid') {
-          return advancedPublicationTransition(
-            input.emit,
-            'write_shipped_record',
-            snapshot,
-            observedAfterWrite,
-          );
+          return advancedPublicationTransition(input.emit, 'write_shipped_record', snapshot, observedAfterWrite);
         }
         if (observedAfterWrite.shippedRecord === 'invalid') {
           return { kind: 'human_required', reason: 'invalid_shipped_record' };
@@ -2277,11 +2181,17 @@ async function advanceFinishPublicationUnreconciled(
 
   if (nextFinishPublicationTransition(snapshot) === 'assemble_stack') {
     if (!input.effects.assembleStack) {
-      return { kind: 'publication_retry', transition: 'assemble_stack', reason: 'publication_transition_indeterminate' };
+      return {
+        kind: 'publication_retry',
+        transition: 'assemble_stack',
+        reason: 'publication_transition_indeterminate',
+      };
     }
     return coalescePublicationEffect(input.effects, 'assemble_stack', async () => {
       await emitPublicationEvent(input.emit, {
-        type: 'finish_publication_transition', phase: 'started', transition: 'assemble_stack',
+        type: 'finish_publication_transition',
+        phase: 'started',
+        transition: 'assemble_stack',
       });
       try {
         await input.effects.assembleStack!();
@@ -2290,13 +2200,21 @@ async function advanceFinishPublicationUnreconciled(
         if (error instanceof StackPublicationHaltError) {
           return { kind: 'human_required', reason: error.reason, detail };
         }
-        return { kind: 'publication_retry', transition: 'assemble_stack', reason: 'publication_transition_indeterminate', detail };
+        return {
+          kind: 'publication_retry',
+          transition: 'assemble_stack',
+          reason: 'publication_transition_indeterminate',
+          detail,
+        };
       }
       const observed = await input.observe();
       const transition = await advancedPublicationTransition(input.emit, 'assemble_stack', snapshot, observed);
-      return transition ?? (stackDimension(observed) === 'valid'
-        ? { kind: 'advanced', transition: 'assemble_stack' }
-        : { kind: 'publication_retry', transition: 'assemble_stack', reason: 'publication_transition_indeterminate' });
+      return (
+        transition ??
+        (stackDimension(observed) === 'valid'
+          ? { kind: 'advanced', transition: 'assemble_stack' }
+          : { kind: 'publication_retry', transition: 'assemble_stack', reason: 'publication_transition_indeterminate' })
+      );
     });
   }
 
@@ -2310,7 +2228,9 @@ async function advanceFinishPublicationUnreconciled(
     }
 
     await emitPublicationEvent(input.emit, {
-      type: 'finish_publication_transition', phase: 'started', transition: 'ready_pr',
+      type: 'finish_publication_transition',
+      phase: 'started',
+      transition: 'ready_pr',
     });
     return coalescePublicationEffect(input.effects, 'ready_pr', async () => {
       try {
@@ -2401,7 +2321,9 @@ async function advanceFinishPublicationUnreconciled(
     }
 
     await emitPublicationEvent(input.emit, {
-      type: 'finish_publication_transition', phase: 'started', transition: 'record_outcome',
+      type: 'finish_publication_transition',
+      phase: 'started',
+      transition: 'record_outcome',
     });
     return coalescePublicationEffect(input.effects, 'record_outcome', async () => {
       let writeFailure = false;
@@ -2449,9 +2371,7 @@ async function advanceFinishPublicationUnreconciled(
       return {
         kind: 'publication_retry',
         transition: 'record_outcome',
-        reason: writeFailure
-          ? 'outcome_record_write_failed'
-          : 'outcome_record_not_verified_after_write',
+        reason: writeFailure ? 'outcome_record_write_failed' : 'outcome_record_not_verified_after_write',
       };
     });
   }
@@ -2495,14 +2415,13 @@ export function resolveInteractivePublicationIntent(
  */
 export function resolveUnattendedPublicationIntent(
   input: UnattendedPublicationIntentInput,
-): DaemonPublicationIntent | ForegroundAutoPublicationIntent | Extract<PublicationDisposition, { kind: 'human_required' }> {
+):
+  | DaemonPublicationIntent
+  | ForegroundAutoPublicationIntent
+  | Extract<PublicationDisposition, { kind: 'human_required' }> {
   const { mode, capabilities, requestedOutcome } = input;
 
-  if (
-    requestedOutcome === 'merge' ||
-    requestedOutcome === 'merge-local' ||
-    requestedOutcome === 'discard'
-  ) {
+  if (requestedOutcome === 'merge' || requestedOutcome === 'merge-local' || requestedOutcome === 'discard') {
     return { kind: 'human_required', reason: 'unattended_intent_destructive_choice' };
   }
 
@@ -2513,8 +2432,7 @@ export function resolveUnattendedPublicationIntent(
     return { outcome: 'pr', authority: { kind: 'unattended_policy', mode: 'daemon' } };
   }
 
-  const publicationAvailable =
-    capabilities.remote === 'configured' && capabilities.authentication === 'authenticated';
+  const publicationAvailable = capabilities.remote === 'configured' && capabilities.authentication === 'authenticated';
   const outcome = publicationAvailable ? 'pr' : 'keep';
   if (requestedOutcome !== undefined && requestedOutcome !== outcome) {
     return { kind: 'human_required', reason: 'unattended_intent_unauthorized_outcome' };

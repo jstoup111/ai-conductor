@@ -873,6 +873,8 @@ export interface StackedPrsConfig {
   max_restack_cascades?: number | Partial<Record<'S' | 'M' | 'L', number>>;
   /** Opt in to routed whole-feature remediation; absent remains dark. */
   route_whole_feature_fixes?: boolean;
+  /** Execute newly admitted routed audits on the canonical stack leaf. Default: false. */
+  execute_audit_on_leaf?: boolean;
 }
 
 /** The closed set of independently-executed build-review rubric branches. */

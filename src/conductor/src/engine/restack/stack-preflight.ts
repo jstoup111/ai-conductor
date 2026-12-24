@@ -2,7 +2,7 @@ import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { hasDurableChildState, resolveActiveChild, resolveSealedFirst } from '../child-cursor.js';
-import { childBranchFor } from '../feature-branch-identity.js';
+import { childBranchFor, leafBranchFor } from '../feature-branch-identity.js';
 import { makeGitRunner, type GitRunner } from '../rebase.js';
 import { HALT_MARKER, writeHaltMarker } from '../halt-marker.js';
 import { ConductorEventEmitter } from '../conductor-event-emitter.js';
@@ -19,6 +19,7 @@ import { drainRoutingOutboxes, readRepairMarker, readRouteRecord } from '../rout
 import { resolveGitRef } from '../routing/git-ref-resolver.js';
 import { closureRefFor, repairMarkerRefFor } from '../routing/routing-refs.js';
 import {
+  deferredLeafWork,
   diagnoseAffectedRounds,
   exitRoutedHostAndReconcile,
   reconcileRounds,
@@ -155,8 +156,10 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     return haltUnresolvableCursor(options, 'git-error', 'cannot inspect durable child state');
   if (!durable) return { kind: 'no-stack' };
 
-  // Routing-off stacks retain the ordinary restack/recovery path, but must
-  // never inspect routing refs while doing so.
+  // Determine whether routing is enabled before consulting marker state.  The
+  // deferred-history read is deliberately lazy at the rewrite seam below: a
+  // routing-disabled resume with nothing to rewrite must not probe route refs,
+  // while an actual rewrite is fenced regardless of today's configuration.
   const config = await loadConfig(options.worktree);
   const routingEnabled = config.ok && routingSettingOn(config.config);
 
@@ -214,17 +217,51 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
     const record = stored.kind === 'record' ? stored.record : undefined;
     const entry = record?.entry;
     if (entry?.host === host && (record?.hosts[host] === 'admitted' || record?.hosts[host] === 'repairing')) {
-      const closureRef = closureRefFor(options.slug, host);
-      const closure = await resolveGitRef(options.git ?? makeGitRunner(options.worktree), closureRef);
-      if (typeof closure === 'string' && closure !== entry.pinnedBase) {
+      // Leaf execution pins the leaf branch, not the host closure. Comparing
+      // a lower host's closure with that leaf pin makes a valid resume halt.
+      const pinnedRef =
+        record?.execution === 'leaf' ? `refs/heads/${leafBranchFor(options.slug)}` : closureRefFor(options.slug, host);
+      const pinnedTip = await resolveGitRef(options.git ?? makeGitRunner(options.worktree), pinnedRef);
+      if (typeof pinnedTip !== 'string') {
+        return {
+          kind: 'halted',
+          detail: `cannot resolve routed ${record?.execution === 'leaf' ? 'leaf tip' : 'host closure'} ${pinnedRef} for round ${roundId} host ${host}`,
+        };
+      }
+      if (record?.execution === 'leaf' && pinnedTip !== entry.pinnedBase) {
+        const [ancestor, merges] = await Promise.all([
+          (options.git ?? makeGitRunner(options.worktree))([
+            'merge-base',
+            '--is-ancestor',
+            entry.pinnedBase,
+            pinnedTip,
+          ]),
+          (options.git ?? makeGitRunner(options.worktree))([
+            'rev-list',
+            '--merges',
+            `${entry.pinnedBase}..${pinnedTip}`,
+          ]),
+        ]);
+        if (ancestor.exitCode === 0 && merges.exitCode === 0 && merges.stdout.trim() === '') {
+          // Plan and repair commits are legitimate first-parent progress on the
+          // leaf.  Their evidence remains bounded by the durable entry pin.
+        } else {
+          return {
+            kind: 'halted',
+            detail:
+              `routed leaf progress is discontinuous for round ${roundId} host ${host}: ${pinnedRef} is ${pinnedTip}, pinned at ${entry.pinnedBase}; ` +
+              `the pin is not a merge-free first-parent ancestor`,
+          };
+        }
+      } else if (pinnedTip !== entry.pinnedBase) {
         return {
           kind: 'halted',
           detail:
-            `routed host closure moved: ${closureRef} is ${closure}, but open round ${roundId} pinned host ${host} at ${entry.pinnedBase}; ` +
+            `routed ${record?.execution === 'leaf' ? 'leaf tip' : 'host closure'} moved: ${pinnedRef} is ${pinnedTip}, but open round ${roundId} pinned host ${host} at ${entry.pinnedBase}; ` +
             `${repairMarkerRefFor(options.slug)} (${marker.blob}) still names that round, so its repair would never reach the children above host ${host}\n` +
-            `Recovery:\ngit update-ref ${closureRef} ${entry.pinnedBase} ${closure}\n` +
+            `Recovery:\ngit update-ref ${pinnedRef} ${entry.pinnedBase} ${pinnedTip}\n` +
             // ai-conductor:session-command-context=operator-only
-            `ai-conductor halt clear --feature ${options.slug} --rationale "restored ${closureRef} to the round ${roundId} pin"`,
+            `ai-conductor halt clear --feature ${options.slug} --rationale "restored ${pinnedRef} to the round ${roundId} pin"`,
           // /ai-conductor:session-command-context
         };
       }
@@ -515,6 +552,31 @@ async function runStackPreflightInner(options: RunStackPreflightOptions): Promis
   // routing must never silently replay it into a routed feature repair.
   if (marker?.kind === 'absent' && config.ok && routingEligible(cursor, config.config)) {
     return { kind: 'halted', detail: unlandedClosedChildCommitsHalt(options.slug, cursor.repairChildren).trimEnd() };
+  }
+
+  // Reconciliation above can safely move the cursor and reopen gates, but a
+  // restack or its base-refresh follow-on rewrites the recorded leaf range.
+  // Fence both even after an operator has turned the opt-in back off.
+  const deferredLeafHistory = await deferredLeafWork(options.worktree, options.slug, {
+    ...(options.git === undefined ? {} : { git: options.git }),
+  });
+  if (deferredLeafHistory.kind === 'unreadable') {
+    return {
+      kind: 'halted',
+      detail: `cannot inspect deferred routed leaf history${deferredLeafHistory.roundId ? ` for ${deferredLeafHistory.roundId}` : ''}`,
+    };
+  }
+  if (deferredLeafHistory.kind === 'deferred') {
+    return {
+      kind: 'halted',
+      detail: `deferred routed leaf history blocks restack: round ${deferredLeafHistory.roundId} host ${deferredLeafHistory.host} owner ${deferredLeafHistory.owner} range ${deferredLeafHistory.base}..${deferredLeafHistory.tip} (#3860)`,
+    };
+  }
+  if (deferredLeafHistory.kind === 'active') {
+    return {
+      kind: 'halted',
+      detail: `active routed leaf work blocks restack: round ${deferredLeafHistory.roundId} host ${deferredLeafHistory.host} owner ${deferredLeafHistory.owner} range ${deferredLeafHistory.base}..pending (#3860)`,
+    };
   }
 
   // A re-kick asks for a base refresh, but when the default is already inside

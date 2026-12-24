@@ -19,7 +19,9 @@ import {
   hostCarriesTasklessObligation,
   parseFallbackValidatorHandoff,
   pendingFallbackValidatorHandoffs,
+  pinHostEntry,
   prepareShipValidatorFallbackCheckout,
+  resolveHostEntryTarget,
   retireFlatFallbackValidatorHandoffs,
   routedFallbackValidatorHandoffIds,
 } from '../../../src/engine/routing/host-region-entry.js';
@@ -144,6 +146,98 @@ function entered(subject: Awaited<ReturnType<typeof fixture>>, git: GitRunner = 
     planPath,
   });
 }
+
+describe('leaf execution entry target', () => {
+  // Covers: task:rem-prd-audit-R1.1
+  // Covers: task:rem-prd-audit-R1.2
+  // Covers: task:1
+  it('pins a non-leaf host to the leaf branch and tip when the admitted route executes on leaf', async () => {
+    const subject = await fixture();
+    const leafTip = (await subject.git(['rev-parse', leafBranchFor('demo')])).stdout.trim();
+
+    await expect(resolveHostEntryTarget(subject.git, 'demo', subject.host, 'leaf')).resolves.toMatchObject({
+      target: { child: subject.host, position: subject.host, isLeaf: false, branch: leafBranchFor('demo') },
+      pinnedBase: leafTip,
+    });
+  });
+});
+
+describe('routed entry ownership', () => {
+  it('refuses entry with an explicit empty owner and affected item set before writing a pin', async () => {
+    const subject = await fixture();
+    const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (stored.kind !== 'record') throw new Error('route record unavailable');
+    const leafRecord = { ...stored, record: { ...stored.record, execution: 'leaf' as const, items: [] } };
+
+    await expect(pinHostEntry(subject.repo, 'demo', leafRecord, subject.host, subject.git)).resolves.toMatchObject({
+      kind: 'refused',
+      detail: expect.stringContaining('findingIds []'),
+    });
+    const after = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    expect(after.kind === 'record' ? after.record.entry : undefined).toBeUndefined();
+  });
+
+  it('refuses entry when a host has no unique routed owner', async () => {
+    const subject = await fixture();
+    const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (stored.kind !== 'record') throw new Error('route record unavailable');
+    const record = {
+      ...stored.record,
+      execution: 'leaf' as const,
+      items: [
+        ...stored.record.items,
+        {
+          findingId: 'second-owner',
+          kind: 'audit' as const,
+          owner: child2,
+          host: subject.host,
+          reason: 'shared-host',
+          fallback: [],
+        },
+      ],
+    };
+    await expect(
+      writeRoutingTransaction(subject.repo, 'demo', [{ kind: 'update-record', previous: stored, record }], {
+        git: subject.git,
+      }),
+    ).resolves.toMatchObject({ kind: 'updated' });
+    const changed = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (changed.kind !== 'record') throw new Error('changed route unavailable');
+
+    await expect(pinHostEntry(subject.repo, 'demo', changed, subject.host, subject.git)).resolves.toMatchObject({
+      kind: 'refused',
+      detail: expect.stringContaining('exactly one routed owner'),
+    });
+    await expect(pinHostEntry(subject.repo, 'demo', changed, subject.host, subject.git)).resolves.toMatchObject({
+      kind: 'refused',
+      detail: expect.stringContaining('findingIds ['),
+    });
+  });
+});
+
+describe('routed entry marker agreement', () => {
+  // Covers: task:rem-prd-audit-R2.2
+  it('refuses a route and marker execution mismatch before writing an entry pin', async () => {
+    const subject = await fixture();
+    const stored = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    if (stored.kind !== 'record') throw new Error('route record unavailable');
+    await expect(
+      writeRoutingTransaction(
+        subject.repo,
+        'demo',
+        [{ kind: 'update-record', previous: stored, record: { ...stored.record, execution: 'leaf' } }],
+        { git: subject.git },
+      ),
+    ).resolves.toMatchObject({ kind: 'updated' });
+
+    await expect(entered(subject)).resolves.toMatchObject({
+      kind: 'refused',
+      detail: expect.stringContaining('route/marker execution mismatch'),
+    });
+    const after = await readRouteRecord(subject.repo, 'demo', roundId, { git: subject.git });
+    expect(after.kind === 'record' ? after.record.entry : undefined).toBeUndefined();
+  });
+});
 
 async function queueRevalidation(subject: Awaited<ReturnType<typeof fixture>>) {
   const closure = (await subject.git(['rev-parse', closureRefFor('demo', subject.host)])).stdout.trim();
@@ -848,7 +942,7 @@ describe('routed host region entry (real local Git)', () => {
     ).toBe(false);
   });
 
-  // Covers: task:48
+  // Covers: task:48, task:rem-prd-audit-R1.5
   it('pins the closed host base before switching and restages only its region', async () => {
     const subject = await fixture();
     const calls: Array<{ readonly args: readonly string[]; readonly input?: string }> = [];
@@ -1194,7 +1288,7 @@ describe('routed host region entry (real local Git)', () => {
     await expect(readRouteRecord(subject.repo, 'demo', roundId)).resolves.toMatchObject({ blob: stored.blob });
   });
 
-  // Covers: task:50
+  // Covers: task:50, task:rem-prd-audit-R1.3
   it('halts an admitted host on a conflicting frozen block without allocating a second id', async () => {
     const subject = await fixture();
     await subject.git(['switch', 'feat/c1/demo']);
@@ -1262,7 +1356,7 @@ describe('routed host region entry (real local Git)', () => {
     await expect(readFile(join(subject.repo, planPath), 'utf8')).resolves.toContain('### Task rem-prd-audit-T1:');
   });
 
-  // Covers: task:47
+  // Covers: task:47, task:rem-prd-audit-R1.4
   it('converges after every durable region-entry boundary without duplicating frozen tasks', async () => {
     const resumeAfter = async (boundary: 'pin' | 'append' | 'seed' | 'repairing') => {
       const subject = await fixture();

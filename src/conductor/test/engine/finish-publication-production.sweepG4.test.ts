@@ -12,8 +12,11 @@ import type { ConductState } from '../../src/types/index.js';
 function remoteMutation(): GithubMutationExecutionContext {
   return {
     provenance: {
-      repository: 'acme/widget', defaultBranch: 'main', specBranch: 'feat/daemon-demo',
-      featureMarker: '.docs/intake/demo.md', publication: 'initial',
+      repository: 'acme/widget',
+      defaultBranch: 'main',
+      specBranch: 'feat/daemon-demo',
+      featureMarker: '.docs/intake/demo.md',
+      publication: 'initial',
     },
     dependencies: {
       resolveMachineOwner: async () => ({ resolved: true, id: 'alice' }),
@@ -70,7 +73,7 @@ describe('stacked FINISH publication (sweep G4)', () => {
         if (args[0] === 'remote') return { stdout: 'origin\n' };
         if (args[0] === 'rev-list') return { stdout: '3\n' };
         if (args[0] === 'rev-parse') return { stdout: `${remoteTip}\n` };
-        if (args[0] === 'for-each-ref') {
+        if (args[0] === 'for-each-ref' && args.at(-1) === 'refs/heads/') {
           return { stdout: 'refs/heads/feat/c1/demo\nrefs/heads/feat/c2/demo\nrefs/heads/feat/daemon-demo\n' };
         }
         if (args[0] === 'push') {
@@ -97,10 +100,15 @@ describe('stacked FINISH publication (sweep G4)', () => {
       });
       const remoteGit = vi.fn(async (_args: readonly string[]) => ({
         kind: 'executed' as const,
-        targets: [{
-          operation: 'remote-ref.push' as const, repository: 'acme/widget', kind: 'remote-ref' as const,
-          ref: 'refs/heads/feat/daemon-demo', endpoint: 'https' as const,
-        }],
+        targets: [
+          {
+            operation: 'remote-ref.push' as const,
+            repository: 'acme/widget',
+            kind: 'remote-ref' as const,
+            ref: 'refs/heads/feat/daemon-demo',
+            endpoint: 'https' as const,
+          },
+        ],
       }));
       const coordinator = createProductionFinishPublicationCoordinator({
         projectRoot: root,

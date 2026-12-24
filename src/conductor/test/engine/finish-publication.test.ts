@@ -70,10 +70,7 @@ async function publicationOperationFailedError(operation: string, error: string)
       'expected export "PublicationOperationFailedError" to classify guarded publication failures (not yet implemented)',
     );
   }
-  return new (PublicationOperationFailedError as new (operation: string, error: string) => Error)(
-    operation,
-    error,
-  );
+  return new (PublicationOperationFailedError as new (operation: string, error: string) => Error)(operation, error);
 }
 
 async function isPublicationOperationFailedError(error: unknown): Promise<boolean> {
@@ -87,10 +84,7 @@ async function isPublicationOperationFailedError(error: unknown): Promise<boolea
   return (isPublicationOperationFailedError as (value: unknown) => boolean)(error);
 }
 
-async function prProseAuthoringFailedError(
-  cause: 'not_returned' | 'invalid',
-  detail: string,
-): Promise<Error> {
+async function prProseAuthoringFailedError(cause: 'not_returned' | 'invalid', detail: string): Promise<Error> {
   const mod = (await import(FINISH_PUBLICATION_MODULE)) as Record<string, unknown>;
   const PrProseAuthoringFailedError = mod.PrProseAuthoringFailedError;
   if (typeof PrProseAuthoringFailedError !== 'function') {
@@ -98,10 +92,9 @@ async function prProseAuthoringFailedError(
       'expected export "PrProseAuthoringFailedError" to classify missing or invalid authored PR prose (not yet implemented)',
     );
   }
-  return new (PrProseAuthoringFailedError as new (
-    failureCause: 'not_returned' | 'invalid',
-    failureDetail: string,
-  ) => Error)(cause, detail);
+  return new (
+    PrProseAuthoringFailedError as new (failureCause: 'not_returned' | 'invalid', failureDetail: string) => Error
+  )(cause, detail);
 }
 
 async function isPrProseAuthoringFailedError(error: unknown): Promise<boolean> {
@@ -119,9 +112,7 @@ async function routeFinishPublicationDisposition(disposition: unknown) {
   const mod = (await import(FINISH_PUBLICATION_MODULE)) as Record<string, unknown>;
   const route = mod.routeFinishPublicationDisposition;
   if (typeof route !== 'function') {
-    throw new Error(
-      'expected export "routeFinishPublicationDisposition" to be a function (not yet implemented)',
-    );
+    throw new Error('expected export "routeFinishPublicationDisposition" to be a function (not yet implemented)');
   }
   return route(disposition);
 }
@@ -156,9 +147,7 @@ async function nonRetryablePublicationReason(reason: string) {
   const mod = (await import(FINISH_PUBLICATION_MODULE)) as Record<string, unknown>;
   const classify = mod.nonRetryablePublicationReason;
   if (typeof classify !== 'function') {
-    throw new Error(
-      'expected export "nonRetryablePublicationReason" to be a function (not yet implemented)',
-    );
+    throw new Error('expected export "nonRetryablePublicationReason" to be a function (not yet implemented)');
   }
   return classify(reason) as string | undefined;
 }
@@ -169,10 +158,8 @@ type ImplementationEvidenceObservation =
 type PushObservationState = 'pushed' | 'unpushed' | 'stale' | 'malformed' | 'unavailable';
 type PublicationSnapshot = import('../../src/engine/finish-publication.js').PublicationSnapshot;
 type PublicationTransition = import('../../src/engine/finish-publication.js').PublicationTransition;
-type PublicationTransitionDimensions =
-  import('../../src/engine/finish-publication.js').PublicationTransitionDimensions;
-type PrProseAuthoringRequest =
-  import('../../src/engine/finish-publication.js').PrProseAuthoringRequest;
+type PublicationTransitionDimensions = import('../../src/engine/finish-publication.js').PublicationTransitionDimensions;
+type PrProseAuthoringRequest = import('../../src/engine/finish-publication.js').PrProseAuthoringRequest;
 
 type Assert<T extends true> = T;
 type PublicationTransitionDimensionsAreTotal = Assert<
@@ -250,9 +237,7 @@ interface AdvanceFinishPublicationInput {
   };
 }
 
-type FinishOutcomeRecordRequest =
-  | { choice: 'pr'; prUrl: string }
-  | { choice: 'keep' };
+type FinishOutcomeRecordRequest = { choice: 'pr'; prUrl: string } | { choice: 'keep' };
 
 type AdvanceFinishPublicationResult =
   | { kind: 'complete' }
@@ -265,16 +250,17 @@ type AdvanceFinishPublicationResult =
   | {
       kind: 'publication_retry';
       transition: 'ready_pr';
-      reason: 'presentation_repair_effect_unavailable' | 'presentation_repair_failed' | 'presentation_not_verified_after_repair';
+      reason:
+        | 'presentation_repair_effect_unavailable'
+        | 'presentation_repair_failed'
+        | 'presentation_not_verified_after_repair';
     }
   | {
       kind: 'human_required';
       reason: 'ambiguous_pr_identity' | 'invalid_shipped_record';
     };
 
-type AdvanceFinishPublication = (
-  input: AdvanceFinishPublicationInput,
-) => Promise<AdvanceFinishPublicationResult>;
+type AdvanceFinishPublication = (input: AdvanceFinishPublicationInput) => Promise<AdvanceFinishPublicationResult>;
 
 interface PublicationObservationPorts {
   filesystem: {
@@ -330,9 +316,7 @@ async function resolveInteractivePublicationIntent(choice: unknown) {
   const mod = (await import(FINISH_PUBLICATION_MODULE)) as Record<string, unknown>;
   const resolver = mod.resolveInteractivePublicationIntent;
   if (typeof resolver !== 'function') {
-    throw new Error(
-      'expected export "resolveInteractivePublicationIntent" to be a function (not yet implemented)',
-    );
+    throw new Error('expected export "resolveInteractivePublicationIntent" to be a function (not yet implemented)');
   }
   return resolver(choice);
 }
@@ -341,9 +325,7 @@ async function resolveUnattendedPublicationIntent(input: unknown) {
   const mod = (await import(FINISH_PUBLICATION_MODULE)) as Record<string, unknown>;
   const resolver = mod.resolveUnattendedPublicationIntent;
   if (typeof resolver !== 'function') {
-    throw new Error(
-      'expected export "resolveUnattendedPublicationIntent" to be a function (not yet implemented)',
-    );
+    throw new Error('expected export "resolveUnattendedPublicationIntent" to be a function (not yet implemented)');
   }
   return resolver(input);
 }
@@ -352,16 +334,12 @@ async function advanceFinishPublication(input: AdvanceFinishPublicationInput) {
   const mod = (await import(FINISH_PUBLICATION_MODULE)) as Record<string, unknown>;
   const coordinator = mod.advanceFinishPublication;
   if (typeof coordinator !== 'function') {
-    throw new Error(
-      'expected export "advanceFinishPublication" to be a function (not yet implemented)',
-    );
+    throw new Error('expected export "advanceFinishPublication" to be a function (not yet implemented)');
   }
   return (coordinator as AdvanceFinishPublication)(input);
 }
 
-function readyPublicationSnapshot(
-  overrides: Partial<PublicationSnapshot> = {},
-): PublicationSnapshot {
+function readyPublicationSnapshot(overrides: Partial<PublicationSnapshot> = {}): PublicationSnapshot {
   const base = {
     mode: 'daemon',
     intent: {
@@ -433,13 +411,17 @@ describe('author_pr_prose publish failure', () => {
     const snapshot = placeholderSnapshot();
     const failure = await publicationOperationFailedError(operation, error);
 
-    await expect(advanceFinishPublication({
-      observe: async () => snapshot,
-      effects: {
-        authorProse: async () => { throw failure; },
-        dispatchJudgment: async () => ({ kind: 'accepted' }),
-      },
-    })).resolves.toEqual({
+    await expect(
+      advanceFinishPublication({
+        observe: async () => snapshot,
+        effects: {
+          authorProse: async () => {
+            throw failure;
+          },
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toEqual({
       kind: 'human_required',
       reason: 'publication_operation_failed',
       detail: `${operation} failed: ${error}`,
@@ -452,15 +434,20 @@ describe('author_pr_prose publish failure', () => {
   ])('halts with the operation failure when re-observation has %s', async (_scenario, observeAfter) => {
     const failure = await publicationOperationFailedError(operation, error);
 
-    await expect(advanceFinishPublication({
-      observe: vi.fn<() => Promise<PublicationSnapshot>>()
-        .mockResolvedValueOnce(placeholderSnapshot())
-        .mockResolvedValueOnce(observeAfter()),
-      effects: {
-        authorProse: async () => { throw failure; },
-        dispatchJudgment: async () => ({ kind: 'accepted' }),
-      },
-    })).resolves.toMatchObject({
+    await expect(
+      advanceFinishPublication({
+        observe: vi
+          .fn<() => Promise<PublicationSnapshot>>()
+          .mockResolvedValueOnce(placeholderSnapshot())
+          .mockResolvedValueOnce(observeAfter()),
+        effects: {
+          authorProse: async () => {
+            throw failure;
+          },
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toMatchObject({
       kind: 'human_required',
       reason: 'publication_operation_failed',
       detail: `${operation} failed: ${error}`,
@@ -470,35 +457,51 @@ describe('author_pr_prose publish failure', () => {
   it('keeps ambiguous PR identity authoritative after a typed publish failure', async () => {
     const failure = await publicationOperationFailedError(operation, error);
 
-    await expect(advanceFinishPublication({
-      observe: vi.fn<() => Promise<PublicationSnapshot>>()
-        .mockResolvedValueOnce(placeholderSnapshot())
-        .mockResolvedValueOnce(readyPublicationSnapshot({
-          pr: {
-            identity: 'ambiguous',
-            urls: [
-              'https://github.com/acme/widget/pull/1172',
-              'https://github.com/acme/widget/pull/1173',
-            ],
+    await expect(
+      advanceFinishPublication({
+        observe: vi
+          .fn<() => Promise<PublicationSnapshot>>()
+          .mockResolvedValueOnce(placeholderSnapshot())
+          .mockResolvedValueOnce(
+            readyPublicationSnapshot({
+              pr: {
+                identity: 'ambiguous',
+                urls: ['https://github.com/acme/widget/pull/1172', 'https://github.com/acme/widget/pull/1173'],
+              },
+            }),
+          ),
+        effects: {
+          authorProse: async () => {
+            throw failure;
           },
-        })),
-      effects: {
-        authorProse: async () => { throw failure; },
-        dispatchJudgment: async () => ({ kind: 'accepted' }),
-      },
-    })).resolves.toEqual({ kind: 'human_required', reason: 'ambiguous_pr_identity' });
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toEqual({ kind: 'human_required', reason: 'ambiguous_pr_identity' });
   });
 
   it('keeps the publish failure when a judged revision remains unchanged', async () => {
     const failure = await publicationOperationFailedError(operation, error);
     const revisionRequired = readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'revision_required', ready: false },
+      pr: {
+        identity: 'one',
+        url: 'https://github.com/acme/widget/pull/1172',
+        prose: 'revision_required',
+        ready: false,
+      },
     });
 
-    await expect(advanceFinishPublication({
-      observe: async () => revisionRequired,
-      effects: { authorProse: async () => { throw failure; }, dispatchJudgment: async () => ({ kind: 'accepted' }) },
-    })).resolves.toMatchObject({ kind: 'human_required', reason: 'publication_operation_failed' });
+    await expect(
+      advanceFinishPublication({
+        observe: async () => revisionRequired,
+        effects: {
+          authorProse: async () => {
+            throw failure;
+          },
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toMatchObject({ kind: 'human_required', reason: 'publication_operation_failed' });
   });
 
   it('exports a discriminator for guarded publication failures', async () => {
@@ -525,22 +528,32 @@ describe('author_pr_prose publish failure', () => {
   });
 
   it.each([
-    ['a typed publish failure', async () => { throw await publicationOperationFailedError(operation, error); }],
+    [
+      'a typed publish failure',
+      async () => {
+        throw await publicationOperationFailedError(operation, error);
+      },
+    ],
     ['a normally completing authoring effect', async () => undefined],
   ])('advances when %s is followed by authored prose', async (_scenario, authorProse) => {
-    await expect(advanceFinishPublication({
-      observe: vi.fn<() => Promise<PublicationSnapshot>>()
-        .mockResolvedValueOnce(placeholderSnapshot())
-        .mockResolvedValueOnce(authoredSnapshot()),
-      effects: { authorProse, dispatchJudgment: async () => ({ kind: 'accepted' }) },
-    })).resolves.toEqual({ kind: 'advanced', transition: 'author_pr_prose' });
+    await expect(
+      advanceFinishPublication({
+        observe: vi
+          .fn<() => Promise<PublicationSnapshot>>()
+          .mockResolvedValueOnce(placeholderSnapshot())
+          .mockResolvedValueOnce(authoredSnapshot()),
+        effects: { authorProse, dispatchJudgment: async () => ({ kind: 'accepted' }) },
+      }),
+    ).resolves.toEqual({ kind: 'advanced', transition: 'author_pr_prose' });
   });
 
   it('keeps the unmoved disposition when normally completing authoring leaves placeholder prose', async () => {
-    await expect(advanceFinishPublication({
-      observe: async () => placeholderSnapshot(),
-      effects: { authorProse: async () => undefined, dispatchJudgment: async () => ({ kind: 'accepted' }) },
-    })).resolves.toEqual({
+    await expect(
+      advanceFinishPublication({
+        observe: async () => placeholderSnapshot(),
+        effects: { authorProse: async () => undefined, dispatchJudgment: async () => ({ kind: 'accepted' }) },
+      }),
+    ).resolves.toEqual({
       kind: 'human_required',
       reason: 'publication_transition_unmoved',
       detail: 'The author_pr_prose transition left pr.prose unchanged at placeholder.',
@@ -548,13 +561,17 @@ describe('author_pr_prose publish failure', () => {
   });
 
   it('keeps authoring dispatch failures retryable when placeholder prose is re-observed', async () => {
-    await expect(advanceFinishPublication({
-      observe: async () => placeholderSnapshot(),
-      effects: {
-        authorProse: async () => { throw new Error('provider transport failed'); },
-        dispatchJudgment: async () => ({ kind: 'accepted' }),
-      },
-    })).resolves.toEqual({
+    await expect(
+      advanceFinishPublication({
+        observe: async () => placeholderSnapshot(),
+        effects: {
+          authorProse: async () => {
+            throw new Error('provider transport failed');
+          },
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toEqual({
       kind: 'publication_retry',
       transition: 'author_pr_prose',
       reason: 'authoring_dispatch_failed',
@@ -595,13 +612,17 @@ describe('author_pr_prose handoff failure', () => {
     async (cause, detail, reason) => {
       const failure = await prProseAuthoringFailedError(cause, detail);
 
-      await expect(advanceFinishPublication({
-        observe: async () => placeholderSnapshot(),
-        effects: {
-          authorProse: async () => { throw failure; },
-          dispatchJudgment: async () => ({ kind: 'accepted' }),
-        },
-      })).resolves.toEqual({
+      await expect(
+        advanceFinishPublication({
+          observe: async () => placeholderSnapshot(),
+          effects: {
+            authorProse: async () => {
+              throw failure;
+            },
+            dispatchJudgment: async () => ({ kind: 'accepted' }),
+          },
+        }),
+      ).resolves.toEqual({
         kind: 'publication_retry',
         transition: 'author_pr_prose',
         reason,
@@ -616,46 +637,76 @@ describe('author_pr_prose handoff failure', () => {
   ] as const)('keeps %s handoff failure when revision_required prose is unchanged', async (cause, detail, reason) => {
     const failure = await prProseAuthoringFailedError(cause, detail);
     const revisionRequired = readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'revision_required', ready: false },
+      pr: {
+        identity: 'one',
+        url: 'https://github.com/acme/widget/pull/1172',
+        prose: 'revision_required',
+        ready: false,
+      },
     });
 
-    await expect(advanceFinishPublication({
-      observe: async () => revisionRequired,
-      effects: { authorProse: async () => { throw failure; }, dispatchJudgment: async () => ({ kind: 'accepted' }) },
-    })).resolves.toEqual({ kind: 'publication_retry', transition: 'author_pr_prose', reason, detail });
+    await expect(
+      advanceFinishPublication({
+        observe: async () => revisionRequired,
+        effects: {
+          authorProse: async () => {
+            throw failure;
+          },
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toEqual({ kind: 'publication_retry', transition: 'author_pr_prose', reason, detail });
   });
 
   it('keeps a dispatch failure when revision_required prose is unchanged', async () => {
     const revisionRequired = readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'revision_required', ready: false },
+      pr: {
+        identity: 'one',
+        url: 'https://github.com/acme/widget/pull/1172',
+        prose: 'revision_required',
+        ready: false,
+      },
     });
 
-    await expect(advanceFinishPublication({
-      observe: async () => revisionRequired,
-      effects: { authorProse: async () => { throw new Error('provider transport failed'); }, dispatchJudgment: async () => ({ kind: 'accepted' }) },
-    })).resolves.toEqual({ kind: 'publication_retry', transition: 'author_pr_prose', reason: 'authoring_dispatch_failed' });
+    await expect(
+      advanceFinishPublication({
+        observe: async () => revisionRequired,
+        effects: {
+          authorProse: async () => {
+            throw new Error('provider transport failed');
+          },
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toEqual({
+      kind: 'publication_retry',
+      transition: 'author_pr_prose',
+      reason: 'authoring_dispatch_failed',
+    });
   });
 
   // Covers: task:3
   it.each([
     ['not_returned', 'The authoring handoff was not returned.'],
     ['invalid', 'The returned handoff body is still placeholder.'],
-  ] as const)(
-    'accepts authoritative authored prose after a %s handoff failure',
-    async (cause, detail) => {
-      const failure = await prProseAuthoringFailedError(cause, detail);
+  ] as const)('accepts authoritative authored prose after a %s handoff failure', async (cause, detail) => {
+    const failure = await prProseAuthoringFailedError(cause, detail);
 
-      await expect(advanceFinishPublication({
-        observe: vi.fn<() => Promise<PublicationSnapshot>>()
+    await expect(
+      advanceFinishPublication({
+        observe: vi
+          .fn<() => Promise<PublicationSnapshot>>()
           .mockResolvedValueOnce(placeholderSnapshot())
           .mockResolvedValueOnce(authoredSnapshot()),
         effects: {
-          authorProse: async () => { throw failure; },
+          authorProse: async () => {
+            throw failure;
+          },
           dispatchJudgment: async () => ({ kind: 'accepted' }),
         },
-      })).resolves.toEqual({ kind: 'advanced', transition: 'author_pr_prose' });
-    },
-  );
+      }),
+    ).resolves.toEqual({ kind: 'advanced', transition: 'author_pr_prose' });
+  });
 
   it('exports a discriminator for typed authored-prose failures', async () => {
     const failure = await prProseAuthoringFailedError('invalid', 'body is still placeholder');
@@ -681,15 +732,17 @@ async function publicationProgressAllowance(snapshot: PublicationSnapshot): Prom
   return (allowance as (input: PublicationSnapshot) => number)(snapshot);
 }
 
-function observerPorts(overrides: Partial<{
-  implementationEvidence: ImplementationEvidenceObservation;
-  shipEvidence: ObservationState;
-  outcomeRecord: ObservationState;
-  branchPushed: PushObservationState;
-  pr: Awaited<ReturnType<PublicationObservationPorts['github']['observePullRequest']>>;
-  shippedRecord: ObservationState;
-  releaseReadiness: ObservationState;
-}> = {}): PublicationObservationPorts {
+function observerPorts(
+  overrides: Partial<{
+    implementationEvidence: ImplementationEvidenceObservation;
+    shipEvidence: ObservationState;
+    outcomeRecord: ObservationState;
+    branchPushed: PushObservationState;
+    pr: Awaited<ReturnType<PublicationObservationPorts['github']['observePullRequest']>>;
+    shippedRecord: ObservationState;
+    releaseReadiness: ObservationState;
+  }> = {},
+): PublicationObservationPorts {
   return {
     filesystem: {
       observeImplementationEvidence: async () => overrides.implementationEvidence ?? { state: 'present' },
@@ -764,13 +817,15 @@ function draftPrFakes(ghHandler: (args: string[]) => { stdout: string } | Error)
       featureDesc: 'widget',
       remoteGit: async () => ({
         kind: 'executed' as const,
-        targets: [{
-          operation: 'remote-ref.push' as const,
-          repository: 'acme/widget',
-          kind: 'remote-ref' as const,
-          ref: 'refs/heads/feat/widget',
-          endpoint: 'https' as const,
-        }],
+        targets: [
+          {
+            operation: 'remote-ref.push' as const,
+            repository: 'acme/widget',
+            kind: 'remote-ref' as const,
+            ref: 'refs/heads/feat/widget',
+            endpoint: 'https' as const,
+          },
+        ],
       }),
       operations,
     },
@@ -795,11 +850,16 @@ function guardedPresentationOperations(gh: GhRunner): GithubOperationRunner {
         case 'pull-request.edit': {
           const body = request.payload && 'body' in request.payload ? request.payload.body : undefined;
           const title = request.payload && 'title' in request.payload ? request.payload.title : undefined;
-          await gh([
-            'pr', 'edit', prUrl,
-            ...(typeof body === 'string' ? ['--body', body] : []),
-            ...(typeof title === 'string' ? ['--title', title] : []),
-          ], { cwd: '/repo' });
+          await gh(
+            [
+              'pr',
+              'edit',
+              prUrl,
+              ...(typeof body === 'string' ? ['--body', body] : []),
+              ...(typeof title === 'string' ? ['--title', title] : []),
+            ],
+            { cwd: '/repo' },
+          );
           return {};
         }
         default:
@@ -836,11 +896,27 @@ describe('FINISH human-required halt marker', () => {
         pr_url: prUrl,
       };
       for (const step of [
-        'bootstrap', 'memory', 'assess', 'explore', 'prd', 'complexity', 'stories',
-        'conflict_check', 'plan', 'coherence_check', 'architecture_diagram',
-        'architecture_review', 'worktree', 'acceptance_specs', 'build', 'build_review',
-        'test_suite', 'manual_test', 'prd_audit',
-        'architecture_review_as_built', 'rebase',
+        'bootstrap',
+        'memory',
+        'assess',
+        'explore',
+        'prd',
+        'complexity',
+        'stories',
+        'conflict_check',
+        'plan',
+        'coherence_check',
+        'architecture_diagram',
+        'architecture_review',
+        'worktree',
+        'acceptance_specs',
+        'build',
+        'build_review',
+        'test_suite',
+        'manual_test',
+        'prd_audit',
+        'architecture_review_as_built',
+        'rebase',
       ] satisfies StepName[]) {
         state[step] = 'done';
       }
@@ -850,9 +926,8 @@ describe('FINISH human-required halt marker', () => {
         projectRoot,
         stateFilePath,
         baseBranch: 'main',
-        git: async (args) => args[0] === 'remote'
-          ? { stdout: 'origin\n' }
-          : { stdout: 'refs/remotes/origin/feat/finish-publication\n' },
+        git: async (args) =>
+          args[0] === 'remote' ? { stdout: 'origin\n' } : { stdout: 'refs/remotes/origin/feat/finish-publication\n' },
         gh: async (args) => {
           if (args[0] === 'auth') return { stdout: '' };
           if (args[0] === 'pr' && args[1] === 'view') {
@@ -921,12 +996,9 @@ describe('finish-publication domain types', () => {
     'write_shipped_record',
     'ready_pr',
     'record_outcome',
-  ] as const satisfies readonly PublicationTransition[])(
-    'resolves an owned dimension for %s',
-    async (transition) => {
-      await expect(publicationTransitionDimension(transition)).resolves.toBeDefined();
-    },
-  );
+  ] as const satisfies readonly PublicationTransition[])('resolves an owned dimension for %s', async (transition) => {
+    await expect(publicationTransitionDimension(transition)).resolves.toBeDefined();
+  });
 
   it('exports the semantic unions for the publication lifecycle', async () => {
     type PublicationIntent = import('../../src/engine/finish-publication.js').PublicationIntent;
@@ -979,61 +1051,122 @@ describe('finish-publication domain types', () => {
   });
 
   it.each([
-    ['an authorized keep outcome', {
-      ...readyPublicationSnapshot(),
-      mode: 'foreground-auto',
-      intent: {
-        outcome: 'keep',
-        authority: { kind: 'unattended_policy', mode: 'foreground-auto' },
-      },
-      branchPushed: 'missing',
-      pr: { identity: 'none' },
-    } as PublicationSnapshot, 'record_outcome'],
+    [
+      'an authorized keep outcome',
+      {
+        ...readyPublicationSnapshot(),
+        mode: 'foreground-auto',
+        intent: {
+          outcome: 'keep',
+          authority: { kind: 'unattended_policy', mode: 'foreground-auto' },
+        },
+        branchPushed: 'missing',
+        pr: { identity: 'none' },
+      } as PublicationSnapshot,
+      'record_outcome',
+    ],
     ['a missing PR identity', readyPublicationSnapshot({ pr: { identity: 'none' } }), 'establish_pr'],
     ['an ambiguous PR identity', readyPublicationSnapshot({ pr: { identity: 'ambiguous', urls: [] } }), 'establish_pr'],
     ['an indeterminate PR identity', readyPublicationSnapshot({ pr: { identity: 'indeterminate' } }), 'establish_pr'],
     ['missing push evidence', readyPublicationSnapshot({ branchPushed: 'missing' }), 'establish_pr'],
     ['invalid push evidence', readyPublicationSnapshot({ branchPushed: 'invalid' }), 'establish_pr'],
     ['indeterminate push evidence', readyPublicationSnapshot({ branchPushed: 'indeterminate' }), 'establish_pr'],
-    ['missing release readiness', readyPublicationSnapshot({ releaseReadiness: 'missing' }), 'verify_release_readiness'],
-    ['invalid release readiness', readyPublicationSnapshot({ releaseReadiness: 'invalid' }), 'verify_release_readiness'],
-    ['indeterminate release readiness', readyPublicationSnapshot({ releaseReadiness: 'indeterminate' }), 'verify_release_readiness'],
+    [
+      'missing release readiness',
+      readyPublicationSnapshot({ releaseReadiness: 'missing' }),
+      'verify_release_readiness',
+    ],
+    [
+      'invalid release readiness',
+      readyPublicationSnapshot({ releaseReadiness: 'invalid' }),
+      'verify_release_readiness',
+    ],
+    [
+      'indeterminate release readiness',
+      readyPublicationSnapshot({ releaseReadiness: 'indeterminate' }),
+      'verify_release_readiness',
+    ],
     // The shipped record is written only after prose is accepted, so these
     // rows carry accepted prose: an unauthored body must never commit the
     // daemon-backlog dedup key ahead of a prose halt.
-    ['a missing shipped record', readyPublicationSnapshot({
-      shippedRecord: 'missing',
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
-    }), 'write_shipped_record'],
-    ['an invalid shipped record', readyPublicationSnapshot({
-      shippedRecord: 'invalid',
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
-    }), 'write_shipped_record'],
-    ['an indeterminate shipped record', readyPublicationSnapshot({
-      shippedRecord: 'indeterminate',
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
-    }), 'write_shipped_record'],
-    ['stale PR prose', readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: true },
-    }), 'judge_pr_prose'],
-    ['placeholder PR prose', readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'placeholder', ready: true },
-    }), 'author_pr_prose'],
-    ['revision-required PR prose', readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'revision_required', ready: true },
-    }), 'author_pr_prose'],
-    ['halt PR prose', readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'halt', ready: true },
-    }), 'judge_pr_prose'],
-    ['indeterminate PR prose', readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'indeterminate', ready: true },
-    }), 'judge_pr_prose'],
-    ['a draft PR with accepted prose', readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: false },
-    }), 'ready_pr'],
-    ['all preceding PR publication progress complete', readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
-    }), 'record_outcome'],
+    [
+      'a missing shipped record',
+      readyPublicationSnapshot({
+        shippedRecord: 'missing',
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
+      }),
+      'write_shipped_record',
+    ],
+    [
+      'an invalid shipped record',
+      readyPublicationSnapshot({
+        shippedRecord: 'invalid',
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
+      }),
+      'write_shipped_record',
+    ],
+    [
+      'an indeterminate shipped record',
+      readyPublicationSnapshot({
+        shippedRecord: 'indeterminate',
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
+      }),
+      'write_shipped_record',
+    ],
+    [
+      'stale PR prose',
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: true },
+      }),
+      'judge_pr_prose',
+    ],
+    [
+      'placeholder PR prose',
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'placeholder', ready: true },
+      }),
+      'author_pr_prose',
+    ],
+    [
+      'revision-required PR prose',
+      readyPublicationSnapshot({
+        pr: {
+          identity: 'one',
+          url: 'https://github.com/acme/widget/pull/1172',
+          prose: 'revision_required',
+          ready: true,
+        },
+      }),
+      'author_pr_prose',
+    ],
+    [
+      'halt PR prose',
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'halt', ready: true },
+      }),
+      'judge_pr_prose',
+    ],
+    [
+      'indeterminate PR prose',
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'indeterminate', ready: true },
+      }),
+      'judge_pr_prose',
+    ],
+    [
+      'a draft PR with accepted prose',
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: false },
+      }),
+      'ready_pr',
+    ],
+    [
+      'all preceding PR publication progress complete',
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
+      }),
+      'record_outcome',
+    ],
   ] as const)('selects %s as the next deterministic publication transition', async (_state, snapshot, expected) => {
     const module = await import('../../src/engine/finish-publication.js');
     const nextFinishPublicationTransition = Reflect.get(module, 'nextFinishPublicationTransition') as (
@@ -1055,35 +1188,47 @@ describe('finish-publication domain types', () => {
       ready: false,
     };
 
-    expect(nextFinishPublicationTransition({
-      ...readyPublicationSnapshot({ pr: acceptedDraft }),
-      stack: 'members-missing',
-    } as PublicationSnapshot)).toBe('establish_child_prs');
-    expect(nextFinishPublicationTransition({
-      ...readyPublicationSnapshot({ pr: acceptedDraft }),
-      stack: 'unassembled',
-    } as PublicationSnapshot)).toBe('assemble_stack');
-    expect(nextFinishPublicationTransition({
-      ...readyPublicationSnapshot({ pr: acceptedDraft }),
-      stack: 'valid',
-    } as PublicationSnapshot)).toBe('ready_pr');
+    expect(
+      nextFinishPublicationTransition({
+        ...readyPublicationSnapshot({ pr: acceptedDraft }),
+        stack: 'members-missing',
+      } as PublicationSnapshot),
+    ).toBe('establish_child_prs');
+    expect(
+      nextFinishPublicationTransition({
+        ...readyPublicationSnapshot({ pr: acceptedDraft }),
+        stack: 'unassembled',
+      } as PublicationSnapshot),
+    ).toBe('assemble_stack');
+    expect(
+      nextFinishPublicationTransition({
+        ...readyPublicationSnapshot({ pr: acceptedDraft }),
+        stack: 'valid',
+      } as PublicationSnapshot),
+    ).toBe('ready_pr');
   });
 
   it('halts an observed diverged stack without selecting or invoking assembly', async () => {
     const assembleStack = vi.fn(async () => undefined);
 
-    await expect(advanceFinishPublication({
-      observe: async () => ({
-        ...readyPublicationSnapshot({
-          pr: {
-            identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: false,
-          },
-        }),
-        stack: 'diverged',
-        stackDivergenceDetail: 'published stack tip diverged at positions: 3, 5',
-      } as PublicationSnapshot),
-      effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), assembleStack },
-    })).resolves.toEqual({
+    await expect(
+      advanceFinishPublication({
+        observe: async () =>
+          ({
+            ...readyPublicationSnapshot({
+              pr: {
+                identity: 'one',
+                url: 'https://github.com/acme/widget/pull/1172',
+                prose: 'accepted',
+                ready: false,
+              },
+            }),
+            stack: 'diverged',
+            stackDivergenceDetail: 'published stack tip diverged at positions: 3, 5',
+          }) as PublicationSnapshot,
+        effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), assembleStack },
+      }),
+    ).resolves.toEqual({
       kind: 'human_required',
       reason: 'stack_tip_diverged',
       detail: 'published stack tip diverged at positions: 3, 5',
@@ -1107,20 +1252,28 @@ describe('finish-publication domain types', () => {
     const transitions = [
       nextFinishPublicationTransition(readyPublicationSnapshot({ pr: { identity: 'none' } })),
       nextFinishPublicationTransition(readyPublicationSnapshot({ releaseReadiness: 'missing' })),
-      nextFinishPublicationTransition(readyPublicationSnapshot({
-        pr: { ...accepted, prose: 'placeholder' },
-      })),
-      nextFinishPublicationTransition(readyPublicationSnapshot({
-        pr: { ...accepted, prose: 'stale' },
-      })),
-      nextFinishPublicationTransition(readyPublicationSnapshot({
-        shippedRecord: 'missing',
-        pr: { ...accepted, ready: true },
-      })),
+      nextFinishPublicationTransition(
+        readyPublicationSnapshot({
+          pr: { ...accepted, prose: 'placeholder' },
+        }),
+      ),
+      nextFinishPublicationTransition(
+        readyPublicationSnapshot({
+          pr: { ...accepted, prose: 'stale' },
+        }),
+      ),
+      nextFinishPublicationTransition(
+        readyPublicationSnapshot({
+          shippedRecord: 'missing',
+          pr: { ...accepted, ready: true },
+        }),
+      ),
       nextFinishPublicationTransition(readyPublicationSnapshot({ pr: accepted })),
-      nextFinishPublicationTransition(readyPublicationSnapshot({
-        pr: { ...accepted, ready: true },
-      })),
+      nextFinishPublicationTransition(
+        readyPublicationSnapshot({
+          pr: { ...accepted, ready: true },
+        }),
+      ),
     ];
 
     expect(transitions).toEqual([
@@ -1138,10 +1291,12 @@ describe('finish-publication domain types', () => {
   });
 
   it('doubles the nine stacked publication transitions for its allowance', async () => {
-    await expect(publicationProgressAllowance({
-      ...readyPublicationSnapshot(),
-      stack: 'members-missing',
-    } as PublicationSnapshot)).resolves.toBe(2 * 9);
+    await expect(
+      publicationProgressAllowance({
+        ...readyPublicationSnapshot(),
+        stack: 'members-missing',
+      } as PublicationSnapshot),
+    ).resolves.toBe(2 * 9);
   });
 
   // Covers: task:10
@@ -1183,12 +1338,15 @@ describe('finish-publication domain types', () => {
       return { kind: 'accepted' as const };
     });
 
-    await expect(advanceFinishPublication({
-      observe: async () => readyPublicationSnapshot({
-        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose, ready: false },
+    await expect(
+      advanceFinishPublication({
+        observe: async () =>
+          readyPublicationSnapshot({
+            pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose, ready: false },
+          }),
+        effects: { authorProse, dispatchJudgment },
       }),
-      effects: { authorProse, dispatchJudgment },
-    })).resolves.toEqual({ kind: 'advanced', transition: 'judge_pr_prose' });
+    ).resolves.toEqual({ kind: 'advanced', transition: 'judge_pr_prose' });
 
     expect(dispatchJudgment).toHaveBeenCalledOnce();
     expect(authorProse).not.toHaveBeenCalled();
@@ -1202,15 +1360,18 @@ describe('finish-publication domain types', () => {
       return { kind: 'accepted' as const };
     });
 
-    const observe = async () => readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose, ready: false },
-    });
+    const observe = async () =>
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose, ready: false },
+      });
     await advanceFinishPublication({ observe, effects: { dispatchJudgment } });
 
     // A changed title/body digest is represented by a fresh stale classification.
     prose = 'stale';
-    await expect(advanceFinishPublication({ observe, effects: { dispatchJudgment } }))
-      .resolves.toEqual({ kind: 'advanced', transition: 'judge_pr_prose' });
+    await expect(advanceFinishPublication({ observe, effects: { dispatchJudgment } })).resolves.toEqual({
+      kind: 'advanced',
+      transition: 'judge_pr_prose',
+    });
     expect(dispatchJudgment).toHaveBeenCalledTimes(2);
   });
 
@@ -1355,28 +1516,35 @@ describe('FINISH publication disposition routing', () => {
         reason: 'Unknown or contradictory FINISH publication disposition; human review required.',
       },
     ],
-  ] as const)('preserves the established %s route without human-required rendering', async (_route, disposition, expected) => {
-    await expect(routeFinishPublicationDisposition(disposition)).resolves.toEqual(expected);
-  });
+  ] as const)(
+    'preserves the established %s route without human-required rendering',
+    async (_route, disposition, expected) => {
+      await expect(routeFinishPublicationDisposition(disposition)).resolves.toEqual(expected);
+    },
+  );
 
   it('fails closed when an unlisted human-required reason has no guidance', async () => {
     const reason = 'future_unlisted_reason';
 
-    await expect(routeFinishPublicationDisposition({
-      kind: 'human_required',
-      reason,
-    } as unknown)).resolves.toEqual({
+    await expect(
+      routeFinishPublicationDisposition({
+        kind: 'human_required',
+        reason,
+      } as unknown),
+    ).resolves.toEqual({
       kind: 'halt',
       reason: expect.stringMatching(new RegExp(`^.*${reason}.*no guidance is registered.*$`, 'i')),
     });
   });
 
   it('accepts a human-required disposition with a non-empty detail through exact validation', async () => {
-    await expect(routeFinishPublicationDisposition({
-      kind: 'human_required',
-      reason: 'judgment_refused',
-      detail: 'x',
-    })).resolves.toEqual({ kind: 'halt', reason: expect.stringContaining('x') });
+    await expect(
+      routeFinishPublicationDisposition({
+        kind: 'human_required',
+        reason: 'judgment_refused',
+        detail: 'x',
+      }),
+    ).resolves.toEqual({ kind: 'halt', reason: expect.stringContaining('x') });
   });
 
   it.each([
@@ -1394,19 +1562,24 @@ describe('FINISH publication disposition routing', () => {
   });
 
   it('rejects publication revision progress with an unknown extra key through exact validation', async () => {
-    await expect(routeFinishPublicationDisposition({
-      kind: 'publication_revision_progress',
-      transition: 'author_pr_prose',
-      detail: 'The body is missing its validation section.',
-      extra: 'unknown',
-    })).resolves.toEqual({
+    await expect(
+      routeFinishPublicationDisposition({
+        kind: 'publication_revision_progress',
+        transition: 'author_pr_prose',
+        detail: 'The body is missing its validation section.',
+        extra: 'unknown',
+      }),
+    ).resolves.toEqual({
       kind: 'halt',
       reason: 'Unknown or contradictory FINISH publication disposition; human review required.',
     });
   });
 
   it.each([
-    ['a transition other than author_pr_prose', { kind: 'publication_revision_progress', transition: 'judge_pr_prose' }],
+    [
+      'a transition other than author_pr_prose',
+      { kind: 'publication_revision_progress', transition: 'judge_pr_prose' },
+    ],
     ['an empty detail', { kind: 'publication_revision_progress', transition: 'author_pr_prose', detail: '' }],
   ])('rejects publication revision progress with %s through exact validation', async (_shape, disposition) => {
     await expect(routeFinishPublicationDisposition(disposition)).resolves.toEqual({
@@ -1524,7 +1697,6 @@ describe('FINISH publication disposition routing', () => {
   });
 
   it.each([
-
     [
       'publication_snapshot_incoherent',
       'Publication evidence is contradictory. Resolve the cited publication state, then retry FINISH.',
@@ -1584,26 +1756,38 @@ describe('FINISH publication disposition routing', () => {
       'restore_ship_observation',
       'SHIP evidence could not be determined; restore its observer before FINISH can continue.',
     ],
-  ] as const)('halts evidence-invalid condition %s with its unresolved observation', async (code, message, nextAction, reason) => {
-    const condition = code === 'implementation_evidence_invalid'
-      ? { code, message, nextAction, unsatisfiedMembers: ['build_review'] }
-      : { code, message, nextAction };
-    const result = await routeFinishPublicationDisposition({
-      kind: 'publication_retry',
-      condition,
-    });
-    expect(result).toEqual({ kind: 'halt', reason });
-    expect(result.kind === 'halt' && result.reason).not.toContain('dedicated BUILD routing rule');
-  });
+  ] as const)(
+    'halts evidence-invalid condition %s with its unresolved observation',
+    async (code, message, nextAction, reason) => {
+      const condition =
+        code === 'implementation_evidence_invalid'
+          ? { code, message, nextAction, unsatisfiedMembers: ['build_review'] }
+          : { code, message, nextAction };
+      const result = await routeFinishPublicationDisposition({
+        kind: 'publication_retry',
+        condition,
+      });
+      expect(result).toEqual({ kind: 'halt', reason });
+      expect(result.kind === 'halt' && result.reason).not.toContain('dedicated BUILD routing rule');
+    },
+  );
 
   it('permits only cited implementation-invalid evidence to route BUILD', async () => {
     const evidence = 'build-review FAIL: src/engine/finish-publication.ts:497';
 
     await expect(
-      routeFinishPublicationDisposition({ kind: 'implementation_invalid', evidence, unsatisfiedMembers: ['build_review'] }),
+      routeFinishPublicationDisposition({
+        kind: 'implementation_invalid',
+        evidence,
+        unsatisfiedMembers: ['build_review'],
+      }),
     ).resolves.toEqual({ kind: 'retry_build', evidence, unsatisfiedMembers: ['build_review'] });
     await expect(
-      routeFinishPublicationDisposition({ kind: 'implementation_invalid', evidence: '   ', unsatisfiedMembers: ['build_review'] }),
+      routeFinishPublicationDisposition({
+        kind: 'implementation_invalid',
+        evidence: '   ',
+        unsatisfiedMembers: ['build_review'],
+      }),
     ).resolves.toMatchObject({ kind: 'halt' });
   });
 
@@ -1619,21 +1803,25 @@ describe('FINISH publication disposition routing', () => {
 
     await expect(
       Promise.all(
-        transitions.map(async (transition) => routeFinishPublicationDisposition({
-          kind: 'publication_progress',
-          transition,
-        })),
+        transitions.map(async (transition) =>
+          routeFinishPublicationDisposition({
+            kind: 'publication_progress',
+            transition,
+          }),
+        ),
       ),
     ).resolves.toEqual(transitions.map((transition) => ({ kind: 'progress_finish', transition })));
   });
 
   it('rejects publication-progress dispositions without exactly a known kind and transition', async () => {
     await expect(
-      Promise.all([
-        { kind: 'publication_progress', transition: 'unknown_transition' },
-        { kind: 'publication_progress' },
-        { kind: 'publication_progress', transition: 'record_outcome', reason: 'extra' },
-      ].map(routeFinishPublicationDisposition)),
+      Promise.all(
+        [
+          { kind: 'publication_progress', transition: 'unknown_transition' },
+          { kind: 'publication_progress' },
+          { kind: 'publication_progress', transition: 'record_outcome', reason: 'extra' },
+        ].map(routeFinishPublicationDisposition),
+      ),
     ).resolves.toEqual([
       { kind: 'halt', reason: 'Unknown or contradictory FINISH publication disposition; human review required.' },
       { kind: 'halt', reason: 'Unknown or contradictory FINISH publication disposition; human review required.' },
@@ -1687,10 +1875,12 @@ describe('observePublicationSnapshot', () => {
     for (const source of Object.values(ports)) {
       for (const [name, observe] of Object.entries(source)) {
         const original = observe as () => Promise<unknown>;
-        Object.assign(source, { [name]: async () => {
-          calls.push(name);
-          return original();
-        } });
+        Object.assign(source, {
+          [name]: async () => {
+            calls.push(name);
+            return original();
+          },
+        });
       }
     }
 
@@ -1715,26 +1905,40 @@ describe('observePublicationSnapshot', () => {
   });
 
   it.each([
-    ['missing', { implementationEvidence: { state: 'missing', unsatisfiedMembers: ['build_review'] } }, { implementationEvidence: 'invalid' }],
+    [
+      'missing',
+      { implementationEvidence: { state: 'missing', unsatisfiedMembers: ['build_review'] } },
+      { implementationEvidence: 'invalid' },
+    ],
     ['stale', { releaseReadiness: 'stale' }, { releaseReadiness: 'invalid' }],
     ['malformed', { shippedRecord: 'malformed' }, { shippedRecord: 'invalid' }],
     ['unpushed', { branchPushed: 'unpushed' }, { branchPushed: 'missing' }],
     ['unavailable', { outcomeRecord: 'unavailable' }, { outcomeRecord: 'indeterminate' }],
-  ] as const)('maps %s evidence into the closed snapshot without inferring success', async (_row, overrides, expected) => {
-    await expect(
-      observePublicationSnapshot(observationInput(observerPorts(overrides))),
-    ).resolves.toMatchObject(expected);
-  });
+  ] as const)(
+    'maps %s evidence into the closed snapshot without inferring success',
+    async (_row, overrides, expected) => {
+      await expect(observePublicationSnapshot(observationInput(observerPorts(overrides)))).resolves.toMatchObject(
+        expected,
+      );
+    },
+  );
 
   it.each([
     ['missing', { state: 'missing' as const }, { identity: 'none' }],
-    ['ambiguous', { state: 'ambiguous' as const, urls: ['https://github.com/acme/widget/pull/1', 'https://github.com/acme/widget/pull/2'] }, { identity: 'ambiguous' }],
+    [
+      'ambiguous',
+      {
+        state: 'ambiguous' as const,
+        urls: ['https://github.com/acme/widget/pull/1', 'https://github.com/acme/widget/pull/2'],
+      },
+      { identity: 'ambiguous' },
+    ],
     ['malformed', { state: 'malformed' as const }, { identity: 'indeterminate' }],
     ['unavailable', { state: 'unavailable' as const }, { identity: 'indeterminate' }],
   ])('maps a %s GitHub observation without manufacturing a PR identity', async (_row, pr, expected) => {
-    await expect(
-      observePublicationSnapshot(observationInput(observerPorts({ pr }))),
-    ).resolves.toMatchObject({ pr: expected });
+    await expect(observePublicationSnapshot(observationInput(observerPorts({ pr })))).resolves.toMatchObject({
+      pr: expected,
+    });
   });
 
   it('carries observed divergent stack positions into the FINISH snapshot', async () => {
@@ -1831,7 +2035,11 @@ describe('advancedPublicationTransition', () => {
     const detail = 'The write_shipped_record transition left shippedRecord unchanged at missing.';
 
     await expect(
-      renderProseHumanRequiredDetail('write_shipped_record', detail, 'The body omits the validation evidence readers need.'),
+      renderProseHumanRequiredDetail(
+        'write_shipped_record',
+        detail,
+        'The body omits the validation evidence readers need.',
+      ),
     ).resolves.toBe(detail);
   });
 
@@ -1876,7 +2084,7 @@ describe('advancedPublicationTransition', () => {
         pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
       }),
     ],
-  ] as const satisfies readonly [PublicationTransition, PublicationSnapshot, PublicationSnapshot][]) (
+  ] as const satisfies readonly [PublicationTransition, PublicationSnapshot, PublicationSnapshot][])(
     'reports advanced when %s moves its owned dimension',
     async (transition, before, after) => {
       await expect(advancedPublicationTransition(transition, before, after)).resolves.toEqual({
@@ -1894,7 +2102,12 @@ describe('advancedPublicationTransition', () => {
           pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: false },
         }),
         readyPublicationSnapshot({
-          pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'indeterminate', ready: false },
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'indeterminate',
+            ready: false,
+          },
         }),
       ),
     ).resolves.toEqual({
@@ -1909,7 +2122,12 @@ describe('advancedPublicationTransition', () => {
       advancedPublicationTransition(
         'judge_pr_prose',
         readyPublicationSnapshot({
-          pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'indeterminate', ready: false },
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'indeterminate',
+            ready: false,
+          },
         }),
         readyPublicationSnapshot({
           pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: false },
@@ -1927,42 +2145,64 @@ describe('advancedPublicationTransition', () => {
       ready: false,
     };
     const transitions = [
-      ['establish_pr',
+      [
+        'establish_pr',
         readyPublicationSnapshot({ pr: { identity: 'none' }, branchPushed: 'missing' }),
-        readyPublicationSnapshot({ pr: acceptedDraft, branchPushed: 'valid' })],
-      ['verify_release_readiness',
+        readyPublicationSnapshot({ pr: acceptedDraft, branchPushed: 'valid' }),
+      ],
+      [
+        'verify_release_readiness',
         readyPublicationSnapshot({ releaseReadiness: 'missing' }),
-        readyPublicationSnapshot()],
-      ['author_pr_prose',
+        readyPublicationSnapshot(),
+      ],
+      [
+        'author_pr_prose',
         readyPublicationSnapshot({ pr: { ...acceptedDraft, prose: 'placeholder' } }),
-        readyPublicationSnapshot({ pr: acceptedDraft })],
-      ['judge_pr_prose',
-        readyPublicationSnapshot({ pr: { ...acceptedDraft, prose: 'stale' } }),
-        readyPublicationSnapshot({ pr: acceptedDraft })],
-      ['write_shipped_record',
-        readyPublicationSnapshot({ shippedRecord: 'missing' }),
-        readyPublicationSnapshot()],
-      ['ready_pr',
         readyPublicationSnapshot({ pr: acceptedDraft }),
-        readyPublicationSnapshot({ pr: { ...acceptedDraft, ready: true } })],
-      ['record_outcome',
+      ],
+      [
+        'judge_pr_prose',
+        readyPublicationSnapshot({ pr: { ...acceptedDraft, prose: 'stale' } }),
+        readyPublicationSnapshot({ pr: acceptedDraft }),
+      ],
+      ['write_shipped_record', readyPublicationSnapshot({ shippedRecord: 'missing' }), readyPublicationSnapshot()],
+      [
+        'ready_pr',
+        readyPublicationSnapshot({ pr: acceptedDraft }),
         readyPublicationSnapshot({ pr: { ...acceptedDraft, ready: true } }),
-        readyPublicationSnapshot({ pr: { ...acceptedDraft, ready: true }, outcomeRecord: 'valid' })],
+      ],
+      [
+        'record_outcome',
+        readyPublicationSnapshot({ pr: { ...acceptedDraft, ready: true } }),
+        readyPublicationSnapshot({ pr: { ...acceptedDraft, ready: true }, outcomeRecord: 'valid' }),
+      ],
     ] as const satisfies readonly [PublicationTransition, PublicationSnapshot, PublicationSnapshot][];
 
     for (const [transition, before, after] of transitions) {
-      await expect(advancedPublicationTransition(transition, before, after, (event) => {
-        events.push(event);
-      })).resolves.toEqual({ kind: 'advanced', transition });
+      await expect(
+        advancedPublicationTransition(transition, before, after, (event) => {
+          events.push(event);
+        }),
+      ).resolves.toEqual({ kind: 'advanced', transition });
     }
 
-    expect(events).toEqual(transitions.map(([transition]) => ({
-      type: 'finish_publication_transition', phase: 'completed', transition,
-    })));
-    expect(events.filter((event) => (
-      typeof event === 'object' && event !== null &&
-      'type' in event && typeof event.type === 'string' && event.type.startsWith('stack_')
-    ))).toHaveLength(0);
+    expect(events).toEqual(
+      transitions.map(([transition]) => ({
+        type: 'finish_publication_transition',
+        phase: 'completed',
+        transition,
+      })),
+    );
+    expect(
+      events.filter(
+        (event) =>
+          typeof event === 'object' &&
+          event !== null &&
+          'type' in event &&
+          typeof event.type === 'string' &&
+          event.type.startsWith('stack_'),
+      ),
+    ).toHaveLength(0);
   });
 
   it('exhausts the existing FINISH retry budget for repeated indeterminate post-effect observations', async () => {
@@ -1973,11 +2213,27 @@ describe('advancedPublicationTransition', () => {
       feature_desc: 'finish-publication-indeterminate',
     };
     for (const step of [
-      'bootstrap', 'memory', 'assess', 'explore', 'prd', 'complexity', 'stories',
-      'conflict_check', 'plan', 'coherence_check', 'architecture_diagram',
-      'architecture_review', 'worktree', 'acceptance_specs', 'build', 'build_review',
-      'test_suite', 'manual_test', 'prd_audit',
-      'architecture_review_as_built', 'rebase',
+      'bootstrap',
+      'memory',
+      'assess',
+      'explore',
+      'prd',
+      'complexity',
+      'stories',
+      'conflict_check',
+      'plan',
+      'coherence_check',
+      'architecture_diagram',
+      'architecture_review',
+      'worktree',
+      'acceptance_specs',
+      'build',
+      'build_review',
+      'test_suite',
+      'manual_test',
+      'prd_audit',
+      'architecture_review_as_built',
+      'rebase',
     ] satisfies StepName[]) {
       state[step] = 'done';
     }
@@ -1989,15 +2245,15 @@ describe('advancedPublicationTransition', () => {
     const after = readyPublicationSnapshot({
       pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'indeterminate', ready: false },
     });
-    const advance = vi.fn(async () => advanceFinishPublication({
-      observe: vi.fn<() => Promise<PublicationSnapshot>>()
-        .mockResolvedValueOnce(before)
-        .mockResolvedValueOnce(after),
-      effects: {
-        authorProse: async () => undefined,
-        dispatchJudgment: async () => ({ kind: 'accepted' }),
-      } as never,
-    }));
+    const advance = vi.fn(async () =>
+      advanceFinishPublication({
+        observe: vi.fn<() => Promise<PublicationSnapshot>>().mockResolvedValueOnce(before).mockResolvedValueOnce(after),
+        effects: {
+          authorProse: async () => undefined,
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        } as never,
+      }),
+    );
 
     try {
       await new Conductor({
@@ -2034,11 +2290,27 @@ describe('advancedPublicationTransition', () => {
       feature_desc: 'finish-publication-progress-allowance',
     };
     for (const step of [
-      'bootstrap', 'memory', 'assess', 'explore', 'prd', 'complexity', 'stories',
-      'conflict_check', 'plan', 'coherence_check', 'architecture_diagram',
-      'architecture_review', 'worktree', 'acceptance_specs', 'build', 'build_review',
-      'test_suite', 'manual_test', 'prd_audit',
-      'architecture_review_as_built', 'rebase',
+      'bootstrap',
+      'memory',
+      'assess',
+      'explore',
+      'prd',
+      'complexity',
+      'stories',
+      'conflict_check',
+      'plan',
+      'coherence_check',
+      'architecture_diagram',
+      'architecture_review',
+      'worktree',
+      'acceptance_specs',
+      'build',
+      'build_review',
+      'test_suite',
+      'manual_test',
+      'prd_audit',
+      'architecture_review_as_built',
+      'rebase',
     ] satisfies StepName[]) {
       state[step] = 'done';
     }
@@ -2051,9 +2323,7 @@ describe('advancedPublicationTransition', () => {
     };
     const advance = vi.fn(async () => {
       const call = advance.mock.calls.length;
-      return call % 2 === 1
-        ? retry
-        : { kind: 'publication_progress' as const, transition: 'author_pr_prose' as const };
+      return call % 2 === 1 ? retry : { kind: 'publication_progress' as const, transition: 'author_pr_prose' as const };
     });
 
     try {
@@ -2088,12 +2358,16 @@ describe('advancedPublicationTransition', () => {
 describe('advanceFinishPublication unmoved transition dimensions', () => {
   it('runs establish_child_prs once and verifies the re-observed stack dimension', async () => {
     let stack: PublicationSnapshot['stack'] = 'members-missing';
-    const establishChildPrs = vi.fn(async () => { stack = 'unassembled'; });
+    const establishChildPrs = vi.fn(async () => {
+      stack = 'unassembled';
+    });
 
-    await expect(advanceFinishPublication({
-      observe: async () => ({ ...readyPublicationSnapshot(), stack } as PublicationSnapshot),
-      effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), establishChildPrs },
-    })).resolves.toEqual({ kind: 'advanced', transition: 'establish_child_prs' });
+    await expect(
+      advanceFinishPublication({
+        observe: async () => ({ ...readyPublicationSnapshot(), stack }) as PublicationSnapshot,
+        effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), establishChildPrs },
+      }),
+    ).resolves.toEqual({ kind: 'advanced', transition: 'establish_child_prs' });
     expect(establishChildPrs).toHaveBeenCalledTimes(1);
   });
 
@@ -2110,17 +2384,20 @@ describe('advanceFinishPublication unmoved transition dimensions', () => {
     });
     const authorProse = vi.fn(async () => undefined);
 
-    await expect(advanceFinishPublication({
-      observe: vi.fn<() => Promise<PublicationSnapshot>>()
-        .mockResolvedValueOnce(revisionRequired)
-        // The post-effect observer keys the same judged revision digest and
-        // therefore still classifies it as revision_required.
-        .mockResolvedValueOnce(revisionRequired),
-      effects: {
-        authorProse,
-        dispatchJudgment: async () => ({ kind: 'accepted' }),
-      },
-    })).resolves.toEqual({
+    await expect(
+      advanceFinishPublication({
+        observe: vi
+          .fn<() => Promise<PublicationSnapshot>>()
+          .mockResolvedValueOnce(revisionRequired)
+          // The post-effect observer keys the same judged revision digest and
+          // therefore still classifies it as revision_required.
+          .mockResolvedValueOnce(revisionRequired),
+        effects: {
+          authorProse,
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toEqual({
       kind: 'human_required',
       reason: 'publication_transition_unmoved',
       detail: `The author_pr_prose transition left pr.prose unchanged at revision_required. Detail: ${objection}`,
@@ -2149,18 +2426,21 @@ describe('advanceFinishPublication unmoved transition dimensions', () => {
       },
     });
 
-    await expect(advanceFinishPublication({
-      observe: vi.fn<() => Promise<PublicationSnapshot>>()
-        .mockResolvedValueOnce(stale)
-        .mockResolvedValueOnce(freshButUnselectable),
-      effects: {
-        dispatchJudgment: async () => ({
-          kind: 'revision_required',
-          reason: 'structurally_incomplete',
-          detail: objection,
-        }),
-      },
-    })).resolves.toEqual({
+    await expect(
+      advanceFinishPublication({
+        observe: vi
+          .fn<() => Promise<PublicationSnapshot>>()
+          .mockResolvedValueOnce(stale)
+          .mockResolvedValueOnce(freshButUnselectable),
+        effects: {
+          dispatchJudgment: async () => ({
+            kind: 'revision_required',
+            reason: 'structurally_incomplete',
+            detail: objection,
+          }),
+        },
+      }),
+    ).resolves.toEqual({
       kind: 'human_required',
       reason: 'publication_transition_unmoved',
       detail:
@@ -2204,20 +2484,21 @@ describe('advanceFinishPublication unmoved transition dimensions', () => {
 
     const staleRevisionDisposition = await advanceFinishPublication({ observe, effects: { dispatchJudgment } });
     expect(staleRevisionDisposition).toEqual({
-      kind: 'publication_retry', transition: 'judge_pr_prose', reason: 'judgment_revision_changed',
+      kind: 'publication_retry',
+      transition: 'judge_pr_prose',
+      reason: 'judgment_revision_changed',
     });
     await expect(routeFinishPublicationDisposition(staleRevisionDisposition)).resolves.toEqual({
-      kind: 'retry_finish', reason: 'judgment_revision_changed',
+      kind: 'retry_finish',
+      reason: 'judgment_revision_changed',
     });
     await expect(advanceFinishPublication({ observe, effects: { dispatchJudgment } })).resolves.toEqual({
-      kind: 'advanced', transition: 'judge_pr_prose',
+      kind: 'advanced',
+      transition: 'judge_pr_prose',
     });
 
     expect(dispatchJudgment).toHaveBeenCalledTimes(2);
-    expect(judgedBodies).toEqual([
-      '## Why\n\nThe first retained revision.',
-      '## Why\n\nThe revised retained body.',
-    ]);
+    expect(judgedBodies).toEqual(['## Why\n\nThe first retained revision.', '## Why\n\nThe revised retained body.']);
     expect(observedBodies).toContain('## Why\n\nThe first retained revision.');
     expect(observedBodies).toContain('## Why\n\nThe revised retained body.');
   });
@@ -2242,28 +2523,32 @@ describe('advanceFinishPublication unmoved transition dimensions', () => {
       },
     });
 
-    await expect(advanceFinishPublication({
-      observe: vi.fn<() => Promise<PublicationSnapshot>>()
-        .mockResolvedValueOnce(revisionRequired)
-        .mockResolvedValueOnce(rewrittenRevision),
-      effects: {
-        authorProse: async () => undefined,
-        dispatchJudgment: async () => ({ kind: 'accepted' }),
-      },
-    })).resolves.toEqual({ kind: 'advanced', transition: 'author_pr_prose' });
+    await expect(
+      advanceFinishPublication({
+        observe: vi
+          .fn<() => Promise<PublicationSnapshot>>()
+          .mockResolvedValueOnce(revisionRequired)
+          .mockResolvedValueOnce(rewrittenRevision),
+        effects: {
+          authorProse: async () => undefined,
+          dispatchJudgment: async () => ({ kind: 'accepted' }),
+        },
+      }),
+    ).resolves.toEqual({ kind: 'advanced', transition: 'author_pr_prose' });
   });
 
   it('halts human-required when judgment completes but PR prose remains halt', async () => {
     await expect(
       advanceFinishPublication({
-        observe: async () => readyPublicationSnapshot({
-          pr: {
-            identity: 'one',
-            url: 'https://github.com/acme/widget/pull/1172',
-            prose: 'halt',
-            ready: false,
-          },
-        }),
+        observe: async () =>
+          readyPublicationSnapshot({
+            pr: {
+              identity: 'one',
+              url: 'https://github.com/acme/widget/pull/1172',
+              prose: 'halt',
+              ready: false,
+            },
+          }),
         effects: { dispatchJudgment: async () => ({ kind: 'accepted' }) },
       }),
     ).resolves.toMatchObject({ kind: 'human_required' });
@@ -2271,14 +2556,15 @@ describe('advanceFinishPublication unmoved transition dimensions', () => {
 
   it('renders an unmoved judge_pr_prose halt with its stuck pr.prose value and next action', async () => {
     const disposition = await advanceFinishPublication({
-      observe: async () => readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'halt',
-          ready: false,
-        },
-      }),
+      observe: async () =>
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'halt',
+            ready: false,
+          },
+        }),
       effects: { dispatchJudgment: async () => ({ kind: 'accepted' }) },
     });
 
@@ -2296,24 +2582,28 @@ describe('advanceFinishPublication unmoved transition dimensions', () => {
   it('halts human-required when foreign shipped-record movement masks unchanged PR prose', async () => {
     const observe = vi
       .fn<() => Promise<PublicationSnapshot>>()
-      .mockResolvedValueOnce(readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'halt',
-          ready: false,
-        },
-        shippedRecord: 'missing',
-      }))
-      .mockResolvedValueOnce(readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'halt',
-          ready: false,
-        },
-        shippedRecord: 'valid',
-      }));
+      .mockResolvedValueOnce(
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'halt',
+            ready: false,
+          },
+          shippedRecord: 'missing',
+        }),
+      )
+      .mockResolvedValueOnce(
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'halt',
+            ready: false,
+          },
+          shippedRecord: 'valid',
+        }),
+      );
 
     await expect(
       advanceFinishPublication({
@@ -2332,15 +2622,17 @@ describe('advanceFinishPublication unmoved transition dimensions', () => {
     const observe = vi
       .fn<() => Promise<PublicationSnapshot>>()
       .mockResolvedValueOnce(readyPublicationSnapshot({ pr: { identity: 'none' }, branchPushed: 'missing' }))
-      .mockResolvedValueOnce(readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'stale',
-          ready: false,
-        },
-        branchPushed: 'missing',
-      }));
+      .mockResolvedValueOnce(
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'stale',
+            ready: false,
+          },
+          branchPushed: 'missing',
+        }),
+      );
 
     await expect(
       advanceFinishPublication({
@@ -2466,7 +2758,8 @@ describe('advanceFinishPublication preflight', () => {
 
     expect(result).toEqual({
       kind: 'implementation_invalid',
-      evidence: 'implementation_evidence_invalid: Implementation evidence is invalid. Re-run the BUILD verification, then retry FINISH.',
+      evidence:
+        'implementation_evidence_invalid: Implementation evidence is invalid. Re-run the BUILD verification, then retry FINISH.',
       unsatisfiedMembers,
     });
   });
@@ -2478,9 +2771,11 @@ describe('advanceFinishPublication preflight', () => {
       return { kind: 'accepted' };
     });
 
-    const observe = vi.fn(async () => readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose, ready: false },
-    }));
+    const observe = vi.fn(async () =>
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose, ready: false },
+      }),
+    );
 
     await expect(
       advanceFinishPublication({
@@ -2522,8 +2817,7 @@ describe('advanceFinishPublication preflight', () => {
 
     await expect(
       advanceFinishPublication({
-        observe: async () =>
-          readyPublicationSnapshot({ shipEvidence: 'invalid', releaseReadiness: 'indeterminate' }),
+        observe: async () => readyPublicationSnapshot({ shipEvidence: 'invalid', releaseReadiness: 'indeterminate' }),
         effects: { dispatchJudgment },
       }),
     ).resolves.toEqual({
@@ -2551,7 +2845,8 @@ describe('advanceFinishPublication PR identity', () => {
       pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: false },
       branchPushed: 'valid',
     });
-    const observe = vi.fn<() => Promise<PublicationSnapshot>>()
+    const observe = vi
+      .fn<() => Promise<PublicationSnapshot>>()
       .mockResolvedValueOnce(before)
       .mockResolvedValueOnce(after);
 
@@ -2574,17 +2869,22 @@ describe('advanceFinishPublication PR identity', () => {
       if (args[1] === 'create') return { stdout: 'https://github.com/acme/widget/pull/1172\n' };
       return { stdout: '' };
     });
-    const observe = vi.fn<() => Promise<PublicationSnapshot>>()
+    const observe = vi
+      .fn<() => Promise<PublicationSnapshot>>()
       .mockResolvedValueOnce(readyPublicationSnapshot({ pr: { identity: 'none' }, branchPushed: 'missing' }))
-      .mockResolvedValueOnce(readyPublicationSnapshot({
-        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: false },
-        branchPushed: 'missing',
-      }));
+      .mockResolvedValueOnce(
+        readyPublicationSnapshot({
+          pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: false },
+          branchPushed: 'missing',
+        }),
+      );
 
-    await expect(advanceFinishPublication({
-      observe,
-      effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), establishPr: draft.deps },
-    })).resolves.toMatchObject({ kind: 'human_required', reason: 'publication_transition_unmoved' });
+    await expect(
+      advanceFinishPublication({
+        observe,
+        effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), establishPr: draft.deps },
+      }),
+    ).resolves.toMatchObject({ kind: 'human_required', reason: 'publication_transition_unmoved' });
   });
 
   it('opens exactly one draft PR and re-observes its identity before advancing', async () => {
@@ -2616,7 +2916,10 @@ describe('advanceFinishPublication PR identity', () => {
       advanceFinishPublication({
         observe: async () =>
           readyPublicationSnapshot({
-            pr: { identity: 'ambiguous', urls: ['https://github.com/acme/widget/pull/1', 'https://github.com/acme/widget/pull/2'] },
+            pr: {
+              identity: 'ambiguous',
+              urls: ['https://github.com/acme/widget/pull/1', 'https://github.com/acme/widget/pull/2'],
+            },
           }),
         effects: { dispatchJudgment, establishPr: draft.deps },
       }),
@@ -2636,10 +2939,11 @@ describe('advanceFinishPublication PR identity', () => {
 
     await expect(
       advanceFinishPublication({ observe, effects: { dispatchJudgment, establishPr: draft.deps } }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       kind: 'publication_retry',
       transition: 'establish_pr',
       reason: 'draft_pr_failed',
+      detail: expect.stringContaining('could not open or resolve a draft PR'),
     });
 
     expect(observe).toHaveBeenCalledTimes(2);
@@ -2663,7 +2967,8 @@ describe('advanceFinishPublication durable shipped evidence', () => {
     const createShippedRecord = vi.fn(async () => undefined);
     const before = shippedSnapshot({ shippedRecord: 'missing' });
     const after = shippedSnapshot({ shippedRecord: 'valid' });
-    const observe = vi.fn<() => Promise<PublicationSnapshot>>()
+    const observe = vi
+      .fn<() => Promise<PublicationSnapshot>>()
       .mockResolvedValueOnce(before)
       .mockResolvedValueOnce(after);
 
@@ -2682,14 +2987,17 @@ describe('advanceFinishPublication durable shipped evidence', () => {
 
   it('does not advance write_shipped_record when branch evidence changes but the record remains missing', async () => {
     const createShippedRecord = vi.fn(async () => undefined);
-    const observe = vi.fn<() => Promise<PublicationSnapshot>>()
+    const observe = vi
+      .fn<() => Promise<PublicationSnapshot>>()
       .mockResolvedValueOnce(shippedSnapshot({ shippedRecord: 'missing' }))
       .mockResolvedValueOnce(shippedSnapshot({ branchPushed: 'missing', shippedRecord: 'missing' }));
 
-    await expect(advanceFinishPublication({
-      observe,
-      effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), createShippedRecord },
-    })).resolves.toMatchObject({ kind: 'human_required', reason: 'publication_transition_unmoved' });
+    await expect(
+      advanceFinishPublication({
+        observe,
+        effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), createShippedRecord },
+      }),
+    ).resolves.toMatchObject({ kind: 'human_required', reason: 'publication_transition_unmoved' });
   });
 
   it('creates an absent shipped record once and re-observes strict evidence before advancing', async () => {
@@ -2833,17 +3141,20 @@ describe('advanceFinishPublication concurrent mutation reconciliation', () => {
           gh,
           remoteGit: async () => ({
             kind: 'executed',
-            targets: [{
-              operation: 'remote-ref.push',
-              repository: 'acme/widget',
-              kind: 'remote-ref',
-              ref: 'refs/heads/feat/widget',
-              endpoint: 'https',
-            }],
+            targets: [
+              {
+                operation: 'remote-ref.push',
+                repository: 'acme/widget',
+                kind: 'remote-ref',
+                ref: 'refs/heads/feat/widget',
+                endpoint: 'https',
+              },
+            ],
           }),
           operations: {
             async run(request) {
-              if (request.operation !== 'pull-request.create') throw new Error(`unexpected operation: ${request.operation}`);
+              if (request.operation !== 'pull-request.create')
+                throw new Error(`unexpected operation: ${request.operation}`);
               await gh(['pr', 'create'], { cwd: '/repo' });
               return {};
             },
@@ -2860,9 +3171,10 @@ describe('advanceFinishPublication concurrent mutation reconciliation', () => {
           ready: false,
         } as const;
         snapshot = readyPublicationSnapshot({ pr: acceptedPr, shippedRecord: 'missing' });
-        effects.createShippedRecord = () => mutate(() => {
-          snapshot = readyPublicationSnapshot({ pr: acceptedPr });
-        });
+        effects.createShippedRecord = () =>
+          mutate(() => {
+            snapshot = readyPublicationSnapshot({ pr: acceptedPr });
+          });
         break;
       }
       case 'ready_pr':
@@ -2874,16 +3186,17 @@ describe('advanceFinishPublication concurrent mutation reconciliation', () => {
             ready: false,
           },
         });
-        effects.repairPresentation = () => mutate(() => {
-          snapshot = readyPublicationSnapshot({
-            pr: {
-              identity: 'one',
-              url: 'https://github.com/acme/widget/pull/1172',
-              prose: 'accepted',
-              ready: true,
-            },
+        effects.repairPresentation = () =>
+          mutate(() => {
+            snapshot = readyPublicationSnapshot({
+              pr: {
+                identity: 'one',
+                url: 'https://github.com/acme/widget/pull/1172',
+                prose: 'accepted',
+                ready: true,
+              },
+            });
           });
-        });
         break;
       case 'record_outcome':
         snapshot = readyPublicationSnapshot({
@@ -2894,17 +3207,18 @@ describe('advanceFinishPublication concurrent mutation reconciliation', () => {
             ready: true,
           },
         });
-        effects.recordOutcome = () => mutate(() => {
-          snapshot = readyPublicationSnapshot({
-            pr: {
-              identity: 'one',
-              url: 'https://github.com/acme/widget/pull/1172',
-              prose: 'accepted',
-              ready: true,
-            },
-            outcomeRecord: 'valid',
+        effects.recordOutcome = () =>
+          mutate(() => {
+            snapshot = readyPublicationSnapshot({
+              pr: {
+                identity: 'one',
+                url: 'https://github.com/acme/widget/pull/1172',
+                prose: 'accepted',
+                ready: true,
+              },
+              outcomeRecord: 'valid',
+            });
           });
-        });
         break;
     }
 
@@ -2921,21 +3235,25 @@ describe('advanceFinishPublication concurrent mutation reconciliation', () => {
     const [firstResult, secondResult] = await Promise.all([first, second]);
 
     expect(effectCalls).toBe(1);
-    const expected = transition === 'record_outcome'
-      ? { kind: 'complete' }
-      : { kind: 'advanced', transition };
+    const expected = transition === 'record_outcome' ? { kind: 'complete' } : { kind: 'advanced', transition };
     expect([firstResult, secondResult]).toEqual([expected, expected]);
   });
 });
 
 describe('advanceFinishPublication PR prose judgment boundary', () => {
   it.each([
-    ['PR identity is unavailable', {
-      pr: { identity: 'indeterminate' },
-    }],
-    ['release readiness is unavailable', {
-      releaseReadiness: 'indeterminate',
-    }],
+    [
+      'PR identity is unavailable',
+      {
+        pr: { identity: 'indeterminate' },
+      },
+    ],
+    [
+      'release readiness is unavailable',
+      {
+        releaseReadiness: 'indeterminate',
+      },
+    ],
   ] as const)(
     'preserves a judgment retry when %s in the fresh observation',
     async (_description, unavailableEvidence) => {
@@ -3011,14 +3329,14 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
       advanceFinishPublication({
         observe: async () =>
           readyPublicationSnapshot({
-          pr: {
-            identity: 'one',
-            url: 'https://github.com/acme/widget/pull/1172',
-            prose: 'accepted',
-            ready: true,
-          },
-          outcomeRecord: 'valid',
-        }),
+            pr: {
+              identity: 'one',
+              url: 'https://github.com/acme/widget/pull/1172',
+              prose: 'accepted',
+              ready: true,
+            },
+            outcomeRecord: 'valid',
+          }),
         effects: { dispatchJudgment },
       }),
     ).resolves.toEqual({ kind: 'complete' });
@@ -3027,42 +3345,42 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
   });
 
   it('advances stale prose only when the fresh production observation is accepted', async () => {
-      let observedProse: Extract<PublicationSnapshot['pr'], { identity: 'one' }>['prose'] = 'stale';
-      let request: unknown;
-      const dispatchJudgment = vi.fn(async (receivedRequest: unknown) => {
-        request = receivedRequest;
-        observedProse = 'accepted';
-        return { kind: 'accepted' };
-      });
+    let observedProse: Extract<PublicationSnapshot['pr'], { identity: 'one' }>['prose'] = 'stale';
+    let request: unknown;
+    const dispatchJudgment = vi.fn(async (receivedRequest: unknown) => {
+      request = receivedRequest;
+      observedProse = 'accepted';
+      return { kind: 'accepted' };
+    });
 
-      const observe = vi.fn(async () =>
-        readyPublicationSnapshot({
-          pr: {
-            identity: 'one',
-            url: 'https://github.com/acme/widget/pull/1172',
-            prose: observedProse,
-            ready: false,
-          },
-        }),
-      );
+    const observe = vi.fn(async () =>
+      readyPublicationSnapshot({
+        pr: {
+          identity: 'one',
+          url: 'https://github.com/acme/widget/pull/1172',
+          prose: observedProse,
+          ready: false,
+        },
+      }),
+    );
 
-      await expect(
-        advanceFinishPublication({
-          observe,
-          effects: { dispatchJudgment },
-        }),
-      ).resolves.toEqual({ kind: 'advanced', transition: 'judge_pr_prose' });
+    await expect(
+      advanceFinishPublication({
+        observe,
+        effects: { dispatchJudgment },
+      }),
+    ).resolves.toEqual({ kind: 'advanced', transition: 'judge_pr_prose' });
 
-      expect(dispatchJudgment).toHaveBeenCalledTimes(1);
-      expect(observe).toHaveBeenCalledTimes(2);
-      expect(await observe.mock.results[0]?.value).toMatchObject({ pr: { prose: 'stale' } });
-      expect(await observe.mock.results[1]?.value).toMatchObject({ pr: { prose: 'accepted' } });
-      expect(request).toEqual({
-        kind: 'finish_pr_prose_quality',
-        pullRequestUrl: 'https://github.com/acme/widget/pull/1172',
-        qualityScope: ['title', 'body'],
-        maximumPasses: 1,
-      });
+    expect(dispatchJudgment).toHaveBeenCalledTimes(1);
+    expect(observe).toHaveBeenCalledTimes(2);
+    expect(await observe.mock.results[0]?.value).toMatchObject({ pr: { prose: 'stale' } });
+    expect(await observe.mock.results[1]?.value).toMatchObject({ pr: { prose: 'accepted' } });
+    expect(request).toEqual({
+      kind: 'finish_pr_prose_quality',
+      pullRequestUrl: 'https://github.com/acme/widget/pull/1172',
+      qualityScope: ['title', 'body'],
+      maximumPasses: 1,
+    });
   });
 
   it('halts a PR with a machine-readable halt signal before it dispatches judgment', async () => {
@@ -3070,15 +3388,16 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
 
     await expect(
       advanceFinishPublication({
-        observe: async () => readyPublicationSnapshot({
-          pr: {
-            identity: 'one',
-            url: 'https://github.com/acme/widget/pull/1172',
-            prose: 'halt',
-            halted: true,
-            ready: false,
-          },
-        }),
+        observe: async () =>
+          readyPublicationSnapshot({
+            pr: {
+              identity: 'one',
+              url: 'https://github.com/acme/widget/pull/1172',
+              prose: 'halt',
+              halted: true,
+              ready: false,
+            },
+          }),
         effects: { dispatchJudgment },
       }),
     ).resolves.toEqual({ kind: 'human_required', reason: 'halt_state_pr' });
@@ -3089,28 +3408,38 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
   it('halts a judgment retry when its reconciliation observation newly carries a halt signal', async () => {
     const observe = vi
       .fn<() => Promise<PublicationSnapshot>>()
-      .mockResolvedValueOnce(readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'stale',
-          ready: false,
-        },
-      }))
-      .mockResolvedValueOnce(readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'halt',
-          halted: true,
-          ready: false,
-        },
-      }));
+      .mockResolvedValueOnce(
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'stale',
+            ready: false,
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'halt',
+            halted: true,
+            ready: false,
+          },
+        }),
+      );
 
-    await expect(advanceFinishPublication({
-      observe,
-      effects: { dispatchJudgment: async () => { throw new Error('response lost'); } },
-    })).resolves.toEqual({ kind: 'human_required', reason: 'halt_state_pr' });
+    await expect(
+      advanceFinishPublication({
+        observe,
+        effects: {
+          dispatchJudgment: async () => {
+            throw new Error('response lost');
+          },
+        },
+      }),
+    ).resolves.toEqual({ kind: 'human_required', reason: 'halt_state_pr' });
     expect(observe).toHaveBeenCalledTimes(2);
   });
 
@@ -3139,9 +3468,7 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
         }),
       );
 
-    await expect(
-      advanceFinishPublication({ observe, effects: { dispatchJudgment } }),
-    ).resolves.toEqual({
+    await expect(advanceFinishPublication({ observe, effects: { dispatchJudgment } })).resolves.toEqual({
       kind: 'human_required',
       reason: 'publication_transition_unmoved',
       detail: 'The judge_pr_prose transition left pr.prose unchanged at stale.',
@@ -3195,7 +3522,11 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
     ],
     [
       'structurally incomplete prose',
-      { kind: 'revision_required', reason: 'structurally_incomplete', detail: 'The body is missing its validation section.' },
+      {
+        kind: 'revision_required',
+        reason: 'structurally_incomplete',
+        detail: 'The body is missing its validation section.',
+      },
       {
         kind: 'publication_revision_progress',
         transition: 'author_pr_prose',
@@ -3210,15 +3541,17 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
     const observe = vi
       .fn()
       .mockResolvedValueOnce(readyPublicationSnapshot())
-      .mockResolvedValueOnce(readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'stale',
-          halted: true,
-          ready: false,
-        },
-      }));
+      .mockResolvedValueOnce(
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'stale',
+            halted: true,
+            ready: false,
+          },
+        }),
+      );
     const dispatchJudgment = vi.fn(async () => ({
       kind: 'revision_required' as const,
       reason: 'placeholder' as const,
@@ -3235,7 +3568,11 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
     [
       'refusal',
       { kind: 'refused', detail: 'The provider declined the requested prose judgment.' },
-      { kind: 'human_required', reason: 'judgment_refused', detail: 'The provider declined the requested prose judgment.' },
+      {
+        kind: 'human_required',
+        reason: 'judgment_refused',
+        detail: 'The provider declined the requested prose judgment.',
+      },
     ],
     [
       'placeholder prose',
@@ -3248,7 +3585,11 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
     ],
     [
       'structurally incomplete prose',
-      { kind: 'revision_required', reason: 'structurally_incomplete', detail: 'The body is missing its validation section.' },
+      {
+        kind: 'revision_required',
+        reason: 'structurally_incomplete',
+        detail: 'The body is missing its validation section.',
+      },
       {
         kind: 'publication_revision_progress',
         transition: 'author_pr_prose',
@@ -3279,7 +3620,9 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
       expect(draft.gitCalls).toHaveLength(0);
       expect(draft.ghCalls).toHaveLength(0);
       expect(emit).toHaveBeenCalledWith({
-        type: 'finish_publication_transition', phase: 'started', transition: 'judge_pr_prose',
+        type: 'finish_publication_transition',
+        phase: 'started',
+        transition: 'judge_pr_prose',
       });
       if (_failure === 'refusal') {
         expect(result).toMatchObject({ kind: 'human_required', reason: 'judgment_refused' });
@@ -3291,15 +3634,16 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
   it('halts halt boilerplate before judgment and never emits a publication retry', async () => {
     const dispatchJudgment = vi.fn(async () => ({ kind: 'accepted' }));
     const disposition = await advanceFinishPublication({
-      observe: async () => readyPublicationSnapshot({
-        pr: {
-          identity: 'one',
-          url: 'https://github.com/acme/widget/pull/1172',
-          prose: 'halt',
-          halted: true,
-          ready: false,
-        },
-      }),
+      observe: async () =>
+        readyPublicationSnapshot({
+          pr: {
+            identity: 'one',
+            url: 'https://github.com/acme/widget/pull/1172',
+            prose: 'halt',
+            halted: true,
+            ready: false,
+          },
+        }),
       effects: { dispatchJudgment },
     });
 
@@ -3317,11 +3661,11 @@ describe('advanceFinishPublication PR prose judgment boundary', () => {
     });
     const observe = vi.fn(async () =>
       readyPublicationSnapshot({
-          pr: {
-            identity: 'one',
-            url: 'https://github.com/acme/widget/pull/1172',
-            prose,
-            ready,
+        pr: {
+          identity: 'one',
+          url: 'https://github.com/acme/widget/pull/1172',
+          prose,
+          ready,
         },
       }),
     );
@@ -3397,11 +3741,7 @@ describe('advanceFinishPublication final outcome commit point', () => {
       }),
     ).resolves.toEqual({ kind: 'complete' });
 
-    expect(calls).toEqual([
-      'observe-final-coherent-row',
-      'record-outcome',
-      'observe-recorded-marker',
-    ]);
+    expect(calls).toEqual(['observe-final-coherent-row', 'record-outcome', 'observe-recorded-marker']);
   });
 
   it('does not invoke the recorder until the final row is coherent and presentation-complete', async () => {
@@ -3462,17 +3802,10 @@ describe('advanceFinishPublication final outcome commit point', () => {
 
 describe('advanceFinishPublication accepted PR presentation', () => {
   function hasMergeAuthorityArg(calls: readonly string[][]): boolean {
-    return calls.some((args) =>
-      args.some((arg) => arg === 'merge' || arg === '--auto' || arg === '--auto-merge'),
-    );
+    return calls.some((args) => args.some((arg) => arg === 'merge' || arg === '--auto' || arg === '--auto-merge'));
   }
 
-  function fakePresentationGh(initial: {
-    isDraft: boolean;
-    labels?: string[];
-    title?: string;
-    body?: string;
-  }) {
+  function fakePresentationGh(initial: { isDraft: boolean; labels?: string[]; title?: string; body?: string }) {
     const calls: string[][] = [];
     let isDraft = initial.isDraft;
     let labels = [...(initial.labels ?? [])];
@@ -3508,10 +3841,11 @@ describe('advanceFinishPublication accepted PR presentation', () => {
 
     await expect(
       advanceFinishPublication({
-        observe: async () => readyPublicationSnapshot({
-          pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
-          outcomeRecord: 'valid',
-        }),
+        observe: async () =>
+          readyPublicationSnapshot({
+            pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: true },
+            outcomeRecord: 'valid',
+          }),
         effects: { dispatchJudgment, repairPresentation },
       }),
     ).resolves.toEqual({ kind: 'complete' });
@@ -3523,9 +3857,11 @@ describe('advanceFinishPublication accepted PR presentation', () => {
   it('repairs a reused halt PR only after accepted prose and re-observes it ready', async () => {
     const github = fakePresentationGh({ isDraft: true, labels: ['needs-remediation'] });
     let ready = false;
-    const observe = vi.fn(async () => readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready },
-    }));
+    const observe = vi.fn(async () =>
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready },
+      }),
+    );
     const repairPresentation = vi.fn(async () => {
       await rehabilitateHaltPr({
         gh: github.gh,
@@ -3553,9 +3889,11 @@ describe('advanceFinishPublication accepted PR presentation', () => {
   it('flips an accepted draft PR ready and verifies the resulting observation', async () => {
     const github = fakePresentationGh({ isDraft: true });
     let ready = false;
-    const observe = vi.fn(async () => readyPublicationSnapshot({
-      pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready },
-    }));
+    const observe = vi.fn(async () =>
+      readyPublicationSnapshot({
+        pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready },
+      }),
+    );
     const repairPresentation = vi.fn(async () => {
       await ensureShipReady(
         github.gh,
@@ -3589,9 +3927,10 @@ describe('advanceFinishPublication accepted PR presentation', () => {
 
     await expect(
       advanceFinishPublication({
-        observe: async () => readyPublicationSnapshot({
-          pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: false },
-        }),
+        observe: async () =>
+          readyPublicationSnapshot({
+            pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'stale', ready: false },
+          }),
         effects: { dispatchJudgment, repairPresentation },
       }),
     ).resolves.toMatchObject({
@@ -3610,9 +3949,10 @@ describe('advanceFinishPublication accepted PR presentation', () => {
 
     await expect(
       advanceFinishPublication({
-        observe: async () => readyPublicationSnapshot({
-          pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: false },
-        }),
+        observe: async () =>
+          readyPublicationSnapshot({
+            pr: { identity: 'one', url: 'https://github.com/acme/widget/pull/1172', prose: 'accepted', ready: false },
+          }),
         effects: { dispatchJudgment: async () => ({ kind: 'accepted' }), repairPresentation },
       }),
     ).resolves.toEqual({
@@ -3631,16 +3971,19 @@ describe('FINISH publication observability', () => {
 
     await expect(
       advanceFinishPublication({
-        observe: async () => readyPublicationSnapshot({
-          releaseReadiness: 'missing',
-          pr: {
-            identity: 'one',
-            url: 'https://secret.example.test/token=not-for-telemetry',
-            prose: 'accepted',
-            ready: true,
-          },
-        }),
-        emit: (event) => { events.push(event); },
+        observe: async () =>
+          readyPublicationSnapshot({
+            releaseReadiness: 'missing',
+            pr: {
+              identity: 'one',
+              url: 'https://secret.example.test/token=not-for-telemetry',
+              prose: 'accepted',
+              ready: true,
+            },
+          }),
+        emit: (event) => {
+          events.push(event);
+        },
         effects: { dispatchJudgment: async () => ({ kind: 'accepted' }) },
       }),
     ).resolves.toMatchObject({
@@ -3648,33 +3991,40 @@ describe('FINISH publication observability', () => {
       condition: { code: 'release_readiness_missing' },
     });
 
-    expect(events).toEqual([{
-      type: 'finish_publication_blocked',
-      condition: 'release_readiness_missing',
-    }]);
+    expect(events).toEqual([
+      {
+        type: 'finish_publication_blocked',
+        condition: 'release_readiness_missing',
+      },
+    ]);
     expect(JSON.stringify(events)).not.toContain('secret');
   });
 
   it('emits a transition start and completion around one verified publication effect', async () => {
     const events: unknown[] = [];
     let shippedRecord: 'missing' | 'valid' = 'missing';
-    const observe = async () => readyPublicationSnapshot({
-      pr: {
-        identity: 'one',
-        url: 'https://example.test/pull/1172',
-        prose: 'accepted',
-        ready: true,
-      },
-      shippedRecord,
-    });
+    const observe = async () =>
+      readyPublicationSnapshot({
+        pr: {
+          identity: 'one',
+          url: 'https://example.test/pull/1172',
+          prose: 'accepted',
+          ready: true,
+        },
+        shippedRecord,
+      });
 
     await expect(
       advanceFinishPublication({
         observe,
-        emit: (event) => { events.push(event); },
+        emit: (event) => {
+          events.push(event);
+        },
         effects: {
           dispatchJudgment: async () => ({ kind: 'accepted' }),
-          createShippedRecord: async () => { shippedRecord = 'valid'; },
+          createShippedRecord: async () => {
+            shippedRecord = 'valid';
+          },
         },
       }),
     ).resolves.toEqual({ kind: 'advanced', transition: 'write_shipped_record' });

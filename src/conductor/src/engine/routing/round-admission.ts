@@ -17,6 +17,7 @@ import {
 } from './route-record-store.js';
 import {
   assertNever,
+  currentHostOf,
   isLegalRoundPhaseTransition,
   parseRoundId,
   type HostState,
@@ -46,6 +47,95 @@ export type RoutedWorkOutstanding =
   | { readonly kind: 'queue' }
   | { readonly kind: 'open-round'; readonly roundId: RoundId }
   | { readonly kind: 'unreadable'; readonly subject: 'marker' | 'queue' | RoundId };
+
+/** Closed routed work that is deliberately retained on the leaf pending placement. */
+export type DeferredLeafWork =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unreadable'; readonly roundId?: RoundId; readonly ref?: string }
+  | {
+      /**
+       * An admitted leaf round blocks publication before host entry as well as
+       * while an entered host awaits its exit. Entry-derived identity is
+       * consequently absent during the former interval.
+       */
+      readonly kind: 'active';
+      readonly roundId: RoundId;
+      readonly host?: ChildId;
+      readonly owner?: ChildId;
+      readonly base?: string;
+    }
+  | {
+      readonly kind: 'deferred';
+      readonly roundId: RoundId;
+      readonly host: ChildId;
+      readonly owner: ChildId;
+      readonly base: string;
+      readonly tip: string;
+    };
+
+/**
+ * Lists placement debt independently of the current routing setting.  Turning
+ * an opt-in off cannot make already committed leaf history safe to rewrite or
+ * publish.
+ */
+export async function deferredLeafWork(
+  worktree: string,
+  slug: string,
+  options: { readonly git?: RouteRecordStoreDependencies['git'] } = {},
+): Promise<DeferredLeafWork> {
+  const git = options.git ?? makeGitRunner(worktree);
+  const listed = await git(['for-each-ref', '--format=%(refname)', `refs/conductor/${slug}/routes/`]);
+  if (listed.exitCode !== 0) return { kind: 'unreadable', ref: `refs/conductor/${slug}/routes/` };
+  for (const ref of listed.stdout.split('\n').filter(Boolean)) {
+    const roundId = parseRoundId(ref.split('/').at(-1) ?? '');
+    if (!roundId) return { kind: 'unreadable', ref };
+    const stored = await readRouteRecord(worktree, slug, roundId, { git });
+    if (stored.kind !== 'record') return { kind: 'unreadable', roundId };
+    // An admitted leaf-mode round has not yet recorded a completed interval,
+    // and may not have entered its host region yet. Publishing its execution
+    // branch during either interval would expose unplaced work.
+    if (stored.record.execution === 'leaf' && stored.record.phase === 'open') {
+      const entry = stored.record.entry;
+      const host = entry?.host ?? currentHostOf(stored.record);
+      const owners =
+        entry === undefined && host !== undefined
+          ? [...new Set(stored.record.items.filter((item) => item.host === host).map((item) => item.owner))]
+          : [];
+      const owner = entry?.owner ?? (owners.length === 1 ? owners[0] : undefined);
+      return {
+        kind: 'active',
+        roundId,
+        ...(host === undefined ? {} : { host }),
+        ...(owner === undefined ? {} : { owner }),
+        ...(entry === undefined ? {} : { base: entry.pinnedBase }),
+      };
+    }
+    const interval = Object.values(stored.record.deferred ?? {})[0];
+    if (interval) return { kind: 'deferred', roundId, ...interval };
+  }
+  return { kind: 'none' };
+}
+
+/**
+ * Render the durable routed-work identity consistently at every finish fence.
+ * An unreadable record may have a round id or only the ref that could not be
+ * decoded; both are useful recovery identifiers.
+ */
+export function formatDeferredLeafWork(work: Exclude<DeferredLeafWork, { readonly kind: 'none' }>): string {
+  if (work.kind === 'unreadable') {
+    return `unreadable routed leaf work ${work.roundId ?? work.ref} (#3860)`;
+  }
+  if (work.kind === 'deferred') {
+    return `round ${work.roundId} host ${work.host} owner ${work.owner} range ${work.base}..${work.tip} (#3860)`;
+  }
+  const identity = [
+    `round ${work.roundId}`,
+    ...(work.host === undefined ? [] : [`host ${work.host}`]),
+    ...(work.owner === undefined ? [] : [`owner ${work.owner}`]),
+    work.base === undefined ? 'awaiting host entry' : `range ${work.base}..pending`,
+  ];
+  return `${identity.join(' ')} (#3860)`;
+}
 
 /**
  * Reports routing work that must be reconciled before a whole-feature gate
@@ -117,7 +207,7 @@ export type RoundAdmissionFenceResult = Extract<AdmitRoundResult, { readonly kin
 export async function checkRoundAdmissionFence(
   worktree: string,
   slug: string,
-  record: Pick<RouteRecord, 'roundId' | 'kind'>,
+  record: Pick<RouteRecord, 'roundId' | 'kind' | 'execution'>,
   dependencies: RouteRecordStoreDependencies = {},
 ): Promise<RoundAdmissionFenceResult | undefined> {
   const git = dependencies.git ?? makeGitRunner(worktree);
@@ -143,6 +233,14 @@ export async function checkRoundAdmissionFence(
         // ai-conductor:session-command-context=operator-only
         detail: `routing round ${id} is unreadable; inspect with ai-conductor stack rounds --slug ${slug}`,
         // /ai-conductor:session-command-context
+        fence: true,
+      };
+    }
+    if (Object.keys(other.record.deferred ?? {}).length > 0 && record.execution !== 'leaf') {
+      const interval = Object.values(other.record.deferred!)[0]!;
+      return {
+        kind: 'refused',
+        detail: `routing round ${id} retains leaf placement debt for host ${interval.host} owner ${interval.owner}; cannot admit non-leaf ${record.roundId}`,
         fence: true,
       };
     }
@@ -227,7 +325,14 @@ export async function admitRound(
     slug,
     [
       { kind: 'update-record', previous: stored, record: next },
-      { kind: 'create-marker', marker: { host: firstHost, roundId: record.roundId } },
+      {
+        kind: 'create-marker',
+        marker: {
+          host: firstHost,
+          roundId: record.roundId,
+          ...(record.execution === undefined ? {} : { execution: record.execution }),
+        },
+      },
     ],
     dependencies,
   );
@@ -500,6 +605,25 @@ export async function reconcileRounds(
   for (const id of orderedIds) {
     const stored = await readRouteRecord(worktree, slug, id, { git });
     if (stored.kind !== 'record') return stalled(id, 'routing record is unreadable');
+    // Replays can observe a settled/closed leaf record before the marker
+    // deletion committed.  The marker is consumed only when it still names
+    // this exact round and settled host; a successor is never touched.
+    const markerHostState =
+      marker.kind === 'marker' && marker.marker.roundId === id
+        ? stored.record.hosts[marker.marker.host as keyof typeof stored.record.hosts]
+        : undefined;
+    if (
+      stored.record.execution === 'leaf' &&
+      marker.kind === 'marker' &&
+      marker.marker.roundId === id &&
+      markerHostState === 'done'
+    ) {
+      const cleared = await writeRoutingTransaction(worktree, slug, [{ kind: 'delete-marker', old: marker.blob }], {
+        git,
+      });
+      if (cleared.kind !== 'updated') return stalled(id, `cannot clear settled leaf marker: ${cleared.kind}`);
+      return reconcileRounds(worktree, slug, { git });
+    }
     const abandonHost = Object.entries(stored.record.hosts).find(
       ([, state]) => state === 'abandoning' || state === 'abandoned',
     );

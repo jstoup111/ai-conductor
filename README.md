@@ -105,6 +105,10 @@ The harness runs on Claude Code and Codex. Select the host with the `llm_provide
 array such as `[claude, codex]` acts as a fallback ladder. See
 [Multiprovider](docs/guides/multiprovider.md).
 
+Stacked repositories can opt into leaf-executed routed audits with
+`stacked_prs.execute_audit_on_leaf: true`. It defaults off and is an isolated trial that cannot
+publish until #3860; see the [configuration reference](docs/reference/configuration.md#stacked_prs).
+
 Runnable end-to-end walkthroughs live in [`examples/README.md`](examples/README.md).
 
 ## Why this exists

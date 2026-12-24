@@ -24,21 +24,23 @@ function route(kind: 'operator' | 'audit', declared = false, roundId = 'r1'): Ro
     currentHostIndex: 0,
     receipt: emptyUnsettledReceipt(),
     outbox: [],
-    ...(kind === 'operator' ? {
-      operator: {
-        origin: 'land',
-        reason: 'reviewer edit',
-        operator: 'operator',
-        entryStep: 'build',
-        carried: [],
-        otherTips: {},
-        priorRegion: {
-          statuses: { acceptance_specs: 'done', test_suite: 'done', build: 'done', build_review: 'done' },
-          verdicts: {},
-        },
-        ...(declared ? { declaration: { tip: 'a'.repeat(40) as never, at: '2026-10-24T00:00:00.000Z' } } : {}),
-      },
-    } : {}),
+    ...(kind === 'operator'
+      ? {
+          operator: {
+            origin: 'land',
+            reason: 'reviewer edit',
+            operator: 'operator',
+            entryStep: 'build',
+            carried: [],
+            otherTips: {},
+            priorRegion: {
+              statuses: { acceptance_specs: 'done', test_suite: 'done', build: 'done', build_review: 'done' },
+              verdicts: {},
+            },
+            ...(declared ? { declaration: { tip: 'a'.repeat(40) as never, at: '2026-10-24T00:00:00.000Z' } } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -47,6 +49,7 @@ function guard(input: {
   paths?: readonly string[];
   record?: RouteRecord;
   marker?: 'absent' | 'unreadable' | 'marker';
+  markerExecution?: 'host' | 'leaf';
   host?: number;
   roundId?: string;
   durable?: boolean | 'git-error';
@@ -69,12 +72,18 @@ function guard(input: {
       kind: 'marker',
       slug: 'demo',
       blob: 'b'.repeat(40) as never,
-      marker: { host: (input.host ?? 1) as never, roundId: (input.roundId ?? 'r1') as never },
+      marker: {
+        host: (input.host ?? 1) as never,
+        roundId: (input.roundId ?? 'r1') as never,
+        ...(input.markerExecution === undefined ? {} : { execution: input.markerExecution }),
+      },
     } as const;
   });
-  const readRoute = vi.fn(async () => input.record === undefined
-    ? { kind: 'unreadable' as const }
-    : { kind: 'record' as const, slug: 'demo', blob: 'c'.repeat(40) as never, record: input.record });
+  const readRoute = vi.fn(async () =>
+    input.record === undefined
+      ? { kind: 'unreadable' as const }
+      : { kind: 'record' as const, slug: 'demo', blob: 'c'.repeat(40) as never, record: input.record },
+  );
   const dependencies: StackCommitGuardDependencies = {
     projectRoot: '/project',
     env: input.env ?? {},
@@ -87,7 +96,15 @@ function guard(input: {
     readRouteRecord: readRoute,
     print: (line) => output.push(line),
   };
-  return { output, loadConfig, durableChildState, loadTopology, readMarker, readRoute, run: () => runStackCommitGuard(dependencies) };
+  return {
+    output,
+    loadConfig,
+    durableChildState,
+    loadTopology,
+    readMarker,
+    readRoute,
+    run: () => runStackCommitGuard(dependencies),
+  };
 }
 
 describe('stack-commit-guard', () => {
@@ -154,11 +171,54 @@ describe('stack-commit-guard', () => {
 
   // Covers: task:14
   it('allows an audit round host commit', async () => {
-    await expect(guard({
-      branch: 'feat/c1/demo',
-      record: route('audit', false, 'r2'),
-      roundId: 'r2',
-    }).run()).resolves.toBe(0);
+    await expect(
+      guard({
+        branch: 'feat/c1/demo',
+        record: route('audit', false, 'r2'),
+        roundId: 'r2',
+      }).run(),
+    ).resolves.toBe(0);
+  });
+
+  it('authorizes a non-leaf audit host only on the leaf when leaf execution was admitted', async () => {
+    const admittedOnLeaf = { ...route('audit'), execution: 'leaf' as const };
+    await expect(
+      guard({
+        branch: 'feat/daemon-demo',
+        record: admittedOnLeaf,
+        host: 1,
+        markerExecution: 'leaf',
+      }).run(),
+    ).resolves.toBe(0);
+
+    const wrongChild = guard({ branch: 'feat/c1/demo', record: admittedOnLeaf, host: 1, markerExecution: 'leaf' });
+    await expect(wrongChild.run()).resolves.toBe(1);
+    expect(wrongChild.output.join('\n')).toContain('hosted on feat/daemon-demo');
+  });
+
+  it.each([
+    ['host marker with leaf route', 'host' as const, { ...route('audit'), execution: 'leaf' as const }],
+    ['leaf marker with host route', 'leaf' as const, route('audit')],
+  ])('refuses a %s before authorizing either execution branch', async (_caseName, markerExecution, record) => {
+    const subject = guard({
+      branch: 'feat/daemon-demo',
+      record,
+      markerExecution,
+    });
+
+    await expect(subject.run()).resolves.toBe(1);
+    expect(subject.output.join('\n')).toContain(`marker ${markerExecution}, route ${record.execution ?? 'host'}`);
+    expect(subject.output.join('\n')).toContain('route/marker execution mismatch');
+  });
+
+  it('allows matching leaf execution at the commit boundary', async () => {
+    await expect(
+      guard({
+        branch: 'feat/daemon-demo',
+        record: { ...route('audit'), execution: 'leaf' },
+        markerExecution: 'leaf',
+      }).run(),
+    ).resolves.toBe(0);
   });
 
   // Covers: task:14
@@ -194,11 +254,13 @@ describe('stack-commit-guard', () => {
     await expect(refused.run()).resolves.toBe(1);
     expect(refused.output.join('\n')).toContain('declaration');
 
-    await expect(guard({
-      branch: 'feat/c1/demo',
-      record: declared,
-      env: { CONDUCT_DAEMON_SESSION: '1' },
-    }).run()).resolves.toBe(0);
+    await expect(
+      guard({
+        branch: 'feat/c1/demo',
+        record: declared,
+        env: { CONDUCT_DAEMON_SESSION: '1' },
+      }).run(),
+    ).resolves.toBe(0);
   });
 
   it('treats the leaf as the host when the round is hosted on the top position', async () => {
