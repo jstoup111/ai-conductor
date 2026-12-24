@@ -108,11 +108,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:16:58.651Z",
+      "at": "2026-12-24T21:21:20.874Z",
       "artifacts": [
         {
           "path": ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md",
-          "sha256": "1af26c1ca150e0a4587e76ef37ec792f9556000a610c530165a1b70f285b159a"
+          "sha256": "c0616ab4ae1cc0c103eafa41d21cbef363574993fa1186f0a19fff52f907e1a5"
         }
       ]
     },
@@ -180,13 +180,12 @@
     "coherence_check": [
       {
         "path": ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md",
-        "sha256": "1af26c1ca150e0a4587e76ef37ec792f9556000a610c530165a1b70f285b159a"
+        "sha256": "c0616ab4ae1cc0c103eafa41d21cbef363574993fa1186f0a19fff52f907e1a5"
       }
     ],
     "plan_review": []
   },
   "needsReconfirm": [
-    "coherence_check",
     "plan_review"
   ],
   "ownerHistory": [
@@ -246,7 +245,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "Reconfirmed all existing mapped checks unchanged with additional explicit edge tests."
+        "Rechecked gate path evidence and all other mappings."
       ],
       "openQuestions": []
     },
@@ -260,6 +259,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:21:15.811Z"
+    "at": "2026-12-24T21:21:20.874Z"
   }
 }
