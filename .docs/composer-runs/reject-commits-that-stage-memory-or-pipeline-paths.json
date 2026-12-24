@@ -67,6 +67,18 @@
           "sha256": "695a402a85b361f31b0e3eb628f0b81fb9a0c41627b70bb3f8186f1e071a6471"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:04:59.183Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "dac62f47002ea2b51adcea3fd40105965fec8272db655fbb56db332cbeaba825"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -102,6 +114,12 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-24-reject-commits-that-stage-memory-or-pipeline-paths.md",
         "sha256": "695a402a85b361f31b0e3eb628f0b81fb9a0c41627b70bb3f8186f1e071a6471"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "dac62f47002ea2b51adcea3fd40105965fec8272db655fbb56db332cbeaba825"
       }
     ]
   },
@@ -142,11 +160,17 @@
         "Approved registered checkout adoption and ordinary hook delegation, retaining managed routing, exact bookkeeping and original project vetoes. Estimated 13 tasks."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Six stories give local automated proofs for each product requirement, including refusal, forced paths, candidate selection, managed and ordinary coverage, project checks and failed adoption."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:04:08.733Z"
+    "at": "2026-12-24T21:04:59.183Z"
   }
 }
