@@ -91,6 +91,18 @@
           "sha256": "c444cb2ea66647daa74922261d741667f80b9ea76ce30857bd17b9212ddb0f9a"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T14:55:15.040Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "8afed48c532ce42b1b175aa0710e3eb25a75ebebb42c1c2e4e57a0e986225f8a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -138,6 +150,12 @@
       {
         "path": ".docs/conflicts/2026-12-24-resolving-a-build-review-case-re-halts-on-the-next.md",
         "sha256": "c444cb2ea66647daa74922261d741667f80b9ea76ce30857bd17b9212ddb0f9a"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "8afed48c532ce42b1b175aa0710e3eb25a75ebebb42c1c2e4e57a0e986225f8a"
       }
     ]
   },
@@ -190,11 +208,17 @@
         "Initial stop and subsequent authorized dispatch have separate preconditions. No conflicts."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "15 coverage claims passed independent judgment. No protected-target violations."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T14:53:38.874Z"
+    "at": "2026-12-24T14:55:15.040Z"
   }
 }
