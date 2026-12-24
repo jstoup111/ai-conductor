@@ -27,6 +27,18 @@
           "sha256": "e2de66dcb4cc228312aa16ef916a3a1d17c93ed69ca0a7f8caa1338058592e06"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T12:59:19.278Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "19ab2a5b5e6cd2c358febced828375dc21f16db2c8d5ab3c6ba23934e1ee352f"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/resolving-a-build-review-case-re-halts-on-the-next.md",
         "sha256": "e2de66dcb4cc228312aa16ef916a3a1d17c93ed69ca0a7f8caa1338058592e06"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "19ab2a5b5e6cd2c358febced828375dc21f16db2c8d5ab3c6ba23934e1ee352f"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Medium complexity. Single PR."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Approved four requirements. Preserve retry authority and same-lap scope."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T12:58:52.092Z"
+    "at": "2026-12-24T12:59:19.278Z"
   }
 }
