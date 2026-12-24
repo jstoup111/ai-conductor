@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "reject-commits-that-stage-memory-or-pipeline-paths",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3708",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "367acdf165b29bde5466ef2779ff044d95aa579382b3b99f6b7f408d5a521335"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T20:59:49.415Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "215936241e87d97da701897802d675ed505f74162913835be442c39c2044bb70"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "367acdf165b29bde5466ef2779ff044d95aa579382b3b99f6b7f408d5a521335"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "215936241e87d97da701897802d675ed505f74162913835be442c39c2044bb70"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Operator selected full registered checkout coverage, including ordinary, prepared, operator and direct skill commits, preserving existing checks and explicit bookkeeping exemptions. Product track."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Large accepted with registered-project coverage and compatibility requirements."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/reject-commits-that-stage-memory-or-pipeline-paths.md",
-        "sha256": "367acdf165b29bde5466ef2779ff044d95aa579382b3b99f6b7f408d5a521335"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T20:59:31.345Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3708"
+    "at": "2026-12-24T20:59:49.416Z"
+  }
 }
