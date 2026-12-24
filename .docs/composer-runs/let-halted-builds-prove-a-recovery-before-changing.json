@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "let-halted-builds-prove-a-recovery-before-changing",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3747",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "59f7db10c820f5e5cd9019fc5fcda3ad8ff33ea74ebba5371151b1c282554510"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:08:47.546Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/let-halted-builds-prove-a-recovery-before-changing.md",
+          "sha256": "77f5d3fc94fbdb13ed5fd26160a5033e28edcc07502795b58a3c35762c48e222"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/let-halted-builds-prove-a-recovery-before-changing.md",
+        "sha256": "59f7db10c820f5e5cd9019fc5fcda3ad8ff33ea74ebba5371151b1c282554510"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/let-halted-builds-prove-a-recovery-before-changing.md",
+        "sha256": "77f5d3fc94fbdb13ed5fd26160a5033e28edcc07502795b58a3c35762c48e222"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Option A approved. Consumer-facing, provider-neutral recovery against committed proof only."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "M for one local recovery operation across existing gates."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/let-halted-builds-prove-a-recovery-before-changing.md",
-        "sha256": "59f7db10c820f5e5cd9019fc5fcda3ad8ff33ea74ebba5371151b1c282554510"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:08:42.320Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3747"
+    "at": "2026-12-24T21:08:47.546Z"
+  }
 }
