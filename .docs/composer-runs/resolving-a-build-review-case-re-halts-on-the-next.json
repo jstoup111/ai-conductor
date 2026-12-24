@@ -67,6 +67,18 @@
           "sha256": "52e1505caca7bad09c68bcad700d5f36708f67bbca4d9cc131d195aec8c6a71a"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T14:53:11.659Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "13dda33f341c09f8ba31061cb2ee6532dfe22fc8fca28ce6d12492209cf4353b"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -102,6 +114,12 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-24-resolving-a-build-review-case-re-halts-on-the-next.md",
         "sha256": "52e1505caca7bad09c68bcad700d5f36708f67bbca4d9cc131d195aec8c6a71a"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "13dda33f341c09f8ba31061cb2ee6532dfe22fc8fca28ce6d12492209cf4353b"
       }
     ]
   },
@@ -142,11 +160,17 @@
         "Amend mixed-lap D2 and D3 for validated prerequisites and scoped partial routing."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Seven accepted stories with scriptable positive and negative paths. No live operator required."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T14:52:35.716Z"
+    "at": "2026-12-24T14:53:11.659Z"
   }
 }
