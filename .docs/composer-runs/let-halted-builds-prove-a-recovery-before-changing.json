@@ -39,6 +39,18 @@
           "sha256": "9997417e32809f95e8afdb4a448ce2d006785bdf1e90ef438514e60ef0096e35"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:10:10.647Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/let-halted-builds-prove-a-recovery-before-changing.md",
+          "sha256": "cd180d597e23ffb91d4aeff943d67fa1f5d4fcb68160e4c1399ded0506036037"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
         "sha256": "9997417e32809f95e8afdb4a448ce2d006785bdf1e90ef438514e60ef0096e35"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/let-halted-builds-prove-a-recovery-before-changing.md",
+        "sha256": "cd180d597e23ffb91d4aeff943d67fa1f5d4fcb68160e4c1399ded0506036037"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "FR-1 through FR-5 capture isolated trial, refusal, one application, live verification and history."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Approved isolated local trial and guarded live publication sequence."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:09:22.321Z"
+    "at": "2026-12-24T21:10:10.647Z"
   }
 }
