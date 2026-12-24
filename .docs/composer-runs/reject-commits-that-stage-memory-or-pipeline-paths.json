@@ -27,6 +27,18 @@
           "sha256": "215936241e87d97da701897802d675ed505f74162913835be442c39c2044bb70"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:00:33.729Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-24-reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "3fd64f316d878b2c318d9e2671fee5318e0d7a378649223f288c6a7f207227c0"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/reject-commits-that-stage-memory-or-pipeline-paths.md",
         "sha256": "215936241e87d97da701897802d675ed505f74162913835be442c39c2044bb70"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-24-reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "3fd64f316d878b2c318d9e2671fee5318e0d7a378649223f288c6a7f207227c0"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Large accepted with registered-project coverage and compatibility requirements."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Protect the two project roots for ordinary and managed work, keep project controls and explicit engine bookkeeping, and report incomplete activation. No repair of history."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T20:59:49.416Z"
+    "at": "2026-12-24T21:00:33.729Z"
   }
 }
