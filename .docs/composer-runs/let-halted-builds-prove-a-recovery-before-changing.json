@@ -72,7 +72,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:11:23.953Z",
+      "at": "2026-12-24T21:21:05.554Z",
       "artifacts": [
         {
           "path": ".docs/stories/let-halted-builds-prove-a-recovery-before-changing.md",
@@ -186,7 +186,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "stories",
     "conflict_check",
     "plan",
     "coherence_check",
@@ -231,7 +230,7 @@
     },
     "stories": {
       "decisions": [
-        "Five accepted stories with paired success and refusal paths."
+        "Same operator scope and stories, both producers of eligible halts included."
       ],
       "openQuestions": []
     },
@@ -263,6 +262,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:21:00.925Z"
+    "at": "2026-12-24T21:21:05.554Z"
   }
 }
