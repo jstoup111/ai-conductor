@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { checkStepCompletion, type CompletionContext } from '../../src/engine/artifacts.js';
 import { buildRetryHint, isNoTaskProgressBuildStall } from '../../src/engine/conductor.js';
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from '../../src/engine/build-pre-check.js';
+import { executeFullSuite } from '../../src/engine/full-suite-executor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { Conductor } from '../test-conductor.js';
@@ -75,6 +76,194 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     });
   });
 
+  // Covers: task:3
+  it('runs opted-in independent entries serially after a failed entry', async () => {
+    await Promise.all(['one', 'inherited', 'three'].map((directory) => mkdir(join(root, directory))));
+    const calls: Array<{ command: string; cwd: string; timeoutMs: number }> = [];
+    let active = 0;
+    let maximumActive = 0;
+    let releaseFirst: (() => void) | undefined;
+    const firstEntry = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const runner = vi.fn(async (command: string, options: { cwd: string; timeoutMs: number }) => {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      calls.push({ command, cwd: options.cwd, timeoutMs: options.timeoutMs });
+      if (command === 'first') {
+        await firstEntry;
+        active -= 1;
+        throw Object.assign(new Error('first failed'), { exitCode: 1, stdout: '', stderr: '' });
+      }
+      active -= 1;
+      return { exitCode: 0 as const, stdout: `${command} passed`, stderr: '' };
+    });
+
+    const pending = runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        working_directory: 'inherited',
+        timeout_seconds: 30,
+        pre_check: [
+          { command: 'first', working_directory: 'one', timeout_seconds: 1 },
+          { command: 'second' },
+          { command: 'third', working_directory: 'three', timeout_seconds: 3 },
+        ],
+      },
+      runner,
+    );
+
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ command: 'first', cwd: join(root, 'one'), timeoutMs: 1_000 });
+    releaseFirst?.();
+
+    await expect(pending).resolves.not.toBeNull();
+    expect(calls).toEqual([
+      { command: 'first', cwd: join(root, 'one'), timeoutMs: 1_000 },
+      { command: 'second', cwd: join(root, 'inherited'), timeoutMs: 30_000 },
+      { command: 'third', cwd: join(root, 'three'), timeoutMs: 3_000 },
+    ]);
+    expect(maximumActive).toBe(1);
+  });
+
+  // Covers: task:4
+  it('retains independent timeout and launch failures while continuing past an unavailable directory', async () => {
+    await mkdir(join(root, 'valid'));
+    const calls: string[] = [];
+    const runner = vi.fn(async (command: string) => {
+      calls.push(command);
+      if (command === 'timeout') {
+        throw Object.assign(new Error('timed out'), { timedOut: true, stdout: '', stderr: 'timeout output' });
+      }
+      if (command === 'unlaunchable') {
+        throw Object.assign(new Error('not found'), { code: 'ENOENT', stdout: '', stderr: 'launch output' });
+      }
+      return { exitCode: 0 as const, stdout: 'passed', stderr: '' };
+    });
+
+    const miss = await runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        pre_check: [
+          { command: 'missing-directory', working_directory: 'missing' },
+          { command: 'timeout' },
+          { command: 'unlaunchable' },
+          { command: 'after-missing', working_directory: 'valid' },
+        ],
+      },
+      runner,
+    );
+
+    expect(calls).toEqual(['timeout', 'unlaunchable', 'after-missing']);
+    expect(miss).toContain('unavailable');
+  });
+
+  // Covers: task:6
+  it('reports every failed independent entry in declaration order', async () => {
+    const runner = vi.fn(async (command: string) => {
+      if (command === 'duplicate') {
+        throw Object.assign(new Error('failed'), { exitCode: 2, stdout: `${command} output`, stderr: '' });
+      }
+      return { exitCode: 0 as const, stdout: 'passing output', stderr: '' };
+    });
+
+    const miss = await runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        pre_check: [{ command: 'duplicate' }, { command: 'passes' }, { command: 'duplicate' }],
+      },
+      runner,
+    );
+
+    expect(miss?.startsWith(`${BUILD_PRE_CHECK_FAILED_PREFIX} 2 failures:`)).toBe(true);
+    expect(miss).toMatch(/1\. `duplicate` .*nonzero_exit; output tail:\nduplicate output/);
+    expect(miss).toMatch(/3\. `duplicate` .*nonzero_exit; output tail:\nduplicate output/);
+    expect(miss).not.toContain('2. `passes`');
+    expect(miss).not.toContain('passing output');
+  });
+
+  // Covers: task:7
+  it('bounds every complete-reporting failure record without splitting Unicode output', async () => {
+    const commands = Array.from({ length: 8 }, (_, index) => `${index}${'x'.repeat(127)}`);
+    const runner = vi.fn(async (command: string) => {
+      const index = commands.indexOf(command);
+      throw Object.assign(new Error('failed'), {
+        exitCode: 1,
+        stdout: index % 2 === 0 ? `${'😀'.repeat(200)}\nlast ${index}` : '',
+        stderr: index % 2 === 0 ? `${'界'.repeat(200)}\nerror ${index}` : '',
+      });
+    });
+
+    const miss = await runBuildPreCheck(
+      root,
+      {
+        command: 'npm test',
+        pre_check_report_all: true,
+        pre_check: commands.map((command) => ({ command })),
+      },
+      runner,
+    );
+
+    expect(miss).not.toBeNull();
+    expect(Buffer.byteLength(miss!, 'utf8')).toBeLessThanOrEqual(4096);
+    expect(Buffer.from(miss!, 'utf8').toString('utf8')).toBe(miss);
+    for (const [index, command] of commands.entries()) {
+      expect(miss).toContain(`${index + 1}. \`${command}\` nonzero_exit`);
+    }
+    expect(miss).toContain('output tail:\n');
+    expect(miss).toContain('error 6');
+  });
+
+  // Covers: task:5
+  it('keeps default and explicitly disabled pre-checks fail-fast with the original reason', async () => {
+    const calls: string[] = [];
+    const runner = vi.fn(async (command: string) => {
+      calls.push(command);
+      if (command === 'first') {
+        throw Object.assign(new Error('first failed'), { exitCode: 1, stdout: '', stderr: 'first output' });
+      }
+      return { exitCode: 0 as const, stdout: '', stderr: '' };
+    });
+    const base = { command: 'npm test', pre_check: [{ command: 'first' }, { command: 'later' }] };
+
+    const absent = await runBuildPreCheck(root, base, runner);
+    expect(calls).toEqual(['first']);
+    calls.length = 0;
+    const disabled = await runBuildPreCheck(root, { ...base, pre_check_report_all: false }, runner);
+    expect(calls).toEqual(['first']);
+    expect(disabled).toBe(absent);
+
+    calls.length = 0;
+    const aggregate = await executeFullSuite({
+      projectRoot: root,
+      testSuite: { commands: base.pre_check, pre_check_report_all: true },
+      runner,
+    });
+    expect(aggregate).toMatchObject({ ok: false, command: 'first' });
+    expect(calls).toEqual(['first']);
+  });
+
+  // Covers: task:5
+  it('retains a long single diagnostic line intact on default and explicitly disabled fail-fast paths', async () => {
+    const diagnostic = `TS2322: ${'a'.repeat(512)}`;
+    const runner = vi.fn(async () => {
+      throw Object.assign(new Error('failed'), { exitCode: 1, stdout: '', stderr: diagnostic });
+    });
+    const base = { command: 'npm test', pre_check: [{ command: 'typecheck' }] };
+
+    const absent = await runBuildPreCheck(root, base, runner);
+    const disabled = await runBuildPreCheck(root, { ...base, pre_check_report_all: false }, runner);
+
+    expect(absent).toContain(diagnostic);
+    expect(disabled).toBe(absent);
+  });
+
   it('runs nothing when no pre-check is configured, and an absent probe does not block BUILD', async () => {
     await writeStatus('completed');
     const marker = join(root, 'ran');
@@ -133,6 +322,7 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     expect(await runs()).toBe(1);
+    await expect(readFile(join(root, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
 
     await commit('b.txt');
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();

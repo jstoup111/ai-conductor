@@ -552,6 +552,8 @@ export interface TestSuiteConfig {
    * Never aggregate proof: it writes no evidence and never satisfies `test_suite`.
    */
   pre_check?: TestSuiteCommandConfig[];
+  /** Run every independent pre-check entry and report all failures during BUILD. */
+  pre_check_report_all?: boolean;
   working_directory?: string;
   timeout_seconds?: number;
   inputs?: string[];

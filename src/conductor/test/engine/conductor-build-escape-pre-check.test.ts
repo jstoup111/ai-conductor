@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 
 import type { StepRunner } from '../../src/engine/conductor.js';
 import type { StepName } from '../../src/types/index.js';
+import type { ConductorEvent } from '../../src/types/events.js';
+import type { StepRunOptions } from '../../src/engine/step-runner-types.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { writeState } from '../../src/engine/state.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
@@ -76,14 +78,19 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
   let statePath: string;
   let events: ConductorEventEmitter;
   let stepStarts: StepName[];
+  let retries: Array<Extract<ConductorEvent, { type: 'step_retry' }>>;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'conductor-escape-pre-check-'));
     statePath = join(dir, 'conduct-state.json');
     events = new ConductorEventEmitter();
     stepStarts = [];
+    retries = [];
     events.on('step_started', (e) => {
       if (e.type === 'step_started') stepStarts.push(e.step);
+    });
+    events.on('step_retry', (e) => {
+      if (e.type === 'step_retry') retries.push(e);
     });
     await initTestRepo(dir);
     await commit(dir, 'README.md', 'Initial commit');
@@ -96,9 +103,9 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await rm(dir, { recursive: true, force: true });
   });
 
-  function conductor(runner: MockRunner, preCheck: string): Conductor {
+  function conductor(runner: MockRunner, preCheck: Array<{ command: string }>, preCheckReportAll = false): Conductor {
     return new Conductor({
-      config: { test_suite: { command: 'npm test', pre_check: [{ command: preCheck }] } },
+      config: { test_suite: { command: 'npm test', pre_check: preCheck, pre_check_report_all: preCheckReportAll } },
       stateFilePath: statePath,
       stepRunner: runner,
       events,
@@ -110,41 +117,59 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     });
   }
 
-  it('halts naming the failing pre-check instead of routing a resolved, committing build', async () => {
+  function committingBuildRunner(taskTrailers: string): {
+    runner: MockRunner;
+    buildHints: string[];
+    attempts: () => number;
+  } {
     let seq = 0;
+    const buildHints: string[] = [];
     const runner: MockRunner = {
-      run: vi.fn().mockImplementation(async (step: StepName) => {
+      run: vi.fn().mockImplementation(async (step: StepName, _state: unknown, options?: StepRunOptions) => {
         if (step === 'build') {
+          if (options?.retryReason) buildHints.push(options.retryReason);
           seq++;
-          await commit(dir, `work-${seq}.txt`, `feat: work ${seq}\n\nTask: 1\nTask: 2\n`);
+          await commit(dir, `work-${seq}.txt`, `feat: work ${seq}\n\n${taskTrailers}`);
         }
         return { success: true };
       }),
       runInteractive: vi.fn().mockResolvedValue(undefined),
     };
+    return { runner, buildHints, attempts: () => seq };
+  }
 
-    await conductor(runner, 'echo "format drift"; exit 1').run();
+  it.each([
+    {
+      name: 'halts naming the failing pre-check instead of routing a resolved, committing build',
+      preCheck: [{ command: 'echo "format drift"; exit 1' }],
+      preCheckReportAll: false,
+      expectedDiagnostics: ['format drift'],
+    },
+    {
+      name: 'carries every complete-reporting failure through retries, retry hints, and exhaustion',
+      preCheck: [{ command: 'echo "format failure"; exit 1' }, { command: 'echo "type failure"; exit 2' }],
+      preCheckReportAll: true,
+      expectedDiagnostics: ['format failure', 'type failure'],
+    },
+  ])('$name', async ({ preCheck, preCheckReportAll, expectedDiagnostics }) => {
+    const { runner, buildHints, attempts } = committingBuildRunner('Task: 1\nTask: 2\n');
+    await conductor(runner, preCheck, preCheckReportAll).run();
 
-    expect(seq).toBeGreaterThan(1);
+    expect(attempts()).toBeGreaterThan(1);
     expect(stepStarts).not.toContain('build_review');
+    expect(retries).not.toHaveLength(0);
+    for (const reason of [...retries.map((event) => event.reason), ...buildHints]) {
+      for (const output of expectedDiagnostics) expect(reason).toContain(output);
+    }
     const halt = await readFile(join(dir, '.pipeline/HALT'), 'utf8');
-    expect(halt).toContain('test_suite pre-check failed:');
+    for (const output of expectedDiagnostics) expect(halt).toContain(output);
+    await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 
   it('routes a committing build with an unresolved task forward when its pre-check passes', async () => {
-    let seq = 0;
-    const runner: MockRunner = {
-      run: vi.fn().mockImplementation(async (step: StepName) => {
-        if (step === 'build') {
-          seq++;
-          await commit(dir, `work-${seq}.txt`, `feat: work ${seq}\n\nTask: 1\n`);
-        }
-        return { success: true };
-      }),
-      runInteractive: vi.fn().mockResolvedValue(undefined),
-    };
+    const { runner } = committingBuildRunner('Task: 1\n');
 
-    await conductor(runner, 'true').run();
+    await conductor(runner, [{ command: 'true' }]).run();
 
     expect(stepStarts).toContain('build_review');
   });
