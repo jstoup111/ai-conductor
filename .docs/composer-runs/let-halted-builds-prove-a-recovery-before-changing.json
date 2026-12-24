@@ -115,6 +115,13 @@
           "sha256": "1af26c1ca150e0a4587e76ef37ec792f9556000a610c530165a1b70f285b159a"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:16:24.575Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -175,7 +182,8 @@
         "path": ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md",
         "sha256": "1af26c1ca150e0a4587e76ef37ec792f9556000a610c530165a1b70f285b159a"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -238,11 +246,17 @@
         "Five intake outcomes, five FRs, five stories, eleven tasks and four ADR decisions mapped."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Independent plan review clean in round one."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:13:44.602Z"
+    "at": "2026-12-24T21:16:24.576Z"
   }
 }
