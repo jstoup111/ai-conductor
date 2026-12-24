@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "resolving-a-build-review-case-re-halts-on-the-next",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3732",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "b7091840ab00616f95d58c70543c77f1401c0834ed96d17ad38ecf0db56e2fcc"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T12:58:52.092Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "e2de66dcb4cc228312aa16ef916a3a1d17c93ed69ca0a7f8caa1338058592e06"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "b7091840ab00616f95d58c70543c77f1401c0834ed96d17ad38ecf0db56e2fcc"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "e2de66dcb4cc228312aa16ef916a3a1d17c93ed69ca0a7f8caa1338058592e06"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Product track and option A approved for #3732. Keep caps and unresolved stops."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Medium complexity. Single PR."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/resolving-a-build-review-case-re-halts-on-the-next.md",
-        "sha256": "b7091840ab00616f95d58c70543c77f1401c0834ed96d17ad38ecf0db56e2fcc"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T12:58:33.882Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3732"
+    "at": "2026-12-24T12:58:52.092Z"
+  }
 }
