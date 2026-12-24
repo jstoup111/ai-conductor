@@ -49,6 +49,7 @@ function guard(input: {
   paths?: readonly string[];
   record?: RouteRecord;
   marker?: 'absent' | 'unreadable' | 'marker';
+  markerExecution?: 'host' | 'leaf';
   host?: number;
   roundId?: string;
   durable?: boolean | 'git-error';
@@ -71,7 +72,11 @@ function guard(input: {
       kind: 'marker',
       slug: 'demo',
       blob: 'b'.repeat(40) as never,
-      marker: { host: (input.host ?? 1) as never, roundId: (input.roundId ?? 'r1') as never },
+      marker: {
+        host: (input.host ?? 1) as never,
+        roundId: (input.roundId ?? 'r1') as never,
+        ...(input.markerExecution === undefined ? {} : { execution: input.markerExecution }),
+      },
     } as const;
   });
   const readRoute = vi.fn(async () =>
@@ -182,12 +187,38 @@ describe('stack-commit-guard', () => {
         branch: 'feat/daemon-demo',
         record: admittedOnLeaf,
         host: 1,
+        markerExecution: 'leaf',
       }).run(),
     ).resolves.toBe(0);
 
-    const wrongChild = guard({ branch: 'feat/c1/demo', record: admittedOnLeaf, host: 1 });
+    const wrongChild = guard({ branch: 'feat/c1/demo', record: admittedOnLeaf, host: 1, markerExecution: 'leaf' });
     await expect(wrongChild.run()).resolves.toBe(1);
     expect(wrongChild.output.join('\n')).toContain('hosted on feat/daemon-demo');
+  });
+
+  it.each([
+    ['host marker with leaf route', 'host' as const, { ...route('audit'), execution: 'leaf' as const }],
+    ['leaf marker with host route', 'leaf' as const, route('audit')],
+  ])('refuses a %s before authorizing either execution branch', async (_caseName, markerExecution, record) => {
+    const subject = guard({
+      branch: 'feat/daemon-demo',
+      record,
+      markerExecution,
+    });
+
+    await expect(subject.run()).resolves.toBe(1);
+    expect(subject.output.join('\n')).toContain(`marker ${markerExecution}, route ${record.execution ?? 'host'}`);
+    expect(subject.output.join('\n')).toContain('route/marker execution mismatch');
+  });
+
+  it('allows matching leaf execution at the commit boundary', async () => {
+    await expect(
+      guard({
+        branch: 'feat/daemon-demo',
+        record: { ...route('audit'), execution: 'leaf' },
+        markerExecution: 'leaf',
+      }).run(),
+    ).resolves.toBe(0);
   });
 
   // Covers: task:14

@@ -62,6 +62,7 @@ import type { ConductorEvent } from '../../src/types/events.js';
 import { persistPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { persistFixtureProjectedRemediationPlan } from './remediation-plan-fixtures.js';
 import { forwardedFeatureOf } from '../../src/engine/event-persister.js';
+import { withGitArgvShim } from './n1-golden-shared.js';
 
 const fsFailures = vi.hoisted(() => ({
   readError: undefined as Error | undefined,
@@ -2547,6 +2548,26 @@ describe('engine/daemon-rekick — resumeRebaseFirst (FR-12)', () => {
       ranManualTest: false,
     });
     expect(res).toBe('skipped');
+  });
+
+  it('keeps a flat re-kick out of every routed-ref probe while consuming REKICK', async () => {
+    await initFeatureRepo();
+    await writeSentinel();
+
+    let result: Awaited<ReturnType<typeof resumeRebaseFirst>> | undefined;
+    const argv = await withGitArgvShim(dir, async () => {
+      result = await resumeRebaseFirst({
+        worktreePath: dir,
+        localBase: 'main',
+        events,
+        ranManualTest: false,
+        slug: 'feature/foo',
+      });
+    });
+
+    expect(result).toBe('rebased');
+    expect(argv.flat().filter((arg) => arg.startsWith('refs/conductor/feature/foo/routes/'))).toEqual([]);
+    expect(await fileExists(join(dir, REKICK_SENTINEL))).toBe(false);
   });
 
   it('Covers: task:1 gives daemon-started replay the current execution child before it can move HEAD', async () => {

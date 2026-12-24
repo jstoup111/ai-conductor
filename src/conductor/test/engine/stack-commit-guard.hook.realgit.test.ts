@@ -105,11 +105,12 @@ async function commit(root: string, file: string): Promise<void> {
   await git(root, ['commit', '-qm', `feat: ${file}`]);
 }
 
-async function openSoleAuditRound(root: string): Promise<void> {
+async function openSoleAuditRound(root: string, execution?: 'host' | 'leaf'): Promise<void> {
   const created = await createRouteRecord(root, 'demo', {
     roundId: leafReturnRoundId,
     kind: 'audit',
     sealedAuthored: 0,
+    ...(execution === undefined ? {} : { execution }),
     items: [],
     allocation: { [child]: { remTaskIds: [], blockBodies: [] } },
   });
@@ -119,7 +120,16 @@ async function openSoleAuditRound(root: string): Promise<void> {
   const record: RouteRecord = { ...stored.record, phase: 'open', hosts: { [child]: 'admitted' } };
   const updated = await writeRoutingTransaction(root, 'demo', [{ kind: 'update-record', previous: stored, record }]);
   if (updated.kind !== 'updated') throw new Error(`could not open ${leafReturnRoundId}: ${updated.kind}`);
-  await writeFile(join(root, 'marker.json'), JSON.stringify({ host: child, roundId: leafReturnRoundId }));
+  await writeFile(
+    join(root, 'marker.json'),
+    JSON.stringify({ host: child, roundId: leafReturnRoundId, ...(execution === undefined ? {} : { execution }) }),
+  );
+  const blob = await git(root, ['hash-object', '-w', 'marker.json']);
+  await git(root, ['update-ref', repairMarkerRefFor('demo'), blob]);
+}
+
+async function replaceMarkerExecution(root: string, execution: 'host' | 'leaf'): Promise<void> {
+  await writeFile(join(root, 'marker.json'), JSON.stringify({ host: child, roundId: leafReturnRoundId, execution }));
   const blob = await git(root, ['hash-object', '-w', 'marker.json']);
   await git(root, ['update-ref', repairMarkerRefFor('demo'), blob]);
 }
@@ -188,6 +198,37 @@ describe('stack commit guard pre-commit hook (real local Git)', () => {
 
       await git(root, ['checkout', '-q', leafBranchFor('demo')]);
       await expect(commit(root, 'leaf-fix.txt')).resolves.toBeUndefined();
+    });
+  });
+
+  it.each([
+    ['host marker with leaf route', 'leaf' as const, 'host' as const],
+    ['leaf marker with host route', 'host' as const, 'leaf' as const],
+  ])('refuses a %s before moving the leaf ref', async (_caseName, routeExecution, markerExecution) => {
+    const root = await fixture();
+
+    await withHookModules(root, async ({ writeGitHooksAndWire }) => {
+      await writeGitHooksAndWire(root);
+      await openSoleAuditRound(root, routeExecution);
+      await replaceMarkerExecution(root, markerExecution);
+      await git(root, ['checkout', '-q', leafBranchFor('demo')]);
+      const leafBefore = await git(root, ['rev-parse', 'HEAD']);
+
+      await expect(commit(root, `mismatch-${routeExecution}-${markerExecution}.txt`)).rejects.toMatchObject({
+        stderr: expect.stringContaining('route/marker execution mismatch'),
+      });
+      await expect(git(root, ['rev-parse', 'HEAD'])).resolves.toBe(leafBefore);
+    });
+  });
+
+  it('accepts an agreeing leaf marker and route on the leaf', async () => {
+    const root = await fixture();
+
+    await withHookModules(root, async ({ writeGitHooksAndWire }) => {
+      await writeGitHooksAndWire(root);
+      await openSoleAuditRound(root, 'leaf');
+      await git(root, ['checkout', '-q', leafBranchFor('demo')]);
+      await expect(commit(root, 'matching-leaf-execution.txt')).resolves.toBeUndefined();
     });
   });
 });

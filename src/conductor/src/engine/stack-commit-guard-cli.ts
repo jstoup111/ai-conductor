@@ -116,6 +116,18 @@ export async function runStackCommitGuard(deps: StackCommitGuardDependencies): P
   }
   if (stored.record.kind !== 'operator' && stored.record.kind !== 'audit') return 0;
 
+  // Legacy records and markers predate explicit execution mode and therefore
+  // mean host execution. Refuse a disagreement before deriving a branch, so a
+  // corrupted marker cannot authorize a commit on either branch.
+  const markerExecution = marker.marker.execution ?? 'host';
+  const routeExecution = stored.record.execution ?? 'host';
+  if (markerExecution !== routeExecution) {
+    return refuse(
+      print,
+      `route/marker execution mismatch for round ${marker.marker.roundId}: marker ${markerExecution}, route ${routeExecution}; refusing commit`,
+    );
+  }
+
   // Leaf execution is a durable admission decision, not a current config
   // lookup.  In that mode every routed host commits on the canonical leaf.
   const hostIsLeaf =
