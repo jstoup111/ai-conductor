@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: rekick
+Resolved at: 2026-12-24T13:10:16.110Z
 Slug: execute-routed-late-gate-repairs-on-the-stack-leaf
 Class: needs-human
 Halting step: prd_audit
