@@ -582,6 +582,15 @@ export function validateAsBuiltVerdict(input: unknown): ValidateAsBuiltVerdictRe
   }
   const findings = parseFindings(value.findings);
   if (!findings.ok) return findings;
+  // A BLOCKED verdict routes its findings to remediation. With none, remediation has
+  // nothing to plan and halts; this is a reviewer that could not finish (#3887), so it
+  // is rejected like an incomplete clean verdict and the review is retried.
+  if (findings.value.length === 0) {
+    return rejected(
+      'findings',
+      'BLOCKED requires at least one blocking finding; a review that has not verified its obligations is incomplete, not BLOCKED',
+    );
+  }
   if (!nonEmptyText(value.violations)) return rejected('violations', 'non-empty violation prose is required');
   if (!nonEmptyText(value.resolution)) return rejected('resolution', 'non-empty resolution prose is required');
   return {
