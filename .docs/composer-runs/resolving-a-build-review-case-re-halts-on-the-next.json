@@ -79,6 +79,18 @@
           "sha256": "13dda33f341c09f8ba31061cb2ee6532dfe22fc8fca28ce6d12492209cf4353b"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T14:53:38.874Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-24-resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "c444cb2ea66647daa74922261d741667f80b9ea76ce30857bd17b9212ddb0f9a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -120,6 +132,12 @@
       {
         "path": ".docs/stories/resolving-a-build-review-case-re-halts-on-the-next.md",
         "sha256": "13dda33f341c09f8ba31061cb2ee6532dfe22fc8fca28ce6d12492209cf4353b"
+      }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-24-resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "c444cb2ea66647daa74922261d741667f80b9ea76ce30857bd17b9212ddb0f9a"
       }
     ]
   },
@@ -166,11 +184,17 @@
         "Seven accepted stories with scriptable positive and negative paths. No live operator required."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Initial stop and subsequent authorized dispatch have separate preconditions. No conflicts."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T14:53:11.659Z"
+    "at": "2026-12-24T14:53:38.874Z"
   }
 }
