@@ -79,6 +79,18 @@
           "sha256": "0044cd8755b7ae094838cf5e116dc1954c0381b5c4f212ba6e738f78c5ce7f27"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:11:57.404Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
+          "sha256": "efc3435c9343c6a97d3b6f8faa9264670cef4fec39965b1bf2a69b12b9147d3c"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -120,6 +132,12 @@
       {
         "path": ".docs/stories/let-halted-builds-prove-a-recovery-before-changing.md",
         "sha256": "0044cd8755b7ae094838cf5e116dc1954c0381b5c4f212ba6e738f78c5ce7f27"
+      }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
+        "sha256": "efc3435c9343c6a97d3b6f8faa9264670cef4fec39965b1bf2a69b12b9147d3c"
       }
     ]
   },
@@ -166,11 +184,17 @@
         "Five accepted stories with paired success and refusal paths."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Clean bidirectional review. Preserve approvals, existing halt guards, original verifier and one attempt."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:11:23.953Z"
+    "at": "2026-12-24T21:11:57.405Z"
   }
 }
