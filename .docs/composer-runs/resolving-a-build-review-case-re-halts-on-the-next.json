@@ -115,6 +115,13 @@
           "sha256": "ff9eda1d724e08df7ed4d7c7442333ba9a7fef632a5d910115a4f89fd4cb5f1a"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T15:02:22.524Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -175,7 +182,8 @@
         "path": ".docs/coherence/resolving-a-build-review-case-re-halts-on-the-next.md",
         "sha256": "ff9eda1d724e08df7ed4d7c7442333ba9a7fef632a5d910115a4f89fd4cb5f1a"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -238,11 +246,17 @@
         "All four outcomes and FRs map to seven stories and 15 claims."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Independent plan review clean on round one."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T14:55:35.616Z"
+    "at": "2026-12-24T15:02:22.524Z"
   }
 }
