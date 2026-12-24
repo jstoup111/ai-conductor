@@ -120,7 +120,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:20:00.444Z",
+      "at": "2026-12-24T21:21:27.054Z",
       "artifacts": []
     }
   },
@@ -185,9 +185,7 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [
-    "plan_review"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -251,7 +249,7 @@
     },
     "plan_review": {
       "decisions": [
-        "Independent review clean again after edge case checks."
+        "Two rounds complete, no blocking findings. Reconciled nonblocking findings."
       ],
       "openQuestions": []
     }
@@ -259,6 +257,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:21:20.874Z"
+    "at": "2026-12-24T21:21:27.054Z"
   }
 }

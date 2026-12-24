@@ -1,6 +1,6 @@
 # Plan review
 
-Integrity: sha256:83ed31b119217cd5b160f3e4030602c8c75dfc145444e012dee1f32428ff49bc
+Integrity: sha256:704b984381c5654b95e1b17a13ac178ba007132df763d63ac7acd617542368fe
 
 ```json
 {
@@ -129,17 +129,17 @@ Integrity: sha256:83ed31b119217cd5b160f3e4030602c8c75dfc145444e012dee1f32428ff49
   "dispositions": [],
   "reviewedDigest": {
     "planTaskDigests": {
-      "1": "sha256:d536234e032e59ad31eb9f72905e626492125f105a58d1e3a27bd643f41ff116",
-      "2": "sha256:6453ea0d978d89b30b3d738f156306a1047069a217ed7cad419a43f0adce9164",
+      "1": "sha256:0c1ec0aa2e8d0f0318140f5e57a5ecb6e6965d815d91b53fbf7b4688972a5770",
+      "2": "sha256:0bb66808dfb5558b9476a3f7aee3fcef13f5fc8bc1527cf6cd04a84737544efd",
       "3": "sha256:8a2fe223faf4b8f47fa139deb5de9db543064b4ea680b18cdf58336108267e2e",
       "4": "sha256:90abf817bd29cab68a6092219e98b2328fadf8a21c8597a642843955f012d697",
-      "5": "sha256:d10400b0e13c320e49d5201718cabb06ddfed0fd7697feb67403cdddac9de9ac",
-      "6": "sha256:73f6debebdc3b01114b829f3af3fd4049182f8a41d413620381b7e6d56c63f37",
+      "5": "sha256:ba4333bde2fd43e869b6f6e8c1dd60412240b097af8fb169301ad461f0f28664",
+      "6": "sha256:4df4249a9ab242cb86720c9d997a545a140ac1960f23e2129f78d0f20689f382",
       "7": "sha256:e4446352da01b84cefd90e0dfc82ffa20fd9dc395521e5e742d263273bcd79e7",
-      "8": "sha256:2a264065fea301286b075e5b8301402f975905808a6de893a7971bc9b17fafbe",
-      "9": "sha256:c9b449ea66c5964dfbfdf098a034657ce07dfdfc030323ae933af5318c1e1308",
+      "8": "sha256:798fd49ad22309703982b1adfb08375676456074ca09f1dd3507f23ad7062212",
+      "9": "sha256:b996fd2e93ec8eab4be6afcacd152a4e4116464a32df0c397bc695a268780a82",
       "10": "sha256:297cc82d25979181300b01e17ea02009bb787efef25aefb354f1ca50f26a3e2c",
-      "11": "sha256:443af70593b5c67e0bb0e38ec2a30e4e123f294dfe919b261335dde0670f5185"
+      "11": "sha256:7ade8c3a995a8272ced0fdc610c80a3cb5bde9e3022bd2464ab838551c30787f"
     },
     "storyDigests": {
       "1": "sha256:e5d990c2a604a5f8956d64c5244cf48b9f860c6786ce5f0336d24dc6e6b2e36b",
@@ -151,13 +151,13 @@ Integrity: sha256:83ed31b119217cd5b160f3e4030602c8c75dfc145444e012dee1f32428ff49
     "adrDecisionDigests": {
       "adr-2026-12-24-task-recovery-rehearsal#D1": "sha256:45d29becc632a07b26928fd15ed2f626f77473e7f1e18d4b5f88232d121e34f4",
       "adr-2026-12-24-task-recovery-rehearsal#D2": "sha256:74ae697013c4713b25a03df380602a411953e1afa6522ebe48a85cde4b5bbffd",
-      "adr-2026-12-24-task-recovery-rehearsal#D3": "sha256:9e7f819aa2af5fe435d6a55c82ed8d7ece5c0ed2c86a176a9354812d25ff9ebc",
+      "adr-2026-12-24-task-recovery-rehearsal#D3": "sha256:e1cd819fb8f0e579f14d6cea5cce935a1e51a3f789a07ea66c6cc0c15db9f9e0",
       "adr-2026-12-24-task-recovery-rehearsal#D4": "sha256:0262b68f2e30f83bd6b3107aec3848e3df496b6ba959543f7f2afdf7c8256ea0"
     },
     "artifactDigests": {
-      ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md": "sha256:1af26c1ca150e0a4587e76ef37ec792f9556000a610c530165a1b70f285b159a"
+      ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md": "sha256:c0616ab4ae1cc0c103eafa41d21cbef363574993fa1186f0a19fff52f907e1a5"
     },
-    "digest": "sha256:216de9bc3ee9dc78af366238f809d4bb95ef6f9dab6046c6a1211d78ca98d087"
+    "digest": "sha256:c910230d2bba699c69a215ef34059c30484a922b41121d90744fc60089cdde5a"
   }
 }
 ```
