@@ -96,11 +96,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:13:21.973Z",
+      "at": "2026-12-24T21:16:54.158Z",
       "artifacts": [
         {
           "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md",
-          "sha256": "e51035110905b0cd4388cbde3ed15a9ce5ef1d42b66f77b1c138ff75f78c0911"
+          "sha256": "229eb836157c60b8aa102e36ebe448760063e3e001d6b3fe3ea1fc4dab405b76"
         }
       ]
     },
@@ -174,7 +174,7 @@
     "plan": [
       {
         "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md",
-        "sha256": "e51035110905b0cd4388cbde3ed15a9ce5ef1d42b66f77b1c138ff75f78c0911"
+        "sha256": "229eb836157c60b8aa102e36ebe448760063e3e001d6b3fe3ea1fc4dab405b76"
       }
     ],
     "coherence_check": [
@@ -185,7 +185,10 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -237,7 +240,7 @@
     },
     "plan": {
       "decisions": [
-        "Eleven tasks cover all ten scenarios and four ADR decisions. No operator interaction in BUILD or SHIP."
+        "Separate edge checks satisfy the two to five checks per task rule. No change to scope or coverage."
       ],
       "openQuestions": []
     },
@@ -257,6 +260,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:16:24.576Z"
+    "at": "2026-12-24T21:16:54.158Z"
   }
 }

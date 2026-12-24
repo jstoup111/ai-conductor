@@ -26,6 +26,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] One generation accepts one reservation. Restart and different citations, task ids or operators cannot trigger another verification. Invalid version, duplicate generation and partial state fail closed.
+- [test] Changing only the requested task cannot replace the original generation or candidate digest.
 
 **Files likely touched:**
 - src/conductor/src/engine/engine-state-store.ts
@@ -45,6 +46,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] Foreground changed rebase and daemon completed-rebase failure each bind one eligible generation. Re-reading it preserves consumption. Paused rebase, unrelated halt, partial write or stale authority never qualify.
+- [test] An exception during daemon verification still records the completed-rebase refusal and leaves HALT intact.
 
 **Files likely touched:**
 - src/conductor/src/engine/conductor.ts
@@ -66,6 +68,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] Preparing an eligible close returns a detached row without changing task status, repair state or stamps. Ordinary task done still settles eligible obligations and records ordinary pending judgements.
+- [test] No proposed record is returned for malformed Done when evidence and no live marker is cleared.
 
 **Files likely touched:**
 - src/conductor/src/engine/task-progress.ts
@@ -107,6 +110,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] Concurrent recovery, task edits, dispatch or clearance cannot race a publication. Ownership uncertainty refuses and a normal dispatched task does not self-deadlock.
+- [test] Injected acquisition failure on the second lock releases the first lock without touching the row.
 
 **Files likely touched:**
 - src/conductor/src/engine/feature-dispatch-lease.ts
@@ -128,6 +132,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] A changed revision or relevant evidence after preparation expires the proposal with no task write. Test each binding including operator revocation, plan, stories, cursor, status, approvals, replaced halt and unreadable proof.
+- [test] A symbolic link substituted for a captured task file fails closed without changing its target.
 
 **Files likely touched:**
 - src/conductor/src/engine/task-recovery.ts
@@ -147,6 +152,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] An unchanged passing proposal changes only the approved task record once. Competing calls and restart before or after rename never repeat publication. Injected write failure leaves original bytes intact.
+- [test] A simulated restart after a successful rename preserves the corrected row and performs zero additional renames.
 
 **Files likely touched:**
 - src/conductor/src/engine/task-recovery.ts
@@ -190,6 +196,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] Ordinary feature history shows the task, evidence reference, trial result and whether the gate advanced for pass, refusal and live failure. Missing intent persistence prevents the corresponding action.
+- [test] The emitted payload omits raw test contents and operator credentials even on failure.
 
 **Files likely touched:**
 - src/conductor/src/types/events.ts
@@ -211,6 +218,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Done when:**
 - [test] Interruption during rehearsal is identified by incomplete check in history on next access, with the attempt spent and tasks, branches, approvals and external systems unchanged. A crash near publication only rechecks, never reapplies. Failed reconciliation stays blocked.
+- [test] A second recovery access after successful interruption reconciliation appends no duplicate interruption.
 
 **Files likely touched:**
 - src/conductor/src/engine/task-recovery.ts
