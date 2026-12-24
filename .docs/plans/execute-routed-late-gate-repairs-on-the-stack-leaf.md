@@ -558,3 +558,35 @@ All criteria have scoped behavioral proofs in the task checks. The multi-host ha
 **Done when:**
 - [test] S6.3 is satisfied by this task.
 - The repair for task rem-prd-audit-rem-prd-audit-R7.9 is committed and its targeted tests pass.
+
+### Task rem-as-built-rem-as-built-R8.1: In src/conductor/src/engine/daemon-rekick.ts, establish stacked eligibility (hasDurableChildState: true, git-error refused) before calling deferredLeafWork, so flat N=1 re-kicks never probe refs/conductor/<slug>/routes/; keep the stacked deferred-base-refresh refusal
+**Gate:** as-built
+**Rationale:** A clear implementation drift against approved architecture. At daemon-rekick.ts:1155-1167, the deferredLeafWork base-refresh fence added by Task 6 (commit 3ca69ebba2) runs for any slug before the existing hasDurableChildState check at line 1213. Flat N=1 re-kicks therefore enumerate refs/conductor/<slug>/routes/, which ADR routed-whole-feature-repair decision 17 excludes. The ADR needs no change: move the probe behind stacked eligibility, meaning durable child state is present. Task 6 admits the repair because it lists daemon-rekick.ts and round-admission.ts and owns the daemon base-refresh fence. The fence's coverage for stacked features must survive the repair.
+**Governing clause:** adr-2026-10-12-routed-whole-feature-repair decision 17
+**Done when:**
+- adr-2026-10-12-routed-whole-feature-repair decision 17 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-R8.1 is committed and its targeted tests pass.
+
+### Task rem-as-built-rem-as-built-R8.2: Add re-kick tests: a flat feature re-kick makes no routes-ref git call and proceeds; a stacked feature with active or deferred leaf work still refuses deferred-base-refresh and keeps the REKICK sentinel
+**Gate:** as-built
+**Rationale:** A clear implementation drift against approved architecture. At daemon-rekick.ts:1155-1167, the deferredLeafWork base-refresh fence added by Task 6 (commit 3ca69ebba2) runs for any slug before the existing hasDurableChildState check at line 1213. Flat N=1 re-kicks therefore enumerate refs/conductor/<slug>/routes/, which ADR routed-whole-feature-repair decision 17 excludes. The ADR needs no change: move the probe behind stacked eligibility, meaning durable child state is present. Task 6 admits the repair because it lists daemon-rekick.ts and round-admission.ts and owns the daemon base-refresh fence. The fence's coverage for stacked features must survive the repair.
+**Governing clause:** adr-2026-10-12-routed-whole-feature-repair decision 17
+**Done when:**
+- adr-2026-10-12-routed-whole-feature-repair decision 17 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-R8.2 is committed and its targeted tests pass.
+
+### Task rem-as-built-rem-as-built-R8.3: In src/conductor/src/engine/stack-commit-guard-cli.ts, refuse the commit with a route/marker execution-mismatch diagnostic (round, marker vs route execution) when the repair marker's execution disagrees with the route record's execution, before computing the authorized branch
+**Gate:** as-built
+**Rationale:** A clear implementation gap against ADR opt-in-leaf-execution decision 1, which already requires a marker/route mismatch to be rejected before branch mutation, so no architecture decision is open. The repair marker already carries an optional execution field (route-types.ts:1256-1263). stack-commit-guard-cli.ts:115-129 nevertheless derives hostIsLeaf from stored.record.execution alone and never compares the marker's execution. Task 3 admits the repair because it owns stack commit hook authorization for the execution branch and lists stack-commit-guard-cli.ts. R2.1 already added the same comparison at dispatch, and this extends it to the commit boundary.
+**Governing clause:** adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 1
+**Done when:**
+- adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 1 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-R8.3 is committed and its targeted tests pass.
+
+### Task rem-as-built-rem-as-built-R8.4: Extend src/conductor/test/engine/routing/leaf-guard.realgit.test.ts: a host-execution marker with a leaf route (and the converse) rejects a tracked commit on the leaf with the ref unmoved, while agreeing leaf marker/route still accepts
+**Gate:** as-built
+**Rationale:** A clear implementation gap against ADR opt-in-leaf-execution decision 1, which already requires a marker/route mismatch to be rejected before branch mutation, so no architecture decision is open. The repair marker already carries an optional execution field (route-types.ts:1256-1263). stack-commit-guard-cli.ts:115-129 nevertheless derives hostIsLeaf from stored.record.execution alone and never compares the marker's execution. Task 3 admits the repair because it owns stack commit hook authorization for the execution branch and lists stack-commit-guard-cli.ts. R2.1 already added the same comparison at dispatch, and this extends it to the commit boundary.
+**Governing clause:** adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 1
+**Done when:**
+- adr-2026-12-17-opt-in-leaf-execution-for-routed-audits decision 1 is satisfied by this task.
+- The repair for task rem-as-built-rem-as-built-R8.4 is committed and its targeted tests pass.
