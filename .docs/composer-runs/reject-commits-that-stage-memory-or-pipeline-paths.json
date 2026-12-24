@@ -79,6 +79,18 @@
           "sha256": "dac62f47002ea2b51adcea3fd40105965fec8272db655fbb56db332cbeaba825"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:05:44.109Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "3c093d47352d3f1723586fb0785c9f31a8d97fbbb06aceef92c07e0e0bb68338"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -120,6 +132,12 @@
       {
         "path": ".docs/stories/reject-commits-that-stage-memory-or-pipeline-paths.md",
         "sha256": "dac62f47002ea2b51adcea3fd40105965fec8272db655fbb56db332cbeaba825"
+      }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "3c093d47352d3f1723586fb0785c9f31a8d97fbbb06aceef92c07e0e0bb68338"
       }
     ]
   },
@@ -166,11 +184,17 @@
         "Six stories give local automated proofs for each product requirement, including refusal, forced paths, candidate selection, managed and ordinary coverage, project checks and failed adoption."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "No conflict. Registration installs ordinary coverage separately from engine preparation. Existing stack and design-artifact gates keep their authority."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:04:59.183Z"
+    "at": "2026-12-24T21:05:44.109Z"
   }
 }
