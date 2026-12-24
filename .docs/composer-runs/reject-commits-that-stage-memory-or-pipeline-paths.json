@@ -39,6 +39,18 @@
           "sha256": "3fd64f316d878b2c318d9e2671fee5318e0d7a378649223f288c6a7f207227c0"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:01:24.349Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "84f973aefad817c50e828cfed918baf7e476093177b48ea7d9a8b2643004ea08"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/2026-12-24-reject-commits-that-stage-memory-or-pipeline-paths.md",
         "sha256": "3fd64f316d878b2c318d9e2671fee5318e0d7a378649223f288c6a7f207227c0"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "84f973aefad817c50e828cfed918baf7e476093177b48ea7d9a8b2643004ea08"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Protect the two project roots for ordinary and managed work, keep project controls and explicit engine bookkeeping, and report incomplete activation. No repair of history."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "One local runtime policy covers ordinary and prepared hook routes. Preserve existing project vetoes and verify reversible installation."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:00:33.729Z"
+    "at": "2026-12-24T21:01:24.349Z"
   }
 }
