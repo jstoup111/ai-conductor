@@ -51,6 +51,22 @@
           "sha256": "84f973aefad817c50e828cfed918baf7e476093177b48ea7d9a8b2643004ea08"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:04:08.733Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-12-24-runtime-path-commit-guard.md",
+          "sha256": "c653635bb5c2553e77770a7ffb7aedd6d664c19a827076942cd3366e288ef8e3"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-24-reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "695a402a85b361f31b0e3eb628f0b81fb9a0c41627b70bb3f8186f1e071a6471"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +92,16 @@
       {
         "path": ".docs/architecture/reject-commits-that-stage-memory-or-pipeline-paths.md",
         "sha256": "84f973aefad817c50e828cfed918baf7e476093177b48ea7d9a8b2643004ea08"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-12-24-runtime-path-commit-guard.md",
+        "sha256": "c653635bb5c2553e77770a7ffb7aedd6d664c19a827076942cd3366e288ef8e3"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-24-reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "695a402a85b361f31b0e3eb628f0b81fb9a0c41627b70bb3f8186f1e071a6471"
       }
     ]
   },
@@ -110,11 +136,17 @@
         "One local runtime policy covers ordinary and prepared hook routes. Preserve existing project vetoes and verify reversible installation."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Approved registered checkout adoption and ordinary hook delegation, retaining managed routing, exact bookkeeping and original project vetoes. Estimated 13 tasks."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:01:24.349Z"
+    "at": "2026-12-24T21:04:08.733Z"
   }
 }
