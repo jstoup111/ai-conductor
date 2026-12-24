@@ -39,6 +39,18 @@
           "sha256": "19ab2a5b5e6cd2c358febced828375dc21f16db2c8d5ab3c6ba23934e1ee352f"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T14:51:44.867Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "98ba286cafbe9c7c3289943a54452cb8245f348063ed7fcd8fd7b9fd4d23a113"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/resolving-a-build-review-case-re-halts-on-the-next.md",
         "sha256": "19ab2a5b5e6cd2c358febced828375dc21f16db2c8d5ab3c6ba23934e1ee352f"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "98ba286cafbe9c7c3289943a54452cb8245f348063ed7fcd8fd7b9fd4d23a113"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Approved four requirements. Preserve retry authority and same-lap scope."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Current authority determines per-repair eligibility under one judgment."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T12:59:19.278Z"
+    "at": "2026-12-24T14:51:44.867Z"
   }
 }
