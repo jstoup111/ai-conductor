@@ -369,6 +369,7 @@ import {
   PRD_AUDIT_JUDGMENT_SCHEMA,
   PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
   renderPrdAuditJudgmentShape,
+  toReviewerShapedPrdAuditJudgment,
   validatePrdAuditJudgment,
 } from './prd-audit-contract.js';
 import {
@@ -2006,16 +2007,13 @@ export class DefaultStepRunner implements StepRunner {
               };
             }
             const joined = validatePrdAuditJudgment(
-              {
-                version: PRD_AUDIT_JUDGMENT_CONTRACT_VERSION,
-                // The typed store carries engine-added criterionId. Re-run
-                // the public contract over the reviewer-shaped fields so the
-                // full-set join remains the single authority check.
-                criterionJudgments: [...validated.judgment.criterionJudgments, ...retained].map(
-                  ({ criterionId: _criterionId, judgingAttempt: _judgingAttempt, ...judgment }) => judgment,
-                ),
+              // The typed store carries engine-added fields. Re-run the
+              // public contract over the reviewer-shaped fields so the
+              // full-set join remains the single authority check.
+              toReviewerShapedPrdAuditJudgment({
+                criterionJudgments: [...validated.judgment.criterionJudgments, ...retained],
                 noOwnerObservations: validated.judgment.noOwnerObservations,
-              },
+              }),
               {
                 criteria: projection.projection.criteria,
                 requirements,
