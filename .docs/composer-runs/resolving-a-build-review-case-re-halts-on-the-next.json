@@ -51,6 +51,22 @@
           "sha256": "98ba286cafbe9c7c3289943a54452cb8245f348063ed7fcd8fd7b9fd4d23a113"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T14:52:35.715Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md",
+          "sha256": "3602da9a54df7be4ac463573578fd567b50359b36ef4261b022cea5574ba61bd"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-24-resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "52e1505caca7bad09c68bcad700d5f36708f67bbca4d9cc131d195aec8c6a71a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +92,16 @@
       {
         "path": ".docs/architecture/resolving-a-build-review-case-re-halts-on-the-next.md",
         "sha256": "98ba286cafbe9c7c3289943a54452cb8245f348063ed7fcd8fd7b9fd4d23a113"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md",
+        "sha256": "3602da9a54df7be4ac463573578fd567b50359b36ef4261b022cea5574ba61bd"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-24-resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "52e1505caca7bad09c68bcad700d5f36708f67bbca4d9cc131d195aec8c6a71a"
       }
     ]
   },
@@ -110,11 +136,17 @@
         "Current authority determines per-repair eligibility under one judgment."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Amend mixed-lap D2 and D3 for validated prerequisites and scoped partial routing."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T14:51:44.867Z"
+    "at": "2026-12-24T14:52:35.716Z"
   }
 }

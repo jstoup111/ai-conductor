@@ -67,6 +67,8 @@ unchanged. No new step, skill, provider member, or second adjudicator is introdu
 
 > **Amended 2026-10-28 by #3461:** The coordinator may also re-dispatch the same `remediate` judgement at most once per lap as a correction round, in case-v1 and case-v2. The condition is that the judgement's only validation defect is an inadmissible case binding: a non-escalation row binds an `existingCaseId` with a disposition outside that prior case's bindable set. The bindable set is computed by the one predicate the case reconciler uses to admit a disposition change, and every prior case in the context carries it as `bindableDispositions`. The correction round uses the same skill, provider member, mode and context contract, and adds only `bindingCorrections`, which names each refused binding's case reference, case id, proposed disposition and bindable set, under the same serialized ceiling. The refused judgement is discarded, never merged or reconciled. The correction round is independent of the expansion round, so a lap makes at most three judge dispatches, and it charges no kickback. A second invalid judgement stops as today, and the stop names the case, the proposed disposition and the bindable set. The reconciler keeps its own transition check, and the predecessor's transition rules (its D7.3, as widened by the act-to-defer and failed-action retry lanes) are unchanged: a bound `reject` on an action case is still never admitted (adr-2026-09-10-portable-build-review-policy D9 amendment of the same date).
 
+> **Amended 2026-12-24 by #3732:** D2.1 — In both case modes the same judge identifies each proposed repair’s prerequisite case references and gives an evidence-based reason, including for independence. Uncertain work stays held. Validate references within the complete graph. For unchanged review evidence reuse the validated graph when applying operator dispositions. No extra judgement round. Changes in scope or evidence invalidate that preview.
+
 ### D3 — Content action and infrastructure blocking compose without erasure
 
 After complete adjudication and required-effect settlement, transition precedence is:
@@ -95,6 +97,8 @@ actual first-time BUILD route still increments the cumulative convergence bound.
 >   `refute` row (adr-2026-08-29-build-review-remediate-case-adjudication D7.1–D7.3) is a finalized
 >   permitted autonomous outcome for D3.3: it converts nothing about infrastructure, consumes no
 >   semantic kickback, and joins the deferred/rejected/merged set of D3.2.
+
+> **Amended 2026-12-24 by #3732:** D3.5 — For #3732 a repeat remains a stop on that case. Collect all attempted repeats, regressions and exhausted lineages before reserving sibling actions. Link all blocking sources and show the effect of resolving each. On authorized clearance with a resolution in that batch, run independently admitted work, including repairs whose own prerequisites have cleared, before re-halting on another repeat. Keep other cases pending without charge or settlement. No held case can enter BUILD or permit PASS. Ordinary consistency, escalation, effect integrity, regression, retry, coverage and cumulative limits remain binding. Fully resolved cases cause no further repeat halt for that lap. Preserve held attempt evidence across replacement orders. This exception refines only the ordering in D3.4.
 
 ### D4 — Grader confidence and an operator floor suppress a finding before it fails the gate
 
