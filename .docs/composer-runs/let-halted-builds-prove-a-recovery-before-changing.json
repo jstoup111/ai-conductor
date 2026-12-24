@@ -96,11 +96,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:16:54.158Z",
+      "at": "2026-12-24T21:21:15.810Z",
       "artifacts": [
         {
           "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md",
-          "sha256": "229eb836157c60b8aa102e36ebe448760063e3e001d6b3fe3ea1fc4dab405b76"
+          "sha256": "8b023d75de20a13ce557fb734db8b1afdf6f620334ce2e03614b1882fd46ffb4"
         }
       ]
     },
@@ -174,7 +174,7 @@
     "plan": [
       {
         "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md",
-        "sha256": "229eb836157c60b8aa102e36ebe448760063e3e001d6b3fe3ea1fc4dab405b76"
+        "sha256": "8b023d75de20a13ce557fb734db8b1afdf6f620334ce2e03614b1882fd46ffb4"
       }
     ],
     "coherence_check": [
@@ -186,7 +186,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "plan",
     "coherence_check",
     "plan_review"
   ],
@@ -241,7 +240,7 @@
     },
     "plan": {
       "decisions": [
-        "Separate edge checks satisfy the two to five checks per task rule. No change to scope or coverage."
+        "Resolved review concurrency, halt instructions, eligibility and registry findings preserving scope."
       ],
       "openQuestions": []
     },
@@ -261,6 +260,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:21:10.538Z"
+    "at": "2026-12-24T21:21:15.811Z"
   }
 }

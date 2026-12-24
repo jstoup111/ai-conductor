@@ -11,7 +11,7 @@ Deliver one local operation under adr-2026-12-24-task-recovery-rehearsal. Operat
 
 ## Prerequisites
 
-Use scoped RED then GREEN per task and commit its implementation with its tests. Use disposable local Git only for committed proof or publication. Inject all external boundaries and operator identity. No live daemon, network, tmux or provider. Keep existing audit inventories exact for any new access. Tests use deterministic fixtures from the incident shape, no historical checkout. Use the active feature context and refuse a missing child binding.
+Use scoped RED then GREEN per task and commit its implementation with its tests. Use disposable local Git only for committed proof or publication. Inject all external boundaries and operator identity. No live daemon, network, tmux or provider. Keep existing audit inventories exact for any new access. Tests use deterministic fixtures from the incident shape, no historical checkout. Use the active feature context and refuse durable child state or uncertain ownership because stacked replay returns before both eligible halt sites.
 
 ## Tasks
 
@@ -21,7 +21,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Steps:**
 1. In the listed test file establish RED for the checks below using the narrowest owning boundary.
-2. In the engine state store add a validated versioned taskRecovery authority with generation, feature, execution child if any, plan identity, halt binding, consumed candidate digest and application guard. Use atomic store updates and reject conflicting reservations. No replenishment on ordinary reload.
+2. In the engine state store add a validated versioned taskRecovery authority with generation, feature, flat scope, plan identity, halt binding, consumed candidate digest and application guard. Use atomic store updates and reject conflicting reservations. No replenishment on ordinary reload.
 3. Run affected selectors to GREEN and commit.
 
 **Done when:**
@@ -41,11 +41,11 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Steps:**
 1. In the listed test file establish RED for the checks below using the narrowest owning boundary.
-2. At the completed BUILD evidence refusals only, issue one random generation bound into the existing halt body and record it under Task 1 authority. Keep halt persistence primary on error. Require a fully written matching needs-human halt, completed BUILD, current plan and unambiguous execution scope. Never regenerate on reading or resuming a halt. Carry the original verifier source and child scope.
+2. At the completed BUILD evidence refusals only, issue one random generation bound into the existing halt body and record it under Task 1 authority. Keep halt persistence primary on error. Require a fully written matching needs-human halt, completed BUILD, current plan and unambiguous execution scope. Never regenerate on reading or resuming a halt. Carry the original verifier source and flat scope. Replace manual deletion instructions in these eligible halt bodies with ai-conductor halt clear and required feature and rationale. Preserve unrelated instructions.
 3. Run affected selectors to GREEN and commit.
 
 **Done when:**
-- [test] Foreground changed rebase and daemon completed-rebase failure each bind one eligible generation. Re-reading it preserves consumption. Paused rebase, unrelated halt, partial write or stale authority never qualify.
+- [test] Foreground changed rebase and daemon completed-rebase failure each bind one eligible generation. Re-reading it preserves consumption. Paused rebase, unrelated halt, partial write or stale authority never qualify. Both eligible bodies direct authorized halt clearance without manual deletion.
 - [test] An exception during daemon verification still records the completed-rebase refusal and leaves HALT intact.
 
 **Files likely touched:**
@@ -105,11 +105,11 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Steps:**
 1. In the listed test file establish RED for the checks below using the narrowest owning boundary.
-2. Acquire feature dispatch lease from the resolved main root then an exclusive local mutation lock for the halted feature. Use the same mutation exclusion around competing task commands and halt clearance for that feature, without nesting the dispatch lease inside ordinary BUILD. Reuse the feature lease implementation with a disjoint internal lock namespace and strict ownership checks. Fail on contention, release in reverse order in finally. Do not suppress emergency halt publication.
+2. Acquire feature dispatch lease from the resolved main root then an exclusive local mutation lock for the halted feature. Use the same mutation exclusion around competing task commands and halt clearance for that feature, without nesting the dispatch lease inside ordinary BUILD. For the inner mutation lock use the existing marker mutation lock implementation rooted within the feature worktree under .pipeline, including its stale owner recovery and release by original token only. Include done-when accept across its entire read, decision and write. Ordinary task start and done serialize with bounded waiting up to 30 seconds on contention without requiring /proc. Refuse ambiguous stale ownership with an actionable diagnostic, never steal a live lock. Only recovery fails immediately on contention. Release in reverse order in finally. Do not suppress emergency halt publication.
 3. Run affected selectors to GREEN and commit.
 
 **Done when:**
-- [test] Concurrent recovery, task edits, dispatch or clearance cannot race a publication. Ownership uncertainty refuses and a normal dispatched task does not self-deadlock.
+- [test] Concurrent recovery, task edits, dispatch or clearance cannot race a publication. Ownership uncertainty refuses and a normal dispatched task does not self-deadlock. Five concurrent starts succeed, sibling closes preserve both rows and done-when accept cannot overwrite a correction.
 - [test] Injected acquisition failure on the second lock releases the first lock without touching the row.
 
 **Files likely touched:**
@@ -117,6 +117,8 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 - src/conductor/src/engine/task-cli.ts
 - src/conductor/src/engine/halt-clear-cli.ts
 - src/conductor/src/engine/task-recovery-state.ts
+- src/conductor/src/engine/done-when-accept-cli.ts
+- src/conductor/test/engine/task-cli.test.ts
 - src/conductor/test/engine/task-recovery-5.test.ts
 
 **Dependencies:** Task 4
@@ -127,7 +129,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Steps:**
 1. In the listed test file establish RED for the checks below using the narrowest owning boundary.
-2. Capture immutable inputs under exclusion before trial and compare fresh reads before publication. Include operator authority, feature and child cursor, generation and HALT bytes/class, HEAD, active plan and stories, indexed citations, row file, obligations, judgement and decision state. Exclude only this operation’s own reservation metadata. Resolve regular contained paths and reject symlinks. Reprepare against fresh inputs and require identical proposed bytes within the same one-candidate attempt.
+2. Capture immutable inputs under exclusion before trial and compare fresh reads before publication. Include operator authority, feature and absence of a child cursor, generation and HALT bytes/class, HEAD, active plan and stories, indexed citations, row file, obligations, judgement and decision state. Exclude only this operation’s own reservation metadata. Resolve regular contained paths and reject symlinks. Reprepare against fresh inputs and require identical proposed bytes within the same one-candidate attempt.
 3. Run affected selectors to GREEN and commit.
 
 **Done when:**
@@ -168,11 +170,11 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Steps:**
 1. In the listed test file establish RED for the checks below using the narrowest owning boundary.
-2. Reuse makeRekickBuildPreVerify for flat re-kick and extract the foreground post-rebase BUILD evaluation for matching foreground or child scope. Supply the same plan, execution child and routed round, completion inputs and spent nudge flag to checkStepCompletion. Fail closed on missing context. Run after publication and again under exclusion at halt clear whenever application was possible, before any clear side effects. Preserve other guards and normal task seeding. Never clear as part of recovery.
+2. Reuse makeRekickBuildPreVerify for flat re-kick and extract the foreground post-rebase BUILD evaluation for the original foreground scope. Both eligible producers are flat. Refuse durable child state. Supply the same plan, feature, completion inputs and spent nudge flag to checkStepCompletion. Fail closed on missing context. Run after publication and again under exclusion at halt clear whenever application was possible, before any clear side effects. Preserve other guards and normal task seeding. Never clear as part of recovery.
 3. Run affected selectors to GREEN and commit.
 
 **Done when:**
-- [test] The original live BUILD gate runs after publication in flat and child scope and success leaves HALT until ordinary authorized clearance.
+- [test] The original live BUILD gate runs after publication from both eligible flat producers and success leaves HALT until ordinary authorized clearance.
 - [test] Failure, exception or uncertain application keeps the feature halted on clearance until fresh gate success. Changed evidence after a pass is rechecked. Unrelated halt clearance is unchanged.
 
 **Files likely touched:**
@@ -191,7 +193,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Steps:**
 1. In the listed test file establish RED for the checks below using the narrowest owning boundary.
-2. Use one proposed task_recovery event variant with feature, execution scope, generation, task, operator, bounded reference and reason, phase, trial result and gate disposition including not-run and unknown. Register sinks exhaustively. Follow halt-clear emission with EventPersister and emitOrThrow. Persist intent before trial and application intent before rename. Fail closed on emission errors. Keep raw proof content and secrets out of events.
+2. Use one proposed task_recovery event variant with feature, execution scope, generation, task, operator, bounded reference and reason, phase, trial result and gate disposition including not-run and unknown. Register persistence and audit mapping, pinned inventory, classification and fixtures exhaustively. Follow halt-clear emission with EventPersister and emitOrThrow. Persist intent before trial and application intent before rename. Fail closed on emission errors. Keep raw proof content and secrets out of events.
 3. Run affected selectors to GREEN and commit.
 
 **Done when:**
@@ -203,6 +205,9 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 - src/conductor/src/engine/event-sinks.ts
 - src/conductor/src/engine/task-recovery-events.ts
 - src/conductor/src/engine/event-persister.ts
+- src/conductor/src/engine/audit-trail.ts
+- src/conductor/test/engine/event-sinks.test.ts
+- src/conductor/test/integration/audit-trail-completeness.integration.test.ts
 - src/conductor/test/engine/task-recovery-9.test.ts
 
 **Dependencies:** Task 8
@@ -235,7 +240,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 
 **Steps:**
 1. In the listed test file establish RED for the checks below using the narrowest owning boundary.
-2. Declare recover-task in createProgram and the pre-dispatch registry with matching detector and index dispatch. Require --feature, --task, repeated --done-when n=test:path::title, --rationale and --apply-if-verified. Use the local TTY, machine operator, feature lookup and rationale checks from halt clear. Reject duplicate flags except distinct indices. Wire the ordered flow below. Update README, CLI reference and recovery runbook with eligibility, example, one-use and interruption behavior and manual clearance.
+2. Declare recover-task as visible in top-level help, update the visible command inventory in test/cli/index.test.ts and wire it in createProgram and the pre-dispatch registry with matching detector and index dispatch. Require --feature, --task, repeated --done-when n=test:path::title, --rationale and --apply-if-verified. Use the local TTY, machine operator, feature lookup and rationale checks from halt clear. Reject duplicate flags except distinct indices. Wire the ordered flow below. Update README, CLI reference and recovery runbook with eligibility, example, one-use and interruption behavior and manual clearance.
 3. Run affected selectors to GREEN and commit.
 
 **Done when:**
@@ -250,6 +255,7 @@ Use scoped RED then GREEN per task and commit its implementation with its tests.
 - src/conductor/src/engine/task-recovery-cli.ts
 - src/conductor/src/engine/task-recovery.ts
 - src/conductor/src/engine/halt-clear-cli.ts
+- src/conductor/test/cli/index.test.ts
 - src/conductor/test/engine/task-recovery-11.test.ts
 - README.md
 - docs/reference/cli.md
@@ -271,7 +277,7 @@ Task 2 owns halt issuance on both rebase paths. Task 3 owns ordinary task-close 
 | Story 2 negative: Given the original missing marker, an open obligation or a missing required judgement, when the trial runs, then it names the failed check without changing tasks, branches, approvals or external systems. | 4 | "[test] The missing marker, open obligation or missing required judgement identifies the failed check and leaves tasks, branches, approvals and external systems unchanged. Missing test, stale start, ambiguous scope, pending decision or waiver also refuses." | diff-local |
 | Story 3 happy: Given a passing trial with unchanged authority and inputs, when the engine publishes the correction, then only the approved task record changes once. | 7 | "[test] An unchanged passing proposal changes only the approved task record once. Competing calls and restart before or after rename never repeat publication. Injected write failure leaves original bytes intact." | diff-local |
 | Story 3 negative: Given a changed revision or relevant evidence after preparation, when publication is attempted, then the proposal expires with no task write. | 6 | "[test] A changed revision or relevant evidence after preparation expires the proposal with no task write. Test each binding including operator revocation, plan, stories, cursor, status, approvals, replaced halt and unreadable proof." | diff-local |
-| Story 4 happy: Given a published correction and passing original live gate, when verification finishes, then the feature remains halted until normal operator clearance. | 8 | "[test] The original live BUILD gate runs after publication in flat and child scope and success leaves HALT until ordinary authorized clearance." | diff-local |
+| Story 4 happy: Given a published correction and passing original live gate, when verification finishes, then the feature remains halted until normal operator clearance. | 8 | "[test] The original live BUILD gate runs after publication from both eligible flat producers and success leaves HALT until ordinary authorized clearance." | diff-local |
 | Story 4 negative: Given an applied correction and failing or uncertain live gate, when clearance is requested, then the feature stays halted until that gate passes. | 8 | "[test] Failure, exception or uncertain application keeps the feature halted on clearance until fresh gate success. Changed evidence after a pass is rechecked. Unrelated halt clearance is unchanged." | diff-local |
 | Story 5 happy: Given a completed attempt, when the operator reads ordinary feature history, then it shows the task, evidence reference, trial result and whether the gate advanced. | 9 | "[test] Ordinary feature history shows the task, evidence reference, trial result and whether the gate advanced for pass, refusal and live failure. Missing intent persistence prevents the corresponding action." | diff-local |
 | Story 5 negative: Given interruption during rehearsal, when the operator next accesses recovery, then history identifies the incomplete check and the attempt stays spent with tasks, branches, approvals and external systems unchanged. | 10 | "[test] Interruption during rehearsal is identified by incomplete check in history on next access, with the attempt spent and tasks, branches, approvals and external systems unchanged. A crash near publication only rechecks, never reapplies. Failed reconciliation stays blocked." | diff-local |
