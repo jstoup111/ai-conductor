@@ -27,6 +27,18 @@
           "sha256": "77f5d3fc94fbdb13ed5fd26160a5033e28edcc07502795b58a3c35762c48e222"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:09:22.321Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
+          "sha256": "9997417e32809f95e8afdb4a448ce2d006785bdf1e90ef438514e60ef0096e35"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/let-halted-builds-prove-a-recovery-before-changing.md",
         "sha256": "77f5d3fc94fbdb13ed5fd26160a5033e28edcc07502795b58a3c35762c48e222"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
+        "sha256": "9997417e32809f95e8afdb4a448ce2d006785bdf1e90ef438514e60ef0096e35"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "M for one local recovery operation across existing gates."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "FR-1 through FR-5 capture isolated trial, refusal, one application, live verification and history."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:08:47.546Z"
+    "at": "2026-12-24T21:09:22.321Z"
   }
 }
