@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "reject-commits-that-stage-memory-or-pipeline-paths",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T20:59:31.344Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "367acdf165b29bde5466ef2779ff044d95aa579382b3b99f6b7f408d5a521335"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-24T20:59:31.345Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Operator selected full registered checkout coverage, including ordinary, prepared, operator and direct skill commits, preserving existing checks and explicit bookkeeping exemptions. Product track."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "367acdf165b29bde5466ef2779ff044d95aa579382b3b99f6b7f408d5a521335"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-24T20:59:31.345Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3708"
+}
