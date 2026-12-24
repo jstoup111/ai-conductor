@@ -103,6 +103,18 @@
           "sha256": "4776b7b99064665562a80c8504c2fa08c0a8d69a976d5f7c26105d83d31f4608"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:08:41.323Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/reject-commits-that-stage-memory-or-pipeline-paths.md",
+          "sha256": "cc5a8cf1cc7c97cce03491b60019882a3d78e138f53215ed525998b9d1c05033"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -156,6 +168,12 @@
       {
         "path": ".docs/plans/reject-commits-that-stage-memory-or-pipeline-paths.md",
         "sha256": "4776b7b99064665562a80c8504c2fa08c0a8d69a976d5f7c26105d83d31f4608"
+      }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/reject-commits-that-stage-memory-or-pipeline-paths.md",
+        "sha256": "cc5a8cf1cc7c97cce03491b60019882a3d78e138f53215ed525998b9d1c05033"
       }
     ]
   },
@@ -214,11 +232,17 @@
         "13 tasks in one plan, protected-target scan clean. Independent coverage review accepted all 19 criterion claims."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Three outcomes, six requirements, six stories, five decisions, 13 tasks and 19 achievable criteria mapped with no waiver."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:08:08.343Z"
+    "at": "2026-12-24T21:08:41.323Z"
   }
 }
