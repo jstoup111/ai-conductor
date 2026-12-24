@@ -29,18 +29,22 @@ async function git(...args: string[]): Promise<string> {
 }
 
 async function seal(positions: readonly number[]): Promise<void> {
-  await writeSliceTopologyFixture(repository, {
-    version: 1,
-    slug: 'demo',
-    runId: 'stack-guard',
-    status: 'done',
-    entries: [],
-    sliceMembership: {
-      taskSlices: Object.fromEntries(positions.map((position) => [String(position), position])),
-      titles: positions.map((position) => `Child ${position}`),
+  await writeSliceTopologyFixture(
+    repository,
+    {
+      version: 1,
+      slug: 'demo',
+      runId: 'stack-guard',
+      status: 'done',
+      entries: [],
+      sliceMembership: {
+        taskSlices: Object.fromEntries(positions.map((position) => [String(position), position])),
+        titles: positions.map((position) => `Child ${position}`),
+      },
+      storyOwnership: Object.fromEntries(positions.map((position) => [`S${position}`, position])),
     },
-    storyOwnership: Object.fromEntries(positions.map((position) => [`S${position}`, position])),
-  }, envelopeFilesystem);
+    envelopeFilesystem,
+  );
 }
 
 async function writeSentinel(): Promise<void> {
@@ -93,7 +97,14 @@ async function writeLeafWork(kind: 'active' | 'deferred'): Promise<void> {
     receipt: emptyUnsettledReceipt(),
     outbox: [],
     ...(kind === 'active'
-      ? { entry: { host: childOne, owner: childOne, pinnedBase: base as never, tree: (await git('rev-parse', 'HEAD^{tree}')) as never } }
+      ? {
+          entry: {
+            host: childOne,
+            owner: childOne,
+            pinnedBase: base as never,
+            tree: (await git('rev-parse', 'HEAD^{tree}')) as never,
+          },
+        }
       : { deferred: { [childOne]: { host: childOne, owner: childOne, base: base as never, tip: tip as never } } }),
   };
   const written = await writeRouteRecord(repository, stored, record);
@@ -121,16 +132,18 @@ describe('resumeRebaseFirst stacked-region guard', () => {
         if (event.type === 'restack_refused') reasons.push(event.reason);
       });
 
-      await expect(resumeRebaseFirst({
-        worktreePath: repository,
-        localBase: 'main',
-        events,
-        ranManualTest: false,
-        slug: 'demo',
-        performRebase: async () => {
-          throw new Error('deferred stacked refresh must not rebase');
-        },
-      })).resolves.toBe('skipped');
+      await expect(
+        resumeRebaseFirst({
+          worktreePath: repository,
+          localBase: 'main',
+          events,
+          ranManualTest: false,
+          slug: 'demo',
+          performRebase: async () => {
+            throw new Error('deferred stacked refresh must not rebase');
+          },
+        }),
+      ).resolves.toBe('skipped');
 
       await expect(readFile(join(repository, REKICK_SENTINEL), 'utf8')).resolves.toBe('rekick\n');
       expect(reasons).toEqual(['deferred-base-refresh']);
@@ -147,17 +160,19 @@ describe('resumeRebaseFirst stacked-region guard', () => {
     });
     let rebaseCalls = 0;
 
-    await expect(resumeRebaseFirst({
-      worktreePath: repository,
-      localBase: 'main',
-      events,
-      ranManualTest: false,
-      slug: 'demo',
-      performRebase: async () => {
-        rebaseCalls += 1;
-        throw new Error('intermediate child must never rebase');
-      },
-    })).resolves.toBe('rebased');
+    await expect(
+      resumeRebaseFirst({
+        worktreePath: repository,
+        localBase: 'main',
+        events,
+        ranManualTest: false,
+        slug: 'demo',
+        performRebase: async () => {
+          rebaseCalls += 1;
+          throw new Error('intermediate child must never rebase');
+        },
+      }),
+    ).resolves.toBe('rebased');
 
     expect(rebaseCalls).toBe(0);
     expect(skipped).toEqual([]);
@@ -177,17 +192,23 @@ describe('resumeRebaseFirst stacked-region guard', () => {
     await writeSentinel();
     const events = new ConductorEventEmitter();
     const skipped: unknown[] = [];
-    events.on('rebase_skipped_for_stack', (event) => { skipped.push(event); });
+    events.on('rebase_skipped_for_stack', (event) => {
+      skipped.push(event);
+    });
 
-    await expect(resumeRebaseFirst({
-      worktreePath: repository,
-      localBase: 'main',
-      events,
-      ranManualTest: false,
-      slug: 'demo',
-    })).resolves.toBe('rebased');
+    await expect(
+      resumeRebaseFirst({
+        worktreePath: repository,
+        localBase: 'main',
+        events,
+        ranManualTest: false,
+        slug: 'demo',
+      }),
+    ).resolves.toBe('rebased');
 
-    await expect(execFile('git', ['-C', repository, 'merge-base', '--is-ancestor', baseTip, 'feat/daemon-demo'])).resolves.toBeDefined();
+    await expect(
+      execFile('git', ['-C', repository, 'merge-base', '--is-ancestor', baseTip, 'feat/daemon-demo']),
+    ).resolves.toBeDefined();
     expect(await git('rev-parse', 'feat/c1/demo')).not.toBe(childOneBefore);
     expect(await git('rev-parse', 'feat/c2/demo')).not.toBe(childTwoBefore);
     expect(skipped).toEqual([]);
@@ -204,20 +225,24 @@ describe('resumeRebaseFirst stacked-region guard', () => {
     await writeSentinel();
     const events = new ConductorEventEmitter();
     const skipped: unknown[] = [];
-    events.on('rebase_skipped_for_stack', (event) => { skipped.push(event); });
+    events.on('rebase_skipped_for_stack', (event) => {
+      skipped.push(event);
+    });
     let rebaseCalls = 0;
 
-    await expect(resumeRebaseFirst({
-      worktreePath: repository,
-      localBase: 'main',
-      events,
-      ranManualTest: false,
-      slug: 'plain',
-      performRebase: async () => {
-        rebaseCalls += 1;
-        return { kind: 'noop' };
-      },
-    })).resolves.toBe('rebased');
+    await expect(
+      resumeRebaseFirst({
+        worktreePath: repository,
+        localBase: 'main',
+        events,
+        ranManualTest: false,
+        slug: 'plain',
+        performRebase: async () => {
+          rebaseCalls += 1;
+          return { kind: 'noop' };
+        },
+      }),
+    ).resolves.toBe('rebased');
 
     expect(rebaseCalls).toBe(1);
     expect(skipped).toEqual([]);
