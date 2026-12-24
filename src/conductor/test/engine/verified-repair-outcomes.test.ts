@@ -850,8 +850,9 @@ describe('verified repair outcomes', () => {
     }
   });
 
-  // Covers: task:rem-as-built-R16-4. This intentionally reaches the auto-mode
-  // validation-group join instead of calling its shared recorder directly.
+  // Covers: task:rem-as-built-R16-4
+  // This intentionally reaches the auto-mode validation-group join instead of
+  // calling its shared recorder directly.
   it('records the matching verified-repair outcome when the validation group completes', async () => {
     const fixture = await prepareConductorSettlementRoot();
     try {
