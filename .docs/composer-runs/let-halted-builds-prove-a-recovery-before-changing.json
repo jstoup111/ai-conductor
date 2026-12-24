@@ -84,7 +84,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-24T21:11:57.404Z",
+      "at": "2026-12-24T21:21:10.538Z",
       "artifacts": [
         {
           "path": ".docs/conflicts/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md",
@@ -186,7 +186,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "conflict_check",
     "plan",
     "coherence_check",
     "plan_review"
@@ -236,7 +235,7 @@
     },
     "conflict_check": {
       "decisions": [
-        "Clean bidirectional review. Preserve approvals, existing halt guards, original verifier and one attempt."
+        "Reconfirmed existing task writers, concurrent BUILD and halt clear guards."
       ],
       "openQuestions": []
     },
@@ -262,6 +261,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:21:05.554Z"
+    "at": "2026-12-24T21:21:10.538Z"
   }
 }
