@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "resolving-a-build-review-case-re-halts-on-the-next",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T12:58:33.882Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/resolving-a-build-review-case-re-halts-on-the-next.md",
+          "sha256": "b7091840ab00616f95d58c70543c77f1401c0834ed96d17ad38ecf0db56e2fcc"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-24T12:58:33.882Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Product track and option A approved for #3732. Keep caps and unresolved stops."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/resolving-a-build-review-case-re-halts-on-the-next.md",
+        "sha256": "b7091840ab00616f95d58c70543c77f1401c0834ed96d17ad38ecf0db56e2fcc"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-24T12:58:33.882Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3732"
+}
