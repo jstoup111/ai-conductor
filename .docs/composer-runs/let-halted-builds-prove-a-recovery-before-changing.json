@@ -103,6 +103,18 @@
           "sha256": "e51035110905b0cd4388cbde3ed15a9ce5ef1d42b66f77b1c138ff75f78c0911"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-24T21:13:44.602Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md",
+          "sha256": "1af26c1ca150e0a4587e76ef37ec792f9556000a610c530165a1b70f285b159a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -156,6 +168,12 @@
       {
         "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md",
         "sha256": "e51035110905b0cd4388cbde3ed15a9ce5ef1d42b66f77b1c138ff75f78c0911"
+      }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md",
+        "sha256": "1af26c1ca150e0a4587e76ef37ec792f9556000a610c530165a1b70f285b159a"
       }
     ]
   },
@@ -214,11 +232,17 @@
         "Eleven tasks cover all ten scenarios and four ADR decisions. No operator interaction in BUILD or SHIP."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Five intake outcomes, five FRs, five stories, eleven tasks and four ADR decisions mapped."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-24T21:13:21.973Z"
+    "at": "2026-12-24T21:13:44.602Z"
   }
 }
