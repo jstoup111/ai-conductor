@@ -256,6 +256,28 @@ describe('as-built verdict contract', () => {
     });
   });
 
+  it('rejects a BLOCKED verdict with no blocking finding as an incomplete review, not a verdict', () => {
+    // Shape observed from Codex on execute-routed-late-gate-repairs-on-the-stack-leaf and
+    // run-command-backed-custom-steps-before-the-build-p (#3887): a review that could not
+    // complete its obligations reported BLOCKED with nothing to repair.
+    expect(
+      validateAsBuiltVerdict({
+        version: AS_BUILT_VERDICT_CONTRACT_VERSION,
+        verdict: 'BLOCKED',
+        reachability: [],
+        driftNotes: [],
+        findings: [],
+        violations: 'Review incomplete: the remaining assigned obligations have not been verified.',
+        resolution: 'Complete the read-only review of all assigned obligations before accepting this gate.',
+      }),
+    ).toEqual({
+      ok: false,
+      field: 'findings',
+      requirement:
+        'BLOCKED requires at least one blocking finding; a review that has not verified its obligations is incomplete, not BLOCKED',
+    });
+  });
+
   // Covers: task:12
   it('rejects a provider-supplied finding id as an unsupported schema field', () => {
     expect(
