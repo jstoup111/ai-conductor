@@ -158,6 +158,15 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         retained: false,
       });
     }
+    if (options.expectedBase !== undefined && scope.base !== options.expectedBase) {
+      return settle({
+        kind: 'failed',
+        name: entry.name,
+        reason: 'feature scope changed before command start',
+        output: '',
+        retained: false,
+      });
+    }
     const expectedHead = await git(options.projectRoot, ['rev-parse', '--verify', 'HEAD']);
     const branch = await git(options.projectRoot, ['branch', '--show-current']);
     if (branch.exitCode !== 0 || !branch.stdout || expectedHead.exitCode !== 0 || !expectedHead.stdout) {
@@ -239,6 +248,26 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
           retained: true,
         });
       }
+      const resolvedAfter = await resolveBuildCommandScope(
+        async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
+        options.child === undefined
+          ? {}
+          : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
+      );
+      if (
+        resolvedAfter === undefined ||
+        (options.expectedBase !== undefined && resolvedAfter.base !== options.expectedBase) ||
+        resolvedAfter.base !== scope.base
+      ) {
+        const released = await release(options.guardPath, owner, claimed.record);
+        return settle({
+          kind: 'failed',
+          name: entry.name,
+          reason: 'feature scope changed during command execution',
+          output: '',
+          retained: !released,
+        });
+      }
       const outcome: BuildCommandOutcome = { kind: 'unchanged', name: entry.name };
       if (!(await release(options.guardPath, owner, claimed.record)))
         return settle({
@@ -286,6 +315,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     );
     if (
       resolvedAfter === undefined ||
+      (options.expectedBase !== undefined && resolvedAfter.base !== options.expectedBase) ||
       resolvedAfter.base !== scope.base ||
       resolvedAfter.paths.length !== scope.paths.length ||
       resolvedAfter.paths.some((path, index) => path !== scope.paths[index])
