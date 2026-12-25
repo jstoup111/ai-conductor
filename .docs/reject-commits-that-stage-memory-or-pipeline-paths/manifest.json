@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "slug": "reject-commits-that-stage-memory-or-pipeline-paths",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-24-runtime-path-commit-guard.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-24-reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/reject-commits-that-stage-memory-or-pipeline-paths.md"
+    }
+  ]
+}
