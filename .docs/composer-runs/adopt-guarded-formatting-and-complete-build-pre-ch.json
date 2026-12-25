@@ -87,6 +87,18 @@
           "sha256": "3c0122fbbd4a2f04c5378f342cbc3a2bb77537f2928ead94ee5fb1bc78e8b8f7"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:51:48.101Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "e5d74e2cfeae9f4e0b46c5150f9815c2fe1efb339b6e0a323ff21ae32b49d67a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -130,6 +142,12 @@
       {
         "path": ".docs/conflicts/adopt-guarded-formatting-and-complete-build-pre-ch.md",
         "sha256": "3c0122fbbd4a2f04c5378f342cbc3a2bb77537f2928ead94ee5fb1bc78e8b8f7"
+      }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "e5d74e2cfeae9f4e0b46c5150f9815c2fe1efb339b6e0a323ff21ae32b49d67a"
       }
     ]
   },
@@ -182,11 +200,17 @@
         "Clean overlap scan for existing guarded commands, formatting and aggregate checks."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Six tasks cover ten criteria. Shared wiring precedes repository adoption. Protected-target gate passed."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:50:07.616Z"
+    "at": "2026-12-25T13:51:48.101Z"
   }
 }
