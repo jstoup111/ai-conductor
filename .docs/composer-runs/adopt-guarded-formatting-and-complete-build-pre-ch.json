@@ -104,7 +104,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T13:55:02.832Z",
+      "at": "2026-12-25T13:59:19.397Z",
       "artifacts": [
         {
           "path": ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md",
@@ -178,7 +178,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "coherence_check",
     "plan_review"
   ],
   "ownerHistory": [
@@ -238,7 +237,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "Updated all story, task and criterion references to the corrected implementation order."
+        "All existing criterion evidence quotes remain exact and supported. Four checks add no new outcomes."
       ],
       "openQuestions": []
     },
@@ -252,6 +251,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:59:12.712Z"
+    "at": "2026-12-25T13:59:19.397Z"
   }
 }
