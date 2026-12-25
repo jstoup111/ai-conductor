@@ -9,6 +9,7 @@ import {
 import type { ChildId } from './child-context.js';
 import { createEngineStateStore } from './engine-state-store.js';
 import type { ResolvedBuildReviewConfig } from './resolved-config.js';
+import type { BuildReviewSeverity } from './build-review-domain.js';
 
 /**
  * Per-rubric blocking-lap budget for build_review
@@ -40,14 +41,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Positive per-rubric limits; a rubric without an entry is unlimited. */
 export function buildReviewBlockingLapLimits(
   config: Pick<ResolvedBuildReviewConfig, 'catalog' | 'rubrics'>,
-): Partial<Record<string, number>> {
+): Partial<Record<string, { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>> {
   const policies = [
-    ...Object.entries(config.rubrics).map(([id, policy]) => [id, policy.max_blocking_laps] as const),
+    ...Object.entries(config.rubrics).map(([id, policy]) => [id, policy] as const),
     ...config.catalog
       .filter((entry) => entry.kind === 'custom')
-      .map((entry) => [entry.id, entry.policy.max_blocking_laps] as const),
+      .map((entry) => [entry.id, entry.policy] as const),
   ];
-  return Object.fromEntries(policies.flatMap(([id, limit]) => (limit === undefined ? [] : [[id, limit]])));
+  return Object.fromEntries(
+    policies.flatMap(([id, policy]) =>
+      policy.max_blocking_laps === undefined
+        ? []
+        : [[id, { limit: policy.max_blocking_laps, postLimitMinSeverity: policy.post_limit_min_severity ?? 'critical' }]],
+    ),
+  );
 }
 
 function parseScope(value: unknown): BuildReviewBlockingLaps {
@@ -79,15 +86,18 @@ export async function readBuildReviewBlockingLaps(
  * current lap is excluded so re-evaluating one lap never limits itself.
  */
 export function lapLimitedBuildReviewRubrics(input: {
-  readonly limits: Partial<Record<string, number>>;
+  readonly limits: Partial<Record<string, number | { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>>;
   readonly laps: BuildReviewBlockingLaps;
   readonly lapId: string;
 }): BuildReviewBlockingLapLimit[] {
   return Object.entries(input.limits)
-    .flatMap(([rubric, limit]) => {
-      if (limit === undefined) return [];
+    .flatMap(([rubric, configured]) => {
+      if (configured === undefined) return [];
+      const limit = typeof configured === 'number' ? configured : configured.limit;
       const blockingLaps = new Set((input.laps[rubric] ?? []).filter((lap) => lap !== input.lapId)).size;
-      return blockingLaps >= limit ? [{ rubric, blockingLaps, limit }] : [];
+      return blockingLaps >= limit
+        ? [{ rubric, blockingLaps, limit, ...(typeof configured === 'number' ? {} : { postLimitMinSeverity: configured.postLimitMinSeverity }) }]
+        : [];
     })
     .sort((left, right) => left.rubric.localeCompare(right.rubric));
 }
