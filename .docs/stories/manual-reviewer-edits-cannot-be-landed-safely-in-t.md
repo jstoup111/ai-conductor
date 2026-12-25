@@ -40,7 +40,7 @@ As an operator or agent with a reviewer's change for a closed child, I want one 
 - Given a landing on child 1 that crashed after its marker transaction and before the worktree switched, when the operator re-runs the same `stack land --child 1` command, then it completes the switch, the entry pin and the restage once each, exits 0, and the feature still has exactly one open route record.
 
 #### Negative Paths
-- Given the three-child stack with an active publication record, when the operator runs `stack land --child 1`, then it exits non-zero naming `published-stack` and #3268, and no ref, park marker or state file changes.
+- Given the three-child stack with an active publication record and a closed PR, when the operator runs `stack land --child 1`, then it exits non-zero naming the closed member and #3268, and no ref, park marker or state file changes.
 - Given the three-child stack, when the operator runs `stack land --child 3`, then it exits non-zero naming child 3 as the leaf; and when the operator names a position the plan does not declare, then it exits non-zero naming the declared positions `1`, `2` and `3`.
 - Given a flat feature, when the operator runs `stack land --child 1`, then it exits non-zero naming the feature as not stacked, and no routing ref or lease is read or written.
 - Given the three-child stack with `stacked_prs.route_whole_feature_fixes: false`, when the operator runs `stack land --child 1`, then it exits non-zero naming that setting.
@@ -189,7 +189,7 @@ As an operator, I want a commit made directly on a closed child's branch, outsid
 
 #### Negative Paths
 - Given an open `audit` round hosted on child 1 and an unstamped commit on `feat/c2/demo` made from another checkout, when the routed exit runs, then it halts `needs-human` with reason `unlanded-closed-child-commits` naming child 2, and runs no restack.
-- Given the three-child stack with an active publication record and a raw commit past child 1's closure, when the preflight runs, then it halts `needs-human` with the shipped `published-stack` reason naming child 1, and writes no `unlanded-closed-child-commits` halt.
+- Given the three-child stack with an intact active publication record and an eligible raw commit past child 1's closure, when the preflight runs, then it halts `needs-human` with a `stack land` instruction naming child 1, and writes no `unlanded-closed-child-commits` halt.
 - Given the three-child stack whose `feat/c1/demo` carries only a commit that changes `.docs/halted/demo.md`, when the preflight runs, then it reports no unlanded commit and does not halt.
 - Given an `unlanded-closed-child-commits` HALT naming child 1, when the operator opens the printed landing, then the command clears that HALT; and when the HALT names children 1 and 2 and the operator lands child 1 without carrying 2, then the command refuses and the HALT stays.
 

@@ -44,7 +44,7 @@ Terms used below:
 
 Delivered elsewhere:
 - #3267: `bundled` and `Stack-Child:` contracts;
-- #3268: `stack adopt`, refresh of a published stack, and server-side rebase acceptance;
+- #3268: `stack adopt`, recovery of a partially merged stack, and server-side rebase acceptance;
 - #3269: routed-fix PR comments;
 - #3270: red intermediate CI surfacing.
 
@@ -268,7 +268,7 @@ As an operator, I want to see when a lower member is merged, closed or reverted 
 - [ ] Sweep tests assert one event per member state transition across repeated sweeps, with persister de-duplication by `eventId`.
 - [ ] Each new event type has a row in the event-sinks registry, and a test asserts its `child` field is present only when it names one member.
 
-## Story 10: A published stack is frozen against engine rewrites, and a mismatch halts once
+## Story 10: A published stack is protected against unauthorized rewrites, and a mismatch halts once
 
 **Requirement:** Scope outcomes 5 and 8; ADR decision 11
 
@@ -278,7 +278,7 @@ As an operator, I want the engine never to overwrite a published stack that GitH
 
 #### Happy Path
 - Given the record has members, when the FINISH `rebase` step or the re-kick base refresh would restack `demo`, then it refuses with `restack_refused` reason `published-stack`, moves no ref, and continues: FINISH proceeds to its next step and re-kick retries its gate on the current base.
-- Given the record has members and a commit was added past child 1's closure, when the stack preflight would run a `feature-repair` restack, then it refuses with `published-stack`, moves no ref, and the feature halts `needs-human` naming position 1.
+- Given routing is disabled, the record has members and a commit was added past child 1's closure, when the stack preflight would run a `feature-repair` restack, then it refuses with `published-stack`, moves no ref, and the feature halts `needs-human` naming position 1.
 - Given the record has members and #500's CI is red, when the sweep evaluates ci-fix for `demo`, then ci-fix is ineligible and escalates as autoresolve does for a stacked feature.
 - Given every member's remote tip equals its recorded pushed tip, when an engine push to `feat/daemon-demo` fast-forwards the recorded tip, then the push proceeds with an explicit expected-SHA lease and records the new tip.
 - Given a push to `feat/c1/demo` succeeded remotely but crashed before its tip was recorded, when the guard runs on the next push, then it first adopts the outstanding push intent and then compares tips, without halting.
@@ -286,10 +286,10 @@ As an operator, I want the engine never to overwrite a published stack that GitH
 #### Negative Paths
 - Given GitHub rebased #c3 and #500 server-side after #c1 merged, when FINISH publication attempts any push or retarget to `demo`, then the guard refuses, the feature halts with class `stack-tip-diverged` naming positions 3 and 5, and `stack_tip_diverged` is emitted.
 - Given a `stack-tip-diverged` halt exists, when the daemon re-kick sweep runs, then the feature is skipped and not re-dispatched.
-- Given every remote tip matches, when an engine push to a member would rewrite history so the recorded tip is not an ancestor of the source, then the push is refused and the remote branch is unchanged.
+- Given every remote tip matches but FINISH has no routed refresh authorization, when an engine push to a member would rewrite history so the recorded tip is not an ancestor of the source, then the push is refused and the remote branch is unchanged.
 - Given remote tips do not match, when a halt-record push targets the leaf, then the push is skipped, `halt_record_push_failed` is emitted with reason `stack-tip-mismatch`, the record keeps its may-be-ahead-of-the-remote note, and no further halt is written.
 - Given remote tips do not match, when the post-finish shipped-record refresh would push the leaf, then the push is skipped and logged, and the local commit is kept.
-- Given the record has members, when a leaf gate admits a fix that would open a routed round, then route admission refuses it naming `published-stack`, and no route record is created.
+- Given the record has members but a member is closed, when a leaf gate admits a fix that would open a routed round, then route admission refuses it naming the member and #3268, and no route record is created.
 - Given remote tips do not match, when an agent pushes to `feat/daemon-demo` through `conduct github-operation`, then the push is refused with a reason naming the stack tip mismatch.
 - Given the operator merged the remaining members after a partial merge, when the sweep reads the stack, then no halt is written, because reads never halt.
 
