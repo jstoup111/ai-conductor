@@ -39,6 +39,18 @@
           "sha256": "daf69b61eb1642f02de2945aa3a046c997a9799b42c70889f0ecfa9b0740b2a5"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:48:17.835Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "3e8def9f765a79970f05e4373c2ce7fb590b3c17ae7d32a3ff573ff8598ae4b6"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/2026-12-25-adopt-guarded-formatting-and-complete-build-pre-ch.md",
         "sha256": "daf69b61eb1642f02de2945aa3a046c997a9799b42c70889f0ecfa9b0740b2a5"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "3e8def9f765a79970f05e4373c2ce7fb590b3c17ae7d32a3ff573ff8598ae4b6"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Approved product scope FR-1 through FR-5."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Sequence preserves guards and separates parse rejection from failed command execution."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:47:45.371Z"
+    "at": "2026-12-25T13:48:17.835Z"
   }
 }
