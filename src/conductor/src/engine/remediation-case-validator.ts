@@ -15,6 +15,9 @@ export type RemediationCaseGraphRejection =
   | 'missing-source'
   | 'operator-owned-carried-source-outcome'
   | 'unknown-case-reference'
+  | 'unknown-prerequisite-case'
+  | 'self-referential-prerequisite'
+  | 'cyclic-prerequisite-case'
   | 'duplicate-case-reference'
   | 'contradictory-case-disposition'
   | 'contradictory-source-outcome'
@@ -373,6 +376,40 @@ function validateConsistency(
 }
 
 /**
+ * Prerequisites are a graph over this judgement's proposed cases, not durable
+ * case ids. Validate it before source reconciliation so a malformed provider
+ * graph cannot reserve an effect or publish a work order.
+ */
+function validatePrerequisiteGraph(
+  casesByRef: ReadonlyMap<string, RemediationCaseRow>,
+): 'unknown-prerequisite-case' | 'self-referential-prerequisite' | 'cyclic-prerequisite-case' | undefined {
+  const prerequisites = new Map<string, readonly string[]>();
+  for (const [caseRef, caseRow] of casesByRef) {
+    const required = caseRow.effect.kind === 'action'
+      ? caseRow.effect.tasks.flatMap((task) => (Array.isArray(task.requiresCases) ? task.requiresCases : []))
+      : [];
+    for (const requiredCaseRef of required) {
+      if (requiredCaseRef === caseRef) return 'self-referential-prerequisite';
+      if (!casesByRef.has(requiredCaseRef)) return 'unknown-prerequisite-case';
+    }
+    prerequisites.set(caseRef, required);
+  }
+
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (caseRef: string): boolean => {
+    if (visiting.has(caseRef)) return true;
+    if (visited.has(caseRef)) return false;
+    visiting.add(caseRef);
+    const hasCycle = (prerequisites.get(caseRef) ?? []).some(visit);
+    visiting.delete(caseRef);
+    visited.add(caseRef);
+    return hasCycle;
+  };
+  return [...casesByRef.keys()].some(visit) ? 'cyclic-prerequisite-case' : undefined;
+}
+
+/**
  * Validates a provider result as one all-or-nothing graph over the frozen
  * current source set. It has no persistence or effect boundary: callers only
  * receive a graph after every source and case relation is admitted.
@@ -418,6 +455,9 @@ export function validateRemediationCaseGraph(
     }
     casesByRef.set(caseRow.caseRef, caseRow);
   }
+
+  const prerequisiteError = validatePrerequisiteGraph(casesByRef);
+  if (prerequisiteError) return { ok: false, reason: prerequisiteError };
 
   if (judgement.mode === 'case-v2') {
     const unknownAdmissions = unknownAdmissionTaskIds(judgement, references);
