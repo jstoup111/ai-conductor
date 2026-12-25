@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "refresh-published-stacked-prs-and-explain-routed-f",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:17:43.585Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/refresh-published-stacked-prs-and-explain-routed-f.md",
+          "sha256": "4e9f8fa2422de85ed82b79c2b917bcad2843ccca8da69d6fedd0f73a99c904fb"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-25T18:17:43.586Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Operator chose option A, product, reuse with three independently owned slices. Keep the leaf placement guard."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "4e9f8fa2422de85ed82b79c2b917bcad2843ccca8da69d6fedd0f73a99c904fb"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-25T18:17:43.586Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3269"
+}
