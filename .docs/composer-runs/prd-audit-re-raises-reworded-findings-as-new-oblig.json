@@ -83,6 +83,18 @@
           "sha256": "669c75ab60271e3eebdbc86f37f41a2b64aa00b2afda8d58b7ea3b74173d165a"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:26:42.073Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "6a602944f3b32a56ecd8484b0cf0becdf1b5f6fb9cd4114497974e6338cda738"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -129,6 +141,12 @@
         "path": ".docs/conflicts/2026-12-25-prd-audit-re-raises-reworded-findings-as-new-oblig.md",
         "sha256": "669c75ab60271e3eebdbc86f37f41a2b64aa00b2afda8d58b7ea3b74173d165a"
       }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "6a602944f3b32a56ecd8484b0cf0becdf1b5f6fb9cd4114497974e6338cda738"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -174,11 +192,17 @@
         "Clean after updating the prior context-only rule."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Seven scoped tasks, no extra provider call or budget."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:25:18.595Z"
+    "at": "2026-12-25T18:26:42.073Z"
   }
 }
