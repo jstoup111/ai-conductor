@@ -100,11 +100,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:27:05.098Z",
+      "at": "2026-12-25T18:30:15.158Z",
       "artifacts": [
         {
           "path": ".docs/coherence/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
-          "sha256": "fd40f41cac03c466733bb93969554307ebbad4f7615c6d2116fdb7504da307ae"
+          "sha256": "375b6d353b37d1bbb914cbe3ed0282a4103838a92628f31123e3712803696d13"
         }
       ]
     }
@@ -163,13 +163,11 @@
     "coherence_check": [
       {
         "path": ".docs/coherence/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
-        "sha256": "fd40f41cac03c466733bb93969554307ebbad4f7615c6d2116fdb7504da307ae"
+        "sha256": "375b6d353b37d1bbb914cbe3ed0282a4103838a92628f31123e3712803696d13"
       }
     ]
   },
-  "needsReconfirm": [
-    "coherence_check"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -221,7 +219,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "Six outcomes mapped across three stories and seven tasks."
+        "All 13 independent checks mapped to exact task assertions."
       ],
       "openQuestions": []
     }
@@ -229,6 +227,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:30:10.564Z"
+    "at": "2026-12-25T18:30:15.158Z"
   }
 }
