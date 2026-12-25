@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "slug": "daemon-exits-with-code-1-and-leaves-no-error-in-an",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-13-process-memory-samples-and-death-attribution.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-19-daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/daemon-exits-with-code-1-and-leaves-no-error-in-an.md"
+    }
+  ]
+}

@@ -48,6 +48,8 @@ Every daemon-source `interval` sample carries the daemon pid and the daemon's co
 
 ### D4 — One event records an attributed death
 
+> **Amended 2026-12-19 by #3763:** The running supervisor also emits a distinct `daemon_fatal` event before a reportable non-zero exit. Its sanitized cause survives independently of retrospective memory attribution. D7 remains a memory diagnosis and never replaces this direct cause. The pane wrapper supplies a fresh launch identity shared by the fatal event and its `daemon_exited` witness, preserving the two existing ledger owners.
+
 A new `ConductorEvent` variant, `process_death_attributed`, records the death of a daemon or an executor-child. It carries `process` (`daemon` or `executor-child`), the pid, the feature slug for a child, the exit signal and code when known, `cause`, `killer` when the cause is an out-of-memory kill, the last observed resident memory and its time when known, the memory figure the journal reported when present, and a short reason when the cause is `unconfirmed`.
 
 `cause` is a closed set:
