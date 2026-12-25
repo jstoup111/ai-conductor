@@ -159,6 +159,8 @@ export async function readBuildReviewRubricSkill(
  *
  * `enabled` is deliberately excluded: disabled rubrics short-circuit to a
  * deterministic skip before cache lookup, so it cannot alter a judged result.
+ * `post_limit_min_severity` is applied after judgement, so it likewise cannot
+ * alter a cached judged result.
  * Ordered provider and model fallback arrays retain their order because that
  * order changes execution semantics.
  */

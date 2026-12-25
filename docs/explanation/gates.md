@@ -1022,13 +1022,15 @@ the accepted-risk section. A forged copy of that heading elsewhere in the PR bod
 A rubric's [`max_blocking_laps`](../reference/configuration.md#build_review) bounds how many review laps it
 may block (default `2` for `implementationQuality`, unlimited for every other rubric, `0` for unlimited).
 When a lap is joined, the engine counts the other laps in which that rubric left a finding unresolved,
-recorded per feature or stacked child in `.pipeline/engine-state.json`. A rubric that has used its limit is
-stamped onto that lap's aggregate as `blockingLapLimits`, and its findings that would otherwise be
-unresolved are classified advisory after the `min_severity` bucket. They follow the advisory rules above,
-so no semantic-repeat or recurrence halt can come from them, but they are not written to the case
-store's suppression history or the PR region. The demotion appears on `build_review_outer_verdict` as
-`blockingLapLimits`, as a `build_review lap-limited` daemon-log line, and in `build-review findings` with
-origin `lap-limit`.
+recorded per feature or stacked child in `.pipeline/engine-state.json`. Once a rubric has reached its limit,
+its [`post_limit_min_severity`](../reference/configuration.md#build_review) (default `critical`) determines
+which otherwise-unresolved findings remain blocking: only findings ranked strictly below that independent
+threshold become lap-limit advisory. Findings at or above it remain unresolved and continue through the
+ordinary settlement and recurrence safeguards. A rubric with `0` or an unlimited lap limit never uses the
+post-limit threshold. Lap-limit advisory findings follow the advisory rules above, so no semantic-repeat or
+recurrence halt can come from them, but they are not written to the case store's suppression history or the
+PR region. The demotion appears on `build_review_outer_verdict` as `blockingLapLimits`, as a
+`build_review lap-limited` daemon-log line, and in `build-review findings` with origin `lap-limit`.
 
 When the context declares a threshold, the judgement may also settle a source with an `advisory` case:
 an `adjudicatedSeverity` strictly below the source rubric's threshold and no higher than the reviewer's

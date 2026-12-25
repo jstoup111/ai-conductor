@@ -907,6 +907,8 @@ export interface BuildReviewRubricConfig {
   min_confidence?: number;
   /** Lowest finding severity that remains blocking for this rubric. */
   min_severity?: BuildReviewSeverity;
+  /** Lowest severity that remains blocking after this rubric reaches its lap limit. */
+  post_limit_min_severity?: BuildReviewSeverity;
   /**
    * Review laps this rubric may block before its later findings become
    * advisory. Omitted uses the rubric default (implementationQuality: 2,

@@ -1,4 +1,7 @@
 // Covers: task:1, task:2, task:3, task:8
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import {
   resolveStepConfig,
@@ -16,10 +19,13 @@ import {
   resolveDispatchStartTimeoutSeconds,
   resolveTeardownTimeoutSeconds,
 } from '../../src/engine/resolved-config.js';
+import { loadConfig } from '../../src/engine/config.js';
 import {
   coordinateBuildReviewRubrics,
   type BuildReviewCoordinationInput,
 } from '../../src/engine/build-review-coordinator.js';
+import { fingerprintBuildReviewRubricPolicy } from '../../src/engine/build-review-registry.js';
+import { buildReviewScopeDeclarationFingerprint } from '../../src/engine/build-review-review-frontier.js';
 import type { BuildReviewFrozenInputs } from '../../src/engine/build-review-inputs.js';
 import type { HarnessConfig } from '../../src/types/config.js';
 import {
@@ -279,6 +285,86 @@ describe('engine/resolved-config', () => {
       });
     });
 
+    // Covers: task:1
+    it('resolves post-limit severity defaults and explicit overrides for built-in and custom rubrics', () => {
+      type PolicyWithPostLimitSeverity = { post_limit_min_severity?: string };
+      const defaults = resolveBuildReviewConfig({
+        build_review: {
+          custom_rubrics: {
+            kotlinPolicy: {
+              skill: 'kotlin-review',
+              question: 'Does this change preserve Kotlin API compatibility?',
+              enabled: true,
+            },
+          },
+        },
+      } as HarnessConfig) as ReturnType<typeof resolveBuildReviewConfig> & {
+        rubrics: Record<string, PolicyWithPostLimitSeverity>;
+        catalog: readonly ({ id: string; policy: PolicyWithPostLimitSeverity })[];
+      };
+      const configured = resolveBuildReviewConfig({
+        build_review: {
+          rubrics: { implementationQuality: { post_limit_min_severity: 'major' } },
+          custom_rubrics: {
+            kotlinPolicy: {
+              skill: 'kotlin-review',
+              question: 'Does this change preserve Kotlin API compatibility?',
+              enabled: true,
+              post_limit_min_severity: 'major',
+            },
+          },
+        },
+      } as HarnessConfig) as ReturnType<typeof resolveBuildReviewConfig> & {
+        rubrics: Record<string, PolicyWithPostLimitSeverity>;
+        catalog: readonly ({ id: string; policy: PolicyWithPostLimitSeverity })[];
+      };
+
+      expect(defaults.rubrics.implementationQuality.post_limit_min_severity).toBe('critical');
+      expect(defaults.catalog.find(({ id }) => id === 'kotlinPolicy')?.policy.post_limit_min_severity).toBe('critical');
+      expect(configured.rubrics.implementationQuality.post_limit_min_severity).toBe('major');
+      expect(configured.catalog.find(({ id }) => id === 'kotlinPolicy')?.policy.post_limit_min_severity).toBe('major');
+
+      const defaultPolicy = defaults.rubrics.implementationQuality as PolicyWithPostLimitSeverity;
+      const majorPolicy = configured.rubrics.implementationQuality as PolicyWithPostLimitSeverity;
+      expect(majorPolicy.post_limit_min_severity).toBe('major');
+      expect(fingerprintBuildReviewRubricPolicy(majorPolicy as never)).toBe(
+        fingerprintBuildReviewRubricPolicy(defaultPolicy as never),
+      );
+      expect(buildReviewScopeDeclarationFingerprint(majorPolicy as never)).toBe(
+        buildReviewScopeDeclarationFingerprint(defaultPolicy as never),
+      );
+    });
+
+    // Covers: task:1
+    it.each([
+      { fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity', declaration: 'rubrics:\n    implementationQuality:', name: 'bogus', value: 'bogus' },
+      { fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity', declaration: 'rubrics:\n    implementationQuality:', name: 'null', value: null },
+      { fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity', declaration: 'rubrics:\n    implementationQuality:', name: 'numeric', value: 7 },
+      { fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity', declaration: 'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?', name: 'bogus', value: 'bogus' },
+      { fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity', declaration: 'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?', name: 'null', value: null },
+      { fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity', declaration: 'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?', name: 'numeric', value: 7 },
+    ])('rejects $fieldPath when it is $name through loadConfig', async ({ fieldPath, declaration, value }) => {
+      const root = await mkdtemp(join(tmpdir(), 'post-limit-min-severity-'));
+      try {
+        await mkdir(join(root, '.ai-conductor'), { recursive: true });
+        await writeFile(
+          join(root, '.ai-conductor', 'config.yml'),
+          `build_review:\n  ${declaration}\n      post_limit_min_severity: ${value === null ? 'null' : value}\n`,
+        );
+
+        const result = await loadConfig(root);
+
+        expect(result).toMatchObject({
+          ok: false,
+          error: {
+            message: expect.stringContaining(fieldPath),
+          },
+        });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
     it('honors an explicit test-quality opt-in over the off default', () => {
       const config: HarnessConfig = {
         build_review: { rubrics: { testQuality: { enabled: true } } },
@@ -386,6 +472,7 @@ describe('engine/resolved-config', () => {
             max_retries: number;
             escalate: boolean;
             min_confidence: number;
+            post_limit_min_severity: string;
           }
         >;
       };
@@ -406,6 +493,7 @@ describe('engine/resolved-config', () => {
             max_retries: 2,
             escalate: false,
             min_confidence: 0,
+            post_limit_min_severity: 'critical',
           },
           security: {
             enabled: true,
@@ -417,6 +505,7 @@ describe('engine/resolved-config', () => {
             max_retries: 4,
             escalate: true,
             min_confidence: 0,
+            post_limit_min_severity: 'critical',
           },
           implementationQuality: {
             enabled: true,
@@ -428,6 +517,7 @@ describe('engine/resolved-config', () => {
             max_retries: 4,
             escalate: true,
             min_confidence: 0,
+            post_limit_min_severity: 'critical',
             max_blocking_laps: 2,
           },
         },

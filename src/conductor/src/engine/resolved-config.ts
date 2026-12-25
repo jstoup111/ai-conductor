@@ -704,6 +704,8 @@ export interface ResolvedBuildReviewRubricPolicy {
   readonly min_confidence: number;
   /** Absent preserves legacy behavior; no severity threshold is defaulted. */
   readonly min_severity?: BuildReviewSeverity;
+  /** Severity floor applied after this rubric reaches its blocking-lap limit. */
+  readonly post_limit_min_severity?: BuildReviewSeverity;
   /** Positive blocking-lap limit; absent means unlimited. */
   readonly max_blocking_laps?: number;
 }
@@ -904,6 +906,7 @@ export function resolveBuildReviewConfig(
       escalate: resolvedNeutral.escalate,
       min_confidence: rubric?.min_confidence ?? 0,
       ...(rubric?.min_severity === undefined ? {} : { min_severity: rubric.min_severity }),
+      post_limit_min_severity: rubric?.post_limit_min_severity ?? 'critical',
       ...resolveMaxBlockingLaps(rubric?.max_blocking_laps ?? defaultMaxBlockingLaps),
     });
   };

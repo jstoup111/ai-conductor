@@ -216,7 +216,7 @@ edit only the offered decision and rationale; see [scope-halt recovery](docs/run
 **Reference** — exact interfaces
 
 - [CLI](docs/reference/cli.md) — every `ai-conductor` command, subcommand, and flag
-- [Configuration](docs/reference/configuration.md) — every `.ai-conductor/config.yml` key
+- [Configuration](docs/reference/configuration.md) — every `.ai-conductor/config.yml` key, including build-review severity thresholds after a rubric reaches its lap limit
 - [Settings and hooks](docs/reference/settings-and-hooks.md) — `settings.json` and host event hooks
 - [Environment variables](docs/reference/environment.md)
 - [Gates](docs/explanation/gates.md) — verification and review, including validated test-quality candidate references

@@ -209,6 +209,7 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'escalate',
     'min_confidence',
     'min_severity',
+    'post_limit_min_severity',
     'max_blocking_laps',
   ],
   'build_review.custom_rubrics': [
@@ -227,6 +228,7 @@ export const CONFIG_CONSUMER_KEY_SETS = {
     'escalate',
     'min_confidence',
     'min_severity',
+    'post_limit_min_severity',
     'max_blocking_laps',
   ],
   build_review: [
@@ -464,6 +466,15 @@ function validateBuildReviewRubrics(
     if (policy.min_severity !== undefined && parseBuildReviewSeverity(policy.min_severity) === undefined) {
       return { type: 'validation_error', message: `${path}.min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}` };
     }
+    if (
+      policy.post_limit_min_severity !== undefined &&
+      parseBuildReviewSeverity(policy.post_limit_min_severity) === undefined
+    ) {
+      return {
+        type: 'validation_error',
+        message: `${path}.post_limit_min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}`,
+      };
+    }
     if (!isValidMaxBlockingLaps(policy.max_blocking_laps)) {
       return { type: 'validation_error', message: `${path}.max_blocking_laps must be a non-negative integer` };
     }
@@ -619,6 +630,15 @@ function validateBuildReviewCustomRubrics(customRubrics: unknown, adjudicationEn
       return {
         type: 'validation_error',
         message: `${path}.min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}`,
+      };
+    }
+    if (
+      declaration.post_limit_min_severity !== undefined &&
+      parseBuildReviewSeverity(declaration.post_limit_min_severity) === undefined
+    ) {
+      return {
+        type: 'validation_error',
+        message: `${path}.post_limit_min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}`,
       };
     }
     if (!isValidMaxBlockingLaps(declaration.max_blocking_laps)) {

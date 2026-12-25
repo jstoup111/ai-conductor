@@ -45,11 +45,16 @@ export interface BuildReviewPolicyIdentityInputs {
 
 /**
  * The declaration part of a rubric's lap-scope identity. `max_blocking_laps`
- * is applied after judgement (adr-2026-10-19 D8), so it is omitted: declaring
- * or changing it never resets a rubric's delta scope.
+ * and `post_limit_min_severity` are applied after judgement (adr-2026-10-19
+ * D8), so they are omitted: declaring or changing either never resets a
+ * rubric's delta scope.
  */
 export function buildReviewScopeDeclarationFingerprint(policy: ResolvedBuildReviewRubricPolicy): string {
-  const { max_blocking_laps: _appliedAfterJudgement, ...judgedPolicy } = policy;
+  const {
+    max_blocking_laps: _appliedAfterJudgement,
+    post_limit_min_severity: _postLimitMinSeverity,
+    ...judgedPolicy
+  } = policy;
   return `sha256:${createHash('sha256').update(JSON.stringify(judgedPolicy)).digest('hex')}`;
 }
 
