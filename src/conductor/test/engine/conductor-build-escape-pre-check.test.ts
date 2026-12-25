@@ -10,6 +10,7 @@ import type { StepName } from '../../src/types/index.js';
 import type { ConductorEvent } from '../../src/types/events.js';
 import type { StepRunOptions } from '../../src/engine/step-runner-types.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { loadConfig } from '../../src/engine/config.js';
 import { writeState } from '../../src/engine/state.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { Conductor } from '../test-conductor.js';
@@ -103,9 +104,30 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await rm(dir, { recursive: true, force: true });
   });
 
-  function conductor(runner: MockRunner, preCheck: Array<{ command: string }>, preCheckReportAll = false): Conductor {
+  async function conductor(
+    runner: MockRunner,
+    preCheck: Array<{ command: string }>,
+    preCheckReportAll = false,
+  ): Promise<Conductor> {
+    await mkdir(join(dir, '.ai-conductor'), { recursive: true });
+    await writeFile(
+      join(dir, '.ai-conductor', 'config.yml'),
+      [
+        'test_suite:',
+        '  command: npm test',
+        `  pre_check_report_all: ${preCheckReportAll}`,
+        '  pre_check:',
+        ...preCheck.map(({ command }) => `    - command: ${JSON.stringify(command)}`),
+        '',
+      ].join('\n'),
+    );
+    await execa('git', ['add', '.ai-conductor/config.yml'], { cwd: dir });
+    await execa('git', ['commit', '-m', 'test: configure build pre-check'], { cwd: dir });
+    const loaded = await loadConfig(dir);
+    if (!loaded.ok) throw new Error(loaded.error.message);
+
     return new Conductor({
-      config: { test_suite: { command: 'npm test', pre_check: preCheck, pre_check_report_all: preCheckReportAll } },
+      config: loaded.config,
       stateFilePath: statePath,
       stepRunner: runner,
       events,
@@ -159,7 +181,7 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     },
   ])('$name', async ({ preCheck, preCheckReportAll, expectedDiagnostics }) => {
     const { runner, buildHints, attempts } = committingBuildRunner('Task: 1\nTask: 2\n');
-    await conductor(runner, preCheck, preCheckReportAll).run();
+    await (await conductor(runner, preCheck, preCheckReportAll)).run();
 
     expect(attempts()).toBeGreaterThan(1);
     expect(stepStarts).not.toContain('build_review');
@@ -175,9 +197,10 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
   it('routes a committing build with an unresolved task forward when its pre-check passes', async () => {
     const { runner } = committingBuildRunner('Task: 1\n');
 
-    await conductor(runner, [{ command: 'true' }]).run();
+    await (await conductor(runner, [{ command: 'true' }])).run();
 
     expect(stepStarts).toContain('build_review');
+    expect(stepStarts).toContain('test_suite');
     await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 });
