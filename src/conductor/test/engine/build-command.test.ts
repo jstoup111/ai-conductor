@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -203,6 +203,71 @@ describe('build command guard', () => {
     await expect(conductor.buildPreCheckMissReason()).resolves.toContain('test_suite pre-check failed');
     await expect(conductor.buildPreCheckMissReason()).resolves.toContain('test_suite pre-check failed');
     await expect(readFile(order, 'utf8')).resolves.toBe('commandstaticcommandstatic');
+  });
+
+  // Covers: task:5, S4.1, S4.2
+  it('reports every independent configured pre-check failure in command order', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-report-all-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        test_suite: {
+          command: 'npm test',
+          pre_check_report_all: true,
+          pre_check: [
+            { command: 'printf format-failure; exit 1' },
+            { command: 'printf production-type-failure; exit 2' },
+            { command: 'printf test-type-failure; exit 3' },
+          ],
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    const miss = await conductor.buildPreCheckMissReason();
+    expect(miss).toContain('3 failures');
+    expect(miss).toMatch(/1\. `printf format-failure; exit 1`[\s\S]*2\. `printf production-type-failure; exit 2`[\s\S]*3\. `printf test-type-failure; exit 3`/);
+  });
+
+  // Covers: task:5, S4.2
+  it('reports only the failed test type pre-check entry', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-report-third-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        test_suite: {
+          command: 'npm test',
+          pre_check_report_all: true,
+          pre_check: [
+            { command: 'true' },
+            { command: 'true' },
+            { command: 'printf test-type-failure; exit 3' },
+          ],
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    const miss = await conductor.buildPreCheckMissReason();
+    expect(miss).toContain('1 failures');
+    expect(miss).toContain('3. `printf test-type-failure; exit 3`');
+    expect(miss).not.toContain('`true`');
   });
 
   // Covers: S3.1, S3.2, task:6, task:7
@@ -473,7 +538,9 @@ describe('build command guard', () => {
     const preCheckOutput = join(root, '..', `build-command-cache-static-${Date.now()}`);
     roots.push(preCheckOutput);
     const events = new ConductorEventEmitter();
-    events.on('build_command_settled', (event) => calls.push(`${event.name}:${event.outcome}`));
+    events.on('build_command_settled', (event) => {
+      if (event.type === 'build_command_settled') calls.push(`${event.name}:${event.outcome}`);
+    });
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
       projectRoot: root,
@@ -515,7 +582,9 @@ describe('build command guard', () => {
     await execa('git', ['commit', '-m', 'feature'], { cwd: root });
     const launches: string[] = [];
     const events = new ConductorEventEmitter();
-    events.on('build_command_settled', (event) => launches.push(`${event.name}:${event.outcome}`));
+    events.on('build_command_settled', (event) => {
+      if (event.type === 'build_command_settled') launches.push(`${event.name}:${event.outcome}`);
+    });
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
       projectRoot: root,

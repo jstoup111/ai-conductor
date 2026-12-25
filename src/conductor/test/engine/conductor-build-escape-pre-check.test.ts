@@ -1,4 +1,4 @@
-// Covers: task:4
+// Covers: task:4, task:5, S5.1, S5.2
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execa } from 'execa';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -151,6 +151,12 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
       preCheckReportAll: true,
       expectedDiagnostics: ['format failure', 'type failure'],
     },
+    {
+      name: 'retries and exhausts an independent production type failure without dispatching review',
+      preCheck: [{ command: 'true' }, { command: 'echo "production type failure"; exit 2' }, { command: 'true' }],
+      preCheckReportAll: true,
+      expectedDiagnostics: ['production type failure'],
+    },
   ])('$name', async ({ preCheck, preCheckReportAll, expectedDiagnostics }) => {
     const { runner, buildHints, attempts } = committingBuildRunner('Task: 1\nTask: 2\n');
     await conductor(runner, preCheck, preCheckReportAll).run();
@@ -172,5 +178,6 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await conductor(runner, [{ command: 'true' }]).run();
 
     expect(stepStarts).toContain('build_review');
+    await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 });

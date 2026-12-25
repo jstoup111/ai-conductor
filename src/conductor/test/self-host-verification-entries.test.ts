@@ -30,6 +30,13 @@ describe('self-host verification entries', () => {
     expectVerificationEntries(loaded.config.test_suite);
     expect(existsSync(resolve(repoRoot, integrityCommand))).toBe(true);
     expect(loaded.config.test_suite).toMatchObject({
+      // Covers: task:5, S4.1, S5.2
+      pre_check_report_all: true,
+      pre_check: [
+        { command: 'npm run format:check --silent', working_directory: 'src/conductor' },
+        { command: 'npm run typecheck --silent', working_directory: 'src/conductor' },
+        { command: 'npm run typecheck:test --silent', working_directory: 'src/conductor' },
+      ],
       scoped_command: './node_modules/.bin/vitest run {selectors}',
       timeout_seconds: 1800,
       verification: { mode: 'changed', full_suite: 'once' },
