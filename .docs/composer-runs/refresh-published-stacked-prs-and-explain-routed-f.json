@@ -51,6 +51,34 @@
           "sha256": "0a7970b8080642900f02ee9e52ae3b97f13094c0a6954f94cb1ff7ea7c1afe22"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:23:02.619Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md",
+          "sha256": "75ee51a119cc179742b9fd50ee442599b7ad9920796fe8e721f3a8a73df559b8"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-17-stacked-feature-publication-as-native-stack.md",
+          "sha256": "7b8207241c9cd0b3afbd2311cdf6eb9d1ec02909e5253070676fcc5ba2fc8133"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-10-24-operator-route-round-for-closed-stacked-children.md",
+          "sha256": "87fc542f010d0c7ff0a38e4b04f338a6596bafb927d51453617c268227151b27"
+        },
+        {
+          "path": ".docs/decisions/adr-2026-12-25-published-routed-refresh.md",
+          "sha256": "baf60fe7a5fc640e840d86b079de469ad2e34042616e88266522abd334286b49"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
+          "sha256": "b652f2853ea53925dd8b946bc4052359553892e47ef9ac24e8411a699e91d705"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -76,6 +104,28 @@
       {
         "path": ".docs/architecture/refresh-published-stacked-prs-and-explain-routed-f.md",
         "sha256": "0a7970b8080642900f02ee9e52ae3b97f13094c0a6954f94cb1ff7ea7c1afe22"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md",
+        "sha256": "75ee51a119cc179742b9fd50ee442599b7ad9920796fe8e721f3a8a73df559b8"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-17-stacked-feature-publication-as-native-stack.md",
+        "sha256": "7b8207241c9cd0b3afbd2311cdf6eb9d1ec02909e5253070676fcc5ba2fc8133"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-10-24-operator-route-round-for-closed-stacked-children.md",
+        "sha256": "87fc542f010d0c7ff0a38e4b04f338a6596bafb927d51453617c268227151b27"
+      },
+      {
+        "path": ".docs/decisions/adr-2026-12-25-published-routed-refresh.md",
+        "sha256": "baf60fe7a5fc640e840d86b079de469ad2e34042616e88266522abd334286b49"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "b652f2853ea53925dd8b946bc4052359553892e47ef9ac24e8411a699e91d705"
       }
     ]
   },
@@ -110,11 +160,17 @@
         "Component and sequence diagrams cover conflicts, recovery and ambiguous remote writes."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Authorized intact stack repair only. Keep existing restack recovery and leaf veto."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:19:23.593Z"
+    "at": "2026-12-25T18:23:02.619Z"
   }
 }
