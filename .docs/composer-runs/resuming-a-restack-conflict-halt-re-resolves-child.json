@@ -115,6 +115,13 @@
           "sha256": "5afd7dfaad26afab542a63b4be2e067cf5c71c828f67162dc27e0400e6340560"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:30:29.185Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -181,7 +188,8 @@
         "path": ".docs/coherence/reduce-resolver-cost-for-mechanical-restack-confli.md",
         "sha256": "5afd7dfaad26afab542a63b4be2e067cf5c71c828f67162dc27e0400e6340560"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -238,11 +246,17 @@
         "All outcomes trace through local Git and event-spine checks. All seven ADR obligations covered under the delivery split. No waiver."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Cross-provider review returned clean in the first round. No findings or waivers."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:24:06.172Z"
+    "at": "2026-12-25T18:30:29.186Z"
   }
 }
