@@ -4,6 +4,7 @@ import {
   type FullSuiteExecutionFailure,
 } from './full-suite-executor.js';
 import { resolveFullSuiteCommandEntries } from './full-suite-commands.js';
+import { buildCommandEnvironment } from './build-command-scope.js';
 import type { TestSuiteConfig } from '../types/config.js';
 
 /**
@@ -107,9 +108,9 @@ export async function runBuildPreCheck(
           working_directory: resolvedEntry.working_directory,
           timeout_seconds: resolvedEntry.timeout_seconds,
         },
-        ...(expectedBase === undefined
+        ...(buildCommandEnvironment(expectedBase) === undefined
           ? {}
-          : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: expectedBase } }),
+          : { environment: buildCommandEnvironment(expectedBase)! }),
         ...(runner === undefined ? {} : { runner }),
       });
       if (!result.ok) failures.push(reportedPreCheckFailure(index + 1, result));
@@ -124,7 +125,9 @@ export async function runBuildPreCheck(
       working_directory: testSuite?.working_directory,
       timeout_seconds: testSuite?.timeout_seconds,
     },
-    ...(expectedBase === undefined ? {} : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: expectedBase } }),
+    ...(buildCommandEnvironment(expectedBase) === undefined
+      ? {}
+      : { environment: buildCommandEnvironment(expectedBase)! }),
     ...(runner === undefined ? {} : { runner }),
   });
   if (result.ok) return null;

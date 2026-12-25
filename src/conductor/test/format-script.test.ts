@@ -229,17 +229,24 @@ describe('format script write mode', () => {
   // Covers: task:3, S3.2
   it('rejects missing or forged build bases before editing', () => {
     const repository = createRepository();
+    const originMain = git(repository, 'rev-parse', 'HEAD').trim();
+    git(repository, 'remote', 'add', 'origin', repository);
+    git(repository, 'update-ref', 'refs/remotes/origin/main', originMain);
     write(repository, 'src/conductor/src/a.ts', 'export const a="not canonical"\n');
     commit(repository, 'child formatting');
     const original = readFileSync(join(repository, 'src/conductor/src/a.ts'), 'utf8');
 
-    for (const buildBase of [undefined, 'a'.repeat(40)]) {
+    for (const [buildBase, message] of [
+      [undefined, 'format: --build requires AI_CONDUCTOR_BUILD_BASE to be a full commit SHA'],
+      ['a'.repeat(40), 'format: cannot verify build base'],
+    ] as const) {
       const result = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
         cwd: repository,
         encoding: 'utf8',
         env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: buildBase },
       });
       expect(result.status).toBe(1);
+      expect(result.stderr).toContain(message);
       expect(readFileSync(join(repository, 'src/conductor/src/a.ts'), 'utf8')).toBe(original);
     }
   });

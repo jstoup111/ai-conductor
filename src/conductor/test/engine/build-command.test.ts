@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 
 import {
@@ -16,8 +17,28 @@ import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { prepareBuildExitFixture, prepareScope } from '../fixtures/build-exit.js';
 import { runBuildCommands } from '../../src/engine/build-command.js';
+import { loadConfig } from '../../src/engine/config.js';
 
 const roots: string[] = [];
+const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+async function installCommittedPreCheckScripts(root: string): Promise<void> {
+  await mkdir(join(root, 'src', 'conductor'), { recursive: true });
+  await writeFile(
+    join(root, 'src', 'conductor', 'package.json'),
+    JSON.stringify({
+      scripts: {
+        'format:check': 'node ../../pre-check.mjs format',
+        typecheck: 'node ../../pre-check.mjs production-type',
+        'typecheck:test': 'node ../../pre-check.mjs test-type',
+      },
+    }),
+  );
+  await writeFile(
+    join(root, 'pre-check.mjs'),
+    "const kind = process.argv[2]; console.log(kind); process.exit(process.env.PRE_CHECK_FAILURES?.split(',').includes(kind) ? 1 : 0);\n",
+  );
+}
 
 async function guardPath() {
   const root = await mkdtemp(join(tmpdir(), 'build-command-guard-'));
@@ -26,6 +47,7 @@ async function guardPath() {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -214,6 +236,11 @@ describe('build command guard', () => {
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
     await prepareScope(root);
+    await installCommittedPreCheckScripts(root);
+    const loaded = await loadConfig(repositoryRoot);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    vi.stubEnv('PRE_CHECK_FAILURES', 'format,production-type,test-type');
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
       projectRoot: root,
@@ -221,13 +248,7 @@ describe('build command guard', () => {
       stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
       config: {
         test_suite: {
-          command: 'npm test',
-          pre_check_report_all: true,
-          pre_check: [
-            { command: 'printf format-failure; exit 1' },
-            { command: 'printf production-type-failure; exit 2' },
-            { command: 'printf test-type-failure; exit 3' },
-          ],
+          ...loaded.config.test_suite,
         },
       },
     }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
@@ -235,7 +256,7 @@ describe('build command guard', () => {
     const miss = await conductor.buildPreCheckMissReason();
     expect(miss).toContain('3 failures');
     expect(miss).toMatch(
-      /1\. `printf format-failure; exit 1`[\s\S]*2\. `printf production-type-failure; exit 2`[\s\S]*3\. `printf test-type-failure; exit 3`/,
+      /1\. `npm run format:check --silent -- --build`[\s\S]*2\. `npm run typecheck --silent`[\s\S]*3\. `npm run typecheck:test --silent`/,
     );
   });
 
@@ -248,6 +269,11 @@ describe('build command guard', () => {
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
     await prepareScope(root);
+    await installCommittedPreCheckScripts(root);
+    const loaded = await loadConfig(repositoryRoot);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    vi.stubEnv('PRE_CHECK_FAILURES', 'test-type');
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
       projectRoot: root,
@@ -255,17 +281,16 @@ describe('build command guard', () => {
       stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
       config: {
         test_suite: {
-          command: 'npm test',
-          pre_check_report_all: true,
-          pre_check: [{ command: 'true' }, { command: 'true' }, { command: 'printf test-type-failure; exit 3' }],
+          ...loaded.config.test_suite,
         },
       },
     }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
 
     const miss = await conductor.buildPreCheckMissReason();
     expect(miss).toContain('1 failures');
-    expect(miss).toContain('3. `printf test-type-failure; exit 3`');
-    expect(miss).not.toContain('`true`');
+    expect(miss).toContain('3. `npm run typecheck:test --silent`');
+    expect(miss).not.toContain('npm run format:check --silent -- --build');
+    expect(miss).not.toContain('npm run typecheck --silent`');
   });
 
   // Covers: S3.1, S3.2, task:6, task:7
@@ -599,6 +624,53 @@ describe('build command guard', () => {
 
     await expect(conductor.buildPreCheckMissReason()).resolves.toContain(
       'feature scope changed during static validation',
+    );
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    expect(launches).toEqual(['command:unchanged', 'command:unchanged']);
+  });
+
+  // Covers: task:2, S1.2
+  it('rejects HEAD drift introduced during static validation without caching the command pass', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-static-head-drift-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'feature.txt'), 'feature\n');
+    await execa('git', ['add', 'feature.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const launches: string[] = [];
+    const events = new ConductorEventEmitter();
+    events.on('build_command_settled', (event) => {
+      if (event.type === 'build_command_settled') launches.push(`${event.name}:${event.outcome}`);
+    });
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: { command: { at: 'before_build_pre_check', command: 'true' } },
+        test_suite: {
+          command: 'npm test',
+          pre_check: [
+            {
+              command:
+                'test -f .static-drift || { touch .static-drift && git add .static-drift && git commit -m static-drift; }',
+            },
+          ],
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain(
+      'feature revision changed during static validation',
     );
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     expect(launches).toEqual(['command:unchanged', 'command:unchanged']);

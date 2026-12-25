@@ -239,7 +239,7 @@ import {
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from './build-pre-check.js';
 import { buildCommandEntries } from './config.js';
 import { runBuildCommands } from './build-command.js';
-import { resolveBuildCommandScope } from './build-command-scope.js';
+import { matchesBuildCommandBase, resolveBuildCommandScope } from './build-command-scope.js';
 import {
   inspectBuildCommandGuard,
   resolveBuildCommandGuardPath,
@@ -2767,18 +2767,17 @@ export class Conductor {
       }
     }
     const initialHead = await currentCommitSha(this.projectRoot);
-    const buildCommandScope =
-      commands.length === 0
-        ? undefined
-        : await resolveBuildCommandScope(
-            makeGitRunner(this.projectRoot),
-            this.activeRegionChild === undefined
-              ? {}
-              : {
-                  projectRoot: this.projectRoot,
-                  childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
-                },
-          );
+    const resolveCommandScope = () =>
+      resolveBuildCommandScope(
+        makeGitRunner(this.projectRoot),
+        this.activeRegionChild === undefined
+          ? {}
+          : {
+              projectRoot: this.projectRoot,
+              childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
+            },
+      );
+    const buildCommandScope = commands.length === 0 ? undefined : await resolveCommandScope();
     if (commands.length > 0 && buildCommandScope === undefined) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope is indeterminate`;
     }
@@ -2818,47 +2817,20 @@ export class Conductor {
         return `${BUILD_PRE_CHECK_FAILED_PREFIX} command ${result.name} ${result.reason}${result.output ? `; output tail:\n${result.output}` : ''}`;
       }
     }
-    const scopeAfterCommands =
-      commands.length === 0
-        ? undefined
-        : await resolveBuildCommandScope(
-            makeGitRunner(this.projectRoot),
-            this.activeRegionChild === undefined
-              ? {}
-              : {
-                  projectRoot: this.projectRoot,
-                  childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
-                },
-          );
-    if (
-      commands.length > 0 &&
-      (scopeAfterCommands === undefined || scopeAfterCommands.base !== buildCommandScope?.base)
-    ) {
+    const scopeAfterCommands = commands.length === 0 ? undefined : await resolveCommandScope();
+    if (commands.length > 0 && !matchesBuildCommandBase(scopeAfterCommands, buildCommandScope?.base)) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed before static validation`;
     }
     const testSuite = this.config.test_suite;
     if (testSuite?.pre_check === undefined) return null;
     const miss = await runBuildPreCheck(this.projectRoot, testSuite, undefined, buildCommandScope?.base);
-    const scopeBeforeSuccess =
-      commands.length === 0
-        ? undefined
-        : await resolveBuildCommandScope(
-            makeGitRunner(this.projectRoot),
-            this.activeRegionChild === undefined
-              ? {}
-              : {
-                  projectRoot: this.projectRoot,
-                  childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
-                },
-          );
-    if (
-      miss === null &&
-      commands.length > 0 &&
-      (scopeBeforeSuccess === undefined || scopeBeforeSuccess.base !== buildCommandScope?.base)
-    ) {
+    const scopeBeforeSuccess = commands.length === 0 ? undefined : await resolveCommandScope();
+    if (miss === null && commands.length > 0 && !matchesBuildCommandBase(scopeBeforeSuccess, buildCommandScope?.base)) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed during static validation`;
     }
     const finalHead = await currentCommitSha(this.projectRoot);
+    if (miss === null && commands.length > 0 && initialHead !== null && finalHead !== initialHead)
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature revision changed during static validation`;
     if (miss === null && finalHead !== null)
       this.buildPreCheckPass = { head: finalHead, child: this.activeRegionChild, base: buildCommandScope?.base };
     return miss;

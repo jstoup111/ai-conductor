@@ -64,14 +64,19 @@ describe('build command scope', () => {
   // Covers: task:6, S2.1
   it('commits one guarded build-format correction and remains clean on repeat', async () => {
     const root = await featureRepo();
+    const inherited = join(root, 'src', 'conductor', 'src', 'inherited.ts');
     const owned = join(root, 'src', 'conductor', 'src', 'owned.ts');
     await writeFile(join(root, '.prettierrc.json'), '{}\n');
     await mkdir(dirname(owned), { recursive: true });
+    await writeFile(inherited, 'export const inherited={value:1}\n');
+    await execa('git', ['add', '.prettierrc.json', 'src/conductor/src/inherited.ts'], { cwd: root });
+    await execa('git', ['commit', '-m', 'add inherited format candidate'], { cwd: root });
     await writeFile(owned, 'export const owned={value:1}\n');
-    await execa('git', ['add', '.prettierrc.json', 'src/conductor/src/owned.ts'], { cwd: root });
+    await execa('git', ['add', 'src/conductor/src/owned.ts'], { cwd: root });
     await execa('git', ['commit', '-m', 'add owned format candidate'], { cwd: root });
     const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const base = (await execa('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: root })).stdout;
+    const base = (await execa('git', ['rev-parse', 'HEAD^'], { cwd: root })).stdout;
+    expect((await execa('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: root })).stdout).not.toBe(base);
     const options = {
       projectRoot: root,
       guardPath: join(root, '.git', 'command-guard.json'),
@@ -90,6 +95,7 @@ describe('build command scope', () => {
     await expect(runBuildCommands(options)).resolves.toBeNull();
     const corrected = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
     expect(corrected).not.toBe(before);
+    await expect(readFile(inherited, 'utf8')).resolves.toBe('export const inherited={value:1}\n');
     await expect(readFile(owned, 'utf8')).resolves.toBe('export const owned = { value: 1 };\n');
     await expect(execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: root })).resolves.toMatchObject({
       stdout: 'src/conductor/src/owned.ts',

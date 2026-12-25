@@ -26,7 +26,8 @@ function lines(value) {
 }
 
 function parserFor(root, path) {
-  if ((path.startsWith('src/conductor/') || path.startsWith('plugins/')) && /\.(?:ts|mts)$/.test(path)) return 'typescript';
+  if ((path.startsWith('src/conductor/') || path.startsWith('plugins/')) && /\.(?:ts|mts)$/.test(path))
+    return 'typescript';
   if (path.endsWith('.sh')) return 'sh';
   if (!path.includes('.') || path.lastIndexOf('/') > path.lastIndexOf('.')) {
     const firstLine = readFileSync(resolve(root, path), 'utf8').split(/\r?\n/, 1)[0];
@@ -66,19 +67,46 @@ async function candidates(root) {
   if (build) {
     const buildBase = resolveBuildBase(root);
     if (!buildBase) return undefined;
-    return [...new Set(gitOutput(root, ['diff', '--name-only', '-z', '--diff-filter=ACMR', buildBase, 'HEAD'])
-      .split('\0')
-      .filter(Boolean))];
+    return [
+      ...new Set(
+        gitOutput(root, ['diff', '--name-only', '-z', '--diff-filter=ACMR', buildBase, 'HEAD'])
+          .split('\0')
+          .filter(Boolean),
+      ),
+    ];
   }
 
   if (all) return lines(git(root, ['ls-files']));
 
   const mergeBase = resolveBase(root, base);
-  return [...new Set([
-    ...lines(git(root, ['diff', '--name-only', '--diff-filter=ACMR', mergeBase, 'HEAD'])),
-    ...lines(git(root, ['diff', '--name-only', '--diff-filter=ACMR', mergeBase])),
-    ...lines(git(root, ['ls-files', '--others', '--exclude-standard'])),
-  ])];
+  return [
+    ...new Set([
+      ...lines(git(root, ['diff', '--name-only', '--diff-filter=ACMR', mergeBase, 'HEAD'])),
+      ...lines(git(root, ['diff', '--name-only', '--diff-filter=ACMR', mergeBase])),
+      ...lines(git(root, ['ls-files', '--others', '--exclude-standard'])),
+    ]),
+  ];
+}
+
+/**
+ * Resolve one eligible file through the single formatter pipeline used by
+ * BUILD write/check and ordinary manual modes.  Selection stays outside this
+ * helper; callers retain their distinct failure and write policies.
+ */
+async function formatFile(root, path, ignorePath, config) {
+  const file = resolve(root, path);
+  if (!lstatSync(file).isFile()) return undefined;
+
+  const parser = parserFor(root, path);
+  if (!parser || (await prettier.getFileInfo(file, { ignorePath })).ignored) return undefined;
+
+  const source = readFileSync(file, 'utf8');
+  const options = {
+    ...(await prettier.resolveConfig(file, { config })),
+    parser,
+    plugins: [prettierPluginSh],
+  };
+  return { file, source, formatted: await prettier.format(source, options) };
 }
 
 async function main() {
@@ -103,21 +131,9 @@ async function main() {
     const pendingWrites = [];
 
     for (const path of selected.sort()) {
-      if (!lstatSync(resolve(root, path)).isFile()) continue;
-
-      const parser = parserFor(root, path);
-      if (!parser || (await prettier.getFileInfo(resolve(root, path), { ignorePath })).ignored) continue;
-
-      const file = resolve(root, path);
-      const source = readFileSync(file, 'utf8');
       try {
-        const options = {
-          ...(await prettier.resolveConfig(file, { config })),
-          parser,
-          plugins: [prettierPluginSh],
-        };
-        const formatted = await prettier.format(source, options);
-        if (formatted !== source) pendingWrites.push([file, formatted]);
+        const result = await formatFile(root, path, ignorePath, config);
+        if (result && result.formatted !== result.source) pendingWrites.push([result.file, result.formatted]);
       } catch (error) {
         if (error instanceof SyntaxError) return;
         throw error;
@@ -129,31 +145,20 @@ async function main() {
   }
 
   for (const path of selected.sort()) {
-    if (!lstatSync(resolve(root, path)).isFile()) continue;
-
-    const parser = parserFor(root, path);
-    if (!parser || (await prettier.getFileInfo(resolve(root, path), { ignorePath })).ignored) continue;
-
-    const file = resolve(root, path);
-    const source = readFileSync(file, 'utf8');
     try {
-      const options = {
-        ...(await prettier.resolveConfig(file, { config })),
-        parser,
-        plugins: [prettierPluginSh],
-      };
+      const result = await formatFile(root, path, ignorePath, config);
+      if (!result) continue;
       if (check) {
-        if (!(await prettier.check(source, options))) {
-          console.log(`not canonical: ${relative(root, file)}`);
+        if (result.formatted !== result.source) {
+          console.log(`not canonical: ${relative(root, result.file)}`);
           failed = true;
         }
       } else {
-        const formatted = await prettier.format(source, options);
-        if (formatted !== source) writeFileSync(file, formatted);
+        if (result.formatted !== result.source) writeFileSync(result.file, result.formatted);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message.split('\n', 1)[0] : String(error);
-      console.log(`syntax error: ${relative(root, file)}: ${message}`);
+      console.log(`syntax error: ${path}: ${message}`);
       failed = true;
     }
   }

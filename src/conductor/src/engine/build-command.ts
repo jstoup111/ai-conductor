@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 
 import type { BuildCommandEntry } from './config.js';
 import { executeFullSuite, type FullSuiteCommandRunner } from './full-suite-executor.js';
-import { resolveBuildCommandScope } from './build-command-scope.js';
+import { buildCommandEnvironment, matchesBuildCommandBase, resolveBuildCommandScope } from './build-command-scope.js';
 import {
   claimBuildCommandGuard,
   releaseBuildCommandGuard,
@@ -158,7 +158,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         retained: false,
       });
     }
-    if (options.expectedBase !== undefined && scope.base !== options.expectedBase) {
+    if (!matchesBuildCommandBase(scope, options.expectedBase)) {
       return settle({
         kind: 'failed',
         name: entry.name,
@@ -219,9 +219,9 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     const result = await executeFullSuite({
       projectRoot: options.projectRoot,
       testSuite: { command: entry.command, timeout_seconds: entry.timeoutSeconds },
-      ...(options.expectedBase === undefined
+      ...(buildCommandEnvironment(options.expectedBase) === undefined
         ? {}
-        : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: options.expectedBase } }),
+        : { environment: buildCommandEnvironment(options.expectedBase)! }),
       ...(options.runner === undefined ? {} : { runner: options.runner }),
     });
     if (!result.ok) {
@@ -254,11 +254,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
           ? {}
           : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
       );
-      if (
-        resolvedAfter === undefined ||
-        (options.expectedBase !== undefined && resolvedAfter.base !== options.expectedBase) ||
-        resolvedAfter.base !== scope.base
-      ) {
+      if (!matchesBuildCommandBase(resolvedAfter, options.expectedBase) || resolvedAfter.base !== scope.base) {
         const released = await release(options.guardPath, owner, claimed.record);
         return settle({
           kind: 'failed',
@@ -314,8 +310,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
     );
     if (
-      resolvedAfter === undefined ||
-      (options.expectedBase !== undefined && resolvedAfter.base !== options.expectedBase) ||
+      !matchesBuildCommandBase(resolvedAfter, options.expectedBase) ||
       resolvedAfter.base !== scope.base ||
       resolvedAfter.paths.length !== scope.paths.length ||
       resolvedAfter.paths.some((path, index) => path !== scope.paths[index])
