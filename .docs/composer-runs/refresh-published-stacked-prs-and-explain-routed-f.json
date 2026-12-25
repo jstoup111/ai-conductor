@@ -120,7 +120,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:28:42.560Z",
+      "at": "2026-12-25T18:35:11.082Z",
       "artifacts": [
         {
           "path": ".docs/plans/refresh-published-stacked-prs-and-explain-routed-f.md",
@@ -234,7 +234,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "plan",
     "coherence_check",
     "plan_review"
   ],
@@ -309,6 +308,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:35:07.263Z"
+    "at": "2026-12-25T18:35:11.082Z"
   }
 }
