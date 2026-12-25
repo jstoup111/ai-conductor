@@ -46,7 +46,7 @@ Use existing bounded history from #2440. Preserve verified history admission und
 
 **Done when:**
 - [test] Persisting a verdict, repeating a disposition and repair receipt and reopening from disk retains one source link, reason, authority and receipt, including an unresolved finding with candidate ids.
-- [test] A legacy lap remains readable without fabricated relationships. Corrupt links and overwriting a referenced predecessor fail before replacing history. Failed writes surface as persistence errors.
+- [test] A legacy lap remains readable without fabricated relationships. Run the next audit with a readable legacy lap and verify old evidence remains readable without fabricated relationships. Corrupt links and overwriting a referenced predecessor fail before replacing history. Failed writes surface as persistence errors.
 
 **Files:** src/conductor/src/engine/prd-audit-verdict-store.ts; src/conductor/src/engine/prd-audit-history.ts; src/conductor/test/engine/prd-audit-verdict-store.test.ts; src/conductor/test/engine/prd-audit-history.test.ts
 
@@ -61,7 +61,7 @@ Use existing bounded history from #2440. Preserve verified history admission und
 3. Verify GREEN and commit.
 
 **Done when:**
-- [test] Building the next projection after restart exposes the earlier NC source, criterion link, reason and repair status alongside decisions without the current attempt or other gate findings.
+- [test] Building the next projection after restart exposes the earlier NC source, criterion link, reason and repair status alongside decisions without the current attempt or other gate findings. Through the next audit call the fake reviewer receives the relationship after restart, disposition and repair updates, including its original link, reason, authority and receipt exactly once.
 - [test] Invalid or excessive history returns a named input fault. Rotated evidence contributes no eligible prior ids.
 
 **Files:** src/conductor/src/engine/prd-audit-projection.ts; src/conductor/test/engine/prd-audit-projection.test.ts
@@ -77,9 +77,9 @@ Use existing bounded history from #2440. Preserve verified history admission und
 3. Document operator diagnostics, human review and authority in the README and gate guide. Verify GREEN and commit.
 
 **Done when:**
-- [test] Serial and grouped audit entry with a fake reviewer uses one audit invocation to deliver prior decisions and evidence references and persist reasoned same, recurrence, materially-changed and new links across both source kinds.
+- [test] Serial and grouped audit entry with a fake reviewer uses one audit invocation to deliver prior decisions and evidence references and persist reasoned same, recurrence, materially-changed and new links across both source kinds. Assert the same response records the reason and actual earlier finding id for each rephrased criterion and reordered NC despite changed local ids. Assert recurrence for a failed repair and a returned defect, materially-changed for a substantive change and new for absent predecessors, each with its supporting evidence explanation.
 - [test] Missing comparisons, stale ids and contradictory evidence block acceptance. Ambiguity preserves source, candidates and reason in durable history and surfaces a human stop with no automatic repair or approval.
-- [test] A failed history write blocks the audit and names the failed record. A first review with new rows succeeds through normal validation.
+- [test] A failed history write blocks the audit and names the failed record. With a conflicting comparison the gate grants neither approval nor a pass from the relationship. A first review with new rows succeeds through normal validation.
 
 **Files:** src/conductor/src/engine/step-runners.ts; skills/prd-audit/SKILL.md; src/conductor/test/engine/step-runners-prd-audit.test.ts; README.md; docs/explanation/gates.md
 
@@ -111,7 +111,7 @@ Use existing bounded history from #2440. Preserve verified history admission und
 
 **Done when:**
 - [test] Flat and routed repair entry for reworded and recurring FIXABLE sources on one obligation produces one authorized existing task, no growth, the recorded reopening reason and one ordinary charge at actual settlement. Replaying the same receipt adds no work or charge.
-- [test] Append on a repeat, missing or conflicting owners, and exhausted budgets block with the reason and no new task or allowance. Materially changed and new findings retain ordinary current routing and recorded reasons.
+- [test] Append on a repeat, missing or conflicting owners, and exhausted budgets block with the reason and no new task or allowance. Materially changed and new findings retain ordinary current routing and recorded reasons. For both materially changed and new findings assert that current evidence and ordinary authority determine whether repair may proceed, exercising allowed and blocked repairs and checking the report explains each result.
 
 **Files:** src/conductor/src/engine/remediation-projection.ts; src/conductor/src/engine/remediation-plan-contract.ts; src/conductor/src/engine/conductor.ts; src/conductor/test/engine/remediation-projection.test.ts; src/conductor/test/engine/remediation-plan-contract.test.ts; src/conductor/test/prd-audit-kickback.test.ts
 
