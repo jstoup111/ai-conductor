@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "slug": "let-halted-builds-prove-a-recovery-before-changing",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-24-task-recovery-rehearsal.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-24-let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/let-halted-builds-prove-a-recovery-before-changing.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/let-halted-builds-prove-a-recovery-before-changing.md"
+    }
+  ]
+}
