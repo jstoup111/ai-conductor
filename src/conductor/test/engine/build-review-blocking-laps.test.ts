@@ -95,15 +95,17 @@ describe('build_review max_blocking_laps config', () => {
     expect(resolved.rubrics.security).not.toHaveProperty('max_blocking_laps');
   });
 
-  it('keeps the lap-scope declaration fingerprint independent of max_blocking_laps', () => {
+  it('keeps the lap-scope declaration fingerprint independent of post-judgement lap policy', () => {
     const resolved = resolveBuildReviewConfig({
       build_review: { rubrics: { implementationQuality: { max_blocking_laps: 0 } } },
     } as HarnessConfig);
     const policy = resolved.rubrics.implementationQuality;
     expect(policy).not.toHaveProperty('max_blocking_laps');
-    const expected = `sha256:${createHash('sha256').update(JSON.stringify(policy)).digest('hex')}`;
+    const { post_limit_min_severity: _postLimitMinSeverity, ...judgedPolicy } = policy;
+    const expected = `sha256:${createHash('sha256').update(JSON.stringify(judgedPolicy)).digest('hex')}`;
     expect(buildReviewScopeDeclarationFingerprint(policy)).toBe(expected);
     expect(buildReviewScopeDeclarationFingerprint({ ...policy, max_blocking_laps: 5 })).toBe(expected);
+    expect(buildReviewScopeDeclarationFingerprint({ ...policy, post_limit_min_severity: 'major' })).toBe(expected);
   });
 });
 
