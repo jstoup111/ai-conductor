@@ -73,7 +73,8 @@ Use existing local Git fixtures, isolated temporary worktrees and injected provi
 - [test] With the invalid file processed first, preparation still exits successfully with no writes and the read-only check exits nonzero.
 
 ### Task 5: Adopt independent diagnostics and retain retry policy
-**Story:** Story 4, Story 5
+**Story:** Story 4
+**Story:** Story 5
 **Type:** happy-path
 **Dependencies:** Task 2
 **Files:** `src/conductor/test/engine/build-command.test.ts`, `.ai-conductor/config.yml`, `src/conductor/test/acceptance/full-suite-verification-gate.acceptance.test.ts`, `src/conductor/test/self-host-verification-entries.test.ts`

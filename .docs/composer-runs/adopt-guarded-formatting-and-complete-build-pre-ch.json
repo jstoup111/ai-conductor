@@ -92,11 +92,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T13:59:12.712Z",
+      "at": "2026-12-25T17:15:01.946Z",
       "artifacts": [
         {
           "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-          "sha256": "e88bcecbd06b544b395f723e969843c6127d6853699b18a7a639a281a964b929"
+          "sha256": "f60087c9f0671023c95597f05d9476e054af5541bcc2580108d0b7d53d3b3377"
         }
       ]
     },
@@ -166,7 +166,7 @@
     "plan": [
       {
         "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-        "sha256": "e88bcecbd06b544b395f723e969843c6127d6853699b18a7a639a281a964b929"
+        "sha256": "f60087c9f0671023c95597f05d9476e054af5541bcc2580108d0b7d53d3b3377"
       }
     ],
     "coherence_check": [
@@ -177,7 +177,10 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -229,7 +232,7 @@
     },
     "plan": {
       "decisions": [
-        "Add separate regression checks to tasks 1 through 4 to satisfy land minimum. Existing behavior and criterion mapping unchanged."
+        "Separate existing Story 4 and Story 5 references in Task 5 so the plan parser recognizes both."
       ],
       "openQuestions": []
     },
@@ -249,6 +252,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T16:26:09.319Z"
+    "at": "2026-12-25T17:15:01.946Z"
   }
 }
