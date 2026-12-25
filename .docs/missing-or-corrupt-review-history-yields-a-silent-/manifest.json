@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "slug": "missing-or-corrupt-review-history-yields-a-silent-",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/missing-or-corrupt-review-history-yields-a-silent-.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/missing-or-corrupt-review-history-yields-a-silent-.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/missing-or-corrupt-review-history-yields-a-silent-.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-19-missing-or-corrupt-review-history-yields-a-silent-.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-25-as-built-remediable-findings-bounded-build-route.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-13-prd-audit-lap-history.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-19-review-history-admission.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/missing-or-corrupt-review-history-yields-a-silent-.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/missing-or-corrupt-review-history-yields-a-silent-.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/missing-or-corrupt-review-history-yields-a-silent-.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/missing-or-corrupt-review-history-yields-a-silent-.md"
+    }
+  ]
+}

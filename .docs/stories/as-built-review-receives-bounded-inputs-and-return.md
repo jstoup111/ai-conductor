@@ -45,14 +45,14 @@ and the diff.
 - Given a feature whose plan has no Architecture Obligation Coverage table and whose diff touches no ADR, in a repository that has APPROVED ADRs, when the projection is built, then the governing-ADR section is empty and states that no ADR is pre-selected, the projection is produced, and the resolved check policy still shows `adrCompliance` on as it does today.
 - Given a project with no architecture diagrams, when the projection is built, then the diagram section is empty, the check policy shows `diagramDrift` off with its existing reason, and no fault is raised.
 - Given a kickback ledger file that exists but cannot be parsed, when the projection is built, then the build fails with a mechanical fault naming the pending-findings dimension and the ledger path, and no projection with an empty prior-findings section is produced.
-- Given a kickback ledger that does not exist, when the projection is built, then the prior-findings section is empty and the projection is produced.
+- Given verified expected absence of the kickback ledger and no pending routes, when the projection is built, then the prior-findings section is empty and the projection is produced.
 
 ### Done When
 - [ ] A unit test over a fixture worktree asserts the projection block's version stamp and each section's contents for the fully populated case.
 - [ ] A unit test asserts the governing-ADR set equals the plan-cited set joined with the diff-touched set, filtered to APPROVED, with decision ids matching `parseAdrDecisions`.
 - [ ] A unit test asserts an over-cap file appears only as an omission entry carrying its path and content digest.
 - [ ] A unit test asserts byte-identical projections for unchanged inputs.
-- [ ] A unit test asserts an unreadable kickback ledger produces the named pending-findings fault and an absent ledger produces an empty section.
+- [ ] A unit test asserts an unreadable kickback ledger produces the named pending-findings fault and a ledger verified as legitimately absent with no pending routes produces an empty section.
 
 ## Story 2: Missing or over-limit required inputs are explicit deterministic faults
 

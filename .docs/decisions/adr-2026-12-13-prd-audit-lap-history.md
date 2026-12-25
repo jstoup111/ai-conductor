@@ -66,6 +66,9 @@ Adopt **Option A**.
      kickback ledger is removed, at a genuinely fresh feature session.
    - **Role:** it is durable state (event-spine exception C). It is read by name as the reviewer's
      prior-lap input and for nothing else.
+
+> **Amended 2026-12-19 by #3128:** Separate review admission authority now binds history to the feature. Only proven creation authorizes fresh cleanup. An explicit verified restart rotates prior context to isolate earlier laps.
+
 2. **One lap per audit attempt.** A lap is keyed by the attempt id that the verdict already
    carries. The first write for an attempt appends a lap with the next ordinal; a later write for
    the same attempt replaces that lap's findings and dispositions and keeps its ordinal and
@@ -98,6 +101,9 @@ Adopt **Option A**.
    - **Idempotent:** a receipt id already on the lap is not added again.
    - **Outcome:** the repair stores no outcome. Each task's current status is resolved when the
      history is read (decision 6).
+
+> **Amended 2026-12-19 by #3128:** Backfill from a current verdict requires verified expected absence. Unexpected loss first blocks admission.
+
 5. **Recording fails closed.** The lap write is part of the verdict write, and the repair write is
    part of recording the pending repair.
    - A failed lap write is a verdict persistence failure, handled as that write's failure is
@@ -123,6 +129,9 @@ Adopt **Option A**.
    - **One contract:** `laps` is an additive part of `history`. The projection version stays 6,
      because nothing persists or compares a projection and an approved story pins that number.
      The serialized input is the same for every provider.
+
+> **Amended 2026-12-19 by #3128:** Empty input on absence now requires verified admission or deliberate recorded restart. Unavailable history blocks review before grading.
+
 7. **History is input only.** The judgment contract, its validator, the grades, routing,
    allowances, halt classes and the operator decision store are unchanged, and none of them reads
    the lap history.
