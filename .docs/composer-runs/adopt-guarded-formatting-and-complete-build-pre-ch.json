@@ -75,6 +75,18 @@
           "sha256": "dc1adb444c00cde85d4df2508b96590be931807254599f19278a77daa8e73f4a"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:50:07.615Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "3c0122fbbd4a2f04c5378f342cbc3a2bb77537f2928ead94ee5fb1bc78e8b8f7"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -112,6 +124,12 @@
       {
         "path": ".docs/stories/adopt-guarded-formatting-and-complete-build-pre-ch.md",
         "sha256": "dc1adb444c00cde85d4df2508b96590be931807254599f19278a77daa8e73f4a"
+      }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "3c0122fbbd4a2f04c5378f342cbc3a2bb77537f2928ead94ee5fb1bc78e8b8f7"
       }
     ]
   },
@@ -158,11 +176,17 @@
         "Five stories cover the shared and self-host behavior with independently observable negative paths."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Clean overlap scan for existing guarded commands, formatting and aggregate checks."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:49:47.179Z"
+    "at": "2026-12-25T13:50:07.616Z"
   }
 }
