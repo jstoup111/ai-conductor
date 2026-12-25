@@ -104,11 +104,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:24:06.171Z",
+      "at": "2026-12-25T18:31:19.004Z",
       "artifacts": [
         {
           "path": ".docs/coherence/resuming-a-restack-conflict-halt-re-resolves-child.md",
-          "sha256": "a4b262451306617f1530d96123fe4be8221df6e5c03fbfb1f4b0d8fec6c3e518"
+          "sha256": "799b9e810dbe273465a53230de64659f58a44e2f441aeded6a160859de5077f4"
         },
         {
           "path": ".docs/coherence/reduce-resolver-cost-for-mechanical-restack-confli.md",
@@ -182,7 +182,7 @@
     "coherence_check": [
       {
         "path": ".docs/coherence/resuming-a-restack-conflict-halt-re-resolves-child.md",
-        "sha256": "a4b262451306617f1530d96123fe4be8221df6e5c03fbfb1f4b0d8fec6c3e518"
+        "sha256": "799b9e810dbe273465a53230de64659f58a44e2f441aeded6a160859de5077f4"
       },
       {
         "path": ".docs/coherence/reduce-resolver-cost-for-mechanical-restack-confli.md",
@@ -192,7 +192,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "coherence_check",
     "plan_review"
   ],
   "ownerHistory": [
@@ -246,7 +245,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "All outcomes trace through local Git and event-spine checks. All seven ADR obligations covered under the delivery split. No waiver."
+        "Use five columns for legacy rows and six for criteria. Coverage unchanged."
       ],
       "openQuestions": []
     },
@@ -260,6 +259,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:31:15.127Z"
+    "at": "2026-12-25T18:31:19.005Z"
   }
 }
