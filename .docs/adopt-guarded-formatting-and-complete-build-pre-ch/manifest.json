@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "slug": "adopt-guarded-formatting-and-complete-build-pre-ch",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-25-adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/adopt-guarded-formatting-and-complete-build-pre-ch.md"
+    }
+  ]
+}
