@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "resuming-a-restack-conflict-halt-re-resolves-child",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:15:34.621Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/resuming-a-restack-conflict-halt-re-resolves-child.md",
+          "sha256": "9a79f6ae8db0c46dbcf9fcb007495be3ab607097a2753b81bcdde5a6330760c2"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-25T18:15:34.621Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical track. Operator selected recovery first for #3599 with separate reporting and optimization work under #3632."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "9a79f6ae8db0c46dbcf9fcb007495be3ab607097a2753b81bcdde5a6330760c2"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-25T18:15:34.621Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3599"
+}
