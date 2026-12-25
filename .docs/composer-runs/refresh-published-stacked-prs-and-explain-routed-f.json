@@ -27,6 +27,18 @@
           "sha256": "76f45ddef18dbe06d804bce544f006e3a290c7960a43f84bc6992c2574595bef"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:18:35.365Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
+          "sha256": "a0629687d1454091dfd0c76c79a23d83d856ae2e682abd12747950f97e1691df"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/refresh-published-stacked-prs-and-explain-routed-f.md",
         "sha256": "76f45ddef18dbe06d804bce544f006e3a290c7960a43f84bc6992c2574595bef"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "a0629687d1454091dfd0c76c79a23d83d856ae2e682abd12747950f97e1691df"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Operator approves L, stacked delivery in three independently checked children with one owner per changed file."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Eight product requirements cover safe admission, resume, reporting and exclusions. No change to deferred placement."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:18:02.207Z"
+    "at": "2026-12-25T18:18:35.366Z"
   }
 }
