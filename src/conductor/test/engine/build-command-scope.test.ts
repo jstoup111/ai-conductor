@@ -1,8 +1,9 @@
 // Covers: S5.1
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chmod, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 
 import { resolveBuildCommandScope } from '../../src/engine/build-command-scope.js';
@@ -19,6 +20,7 @@ import type { RestackJournalDraft } from '../../src/engine/restack/restack-journ
 import type { RestackOpId } from '../../src/engine/restack/restack-types.js';
 
 const roots: string[] = [];
+const formatScript = join(dirname(fileURLToPath(import.meta.url)), '../../scripts/format.mjs');
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -59,6 +61,91 @@ async function featureRepo(extraBaseFiles: readonly string[] = []) {
 }
 
 describe('build command scope', () => {
+  // Covers: task:6, S2.1
+  it('commits one guarded build-format correction and remains clean on repeat', async () => {
+    const root = await featureRepo();
+    const owned = join(root, 'src', 'conductor', 'src', 'owned.ts');
+    await writeFile(join(root, '.prettierrc.json'), '{}\n');
+    await mkdir(dirname(owned), { recursive: true });
+    await writeFile(owned, 'export const owned={value:1}\n');
+    await execa('git', ['add', '.prettierrc.json', 'src/conductor/src/owned.ts'], { cwd: root });
+    await execa('git', ['commit', '-m', 'add owned format candidate'], { cwd: root });
+    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    const base = (await execa('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: root })).stdout;
+    const options = {
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      expectedBase: base,
+      entries: [{ name: 'format-before-build', command: 'format', timeoutSeconds: 30, commit: true }],
+      runner: async (_command: string, execution: { env: NodeJS.ProcessEnv }) => {
+        const result = await execa(process.execPath, [formatScript, '--write', '--build'], {
+          cwd: root,
+          env: execution.env,
+        });
+        return { exitCode: 0 as const, stdout: result.stdout, stderr: result.stderr };
+      },
+    };
+
+    await expect(runBuildCommands(options)).resolves.toBeNull();
+    const corrected = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    expect(corrected).not.toBe(before);
+    await expect(readFile(owned, 'utf8')).resolves.toBe('export const owned = { value: 1 };\n');
+    await expect(execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'src/conductor/src/owned.ts',
+    });
+    await expect(runBuildCommands(options)).resolves.toBeNull();
+    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: corrected });
+    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+  });
+
+  // Covers: task:6, S2.2
+  it('formats only the child-owned build diff when a stacked parent has inherited noncanonical bytes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-stacked-format-'));
+    roots.push(root);
+    await initTestRepo(root);
+    const inherited = join(root, 'src', 'conductor', 'src', 'inherited.ts');
+    const child = join(root, 'src', 'conductor', 'src', 'child.ts');
+    await writeFile(join(root, '.prettierrc.json'), '{}\n');
+    await mkdir(dirname(inherited), { recursive: true });
+    await writeFile(inherited, 'export const inherited={value:1}\n');
+    await execa('git', ['add', '.'], { cwd: root });
+    await execa('git', ['commit', '-m', 'parent noncanonical file'], { cwd: root });
+    const parent = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['update-ref', 'refs/conductor/demo/closed/c1', parent], { cwd: root });
+    await execa('git', ['branch', 'feat/c1/demo', parent], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feat/c2/demo'], { cwd: root });
+    await writeFile(child, 'export const child={value:2}\n');
+    await execa('git', ['add', 'src/conductor/src/child.ts'], { cwd: root });
+    await execa('git', ['commit', '-m', 'child format candidate'], { cwd: root });
+    const options = {
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'demo',
+      child: 2,
+      expectedBase: parent,
+      entries: [{ name: 'format-before-build', command: 'format', timeoutSeconds: 30, commit: true }],
+      runner: async (_command: string, execution: { env: NodeJS.ProcessEnv }) => {
+        const result = await execa(process.execPath, [formatScript, '--write', '--build'], {
+          cwd: root,
+          env: execution.env,
+        });
+        return { exitCode: 0 as const, stdout: result.stdout, stderr: result.stderr };
+      },
+    };
+
+    await expect(runBuildCommands(options)).resolves.toBeNull();
+    await expect(readFile(inherited, 'utf8')).resolves.toBe('export const inherited={value:1}\n');
+    await expect(readFile(child, 'utf8')).resolves.toBe('export const child = { value: 2 };\n');
+    await expect(execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: root })).resolves.toMatchObject({
+      stdout: 'src/conductor/src/child.ts',
+    });
+    const corrected = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await expect(runBuildCommands(options)).resolves.toBeNull();
+    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: corrected });
+    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+  });
+
   it('Resolve feature scope', async () => {
     const calls: string[][] = [];
     const git = async (args: string[]) => {

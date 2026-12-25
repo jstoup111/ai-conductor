@@ -208,6 +208,16 @@ rebase → maintain-documentation → release-disposition → finish
 
 With no config, that tail is `rebase → finish`.
 
+### Guarded formatting during BUILD
+
+This repository also configures `format-before-build` at `before_build_pre_check`.
+It runs `npm run format -- --build` through the guarded command path, so it receives
+the verified `AI_CONDUCTOR_BUILD_BASE` comparison and may commit only formatting changes
+owned by the current feature. The matching format pre-check uses `--build` as well. A
+parse error defers the optional correction without changing files; the read-only format
+check then reports it alongside the independent type checks. Manual formatter commands
+retain their normal selection behavior.
+
 The step is `gating`, so a failure HALTs an auto-mode run rather than being skipped. Its completion
 is proven by `completion_artifact: .pipeline/maintain-documentation-pass`, checked fail-closed:
 

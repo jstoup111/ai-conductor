@@ -178,7 +178,7 @@ test_suite:
   # or type error returns to the builder instead of costing a test_suite or
   # build_review lap. Not aggregate proof; `commands` still owns the suite.
   pre_check:
-    - command: npm run format:check --silent
+    - command: npm run format:check --silent -- --build
       working_directory: src/conductor
     - command: npm run typecheck --silent
       working_directory: src/conductor
@@ -302,6 +302,12 @@ prd_audit:
   # authored count also includes the "Task Dependency Graph" heading.
   max_appended_ratio: 0.8
 steps:
+  # BUILD-owned formatting is limited to the verified comparison supplied by
+  # the command guard and may commit only its eligible correction.
+  format-before-build:
+    at: before_build_pre_check
+    command: cd src/conductor && npm run format --silent -- --build
+    commit: true
   explore:
     llm_provider: claude
   prd:

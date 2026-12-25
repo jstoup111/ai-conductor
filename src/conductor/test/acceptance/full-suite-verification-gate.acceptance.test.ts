@@ -259,7 +259,7 @@ describe('Story 3 — project-owned aggregate operation (FR-9, FR-10)', () => {
       // BUILD's completion pre-check (adr-2026-08-01 D11) — not aggregate proof.
       pre_check: [
         {
-          command: 'npm run format:check --silent',
+          command: 'npm run format:check --silent -- --build',
           working_directory: 'src/conductor',
         },
         {
@@ -295,6 +295,11 @@ describe('Story 3 — project-owned aggregate operation (FR-9, FR-10)', () => {
           tests: 3,
         },
       },
+    });
+    expect(projectConfig.ok && projectConfig.config.steps?.['format-before-build']).toEqual({
+      at: 'before_build_pre_check',
+      command: 'cd src/conductor && npm run format --silent -- --build',
+      commit: true,
     });
     expect(template).toMatch(/test_suite:[\s\S]*command:[^\n]*npm test[\s\S]*working_directory:/i);
     const testScript = JSON.parse(packageJson).scripts.test as string;
