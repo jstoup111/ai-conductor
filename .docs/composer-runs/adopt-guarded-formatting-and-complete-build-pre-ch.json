@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "adopt-guarded-formatting-and-complete-build-pre-ch",
+  "track": "product",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:47:08.247Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "17e431440290225887f5e49c685a40b75ca71569d82e462109789e7517e17df2"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-25T13:47:08.247Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Product. Operator chose A over configuration-only adoption to protect stacked children and preserve diagnostics."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "17e431440290225887f5e49c685a40b75ca71569d82e462109789e7517e17df2"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-25T13:47:08.247Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3852"
+}
