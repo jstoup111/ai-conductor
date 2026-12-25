@@ -25,6 +25,7 @@ Use existing local Git fixtures, isolated temporary worktrees and injected provi
 
 **Done when:**
 - [test] Conductor guarded completion tests for ordinary and stacked scopes with a deliberately wrong inherited variable, plus tests of both static report modes must show that each command and static check receives the same verified feature base or active parent commit.
+- [test] The runner environment overrides a forged ambient base and the parent process environment remains unchanged.
 
 ### Task 2: Fence stale comparisons
 **Story:** Story 1
@@ -39,6 +40,7 @@ Use existing local Git fixtures, isolated temporary worktrees and injected provi
 
 **Done when:**
 - [test] Conductor completion tests that change or lose a child parent after a pass, inject drift during a pass and count launches on an identical repeat must show that stale success cannot authorize completion and no command runs with an unverified base.
+- [test] An immediate identical repeat at the same HEAD, child and base produces no additional command or validation launch.
 
 ### Task 3: Select only owned formatter candidates
 **Story:** Story 3
@@ -53,6 +55,7 @@ Use existing local Git fixtures, isolated temporary worktrees and injected provi
 
 **Done when:**
 - [test] Local Git formatter process tests covering parent-only changes, a child file with whitespace, ignored paths, untracked files and a missing or forged base must show that the eligible corrections pass the matching read-only check.
+- [test] Missing comparison input exits nonzero without edits, and ordinary manual formatting still uses its prior selection rules.
 
 ### Task 4: Defer automatic edits on parser rejection
 **Story:** Story 3
@@ -67,6 +70,7 @@ Use existing local Git fixtures, isolated temporary worktrees and injected provi
 
 **Done when:**
 - [test] Local Git process tests comparing original bytes and return codes across preparation and read-only validation must show that neither file changes and the mandatory formatting check fails naming the invalid file.
+- [test] With the invalid file processed first, preparation still exits successfully with no writes and the read-only check exits nonzero.
 
 ### Task 5: Adopt independent diagnostics and retain retry policy
 **Story:** Story 4, Story 5

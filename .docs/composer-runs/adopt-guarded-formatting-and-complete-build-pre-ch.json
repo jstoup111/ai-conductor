@@ -92,11 +92,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T13:54:53.422Z",
+      "at": "2026-12-25T13:59:12.712Z",
       "artifacts": [
         {
           "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-          "sha256": "b4b58bc5a7bced60282a52eee8086cb3a0290ece8e53e055b586e71700ff08af"
+          "sha256": "e88bcecbd06b544b395f723e969843c6127d6853699b18a7a639a281a964b929"
         }
       ]
     },
@@ -166,7 +166,7 @@
     "plan": [
       {
         "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-        "sha256": "b4b58bc5a7bced60282a52eee8086cb3a0290ece8e53e055b586e71700ff08af"
+        "sha256": "e88bcecbd06b544b395f723e969843c6127d6853699b18a7a639a281a964b929"
       }
     ],
     "coherence_check": [
@@ -177,7 +177,10 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -229,7 +232,7 @@
     },
     "plan": {
       "decisions": [
-        "Sequence automatic adoption after formatter support and shared engine changes."
+        "Add separate regression checks to tasks 1 through 4 to satisfy land minimum. Existing behavior and criterion mapping unchanged."
       ],
       "openQuestions": []
     },
@@ -249,6 +252,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:58:07.849Z"
+    "at": "2026-12-25T13:59:12.712Z"
   }
 }
