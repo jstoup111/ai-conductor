@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "resuming-a-restack-conflict-halt-re-resolves-child",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3599",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "9a79f6ae8db0c46dbcf9fcb007495be3ab607097a2753b81bcdde5a6330760c2"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:15:57.318Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/resuming-a-restack-conflict-halt-re-resolves-child.md",
+          "sha256": "7aae1b591ef753620a767a217f9d4ce92d47c0cb8fb52db4c8ca73d660bf694a"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "9a79f6ae8db0c46dbcf9fcb007495be3ab607097a2753b81bcdde5a6330760c2"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "7aae1b591ef753620a767a217f9d4ce92d47c0cb8fb52db4c8ca73d660bf694a"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Technical track. Operator selected recovery first for #3599 with separate reporting and optimization work under #3632."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "M technical, one recovery delivery before independent optimization and reporting."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/resuming-a-restack-conflict-halt-re-resolves-child.md",
-        "sha256": "9a79f6ae8db0c46dbcf9fcb007495be3ab607097a2753b81bcdde5a6330760c2"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:15:34.621Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3599"
+    "at": "2026-12-25T18:15:57.319Z"
+  }
 }
