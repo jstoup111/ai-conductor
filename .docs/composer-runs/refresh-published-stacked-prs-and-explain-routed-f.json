@@ -127,6 +127,13 @@
           "sha256": "a00eb6051e8095496b8bd6c2bb6c6dbbea8592897d80341cc04aafe3b38b0895"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:34:13.661Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -199,7 +206,8 @@
         "path": ".docs/coherence/refresh-published-stacked-prs-and-explain-routed-f.md",
         "sha256": "a00eb6051e8095496b8bd6c2bb6c6dbbea8592897d80341cc04aafe3b38b0895"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -262,11 +270,17 @@
         "96 parsed coherence rows tie outcomes, FRs, stories, tasks, ADRs and acceptance criteria with no gaps."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Independent cross-provider review clean on round one. No findings."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:29:03.680Z"
+    "at": "2026-12-25T18:34:13.662Z"
   }
 }
