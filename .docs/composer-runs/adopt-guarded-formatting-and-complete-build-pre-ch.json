@@ -27,6 +27,18 @@
           "sha256": "ecd4abb070b810759c9d804b655bcb34c86bc1a1ca9b2642a9cfe1b3cbd84648"
         }
       ]
+    },
+    "prd": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:47:45.371Z",
+      "artifacts": [
+        {
+          "path": ".docs/specs/2026-12-25-adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "daf69b61eb1642f02de2945aa3a046c997a9799b42c70889f0ecfa9b0740b2a5"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/adopt-guarded-formatting-and-complete-build-pre-ch.md",
         "sha256": "ecd4abb070b810759c9d804b655bcb34c86bc1a1ca9b2642a9cfe1b3cbd84648"
+      }
+    ],
+    "prd": [
+      {
+        "path": ".docs/specs/2026-12-25-adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "daf69b61eb1642f02de2945aa3a046c997a9799b42c70889f0ecfa9b0740b2a5"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Operator approved M. Single delivery."
       ],
       "openQuestions": []
+    },
+    "prd": {
+      "decisions": [
+        "Approved product scope FR-1 through FR-5."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:47:21.343Z"
+    "at": "2026-12-25T13:47:45.371Z"
   }
 }
