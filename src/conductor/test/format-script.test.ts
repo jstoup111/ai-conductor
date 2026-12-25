@@ -259,6 +259,44 @@ describe('format script write mode', () => {
     }
   });
 
+  // Covers: task:4, S3.2
+  it.each([
+    ['valid file before invalid input', 'a-valid.ts', 'z-invalid.ts'],
+    ['invalid input before valid file', 'a-invalid.ts', 'z-valid.ts'],
+  ])('defers every build edit when parser rejection follows %s', (_description, first, second) => {
+    const repository = createRepository();
+    const base = git(repository, 'rev-parse', 'HEAD').trim();
+    const valid = first.includes('valid') && !first.includes('invalid') ? first : second;
+    const invalid = first.includes('invalid') ? first : second;
+    write(repository, `src/conductor/src/${valid}`, 'export const valid="not canonical"\n');
+    write(repository, `src/conductor/src/${invalid}`, 'const = ;\n');
+    commit(repository, 'mixed formatter input');
+    const validPath = join(repository, 'src/conductor/src', valid);
+    const invalidPath = join(repository, 'src/conductor/src', invalid);
+    const beforeValid = readFileSync(validPath, 'utf8');
+    const beforeInvalid = readFileSync(invalidPath, 'utf8');
+    const env = { ...process.env, AI_CONDUCTOR_BUILD_BASE: base };
+
+    const prepare = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+
+    expect(prepare.status).toBe(0);
+    expect(readFileSync(validPath, 'utf8')).toBe(beforeValid);
+    expect(readFileSync(invalidPath, 'utf8')).toBe(beforeInvalid);
+
+    const check = spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+
+    expect(check.status).toBe(1);
+    expect(check.stdout).toContain(`syntax error: src/conductor/src/${invalid}:`);
+  });
+
   it('skips tracked directory symlinks while formatting all regular files', () => {
     const repository = createRepository();
     write(repository, 'dir/.keep', 'fixture\n');

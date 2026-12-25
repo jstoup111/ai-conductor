@@ -99,6 +99,35 @@ async function main() {
     return;
   }
 
+  if (write && build) {
+    const pendingWrites = [];
+
+    for (const path of selected.sort()) {
+      if (!lstatSync(resolve(root, path)).isFile()) continue;
+
+      const parser = parserFor(root, path);
+      if (!parser || (await prettier.getFileInfo(resolve(root, path), { ignorePath })).ignored) continue;
+
+      const file = resolve(root, path);
+      const source = readFileSync(file, 'utf8');
+      try {
+        const options = {
+          ...(await prettier.resolveConfig(file, { config })),
+          parser,
+          plugins: [prettierPluginSh],
+        };
+        const formatted = await prettier.format(source, options);
+        if (formatted !== source) pendingWrites.push([file, formatted]);
+      } catch (error) {
+        if (error instanceof SyntaxError) return;
+        throw error;
+      }
+    }
+
+    for (const [file, formatted] of pendingWrites) writeFileSync(file, formatted);
+    return;
+  }
+
   for (const path of selected.sort()) {
     if (!lstatSync(resolve(root, path)).isFile()) continue;
 
