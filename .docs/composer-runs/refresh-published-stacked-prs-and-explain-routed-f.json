@@ -144,7 +144,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:34:13.661Z",
+      "at": "2026-12-25T18:35:19.075Z",
       "artifacts": []
     }
   },
@@ -233,9 +233,7 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [
-    "plan_review"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -307,6 +305,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:35:15.079Z"
+    "at": "2026-12-25T18:35:19.076Z"
   }
 }
