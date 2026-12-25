@@ -1535,7 +1535,7 @@ describe('custom rubric blocking-lap limit', () => {
   });
 
   it('keeps legacy custom lap-limit stamps unconditionally advisory', () => {
-    const { aggregate: raw, findingId } = customAggregate(undefined);
+    const { aggregate: raw, findingId } = customAggregate(undefined, ['critical']);
     const limited = { ...raw, blockingLapLimits: [{ rubric: 'portablePolicy', blockingLaps: 1, limit: 1 }] };
     expect(deriveComposedBuildReviewEffectiveVerdict(limited, feature, [], [], {}, new Set(), {})).toMatchObject({
       verdict: 'PASS',

@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import type { BuildReviewRubricId } from '../types/config.js';
 import { DEPRECATED_BUILD_REVIEW_RUBRIC_IDS } from './config.js';
 import {
-  BUILD_REVIEW_SEVERITIES,
   deriveBuildReviewScopeIncompleteFault,
   isBelowSeverityThreshold,
   parseBuildReviewLapId,
+  parseBuildReviewSeverity,
   parseBuildReviewRubricResult,
   type BuildReviewLapId,
   type BuildReviewInfrastructureFailure,
@@ -761,6 +761,7 @@ function isBlockingLapLimits(value: unknown): value is BuildReviewBlockingLapLim
   return (
     Array.isArray(value) &&
     value.length > 0 &&
+    new Set(value.map((entry) => record(entry)?.rubric)).size === value.length &&
     value.every((entry) => {
       const item = record(entry);
       return (
@@ -776,9 +777,7 @@ function isBlockingLapLimits(value: unknown): value is BuildReviewBlockingLapLim
         (item.limit as number) > 0 &&
         Number.isInteger(item.blockingLaps) &&
         (item.blockingLaps as number) >= (item.limit as number) &&
-        (item.postLimitMinSeverity === undefined ||
-          (typeof item.postLimitMinSeverity === 'string' &&
-            BUILD_REVIEW_SEVERITIES.includes(item.postLimitMinSeverity as BuildReviewSeverity)))
+        (item.postLimitMinSeverity === undefined || parseBuildReviewSeverity(item.postLimitMinSeverity) !== undefined)
       );
     })
   );

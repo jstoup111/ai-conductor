@@ -36,6 +36,15 @@ export type ConfigError = {
 
 export type ConfigWarning = string;
 
+function validatePostLimitMinSeverity(value: unknown, path: string): ConfigError | null {
+  return value === undefined || parseBuildReviewSeverity(value) !== undefined
+    ? null
+    : {
+        type: 'validation_error',
+        message: `${path}.post_limit_min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}`,
+      };
+}
+
 /** A compatibility key accepted during config loading and reported on the event spine. */
 export type DeprecatedConfigKey = {
   key: string;
@@ -466,15 +475,8 @@ function validateBuildReviewRubrics(
     if (policy.min_severity !== undefined && parseBuildReviewSeverity(policy.min_severity) === undefined) {
       return { type: 'validation_error', message: `${path}.min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}` };
     }
-    if (
-      policy.post_limit_min_severity !== undefined &&
-      parseBuildReviewSeverity(policy.post_limit_min_severity) === undefined
-    ) {
-      return {
-        type: 'validation_error',
-        message: `${path}.post_limit_min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}`,
-      };
-    }
+    const postLimitMinSeverityError = validatePostLimitMinSeverity(policy.post_limit_min_severity, path);
+    if (postLimitMinSeverityError) return postLimitMinSeverityError;
     if (!isValidMaxBlockingLaps(policy.max_blocking_laps)) {
       return { type: 'validation_error', message: `${path}.max_blocking_laps must be a non-negative integer` };
     }
@@ -632,15 +634,8 @@ function validateBuildReviewCustomRubrics(customRubrics: unknown, adjudicationEn
         message: `${path}.min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}`,
       };
     }
-    if (
-      declaration.post_limit_min_severity !== undefined &&
-      parseBuildReviewSeverity(declaration.post_limit_min_severity) === undefined
-    ) {
-      return {
-        type: 'validation_error',
-        message: `${path}.post_limit_min_severity must be ${BUILD_REVIEW_SEVERITIES.join('|')}`,
-      };
-    }
+    const postLimitMinSeverityError = validatePostLimitMinSeverity(declaration.post_limit_min_severity, path);
+    if (postLimitMinSeverityError) return postLimitMinSeverityError;
     if (!isValidMaxBlockingLaps(declaration.max_blocking_laps)) {
       return { type: 'validation_error', message: `${path}.max_blocking_laps must be a non-negative integer` };
     }

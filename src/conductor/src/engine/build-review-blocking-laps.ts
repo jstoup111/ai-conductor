@@ -89,16 +89,14 @@ export async function readBuildReviewBlockingLaps(
  * current lap is excluded so re-evaluating one lap never limits itself.
  */
 export function lapLimitedBuildReviewRubrics(input: {
-  readonly limits: Partial<
-    Record<string, number | { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>
-  >;
+  readonly limits: Partial<Record<string, { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>>;
   readonly laps: BuildReviewBlockingLaps;
   readonly lapId: string;
 }): BuildReviewBlockingLapLimit[] {
   return Object.entries(input.limits)
     .flatMap(([rubric, configured]) => {
       if (configured === undefined) return [];
-      const limit = typeof configured === 'number' ? configured : configured.limit;
+      const { limit, postLimitMinSeverity } = configured;
       const blockingLaps = new Set((input.laps[rubric] ?? []).filter((lap) => lap !== input.lapId)).size;
       return blockingLaps >= limit
         ? [
@@ -106,7 +104,7 @@ export function lapLimitedBuildReviewRubrics(input: {
               rubric,
               blockingLaps,
               limit,
-              ...(typeof configured === 'number' ? {} : { postLimitMinSeverity: configured.postLimitMinSeverity }),
+              postLimitMinSeverity,
             },
           ]
         : [];

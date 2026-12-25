@@ -167,10 +167,10 @@ describe('build_review blocking-lap state', () => {
   });
 
   it('limits a rubric only after it blocked its limit of other laps', () => {
-    const limits = { implementationQuality: 2 };
+    const limits = { implementationQuality: { limit: 2, postLimitMinSeverity: 'critical' as const } };
     expect(
       lapLimitedBuildReviewRubrics({ limits, laps: { implementationQuality: ['lap-a', 'lap-b'] }, lapId: 'lap-c' }),
-    ).toEqual([{ rubric: 'implementationQuality', blockingLaps: 2, limit: 2 }]);
+    ).toEqual([{ rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'critical' }]);
     expect(
       lapLimitedBuildReviewRubrics({ limits, laps: { implementationQuality: ['lap-a'] }, lapId: 'lap-c' }),
     ).toEqual([]);
