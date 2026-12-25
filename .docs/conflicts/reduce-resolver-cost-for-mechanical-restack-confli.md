@@ -33,6 +33,8 @@ These requirements are behaviorally compatible in both directions if #3632 exten
 
 Operator decision: APPROVED on 2026-11-15. Declare `jstoup111/ai-conductor#3653` as a prerequisite at composer land. Its spec PR #3675 is already merged; implementation PR #3684 remains open. No second specification is needed. Remote dependency publication remains owned by composer land.
 
+> **Amended 2026-12-25 by #3599:** The operator transferred recovery to #3599. #3872 replaced the withdrawn fold and excluded reporting. #3861 owns attribution before the remaining #3632 tier report. No reporting prerequisite applies to recovery.
+
 ## Compatible interactions already examined
 
 - Existing operator-tip reuse permits parent-tree matching and scoped halt-record normalization; new automatic reuse deliberately has separate stricter identity evidence. Neither changes the other's acceptance rules.

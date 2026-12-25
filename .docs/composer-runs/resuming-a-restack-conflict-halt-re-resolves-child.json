@@ -39,6 +39,22 @@
           "sha256": "b5ea9f74a501823e0a162994d7ab994d41c9266e9f4c12a33ba35ecf3aa647d2"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:18:28.804Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-11-15-accepted-restack-resolution-reuse.md",
+          "sha256": "44a37197eef5708fcefdc066a8129fed937a892fee7e0c47785d3982464492be"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-25-resuming-a-restack-conflict-halt-re-resolves-child.md",
+          "sha256": "c06e1898b63adac71f98b248985e79d483fcdfdef5074b634e0348a988e45565"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +74,16 @@
       {
         "path": ".docs/architecture/resuming-a-restack-conflict-halt-re-resolves-child.md",
         "sha256": "b5ea9f74a501823e0a162994d7ab994d41c9266e9f4c12a33ba35ecf3aa647d2"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-11-15-accepted-restack-resolution-reuse.md",
+        "sha256": "44a37197eef5708fcefdc066a8129fed937a892fee7e0c47785d3982464492be"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-25-resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "c06e1898b63adac71f98b248985e79d483fcdfdef5074b634e0348a988e45565"
       }
     ]
   },
@@ -86,11 +112,17 @@
         "Two rendered diagrams preserve one Git acceptance boundary and the existing event stream."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Approved operator-directed recovery split. Additive amendments assign #3599 recovery and event delivery. The remainder of #3632 waits for #3861 and revalidation."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:16:38.912Z"
+    "at": "2026-12-25T18:18:28.804Z"
   }
 }
