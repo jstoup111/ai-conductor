@@ -9,11 +9,16 @@ const arguments_ = process.argv.slice(2);
 const write = arguments_.includes('--write');
 const check = arguments_.includes('--check');
 const all = arguments_.includes('--all');
+const build = arguments_.includes('--build');
 const baseArgument = arguments_.indexOf('--base');
 const base = baseArgument === -1 ? 'origin/main' : arguments_[baseArgument + 1];
 
 function git(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+}
+
+function gitOutput(root, args) {
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 }
 
 function lines(value) {
@@ -39,7 +44,33 @@ function resolveBase(root, reference) {
   }
 }
 
+function resolveBuildBase(root) {
+  const buildBase = process.env.AI_CONDUCTOR_BUILD_BASE;
+  if (!buildBase || !/^[0-9a-f]{40}$/i.test(buildBase)) {
+    console.error('format: --build requires AI_CONDUCTOR_BUILD_BASE to be a full commit SHA');
+    return undefined;
+  }
+
+  try {
+    const resolved = git(root, ['rev-parse', '--verify', `${buildBase}^{commit}`]);
+    if (resolved !== buildBase.toLowerCase()) throw new Error('commit identity mismatch');
+    execFileSync('git', ['merge-base', '--is-ancestor', resolved, 'HEAD'], { cwd: root });
+    return resolved;
+  } catch {
+    console.error(`format: cannot verify build base "${buildBase}"`);
+    return undefined;
+  }
+}
+
 async function candidates(root) {
+  if (build) {
+    const buildBase = resolveBuildBase(root);
+    if (!buildBase) return undefined;
+    return [...new Set(gitOutput(root, ['diff', '--name-only', '-z', '--diff-filter=ACMR', buildBase, 'HEAD'])
+      .split('\0')
+      .filter(Boolean))];
+  }
+
   if (all) return lines(git(root, ['ls-files']));
 
   const mergeBase = resolveBase(root, base);
@@ -51,7 +82,7 @@ async function candidates(root) {
 }
 
 async function main() {
-  if (write === check || (baseArgument !== -1 && !base)) {
+  if (write === check || (baseArgument !== -1 && !base) || (build && (all || baseArgument !== -1))) {
     console.error('format: specify exactly one of --check or --write');
     process.exitCode = 1;
     return;
@@ -62,7 +93,13 @@ async function main() {
   const config = resolve(root, '.prettierrc.json');
   let failed = false;
 
-  for (const path of (await candidates(root)).sort()) {
+  const selected = await candidates(root);
+  if (!selected) {
+    process.exitCode = 1;
+    return;
+  }
+
+  for (const path of selected.sort()) {
     if (!lstatSync(resolve(root, path)).isFile()) continue;
 
     const parser = parserFor(root, path);

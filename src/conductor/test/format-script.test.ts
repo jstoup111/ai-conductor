@@ -186,6 +186,79 @@ describe('format script errors', () => {
 });
 
 describe('format script write mode', () => {
+  // Covers: task:3, S3.1
+  it('formats only the child-owned tracked diff in build mode', () => {
+    const repository = createRepository();
+    write(repository, 'src/conductor/src/parent.ts', 'export const parent="not canonical"\n');
+    commit(repository, 'parent formatting');
+    const parent = git(repository, 'rev-parse', 'HEAD').trim();
+    git(repository, 'checkout', '-b', 'child');
+    write(repository, 'src/conductor/src/child.ts', 'export const child="not canonical"\n');
+    write(repository, 'src/conductor/test/fixtures/ignored.ts', 'export const ignored="not canonical"\n');
+    commit(repository, 'child formatting');
+    write(repository, 'src/conductor/src/untracked.ts', 'export const untracked="not canonical"\n');
+
+    const result = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: parent },
+    });
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(join(repository, 'src/conductor/src/parent.ts'), 'utf8')).toBe(
+      'export const parent="not canonical"\n',
+    );
+    expect(readFileSync(join(repository, 'src/conductor/src/child.ts'), 'utf8')).toBe(
+      "export const child = 'not canonical';\n",
+    );
+    expect(readFileSync(join(repository, 'src/conductor/test/fixtures/ignored.ts'), 'utf8')).toBe(
+      'export const ignored="not canonical"\n',
+    );
+    expect(readFileSync(join(repository, 'src/conductor/src/untracked.ts'), 'utf8')).toBe(
+      'export const untracked="not canonical"\n',
+    );
+    expect(
+      spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build'], {
+        cwd: repository,
+        encoding: 'utf8',
+        env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: parent },
+      }).status,
+    ).toBe(0);
+  });
+
+  // Covers: task:3, S3.2
+  it('rejects missing or forged build bases before editing', () => {
+    const repository = createRepository();
+    write(repository, 'src/conductor/src/a.ts', 'export const a="not canonical"\n');
+    commit(repository, 'child formatting');
+    const original = readFileSync(join(repository, 'src/conductor/src/a.ts'), 'utf8');
+
+    for (const buildBase of [undefined, 'a'.repeat(40)]) {
+      const result = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+        cwd: repository,
+        encoding: 'utf8',
+        env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: buildBase },
+      });
+      expect(result.status).toBe(1);
+      expect(readFileSync(join(repository, 'src/conductor/src/a.ts'), 'utf8')).toBe(original);
+    }
+  });
+
+  // Covers: task:3
+  it('rejects build mode combined with manual selection arguments', () => {
+    const repository = createRepository();
+    const base = git(repository, 'rev-parse', 'HEAD').trim();
+
+    for (const args of [['--all'], ['--base', base]]) {
+      const result = spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build', ...args], {
+        cwd: repository,
+        encoding: 'utf8',
+        env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: base },
+      });
+      expect(result.status).toBe(1);
+    }
+  });
+
   it('skips tracked directory symlinks while formatting all regular files', () => {
     const repository = createRepository();
     write(repository, 'dir/.keep', 'fixture\n');
