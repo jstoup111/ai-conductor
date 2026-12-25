@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "slug": "prd-audit-re-raises-reworded-findings-as-new-oblig",
+  "track": "technical",
+  "steps": {
+    "explore": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:23:03.461Z",
+      "artifacts": [
+        {
+          "path": ".docs/track/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "a6ed58ed1569d3de725922f084405ff53efbd15b568daf34cf87ef64bde925d3"
+        }
+      ]
+    }
+  },
+  "needsReconfirm": [],
+  "ownerHistory": [
+    {
+      "actor": "jstoup111",
+      "at": "2026-12-25T18:23:03.461Z"
+    }
+  ],
+  "notes": {
+    "explore": {
+      "decisions": [
+        "Technical M. Existing reviewer reconciles each source in the audit response."
+      ],
+      "openQuestions": []
+    }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "a6ed58ed1569d3de725922f084405ff53efbd15b568daf34cf87ef64bde925d3"
+      }
+    ]
+  },
+  "lastCheckpoint": {
+    "actor": "jstoup111",
+    "provider": "unrecorded",
+    "at": "2026-12-25T18:23:03.461Z"
+  },
+  "sourceRef": "jstoup111/ai-conductor#3126"
+}
