@@ -99,6 +99,22 @@
           "sha256": "f3f195653d087dff574f5640bcdbb1191f2e124a5500b990f383805695503a30"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:24:06.171Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/resuming-a-restack-conflict-halt-re-resolves-child.md",
+          "sha256": "a4b262451306617f1530d96123fe4be8221df6e5c03fbfb1f4b0d8fec6c3e518"
+        },
+        {
+          "path": ".docs/coherence/reduce-resolver-cost-for-mechanical-restack-confli.md",
+          "sha256": "5afd7dfaad26afab542a63b4be2e067cf5c71c828f67162dc27e0400e6340560"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -155,6 +171,16 @@
         "path": ".docs/plans/reduce-resolver-cost-for-mechanical-restack-confli.md",
         "sha256": "f3f195653d087dff574f5640bcdbb1191f2e124a5500b990f383805695503a30"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "a4b262451306617f1530d96123fe4be8221df6e5c03fbfb1f4b0d8fec6c3e518"
+      },
+      {
+        "path": ".docs/coherence/reduce-resolver-cost-for-mechanical-restack-confli.md",
+        "sha256": "5afd7dfaad26afab542a63b4be2e067cf5c71c828f67162dc27e0400e6340560"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -206,11 +232,17 @@
         "Nine tasks and 17 criteria passed independent coverage. No protected targets. Event union overlap with two build-review branches is independent."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "All outcomes trace through local Git and event-spine checks. All seven ADR obligations covered under the delivery split. No waiver."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:23:41.111Z"
+    "at": "2026-12-25T18:24:06.172Z"
   }
 }
