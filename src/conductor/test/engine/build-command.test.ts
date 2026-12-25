@@ -302,6 +302,47 @@ describe('build command guard', () => {
     await expect(inspectBuildCommandGuard(guard)).resolves.toEqual({ kind: 'absent' });
   });
 
+  // Covers: S1.1, task:1
+  it('overrides a forged ambient BUILD base for guarded commands without mutating the parent environment', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-verified-base-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'base.txt'), 'feature\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const seen: string[] = [];
+    const original = process.env.AI_CONDUCTOR_BUILD_BASE;
+    process.env.AI_CONDUCTOR_BUILD_BASE = 'forged';
+    try {
+      await expect(
+        runBuildCommands({
+          projectRoot: root,
+          guardPath: join(root, '.git', 'command-guard.json'),
+          slug: 'feature',
+          entries: [{ name: 'verify', command: 'verify', timeoutSeconds: 1, commit: false }],
+          expectedBase: base,
+          runner: async (_command, options) => {
+            seen.push(options.env.AI_CONDUCTOR_BUILD_BASE ?? '');
+            return { exitCode: 0, stdout: '', stderr: '' };
+          },
+        }),
+      ).resolves.toBeNull();
+      expect(process.env.AI_CONDUCTOR_BUILD_BASE).toBe('forged');
+    } finally {
+      if (original === undefined) delete process.env.AI_CONDUCTOR_BUILD_BASE;
+      else process.env.AI_CONDUCTOR_BUILD_BASE = original;
+    }
+    expect(seen).toEqual([base]);
+  });
+
   // Covers: S4.2, S4.3
   it('releases a no-op but retains authority for unauthorized edits', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-edits-'));

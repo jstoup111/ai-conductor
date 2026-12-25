@@ -82,6 +82,7 @@ export async function runBuildPreCheck(
   projectRoot: string,
   testSuite: TestSuiteConfig | undefined,
   runner?: ExecuteFullSuiteOptions['runner'],
+  expectedBase?: string,
 ): Promise<string | null> {
   const preCheck = testSuite?.pre_check;
   if (preCheck === undefined || preCheck.length === 0) return null;
@@ -106,6 +107,7 @@ export async function runBuildPreCheck(
           working_directory: resolvedEntry.working_directory,
           timeout_seconds: resolvedEntry.timeout_seconds,
         },
+        ...(expectedBase === undefined ? {} : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: expectedBase } }),
         ...(runner === undefined ? {} : { runner }),
       });
       if (!result.ok) failures.push(reportedPreCheckFailure(index + 1, result));
@@ -120,6 +122,7 @@ export async function runBuildPreCheck(
       working_directory: testSuite?.working_directory,
       timeout_seconds: testSuite?.timeout_seconds,
     },
+    ...(expectedBase === undefined ? {} : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: expectedBase } }),
     ...(runner === undefined ? {} : { runner }),
   });
   if (result.ok) return null;

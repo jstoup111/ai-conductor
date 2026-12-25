@@ -239,6 +239,7 @@ import {
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from './build-pre-check.js';
 import { buildCommandEntries } from './config.js';
 import { runBuildCommands } from './build-command.js';
+import { resolveBuildCommandScope } from './build-command-scope.js';
 import {
   inspectBuildCommandGuard,
   resolveBuildCommandGuardPath,
@@ -2766,6 +2767,21 @@ export class Conductor {
     }
     const initialHead = await currentCommitSha(this.projectRoot);
     if (initialHead !== null && initialHead === this.buildPreCheckPassHead) return null;
+    const buildCommandScope =
+      commands.length === 0
+        ? undefined
+        : await resolveBuildCommandScope(
+            makeGitRunner(this.projectRoot),
+            this.activeRegionChild === undefined
+              ? {}
+              : {
+                  projectRoot: this.projectRoot,
+                  childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
+                },
+          );
+    if (commands.length > 0 && buildCommandScope === undefined) {
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope is indeterminate`;
+    }
     if (commands.length > 0) {
       // The earlier branch returns when command declarations lack a durable
       // guard path; retain that proof for TypeScript and this execution seam.
@@ -2778,6 +2794,7 @@ export class Conductor {
         guardPath: guardPathResult.path,
         slug: this.featureSlug ?? this.featureDesc ?? 'feature',
         child: this.activeRegionChild,
+        expectedBase: buildCommandScope!.base,
         emit: async (outcome) =>
           this.events.emit(
             this.withActiveRegionChild({
@@ -2797,7 +2814,7 @@ export class Conductor {
     const testSuite = this.config.test_suite;
     if (testSuite?.pre_check === undefined) return null;
     const head = await currentCommitSha(this.projectRoot);
-    const miss = await runBuildPreCheck(this.projectRoot, testSuite);
+    const miss = await runBuildPreCheck(this.projectRoot, testSuite, undefined, buildCommandScope?.base);
     if (miss === null && head !== null) this.buildPreCheckPassHead = head;
     return miss;
   }

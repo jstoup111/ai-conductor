@@ -141,6 +141,9 @@ the exact replay and resumes it once; operators do not need to remove its halt m
 
 CI repair agents commit fixes from CI diagnostics; the daemon owns repair test execution and publishes
 only after the configured verifier passes. Missing test configuration blocks publication.
+BUILD commands and their static pre-checks receive the same verified comparison commit through
+`AI_CONDUCTOR_BUILD_BASE`; see the [configuration reference](docs/reference/configuration.md#build-commands)
+for the opt-in contract.
 If final validation itself crashes, the daemon retries that validator only within its configured attempt
 budget. It never publishes until fresh passing validation evidence exists, and an exhausted retry budget
 halts the feature for operator recovery.

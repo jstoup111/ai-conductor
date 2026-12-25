@@ -30,6 +30,8 @@ export interface RunBuildCommandsOptions {
   readonly guardPath: string;
   readonly slug: string;
   readonly child?: number;
+  /** Comparison commit resolved by the caller before BUILD command execution. */
+  readonly expectedBase?: string;
   readonly runner?: FullSuiteCommandRunner;
   readonly emit?: (outcome: BuildCommandOutcome) => Promise<void>;
 }
@@ -208,6 +210,9 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     const result = await executeFullSuite({
       projectRoot: options.projectRoot,
       testSuite: { command: entry.command, timeout_seconds: entry.timeoutSeconds },
+      ...(options.expectedBase === undefined
+        ? {}
+        : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: options.expectedBase } }),
       ...(options.runner === undefined ? {} : { runner: options.runner }),
     });
     if (!result.ok) {
