@@ -303,6 +303,105 @@ describe('remediation case artifact', () => {
     expect(result).toEqual({ ok: true, judgement: CASE_V2 });
   });
 
+  // Covers: S3.1, task:1
+  it('retains explicit prerequisite evidence for independent actions in both case modes', async () => {
+    const requiresCases = [] as const;
+    const requiresCasesRationale = 'This repair is independent of every other proposed case.';
+    const caseV1 = {
+      ...CASE_V1,
+      cases: [
+        {
+          ...CASE_V1.cases[0],
+          effect: {
+            ...CASE_V1.cases[0].effect,
+            tasks: [{ ...CASE_V1.cases[0].effect.tasks[0], requiresCases, requiresCasesRationale }],
+          },
+        },
+        ...CASE_V1.cases.slice(1),
+      ],
+    };
+    const caseV2 = {
+      ...CASE_V2,
+      cases: [
+        {
+          ...CASE_V2.cases[0],
+          effect: {
+            ...CASE_V2.cases[0].effect,
+            tasks: [{ ...CASE_V2.cases[0].effect.tasks[0], requiresCases, requiresCasesRationale }],
+          },
+        },
+      ],
+    };
+
+    for (const judgement of [caseV1, caseV2]) {
+      const parsed = await read(judgement);
+      expect(parsed).toEqual({ ok: true, judgement });
+      if (!parsed.ok) continue;
+      const graph = validateRemediationCaseGraph(
+        judgement.sourceOutcomes.map((source) => source.sourceId),
+        parsed.judgement,
+        judgement.mode === 'case-v2'
+          ? { existingCaseIds: ['remcase-existing-repair'], admittedTaskIds: ['29'] }
+          : {},
+      );
+      expect(graph).toEqual(
+        expect.objectContaining({
+          ok: true,
+          graph: expect.objectContaining({
+            cases: expect.arrayContaining([
+              expect.objectContaining({
+                case: expect.objectContaining({
+                  effect: expect.objectContaining({
+                    tasks: expect.arrayContaining([expect.objectContaining({ requiresCases, requiresCasesRationale })]),
+                  }),
+                }),
+              }),
+            ]),
+          }),
+        }),
+      );
+    }
+  });
+
+  it('retains an explicit unknown prerequisite state without inventing a rationale', async () => {
+    const judgement = {
+      ...CASE_V1,
+      cases: [
+        {
+          ...CASE_V1.cases[0],
+          effect: {
+            ...CASE_V1.cases[0].effect,
+            tasks: [{ ...CASE_V1.cases[0].effect.tasks[0], requiresCases: 'unknown' }],
+          },
+        },
+        ...CASE_V1.cases.slice(1),
+      ],
+    };
+
+    await expect(read(judgement)).resolves.toEqual({ ok: true, judgement });
+  });
+
+  it.each([
+    ['duplicate prerequisite references', ['case-b', 'case-b'], 'because the same case blocks this repair'],
+    ['a known prerequisite list without rationale', ['case-b'], undefined],
+    ['unknown prerequisites with a fabricated rationale', 'unknown', 'the relation is unknown'],
+  ])('rejects %s in an action task', async (_name, requiresCases, requiresCasesRationale) => {
+    const actionTask = {
+      ...CASE_V1.cases[0].effect.tasks[0],
+      requiresCases,
+      ...(requiresCasesRationale === undefined ? {} : { requiresCasesRationale }),
+    };
+    const judgement = {
+      ...CASE_V1,
+      cases: [
+        { ...CASE_V1.cases[0], effect: { ...CASE_V1.cases[0].effect, tasks: [actionTask] } },
+        ...CASE_V1.cases.slice(1),
+      ],
+    };
+
+    await expect(read(judgement)).resolves.toEqual({ ok: false, reason: 'invalid-action-effect' });
+  });
+
   it('refuses a case-v2 action that omits the admitted-plan-task provenance', async () => {
     const judgement = {
       ...CASE_V2,
