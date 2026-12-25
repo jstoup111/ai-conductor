@@ -83,6 +83,22 @@
           "sha256": "d8a74ea98a3acceff2fcb626932c64c3823ba8b36499b5bb2dbb982089f332b2"
         }
       ]
+    },
+    "plan": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:23:41.111Z",
+      "artifacts": [
+        {
+          "path": ".docs/plans/resuming-a-restack-conflict-halt-re-resolves-child.md",
+          "sha256": "04bbdec298f50b534b88cbe769a464efdb80525f88c193e0ea52ec84803caedb"
+        },
+        {
+          "path": ".docs/plans/reduce-resolver-cost-for-mechanical-restack-confli.md",
+          "sha256": "f3f195653d087dff574f5640bcdbb1191f2e124a5500b990f383805695503a30"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -129,6 +145,16 @@
         "path": ".docs/conflicts/reduce-resolver-cost-for-mechanical-restack-confli.md",
         "sha256": "d8a74ea98a3acceff2fcb626932c64c3823ba8b36499b5bb2dbb982089f332b2"
       }
+    ],
+    "plan": [
+      {
+        "path": ".docs/plans/resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "04bbdec298f50b534b88cbe769a464efdb80525f88c193e0ea52ec84803caedb"
+      },
+      {
+        "path": ".docs/plans/reduce-resolver-cost-for-mechanical-restack-confli.md",
+        "sha256": "f3f195653d087dff574f5640bcdbb1191f2e124a5500b990f383805695503a30"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -174,11 +200,17 @@
         "Clean bidirectional review. Existing orphan handling remains for pending answers, earlier accepted children retain independent provenance."
       ],
       "openQuestions": []
+    },
+    "plan": {
+      "decisions": [
+        "Nine tasks and 17 criteria passed independent coverage. No protected targets. Event union overlap with two build-review branches is independent."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:21:24.226Z"
+    "at": "2026-12-25T18:23:41.111Z"
   }
 }
