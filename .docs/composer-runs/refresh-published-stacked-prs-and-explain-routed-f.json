@@ -79,6 +79,18 @@
           "sha256": "b652f2853ea53925dd8b946bc4052359553892e47ef9ac24e8411a699e91d705"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:25:12.682Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/refresh-published-stacked-prs-and-explain-routed-f.md",
+          "sha256": "b619865d388ac7e82669a499e83c1756fee94b76ce8244271b2a06f2741d196b"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -127,6 +139,12 @@
         "path": ".docs/decisions/architecture-review-2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
         "sha256": "b652f2853ea53925dd8b946bc4052359553892e47ef9ac24e8411a699e91d705"
       }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "b619865d388ac7e82669a499e83c1756fee94b76ce8244271b2a06f2741d196b"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -166,11 +184,17 @@
         "Authorized intact stack repair only. Keep existing restack recovery and leaf veto."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Cover all eight requirements including interruption, later rounds and exclusions."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:23:02.619Z"
+    "at": "2026-12-25T18:25:12.682Z"
   }
 }
