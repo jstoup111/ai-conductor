@@ -43,9 +43,9 @@ Use the existing off-worktree Git runner and local isolated repositories with ex
 **Type:** negative-path
 
 **Steps:**
-1. Write failing tests. Corrupt each binding independently, including unreadable storage, missing commits, duplicate or foreign rewrite sources, and a tip outside owned paths. Use the later entry-point tasks for end-to-end proof.
+1. Write failing tests. Corrupt each binding independently, including unreadable storage, missing commits, duplicate or foreign rewrite sources, and a tip outside owned paths. Seed accepted records through Task 1 and exercise the refusal in runRestack and recoverRestackJournal before implementing positive shortcut selection.
 2. Verify the focused cases fail for the intended reason.
-3. Implement one shared result check with absent, reusable, changed-with-field and unsafe outcomes. Parse exact identities and verify pinned Git objects, ancestry, tree and admissible rewrite pairs against the recorded range and result. Preserve omitted ambiguous correspondences. Compare live context field by field, including exact automatic parent OID even for the same tree, delivered decision, policy and validation version. Exclude the new operation ID from matching. On exact reuse and new acceptance rerun checkResolvedTipOwnership with live adapted paths and preserve resolver intent checks. A valid old range change is a miss. Corrupt or unavailable authority fails closed.
+3. Implement one shared result check with absent, reusable, changed-with-field and unsafe outcomes. Parse exact identities and verify pinned Git objects, ancestry, tree and admissible rewrite pairs against the recorded range and result. Preserve omitted ambiguous correspondences. Compare live context field by field, including exact automatic parent OID even for the same tree, delivered decision, policy and validation version. Exclude the new operation ID from matching. On exact reuse and new acceptance rerun checkResolvedTipOwnership with live adapted paths and preserve resolver intent checks. Call this guard from both current replay loops before pending-answer retirement. At this step reject unsafe evidence, leaving successful selection to Tasks 6 and 9. A valid old range change is a miss. Corrupt or unavailable authority fails closed.
 4. Verify the focused cases pass.
 5. Commit with message "restack: validate retained results against the live replay context".
 
@@ -53,9 +53,11 @@ Use the existing off-worktree Git runner and local isolated repositories with ex
 - [test] shared acceptance tests through both runRestack and recoverRestackJournal prove the following. Given malformed evidence, a missing pin, foreign identity or a failed ownership check, when reuse is evaluated, then the invalid candidate cannot be accepted and no stack refs move.
 - [implementation] Both replay paths use one acceptance check over complete context, exact output, ownership and provenance. Missing and unreadable records are distinguished, and no invalid record reaches a resolver or move.
 
-**Files:** `src/conductor/src/engine/restack/restack-accepted-result.ts`, `src/conductor/test/engine/restack/restack-accepted-result.realgit.test.ts`
+**Files:** `src/conductor/src/engine/restack/restack-accepted-result.ts`, `src/conductor/src/engine/restack/restack-executor.ts`, `src/conductor/src/engine/restack/restack-recovery.ts`, `src/conductor/test/engine/restack/restack-accepted-result.realgit.test.ts`
 **Files likely touched:**
 - `src/conductor/src/engine/restack/restack-accepted-result.ts`
+- `src/conductor/src/engine/restack/restack-executor.ts`
+- `src/conductor/src/engine/restack/restack-recovery.ts`
 - `src/conductor/test/engine/restack/restack-accepted-result.realgit.test.ts`
 
 **Dependencies:** Task 1
@@ -117,9 +119,9 @@ Use the existing off-worktree Git runner and local isolated repositories with ex
 **Type:** infrastructure
 
 **Steps:**
-1. Write failing tests. Fail append after durable acceptance, restart the persister and journal, and simulate an append whose acknowledgement was lost. Check persisted JSONL IDs and timestamps.
+1. Write failing tests. Seed a planned journal and accepted receipt with the Task 1 transaction. Exercise delivery on entry through both replay paths before any new selection. Fail append after durable acceptance, restart the persister and journal, and simulate an append whose acknowledgement was lost. Check persisted JSONL IDs and timestamps.
 2. Verify the focused cases fail for the intended reason.
-3. Extend restack_resolution with a compatible outcome variant, opId, child, available routed identity, source, disposition, reason, changed field, optional tip, eventId and occurredAt. Keep legacy variants and existing sink. Persist immutable pending occurrences with their authority before exposing progress. Use operation, child and transition for ID and capture time once. Drain via persistOnActiveEventSpine before next progress, cleanup or replacement and on both restart paths, including completed children. Add identity and occurrence-time handling in EventPersister. Clear pending delivery only after persisted or duplicate, using expected values and keeping journal receipts in sync. Failures stop advancement with evidence intact. Allow injected durable persistence in isolated tests. Keep eventless low-level fixtures usable without claiming delivery or weakening the production path.
+3. Extend restack_resolution with a compatible outcome variant, opId, child, available routed identity, source, disposition, reason, changed field, optional tip, eventId and occurredAt. Keep legacy variants and existing sink. Persist immutable pending occurrences with their authority before exposing progress. Use operation, child and transition for ID and capture time once. Drain via persistOnActiveEventSpine before next progress, cleanup or replacement and on both restart paths, including completed children. Add identity and occurrence-time handling in EventPersister. Avoid mutating an accepted record just to acknowledge delivery. A pending occurrence can remain in its durable receipt and be safely redelivered until the next expected-value replacement or retirement after persisted or duplicate. For pre-acceptance misses, store the occurrence in the journal, drain before fallback or abort, and preserve its reason through completion. Failures stop advancement with evidence intact. Allow injected durable persistence in isolated tests. Use the same EventPersister against the feature log for eventless entry points. A configured append failure cannot fall back to a second writer. Preserve legacy emitter-only observations without a second append.
 4. Verify the focused cases pass.
 5. Commit with message "restack: preserve delivery identity across interrupted restacks".
 

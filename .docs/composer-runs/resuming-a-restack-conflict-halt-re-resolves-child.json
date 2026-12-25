@@ -88,11 +88,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:23:41.111Z",
+      "at": "2026-12-25T18:31:15.127Z",
       "artifacts": [
         {
           "path": ".docs/plans/resuming-a-restack-conflict-halt-re-resolves-child.md",
-          "sha256": "04bbdec298f50b534b88cbe769a464efdb80525f88c193e0ea52ec84803caedb"
+          "sha256": "b8427591fddbc985f014fd276d50bdac48d14201f724760282e7d49b9b98eda0"
         },
         {
           "path": ".docs/plans/reduce-resolver-cost-for-mechanical-restack-confli.md",
@@ -172,7 +172,7 @@
     "plan": [
       {
         "path": ".docs/plans/resuming-a-restack-conflict-halt-re-resolves-child.md",
-        "sha256": "04bbdec298f50b534b88cbe769a464efdb80525f88c193e0ea52ec84803caedb"
+        "sha256": "b8427591fddbc985f014fd276d50bdac48d14201f724760282e7d49b9b98eda0"
       },
       {
         "path": ".docs/plans/reduce-resolver-cost-for-mechanical-restack-confli.md",
@@ -191,7 +191,10 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -237,7 +240,7 @@
     },
     "plan": {
       "decisions": [
-        "Nine tasks and 17 criteria passed independent coverage. No protected targets. Event union overlap with two build-review branches is independent."
+        "Clarified steps for early entry-point tests and durable event replay. Unchanged checks and ownership."
       ],
       "openQuestions": []
     },
@@ -257,6 +260,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:30:29.186Z"
+    "at": "2026-12-25T18:31:15.127Z"
   }
 }

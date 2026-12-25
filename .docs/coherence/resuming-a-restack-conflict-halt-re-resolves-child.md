@@ -2,26 +2,31 @@
 
 Technical track, Medium. All three intake outcomes are achievable with local Git and an injected resolver. Reuse requires a stable exact parent for automatic results. Only an explicit operator tip can be rebuilt under the existing scoped exception. The shared acceptance and consumption checks make these requirements compatible.
 
-| Row class | Cited id(s) | Counterpart id(s) | Verdict | Quote | Disposition |
+| Row class | Cited id(s) | Counterpart id(s) | Verdict | Quote / Notes |
+| --- | --- | --- | --- | --- |
+| outcome | outcome-1 | story-1, story-2, story-4 | covered | After a restack halts on child K and the operator resolves it, the next restack attempt reuses the resolutions of children below K that the halted op already settled. Their tips stay identical and no resolver call is made for them, as long as their parent and the inputs they were resolved against haven't changed. |
+| outcome | outcome-2 | story-3, story-5 | covered | If a lower child's inputs did change since its resolution (for example, its parent moved), it is re-resolved, and the event log says why. |
+| outcome | outcome-3 | story-5 | covered | The event log or daemon log shows, per child, whether its resolution was reused or redone. |
+| story | story-1 | task-1, task-6 | covered | Keep accepted lower children |
+| story | story-2 | task-3, task-7 | covered | Preserve operator answers across distinct conflicts |
+| story | story-3 | task-2, task-8 | covered | Invalidate unsafe results |
+| story | story-4 | task-4, task-9 | covered | Recover and retire exactly the consumed evidence |
+| story | story-5 | task-5 | covered | Explain the disposition of each child |
+| task | task-1 | story-1 | covered | Persist child evidence atomically with progress |
+| task | task-2 | story-3 | covered | Validate retained results against the live replay context |
+| task | task-3 | story-2 | covered | Separate accepted provenance from pending operator answers |
+| task | task-4 | story-4 | covered | Guard movement and retire only consumed evidence |
+| task | task-5 | story-5 | covered | Preserve delivery identity across interrupted restacks |
+| task | task-6 | story-1 | covered | Reuse accepted children during fresh replay |
+| task | task-7 | story-2 | covered | Keep lower operator resolutions through higher conflicts |
+| task | task-8 | story-3 | covered | Explain each invalidation and repeated resolution |
+| task | task-9 | story-4 | covered | Resume interrupted replay with the same acceptance rules |
+| adr | adr-2026-11-15-accepted-restack-resolution-reuse | story-1, story-2, story-3, story-4, story-5 | covered | D1–2 preserve both entry points and one validation path. D4–5 pin exact context and guard retirement. D3 and D6 retain current rules. D7 covers durable child outcomes under the approved split. |
+
+## Criterion evidence
+
+| Row class | Criterion | Tasks | Verdict | Done when quote | Disposition |
 | --- | --- | --- | --- | --- | --- |
-| outcome | outcome-1 | story-1, story-2, story-4 | covered | After a restack halts on child K and the operator resolves it, the next restack attempt reuses the resolutions of children below K that the halted op already settled. Their tips stay identical and no resolver call is made for them, as long as their parent and the inputs they were resolved against haven't changed. | |
-| outcome | outcome-2 | story-3, story-5 | covered | If a lower child's inputs did change since its resolution (for example, its parent moved), it is re-resolved, and the event log says why. | |
-| outcome | outcome-3 | story-5 | covered | The event log or daemon log shows, per child, whether its resolution was reused or redone. | |
-| story | story-1 | task-1, task-6 | covered | Keep accepted lower children | |
-| story | story-2 | task-3, task-7 | covered | Preserve operator answers across distinct conflicts | |
-| story | story-3 | task-2, task-8 | covered | Invalidate unsafe results | |
-| story | story-4 | task-4, task-9 | covered | Recover and retire exactly the consumed evidence | |
-| story | story-5 | task-5 | covered | Explain the disposition of each child | |
-| task | task-1 | story-1 | covered | Persist child evidence atomically with progress | |
-| task | task-2 | story-3 | covered | Validate retained results against the live replay context | |
-| task | task-3 | story-2 | covered | Separate accepted provenance from pending operator answers | |
-| task | task-4 | story-4 | covered | Guard movement and retire only consumed evidence | |
-| task | task-5 | story-5 | covered | Preserve delivery identity across interrupted restacks | |
-| task | task-6 | story-1 | covered | Reuse accepted children during fresh replay | |
-| task | task-7 | story-2 | covered | Keep lower operator resolutions through higher conflicts | |
-| task | task-8 | story-3 | covered | Explain each invalidation and repeated resolution | |
-| task | task-9 | story-4 | covered | Resume interrupted replay with the same acceptance rules | |
-| adr | adr-2026-11-15-accepted-restack-resolution-reuse | story-1, story-2, story-3, story-4, story-5 | covered | D1–2 preserve both entry points and one validation path. D4–5 pin exact context and guard retirement. D3 and D6 retain current rules. D7 covers durable child outcomes under the approved split. | |
 | criterion | Story 1 happy: Given a five-child repair originating at child 3 where child 4 was resolved automatically before a child 5 conflict, when the operator answers child 5 and the new operation has identical inputs, then child 4 keeps its exact tip and rewrites with zero repeat resolver calls. | task-6 | covered | [test] runRestack multi-operation local Git tests with per-child fake resolver counters prove the following. Given a five-child repair originating at child 3 where child 4 was resolved automatically before a child 5 conflict, when the operator answers child 5 and the new operation has identical inputs, then child 4 keeps its exact tip and rewrites with zero repeat resolver calls. | diff-local |
 | criterion | Story 1 happy: Given several accepted children below a later ownership refusal, pre-move refusal or completed rollback, when a fresh restack retries with unchanged inputs after cleanup, then every eligible child retains its exact tip without resolver calls. | task-6 | covered | [test] runRestack multi-operation local Git tests with per-child fake resolver counters prove the following. Given several accepted children below a later ownership refusal, pre-move refusal or completed rollback, when a fresh restack retries with unchanged inputs after cleanup, then every eligible child retains its exact tip without resolver calls. | diff-local |
 | criterion | Story 1 negative: Given a resolver result refused for an ownership violation or a crash before acceptance, when replay resumes, then that result cannot count as accepted or authorize a move. | task-6 | covered | [test] runRestack multi-operation local Git tests with per-child fake resolver counters prove the following. Given a resolver result refused for an ownership violation or a crash before acceptance, when replay resumes, then that result cannot count as accepted or authorize a move. | diff-local |
