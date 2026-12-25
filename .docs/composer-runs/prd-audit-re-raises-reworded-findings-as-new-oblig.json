@@ -55,6 +55,22 @@
           "sha256": "f777aeda4c0b5f164260cade24d9a3b9dc073f28c5c185afd807b183c95c1f9d"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:25:14.173Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+          "sha256": "703da71921427921a46fe412f089f1be7e8c42a7f9a028754c714169e1f11605"
+        },
+        {
+          "path": ".docs/stories/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "db1b8ec92135fcb6d68f43f681a15ce43c248775722fc53f975a9cc66d553d5c"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -84,6 +100,16 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-25-prd-audit-re-raises-reworded-findings-as-new-oblig.md",
         "sha256": "f777aeda4c0b5f164260cade24d9a3b9dc073f28c5c185afd807b183c95c1f9d"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/prd-audit-forgets-its-prior-laps-findings-and-disp.md",
+        "sha256": "703da71921427921a46fe412f089f1be7e8c42a7f9a028754c714169e1f11605"
+      },
+      {
+        "path": ".docs/stories/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "db1b8ec92135fcb6d68f43f681a15ce43c248775722fc53f975a9cc66d553d5c"
       }
     ]
   },
@@ -118,11 +144,17 @@
         "Amend D2, D6 and D7 only. Existing reviewer, history and authority boundaries."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Three stories covering every issue outcome and replay failures."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:24:37.467Z"
+    "at": "2026-12-25T18:25:14.173Z"
   }
 }
