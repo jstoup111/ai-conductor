@@ -1037,7 +1037,11 @@ describe('build-review blocking-lap limits', () => {
 
   it('keeps legacy lap-limit stamps unconditionally advisory', () => {
     const effective = deriveEffectiveBuildReviewVerdict(join(implementationQualityJudged([critical])));
-    expect(effective).toMatchObject({ verdict: 'PASS', unresolvedFindingIds: [], advisoryFindingIds: [legacyCriticalId] });
+    expect(effective).toMatchObject({
+      verdict: 'PASS',
+      unresolvedFindingIds: [],
+      advisoryFindingIds: [legacyCriticalId],
+    });
   });
 
   it('applies the saved post-limit floor after ordinary severity handling', () => {
@@ -1047,7 +1051,9 @@ describe('build-review blocking-lap limits', () => {
         { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' },
       ],
     };
-    expect(deriveEffectiveBuildReviewVerdict(aggregate, new Set(), [], {}, new Set(), { implementationQuality: 'minor' })).toMatchObject({
+    expect(
+      deriveEffectiveBuildReviewVerdict(aggregate, new Set(), [], {}, new Set(), { implementationQuality: 'minor' }),
+    ).toMatchObject({
       verdict: 'FAIL',
       unresolvedFindingIds: [criticalId, majorId],
       advisoryFindingIds: [minorId],
@@ -1056,7 +1062,11 @@ describe('build-review blocking-lap limits', () => {
       ...join(implementationQualityJudged([major, minor], 'v4')),
       blockingLapLimits: aggregate.blockingLapLimits,
     };
-    expect(deriveEffectiveBuildReviewVerdict(criticalFloorAggregate, new Set(), [], {}, new Set(), { implementationQuality: 'critical' })).toMatchObject({
+    expect(
+      deriveEffectiveBuildReviewVerdict(criticalFloorAggregate, new Set(), [], {}, new Set(), {
+        implementationQuality: 'critical',
+      }),
+    ).toMatchObject({
       verdict: 'PASS',
       unresolvedFindingIds: [],
       advisoryFindingIds: [majorId, minorId],

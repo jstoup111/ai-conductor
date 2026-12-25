@@ -300,7 +300,7 @@ describe('engine/resolved-config', () => {
         },
       } as HarnessConfig) as ReturnType<typeof resolveBuildReviewConfig> & {
         rubrics: Record<string, PolicyWithPostLimitSeverity>;
-        catalog: readonly ({ id: string; policy: PolicyWithPostLimitSeverity })[];
+        catalog: readonly { id: string; policy: PolicyWithPostLimitSeverity }[];
       };
       const configured = resolveBuildReviewConfig({
         build_review: {
@@ -316,7 +316,7 @@ describe('engine/resolved-config', () => {
         },
       } as HarnessConfig) as ReturnType<typeof resolveBuildReviewConfig> & {
         rubrics: Record<string, PolicyWithPostLimitSeverity>;
-        catalog: readonly ({ id: string; policy: PolicyWithPostLimitSeverity })[];
+        catalog: readonly { id: string; policy: PolicyWithPostLimitSeverity }[];
       };
 
       expect(defaults.rubrics.implementationQuality.post_limit_min_severity).toBe('critical');
@@ -337,12 +337,45 @@ describe('engine/resolved-config', () => {
 
     // Covers: task:1
     it.each([
-      { fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity', declaration: 'rubrics:\n    implementationQuality:', name: 'bogus', value: 'bogus' },
-      { fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity', declaration: 'rubrics:\n    implementationQuality:', name: 'null', value: null },
-      { fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity', declaration: 'rubrics:\n    implementationQuality:', name: 'numeric', value: 7 },
-      { fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity', declaration: 'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?', name: 'bogus', value: 'bogus' },
-      { fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity', declaration: 'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?', name: 'null', value: null },
-      { fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity', declaration: 'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?', name: 'numeric', value: 7 },
+      {
+        fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity',
+        declaration: 'rubrics:\n    implementationQuality:',
+        name: 'bogus',
+        value: 'bogus',
+      },
+      {
+        fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity',
+        declaration: 'rubrics:\n    implementationQuality:',
+        name: 'null',
+        value: null,
+      },
+      {
+        fieldPath: 'build_review.rubrics.implementationQuality.post_limit_min_severity',
+        declaration: 'rubrics:\n    implementationQuality:',
+        name: 'numeric',
+        value: 7,
+      },
+      {
+        fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity',
+        declaration:
+          'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?',
+        name: 'bogus',
+        value: 'bogus',
+      },
+      {
+        fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity',
+        declaration:
+          'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?',
+        name: 'null',
+        value: null,
+      },
+      {
+        fieldPath: 'build_review.custom_rubrics.kotlinPolicy.post_limit_min_severity',
+        declaration:
+          'custom_rubrics:\n    kotlinPolicy:\n      skill: kotlin-review\n      question: Preserve compatibility?',
+        name: 'numeric',
+        value: 7,
+      },
     ])('rejects $fieldPath when it is $name through loadConfig', async ({ fieldPath, declaration, value }) => {
       const root = await mkdtemp(join(tmpdir(), 'post-limit-min-severity-'));
       try {

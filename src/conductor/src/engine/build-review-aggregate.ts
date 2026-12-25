@@ -915,7 +915,8 @@ export function deriveEffectiveBuildReviewVerdict(
         isBelowSeverityThreshold(finding.severity, minSeverity[rubric]!)
       )
         advisory.push(identity.id);
-      else if (isBelowBuildReviewBlockingLapLimit(finding.severity, lapLimitsByRubric.get(rubric))) advisory.push(identity.id);
+      else if (isBelowBuildReviewBlockingLapLimit(finding.severity, lapLimitsByRubric.get(rubric)))
+        advisory.push(identity.id);
       else unresolved.push(identity.id);
     }
   }

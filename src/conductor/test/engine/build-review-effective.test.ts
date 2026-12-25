@@ -1523,11 +1523,11 @@ describe('custom rubric blocking-lap limit', () => {
     const { aggregate: raw, findingIds } = customAggregate(undefined, ['critical', 'major']);
     const limited = {
       ...raw,
-      blockingLapLimits: [
-        { rubric: 'portablePolicy', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'critical' },
-      ],
+      blockingLapLimits: [{ rubric: 'portablePolicy', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'critical' }],
     };
-    expect(deriveComposedBuildReviewEffectiveVerdict(limited as never, feature, [], [], {}, new Set(), {})).toMatchObject({
+    expect(
+      deriveComposedBuildReviewEffectiveVerdict(limited as never, feature, [], [], {}, new Set(), {}),
+    ).toMatchObject({
       verdict: 'FAIL',
       unresolvedFindingIds: [findingIds[0]],
       advisoryFindingIds: [findingIds[1]],
@@ -1548,9 +1548,7 @@ describe('custom rubric blocking-lap limit', () => {
     const { aggregate: raw, findingIds } = customAggregate(undefined, ['critical', 'major', 'minor']);
     const limited = {
       ...raw,
-      blockingLapLimits: [
-        { rubric: 'portablePolicy', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'major' },
-      ],
+      blockingLapLimits: [{ rubric: 'portablePolicy', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'major' }],
     };
     expect(
       deriveComposedBuildReviewEffectiveVerdict(limited as never, feature, [], [], {}, new Set(), {
@@ -1565,7 +1563,10 @@ describe('custom rubric blocking-lap limit', () => {
       ...raw,
       blockingLapLimits: limited.blockingLapLimits,
     };
-    const { aggregate: ordinaryCriticalRaw, findingIds: ordinaryCriticalIds } = customAggregate(undefined, ['major', 'minor']);
+    const { aggregate: ordinaryCriticalRaw, findingIds: ordinaryCriticalIds } = customAggregate(undefined, [
+      'major',
+      'minor',
+    ]);
     expect(
       deriveComposedBuildReviewEffectiveVerdict(
         { ...ordinaryCriticalRaw, blockingLapLimits: criticalFloorAggregate.blockingLapLimits } as never,
@@ -1575,7 +1576,7 @@ describe('custom rubric blocking-lap limit', () => {
         {},
         new Set(),
         {
-        portablePolicy: 'critical',
+          portablePolicy: 'critical',
         },
       ),
     ).toMatchObject({

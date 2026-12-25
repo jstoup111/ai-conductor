@@ -44,15 +44,18 @@ export function buildReviewBlockingLapLimits(
 ): Partial<Record<string, { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>> {
   const policies = [
     ...Object.entries(config.rubrics).map(([id, policy]) => [id, policy] as const),
-    ...config.catalog
-      .filter((entry) => entry.kind === 'custom')
-      .map((entry) => [entry.id, entry.policy] as const),
+    ...config.catalog.filter((entry) => entry.kind === 'custom').map((entry) => [entry.id, entry.policy] as const),
   ];
   return Object.fromEntries(
     policies.flatMap(([id, policy]) =>
       policy.max_blocking_laps === undefined
         ? []
-        : [[id, { limit: policy.max_blocking_laps, postLimitMinSeverity: policy.post_limit_min_severity ?? 'critical' }]],
+        : [
+            [
+              id,
+              { limit: policy.max_blocking_laps, postLimitMinSeverity: policy.post_limit_min_severity ?? 'critical' },
+            ],
+          ],
     ),
   );
 }
@@ -86,7 +89,9 @@ export async function readBuildReviewBlockingLaps(
  * current lap is excluded so re-evaluating one lap never limits itself.
  */
 export function lapLimitedBuildReviewRubrics(input: {
-  readonly limits: Partial<Record<string, number | { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>>;
+  readonly limits: Partial<
+    Record<string, number | { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>
+  >;
   readonly laps: BuildReviewBlockingLaps;
   readonly lapId: string;
 }): BuildReviewBlockingLapLimit[] {
@@ -96,7 +101,14 @@ export function lapLimitedBuildReviewRubrics(input: {
       const limit = typeof configured === 'number' ? configured : configured.limit;
       const blockingLaps = new Set((input.laps[rubric] ?? []).filter((lap) => lap !== input.lapId)).size;
       return blockingLaps >= limit
-        ? [{ rubric, blockingLaps, limit, ...(typeof configured === 'number' ? {} : { postLimitMinSeverity: configured.postLimitMinSeverity }) }]
+        ? [
+            {
+              rubric,
+              blockingLaps,
+              limit,
+              ...(typeof configured === 'number' ? {} : { postLimitMinSeverity: configured.postLimitMinSeverity }),
+            },
+          ]
         : [];
     })
     .sort((left, right) => left.rubric.localeCompare(right.rubric));
