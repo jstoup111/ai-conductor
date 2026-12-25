@@ -104,11 +104,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T13:52:06.140Z",
+      "at": "2026-12-25T13:55:02.832Z",
       "artifacts": [
         {
           "path": ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-          "sha256": "5c9d6a5bcec5fde87120b1a324b8f45c6c632c8d269a1f7fe336cb28786790ce"
+          "sha256": "7c0587c2a77f8bf7ef8c6b8eae207922d00c49a9a9ec3366997d94a0ec1ea65a"
         }
       ]
     }
@@ -165,13 +165,11 @@
     "coherence_check": [
       {
         "path": ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-        "sha256": "5c9d6a5bcec5fde87120b1a324b8f45c6c632c8d269a1f7fe336cb28786790ce"
+        "sha256": "7c0587c2a77f8bf7ef8c6b8eae207922d00c49a9a9ec3366997d94a0ec1ea65a"
       }
     ]
   },
-  "needsReconfirm": [
-    "coherence_check"
-  ],
+  "needsReconfirm": [],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -229,7 +227,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "Four staged outcomes, five requirements, ten criteria and six tasks mapped."
+        "Updated all story, task and criterion references to the corrected implementation order."
       ],
       "openQuestions": []
     }
@@ -237,6 +235,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:54:53.422Z"
+    "at": "2026-12-25T13:55:02.832Z"
   }
 }
