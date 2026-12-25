@@ -71,6 +71,18 @@
           "sha256": "db1b8ec92135fcb6d68f43f681a15ce43c248775722fc53f975a9cc66d553d5c"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:25:18.594Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/2026-12-25-prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "669c75ab60271e3eebdbc86f37f41a2b64aa00b2afda8d58b7ea3b74173d165a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -111,6 +123,12 @@
         "path": ".docs/stories/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
         "sha256": "db1b8ec92135fcb6d68f43f681a15ce43c248775722fc53f975a9cc66d553d5c"
       }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/2026-12-25-prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "669c75ab60271e3eebdbc86f37f41a2b64aa00b2afda8d58b7ea3b74173d165a"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -150,11 +168,17 @@
         "Three stories covering every issue outcome and replay failures."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Clean after updating the prior context-only rule."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:25:14.173Z"
+    "at": "2026-12-25T18:25:18.595Z"
   }
 }
