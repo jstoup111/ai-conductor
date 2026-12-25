@@ -99,6 +99,18 @@
           "sha256": "e5d74e2cfeae9f4e0b46c5150f9815c2fe1efb339b6e0a323ff21ae32b49d67a"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:52:06.140Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "5c9d6a5bcec5fde87120b1a324b8f45c6c632c8d269a1f7fe336cb28786790ce"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -148,6 +160,12 @@
       {
         "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
         "sha256": "e5d74e2cfeae9f4e0b46c5150f9815c2fe1efb339b6e0a323ff21ae32b49d67a"
+      }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "5c9d6a5bcec5fde87120b1a324b8f45c6c632c8d269a1f7fe336cb28786790ce"
       }
     ]
   },
@@ -206,11 +224,17 @@
         "Six tasks cover ten criteria. Shared wiring precedes repository adoption. Protected-target gate passed."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Four staged outcomes, five requirements, ten criteria and six tasks mapped."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:51:48.101Z"
+    "at": "2026-12-25T13:52:06.141Z"
   }
 }
