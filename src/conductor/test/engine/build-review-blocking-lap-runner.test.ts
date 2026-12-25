@@ -237,7 +237,7 @@ describe('build_review blocking-lap limit at the lap join', () => {
     expect(verdicts.at(-1)?.blockingLapLimits?.[0]?.findingIds).not.toContain(FINDING_ID);
   });
 
-  it('stamps the configured post-limit severity for the built-in rubric and keeps that saved major blocking after config changes', async () => {
+  it('stamps the configured post-limit severity and keeps its saved major floor when a later config becomes critical', async () => {
     findings = [MAJOR_FINDING];
     await seedState(
       JSON.stringify({ buildReviewBlockingLaps: { feature: { implementationQuality: ['lap-a', 'lap-b'] } } }),
@@ -246,6 +246,16 @@ describe('build_review blocking-lap limit at the lap join', () => {
 
     await expect(run('c'.repeat(40), majorFloor)).resolves.toMatchObject({ success: true });
     expect(resolved.at(-1)?.blockingLapLimits).toEqual([
+      { rubric: IMPLEMENTATION_QUALITY, blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' },
+    ]);
+    expect(verdicts.at(-1)?.effectiveVerdict).toBe('FAIL');
+
+    // A later critical override applies only to new laps.  Reloading this
+    // persisted major-floor lap must preserve the unresolved major finding.
+    const reloaded = parseBuildReviewAggregate(
+      JSON.parse(await readFile(join(projectDir, '.pipeline', 'build-review.json'), 'utf8')),
+    )!;
+    expect(reloaded.blockingLapLimits).toEqual([
       { rubric: IMPLEMENTATION_QUALITY, blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' },
     ]);
     expect(verdicts.at(-1)?.effectiveVerdict).toBe('FAIL');
