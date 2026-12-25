@@ -84,11 +84,23 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:25:12.682Z",
+      "at": "2026-12-25T18:35:03.181Z",
       "artifacts": [
         {
           "path": ".docs/stories/refresh-published-stacked-prs-and-explain-routed-f.md",
           "sha256": "b619865d388ac7e82669a499e83c1756fee94b76ce8244271b2a06f2741d196b"
+        },
+        {
+          "path": ".docs/stories/a-routed-fix-is-never-carried-up-the-stack-or-foll.md",
+          "sha256": "2a8a65a033ee4aadb833560c702633614497a1226283c71d2d514ce651e61992"
+        },
+        {
+          "path": ".docs/stories/manual-reviewer-edits-cannot-be-landed-safely-in-t.md",
+          "sha256": "775e0642112915f00c0374a10a26905a8968d00b6f92def61a9282388725dcc3"
+        },
+        {
+          "path": ".docs/stories/stacked-features-cannot-be-published-reviewed-and-.md",
+          "sha256": "74af707a3a1c13975c008c84bd73ca9a105cac702f3ca444f18ffd830ef88f4d"
         }
       ]
     },
@@ -187,6 +199,18 @@
       {
         "path": ".docs/stories/refresh-published-stacked-prs-and-explain-routed-f.md",
         "sha256": "b619865d388ac7e82669a499e83c1756fee94b76ce8244271b2a06f2741d196b"
+      },
+      {
+        "path": ".docs/stories/a-routed-fix-is-never-carried-up-the-stack-or-foll.md",
+        "sha256": "2a8a65a033ee4aadb833560c702633614497a1226283c71d2d514ce651e61992"
+      },
+      {
+        "path": ".docs/stories/manual-reviewer-edits-cannot-be-landed-safely-in-t.md",
+        "sha256": "775e0642112915f00c0374a10a26905a8968d00b6f92def61a9282388725dcc3"
+      },
+      {
+        "path": ".docs/stories/stacked-features-cannot-be-published-reviewed-and-.md",
+        "sha256": "74af707a3a1c13975c008c84bd73ca9a105cac702f3ca444f18ffd830ef88f4d"
       }
     ],
     "conflict_check": [
@@ -210,7 +234,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "stories",
     "conflict_check",
     "plan",
     "coherence_check",
@@ -287,6 +310,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:34:49.767Z"
+    "at": "2026-12-25T18:35:03.182Z"
   }
 }
