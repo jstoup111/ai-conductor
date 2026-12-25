@@ -39,6 +39,18 @@
           "sha256": "a0629687d1454091dfd0c76c79a23d83d856ae2e682abd12747950f97e1691df"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:19:23.593Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/refresh-published-stacked-prs-and-explain-routed-f.md",
+          "sha256": "0a7970b8080642900f02ee9e52ae3b97f13094c0a6954f94cb1ff7ea7c1afe22"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +70,12 @@
       {
         "path": ".docs/specs/2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
         "sha256": "a0629687d1454091dfd0c76c79a23d83d856ae2e682abd12747950f97e1691df"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "0a7970b8080642900f02ee9e52ae3b97f13094c0a6954f94cb1ff7ea7c1afe22"
       }
     ]
   },
@@ -86,11 +104,17 @@
         "Eight product requirements cover safe admission, resume, reporting and exclusions. No change to deferred placement."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Component and sequence diagrams cover conflicts, recovery and ambiguous remote writes."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:18:35.366Z"
+    "at": "2026-12-25T18:19:23.593Z"
   }
 }
