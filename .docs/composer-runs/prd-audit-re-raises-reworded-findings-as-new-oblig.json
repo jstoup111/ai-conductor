@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "prd-audit-re-raises-reworded-findings-as-new-oblig",
   "track": "technical",
+  "sourceRef": "jstoup111/ai-conductor#3126",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "a6ed58ed1569d3de725922f084405ff53efbd15b568daf34cf87ef64bde925d3"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:23:25.285Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "e0ad4991bb3fac59fbd0fd1e822728daee05cdee60642ae9dc55f159269f8e48"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "a6ed58ed1569d3de725922f084405ff53efbd15b568daf34cf87ef64bde925d3"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "e0ad4991bb3fac59fbd0fd1e822728daee05cdee60642ae9dc55f159269f8e48"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Technical M. Existing reviewer reconciles each source in the audit response."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Medium, technical, single PR."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
-        "sha256": "a6ed58ed1569d3de725922f084405ff53efbd15b568daf34cf87ef64bde925d3"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:23:03.461Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3126"
+    "at": "2026-12-25T18:23:25.285Z"
+  }
 }
