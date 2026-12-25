@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execa } from 'execa';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 import type { StepRunner } from '../../src/engine/conductor.js';
 import type { StepName } from '../../src/types/index.js';
@@ -15,6 +16,8 @@ import { writeState } from '../../src/engine/state.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { Conductor } from '../test-conductor.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 // The retries-exhausted escape (`anyAttemptMovedHead`) routes a commit-moving
 // BUILD to build_review. adr-2026-08-01 D11 puts the configured pre-check on
@@ -194,7 +197,13 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 
-  it('issues no aggregate proof but still requires test_suite after a passing pre-check', async () => {
+  it('issues no aggregate proof and retains the required suite with committed project configuration', async () => {
+    const committed = await loadConfig(repoRoot);
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) return;
+    expect(committed.config.test_suite?.commands).toHaveLength(3);
+    expect(committed.config.test_suite?.pre_check).toHaveLength(3);
+
     const { runner } = committingBuildRunner('Task: 1\n');
 
     await (await conductor(runner, [{ command: 'true' }])).run();
