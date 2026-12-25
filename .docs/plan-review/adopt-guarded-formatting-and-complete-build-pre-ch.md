@@ -1,6 +1,6 @@
 # Plan review
 
-Integrity: sha256:b1261db3b039a1344799fda9769a764594b10cf84457dc45bfe8d26ebe07082c
+Integrity: sha256:b57034d9da24596fe753ce19a3200055224f834301444435114844b0748209f4
 
 ```json
 {
@@ -12,10 +12,10 @@ Integrity: sha256:b1261db3b039a1344799fda9769a764594b10cf84457dc45bfe8d26ebe0708
   "dispositions": [],
   "reviewedDigest": {
     "planTaskDigests": {
-      "1": "sha256:01d7e03dc674f81e5ef73239d8ec65a855ad777ac83d64062177101dea38cef6",
-      "2": "sha256:8102354bc28201832a4aa49858e006fbe55e0d307a6ff87c86860678874a1cbc",
-      "3": "sha256:d6bce0e15b8db201c54209d3c38082cb088fcb64d1fd8440011e8b2ee2940b5e",
-      "4": "sha256:409adc478d5e256ae43eaeeaa39dcdab97a47dc74e8d4ab60f631639dcce1bb0",
+      "1": "sha256:881678d6fb8a60ef15a6f01486b7b5345e0d3d26ccb7125f17c8a96bddcb19b9",
+      "2": "sha256:f52171548a79f390c8d2364f3ebff47265e2b04762cedc985eccea8a79bc73d7",
+      "3": "sha256:0feb6a8de46547b22c3feb91eafd46a12cf53fc8d2c06f52466a2ce2e8b5a70d",
+      "4": "sha256:1dadfffc6756bab3aa617c4997038aedd4431e7282bd472e4a00c1cf8ab12e78",
       "5": "sha256:dd7da65daddc308b1b30eb6d7167122357a0abe6fbad68d7a0045260ad6a9551",
       "6": "sha256:2cc79b40bd6d816873a51b5c74cf60b4c97405a77a438b5a22f014ba17241a26"
     },
@@ -30,7 +30,7 @@ Integrity: sha256:b1261db3b039a1344799fda9769a764594b10cf84457dc45bfe8d26ebe0708
     "artifactDigests": {
       ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md": "sha256:7c0587c2a77f8bf7ef8c6b8eae207922d00c49a9a9ec3366997d94a0ec1ea65a"
     },
-    "digest": "sha256:eead669da169b317caaff7e45eab45c624e7887107460c6031c07446a92b2dd5"
+    "digest": "sha256:e1f7682edc9ebbeb0aa29587707b9f57c16f4512dd61c20a0b64b0ebe2521912"
   }
 }
 ```
