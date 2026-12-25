@@ -111,6 +111,13 @@
           "sha256": "7c0587c2a77f8bf7ef8c6b8eae207922d00c49a9a9ec3366997d94a0ec1ea65a"
         }
       ]
+    },
+    "plan_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:58:07.849Z",
+      "artifacts": []
     }
   },
   "lastAcceptedArtifacts": {
@@ -167,7 +174,8 @@
         "path": ".docs/coherence/adopt-guarded-formatting-and-complete-build-pre-ch.md",
         "sha256": "7c0587c2a77f8bf7ef8c6b8eae207922d00c49a9a9ec3366997d94a0ec1ea65a"
       }
-    ]
+    ],
+    "plan_review": []
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -230,11 +238,17 @@
         "Updated all story, task and criterion references to the corrected implementation order."
       ],
       "openQuestions": []
+    },
+    "plan_review": {
+      "decisions": [
+        "Second review clean after correcting sequencing."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:55:02.832Z"
+    "at": "2026-12-25T13:58:07.849Z"
   }
 }
