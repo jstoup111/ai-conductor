@@ -5,61 +5,6 @@ import type { ValidateRemediationCaseGraphResult } from './remediation-case-vali
 import { currentBuildReviewSourceLinks, type RemediationCaseRecord } from './remediation-case-store.js';
 import type { ChildId } from './child-context.js';
 
-/**
- * The dependency decision used by both the repeat-halt explanation and the
- * later recovery path.  Keeping this projection pure is important: a preview
- * must never make a row eligible that recovery would hold (or vice versa).
- */
-export interface BuildReviewPendingAction {
-  readonly caseRef: string;
-  readonly requiresCases?: readonly string[] | 'unknown';
-}
-
-export interface BuildReviewPendingActionProjection {
-  readonly readyCaseRefs: readonly string[];
-  readonly held: readonly {
-    readonly caseRef: string;
-    readonly reason: 'unknown-prerequisites' | 'missing-prerequisite' | 'waiting-prerequisite';
-    readonly prerequisites: readonly string[];
-  }[];
-}
-
-/**
- * Project action eligibility from validated case references.  A legacy row
- * without independence evidence is intentionally held during partial resume;
- * it may still follow the ordinary full-lap path.  `resolvedCaseRefs` contains
- * only fresh, batch-scoped operator resolutions, never a guessed acceptance.
- */
-export function projectBuildReviewPendingActions(input: {
-  readonly actions: readonly BuildReviewPendingAction[];
-  /** Every validated graph case, including a repeat blocker with no action. */
-  readonly knownCaseRefs?: ReadonlySet<string>;
-  readonly resolvedCaseRefs: ReadonlySet<string>;
-}): BuildReviewPendingActionProjection {
-  const actionRefs = input.knownCaseRefs ?? new Set(input.actions.map((action) => action.caseRef));
-  const readyCaseRefs: string[] = [];
-  const held: BuildReviewPendingActionProjection['held'] = [];
-  for (const action of input.actions) {
-    const requirements = action.requiresCases;
-    if (requirements === undefined || requirements === 'unknown') {
-      held.push({ caseRef: action.caseRef, reason: 'unknown-prerequisites', prerequisites: [] });
-      continue;
-    }
-    const missing = requirements.filter((caseRef) => !actionRefs.has(caseRef) && !input.resolvedCaseRefs.has(caseRef));
-    if (missing.length > 0) {
-      held.push({ caseRef: action.caseRef, reason: 'missing-prerequisite', prerequisites: missing });
-      continue;
-    }
-    const waiting = requirements.filter((caseRef) => !input.resolvedCaseRefs.has(caseRef));
-    if (waiting.length > 0) {
-      held.push({ caseRef: action.caseRef, reason: 'waiting-prerequisite', prerequisites: waiting });
-      continue;
-    }
-    readyCaseRefs.push(action.caseRef);
-  }
-  return { readyCaseRefs, held };
-}
-
 /** The only routes a post-join review is allowed to publish. */
 export type BuildReviewAdjudicationRoute = 'pass' | 'build' | 'mechanical-retry' | 'halt';
 
