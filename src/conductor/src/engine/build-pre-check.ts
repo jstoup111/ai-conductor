@@ -107,7 +107,9 @@ export async function runBuildPreCheck(
           working_directory: resolvedEntry.working_directory,
           timeout_seconds: resolvedEntry.timeout_seconds,
         },
-        ...(expectedBase === undefined ? {} : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: expectedBase } }),
+        ...(expectedBase === undefined
+          ? {}
+          : { environment: { ...process.env, AI_CONDUCTOR_BUILD_BASE: expectedBase } }),
         ...(runner === undefined ? {} : { runner }),
       });
       if (!result.ok) failures.push(reportedPreCheckFailure(index + 1, result));

@@ -860,8 +860,7 @@ export class Conductor {
   private activeRegionChild: ChildId | undefined;
   /** Process-local identity for successful BUILD commands and configured pre-checks. */
   private buildPreCheckPass:
-    | { readonly head: string; readonly child: ChildId | undefined; readonly base: string | undefined }
-    | undefined;
+    { readonly head: string; readonly child: ChildId | undefined; readonly base: string | undefined } | undefined;
   /** A retained or unreadable command writer must stop BUILD, not consume a retry. */
   private buildPreCheckManualStopReason: string | undefined;
   /** The cursor's leaf bit travels with child-local suite evidence. */
@@ -2831,7 +2830,10 @@ export class Conductor {
                   childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
                 },
           );
-    if (commands.length > 0 && (scopeAfterCommands === undefined || scopeAfterCommands.base !== buildCommandScope?.base)) {
+    if (
+      commands.length > 0 &&
+      (scopeAfterCommands === undefined || scopeAfterCommands.base !== buildCommandScope?.base)
+    ) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed before static validation`;
     }
     const testSuite = this.config.test_suite;
@@ -2849,7 +2851,11 @@ export class Conductor {
                   childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
                 },
           );
-    if (miss === null && commands.length > 0 && (scopeBeforeSuccess === undefined || scopeBeforeSuccess.base !== buildCommandScope?.base)) {
+    if (
+      miss === null &&
+      commands.length > 0 &&
+      (scopeBeforeSuccess === undefined || scopeBeforeSuccess.base !== buildCommandScope?.base)
+    ) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed during static validation`;
     }
     const finalHead = await currentCommitSha(this.projectRoot);

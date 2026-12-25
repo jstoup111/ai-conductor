@@ -234,7 +234,9 @@ describe('build command guard', () => {
 
     const miss = await conductor.buildPreCheckMissReason();
     expect(miss).toContain('3 failures');
-    expect(miss).toMatch(/1\. `printf format-failure; exit 1`[\s\S]*2\. `printf production-type-failure; exit 2`[\s\S]*3\. `printf test-type-failure; exit 3`/);
+    expect(miss).toMatch(
+      /1\. `printf format-failure; exit 1`[\s\S]*2\. `printf production-type-failure; exit 2`[\s\S]*3\. `printf test-type-failure; exit 3`/,
+    );
   });
 
   // Covers: task:5, S4.2
@@ -255,11 +257,7 @@ describe('build command guard', () => {
         test_suite: {
           command: 'npm test',
           pre_check_report_all: true,
-          pre_check: [
-            { command: 'true' },
-            { command: 'true' },
-            { command: 'printf test-type-failure; exit 3' },
-          ],
+          pre_check: [{ command: 'true' }, { command: 'true' }, { command: 'printf test-type-failure; exit 3' }],
         },
       },
     }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
@@ -599,7 +597,9 @@ describe('build command guard', () => {
       },
     }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
 
-    await expect(conductor.buildPreCheckMissReason()).resolves.toContain('feature scope changed during static validation');
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain(
+      'feature scope changed during static validation',
+    );
     await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
     expect(launches).toEqual(['command:unchanged', 'command:unchanged']);
   });

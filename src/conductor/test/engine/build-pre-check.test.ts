@@ -70,7 +70,12 @@ describe('BUILD runs the configured test_suite pre-check', () => {
     });
 
     await expect(
-      runBuildPreCheck(root, { command: 'npm test', pre_check: [{ command: 'first' }, { command: 'second' }] }, runner, 'a'.repeat(40)),
+      runBuildPreCheck(
+        root,
+        { command: 'npm test', pre_check: [{ command: 'first' }, { command: 'second' }] },
+        runner,
+        'a'.repeat(40),
+      ),
     ).resolves.toBeNull();
     await expect(
       runBuildPreCheck(
