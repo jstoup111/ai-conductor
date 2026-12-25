@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { BuildReviewRubricId } from '../types/config.js';
 import { DEPRECATED_BUILD_REVIEW_RUBRIC_IDS } from './config.js';
 import {
+  BUILD_REVIEW_SEVERITIES,
   deriveBuildReviewScopeIncompleteFault,
   isBelowSeverityThreshold,
   parseBuildReviewLapId,
@@ -57,6 +58,20 @@ export interface BuildReviewBlockingLapLimit {
   readonly rubric: string;
   readonly blockingLaps: number;
   readonly limit: number;
+  /** Absent on a legacy stamp, which keeps its unconditional demotion semantics. */
+  readonly postLimitMinSeverity?: BuildReviewSeverity;
+}
+
+/** A legacy stamp demotes every finding; a stamped floor demotes strictly below it. */
+export function isBelowBuildReviewBlockingLapLimit(
+  severity: BuildReviewSeverity | undefined,
+  limit: BuildReviewBlockingLapLimit | undefined,
+): boolean {
+  return (
+    limit !== undefined &&
+    (limit.postLimitMinSeverity === undefined ||
+      (severity !== undefined && isBelowSeverityThreshold(severity, limit.postLimitMinSeverity)))
+  );
 }
 
 /** The sole raw join: four attributable outcomes plus legacy gate fields. */
@@ -750,12 +765,20 @@ function isBlockingLapLimits(value: unknown): value is BuildReviewBlockingLapLim
       const item = record(entry);
       return (
         !!item &&
-        exactKeys(item, ['rubric', 'blockingLaps', 'limit']) &&
+        exactKeys(item, [
+          'rubric',
+          'blockingLaps',
+          'limit',
+          ...(item.postLimitMinSeverity === undefined ? [] : ['postLimitMinSeverity']),
+        ]) &&
         isNonEmptyString(item.rubric) &&
         Number.isInteger(item.limit) &&
         (item.limit as number) > 0 &&
         Number.isInteger(item.blockingLaps) &&
-        (item.blockingLaps as number) >= (item.limit as number)
+        (item.blockingLaps as number) >= (item.limit as number) &&
+        (item.postLimitMinSeverity === undefined ||
+          (typeof item.postLimitMinSeverity === 'string' &&
+            BUILD_REVIEW_SEVERITIES.includes(item.postLimitMinSeverity as BuildReviewSeverity)))
       );
     })
   );
@@ -832,7 +855,7 @@ export function deriveEffectiveBuildReviewVerdict(
   const declaredReplicationIds = new Set(
     aggregate.declaredReplicationSuppressions?.map((entry) => entry.findingId) ?? [],
   );
-  const lapLimitedRubrics = new Set(aggregate.blockingLapLimits?.map((entry) => entry.rubric) ?? []);
+  const lapLimitsByRubric = new Map(aggregate.blockingLapLimits?.map((entry) => [entry.rubric, entry]) ?? []);
   const skipped: BuildReviewRubricId[] = [];
   const infrastructure: BuildReviewRubricId[] = [];
   const uncoveredInfrastructure: BuildReviewRubricId[] = [];
@@ -892,7 +915,7 @@ export function deriveEffectiveBuildReviewVerdict(
         isBelowSeverityThreshold(finding.severity, minSeverity[rubric]!)
       )
         advisory.push(identity.id);
-      else if (lapLimitedRubrics.has(rubric)) advisory.push(identity.id);
+      else if (isBelowBuildReviewBlockingLapLimit(finding.severity, lapLimitsByRubric.get(rubric))) advisory.push(identity.id);
       else unresolved.push(identity.id);
     }
   }

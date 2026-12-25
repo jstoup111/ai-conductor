@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 
 import {
   deriveEffectiveBuildReviewVerdictWithDispositions,
+  isBelowBuildReviewBlockingLapLimit,
   isBuildReviewFindingOutOfDelta,
   parseBuildReviewAggregate,
   type BuildReviewAggregate,
@@ -216,7 +217,7 @@ function applyCurrentCustomEffectiveVerdict(
   const advisory = [...(effective.advisoryFindingIds ?? [])];
   const outOfDelta = [...(effective.outOfDeltaFindingIds ?? [])];
   const settled = [...(effective.settledFindingIds ?? [])];
-  const lapLimitedRubrics = new Set(aggregate.blockingLapLimits?.map((entry) => entry.rubric) ?? []);
+  const lapLimitsByRubric = new Map(aggregate.blockingLapLimits?.map((entry) => [entry.rubric, entry]) ?? []);
   const acceptedCustomFindingIds = new Set(
     Object.values(aggregate.customResults ?? {}).flatMap((member) =>
       member.result.kind !== 'judged'
@@ -267,7 +268,8 @@ function applyCurrentCustomEffectiveVerdict(
       isBelowSeverityThreshold(source.severity, minSeverity[source.rubric]!)
     )
       advisory.push(source.findingId);
-    else if (lapLimitedRubrics.has(source.rubric)) advisory.push(source.findingId);
+    else if (isBelowBuildReviewBlockingLapLimit(source.severity, lapLimitsByRubric.get(source.rubric)))
+      advisory.push(source.findingId);
     else unresolved.push(source.findingId);
   }
   const builtinCompleted = Object.values(aggregate.results).filter(

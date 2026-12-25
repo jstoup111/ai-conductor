@@ -128,17 +128,18 @@ const customReferences = {
   ],
 } as const;
 
-function customAggregate(confidence: number | undefined) {
-  const findings = [
-    {
-      concernId: 'portable-policy-gap',
-      summary: 'The changed boundary lacks compatibility evidence.',
-      evidenceLocations: ['src/widget.ts:8'],
-      sourceRegions: customReferences.sourceRegions,
-      ...(confidence === undefined ? {} : { confidence }),
-      severity: 'minor' as const,
-    },
-  ];
+function customAggregate(
+  confidence: number | undefined,
+  severities: readonly ('critical' | 'major' | 'minor' | 'nit')[] = ['minor'],
+) {
+  const findings = severities.map((severity, index) => ({
+    concernId: `portable-policy-gap-${index}`,
+    summary: 'The changed boundary lacks compatibility evidence.',
+    evidenceLocations: ['src/widget.ts:8'],
+    sourceRegions: customReferences.sourceRegions,
+    ...(confidence === undefined ? {} : { confidence }),
+    severity,
+  }));
   const judged = stampBuildReviewCustomJudgedResult(
     { kind: 'custom-findings', version: 'v2', findings },
     customStamp,
@@ -172,6 +173,7 @@ function customAggregate(confidence: number | undefined) {
       currentCustomRubrics: ['portablePolicy'],
     } as never),
     findingId: judged.findings[0]!.identity.id,
+    findingIds: judged.findings.map((finding) => finding.identity.id),
   };
 }
 
@@ -1517,17 +1519,69 @@ describe('live build-review effective resolver', () => {
 
 // Covers: task:2
 describe('custom rubric blocking-lap limit', () => {
-  it('makes a lap-limited custom finding advisory in the composed reducer', () => {
+  it('keeps a critical custom finding unresolved and demotes its major sibling below the stamped floor', () => {
+    const { aggregate: raw, findingIds } = customAggregate(undefined, ['critical', 'major']);
+    const limited = {
+      ...raw,
+      blockingLapLimits: [
+        { rubric: 'portablePolicy', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'critical' },
+      ],
+    };
+    expect(deriveComposedBuildReviewEffectiveVerdict(limited as never, feature, [], [], {}, new Set(), {})).toMatchObject({
+      verdict: 'FAIL',
+      unresolvedFindingIds: [findingIds[0]],
+      advisoryFindingIds: [findingIds[1]],
+    });
+  });
+
+  it('keeps legacy custom lap-limit stamps unconditionally advisory', () => {
     const { aggregate: raw, findingId } = customAggregate(undefined);
     const limited = { ...raw, blockingLapLimits: [{ rubric: 'portablePolicy', blockingLaps: 1, limit: 1 }] };
-    expect(deriveComposedBuildReviewEffectiveVerdict(raw, feature, [], [], {}, new Set(), {})).toMatchObject({
-      verdict: 'FAIL',
-      unresolvedFindingIds: [findingId],
-    });
     expect(deriveComposedBuildReviewEffectiveVerdict(limited, feature, [], [], {}, new Set(), {})).toMatchObject({
       verdict: 'PASS',
       unresolvedFindingIds: [],
       advisoryFindingIds: [findingId],
+    });
+  });
+
+  it('applies ordinary and saved post-limit severity floors to custom findings in order', () => {
+    const { aggregate: raw, findingIds } = customAggregate(undefined, ['critical', 'major', 'minor']);
+    const limited = {
+      ...raw,
+      blockingLapLimits: [
+        { rubric: 'portablePolicy', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'major' },
+      ],
+    };
+    expect(
+      deriveComposedBuildReviewEffectiveVerdict(limited as never, feature, [], [], {}, new Set(), {
+        portablePolicy: 'minor',
+      }),
+    ).toMatchObject({
+      verdict: 'FAIL',
+      unresolvedFindingIds: [findingIds[0], findingIds[1]],
+      advisoryFindingIds: [findingIds[2]],
+    });
+    const criticalFloorAggregate = {
+      ...raw,
+      blockingLapLimits: limited.blockingLapLimits,
+    };
+    const { aggregate: ordinaryCriticalRaw, findingIds: ordinaryCriticalIds } = customAggregate(undefined, ['major', 'minor']);
+    expect(
+      deriveComposedBuildReviewEffectiveVerdict(
+        { ...ordinaryCriticalRaw, blockingLapLimits: criticalFloorAggregate.blockingLapLimits } as never,
+        feature,
+        [],
+        [],
+        {},
+        new Set(),
+        {
+        portablePolicy: 'critical',
+        },
+      ),
+    ).toMatchObject({
+      verdict: 'PASS',
+      unresolvedFindingIds: [],
+      advisoryFindingIds: ordinaryCriticalIds,
     });
   });
 });
