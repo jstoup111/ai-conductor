@@ -27,6 +27,18 @@
           "sha256": "e0ad4991bb3fac59fbd0fd1e822728daee05cdee60642ae9dc55f159269f8e48"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:23:55.641Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "c953418188cdd7b94ee8d69f8988a5c1bec97b178eea28367214ab35f58d4380"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
         "sha256": "e0ad4991bb3fac59fbd0fd1e822728daee05cdee60642ae9dc55f159269f8e48"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "c953418188cdd7b94ee8d69f8988a5c1bec97b178eea28367214ab35f58d4380"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "Medium, technical, single PR."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "One existing review with checked links and unchanged approval ownership."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:23:25.285Z"
+    "at": "2026-12-25T18:23:55.641Z"
   }
 }
