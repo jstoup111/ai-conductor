@@ -83,6 +83,9 @@ Adopt **Option A**.
      judgment has them; and the reviewer's evidence and rationale.
    - **No identity across laps.** The finding id names one finding on one lap. Nothing in the
      record states that two laps' findings are the same.
+
+> **Amended 2026-12-25 by #3126:** Keep per-lap ids. Each fresh non-PASS source, including no-owner observations, receives one structured comparison in the existing audit judgment. The reviewer reads prior evidence, decisions and language and explains same (same outstanding defect), recurrence (defect persists after repair or returns), materially-changed (substantive difference from a cited source), or new (no predecessor). The first three link to a prior admitted finding id. New forbids a link. Wording, position and local ids cannot by themselves decide identity. Ambiguous evidence instead records needs-human with reason and candidate ids, blocking autonomous action. Preserve original evidence and historical records lacking comparisons. Retained judgments keep original provenance.
+
 3. **A disposition per finding.** Each finding carries a disposition from the closed set
    `none | record | accept | refuse`, with the deciding authority and rationale when one exists.
    - **Source:** it mirrors the verdict's recorded dispositions, matched on the finding's
@@ -132,6 +135,9 @@ Adopt **Option A**.
 
 > **Amended 2026-12-19 by #3128:** Empty input on absence now requires verified admission or deliberate recorded restart. Unavailable history blocks review before grading.
 
+
+> **Amended 2026-12-25 by #3126:** Expose validated links and reasons in the same bounded history. Validate against the exact admitted earlier laps supplied for this attempt. Reject unsupported, stale, duplicate or missing references. Keep history admission, size limits and restart rules intact.
+
 7. **History is input only.** The judgment contract, its validator, the grades, routing,
    allowances, halt classes and the operator decision store are unchanged, and none of them reads
    the lap history.
@@ -140,6 +146,9 @@ Adopt **Option A**.
    - The reviewer policy (`skills/prd-audit/SKILL.md`) directs the reviewer to judge every
      criterion on the current evidence, to treat prior laps as context, and never to treat a
      prior grade, disposition or repair as approval.
+
+> **Amended 2026-12-25 by #3126:** Only a validated relationship may constrain duplicate work. Same and recurrence preserve the obligation and restrict FIXABLE repair to current authorized owner reuse or explicit halt. Reopen a recurrence with its reason. Material change and new receive normal current routing. No relationship authorizes a grade, new approval, plan expansion, allowance change or override of a halt. Widening and policy authority remain separate. Validate consistency with any repair comparison for the same sources. Conflicting evidence blocks automated reuse. No separate comparison dispatch or store.
+
 8. **Each change to the record is announced on the spine.** After a write that changes the
    record, the engine emits `prd_audit_lap_recorded` with the attempt id, the lap ordinal, the
    cause (`verdict`, `disposition` or `repair`), and finding counts by grade and by disposition.

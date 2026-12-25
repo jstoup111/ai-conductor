@@ -39,6 +39,22 @@
           "sha256": "c953418188cdd7b94ee8d69f8988a5c1bec97b178eea28367214ab35f58d4380"
         }
       ]
+    },
+    "architecture_review": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:24:37.467Z",
+      "artifacts": [
+        {
+          "path": ".docs/decisions/adr-2026-12-13-prd-audit-lap-history.md",
+          "sha256": "c5df939b1c26e953f9363b1e37978a1798b00aef1ce14a55f7656fc4df6ae448"
+        },
+        {
+          "path": ".docs/decisions/architecture-review-2026-12-25-prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "f777aeda4c0b5f164260cade24d9a3b9dc073f28c5c185afd807b183c95c1f9d"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -58,6 +74,16 @@
       {
         "path": ".docs/architecture/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
         "sha256": "c953418188cdd7b94ee8d69f8988a5c1bec97b178eea28367214ab35f58d4380"
+      }
+    ],
+    "architecture_review": [
+      {
+        "path": ".docs/decisions/adr-2026-12-13-prd-audit-lap-history.md",
+        "sha256": "c5df939b1c26e953f9363b1e37978a1798b00aef1ce14a55f7656fc4df6ae448"
+      },
+      {
+        "path": ".docs/decisions/architecture-review-2026-12-25-prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "f777aeda4c0b5f164260cade24d9a3b9dc073f28c5c185afd807b183c95c1f9d"
       }
     ]
   },
@@ -86,11 +112,17 @@
         "One existing review with checked links and unchanged approval ownership."
       ],
       "openQuestions": []
+    },
+    "architecture_review": {
+      "decisions": [
+        "Amend D2, D6 and D7 only. Existing reviewer, history and authority boundaries."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:23:55.641Z"
+    "at": "2026-12-25T18:24:37.467Z"
   }
 }
