@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "refresh-published-stacked-prs-and-explain-routed-f",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3269",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "4e9f8fa2422de85ed82b79c2b917bcad2843ccca8da69d6fedd0f73a99c904fb"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:18:02.207Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/refresh-published-stacked-prs-and-explain-routed-f.md",
+          "sha256": "76f45ddef18dbe06d804bce544f006e3a290c7960a43f84bc6992c2574595bef"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "4e9f8fa2422de85ed82b79c2b917bcad2843ccca8da69d6fedd0f73a99c904fb"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "76f45ddef18dbe06d804bce544f006e3a290c7960a43f84bc6992c2574595bef"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Operator chose option A, product, reuse with three independently owned slices. Keep the leaf placement guard."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Operator approves L, stacked delivery in three independently checked children with one owner per changed file."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/refresh-published-stacked-prs-and-explain-routed-f.md",
-        "sha256": "4e9f8fa2422de85ed82b79c2b917bcad2843ccca8da69d6fedd0f73a99c904fb"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:17:43.586Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3269"
+    "at": "2026-12-25T18:18:02.207Z"
+  }
 }
