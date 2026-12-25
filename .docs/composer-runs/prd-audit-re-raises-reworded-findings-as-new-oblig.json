@@ -95,6 +95,18 @@
           "sha256": "6a602944f3b32a56ecd8484b0cf0becdf1b5f6fb9cd4114497974e6338cda738"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:27:05.098Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+          "sha256": "fd40f41cac03c466733bb93969554307ebbad4f7615c6d2116fdb7504da307ae"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -147,6 +159,12 @@
         "path": ".docs/plans/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
         "sha256": "6a602944f3b32a56ecd8484b0cf0becdf1b5f6fb9cd4114497974e6338cda738"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/prd-audit-re-raises-reworded-findings-as-new-oblig.md",
+        "sha256": "fd40f41cac03c466733bb93969554307ebbad4f7615c6d2116fdb7504da307ae"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -198,11 +216,17 @@
         "Seven scoped tasks, no extra provider call or budget."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "Six outcomes mapped across three stories and seven tasks."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:26:42.073Z"
+    "at": "2026-12-25T18:27:05.099Z"
   }
 }
