@@ -191,4 +191,31 @@ describe('build_review blocking-lap state', () => {
       lapLimitedBuildReviewRubrics({ limits, laps: { implementationQuality: tenLaps }, lapId: 'lap-next' }),
     ).toEqual([]);
   });
+
+  it('carries the saved post-limit severity for built-in and custom rubrics', () => {
+    const limits = buildReviewBlockingLapLimits(
+      resolveBuildReviewConfig({
+        build_review: {
+          rubrics: { implementationQuality: { post_limit_min_severity: 'major' } },
+          custom_rubrics: {
+            portable: { ...portable, enabled: true, max_blocking_laps: 1, post_limit_min_severity: 'major' },
+          },
+        },
+      } as HarnessConfig),
+    );
+    expect(limits).toMatchObject({
+      implementationQuality: { limit: 2, postLimitMinSeverity: 'major' },
+      portable: { limit: 1, postLimitMinSeverity: 'major' },
+    });
+    expect(
+      lapLimitedBuildReviewRubrics({
+        limits,
+        laps: { implementationQuality: ['lap-a', 'lap-b'], portable: ['lap-a'] },
+        lapId: 'lap-c',
+      }),
+    ).toEqual([
+      { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' },
+      { rubric: 'portable', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'major' },
+    ]);
+  });
 });
