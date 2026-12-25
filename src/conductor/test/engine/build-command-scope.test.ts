@@ -71,16 +71,20 @@ describe('build command scope', () => {
     await writeFile(inherited, 'export const inherited={value:1}\n');
     await execa('git', ['add', '.prettierrc.json', 'src/conductor/src/inherited.ts'], { cwd: root });
     await execa('git', ['commit', '-m', 'add inherited format candidate'], { cwd: root });
+    const parent = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['update-ref', 'refs/conductor/feature/closed/c1', parent], { cwd: root });
+    await execa('git', ['branch', 'feat/c1/feature', parent], { cwd: root });
     await writeFile(owned, 'export const owned={value:1}\n');
     await execa('git', ['add', 'src/conductor/src/owned.ts'], { cwd: root });
     await execa('git', ['commit', '-m', 'add owned format candidate'], { cwd: root });
     const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const base = (await execa('git', ['rev-parse', 'HEAD^'], { cwd: root })).stdout;
+    const base = parent;
     expect((await execa('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: root })).stdout).not.toBe(base);
     const options = {
       projectRoot: root,
       guardPath: join(root, '.git', 'command-guard.json'),
       slug: 'feature',
+      child: 2,
       expectedBase: base,
       entries: [{ name: 'format-before-build', command: 'format', timeoutSeconds: 30, commit: true }],
       runner: async (_command: string, execution: { env: NodeJS.ProcessEnv }) => {

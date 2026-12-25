@@ -2821,6 +2821,10 @@ export class Conductor {
     if (commands.length > 0 && !matchesBuildCommandBase(scopeAfterCommands, buildCommandScope?.base)) {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed before static validation`;
     }
+    // A configured command may legitimately commit its guarded correction.
+    // Static validation must prove the revision it actually sees, rather than
+    // comparing its result with the pre-command revision.
+    const validationHead = commands.length > 0 ? await currentCommitSha(this.projectRoot) : initialHead;
     const testSuite = this.config.test_suite;
     if (testSuite?.pre_check === undefined) return null;
     const miss = await runBuildPreCheck(this.projectRoot, testSuite, undefined, buildCommandScope?.base);
@@ -2829,7 +2833,7 @@ export class Conductor {
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed during static validation`;
     }
     const finalHead = await currentCommitSha(this.projectRoot);
-    if (miss === null && commands.length > 0 && initialHead !== null && finalHead !== initialHead)
+    if (miss === null && commands.length > 0 && validationHead !== null && finalHead !== validationHead)
       return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature revision changed during static validation`;
     if (miss === null && finalHead !== null)
       this.buildPreCheckPass = { head: finalHead, child: this.activeRegionChild, base: buildCommandScope?.base };
