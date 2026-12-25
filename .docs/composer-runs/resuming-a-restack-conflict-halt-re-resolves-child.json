@@ -27,6 +27,18 @@
           "sha256": "7aae1b591ef753620a767a217f9d4ce92d47c0cb8fb52db4c8ca73d660bf694a"
         }
       ]
+    },
+    "architecture_diagram": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:16:38.912Z",
+      "artifacts": [
+        {
+          "path": ".docs/architecture/resuming-a-restack-conflict-halt-re-resolves-child.md",
+          "sha256": "b5ea9f74a501823e0a162994d7ab994d41c9266e9f4c12a33ba35ecf3aa647d2"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -40,6 +52,12 @@
       {
         "path": ".docs/complexity/resuming-a-restack-conflict-halt-re-resolves-child.md",
         "sha256": "7aae1b591ef753620a767a217f9d4ce92d47c0cb8fb52db4c8ca73d660bf694a"
+      }
+    ],
+    "architecture_diagram": [
+      {
+        "path": ".docs/architecture/resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "b5ea9f74a501823e0a162994d7ab994d41c9266e9f4c12a33ba35ecf3aa647d2"
       }
     ]
   },
@@ -62,11 +80,17 @@
         "M technical, one recovery delivery before independent optimization and reporting."
       ],
       "openQuestions": []
+    },
+    "architecture_diagram": {
+      "decisions": [
+        "Two rendered diagrams preserve one Git acceptance boundary and the existing event stream."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:15:57.319Z"
+    "at": "2026-12-25T18:16:38.912Z"
   }
 }
