@@ -102,10 +102,12 @@ describe('Automatic formatting at BUILD completion', () => {
         // recoverable HALT, so assert that terminal cleanup rather than
         // expecting the sentinel to escape the run.
         expect(halt).toHaveBeenCalledOnce();
-        expect(halt).toHaveBeenCalledWith(expect.objectContaining({
-          step: 'build_review',
-          reason: expect.stringContaining(stop.message),
-        }));
+        expect(halt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            step: 'build_review',
+            reason: expect.stringContaining(stop.message),
+          }),
+        );
       } finally {
         await rm(root, { recursive: true, force: true });
       }
