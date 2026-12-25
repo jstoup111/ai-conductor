@@ -261,19 +261,56 @@ describe('build_review blocking-lap limit at the lap join', () => {
     expect(verdicts.at(-1)?.effectiveVerdict).toBe('FAIL');
   });
 
-  it('keeps blocking below the limit and records the lap', async () => {
-    await seedState(JSON.stringify({ buildReviewBlockingLaps: { feature: { implementationQuality: ['lap-a'] } } }));
+  it('passes a major alone at the default limit, excludes pre-limit and unlimited laps, preserves child counts, and projects only event limit fields', async () => {
+    findings = [MAJOR_FINDING];
+    await seedState(
+      JSON.stringify({
+        buildReviewBlockingLaps: {
+          feature: { implementationQuality: ['lap-a', 'lap-b'] },
+          'child-1': { implementationQuality: ['lap-c', 'lap-d'] },
+        },
+      }),
+    );
     const head = 'c'.repeat(40);
+    const childOne = parseChildId(1)!;
+    const childTwo = parseChildId(2)!;
+    const childThree = parseChildId(3)!;
 
+    // A major is advisory once the default critical post-limit floor applies.
     await run(head);
+    expect(verdicts.at(-1)?.effectiveVerdict).toBe('PASS');
+    expect(verdicts.at(-1)?.blockingLapLimits).toEqual([
+      { rubric: IMPLEMENTATION_QUALITY, blockingLaps: 2, limit: 2, findingIds: [MAJOR_FINDING_ID] },
+    ]);
+    expect(Object.keys(verdicts.at(-1)?.blockingLapLimits?.[0] ?? {}).sort()).toEqual([
+      'blockingLaps',
+      'findingIds',
+      'limit',
+      'rubric',
+    ]);
 
+    // A different child has no prior laps, so its first lap remains blocking
+    // and cannot inherit either the feature or sibling child's count.
+    await run('d'.repeat(40), configFor(), childTwo);
     expect(verdicts.at(-1)?.effectiveVerdict).toBe('FAIL');
     expect(verdicts.at(-1)).not.toHaveProperty('blockingLapLimits');
-    expect(await publishedAggregate()).not.toHaveProperty('blockingLapLimits');
-    expect((await engineState()).buildReviewBlockingLaps.feature.implementationQuality).toEqual([
-      'lap-a',
-      `lap-${head}`,
-    ]);
+    expect(await publishedAggregate(childTwo)).not.toHaveProperty('blockingLapLimits');
+
+    // An unlimited rubric does not stamp a limit even when another child is
+    // already at the finite default limit.
+    await run('e'.repeat(40), configFor({ max_blocking_laps: 0 }), childThree);
+    expect(verdicts.at(-1)?.effectiveVerdict).toBe('FAIL');
+    expect(verdicts.at(-1)).not.toHaveProperty('blockingLapLimits');
+    expect(await publishedAggregate(childThree)).not.toHaveProperty('blockingLapLimits');
+
+    // Each child retains its own lap history.
+    await run('f'.repeat(40), configFor(), childOne);
+    expect(verdicts.at(-1)?.effectiveVerdict).toBe('PASS');
+    const state = await engineState();
+    expect(state.buildReviewBlockingLaps.feature.implementationQuality).toEqual(['lap-a', 'lap-b']);
+    expect(state.buildReviewBlockingLaps['child-1'].implementationQuality).toEqual(['lap-c', 'lap-d']);
+    expect(state.buildReviewBlockingLaps['child-2'].implementationQuality).toEqual([`lap-${'d'.repeat(40)}`]);
+    expect(state.buildReviewBlockingLaps['child-3'].implementationQuality).toEqual([`lap-${'e'.repeat(40)}`]);
   });
 
   it('scopes a stacked child lap to its own count', async () => {

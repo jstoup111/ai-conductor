@@ -163,7 +163,11 @@ export function lapLimitedFindingsByRubric(
   const claimed = new Set(thresholdAdvisories.map((entry) => `${entry.rubric}:${entry.findingId}`));
   const sources = projectBuildReviewAggregateSources(aggregate) ?? [];
   return (aggregate.blockingLapLimits ?? []).map((limit) => ({
-    ...limit,
+    // The persisted stamp includes the replay-only severity floor.  Events
+    // expose only the occurrence and its advisory finding identities.
+    rubric: limit.rubric,
+    blockingLaps: limit.blockingLaps,
+    limit: limit.limit,
     findingIds: sources
       .filter(
         (source) =>
