@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { formatBuildReviewResolveCaseCommand, reduceBuildReviewAdjudication } from '../../src/engine/build-review-adjudication.js';
+import { formatBuildReviewResolveCaseCommand, projectBuildReviewPendingActions, reduceBuildReviewAdjudication } from '../../src/engine/build-review-adjudication.js';
 import { detectBuildReviewResolveCaseCommand } from '../../src/cli.js';
 import { coordinateBuildReviewAdjudication } from '../../src/engine/build-review-adjudication-coordinator.js';
 import { buildReviewAdjudicationSourceId } from '../../src/engine/build-review-adjudication-context.js';
@@ -16,6 +16,28 @@ import { RemediationCaseStore, type RemediationCaseRecord } from '../../src/engi
 
 let projectRoot = '';
 afterEach(async () => { if (projectRoot) await rm(projectRoot, { recursive: true, force: true }); projectRoot = ''; });
+
+describe('projectBuildReviewPendingActions', () => {
+  it('uses one projection for forecasts and partial dispatch', () => {
+    const actions = [
+      { caseRef: 'X', requiresCases: [] },
+      { caseRef: 'Y', requiresCases: ['A'] },
+      { caseRef: 'Z', requiresCases: ['A', 'B'] },
+      { caseRef: 'U', requiresCases: 'unknown' as const },
+    ];
+    expect(projectBuildReviewPendingActions({
+      actions,
+      knownCaseRefs: new Set(['A', 'B', 'X', 'Y', 'Z', 'U']),
+      resolvedCaseRefs: new Set(['A']),
+    })).toEqual({
+      readyCaseRefs: ['X', 'Y'],
+      held: [
+        { caseRef: 'Z', reason: 'waiting-prerequisite', prerequisites: ['B'] },
+        { caseRef: 'U', reason: 'unknown-prerequisites', prerequisites: [] },
+      ],
+    });
+  });
+});
 
 const action = (status: 'reserved' | 'applied' | 'failed' = 'applied'): RemediationCaseRecord => ({
   id: 'case-action', domain: 'build_review', disposition: 'act', priority: 'high', rationale: 'fix it',
