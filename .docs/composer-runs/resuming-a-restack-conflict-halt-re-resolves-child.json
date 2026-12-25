@@ -67,6 +67,22 @@
           "sha256": "d9ac6a4d2dedacd4c41eda6a087ca1afb0129231a58e6dc03f664e05c0081c32"
         }
       ]
+    },
+    "conflict_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:21:24.226Z",
+      "artifacts": [
+        {
+          "path": ".docs/conflicts/resuming-a-restack-conflict-halt-re-resolves-child.md",
+          "sha256": "3c41763893eed93e8d28a2977492e845b7c42efa13c8d6fb655872a7f8adf097"
+        },
+        {
+          "path": ".docs/conflicts/reduce-resolver-cost-for-mechanical-restack-confli.md",
+          "sha256": "d8a74ea98a3acceff2fcb626932c64c3823ba8b36499b5bb2dbb982089f332b2"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -102,6 +118,16 @@
       {
         "path": ".docs/stories/resuming-a-restack-conflict-halt-re-resolves-child.md",
         "sha256": "d9ac6a4d2dedacd4c41eda6a087ca1afb0129231a58e6dc03f664e05c0081c32"
+      }
+    ],
+    "conflict_check": [
+      {
+        "path": ".docs/conflicts/resuming-a-restack-conflict-halt-re-resolves-child.md",
+        "sha256": "3c41763893eed93e8d28a2977492e845b7c42efa13c8d6fb655872a7f8adf097"
+      },
+      {
+        "path": ".docs/conflicts/reduce-resolver-cost-for-mechanical-restack-confli.md",
+        "sha256": "d8a74ea98a3acceff2fcb626932c64c3823ba8b36499b5bb2dbb982089f332b2"
       }
     ]
   },
@@ -142,11 +168,17 @@
         "Five accepted stories distinguish automatic and operator authority and cover recovery, invalidation, retirement and per-child observations."
       ],
       "openQuestions": []
+    },
+    "conflict_check": {
+      "decisions": [
+        "Clean bidirectional review. Existing orphan handling remains for pending answers, earlier accepted children retain independent provenance."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:19:20.375Z"
+    "at": "2026-12-25T18:21:24.226Z"
   }
 }
