@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "slug": "adopt-guarded-formatting-and-complete-build-pre-ch",
   "track": "product",
+  "sourceRef": "jstoup111/ai-conductor#3852",
   "steps": {
     "explore": {
       "state": "accepted",
@@ -14,7 +15,33 @@
           "sha256": "17e431440290225887f5e49c685a40b75ca71569d82e462109789e7517e17df2"
         }
       ]
+    },
+    "complexity": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:47:21.343Z",
+      "artifacts": [
+        {
+          "path": ".docs/complexity/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "ecd4abb070b810759c9d804b655bcb34c86bc1a1ca9b2642a9cfe1b3cbd84648"
+        }
+      ]
     }
+  },
+  "lastAcceptedArtifacts": {
+    "explore": [
+      {
+        "path": ".docs/track/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "17e431440290225887f5e49c685a40b75ca71569d82e462109789e7517e17df2"
+      }
+    ],
+    "complexity": [
+      {
+        "path": ".docs/complexity/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "ecd4abb070b810759c9d804b655bcb34c86bc1a1ca9b2642a9cfe1b3cbd84648"
+      }
+    ]
   },
   "needsReconfirm": [],
   "ownerHistory": [
@@ -29,20 +56,17 @@
         "Product. Operator chose A over configuration-only adoption to protect stacked children and preserve diagnostics."
       ],
       "openQuestions": []
+    },
+    "complexity": {
+      "decisions": [
+        "Operator approved M. Single delivery."
+      ],
+      "openQuestions": []
     }
-  },
-  "lastAcceptedArtifacts": {
-    "explore": [
-      {
-        "path": ".docs/track/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-        "sha256": "17e431440290225887f5e49c685a40b75ca71569d82e462109789e7517e17df2"
-      }
-    ]
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:47:08.247Z"
-  },
-  "sourceRef": "jstoup111/ai-conductor#3852"
+    "at": "2026-12-25T13:47:21.343Z"
+  }
 }
