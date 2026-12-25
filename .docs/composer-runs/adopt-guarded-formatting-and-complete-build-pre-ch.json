@@ -92,11 +92,11 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T13:51:48.101Z",
+      "at": "2026-12-25T13:54:53.422Z",
       "artifacts": [
         {
           "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-          "sha256": "e5d74e2cfeae9f4e0b46c5150f9815c2fe1efb339b6e0a323ff21ae32b49d67a"
+          "sha256": "b4b58bc5a7bced60282a52eee8086cb3a0290ece8e53e055b586e71700ff08af"
         }
       ]
     },
@@ -159,7 +159,7 @@
     "plan": [
       {
         "path": ".docs/plans/adopt-guarded-formatting-and-complete-build-pre-ch.md",
-        "sha256": "e5d74e2cfeae9f4e0b46c5150f9815c2fe1efb339b6e0a323ff21ae32b49d67a"
+        "sha256": "b4b58bc5a7bced60282a52eee8086cb3a0290ece8e53e055b586e71700ff08af"
       }
     ],
     "coherence_check": [
@@ -169,7 +169,9 @@
       }
     ]
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "coherence_check"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -221,7 +223,7 @@
     },
     "plan": {
       "decisions": [
-        "Six tasks cover ten criteria. Shared wiring precedes repository adoption. Protected-target gate passed."
+        "Sequence automatic adoption after formatter support and shared engine changes."
       ],
       "openQuestions": []
     },
@@ -235,6 +237,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:52:06.141Z"
+    "at": "2026-12-25T13:54:53.422Z"
   }
 }
