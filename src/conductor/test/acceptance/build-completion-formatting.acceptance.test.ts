@@ -97,7 +97,15 @@ describe('Automatic formatting at BUILD completion', () => {
         expect(await git('status', '--porcelain')).toBe('');
         expect(calls).toEqual(route === 'normal' ? ['build', 'build_review'] : ['build_review']);
         expect(retry).not.toHaveBeenCalled();
-        expect(halt).not.toHaveBeenCalled();
+        // The sentinel deliberately ends the fixture at the first review
+        // dispatch. Conductor converts unexpected runner throws into a
+        // recoverable HALT, so assert that terminal cleanup rather than
+        // expecting the sentinel to escape the run.
+        expect(halt).toHaveBeenCalledOnce();
+        expect(halt).toHaveBeenCalledWith(expect.objectContaining({
+          step: 'build_review',
+          reason: expect.stringContaining(stop.message),
+        }));
       } finally {
         await rm(root, { recursive: true, force: true });
       }
