@@ -63,6 +63,18 @@
           "sha256": "c1126ff94b6fea1e32e2435c1c883cf9e2c3dfb6db02d0d763e35ae9bf6c0a9b"
         }
       ]
+    },
+    "stories": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T13:49:47.179Z",
+      "artifacts": [
+        {
+          "path": ".docs/stories/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+          "sha256": "dc1adb444c00cde85d4df2508b96590be931807254599f19278a77daa8e73f4a"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -94,6 +106,12 @@
       {
         "path": ".docs/decisions/architecture-review-2026-12-25-adopt-guarded-formatting-and-complete-build-pre-ch.md",
         "sha256": "c1126ff94b6fea1e32e2435c1c883cf9e2c3dfb6db02d0d763e35ae9bf6c0a9b"
+      }
+    ],
+    "stories": [
+      {
+        "path": ".docs/stories/adopt-guarded-formatting-and-complete-build-pre-ch.md",
+        "sha256": "dc1adb444c00cde85d4df2508b96590be931807254599f19278a77daa8e73f4a"
       }
     ]
   },
@@ -134,11 +152,17 @@
         "Reuse approved execution and scope rules. No shared ADR edits."
       ],
       "openQuestions": []
+    },
+    "stories": {
+      "decisions": [
+        "Five stories cover the shared and self-host behavior with independently observable negative paths."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T13:49:19.404Z"
+    "at": "2026-12-25T13:49:47.179Z"
   }
 }
