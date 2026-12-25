@@ -330,6 +330,8 @@ actual first-time BUILD route still increments the cumulative convergence bound.
 > and cannot reach the D5.10 recurrence-limit halt or the D5.14 repeat halt. Exact-id settlement and
 > every recurrence rule are unchanged for findings that are still live (D7 below).
 
+> **Amended 2026-12-19 by #3749:** For newly joined laps the D5 exclusion for a limited rubric applies only to findings demoted below its post-limit threshold. Remaining unresolved findings enter ordinary settled-recurrence evaluation.
+
 > **Amended 2026-12-16 by #3519:** D5.12–D5.15 also admit a narrowly defined open-case transfer. The operator approved the following scope.
 >
 > - **D5.16 — Evidence.** After ordinary admission, an explicit act binding to an open act case with applied action and recorded BUILD attempt may retain the existing reRaise declaration. The judge must identify the repaired portion and the strictly smaller remainder of the same complaint in the reason for residual-gap. Only that explicit verdict with a nonblank bounded reason permits transfer. Validate structure mechanically. Never infer progress from text matching or changed identifiers. Missing or repeat verdicts keep the already-attempted halt. Malformed input follows validation. Preserve resolved-case defaults and regression handling, carry, deferral, refutation and ordinary unbound recurrence.
@@ -378,6 +380,8 @@ actual first-time BUILD route still increments the cumulative convergence bound.
 > lap-limited retires by absence on a mechanically healthy lap and otherwise stays open. Infrastructure
 > failures of a lap-limited rubric remain blocking under D1, because the limit counts judged findings,
 > not coverage.
+
+> **Amended 2026-12-19 by #3749:** D7 now excludes only actual lap demotions from adjudication due to the limit. For new laps, findings meeting both floors retain ordinary live-source, semantic repeat and recurrence rules. Infrastructure failures still block. Historical entries without a floor keep their original demotion.
 
 ## Consequences
 

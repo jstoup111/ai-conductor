@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "slug": "keep-critical-findings-blocking-after-the-review-l",
+  "artifacts": [
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/keep-critical-findings-blocking-after-the-review-l.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-08-29-mixed-build-review-laps-preserve-content-adjudication.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-19-build-review-finding-severity-advisory-threshold.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/keep-critical-findings-blocking-after-the-review-l.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/keep-critical-findings-blocking-after-the-review-l.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/keep-critical-findings-blocking-after-the-review-l.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/keep-critical-findings-blocking-after-the-review-l.md"
+    }
+  ]
+}

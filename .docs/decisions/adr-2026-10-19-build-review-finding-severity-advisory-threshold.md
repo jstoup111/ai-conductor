@@ -101,6 +101,8 @@ Option A. Each decision below states how it extends the existing suppression arc
 > used its blocking laps. The four values, their order, reviewer ownership of the value, and its
 > exclusion from identity are unchanged.
 
+> **Amended 2026-12-19 by #3749:** Reaching a lap limit alone no longer makes a critical finding advisory. Use D8 below with the existing four reviewer-assigned severities.
+
 ### D2 — The contracts bump to built-in v4 and custom v2, and built-in finding ids re-key once
 
 - **Fresh results.** A fresh built-in rubric result must declare `contractVersion: v4`. A fresh
@@ -153,6 +155,8 @@ Option A. Each decision below states how it extends the existing suppression arc
 > `implementationQuality` has a default blocking-lap limit of 2, so an undeclared limit is not legacy
 > behavior for that rubric.
 
+> **Amended 2026-12-19 by #3749:** Built-in and custom rubrics accept post_limit_min_severity with the same four values as min_severity, default critical. Reject invalid values naming the field. Document the default and per-rubric override in the configuration reference.
+
 ### D4 — A below-threshold finding is advisory at the effective verdict and never reaches remediate
 
 - **Order.** Both effective reducers, built-in and custom, classify each finding in this order:
@@ -191,6 +195,8 @@ Option A. Each decision below states how it extends the existing suppression arc
 > by absence on a mechanically healthy lap. Accepted, settled, out-of-delta, declared-replication,
 > suppressed and below-threshold findings keep their earlier buckets. Advisory therefore depends on
 > the feature's review history as well as on severity, which D4 previously excluded.
+
+> **Amended 2026-12-19 by #3749:** For newly joined laps, both reducers apply a second severity comparison after ordinary advisory classification and only for a rubric past its limit. Only findings strictly below the post-limit floor are demoted at that step. Equality stays actionable. Existing suppression and coverage rules retain priority.
 
 ### D5 — Every advisory finding is durable and visible
 
@@ -265,6 +271,8 @@ Option A. Each decision below states how it extends the existing suppression arc
 > never creates an `advisory` case and this predicate is unchanged. If the operator raises or removes a
 > rubric's limit, that rubric's findings are live again on the next lap, as when a threshold is lowered.
 
+> **Amended 2026-12-19 by #3749:** Only findings demoted at the lap-limit step are excluded for that reason. Remaining live sources undergo ordinary repeat and recurrence handling. The new floor does not authorize adjudicator downgrades.
+
 > **Amended 2026-11-21 by per-rubric-blocking-lap-limit-for-build-review:** Self-host builds showed
 > implementationQuality re-raising design-level findings lap after lap while every other rubric had
 > settled, so features ran until the kickback cap or an operator stopped them. The operator decided
@@ -305,6 +313,10 @@ Option A. Each decision below states how it extends the existing suppression arc
 > - **No new durable advisory history.** Lap-limited findings are not written to the case store's
 >   suppression entries, so the store schema and version are unchanged. The lap aggregate and the
 >   event carry them.
+
+> **Amended 2026-12-19 by #3749:** D8 now caps blocking only below the post-limit floor. The operator chose critical by default because unlimited demotion can hide a critical defect while keeping major findings blocking by default risks renewed cycles (119 of 164 findings in #3749 were major). For each limited rubric stamp postLimitMinSeverity into the joined aggregate entry, outside review and cache identity. Replay uses that stamp. Preserve all-advisory treatment for legacy entries lacking it and reject invalid present values. With the ordinary threshold applied first, the stricter floor wins. No effect before the limit or for unlimited rubrics.
+
+> **Amended 2026-12-19 by #3749:** Report only actual lap demotions in the event finding ids and CLI lap-limit origin. A critical blocker is never listed there. Existing lap counting and event format continue.
 
 ## Assumptions
 
