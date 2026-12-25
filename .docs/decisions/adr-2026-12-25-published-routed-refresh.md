@@ -6,7 +6,7 @@
 
 ## Context
 
-A lower child may need correction after review. The freeze protects other people's edits. The abandoned #3579 also demonstrated that a later repair can make an older finding appear to explain the wrong change, and a crash can lose evidence of a push.
+A lower child may need correction after review. The freeze protects other people's edits. The parked #3579 also demonstrated that a later repair can make an older finding appear to explain the wrong change, and a crash can lose evidence of a push.
 
 ## Options Considered
 
@@ -30,9 +30,9 @@ Costs less but every published admission currently refuses. This cannot reach th
 
 | # | Assumption | Basis | Confidence | Load-bearing | Impact if wrong | Approval |
 |---|---|---|---|---|---|---|
-| A1 | Existing push intents, Git transactions and native assembly can be reused | verified | high | yes | Would require a new authority model | Verified against stack-publication, restack-executor and remote-git-operations |
-| A2 | Native membership can persist through a leased update | inferred | medium | yes | Stop on failed verification before explaining or finishing | APPROVED by operator 2026-11-01 |
-| A3 | Guarded operations and durable success events satisfy the requested audit | inferred | high | yes | Another audit projection would be needed | APPROVED by operator 2026-11-01 |
+| A1 | Existing push intents, Git transactions and native assembly can be reused | verified | 95% | yes | Would require a new authority model | Verified against stack-publication, restack-executor and remote-git-operations |
+| A2 | Native membership can persist through a leased update | inferred | 85% | yes | Stop on failed verification before explaining or finishing | APPROVED by operator 2026-11-01 |
+| A3 | Guarded operations and durable success events satisfy the requested audit | inferred | 90% | yes | Another audit projection would be needed | APPROVED by operator 2026-11-01 |
 
 ## Consequences
 

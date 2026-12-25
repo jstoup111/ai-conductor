@@ -56,7 +56,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:23:02.619Z",
+      "at": "2026-12-25T18:34:49.766Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md",
@@ -72,7 +72,7 @@
         },
         {
           "path": ".docs/decisions/adr-2026-12-25-published-routed-refresh.md",
-          "sha256": "baf60fe7a5fc640e840d86b079de469ad2e34042616e88266522abd334286b49"
+          "sha256": "7da701a90cafa5cf9f28b55e441375e9c1fdc56da07c22ca9af36cee5b383b55"
         },
         {
           "path": ".docs/decisions/architecture-review-2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
@@ -176,7 +176,7 @@
       },
       {
         "path": ".docs/decisions/adr-2026-12-25-published-routed-refresh.md",
-        "sha256": "baf60fe7a5fc640e840d86b079de469ad2e34042616e88266522abd334286b49"
+        "sha256": "7da701a90cafa5cf9f28b55e441375e9c1fdc56da07c22ca9af36cee5b383b55"
       },
       {
         "path": ".docs/decisions/architecture-review-2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md",
@@ -209,7 +209,13 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "stories",
+    "conflict_check",
+    "plan",
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -243,7 +249,7 @@
     },
     "architecture_review": {
       "decisions": [
-        "Authorized intact stack repair only. Keep existing restack recovery and leaf veto."
+        "Preserve intact routed-only scope and parked reference. Normalize ADR confidence percentages, with decisions unchanged."
       ],
       "openQuestions": []
     },
@@ -281,6 +287,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:34:13.662Z"
+    "at": "2026-12-25T18:34:49.767Z"
   }
 }
