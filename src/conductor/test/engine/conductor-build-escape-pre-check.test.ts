@@ -194,12 +194,14 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 
-  it('routes a committing build with an unresolved task forward when its pre-check passes', async () => {
+  it('issues no aggregate proof but still requires test_suite after a passing pre-check', async () => {
     const { runner } = committingBuildRunner('Task: 1\n');
 
     await (await conductor(runner, [{ command: 'true' }])).run();
 
     expect(stepStarts).toContain('build_review');
+    // A passing pre-check authorizes BUILD to advance; it is not the
+    // aggregate verifier and therefore cannot discharge test_suite.
     expect(stepStarts).toContain('test_suite');
     await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
