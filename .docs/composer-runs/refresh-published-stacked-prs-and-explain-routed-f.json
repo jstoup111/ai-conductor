@@ -115,6 +115,18 @@
           "sha256": "9dec4eb816d2e3d15b1f8979c16a074de320ed962586e04ee335facd3d2f8f31"
         }
       ]
+    },
+    "coherence_check": {
+      "state": "accepted",
+      "actor": "jstoup111",
+      "provider": "unrecorded",
+      "at": "2026-12-25T18:29:03.680Z",
+      "artifacts": [
+        {
+          "path": ".docs/coherence/refresh-published-stacked-prs-and-explain-routed-f.md",
+          "sha256": "a00eb6051e8095496b8bd6c2bb6c6dbbea8592897d80341cc04aafe3b38b0895"
+        }
+      ]
     }
   },
   "lastAcceptedArtifacts": {
@@ -181,6 +193,12 @@
         "path": ".docs/plans/refresh-published-stacked-prs-and-explain-routed-f.md",
         "sha256": "9dec4eb816d2e3d15b1f8979c16a074de320ed962586e04ee335facd3d2f8f31"
       }
+    ],
+    "coherence_check": [
+      {
+        "path": ".docs/coherence/refresh-published-stacked-prs-and-explain-routed-f.md",
+        "sha256": "a00eb6051e8095496b8bd6c2bb6c6dbbea8592897d80341cc04aafe3b38b0895"
+      }
     ]
   },
   "needsReconfirm": [],
@@ -238,11 +256,17 @@
         "16 tasks, three disjoint file sets, 48 assertions independently verified, 58 ADR obligations accounted for."
       ],
       "openQuestions": []
+    },
+    "coherence_check": {
+      "decisions": [
+        "96 parsed coherence rows tie outcomes, FRs, stories, tasks, ADRs and acceptance criteria with no gaps."
+      ],
+      "openQuestions": []
     }
   },
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:28:42.560Z"
+    "at": "2026-12-25T18:29:03.680Z"
   }
 }
