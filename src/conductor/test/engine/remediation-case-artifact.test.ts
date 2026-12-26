@@ -340,9 +340,7 @@ describe('remediation case artifact', () => {
       const graph = validateRemediationCaseGraph(
         judgement.sourceOutcomes.map((source) => source.sourceId),
         parsed.judgement,
-        judgement.mode === 'case-v2'
-          ? { existingCaseIds: ['remcase-existing-repair'], admittedTaskIds: ['29'] }
-          : {},
+        judgement.mode === 'case-v2' ? { existingCaseIds: ['remcase-existing-repair'], admittedTaskIds: ['29'] } : {},
       );
       expect(graph).toEqual(
         expect.objectContaining({

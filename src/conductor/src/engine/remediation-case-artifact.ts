@@ -230,28 +230,32 @@ function parseEffect(
     ) {
       return { ok: false, reason: 'invalid-action-effect' };
     }
-    const tasks: (RemediationCaseActionTask | (RemediationCaseActionTask & { admittedTaskIds: string[]; admissionRationale: string }))[] = [];
+    const tasks: (
+      | RemediationCaseActionTask
+      | (RemediationCaseActionTask & { admittedTaskIds: string[]; admissionRationale: string })
+    )[] = [];
     for (const task of value.tasks) {
       const hasRequirements = task !== null && typeof task === 'object' && Object.hasOwn(task, 'requiresCases');
-      const expectedKeys = mode === 'case-v2'
-        ? [
-            'title',
-            'admittedTaskIds',
-            'admissionRationale',
-            ...(hasRequirements && (task as Record<string, unknown>).requiresCases !== 'unknown'
-              ? ['requiresCases', 'requiresCasesRationale']
-              : hasRequirements
-                ? ['requiresCases']
-                : []),
-          ]
-        : [
-            'title',
-            ...(hasRequirements && (task as Record<string, unknown>).requiresCases !== 'unknown'
-              ? ['requiresCases', 'requiresCasesRationale']
-              : hasRequirements
-                ? ['requiresCases']
-                : []),
-          ];
+      const expectedKeys =
+        mode === 'case-v2'
+          ? [
+              'title',
+              'admittedTaskIds',
+              'admissionRationale',
+              ...(hasRequirements && (task as Record<string, unknown>).requiresCases !== 'unknown'
+                ? ['requiresCases', 'requiresCasesRationale']
+                : hasRequirements
+                  ? ['requiresCases']
+                  : []),
+            ]
+          : [
+              'title',
+              ...(hasRequirements && (task as Record<string, unknown>).requiresCases !== 'unknown'
+                ? ['requiresCases', 'requiresCasesRationale']
+                : hasRequirements
+                  ? ['requiresCases']
+                  : []),
+            ];
       if (!isRecord(task) || !hasExactKeys(task, expectedKeys) || !isBoundedString(task.title)) {
         return { ok: false, reason: 'invalid-action-effect' };
       }

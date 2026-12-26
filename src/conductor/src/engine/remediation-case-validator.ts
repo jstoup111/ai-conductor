@@ -385,9 +385,10 @@ function validatePrerequisiteGraph(
 ): 'unknown-prerequisite-case' | 'self-referential-prerequisite' | 'cyclic-prerequisite-case' | undefined {
   const prerequisites = new Map<string, readonly string[]>();
   for (const [caseRef, caseRow] of casesByRef) {
-    const required = caseRow.effect.kind === 'action'
-      ? caseRow.effect.tasks.flatMap((task) => (Array.isArray(task.requiresCases) ? task.requiresCases : []))
-      : [];
+    const required =
+      caseRow.effect.kind === 'action'
+        ? caseRow.effect.tasks.flatMap((task) => (Array.isArray(task.requiresCases) ? task.requiresCases : []))
+        : [];
     for (const requiredCaseRef of required) {
       if (requiredCaseRef === caseRef) return 'self-referential-prerequisite';
       if (!casesByRef.has(requiredCaseRef)) return 'unknown-prerequisite-case';
