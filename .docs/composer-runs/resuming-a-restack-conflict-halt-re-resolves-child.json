@@ -36,7 +36,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:16:38.912Z",
+      "at": "2026-12-26T13:30:38.910Z",
       "artifacts": [
         {
           "path": ".docs/architecture/resuming-a-restack-conflict-halt-re-resolves-child.md",
@@ -200,7 +200,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "architecture_diagram",
     "architecture_review",
     "stories",
     "conflict_check",
@@ -229,7 +228,7 @@
     },
     "architecture_diagram": {
       "decisions": [
-        "Two rendered diagrams preserve one Git acceptance boundary and the existing event stream."
+        "Verified both rendered diagrams still show shared acceptance, retention across abort and atomic retirement. The split changes neither entry point."
       ],
       "openQuestions": []
     },
@@ -273,6 +272,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-26T13:30:25.774Z"
+    "at": "2026-12-26T13:30:38.911Z"
   }
 }
