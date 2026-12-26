@@ -76,7 +76,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:21:24.226Z",
+      "at": "2026-12-26T13:31:15.335Z",
       "artifacts": [
         {
           "path": ".docs/conflicts/resuming-a-restack-conflict-halt-re-resolves-child.md",
@@ -200,7 +200,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "conflict_check",
     "plan",
     "coherence_check",
     "plan_review"
@@ -244,7 +243,7 @@
     },
     "conflict_check": {
       "decisions": [
-        "Clean bidirectional review. Existing orphan handling remains for pending answers, earlier accepted children retain independent provenance."
+        "Rechecked the ownership note and earlier operator contracts. #3599 distinguishes pending orphan answers from validated lower children. #3632 remains suspended pending separate reporting review."
       ],
       "openQuestions": []
     },
@@ -270,6 +269,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-26T13:31:05.256Z"
+    "at": "2026-12-26T13:31:15.335Z"
   }
 }
