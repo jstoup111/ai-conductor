@@ -32,12 +32,12 @@ async function fixture(): Promise<string> {
   return root;
 }
 
-async function refusedRuntimeStateCommit(root: string): Promise<string> {
+async function refusedRuntimeStateCommit(root: string, commitArgs = ['commit', '-m', 'stage runtime state']): Promise<string> {
   await mkdir(join(root, '.pipeline'), { recursive: true });
   await writeFile(join(root, '.pipeline', 'task-status.json'), '{"task":"state"}\n');
   await git(root, ['add', '-f', '.pipeline/task-status.json']);
   try {
-    await git(root, ['commit', '-m', 'stage runtime state']);
+    await git(root, commitArgs);
   } catch (error) {
     return String((error as { stderr?: string }).stderr ?? '');
   }
@@ -61,5 +61,30 @@ describe('managed runtime hooks', () => {
     expect(stderr).toContain('.pipeline/task-status.json');
     expect(stderr).not.toContain('stack-commit-guard');
     expect(stderr).not.toContain('rejected protected artifact');
+  });
+
+  // Covers: task:5
+  it('uses prepare-commit-msg to refuse a verification-skipping amend', async () => {
+    const root = await fixture();
+    const before = (await git(root, ['rev-parse', 'HEAD'])).trim();
+    const stderr = await refusedRuntimeStateCommit(root, ['commit', '--amend', '--no-verify', '-m', 'amend runtime']);
+
+    expect(stderr).toContain('.pipeline/task-status.json');
+    expect((await git(root, ['rev-parse', 'HEAD'])).trim()).toBe(before);
+  });
+
+  // Covers: task:5
+  it('uses prepare-commit-msg to refuse a verification-skipping initial commit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'managed-runtime-hooks-unborn-'));
+    roots.push(root);
+    await git(root, ['init', '-q', '-b', 'main']);
+    await git(root, ['config', 'user.email', 'runtime-hook@example.test']);
+    await git(root, ['config', 'user.name', 'Runtime hook']);
+    await writeGitHooksAndWire(root);
+
+    const stderr = await refusedRuntimeStateCommit(root, ['commit', '--no-verify', '-m', 'initial runtime']);
+
+    expect(stderr).toContain('.pipeline/task-status.json');
+    await expect(git(root, ['rev-parse', '--verify', 'HEAD'])).rejects.toBeDefined();
   });
 });

@@ -532,6 +532,14 @@ export const PREPARE_COMMIT_MSG_HOOK = [
   'COMMIT_MSG_FILE="$1"',
   'COMMIT_SOURCE="${2:-}"',
   '',
+  // `git commit --no-verify` skips pre-commit but deliberately still runs
+  // prepare-commit-msg.  Keep this check before every attribution abstention
+  // below: an amend, rebase, or empty index must not turn into a bypass.
+  '# Engine bookkeeping is intentionally outside the preventive gate.',
+  'if [[ "${CONDUCT_ENGINE_COMMIT:-}" != "1" ]]; then',
+  RUNTIME_PATH_GUARD,
+  'fi',
+  '',
   '# Abstain during amend (never restamp old commits)',
   'if [[ "$COMMIT_SOURCE" == "commit" ]]; then',
   '  exit 0',
