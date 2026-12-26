@@ -13,3 +13,5 @@ Rationale: This changes internal restack orchestration across consumer repositor
 Operator approval: 2026-11-15 — comprehensive scope and safeguards confirmed, followed by approval of Approach A and the technical track.
 
 Dependency approved by operator 2026-11-15: jstoup111/ai-conductor#3653. Extend its reporting foundation after implementation; preserve its scheduling decisions. Delivery: single implementation PR.
+
+> **Amended 2026-12-25 by #3599:** Operator approved recovery first. #3599 delivers the shared accepted-result machinery and per-child outcomes independently. #3632 retains additional bookkeeping shortcuts, escalation refinements and tier reporting after #3861 supplies attribution. #3872 shipped leaf execution without the withdrawn fold or report.

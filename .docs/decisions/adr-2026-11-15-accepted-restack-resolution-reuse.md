@@ -10,6 +10,8 @@
 
 #3632 requests comprehensive conflict prevention, reuse, safe deterministic resolution, and reporting. The operator selected Approach A without a small-model tier and approved the component boundaries and six architecture-review conditions. #3599 remains open and describes reuse across an aborted operation; this work covers that outcome. #3628 is closed; its scheduling concern is governed by `adr-2026-11-08-routed-audit-fixes-fold-onto-owners-before-publish` and is not reimplemented here.
 
+> **Amended 2026-12-25 by #3599:** Operator approved recovery first. #3599 delivers D1, shared acceptance from D2, D4–5 and per-child reuse, redo and invalidation events under D7. D3 and D6 remain constraints on existing behavior. #3632 retains additional deterministic eligibility, escalation and tier reporting after #3861. No withdrawn fold or reporting API is a prerequisite for recovery.
+
 Verified source: `resumePlanned` already skips non-pending journal children; `consumeRecordedResolution` handles operator-recorded tips and checks range and parent-tree identity; `replayChildRange` applies selected bookkeeping rules; `checkResolvedTipOwnership` constrains paths but does not prove semantic equivalence. The uncovered architectural concern is automatic accepted-result persistence beyond an individual journal's abort, and a shared acceptance boundary for normal execution and recovery.
 
 ## Options Considered

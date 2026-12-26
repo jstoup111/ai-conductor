@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "slug": "resuming-a-restack-conflict-halt-re-resolves-child",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-11-15-accepted-restack-resolution-reuse.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/reduce-resolver-cost-for-mechanical-restack-confli.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/resuming-a-restack-conflict-halt-re-resolves-child.md"
+    }
+  ]
+}

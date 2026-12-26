@@ -14,6 +14,8 @@ Use the current conflict-record/journal patterns for parsed domain identities, e
 ## Prerequisites
 
 - Operator-approved dependency: jstoup111/ai-conductor#3653 must ship before BUILD. Its approved plan tasks 25–26 own provider-attempt correlation and appendRestackSection; resolve these symbols on the BUILD checkout. If their delivered contract differs, return to DECIDE rather than duplicate them.
+
+> **Amended 2026-12-25 by #3599:** The operator split recovery out before the reporting work. The #3653 reporting prerequisite was withdrawn by #3778. Do not resume this superseded task allocation. #3599 owns the common retained-result store, validation, normal and recovery wiring, lifecycle and per-child event delivery described in tasks 3–4, 6–9 and the corresponding portions of 5 and 10–11. After #3599 and #3861, return this remaining plan to DECIDE against the actual reporting contract. Keep tasks 1–2, the broader rule and escalation behavior from 5, and tier aggregation and reporting from 10–12. Consume the existing recovery evidence and events once. Revalidate and review the remaining plan before dispatch. This note grants no halt clearance or seal rotation.
 - Single implementation PR; no slice manifest.
 - Existing explicit operator-tip precedence, strong-resolver intent checks, routing eligibility and all flat-feature behavior are preserved.
 
