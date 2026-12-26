@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 
 import type { BuildCommandEntry } from './config.js';
 import { executeFullSuite, type FullSuiteCommandRunner } from './full-suite-executor.js';
-import { resolveBuildCommandScope } from './build-command-scope.js';
+import { buildCommandEnvironment, matchesBuildCommandBase, resolveBuildCommandScope } from './build-command-scope.js';
 import {
   claimBuildCommandGuard,
   releaseBuildCommandGuard,
@@ -24,12 +24,16 @@ export type BuildCommandOutcome =
       readonly retained: boolean;
     };
 
+type BuildCommandFailure = Extract<BuildCommandOutcome, { readonly kind: 'failed' }>;
+
 export interface RunBuildCommandsOptions {
   readonly projectRoot: string;
   readonly entries: readonly BuildCommandEntry[];
   readonly guardPath: string;
   readonly slug: string;
   readonly child?: number;
+  /** Comparison commit resolved by the caller before BUILD command execution. */
+  readonly expectedBase?: string;
   readonly runner?: FullSuiteCommandRunner;
   readonly emit?: (outcome: BuildCommandOutcome) => Promise<void>;
 }
@@ -128,6 +132,34 @@ async function release(path: string, owner: string, record: BuildCommandGuardRec
   return (await releaseBuildCommandGuard(path, owner, record)).kind === 'absent';
 }
 
+async function resolveCommandScope(options: RunBuildCommandsOptions) {
+  return resolveBuildCommandScope(
+    async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
+    options.child === undefined
+      ? {}
+      : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
+  );
+}
+
+function scopeDriftFailure(
+  name: string,
+  scope: Awaited<ReturnType<typeof resolveCommandScope>>,
+  expectedBase: string | undefined,
+  priorBase: string | undefined,
+  phase: 'before command start' | 'during command execution',
+  retained: boolean,
+): BuildCommandFailure | undefined {
+  if (matchesBuildCommandBase(scope, expectedBase) && (priorBase === undefined || scope?.base === priorBase))
+    return undefined;
+  return {
+    kind: 'failed',
+    name,
+    reason: `feature scope changed ${phase}`,
+    output: '',
+    retained,
+  };
+}
+
 /**
  * Run BUILD-owned commands serially.  The guard deliberately remains on every
  * unsafe result so a later conductor cannot mistake partially written output
@@ -141,12 +173,7 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
     };
     // A clean feature still admits an idempotent/no-op command; any resulting
     // edit is refused because its frozen path set is empty.
-    const scope = await resolveBuildCommandScope(
-      async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
-      options.child === undefined
-        ? {}
-        : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
-    );
+    const scope = await resolveCommandScope(options);
     if (scope === undefined) {
       return settle({
         kind: 'failed',
@@ -156,6 +183,15 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         retained: false,
       });
     }
+    const initialScopeDrift = scopeDriftFailure(
+      entry.name,
+      scope,
+      options.expectedBase,
+      undefined,
+      'before command start',
+      false,
+    );
+    if (initialScopeDrift !== undefined) return settle(initialScopeDrift);
     const expectedHead = await git(options.projectRoot, ['rev-parse', '--verify', 'HEAD']);
     const branch = await git(options.projectRoot, ['branch', '--show-current']);
     if (branch.exitCode !== 0 || !branch.stdout || expectedHead.exitCode !== 0 || !expectedHead.stdout) {
@@ -205,9 +241,11 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         retained: !released,
       });
     }
+    const environment = buildCommandEnvironment(options.expectedBase);
     const result = await executeFullSuite({
       projectRoot: options.projectRoot,
       testSuite: { command: entry.command, timeout_seconds: entry.timeoutSeconds },
+      ...(environment === undefined ? {} : { environment }),
       ...(options.runner === undefined ? {} : { runner: options.runner }),
     });
     if (!result.ok) {
@@ -233,6 +271,29 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
           output: '',
           retained: true,
         });
+      }
+      const resolvedAfter = await resolveCommandScope(options);
+      if (resolvedAfter === undefined) {
+        const released = await release(options.guardPath, owner, claimed.record);
+        return settle({
+          kind: 'failed',
+          name: entry.name,
+          reason: 'feature scope is indeterminate',
+          output: '',
+          retained: !released,
+        });
+      }
+      const scopeDrift = scopeDriftFailure(
+        entry.name,
+        resolvedAfter,
+        options.expectedBase,
+        scope.base,
+        'during command execution',
+        false,
+      );
+      if (scopeDrift !== undefined) {
+        const released = await release(options.guardPath, owner, claimed.record);
+        return settle({ ...scopeDrift, retained: !released });
       }
       const outcome: BuildCommandOutcome = { kind: 'unchanged', name: entry.name };
       if (!(await release(options.guardPath, owner, claimed.record)))
@@ -273,25 +334,37 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         output: '',
         retained: true,
       });
-    const resolvedAfter = await resolveBuildCommandScope(
-      async (args) => ({ ...(await git(options.projectRoot, args)), stderr: '' }),
-      options.child === undefined
-        ? {}
-        : { projectRoot: options.projectRoot, childBase: { slug: options.slug, child: options.child as ChildId } },
-    );
-    if (
-      resolvedAfter === undefined ||
-      resolvedAfter.base !== scope.base ||
-      resolvedAfter.paths.length !== scope.paths.length ||
-      resolvedAfter.paths.some((path, index) => path !== scope.paths[index])
-    )
+    const resolvedAfter = await resolveCommandScope(options);
+    if (resolvedAfter === undefined)
       return settle({
         kind: 'failed',
         name: entry.name,
-        reason: 'feature scope changed during command execution',
+        reason: 'feature scope is indeterminate',
         output: '',
         retained: true,
       });
+    const scopeDrift = scopeDriftFailure(
+      entry.name,
+      resolvedAfter,
+      options.expectedBase,
+      scope.base,
+      'during command execution',
+      true,
+    );
+    if (
+      scopeDrift !== undefined ||
+      resolvedAfter.paths.length !== scope.paths.length ||
+      resolvedAfter.paths.some((path, index) => path !== scope.paths[index])
+    )
+      return settle(
+        scopeDrift ?? {
+          kind: 'failed',
+          name: entry.name,
+          reason: 'feature scope changed during command execution',
+          output: '',
+          retained: true,
+        },
+      );
     const written = await commitEngineChange({
       worktree: options.projectRoot,
       slug: options.slug,

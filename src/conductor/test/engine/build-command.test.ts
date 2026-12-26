@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 
 import {
@@ -14,11 +15,30 @@ import { commitUncommittedBuildWork } from '../../src/engine/build-work-commit.j
 import { Conductor } from '../test-conductor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
+import { prepareBuildExitFixture, prepareScope } from '../fixtures/build-exit.js';
 import { runBuildCommands } from '../../src/engine/build-command.js';
-import { ALL_STEPS } from '../../src/engine/steps.js';
-import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+import { loadConfig } from '../../src/engine/config.js';
 
 const roots: string[] = [];
+const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+async function installCommittedPreCheckScripts(root: string): Promise<void> {
+  await mkdir(join(root, 'src', 'conductor'), { recursive: true });
+  await writeFile(
+    join(root, 'src', 'conductor', 'package.json'),
+    JSON.stringify({
+      scripts: {
+        'format:check': 'node ../../pre-check.mjs format',
+        typecheck: 'node ../../pre-check.mjs production-type',
+        'typecheck:test': 'node ../../pre-check.mjs test-type',
+      },
+    }),
+  );
+  await writeFile(
+    join(root, 'pre-check.mjs'),
+    "const kind = process.argv[2]; console.log(kind); process.exit(process.env.PRE_CHECK_FAILURES?.split(',').includes(kind) ? 1 : 0);\n",
+  );
+}
 
 async function guardPath() {
   const root = await mkdtemp(join(tmpdir(), 'build-command-guard-'));
@@ -27,59 +47,9 @@ async function guardPath() {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
-
-async function prepareScope(root: string) {
-  const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-  await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
-  await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
-  await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
-}
-
-/** A clean feature with enough BUILD authority to reach a bounded exit route. */
-async function prepareBuildExitFixture(root: string, unresolvedTask = false) {
-  await initTestRepo(root);
-  await mkdir(join(root, '.docs', 'plans'), { recursive: true });
-  await writeFile(join(root, 'surface.txt'), 'base\n');
-  await writeFile(
-    join(root, '.docs', 'plans', 'demo.md'),
-    `### Task 1: Fixture work\n${unresolvedTask ? '\n### Task 2: Unresolved fixture work\n' : ''}`,
-  );
-  await execa('git', ['add', '.'], { cwd: root });
-  await execa('git', ['commit', '-m', 'base'], { cwd: root });
-  await prepareScope(root);
-  await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
-  await writeFile(join(root, 'surface.txt'), 'feature\n');
-  await execa('git', ['add', 'surface.txt'], { cwd: root });
-  await execa('git', ['commit', '-m', 'feature work', '-m', 'Task: 1'], { cwd: root });
-  await writeFile(join(root, '.git', 'info', 'exclude'), '.pipeline/\n');
-  await mkdir(join(root, '.pipeline'), { recursive: true });
-  await writeFile(
-    join(root, '.pipeline', 'task-status.json'),
-    JSON.stringify({
-      tasks: [
-        { id: '1', name: 'fixture work', status: 'completed', files: ['surface.txt'] },
-        ...(unresolvedTask
-          ? [{ id: '2', name: 'unresolved fixture work', status: 'in_progress', files: ['surface.txt'] }]
-          : []),
-      ],
-    }),
-  );
-  await seedCleanFeatureSimplifyRecord(root);
-  const state = {
-    ...Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])),
-    build: 'pending',
-    test_suite: 'pending',
-    build_review: 'pending',
-    feature_desc: 'demo',
-    session_started_at: Date.now() - 1_000,
-    run_started_at: Date.now() - 1_000,
-  };
-  const statePath = join(root, '.pipeline', 'conduct-state.json');
-  await writeFile(statePath, JSON.stringify(state));
-  return { statePath };
-}
 
 describe('build command guard', () => {
   // Covers: S1.3, task:3
@@ -257,6 +227,72 @@ describe('build command guard', () => {
     await expect(readFile(order, 'utf8')).resolves.toBe('commandstaticcommandstatic');
   });
 
+  // Covers: task:5, S4.1, S4.2
+  it('reports every independent configured pre-check failure in command order', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-report-all-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    await installCommittedPreCheckScripts(root);
+    const loaded = await loadConfig(repositoryRoot);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    vi.stubEnv('PRE_CHECK_FAILURES', 'format,production-type,test-type');
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        test_suite: {
+          ...loaded.config.test_suite,
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    const miss = await conductor.buildPreCheckMissReason();
+    expect(miss).toContain('3 failures');
+    expect(miss).toMatch(
+      /1\. `npm run format:check --silent -- --build`[\s\S]*2\. `npm run typecheck --silent`[\s\S]*3\. `npm run typecheck:test --silent`/,
+    );
+  });
+
+  // Covers: task:5, S4.2
+  it('reports only the failed test type pre-check entry', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-report-third-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    await prepareScope(root);
+    await installCommittedPreCheckScripts(root);
+    const loaded = await loadConfig(repositoryRoot);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    vi.stubEnv('PRE_CHECK_FAILURES', 'test-type');
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        test_suite: {
+          ...loaded.config.test_suite,
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    const miss = await conductor.buildPreCheckMissReason();
+    expect(miss).toContain('1 failures');
+    expect(miss).toContain('3. `npm run typecheck:test --silent`');
+    expect(miss).not.toContain('npm run format:check --silent -- --build');
+    expect(miss).not.toContain('npm run typecheck --silent`');
+  });
+
   // Covers: S3.1, S3.2, task:6, task:7
   // Task citations: Retry clean failures; Bound command execution.
   it('Retry clean failures and Bound command execution', async () => {
@@ -352,6 +388,327 @@ describe('build command guard', () => {
       output: 'one\ntwo',
     });
     await expect(inspectBuildCommandGuard(guard)).resolves.toEqual({ kind: 'absent' });
+  });
+
+  // Covers: S1.1, task:1
+  it('overrides a forged ambient BUILD base for guarded commands without mutating the parent environment', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-verified-base-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'base.txt'), 'feature\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const seen: string[] = [];
+    const original = process.env.AI_CONDUCTOR_BUILD_BASE;
+    process.env.AI_CONDUCTOR_BUILD_BASE = 'forged';
+    try {
+      await expect(
+        runBuildCommands({
+          projectRoot: root,
+          guardPath: join(root, '.git', 'command-guard.json'),
+          slug: 'feature',
+          entries: [{ name: 'verify', command: 'verify', timeoutSeconds: 1, commit: false }],
+          expectedBase: base,
+          runner: async (_command, options) => {
+            seen.push(options.env.AI_CONDUCTOR_BUILD_BASE ?? '');
+            return { exitCode: 0, stdout: '', stderr: '' };
+          },
+        }),
+      ).resolves.toBeNull();
+      expect(process.env.AI_CONDUCTOR_BUILD_BASE).toBe('forged');
+    } finally {
+      if (original === undefined) delete process.env.AI_CONDUCTOR_BUILD_BASE;
+      else process.env.AI_CONDUCTOR_BUILD_BASE = original;
+    }
+    expect(seen).toEqual([base]);
+  });
+
+  // Covers: task:2, S1.2
+  it('refuses a guarded command before launch when its verified comparison changes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-stale-base-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'base.txt'), 'feature\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const runner = vi.fn();
+
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [{ name: 'verify', command: 'verify', timeoutSeconds: 1, commit: false }],
+      expectedBase: 'f'.repeat(40),
+      runner,
+    });
+
+    expect(result).toMatchObject({ kind: 'failed', reason: 'feature scope changed before command start' });
+    expect(runner).not.toHaveBeenCalled();
+  });
+
+  // Covers: task:2, S1.2
+  it('refuses a stacked command after its active parent changes without relaunching', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-stale-parent-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'parent.txt'), 'parent\n');
+    await execa('git', ['add', 'parent.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'parent'], { cwd: root });
+    const parent = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['update-ref', 'refs/conductor/demo/closed/c1', parent], { cwd: root });
+    await execa('git', ['branch', 'feat/c1/demo', parent], { cwd: root });
+    await writeFile(join(root, 'child.txt'), 'child\n');
+    await execa('git', ['add', 'child.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'child'], { cwd: root });
+    const runner = vi.fn(async () => ({ exitCode: 0 as const, stdout: '', stderr: '' }));
+    const options = {
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'demo',
+      child: 2,
+      entries: [{ name: 'verify', command: 'verify', timeoutSeconds: 1, commit: false }],
+      expectedBase: parent,
+      runner,
+    };
+
+    await expect(runBuildCommands(options)).resolves.toBeNull();
+    await execa('git', ['update-ref', 'refs/conductor/demo/closed/c1', base], { cwd: root });
+    await expect(runBuildCommands(options)).resolves.toMatchObject({
+      kind: 'failed',
+      reason: 'feature scope changed before command start',
+    });
+    expect(runner).toHaveBeenCalledOnce();
+  });
+
+  // Covers: task:2, S1.2
+  it('refuses scope drift introduced by a guarded command before it can succeed', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-drift-during-run-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'initial.txt'), 'initial\n');
+    await execa('git', ['add', 'initial.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'initial'], { cwd: root });
+    const initial = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'feature.txt'), 'feature\n');
+    await execa('git', ['add', 'feature.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+
+    const result = await runBuildCommands({
+      projectRoot: root,
+      guardPath: join(root, '.git', 'command-guard.json'),
+      slug: 'feature',
+      entries: [{ name: 'verify', command: 'verify', timeoutSeconds: 1, commit: false }],
+      expectedBase: base,
+      runner: async () => {
+        await execa('git', ['update-ref', 'refs/remotes/origin/main', initial], { cwd: root });
+        return { exitCode: 0 as const, stdout: '', stderr: '' };
+      },
+    });
+
+    expect(result).toMatchObject({ kind: 'failed', reason: 'feature scope changed during command execution' });
+  });
+
+  // Covers: task:2, S1.2
+  it('rechecks a changed comparison before reusing guarded completion at the same HEAD', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-cache-base-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'initial\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'initial'], { cwd: root });
+    const initial = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'base.txt'), 'feature\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const calls: string[] = [];
+    const preCheckOutput = join(root, '..', `build-command-cache-static-${Date.now()}`);
+    roots.push(preCheckOutput);
+    const events = new ConductorEventEmitter();
+    events.on('build_command_settled', (event) => {
+      if (event.type === 'build_command_settled') calls.push(`${event.name}:${event.outcome}`);
+    });
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: { command: { at: 'before_build_pre_check', command: 'true' } },
+        test_suite: { command: 'npm test', pre_check: [{ command: `printf static >> ${preCheckOutput}` }] },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', initial], { cwd: root });
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+
+    expect(calls).toEqual(['command:unchanged', 'command:unchanged']);
+    await expect(readFile(preCheckOutput, 'utf8')).resolves.toBe('staticstatic');
+  });
+
+  // Covers: task:2, S1.2
+  it('rejects comparison drift introduced during static validation before caching success', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-static-drift-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'initial.txt'), 'initial\n');
+    await execa('git', ['add', 'initial.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'initial'], { cwd: root });
+    const initial = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'feature.txt'), 'feature\n');
+    await execa('git', ['add', 'feature.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const launches: string[] = [];
+    const events = new ConductorEventEmitter();
+    events.on('build_command_settled', (event) => {
+      if (event.type === 'build_command_settled') launches.push(`${event.name}:${event.outcome}`);
+    });
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: { command: { at: 'before_build_pre_check', command: 'true' } },
+        test_suite: {
+          command: 'npm test',
+          pre_check: [{ command: `git update-ref refs/remotes/origin/main ${initial}` }],
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain(
+      'feature scope changed during static validation',
+    );
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    expect(launches).toEqual(['command:unchanged', 'command:unchanged']);
+  });
+
+  // Covers: task:2, S1.2
+  it('rejects HEAD drift introduced during static validation without caching the command pass', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-static-head-drift-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+    await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+    await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+    await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+    await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+    await writeFile(join(root, 'feature.txt'), 'feature\n');
+    await execa('git', ['add', 'feature.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+    const launches: string[] = [];
+    const events = new ConductorEventEmitter();
+    events.on('build_command_settled', (event) => {
+      if (event.type === 'build_command_settled') launches.push(`${event.name}:${event.outcome}`);
+    });
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events,
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        steps: { command: { at: 'before_build_pre_check', command: 'true' } },
+        test_suite: {
+          command: 'npm test',
+          pre_check: [
+            {
+              command:
+                'test -f .static-drift || { touch .static-drift && git add .static-drift && git commit -m static-drift; }',
+            },
+          ],
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain(
+      'feature revision changed during static validation',
+    );
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    expect(launches).toEqual(['command:unchanged', 'command:unchanged']);
+  });
+
+  // Covers: task:2, S1.2
+  it('rejects static-only HEAD drift without caching its validation pass', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-static-only-head-drift-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const output = join(root, '..', `build-command-static-only-${Date.now()}`);
+    roots.push(output);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        test_suite: {
+          command: 'npm test',
+          pre_check: [
+            {
+              command: `printf static >> ${output}; test -f .static-only-drift || { touch .static-only-drift && git add .static-only-drift && git commit -m static-only-drift; }`,
+            },
+          ],
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain(
+      'feature revision changed during static validation',
+    );
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(readFile(output, 'utf8')).resolves.toBe('staticstatic');
   });
 
   // Covers: S4.2, S4.3

@@ -259,10 +259,19 @@ describe('Story 3 — project-owned aggregate operation (FR-9, FR-10)', () => {
       // BUILD's completion pre-check (adr-2026-08-01 D11) — not aggregate proof.
       pre_check: [
         {
-          command: 'npm run format:check --silent && npm run typecheck --silent && npm run typecheck:test --silent',
+          command: 'npm run format:check --silent -- --build',
+          working_directory: 'src/conductor',
+        },
+        {
+          command: 'npm run typecheck --silent',
+          working_directory: 'src/conductor',
+        },
+        {
+          command: 'npm run typecheck:test --silent',
           working_directory: 'src/conductor',
         },
       ],
+      pre_check_report_all: true,
       scoped_command: './node_modules/.bin/vitest run {selectors}',
       // Changed-only BUILD laps; the FINISH fence requires one aggregate PASS.
       changed_command: expect.stringContaining('--changed {base}'),
@@ -286,6 +295,11 @@ describe('Story 3 — project-owned aggregate operation (FR-9, FR-10)', () => {
           tests: 3,
         },
       },
+    });
+    expect(projectConfig.ok && projectConfig.config.steps?.['format-before-build']).toEqual({
+      at: 'before_build_pre_check',
+      command: 'cd src/conductor && npm run format --silent -- --build',
+      commit: true,
     });
     expect(template).toMatch(/test_suite:[\s\S]*command:[^\n]*npm test[\s\S]*working_directory:/i);
     const testScript = JSON.parse(packageJson).scripts.test as string;

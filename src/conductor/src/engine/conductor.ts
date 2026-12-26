@@ -239,6 +239,7 @@ import {
 import { BUILD_PRE_CHECK_FAILED_PREFIX, runBuildPreCheck } from './build-pre-check.js';
 import { buildCommandEntries } from './config.js';
 import { runBuildCommands } from './build-command.js';
+import { matchesBuildCommandBase, resolveBuildCommandScope } from './build-command-scope.js';
 import {
   inspectBuildCommandGuard,
   resolveBuildCommandGuardPath,
@@ -857,8 +858,9 @@ export class Conductor {
   private readonly transcriptCaptureDispatches = new Map<string, TranscriptCaptureDispatchIdentity>();
   /** Cursor-selected owner of the current stacked BUILD region. */
   private activeRegionChild: ChildId | undefined;
-  /** HEAD at which BUILD commands and configured pre-check last passed (process memory only). */
-  private buildPreCheckPassHead: string | undefined;
+  /** Process-local identity for successful BUILD commands and configured pre-checks. */
+  private buildPreCheckPass:
+    { readonly head: string; readonly child: ChildId | undefined; readonly base: string | undefined } | undefined;
   /** A retained or unreadable command writer must stop BUILD, not consume a retry. */
   private buildPreCheckManualStopReason: string | undefined;
   /** The cursor's leaf bit travels with child-local suite evidence. */
@@ -2765,7 +2767,27 @@ export class Conductor {
       }
     }
     const initialHead = await currentCommitSha(this.projectRoot);
-    if (initialHead !== null && initialHead === this.buildPreCheckPassHead) return null;
+    const resolveCommandScope = () =>
+      resolveBuildCommandScope(
+        makeGitRunner(this.projectRoot),
+        this.activeRegionChild === undefined
+          ? {}
+          : {
+              projectRoot: this.projectRoot,
+              childBase: { slug: this.featureSlug ?? this.featureDesc ?? 'feature', child: this.activeRegionChild },
+            },
+      );
+    const buildCommandScope = commands.length === 0 ? undefined : await resolveCommandScope();
+    if (commands.length > 0 && buildCommandScope === undefined) {
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope is indeterminate`;
+    }
+    if (
+      initialHead !== null &&
+      this.buildPreCheckPass?.head === initialHead &&
+      this.buildPreCheckPass.child === this.activeRegionChild &&
+      this.buildPreCheckPass.base === buildCommandScope?.base
+    )
+      return null;
     if (commands.length > 0) {
       // The earlier branch returns when command declarations lack a durable
       // guard path; retain that proof for TypeScript and this execution seam.
@@ -2778,6 +2800,7 @@ export class Conductor {
         guardPath: guardPathResult.path,
         slug: this.featureSlug ?? this.featureDesc ?? 'feature',
         child: this.activeRegionChild,
+        expectedBase: buildCommandScope!.base,
         emit: async (outcome) =>
           this.events.emit(
             this.withActiveRegionChild({
@@ -2794,11 +2817,26 @@ export class Conductor {
         return `${BUILD_PRE_CHECK_FAILED_PREFIX} command ${result.name} ${result.reason}${result.output ? `; output tail:\n${result.output}` : ''}`;
       }
     }
+    const scopeAfterCommands = commands.length === 0 ? undefined : await resolveCommandScope();
+    if (commands.length > 0 && !matchesBuildCommandBase(scopeAfterCommands, buildCommandScope?.base)) {
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed before static validation`;
+    }
+    // A configured command may legitimately commit its guarded correction.
+    // Static validation must prove the revision it actually sees, rather than
+    // comparing its result with the pre-command revision.
+    const validationHead = await currentCommitSha(this.projectRoot);
     const testSuite = this.config.test_suite;
     if (testSuite?.pre_check === undefined) return null;
-    const head = await currentCommitSha(this.projectRoot);
-    const miss = await runBuildPreCheck(this.projectRoot, testSuite);
-    if (miss === null && head !== null) this.buildPreCheckPassHead = head;
+    const miss = await runBuildPreCheck(this.projectRoot, testSuite, undefined, buildCommandScope?.base);
+    const scopeBeforeSuccess = commands.length === 0 ? undefined : await resolveCommandScope();
+    if (miss === null && commands.length > 0 && !matchesBuildCommandBase(scopeBeforeSuccess, buildCommandScope?.base)) {
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature scope changed during static validation`;
+    }
+    const finalHead = await currentCommitSha(this.projectRoot);
+    if (miss === null && validationHead !== null && finalHead !== validationHead)
+      return `${BUILD_PRE_CHECK_FAILED_PREFIX} feature revision changed during static validation`;
+    if (miss === null && finalHead !== null)
+      this.buildPreCheckPass = { head: finalHead, child: this.activeRegionChild, base: buildCommandScope?.base };
     return miss;
   }
 

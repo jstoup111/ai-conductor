@@ -1,19 +1,23 @@
-// Covers: task:4
+// Covers: task:4, task:5, S5.1, S5.2
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execa } from 'execa';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 import type { StepRunner } from '../../src/engine/conductor.js';
 import type { StepName } from '../../src/types/index.js';
 import type { ConductorEvent } from '../../src/types/events.js';
 import type { StepRunOptions } from '../../src/engine/step-runner-types.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
+import { loadConfig } from '../../src/engine/config.js';
 import { writeState } from '../../src/engine/state.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { Conductor } from '../test-conductor.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 // The retries-exhausted escape (`anyAttemptMovedHead`) routes a commit-moving
 // BUILD to build_review. adr-2026-08-01 D11 puts the configured pre-check on
@@ -103,9 +107,30 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await rm(dir, { recursive: true, force: true });
   });
 
-  function conductor(runner: MockRunner, preCheck: Array<{ command: string }>, preCheckReportAll = false): Conductor {
+  async function conductor(
+    runner: MockRunner,
+    preCheck: Array<{ command: string }>,
+    preCheckReportAll = false,
+  ): Promise<Conductor> {
+    await mkdir(join(dir, '.ai-conductor'), { recursive: true });
+    await writeFile(
+      join(dir, '.ai-conductor', 'config.yml'),
+      [
+        'test_suite:',
+        '  command: npm test',
+        `  pre_check_report_all: ${preCheckReportAll}`,
+        '  pre_check:',
+        ...preCheck.map(({ command }) => `    - command: ${JSON.stringify(command)}`),
+        '',
+      ].join('\n'),
+    );
+    await execa('git', ['add', '.ai-conductor/config.yml'], { cwd: dir });
+    await execa('git', ['commit', '-m', 'test: configure build pre-check'], { cwd: dir });
+    const loaded = await loadConfig(dir);
+    if (!loaded.ok) throw new Error(loaded.error.message);
+
     return new Conductor({
-      config: { test_suite: { command: 'npm test', pre_check: preCheck, pre_check_report_all: preCheckReportAll } },
+      config: loaded.config,
       stateFilePath: statePath,
       stepRunner: runner,
       events,
@@ -151,9 +176,15 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
       preCheckReportAll: true,
       expectedDiagnostics: ['format failure', 'type failure'],
     },
+    {
+      name: 'retries and exhausts an independent production type failure without dispatching review',
+      preCheck: [{ command: 'true' }, { command: 'echo "production type failure"; exit 2' }, { command: 'true' }],
+      preCheckReportAll: true,
+      expectedDiagnostics: ['production type failure'],
+    },
   ])('$name', async ({ preCheck, preCheckReportAll, expectedDiagnostics }) => {
     const { runner, buildHints, attempts } = committingBuildRunner('Task: 1\nTask: 2\n');
-    await conductor(runner, preCheck, preCheckReportAll).run();
+    await (await conductor(runner, preCheck, preCheckReportAll)).run();
 
     expect(attempts()).toBeGreaterThan(1);
     expect(stepStarts).not.toContain('build_review');
@@ -166,11 +197,21 @@ describe('retries-exhausted escape honors the configured test_suite pre-check', 
     await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 
-  it('routes a committing build with an unresolved task forward when its pre-check passes', async () => {
+  it('issues no aggregate proof and retains the required suite with committed project configuration', async () => {
+    const committed = await loadConfig(repoRoot);
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) return;
+    expect(committed.config.test_suite?.commands).toHaveLength(3);
+    expect(committed.config.test_suite?.pre_check).toHaveLength(3);
+
     const { runner } = committingBuildRunner('Task: 1\n');
 
-    await conductor(runner, [{ command: 'true' }]).run();
+    await (await conductor(runner, [{ command: 'true' }])).run();
 
     expect(stepStarts).toContain('build_review');
+    // A passing pre-check authorizes BUILD to advance; it is not the
+    // aggregate verifier and therefore cannot discharge test_suite.
+    expect(stepStarts).toContain('test_suite');
+    await expect(readFile(join(dir, '.pipeline', 'test-suite-evidence.json'))).rejects.toThrow();
   });
 });

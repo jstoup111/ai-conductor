@@ -6,6 +6,19 @@ export interface BuildCommandScope {
   readonly paths: readonly string[];
 }
 
+/** A command or static check must receive a fresh environment, never mutate its parent. */
+export function buildCommandEnvironment(expectedBase?: string): NodeJS.ProcessEnv | undefined {
+  return expectedBase === undefined ? undefined : { ...process.env, AI_CONDUCTOR_BUILD_BASE: expectedBase };
+}
+
+/** Keep every BUILD boundary's comparison rule identical. */
+export function matchesBuildCommandBase(
+  scope: BuildCommandScope | undefined,
+  expectedBase: string | undefined,
+): scope is BuildCommandScope {
+  return scope !== undefined && (expectedBase === undefined || scope.base === expectedBase);
+}
+
 /** Freeze the regular tracked feature surface which a command may later edit. */
 export async function resolveBuildCommandScope(
   git: GitRunner,

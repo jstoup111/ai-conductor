@@ -4,6 +4,7 @@ import {
   type FullSuiteExecutionFailure,
 } from './full-suite-executor.js';
 import { resolveFullSuiteCommandEntries } from './full-suite-commands.js';
+import { buildCommandEnvironment } from './build-command-scope.js';
 import type { TestSuiteConfig } from '../types/config.js';
 
 /**
@@ -82,6 +83,7 @@ export async function runBuildPreCheck(
   projectRoot: string,
   testSuite: TestSuiteConfig | undefined,
   runner?: ExecuteFullSuiteOptions['runner'],
+  expectedBase?: string,
 ): Promise<string | null> {
   const preCheck = testSuite?.pre_check;
   if (preCheck === undefined || preCheck.length === 0) return null;
@@ -99,6 +101,7 @@ export async function runBuildPreCheck(
         failures.push(unavailablePreCheckFailure(entry, index + 1));
         continue;
       }
+      const environment = buildCommandEnvironment(expectedBase);
       const result = await executeFullSuite({
         projectRoot,
         testSuite: {
@@ -106,6 +109,7 @@ export async function runBuildPreCheck(
           working_directory: resolvedEntry.working_directory,
           timeout_seconds: resolvedEntry.timeout_seconds,
         },
+        ...(environment === undefined ? {} : { environment }),
         ...(runner === undefined ? {} : { runner }),
       });
       if (!result.ok) failures.push(reportedPreCheckFailure(index + 1, result));
@@ -113,6 +117,7 @@ export async function runBuildPreCheck(
     if (failures.length === 0) return null;
     return formatReportedPreCheckFailures(failures);
   }
+  const environment = buildCommandEnvironment(expectedBase);
   const result = await executeFullSuite({
     projectRoot,
     testSuite: {
@@ -120,6 +125,7 @@ export async function runBuildPreCheck(
       working_directory: testSuite?.working_directory,
       timeout_seconds: testSuite?.timeout_seconds,
     },
+    ...(environment === undefined ? {} : { environment }),
     ...(runner === undefined ? {} : { runner }),
   });
   if (result.ok) return null;

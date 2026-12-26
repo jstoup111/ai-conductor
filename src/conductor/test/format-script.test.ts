@@ -186,6 +186,152 @@ describe('format script errors', () => {
 });
 
 describe('format script write mode', () => {
+  // Covers: task:3, S3.1
+  it('formats only the child-owned tracked diff in build mode', () => {
+    const repository = createRepository();
+    write(repository, 'src/conductor/src/parent.ts', 'export const parent="not canonical"\n');
+    commit(repository, 'parent formatting');
+    const parent = git(repository, 'rev-parse', 'HEAD').trim();
+    git(repository, 'checkout', '-b', 'child');
+    write(repository, 'src/conductor/src/child.ts', 'export const child="not canonical"\n');
+    write(repository, 'src/conductor/test/fixtures/ignored.ts', 'export const ignored="not canonical"\n');
+    commit(repository, 'child formatting');
+    write(repository, 'src/conductor/src/untracked.ts', 'export const untracked="not canonical"\n');
+
+    const result = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: parent },
+    });
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(join(repository, 'src/conductor/src/parent.ts'), 'utf8')).toBe(
+      'export const parent="not canonical"\n',
+    );
+    expect(readFileSync(join(repository, 'src/conductor/src/child.ts'), 'utf8')).toBe(
+      "export const child = 'not canonical';\n",
+    );
+    expect(readFileSync(join(repository, 'src/conductor/test/fixtures/ignored.ts'), 'utf8')).toBe(
+      'export const ignored="not canonical"\n',
+    );
+    expect(readFileSync(join(repository, 'src/conductor/src/untracked.ts'), 'utf8')).toBe(
+      'export const untracked="not canonical"\n',
+    );
+    expect(
+      spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build'], {
+        cwd: repository,
+        encoding: 'utf8',
+        env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: parent },
+      }).status,
+    ).toBe(0);
+  });
+
+  // Covers: task:3, S3.2
+  it('rejects missing or forged build bases before editing', () => {
+    const repository = createRepository();
+    const originMain = git(repository, 'rev-parse', 'HEAD').trim();
+    git(repository, 'remote', 'add', 'origin', repository);
+    git(repository, 'update-ref', 'refs/remotes/origin/main', originMain);
+    write(repository, 'src/conductor/src/a.ts', 'export const a="not canonical"\n');
+    commit(repository, 'child formatting');
+    const original = readFileSync(join(repository, 'src/conductor/src/a.ts'), 'utf8');
+
+    for (const [buildBase, message] of [
+      [undefined, 'format: --build requires AI_CONDUCTOR_BUILD_BASE to be a full commit SHA'],
+      ['a'.repeat(40), 'format: cannot verify build base'],
+    ] as const) {
+      const result = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+        cwd: repository,
+        encoding: 'utf8',
+        env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: buildBase },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(message);
+      expect(readFileSync(join(repository, 'src/conductor/src/a.ts'), 'utf8')).toBe(original);
+    }
+  });
+
+  // Covers: task:3
+  it('rejects build mode combined with manual selection arguments', () => {
+    const repository = createRepository();
+    const base = git(repository, 'rev-parse', 'HEAD').trim();
+
+    for (const args of [['--all'], ['--base', base]]) {
+      const result = spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build', ...args], {
+        cwd: repository,
+        encoding: 'utf8',
+        env: { ...process.env, AI_CONDUCTOR_BUILD_BASE: base },
+      });
+      expect(result.status).toBe(1);
+    }
+  });
+
+  // Covers: task:4, S3.2
+  it.each([
+    ['valid file before invalid input', 'a-valid.ts', 'z-invalid.ts'],
+    ['invalid input before valid file', 'a-invalid.ts', 'z-valid.ts'],
+  ])('defers every build edit when parser rejection follows %s', (_description, first, second) => {
+    const repository = createRepository();
+    const base = git(repository, 'rev-parse', 'HEAD').trim();
+    const valid = first.includes('valid') && !first.includes('invalid') ? first : second;
+    const invalid = first.includes('invalid') ? first : second;
+    write(repository, `src/conductor/src/${valid}`, 'export const valid="not canonical"\n');
+    write(repository, `src/conductor/src/${invalid}`, 'const = ;\n');
+    commit(repository, 'mixed formatter input');
+    const validPath = join(repository, 'src/conductor/src', valid);
+    const invalidPath = join(repository, 'src/conductor/src', invalid);
+    const beforeValid = readFileSync(validPath, 'utf8');
+    const beforeInvalid = readFileSync(invalidPath, 'utf8');
+    const env = { ...process.env, AI_CONDUCTOR_BUILD_BASE: base };
+
+    const prepare = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+
+    expect(prepare.status).toBe(0);
+    expect(readFileSync(validPath, 'utf8')).toBe(beforeValid);
+    expect(readFileSync(invalidPath, 'utf8')).toBe(beforeInvalid);
+
+    const check = spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+
+    expect(check.status).toBe(1);
+    expect(check.stdout).toContain(`syntax error: src/conductor/src/${invalid}:`);
+  });
+
+  // Covers: task:4, S3.2
+  it('reports a tracked file deleted from the worktree as an access failure in build modes', () => {
+    const repository = createRepository();
+    const base = git(repository, 'rev-parse', 'HEAD').trim();
+    const path = 'src/conductor/src/deleted.ts';
+    write(repository, path, 'export const deleted = "present";\n');
+    commit(repository, 'tracked formatter input');
+    rmSync(join(repository, path));
+    const env = { ...process.env, AI_CONDUCTOR_BUILD_BASE: base };
+
+    const writeResult = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+    const checkResult = spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+
+    expect(writeResult.status).toBe(1);
+    expect(writeResult.stderr).toContain(`format: file access failure: ${path}:`);
+    expect(checkResult.status).toBe(1);
+    expect(checkResult.stdout).toContain(`file access failure: ${path}:`);
+    expect(checkResult.stdout).not.toContain(`syntax error: ${path}:`);
+  });
+
   it('skips tracked directory symlinks while formatting all regular files', () => {
     const repository = createRepository();
     write(repository, 'dir/.keep', 'fixture\n');

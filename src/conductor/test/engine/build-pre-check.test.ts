@@ -13,6 +13,7 @@ import { ConductorEventEmitter } from '../../src/ui/events.js';
 import { initTestRepo } from '../fixtures/git-repo.js';
 import { Conductor } from '../test-conductor.js';
 import { seedCleanFeatureSimplifyRecord } from '../fixtures/feature-simplify-record.js';
+import { parseChildId } from '../../src/engine/child-context.js';
 
 type PreCheckMethods = { buildPreCheckMissReason(): Promise<string | null> };
 
@@ -59,6 +60,97 @@ describe('BUILD runs the configured test_suite pre-check', () => {
       done: true,
     });
   });
+
+  // Covers: S1.1, task:1
+  it('passes the verified BUILD base to both fail-fast and complete-reporting pre-check runners', async () => {
+    const calls: Array<{ command: string; base: string | undefined }> = [];
+    const runner = vi.fn(async (command: string, options: { env: NodeJS.ProcessEnv }) => {
+      calls.push({ command, base: options.env.AI_CONDUCTOR_BUILD_BASE });
+      return { exitCode: 0 as const, stdout: '', stderr: '' };
+    });
+
+    await expect(
+      runBuildPreCheck(
+        root,
+        { command: 'npm test', pre_check: [{ command: 'first' }, { command: 'second' }] },
+        runner,
+        'a'.repeat(40),
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      runBuildPreCheck(
+        root,
+        {
+          command: 'npm test',
+          pre_check_report_all: true,
+          pre_check: [{ command: 'third' }, { command: 'fourth' }],
+        },
+        runner,
+        'b'.repeat(40),
+      ),
+    ).resolves.toBeNull();
+
+    expect(calls).toEqual([
+      { command: 'first', base: 'a'.repeat(40) },
+      { command: 'second', base: 'a'.repeat(40) },
+      { command: 'third', base: 'b'.repeat(40) },
+      { command: 'fourth', base: 'b'.repeat(40) },
+    ]);
+  });
+
+  // Covers: S1.1, task:1
+  it.each(['ordinary', 'stacked'] as const)(
+    'forwards one verified comparison base to BUILD commands and static checks for a %s feature',
+    async (kind) => {
+      await initTestRepo(root);
+      await writeFile(join(root, '.gitignore'), '.pipeline/\n.test-git-hooks/\n');
+      await execa('git', ['add', '-A'], { cwd: root });
+      await execa('git', ['commit', '-m', 'fixture'], { cwd: root });
+      await writeFile(join(root, 'surface.txt'), 'base\n');
+      await execa('git', ['add', 'surface.txt'], { cwd: root });
+      await execa('git', ['commit', '-m', 'base'], { cwd: root });
+      const main = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+      await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+      await execa('git', ['update-ref', 'refs/remotes/origin/main', main], { cwd: root });
+      await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+      await execa('git', ['checkout', '-b', 'feature'], { cwd: root });
+      let expectedBase = main;
+      if (kind === 'stacked') {
+        await writeFile(join(root, 'parent.txt'), 'parent\n');
+        await execa('git', ['add', 'parent.txt'], { cwd: root });
+        await execa('git', ['commit', '-m', 'parent'], { cwd: root });
+        expectedBase = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+        await execa('git', ['update-ref', 'refs/conductor/demo/closed/c1', expectedBase], { cwd: root });
+        await execa('git', ['branch', 'feat/c1/demo', expectedBase], { cwd: root });
+      }
+      await writeFile(join(root, 'surface.txt'), `${kind}\n`);
+      await execa('git', ['add', 'surface.txt'], { cwd: root });
+      await execa('git', ['commit', '-m', 'feature'], { cwd: root });
+      const output = join(root, '..', `build-base-${kind}-${Date.now()}`);
+      const command = `printf '%s\\n' \"$AI_CONDUCTOR_BUILD_BASE\" >> ${output}`;
+      const conductor = new Conductor({
+        stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+        projectRoot: root,
+        featureSlug: 'demo',
+        events: new ConductorEventEmitter(),
+        stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+        config: {
+          steps: { command: { at: 'before_build_pre_check', command } },
+          test_suite: { command: 'npm test', pre_check: [{ command }] },
+        },
+      }) as unknown as PreCheckMethods & { activeRegionChild?: ReturnType<typeof parseChildId> };
+      if (kind === 'stacked') conductor.activeRegionChild = parseChildId(2)!;
+      const original = process.env.AI_CONDUCTOR_BUILD_BASE;
+      process.env.AI_CONDUCTOR_BUILD_BASE = 'forged';
+      try {
+        await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+      } finally {
+        if (original === undefined) delete process.env.AI_CONDUCTOR_BUILD_BASE;
+        else process.env.AI_CONDUCTOR_BUILD_BASE = original;
+      }
+      await expect(readFile(output, 'utf8')).resolves.toBe(`${expectedBase}\n${expectedBase}\n`);
+    },
+  );
 
   it('withholds BUILD with the failing command and the tail of its output', async () => {
     await writeStatus('completed');
