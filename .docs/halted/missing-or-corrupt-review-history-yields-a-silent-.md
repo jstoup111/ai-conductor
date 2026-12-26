@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-26T13:32:58.302Z
 Slug: missing-or-corrupt-review-history-yields-a-silent-
 Class: needs-human
 Halting step: unknown
