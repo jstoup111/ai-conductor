@@ -1,6 +1,6 @@
 // Covers: task:7, task:8, task:9, task:10, task:13
 import { execFile as execFileCallback } from 'node:child_process';
-import { chmod, mkdtemp, mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -308,8 +308,8 @@ describe('registration runtime hooks', () => {
     expect(await git(root, ['status', '--short'])).toContain('allowed.txt');
   });
 
-  // Covers: task:7, task:9
-  it('does not execute non-executable or shell-looking hook paths, and preserves input and arguments for an executable delegate', async () => {
+  // Covers: task:7
+  it('does not execute non-executable or shell-looking hook paths, and invokes an executable delegate exactly once', async () => {
     const root = await fixture();
     const hooks = join(root, 'hooks;$(touch injected)');
     const observed = join(root, 'observed.json');
@@ -328,12 +328,12 @@ describe('registration runtime hooks', () => {
 
     await writeFile(
       join(hooks, 'pre-commit'),
-      ['#!/usr/bin/env bash', `printf '%s\\n' "$#:$*:$(cat)" > ${JSON.stringify(observed)}`, ''].join('\n'),
+      ['#!/usr/bin/env bash', `printf ran >> ${JSON.stringify(observed)}`, ''].join('\n'),
       { mode: 0o755 },
     );
     await chmod(join(hooks, 'pre-commit'), 0o755);
     await allowedCommit(root, 'executable.txt');
-    expect(await readFile(observed, 'utf8')).toBe('0::\n');
+    expect(await readFile(observed, 'utf8')).toBe('ran');
   });
 
   // Covers: task:9
@@ -539,8 +539,17 @@ describe('registration runtime hooks', () => {
     await mkdir(redirected);
     await symlink(redirected, join(root, '.git', 'ai-conductor'));
 
-    expect(await runRegister(root)).toBe(1);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await runRegister(root)).toBe(1);
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringContaining(`unsafe symlink at ${join(root, '.git', 'ai-conductor')}`),
+      );
+    } finally {
+      errors.mockRestore();
+    }
     await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readdir(redirected)).toEqual([]);
 
     await rm(join(root, '.git', 'ai-conductor'));
     const projectHooks = join(root, 'interrupted-project-hooks');
@@ -599,7 +608,20 @@ describe('registration runtime hooks', () => {
     const beforeRegistry = await readFile(registry, 'utf8');
     const common = (await git(root, ['rev-parse', '--git-common-dir'])).trim();
     await git(root, ['config', 'core.hooksPath', join(common, 'ai-conductor', 'runtime-commit-guard', 'hooks')]);
-    expect(await runRegister(root)).toBe(1);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await runRegister(root)).toBe(1);
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `recursive hook destination ${join(common, 'ai-conductor', 'runtime-commit-guard', 'hooks')}`,
+        ),
+      );
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringContaining('restore an external project hook path before retrying'),
+      );
+    } finally {
+      errors.mockRestore();
+    }
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
 
     const calls = join(root, 'existing-hook-calls');
