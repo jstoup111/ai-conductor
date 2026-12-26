@@ -64,7 +64,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:19:20.375Z",
+      "at": "2026-12-26T13:31:05.256Z",
       "artifacts": [
         {
           "path": ".docs/stories/resuming-a-restack-conflict-halt-re-resolves-child.md",
@@ -200,7 +200,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "stories",
     "conflict_check",
     "plan",
     "coherence_check",
@@ -239,7 +238,7 @@
     },
     "stories": {
       "decisions": [
-        "Five accepted stories distinguish automatic and operator authority and cover recovery, invalidation, retirement and per-child observations."
+        "Verified all five #3599 stories still cover 17 criteria for automatic and operator reuse, invalidation, recovery and durable events. No report or provider dependency."
       ],
       "openQuestions": []
     },
@@ -271,6 +270,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-26T13:30:53.872Z"
+    "at": "2026-12-26T13:31:05.256Z"
   }
 }
