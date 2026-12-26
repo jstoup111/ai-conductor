@@ -108,7 +108,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:31:19.004Z",
+      "at": "2026-12-26T13:31:35.414Z",
       "artifacts": [
         {
           "path": ".docs/coherence/resuming-a-restack-conflict-halt-re-resolves-child.md",
@@ -200,7 +200,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "coherence_check",
     "plan_review"
   ],
   "ownerHistory": [
@@ -254,7 +253,7 @@
     },
     "coherence_check": {
       "decisions": [
-        "Use five columns for legacy rows and six for criteria. Coverage unchanged."
+        "Land validated the unchanged #3599 outcome table and all 17 criterion bindings. Prior #3632 coverage remains historical. No waivers."
       ],
       "openQuestions": []
     },
@@ -268,6 +267,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-26T13:31:24.660Z"
+    "at": "2026-12-26T13:31:35.414Z"
   }
 }
