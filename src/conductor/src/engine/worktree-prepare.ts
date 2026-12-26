@@ -57,7 +57,7 @@ import {
   readdir,
 } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   PRE_COMMIT_HOOK,
   buildPreCommitHook,
@@ -787,6 +787,7 @@ interface RuntimeGuardChangedConfig {
 }
 
 interface RuntimeGuardChangedAsset {
+  readonly root: string;
   readonly path: string;
   readonly before: { readonly contents: Buffer; readonly mode: number } | undefined;
   readonly after: { readonly contents: Buffer; readonly mode: number };
@@ -802,20 +803,22 @@ async function runtimeGuardGitOptional(checkout: string, args: string[]): Promis
   return result.exitCode === 0 ? result.stdout.trim() : null;
 }
 
-async function rejectRuntimeGuardSymlinkPath(path: string): Promise<void> {
-  const absolute = resolve(path);
-  let cursor = absolute;
-  while (true) {
+async function rejectRuntimeGuardSymlinkPath(root: string, path: string): Promise<void> {
+  const trustedRoot = resolve(root);
+  const target = resolve(path);
+  const contained = relative(trustedRoot, target);
+  if (contained === '..' || contained.startsWith(`..${sep}`) || isAbsolute(contained))
+    throw new Error(`runtime guard target ${target} is outside trusted root ${trustedRoot}`);
+
+  let cursor = trustedRoot;
+  for (const component of contained.split(sep).filter(Boolean)) {
+    cursor = join(cursor, component);
     try {
       const entry = await lstat(cursor);
       if (entry.isSymbolicLink())
         throw new Error(`unsafe symlink at ${cursor}; remove the link and retry registration`);
-      break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      const parent = dirname(cursor);
-      if (parent === cursor) throw new Error(`unable to resolve installation directory ${path}`);
-      cursor = parent;
     }
   }
 }
@@ -837,19 +840,18 @@ async function runtimeGuardAssetSnapshot(path: string): Promise<RuntimeGuardChan
   }
 }
 
-async function rejectRuntimeGuardSymlinkTarget(path: string): Promise<void> {
-  await rejectRuntimeGuardSymlinkPath(dirname(path));
-  try {
-    const target = await lstat(path);
-    if (target.isSymbolicLink()) throw new Error(`unsafe symlink at ${path}; remove the link and retry registration`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
+async function rejectRuntimeGuardSymlinkTarget(root: string, path: string): Promise<void> {
+  await rejectRuntimeGuardSymlinkPath(root, path);
 }
 
-async function atomicRuntimeGuardWrite(path: string, contents: string | Uint8Array, mode: number): Promise<void> {
+async function atomicRuntimeGuardWrite(
+  root: string,
+  path: string,
+  contents: string | Uint8Array,
+  mode: number,
+): Promise<void> {
   try {
-    await rejectRuntimeGuardSymlinkTarget(path);
+    await rejectRuntimeGuardSymlinkTarget(root, path);
     await mkdir(dirname(path), { recursive: true });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('unsafe symlink')) throw error;
@@ -858,6 +860,7 @@ async function atomicRuntimeGuardWrite(path: string, contents: string | Uint8Arr
   const temporary = `${path}.tmp-${process.pid}-${Date.now()}`;
   let replaced = false;
   try {
+    await rejectRuntimeGuardSymlinkTarget(root, temporary);
     await writeFile(temporary, contents, { mode });
     await chmod(temporary, mode);
     await rename(temporary, path);
@@ -865,7 +868,10 @@ async function atomicRuntimeGuardWrite(path: string, contents: string | Uint8Arr
   } catch (error) {
     throw runtimeGuardStorageFailure(path, error);
   } finally {
-    if (!replaced) await rm(temporary, { force: true }).catch(() => undefined);
+    if (!replaced) {
+      await rejectRuntimeGuardSymlinkPath(root, temporary);
+      await rm(temporary, { force: true }).catch(() => undefined);
+    }
   }
 }
 
@@ -898,36 +904,44 @@ function runtimeGuardWrapper(hookName: string): string {
 }
 
 async function replaceRuntimeGuardAsset(
+  root: string,
   path: string,
   contents: string | Uint8Array,
   mode: number,
   assets: RuntimeGuardChangedAsset[],
 ): Promise<void> {
+  await rejectRuntimeGuardSymlinkTarget(root, path);
   const before = await runtimeGuardAssetSnapshot(path);
-  await atomicRuntimeGuardWrite(path, contents, mode);
-  assets.push({ path, before, after: { contents: Buffer.from(contents), mode } });
+  await atomicRuntimeGuardWrite(root, path, contents, mode);
+  assets.push({ root, path, before, after: { contents: Buffer.from(contents), mode } });
 }
 
 async function writeRuntimeGuardWrapperSet(
+  trustedRoot: string,
   root: string,
   originalHooksPath: string,
   assets: RuntimeGuardChangedAsset[],
 ): Promise<void> {
   const hooks = join(root, 'hooks');
-  await rejectRuntimeGuardSymlinkPath(root);
   await Promise.all([
-    rejectRuntimeGuardSymlinkTarget(join(root, 'original-hooks-path')),
-    ...RUNTIME_GUARD_HOOK_NAMES.map((name) => rejectRuntimeGuardSymlinkTarget(join(hooks, name))),
+    rejectRuntimeGuardSymlinkTarget(trustedRoot, join(root, 'original-hooks-path')),
+    ...RUNTIME_GUARD_HOOK_NAMES.map((name) => rejectRuntimeGuardSymlinkTarget(trustedRoot, join(hooks, name))),
   ]);
   try {
     await mkdir(hooks, { recursive: true });
   } catch (error) {
     throw runtimeGuardStorageFailure(hooks, error);
   }
-  await replaceRuntimeGuardAsset(join(root, 'original-hooks-path'), `${originalHooksPath}\n`, 0o600, assets);
+  await replaceRuntimeGuardAsset(
+    trustedRoot,
+    join(root, 'original-hooks-path'),
+    `${originalHooksPath}\n`,
+    0o600,
+    assets,
+  );
   // Deliberately sequential: a failed replacement has an unambiguous reverse-order recovery.
   for (const name of RUNTIME_GUARD_HOOK_NAMES)
-    await replaceRuntimeGuardAsset(join(hooks, name), runtimeGuardWrapper(name), 0o755, assets);
+    await replaceRuntimeGuardAsset(trustedRoot, join(hooks, name), runtimeGuardWrapper(name), 0o755, assets);
 }
 
 function runtimeGuardWorktreeInstallRoot(installRoot: string, checkout: string): string {
@@ -998,10 +1012,10 @@ function sameRuntimeGuardPath(checkout: string, left: string, right: string): bo
   return left === right || (left !== '' && right !== '' && resolve(checkout, left) === resolve(checkout, right));
 }
 
-async function acquireRuntimeGuardActivationLock(installRoot: string): Promise<string> {
+async function acquireRuntimeGuardActivationLock(commonGitDir: string, installRoot: string): Promise<string> {
   const lock = join(installRoot, 'activation.lock');
   try {
-    await rejectRuntimeGuardSymlinkPath(installRoot);
+    await rejectRuntimeGuardSymlinkPath(commonGitDir, lock);
     await mkdir(installRoot, { recursive: true });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('unsafe symlink')) throw error;
@@ -1016,6 +1030,7 @@ async function acquireRuntimeGuardActivationLock(installRoot: string): Promise<s
       const ageMs = Date.now() - (await stat(lock)).mtimeMs;
       if (ageMs <= 5 * 60_000)
         throw new Error('activation already in progress at ' + lock + '; wait for it to finish and retry');
+      await rejectRuntimeGuardSymlinkPath(commonGitDir, lock);
       await rm(lock, { recursive: true });
       await mkdir(lock);
       return lock;
@@ -1026,7 +1041,7 @@ async function acquireRuntimeGuardActivationLock(installRoot: string): Promise<s
   }
 }
 
-async function claimRuntimeGuardInstallation(installRoot: string): Promise<void> {
+async function claimRuntimeGuardInstallation(commonGitDir: string, installRoot: string): Promise<void> {
   let entries: string[];
   try {
     entries = await readdir(installRoot);
@@ -1046,7 +1061,7 @@ async function claimRuntimeGuardInstallation(installRoot: string): Promise<void>
         ' before retrying registration',
     );
   }
-  await atomicRuntimeGuardWrite(join(installRoot, RUNTIME_GUARD_OWNERSHIP_MARKER), 'owned\n', 0o600);
+  await atomicRuntimeGuardWrite(commonGitDir, join(installRoot, RUNTIME_GUARD_OWNERSHIP_MARKER), 'owned\n', 0o600);
 }
 
 async function rememberedRuntimeGuardDelegate(root: string, hooks: string, message: string): Promise<string> {
@@ -1139,12 +1154,12 @@ async function refreshPreparedRuntimeGuardHooks(checkout: string, assets: Runtim
   // retains writeGitHooksAndWire and its wider protection surface.
   await Promise.all(
     ['pre-commit', 'prepare-commit-msg', 'commit-msg'].map((name) =>
-      rejectRuntimeGuardSymlinkTarget(join(hooks, name)),
+      rejectRuntimeGuardSymlinkTarget(checkout, join(hooks, name)),
     ),
   );
-  await replaceRuntimeGuardAsset(join(hooks, 'pre-commit'), PRE_COMMIT_HOOK, 0o755, assets);
-  await replaceRuntimeGuardAsset(join(hooks, 'prepare-commit-msg'), PREPARE_COMMIT_MSG_HOOK, 0o755, assets);
-  await replaceRuntimeGuardAsset(join(hooks, 'commit-msg'), COMMIT_MSG_HOOK, 0o755, assets);
+  await replaceRuntimeGuardAsset(checkout, join(hooks, 'pre-commit'), PRE_COMMIT_HOOK, 0o755, assets);
+  await replaceRuntimeGuardAsset(checkout, join(hooks, 'prepare-commit-msg'), PREPARE_COMMIT_MSG_HOOK, 0o755, assets);
+  await replaceRuntimeGuardAsset(checkout, join(hooks, 'commit-msg'), COMMIT_MSG_HOOK, 0o755, assets);
 }
 
 async function reconcileRuntimeGuardCheckout(
@@ -1212,7 +1227,7 @@ async function reconcileRuntimeGuardCheckout(
   const delegate = destination.originalHooksPath ?? '';
   if (delegate !== '')
     await rejectRuntimeGuardRecursiveDelegate(checkout, delegate, hooks, installRoot, 'recursive hook destination');
-  await writeRuntimeGuardWrapperSet(root, delegate, assets);
+  await writeRuntimeGuardWrapperSet(commonGitDir, root, delegate, assets);
   if (effective !== hooks) {
     const configScope = scope === 'worktree' ? 'worktree' : 'local';
     await runtimeGuardGit(checkout, ['config', `--${configScope}`, 'core.hooksPath', hooks]);
@@ -1283,7 +1298,7 @@ async function reconcileRuntimeGuardFutureLinkedHooks(
   const delegate = destination.originalHooksPath ?? '';
   if (delegate !== '')
     await rejectRuntimeGuardRecursiveDelegate(checkout, delegate, hooks, installRoot, 'recursive hook destination');
-  await writeRuntimeGuardWrapperSet(installRoot, delegate, assets);
+  await writeRuntimeGuardWrapperSet(commonGitDir, installRoot, delegate, assets);
   if (!sameRuntimeGuardPath(checkout, effective, hooks)) {
     await runtimeGuardGit(checkout, ['config', '--local', 'core.hooksPath', hooks]);
     changes.push({ checkout, scope: 'local', before: configured, after: hooks });
@@ -1310,6 +1325,7 @@ async function rollbackRuntimeGuardActivation(
   if (failures.length === 0) {
     for (const asset of assets.slice().reverse()) {
       try {
+        await rejectRuntimeGuardSymlinkTarget(asset.root, asset.path);
         const current = await runtimeGuardAssetSnapshot(asset.path);
         if (
           current === undefined ||
@@ -1318,9 +1334,10 @@ async function rollbackRuntimeGuardActivation(
         )
           continue;
         if (asset.before === undefined) {
+          await rejectRuntimeGuardSymlinkPath(asset.root, asset.path);
           await rm(asset.path);
         } else {
-          await atomicRuntimeGuardWrite(asset.path, asset.before.contents, asset.before.mode);
+          await atomicRuntimeGuardWrite(asset.root, asset.path, asset.before.contents, asset.before.mode);
         }
       } catch (error) {
         failures.push(
@@ -1354,7 +1371,7 @@ export async function adoptRuntimeCommitGuard(checkout: string): Promise<Runtime
   const installRoot = join(commonGitDir, RUNTIME_GUARD_INSTALL_DIRECTORY);
   let lock: string;
   try {
-    lock = await acquireRuntimeGuardActivationLock(installRoot);
+    lock = await acquireRuntimeGuardActivationLock(commonGitDir, installRoot);
   } catch (error) {
     throw appendRuntimeGuardRecovery(checkout, error, undefined);
   }
@@ -1363,11 +1380,12 @@ export async function adoptRuntimeCommitGuard(checkout: string): Promise<Runtime
   let released = false;
   const release = async (): Promise<void> => {
     if (released) return;
+    await rejectRuntimeGuardSymlinkPath(commonGitDir, lock);
     await rm(lock, { recursive: true, force: true });
     released = true;
   };
   try {
-    await claimRuntimeGuardInstallation(installRoot);
+    await claimRuntimeGuardInstallation(commonGitDir, installRoot);
     const selected = new Map<string, string>();
     selected.set(
       resolve(checkout),

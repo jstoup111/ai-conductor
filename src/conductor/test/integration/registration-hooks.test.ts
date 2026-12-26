@@ -1,6 +1,18 @@
 // Covers: task:7, task:8, task:9, task:10, task:13
 import { execFile as execFileCallback } from 'node:child_process';
-import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdtemp,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -948,6 +960,77 @@ describe('registration runtime hooks', () => {
       await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     },
   );
+
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
+  it('refuses a symlinked prepared .pipeline ancestor without changing the owned hooks', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const prepared = join(root, 'prepared-ancestor-link');
+    await git(root, ['worktree', 'add', '-q', '-b', 'prepared-ancestor-link', prepared]);
+    await writeGitHooksAndWire(prepared);
+    const redirected = join(root, 'prepared-ancestor-redirected');
+    const pipeline = join(prepared, '.pipeline');
+    await rename(pipeline, redirected);
+    await symlink(redirected, pipeline);
+    const redirectedHooks = join(redirected, 'git-hooks');
+    const hookPaths = ['pre-commit', 'prepare-commit-msg', 'commit-msg'].map((name) => join(redirectedHooks, name));
+    const before = await Promise.all(hookPaths.map(assetState));
+
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await runRegister(root)).toBe(1);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining(`unsafe symlink at ${pipeline}`));
+    } finally {
+      errors.mockRestore();
+    }
+    await expect(Promise.all(hookPaths.map(assetState))).resolves.toEqual(before);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
+  it('refuses an ordinary installation through a symlinked ancestor with existing hooks', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const common = (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+    const redirected = join(root, 'ordinary-ancestor-redirected');
+    const installRoot = join(redirected, 'runtime-commit-guard');
+    const hooks = join(installRoot, 'hooks');
+    await mkdir(hooks, { recursive: true });
+    await writeFile(join(installRoot, '.owned-by-ai-conductor-runtime-guard'), 'owned\n');
+    const redirectedHook = join(hooks, 'pre-commit');
+    await writeFile(redirectedHook, '# external ordinary hook\n', { mode: 0o700 });
+    const before = await assetState(redirectedHook);
+    const ancestor = join(common, 'ai-conductor');
+    await symlink(redirected, ancestor);
+
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await runRegister(root)).toBe(1);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining(`unsafe symlink at ${ancestor}`));
+    } finally {
+      errors.mockRestore();
+    }
+    await expect(assetState(redirectedHook)).resolves.toEqual(before);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
+  it('registers a project reached through a symlinked parent', async () => {
+    const root = await fixture();
+    const linkedParent = `${root}-linked-parent`;
+    await symlink(root, linkedParent);
+    try {
+      expect(await runRegister(linkedParent)).toBe(0);
+      const records = JSON.parse(await readFile(process.env.AI_CONDUCTOR_REGISTRY!, 'utf8')) as unknown[];
+      expect(records).toHaveLength(1);
+    } finally {
+      await rm(linkedParent, { force: true });
+    }
+  });
 
   // Covers: task:12
   it('reports each failed restore while releasing the activation lock after a failed publication', async () => {
