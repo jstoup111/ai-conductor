@@ -293,6 +293,35 @@ const protectedArtifactPathCase = `    ${PROTECTED_ARTIFACT_DIRECTORIES
   .join('|')})`;
 
 /**
+ * Runtime-state candidate policy shared by the commit hooks installed in a
+ * checkout.  It deliberately reads Git's selected index rather than walking
+ * the worktree, so pathspec commits and forced additions retain their exact
+ * candidate set.
+ */
+export const RUNTIME_PATH_GUARD = [
+  'RUNTIME_PATH_CANDIDATES="$(mktemp)" || {',
+  '  echo "pre-commit: could not create candidate list for runtime path check" >&2',
+  '  exit 1',
+  '}',
+  "trap 'rm -f \"$RUNTIME_PATH_CANDIDATES\"' EXIT",
+  'if ! git diff --cached --no-renames --name-only -z > "$RUNTIME_PATH_CANDIDATES"; then',
+  '  echo "pre-commit: could not read staged paths for runtime path check" >&2',
+  '  exit 1',
+  'fi',
+  'RUNTIME_PATH_OFFENDERS=()',
+  'while IFS= read -r -d "" runtime_path; do',
+  '  case "$runtime_path" in',
+  '    .memory|.memory/*|.pipeline|.pipeline/*) RUNTIME_PATH_OFFENDERS+=("$runtime_path") ;;',
+  '  esac',
+  'done < "$RUNTIME_PATH_CANDIDATES"',
+  'if [[ ${#RUNTIME_PATH_OFFENDERS[@]} -gt 0 ]]; then',
+  '  echo "pre-commit: rejected staged runtime path(s):" >&2',
+  '  printf "  %q\\n" "${RUNTIME_PATH_OFFENDERS[@]}" >&2',
+  '  exit 1',
+  'fi',
+].join('\n');
+
+/**
  * pre-commit hook
  *
  * Rejects staged protected artifacts before a commit is created. The emitted
