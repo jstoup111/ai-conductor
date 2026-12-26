@@ -193,6 +193,18 @@ describe('build_review blocking-lap state', () => {
   });
 
   it('carries the saved post-limit severity for built-in and custom rubrics', () => {
+    const defaults = buildReviewBlockingLapLimits(
+      resolveBuildReviewConfig({
+        build_review: {
+          custom_rubrics: { portable: { ...portable, enabled: true, max_blocking_laps: 1 } },
+        },
+      } as HarnessConfig),
+    );
+    expect(defaults).toMatchObject({
+      implementationQuality: { limit: 2, postLimitMinSeverity: 'critical' },
+      portable: { limit: 1, postLimitMinSeverity: 'critical' },
+    });
+
     const limits = buildReviewBlockingLapLimits(
       resolveBuildReviewConfig({
         build_review: {

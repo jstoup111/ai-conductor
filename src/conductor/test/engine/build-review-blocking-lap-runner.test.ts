@@ -250,15 +250,20 @@ describe('build_review blocking-lap limit at the lap join', () => {
     ]);
     expect(verdicts.at(-1)?.effectiveVerdict).toBe('FAIL');
 
-    // A later critical override applies only to new laps.  Reloading this
+    // A later critical override applies only to new laps. Reloading this
     // persisted major-floor lap must preserve the unresolved major finding.
+    const laterCriticalFloor = configFor({ post_limit_min_severity: 'critical' });
+    expect(laterCriticalFloor.rubrics.implementationQuality.post_limit_min_severity).toBe('critical');
     const reloaded = parseBuildReviewAggregate(
       JSON.parse(await readFile(join(projectDir, '.pipeline', 'build-review.json'), 'utf8')),
     )!;
     expect(reloaded.blockingLapLimits).toEqual([
       { rubric: IMPLEMENTATION_QUALITY, blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' },
     ]);
-    expect(verdicts.at(-1)?.effectiveVerdict).toBe('FAIL');
+    expect(deriveEffectiveBuildReviewVerdict(reloaded)).toMatchObject({
+      verdict: 'FAIL',
+      unresolvedFindingIds: [MAJOR_FINDING_ID],
+    });
   });
 
   it('passes a major alone at the default limit, excludes pre-limit and unlimited laps, preserves child counts, and projects only event limit fields', async () => {

@@ -25,6 +25,15 @@ const STATE_KEY = 'buildReviewBlockingLaps';
 /** Lap ids a rubric blocked, keyed by rubric id. */
 export type BuildReviewBlockingLaps = Readonly<Record<string, readonly string[]>>;
 
+type ResolvedBlockingLapLimit = {
+  readonly limit: number;
+  readonly postLimitMinSeverity: BuildReviewSeverity;
+};
+
+function stampBlockingLapLimit(input: ResolvedBlockingLapLimit): ResolvedBlockingLapLimit {
+  return input;
+}
+
 function engineStatePath(projectRoot: string): string {
   return join(projectRoot, '.pipeline', 'engine-state.json');
 }
@@ -41,7 +50,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Positive per-rubric limits; a rubric without an entry is unlimited. */
 export function buildReviewBlockingLapLimits(
   config: Pick<ResolvedBuildReviewConfig, 'catalog' | 'rubrics'>,
-): Partial<Record<string, { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>> {
+): Partial<Record<string, ResolvedBlockingLapLimit>> {
   const policies = [
     ...Object.entries(config.rubrics).map(([id, policy]) => [id, policy] as const),
     ...config.catalog.filter((entry) => entry.kind === 'custom').map((entry) => [entry.id, entry.policy] as const),
@@ -53,7 +62,10 @@ export function buildReviewBlockingLapLimits(
         : [
             [
               id,
-              { limit: policy.max_blocking_laps, postLimitMinSeverity: policy.post_limit_min_severity ?? 'critical' },
+              stampBlockingLapLimit({
+                limit: policy.max_blocking_laps,
+                postLimitMinSeverity: policy.post_limit_min_severity!,
+              }),
             ],
           ],
     ),
@@ -90,7 +102,7 @@ export async function readBuildReviewBlockingLaps(
  */
 export function lapLimitedBuildReviewRubrics(input: {
   readonly limits: Partial<
-    Record<string, { readonly limit: number; readonly postLimitMinSeverity: BuildReviewSeverity }>
+    Record<string, ResolvedBlockingLapLimit>
   >;
   readonly laps: BuildReviewBlockingLaps;
   readonly lapId: string;
