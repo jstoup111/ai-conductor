@@ -414,6 +414,12 @@ export function buildPreCommitHook(launcher = resolveCanonicalLauncher()): strin
     'CHAINED_HOOK="$COMMON_HOOKS_DIR/pre-commit"',
     '[[ ! -x "$CHAINED_HOOK" ]] || "$CHAINED_HOOK" "$@"',
     '',
+    // A project callback can stage a protected path after the first check.
+    // Keep this after the callback so its veto status remains authoritative.
+    'if [[ "${CONDUCT_ENGINE_COMMIT:-}" != "1" ]]; then',
+    RUNTIME_PATH_GUARD,
+    'fi',
+    '',
     'exit 0',
   ].join('\n');
 }
@@ -610,6 +616,11 @@ export const PREPARE_COMMIT_MSG_HOOK = [
   '  "$CHAINED_HOOK" "$@" || exit $?',
   'fi',
   '',
+  '# A successful project callback may have staged runtime state.',
+  'if [[ "${CONDUCT_ENGINE_COMMIT:-}" != "1" ]]; then',
+  RUNTIME_PATH_GUARD,
+  'fi',
+  '',
   'exit 0',
 ].join('\n');
 
@@ -755,6 +766,11 @@ export function buildCommitMsgHook(launcher = resolveCanonicalLauncher()): strin
     '',
     'if [[ -x "$CHAINED_HOOK" ]]; then',
     '  "$CHAINED_HOOK" "$COMMIT_MSG_FILE" "$@" || exit $?',
+    'fi',
+    '',
+    '# A successful project callback may have staged runtime state.',
+    'if [[ "${CONDUCT_ENGINE_COMMIT:-}" != "1" ]]; then',
+    RUNTIME_PATH_GUARD,
     'fi',
     '',
     'exit 0',

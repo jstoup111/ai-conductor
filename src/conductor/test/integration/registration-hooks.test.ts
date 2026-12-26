@@ -309,6 +309,33 @@ describe('registration runtime hooks', () => {
   });
 
   // Covers: task:7
+  it.each(['prepare-commit-msg', 'commit-msg'] as const)(
+    'rechecks runtime paths staged by a successful ordinary %s callback',
+    async (hookName) => {
+      const root = await fixture();
+      const hooks = join(root, 'post-callback-hooks');
+      const calls = join(root, `${hookName}-calls`);
+      await mkdir(hooks);
+      await mkdir(join(root, '.pipeline'), { recursive: true });
+      await writeFile(join(root, '.pipeline', 'task-status.json'), '{}\n');
+      await writeFile(
+        join(hooks, hookName),
+        `#!/usr/bin/env bash\nprintf called >> ${JSON.stringify(calls)}\ngit add -f .pipeline/task-status.json\n`,
+        { mode: 0o755 },
+      );
+      await git(root, ['config', 'core.hooksPath', hooks]);
+      expect(await runRegister(root)).toBe(0);
+      const before = (await git(root, ['rev-parse', 'HEAD'])).trim();
+      await writeFile(join(root, `${hookName}.txt`), 'valid\n');
+      await git(root, ['add', `${hookName}.txt`]);
+
+      expect(await gitFailure(root, ['commit', '-m', `callback ${hookName}`])).toContain('.pipeline/task-status.json');
+      expect(await readFile(calls, 'utf8')).toBe('called');
+      expect((await git(root, ['rev-parse', 'HEAD'])).trim()).toBe(before);
+    },
+  );
+
+  // Covers: task:7
   it('does not execute non-executable or shell-looking hook paths, and invokes an executable delegate exactly once', async () => {
     const root = await fixture();
     const hooks = join(root, 'hooks;$(touch injected)');
@@ -606,7 +633,7 @@ describe('registration runtime hooks', () => {
     const registry = process.env.AI_CONDUCTOR_REGISTRY!;
     await writeFile(registry, '[]\n');
     const beforeRegistry = await readFile(registry, 'utf8');
-    const common = (await git(root, ['rev-parse', '--git-common-dir'])).trim();
+    const common = (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
     await git(root, ['config', 'core.hooksPath', join(common, 'ai-conductor', 'runtime-commit-guard', 'hooks')]);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -621,6 +648,25 @@ describe('registration runtime hooks', () => {
       );
     } finally {
       errors.mockRestore();
+    }
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+
+    // A lexical alias to an owned generated directory must be caught before
+    // registration can rewrite it into a self-delegating wrapper.
+    const installRoot = join(common, 'ai-conductor', 'runtime-commit-guard');
+    const generatedHooks = join(installRoot, 'hooks');
+    const alias = join(root, 'generated-hook-alias');
+    await mkdir(generatedHooks, { recursive: true });
+    await writeFile(join(installRoot, '.owned-by-ai-conductor-runtime-guard'), 'owned\n');
+    await symlink(generatedHooks, alias);
+    await git(root, ['config', 'core.hooksPath', alias]);
+    const aliasErrors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await runRegister(root)).toBe(1);
+      expect(aliasErrors).toHaveBeenCalledWith(expect.stringContaining(`recursive hook destination ${alias}`));
+      expect(aliasErrors).toHaveBeenCalledWith(expect.stringContaining('restore an external project hook path'));
+    } finally {
+      aliasErrors.mockRestore();
     }
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
 

@@ -111,6 +111,45 @@ describe('managed runtime hooks', () => {
     expect(stderr).not.toContain('rejected protected artifact');
   });
 
+  // Covers: task:7
+  it.each(['pre-commit', 'prepare-commit-msg', 'commit-msg'] as const)(
+    'rechecks runtime paths staged by a successful managed %s callback',
+    async (hookName) => {
+      const root = await fixture();
+      const calls = join(root, `${hookName}-callback-calls`);
+      const callback = join(root, '.git', 'hooks', hookName);
+      await mkdir(join(root, '.pipeline'), { recursive: true });
+      // Managed pre-commit intentionally leaves project hooks dormant without
+      // an active phase; arm the existing callback path for this assertion.
+      await writeFile(join(root, '.pipeline', 'phase-active'), 'phase: BUILD\n');
+      await writeFile(join(root, '.pipeline', 'task-status.json'), '{}\n');
+      await writeFile(
+        callback,
+        `#!/usr/bin/env bash\nprintf called >> ${JSON.stringify(calls)}\ngit add -f .pipeline/task-status.json\n`,
+        { mode: 0o755 },
+      );
+      const before = (await git(root, ['rev-parse', 'HEAD'])).trim();
+      await writeFile(join(root, `${hookName}.txt`), 'valid\n');
+      await git(root, ['add', `${hookName}.txt`]);
+
+      let stderr = '';
+      try {
+        await git(root, ['commit', '-m', `managed ${hookName}`]);
+      } catch (error) {
+        stderr = String((error as { stderr?: string }).stderr ?? '');
+      }
+      expect(stderr).toContain('.pipeline/task-status.json');
+      expect(await readFile(calls, 'utf8')).toBe('called');
+      expect((await git(root, ['rev-parse', 'HEAD'])).trim()).toBe(before);
+
+      await git(root, ['reset']);
+      await writeFile(callback, `#!/usr/bin/env bash\nprintf clean >> ${JSON.stringify(calls)}\n`, { mode: 0o755 });
+      await git(root, ['add', `${hookName}.txt`]);
+      await git(root, ['commit', '-m', `clean ${hookName}`]);
+      expect(await readFile(calls, 'utf8')).toBe('calledclean');
+    },
+  );
+
   // Covers: task:4
   it('keeps independent stack, artifact, common-hook, and wiring refusals blocking for clean candidates', async () => {
     const stackRoot = await fixture();

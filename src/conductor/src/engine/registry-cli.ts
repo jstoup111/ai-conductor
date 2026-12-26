@@ -91,7 +91,9 @@ async function publishGuardedProject(input: GuardPublicationTransaction): Promis
     // retaining the conservative lock for stale-lock recovery instead.
     if (published) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`${input.diagnostic}: ${detail}`);
+      throw new Error(
+        `${input.diagnostic}: project was published, but activation lock recovery is needed for ${input.checkout}: ${detail}; correct the cause and rerun registration`,
+      );
     }
     let recovery: unknown;
     try {
@@ -102,9 +104,13 @@ async function publishGuardedProject(input: GuardPublicationTransaction): Promis
     const original = error instanceof Error ? error.message : String(error);
     if (recovery !== undefined) {
       const detail = recovery instanceof Error ? recovery.message : String(recovery);
-      throw new Error(`${input.diagnostic}: ${original}; recovery incomplete: ${detail}`);
+      throw new Error(
+        `${input.diagnostic}: ${original}; recovery incomplete: registry publication at ${registryPath()} was not completed and earlier checkout changes could not be fully restored: ${detail}; inspect checkout ${input.checkout} and its core.hooksPath setting, correct the cause and rerun registration`,
+      );
     }
-    throw new Error(`${input.diagnostic}: ${original}`);
+    throw new Error(
+      `${input.diagnostic}: ${original}; registry publication at ${registryPath()} was not completed and earlier checkout changes were restored. Correct the cause and rerun registration`,
+    );
   }
 }
 
