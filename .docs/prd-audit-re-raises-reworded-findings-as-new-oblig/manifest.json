@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "slug": "prd-audit-re-raises-reworded-findings-as-new-oblig",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/2026-12-25-prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-13-prd-audit-lap-history.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/prd-audit-re-raises-reworded-findings-as-new-oblig.md"
+    }
+  ]
+}
