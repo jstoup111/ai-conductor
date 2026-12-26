@@ -87,4 +87,23 @@ describe('managed runtime hooks', () => {
     expect(stderr).toContain('.pipeline/task-status.json');
     await expect(git(root, ['rev-parse', '--verify', 'HEAD'])).rejects.toBeDefined();
   });
+
+  // Covers: task:5
+  it('keeps normal task attribution and does not add it to a message-only amend', async () => {
+    const root = await fixture();
+    await mkdir(join(root, '.pipeline'), { recursive: true });
+    await writeFile(join(root, '.pipeline', 'current-task'), '42\n');
+    await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
+      tasks: [{ id: '42', status: 'in_progress' }],
+    }));
+    await writeFile(join(root, 'attributed.txt'), 'normal\n');
+    await git(root, ['add', 'attributed.txt']);
+    await git(root, ['commit', '-qm', 'attributed commit']);
+    expect(await git(root, ['log', '-1', '--format=%B'])).toContain('Task: 42');
+
+    await git(root, ['commit', '--amend', '-qm', 'message only amend']);
+    const amended = await git(root, ['log', '-1', '--format=%B']);
+    expect(amended).toContain('message only amend');
+    expect(amended).not.toContain('Task:');
+  });
 });

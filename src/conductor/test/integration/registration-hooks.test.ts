@@ -1,12 +1,13 @@
 // Covers: task:7, task:8, task:9, task:10, task:13
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCreate, runRegister } from '../../src/engine/registry-cli.js';
+import { writeGitHooksAndWire } from '../../src/engine/worktree-prepare.js';
 
 const execFile = promisify(execFileCallback);
 const roots: string[] = [];
@@ -35,10 +36,10 @@ async function fixture(): Promise<string> {
   return root;
 }
 
-async function rejectedCommit(root: string, args = ['commit', '--no-verify', '-m', 'runtime']): Promise<string> {
-  await mkdir(join(root, '.pipeline'), { recursive: true });
-  await writeFile(join(root, '.pipeline', 'task-status.json'), '{}\n');
-  await git(root, ['add', '-f', '.pipeline/task-status.json']);
+async function rejectedCommit(root: string, args = ['commit', '--no-verify', '-m', 'runtime'], path = '.pipeline/task-status.json'): Promise<string> {
+  await mkdir(join(root, path, '..'), { recursive: true });
+  await writeFile(join(root, path), '{}\n');
+  await git(root, ['add', '-f', path]);
   try {
     await git(root, args);
   } catch (error) {
@@ -47,27 +48,68 @@ async function rejectedCommit(root: string, args = ['commit', '--no-verify', '-m
   throw new Error('expected runtime guard to reject reserved path');
 }
 
+async function allowedCommit(root: string, name: string): Promise<void> {
+  await writeFile(join(root, name), `${name}\n`);
+  await git(root, ['add', name]);
+  await git(root, ['commit', '-qm', `ordinary ${name}`]);
+}
+
+async function gitFailure(root: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+  try {
+    await execFile('git', args, { cwd: root, env: env ?? process.env });
+  } catch (error) {
+    return String((error as { stderr?: string }).stderr ?? '');
+  }
+  throw new Error(`expected git ${args.join(' ')} to fail`);
+}
+
 describe('registration runtime hooks', () => {
   // Covers: task:8, task:13
-  it('protects the primary, existing linked, and future linked checkouts before registration publishes', async () => {
+  it('admits ordinary commits and rejects runtime state in the primary, existing, and future linked checkouts', async () => {
     const root = await fixture();
     const existing = join(root, 'existing linked');
     await git(root, ['worktree', 'add', '-q', '-b', 'existing', existing]);
 
     expect(await runRegister(root)).toBe(0);
-    expect(await rejectedCommit(root)).toContain('.pipeline/task-status.json');
-    expect(await rejectedCommit(existing)).toContain('.pipeline/task-status.json');
+    await allowedCommit(root, 'ordinary-primary.txt');
+    await allowedCommit(existing, 'ordinary-existing.txt');
+    expect(await rejectedCommit(root, undefined, '.memory/index.md')).toContain('.memory/index.md');
+    expect(await rejectedCommit(existing, undefined, '.memory/index.md')).toContain('.memory/index.md');
 
     const future = join(root, 'future linked');
     await git(root, ['worktree', 'add', '-q', '-b', 'future', future]);
-    expect(await rejectedCommit(future)).toContain('.pipeline/task-status.json');
+    await allowedCommit(future, 'ordinary-future.txt');
+    // Both the ordinary operator command and the direct-skill --no-verify
+    // shape reach prepare-commit-msg and name the staged memory path.
+    expect(await rejectedCommit(future, ['commit', '-m', 'operator runtime'], '.memory/index.md')).toContain('.memory/index.md');
+    expect(await rejectedCommit(future, ['commit', '--no-verify', '-m', 'direct skill runtime'], '.memory/index.md')).toContain('.memory/index.md');
 
     const records = JSON.parse(await readFile(process.env.AI_CONDUCTOR_REGISTRY!, 'utf8')) as unknown[];
     expect(records).toHaveLength(1);
   });
 
+  // Covers: task:8
+  it('retains prepared worktree hooks while ordinary checkouts receive only runtime protection', async () => {
+    const root = await fixture();
+    const prepared = join(root, 'prepared');
+    await git(root, ['worktree', 'add', '-q', '-b', 'prepared', prepared]);
+    await writeGitHooksAndWire(prepared);
+    const preparedHooks = await git(prepared, ['config', '--worktree', '--get', 'core.hooksPath']);
+    expect(preparedHooks).toContain('.pipeline/git-hooks');
+    await writeFile(join(prepared, '.pipeline', 'git-hooks', 'pre-commit'), '# stale generated hook\n');
+
+    expect(await runRegister(root)).toBe(0);
+    expect(await git(prepared, ['config', '--worktree', '--get', 'core.hooksPath'])).toBe(preparedHooks);
+    expect(await readFile(join(prepared, '.pipeline', 'git-hooks', 'pre-commit'), 'utf8')).not.toContain('stale generated hook');
+    await expect(readFile(join(prepared, '.pipeline', 'git-hooks', 'prepare-commit-msg'), 'utf8')).resolves.toContain('CONDUCT_ENGINE_COMMIT');
+    await expect(readFile(join(prepared, '.pipeline', 'git-hooks', 'reference-transaction'), 'utf8')).resolves.toContain('#!/bin/bash');
+    await expect(readFile(join(prepared, '.pipeline', 'git-hooks', 'pre-push'), 'utf8')).resolves.toContain('#!/bin/bash');
+    expect(await rejectedCommit(prepared, undefined, '.memory/index.md')).toContain('.memory/index.md');
+    expect(await git(root, ['config', '--get', 'core.hooksPath'])).not.toContain('.pipeline/git-hooks');
+  });
+
   // Covers: task:7, task:9
-  it('delegates custom project checks once, preserves vetoes, and rechecks changes they stage', async () => {
+  it('delegates executable project checks once, preserves their bytes and vetoes, and rechecks their staged changes', async () => {
     const root = await fixture();
     const hooks = join(root, 'project hooks; literal');
     const calls = join(root, 'project-hook-calls');
@@ -78,6 +120,8 @@ describe('registration runtime hooks', () => {
       'git add -f .pipeline/task-status.json',
       '',
     ].join('\n'), { mode: 0o755 });
+    await chmod(join(hooks, 'pre-commit'), 0o755);
+    const original = await readFile(join(hooks, 'pre-commit'));
     await git(root, ['config', 'core.hooksPath', 'project hooks; literal']);
     await mkdir(join(root, '.pipeline'), { recursive: true });
     await writeFile(join(root, '.pipeline', 'task-status.json'), '{}\n');
@@ -95,6 +139,7 @@ describe('registration runtime hooks', () => {
       expect(String((error as { stderr?: string }).stderr ?? '')).toContain('.pipeline/task-status.json');
     }
     expect((await readFile(calls, 'utf8')).trim().split('\n')).toHaveLength(1);
+    expect(await readFile(join(hooks, 'pre-commit'))).toEqual(original);
 
     await git(root, ['reset']);
     await writeFile(join(hooks, 'pre-commit'), '#!/usr/bin/env bash\nexit 23\n', { mode: 0o755 });
@@ -109,21 +154,111 @@ describe('registration runtime hooks', () => {
     }
   });
 
+  // Covers: task:7, task:9
+  it('does not execute non-executable or shell-looking hook paths, and preserves input and arguments for an executable delegate', async () => {
+    const root = await fixture();
+    const hooks = join(root, 'hooks;$(touch injected)');
+    const observed = join(root, 'observed.json');
+    await mkdir(hooks);
+    await writeFile(join(hooks, 'pre-commit'), '#!/usr/bin/env bash\necho should-not-run >&2\n', { mode: 0o644 });
+    await git(root, ['config', 'core.hooksPath', 'hooks;$(touch injected)']);
+    expect(await runRegister(root)).toBe(0);
+    await allowedCommit(root, 'non-executable.txt');
+    await expect(readFile(join(root, 'injected'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+
+    await writeFile(join(hooks, 'pre-commit'), [
+      '#!/usr/bin/env bash',
+      `printf '%s\\n' "$#:$*:$(cat)" > ${JSON.stringify(observed)}`,
+      '',
+    ].join('\n'), { mode: 0o755 });
+    await chmod(join(hooks, 'pre-commit'), 0o755);
+    await allowedCommit(root, 'executable.txt');
+    expect(await readFile(observed, 'utf8')).toBe('0::\n');
+  });
+
+  // Covers: task:9
+  it('preserves default, absolute, relative, and worktree-specific delegates exactly once across repeat adoption', async () => {
+    const root = await fixture();
+    const absoluteCheckout = join(root, 'absolute-checkout');
+    const relativeCheckout = join(root, 'relative-checkout');
+    await git(root, ['worktree', 'add', '-q', '-b', 'absolute-checkout', absoluteCheckout]);
+    await git(root, ['worktree', 'add', '-q', '-b', 'relative-checkout', relativeCheckout]);
+    await git(root, ['config', 'extensions.worktreeConfig', 'true']);
+
+    const defaultCalls = join(root, 'default-calls');
+    const input = join(root, 'commit-msg-input');
+    const defaultHooks = join(root, '.git', 'hooks');
+    await writeFile(join(defaultHooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf default >> ${JSON.stringify(defaultCalls)}\n`, { mode: 0o755 });
+    await writeFile(join(defaultHooks, 'commit-msg'), `#!/usr/bin/env bash\ncat "$1" > ${JSON.stringify(input)}\n`, { mode: 0o755 });
+
+    const absoluteHooks = join(root, 'absolute hooks');
+    const relativeHooks = join(relativeCheckout, 'relative hooks');
+    const absoluteCalls = join(root, 'absolute-calls');
+    const relativeCalls = join(root, 'relative-calls');
+    await mkdir(absoluteHooks);
+    await mkdir(relativeHooks);
+    await writeFile(join(absoluteHooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf absolute >> ${JSON.stringify(absoluteCalls)}\n`, { mode: 0o755 });
+    await writeFile(join(relativeHooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf relative >> ${JSON.stringify(relativeCalls)}\n`, { mode: 0o755 });
+    await git(absoluteCheckout, ['config', '--worktree', 'core.hooksPath', absoluteHooks]);
+    await git(relativeCheckout, ['config', '--worktree', 'core.hooksPath', 'relative hooks']);
+    const originals = await Promise.all([
+      readFile(join(defaultHooks, 'pre-commit')),
+      readFile(join(defaultHooks, 'commit-msg')),
+      readFile(join(absoluteHooks, 'pre-commit')),
+      readFile(join(relativeHooks, 'pre-commit')),
+    ]);
+
+    expect(await runRegister(root)).toBe(0);
+    expect(await runRegister(root)).toBe(0);
+    await allowedCommit(root, 'default-delegate.txt');
+    await allowedCommit(absoluteCheckout, 'absolute-delegate.txt');
+    await allowedCommit(relativeCheckout, 'relative-delegate.txt');
+    expect(await readFile(defaultCalls, 'utf8')).toBe('default');
+    expect(await readFile(absoluteCalls, 'utf8')).toBe('absolute');
+    expect(await readFile(relativeCalls, 'utf8')).toBe('relative');
+    expect(await readFile(input, 'utf8')).toContain('ordinary default-delegate.txt');
+    await expect(Promise.all([
+      readFile(join(defaultHooks, 'pre-commit')),
+      readFile(join(defaultHooks, 'commit-msg')),
+      readFile(join(absoluteHooks, 'pre-commit')),
+      readFile(join(relativeHooks, 'pre-commit')),
+    ])).resolves.toEqual(originals);
+  });
+
   // Covers: task:10
-  it('recognizes only the exact engine bookkeeping marker', async () => {
+  it('recognizes only the exact engine bookkeeping marker in ordinary and prepared checkouts, without bypassing project vetoes', async () => {
     const root = await fixture();
     expect(await runRegister(root)).toBe(0);
-    await mkdir(join(root, '.memory'), { recursive: true });
-    await writeFile(join(root, '.memory', 'index.md'), 'state\n');
-    await git(root, ['add', '-f', '.memory/index.md']);
+    const prepared = join(root, 'prepared-marker');
+    await git(root, ['worktree', 'add', '-q', '-b', 'prepared-marker', prepared]);
+    await writeGitHooksAndWire(prepared);
+    for (const checkout of [root, prepared]) {
+      for (const marker of [undefined, '0', 'true']) {
+        await mkdir(join(checkout, '.memory'), { recursive: true });
+        await writeFile(join(checkout, '.memory', 'index.md'), `${marker ?? 'unset'}\n`);
+        await git(checkout, ['add', '-f', '.memory/index.md']);
+        const stderr = await gitFailure(checkout, ['commit', '--no-verify', '-m', marker ?? 'unset'], marker === undefined
+          ? { ...process.env, CONDUCT_ENGINE_COMMIT: undefined }
+          : { ...process.env, CONDUCT_ENGINE_COMMIT: marker });
+        expect(stderr).toContain('.memory/index.md');
+        await git(checkout, ['reset', '-q', '.memory/index.md']);
+      }
+      await writeFile(join(checkout, '.memory', 'index.md'), 'allowed\n');
+      await git(checkout, ['add', '-f', '.memory/index.md']);
+      await expect(execFile('git', ['commit', '--no-verify', '-m', 'one'], {
+        cwd: checkout, env: { ...process.env, CONDUCT_ENGINE_COMMIT: '1' },
+      })).resolves.toBeDefined();
+    }
 
-    const commit = (marker: string) => execFile('git', ['commit', '--no-verify', '-m', marker], {
-      cwd: root,
-      env: { ...process.env, CONDUCT_ENGINE_COMMIT: marker },
-    });
-    await expect(commit('true')).rejects.toMatchObject({ stderr: expect.stringContaining('.memory/index.md') });
-    await expect(commit('0')).rejects.toMatchObject({ stderr: expect.stringContaining('.memory/index.md') });
-    await expect(commit('1')).resolves.toBeDefined();
+    const veto = join(root, 'veto-hooks');
+    await mkdir(veto);
+    await writeFile(join(veto, 'pre-commit'), '#!/usr/bin/env bash\nexit 23\n', { mode: 0o755 });
+    await git(root, ['config', 'core.hooksPath', veto]);
+    expect(await runRegister(root)).toBe(0);
+    await writeFile(join(root, 'marker-veto.txt'), 'veto\n');
+    await git(root, ['add', 'marker-veto.txt']);
+    await gitFailure(root, ['commit', '-m', 'veto'], { ...process.env, CONDUCT_ENGINE_COMMIT: '1' });
+    expect((await git(root, ['status', '--short']))).toContain('marker-veto.txt');
   });
 
   // Covers: task:11, task:12
@@ -138,16 +273,109 @@ describe('registration runtime hooks', () => {
     await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
 
     await rm(join(root, '.git', 'ai-conductor'));
+    const projectHooks = join(root, 'interrupted-project-hooks');
+    const projectCalls = join(root, 'interrupted-project-calls');
+    await mkdir(projectHooks);
+    await writeFile(join(projectHooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf called >> ${JSON.stringify(projectCalls)}\n`, { mode: 0o755 });
+    await git(root, ['config', 'core.hooksPath', projectHooks]);
     const lock = join(root, '.git', 'ai-conductor', 'runtime-commit-guard', 'activation.lock');
     await mkdir(lock, { recursive: true });
     const stale = new Date(Date.now() - 10 * 60_000);
     await utimes(lock, stale, stale);
     expect(await runRegister(root)).toBe(0);
     expect(await rejectedCommit(root)).toContain('.pipeline/task-status.json');
+    await git(root, ['reset', '-q', '.pipeline/task-status.json']);
+    await allowedCommit(root, 'after-interruption.txt');
+    expect(await readFile(projectCalls, 'utf8')).toBe('called');
+    const records = JSON.parse(await readFile(registry, 'utf8')) as unknown[];
+    expect(records).toHaveLength(1);
+  });
+
+  // Covers: task:12
+  it('does not steal an active owner and safely recovers a stale lock without nesting delegates', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    const projectHooks = join(root, 'project-hooks');
+    await mkdir(projectHooks);
+    await writeFile(join(projectHooks, 'pre-commit'), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+    await git(root, ['config', 'core.hooksPath', projectHooks]);
+    const lock = join(root, '.git', 'ai-conductor', 'runtime-commit-guard', 'activation.lock');
+    await mkdir(lock, { recursive: true });
+    expect(await runRegister(root)).toBe(1);
+    expect((await git(root, ['config', '--get', 'core.hooksPath'])).trim()).toBe(projectHooks);
+    await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const stale = new Date(Date.now() - 10 * 60_000);
+    await utimes(lock, stale, stale);
+    expect(await runRegister(root)).toBe(0);
+    expect(await runRegister(root)).toBe(0);
+    const common = (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+    const original = await readFile(join(common, 'ai-conductor', 'runtime-commit-guard', 'original-hooks-path'), 'utf8');
+    expect(original.trim()).toBe(projectHooks);
+  });
+
+  // Covers: task:11
+  it('refuses recursive and storage-failed activation without publishing or touching an existing hook', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const common = (await git(root, ['rev-parse', '--git-common-dir'])).trim();
+    await git(root, ['config', 'core.hooksPath', join(common, 'ai-conductor', 'runtime-commit-guard', 'hooks')]);
+    expect(await runRegister(root)).toBe(1);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+
+    const calls = join(root, 'existing-hook-calls');
+    const hooks = join(root, 'existing-hooks');
+    await mkdir(hooks);
+    await writeFile(join(hooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf called > ${JSON.stringify(calls)}\n`, { mode: 0o755 });
+    await git(root, ['config', 'core.hooksPath', hooks]);
+    expect(await runRegister(root, {
+      adoptRuntimeCommitGuard: async () => { throw new Error('simulated disk full'); },
+    })).toBe(1);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+    await expect(readFile(calls, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(hooks, 'pre-commit'), 'utf8')).toContain('printf called');
+  });
+
+  // Covers: task:11
+  it('refuses an unowned installation collision without publishing or writing through its target', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    const common = (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+    const installRoot = join(common, 'ai-conductor', 'runtime-commit-guard');
+    await mkdir(installRoot, { recursive: true });
+    const collision = join(installRoot, 'unowned');
+    await writeFile(collision, 'do not replace\n');
+    expect(await runRegister(root)).toBe(1);
+    expect(await readFile(collision, 'utf8')).toBe('do not replace\n');
+    await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+
+  });
+
+  // Covers: task:12
+  it('rolls back a failed registry publication while preserving a concurrent hook-path edit', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const original = join(root, 'original-hooks');
+    await mkdir(original);
+    await git(root, ['config', 'core.hooksPath', original]);
+
+    const concurrent = join(root, 'concurrent-hooks');
+    expect(await runRegister(root, {
+      upsertProject: async () => {
+        await git(root, ['config', 'core.hooksPath', concurrent]);
+        throw new Error('simulated registry publication failure; retry registration');
+      },
+    })).toBe(1);
+    expect((await git(root, ['config', '--get', 'core.hooksPath'])).trim()).toBe(concurrent);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
   });
 
   // Covers: task:13
-  it('installs the same protection for a newly scaffolded consumer before recording it', async () => {
+  it('keeps created provenance through upgrade registration and protects created and registered consumers exactly once', async () => {
     const parent = await mkdtemp(join(tmpdir(), 'registration-create-'));
     roots.push(parent);
     registries.push(process.env.AI_CONDUCTOR_REGISTRY);
@@ -163,8 +391,25 @@ describe('registration runtime hooks', () => {
     await git(consumer, ['config', 'user.email', 'created-hook@example.test']);
     await git(consumer, ['config', 'user.name', 'Created hook']);
     expect(await rejectedCommit(consumer)).toContain('.pipeline/task-status.json');
-    const records = JSON.parse(await readFile(process.env.AI_CONDUCTOR_REGISTRY!, 'utf8')) as unknown[];
+    expect(await runRegister(consumer)).toBe(0);
+    const records = JSON.parse(await readFile(process.env.AI_CONDUCTOR_REGISTRY!, 'utf8')) as Array<{ status: string }>;
     expect(records).toHaveLength(1);
+    expect(records[0]?.status).toBe('created');
+
+    const registered = join(parent, 'registered');
+    await mkdir(registered);
+    await git(registered, ['init', '-q', '-b', 'main']);
+    await git(registered, ['config', 'user.email', 'registered-hook@example.test']);
+    await git(registered, ['config', 'user.name', 'Registered hook']);
+    await writeFile(join(registered, 'README.md'), 'base\n');
+    await git(registered, ['add', 'README.md']);
+    await git(registered, ['commit', '-qm', 'base']);
+    expect(await runRegister(registered)).toBe(0);
+    expect(await runRegister(registered)).toBe(0);
+    expect(await rejectedCommit(registered)).toContain('.pipeline/task-status.json');
+    const both = JSON.parse(await readFile(process.env.AI_CONDUCTOR_REGISTRY!, 'utf8')) as Array<{ status: string }>;
+    expect(both).toHaveLength(2);
+    expect(both.filter((record) => record.status === 'registered')).toHaveLength(1);
   });
 
   // Covers: task:13
@@ -174,6 +419,10 @@ describe('registration runtime hooks', () => {
     registries.push(process.env.AI_CONDUCTOR_REGISTRY);
     const registry = join(parent, 'registry.json');
     process.env.AI_CONDUCTOR_REGISTRY = registry;
+    const unrelated = join(parent, 'unrelated');
+    await mkdir(unrelated);
+    await git(unrelated, ['init', '-q', '-b', 'main']);
+    const unrelatedConfig = await readFile(join(unrelated, '.git', 'config'), 'utf8');
     const previous = process.cwd();
     process.chdir(parent);
     try {
@@ -188,5 +437,6 @@ describe('registration runtime hooks', () => {
     }
     await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readFile(join(parent, 'nonempty', 'keep.txt'), 'utf8')).toBe('keep\n');
+    expect(await readFile(join(unrelated, '.git', 'config'), 'utf8')).toBe(unrelatedConfig);
   });
 });

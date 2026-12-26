@@ -85,7 +85,14 @@ async function discoverRemote(dir: string): Promise<string | undefined> {
 }
 
 // `conduct register [path]` — returns the process exit code.
-export async function runRegister(pathArg?: string): Promise<number> {
+export async function runRegister(
+  pathArg?: string,
+  opts: {
+    /** Test seams keep storage-failure coverage independent of host permissions. */
+    adoptRuntimeCommitGuard?: (checkout: string) => Promise<RuntimeCommitGuardActivation>;
+    upsertProject?: (path: string, record: ProjectRecord) => Promise<ProjectRecord[]>;
+  } = {},
+): Promise<number> {
   const target = pathArg ?? process.cwd();
   const abs = isAbsolute(target) ? target : resolvePath(process.cwd(), target);
 
@@ -120,8 +127,8 @@ export async function runRegister(pathArg?: string): Promise<number> {
   try {
     // Admission is intentionally before publication: a registry success is a
     // promise that normal local commits are already protected.
-    activation = await installRuntimeCommitGuard(abs);
-    await upsertProject(registryPath(), record);
+    activation = await (opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard)(abs);
+    await (opts.upsertProject ?? upsertProject)(registryPath(), record);
   } catch (e) {
     await activation?.rollback();
     console.error(

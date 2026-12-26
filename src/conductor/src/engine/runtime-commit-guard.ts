@@ -1,8 +1,9 @@
 import { execa } from 'execa';
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { RUNTIME_PATH_GUARD } from './git-hook-assets.js';
+import { writeGitHooksAndWire } from './worktree-prepare.js';
 
 /**
  * Pure description of the hook directory Git will use in one checkout.
@@ -91,6 +92,7 @@ export function classifyRuntimeCommitGuardDestination(
  * becoming an engine-prepared worktree.
  */
 const INSTALL_DIRECTORY = join('ai-conductor', 'runtime-commit-guard');
+const OWNERSHIP_MARKER = '.owned-by-ai-conductor-runtime-guard';
 const HOOK_NAMES = [
   'applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit',
   'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit',
@@ -249,6 +251,13 @@ export async function adoptRuntimeCommitGuard(checkout: string): Promise<Runtime
 
   const changes: ChangedConfig[] = [];
   try {
+    const entries = await readdir(installRoot);
+    const ownsInstallation = entries.includes(OWNERSHIP_MARKER);
+    const foreignEntries = entries.filter((entry) => entry !== OWNERSHIP_MARKER && entry !== 'activation.lock');
+    if (!ownsInstallation && foreignEntries.length > 0) {
+      throw new Error(`unowned collision at ${installRoot}; remove or relocate ${foreignEntries[0]} before retrying registration`);
+    }
+    await atomicWrite(join(installRoot, OWNERSHIP_MARKER), 'owned\n', 0o600);
     const mainRoot = installRoot;
     const configuredLocal = await gitOptional(checkout, ['config', '--local', '--get', 'core.hooksPath']);
     const effective = await gitOptional(checkout, ['config', '--get', 'core.hooksPath']);
@@ -272,7 +281,14 @@ export async function adoptRuntimeCommitGuard(checkout: string): Promise<Runtime
     for (const worktree of await parseWorktrees(checkout)) {
       if (resolve(worktree) === resolve(checkout)) continue;
       const explicit = await gitOptional(worktree, ['config', '--worktree', '--get', 'core.hooksPath']);
-      if (explicit === null || explicit === '' || isPreparedHooksPath(explicit)) continue;
+      if (explicit === null || explicit === '') continue;
+      // A prepared worktree owns its worktree-specific hook path.  It must
+      // retain that path rather than inherit the ordinary wrapper, but an
+      // admission is also the refresh point for its generated hook assets.
+      if (isPreparedHooksPath(explicit)) {
+        await writeGitHooksAndWire(worktree);
+        continue;
+      }
       const root = worktreeInstallRoot(installRoot, worktree);
       const hooks = join(root, 'hooks');
       let delegate = explicit;
