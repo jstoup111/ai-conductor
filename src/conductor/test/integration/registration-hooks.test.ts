@@ -83,6 +83,9 @@ describe('registration runtime hooks', () => {
     await writeFile(join(root, '.pipeline', 'task-status.json'), '{}\n');
 
     expect(await runRegister(root)).toBe(0);
+    // A repeat must retain the project path in data rather than treating the
+    // first wrapper as the next delegate (which would nest or double-run it).
+    expect(await runRegister(root)).toBe(0);
     await writeFile(join(root, 'allowed.txt'), 'allowed\n');
     await git(root, ['add', 'allowed.txt']);
     try {
