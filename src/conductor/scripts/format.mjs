@@ -13,6 +13,8 @@ const build = arguments_.includes('--build');
 const baseArgument = arguments_.indexOf('--base');
 const base = baseArgument === -1 ? 'origin/main' : arguments_[baseArgument + 1];
 
+class ParserRejection extends Error {}
+
 function git(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 }
@@ -25,12 +27,12 @@ function lines(value) {
   return value === '' ? [] : value.split('\n').filter(Boolean);
 }
 
-function parserFor(root, path) {
+function parserFor(path, source) {
   if ((path.startsWith('src/conductor/') || path.startsWith('plugins/')) && /\.(?:ts|mts)$/.test(path))
     return 'typescript';
   if (path.endsWith('.sh')) return 'sh';
   if (!path.includes('.') || path.lastIndexOf('/') > path.lastIndexOf('.')) {
-    const firstLine = readFileSync(resolve(root, path), 'utf8').split(/\r?\n/, 1)[0];
+    const firstLine = source.split(/\r?\n/, 1)[0];
     if (/^#!.*\b(?:ba)?sh\b/.test(firstLine)) return 'sh';
   }
   return undefined;
@@ -97,16 +99,21 @@ async function formatFile(root, path, ignorePath, config) {
   const file = resolve(root, path);
   if (!lstatSync(file).isFile()) return undefined;
 
-  const parser = parserFor(root, path);
+  const source = readFileSync(file, 'utf8');
+  const parser = parserFor(path, source);
   if (!parser || (await prettier.getFileInfo(file, { ignorePath })).ignored) return undefined;
 
-  const source = readFileSync(file, 'utf8');
   const options = {
     ...(await prettier.resolveConfig(file, { config })),
     parser,
     plugins: [prettierPluginSh],
   };
-  return { file, source, formatted: await prettier.format(source, options) };
+  try {
+    return { file, source, formatted: await prettier.format(source, options) };
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new ParserRejection(error.message);
+    throw error;
+  }
 }
 
 async function main() {
@@ -135,8 +142,11 @@ async function main() {
         const result = await formatFile(root, path, ignorePath, config);
         if (result && result.formatted !== result.source) pendingWrites.push([result.file, result.formatted]);
       } catch (error) {
-        if (error instanceof SyntaxError) return;
-        throw error;
+        if (error instanceof ParserRejection) return;
+        const message = error instanceof Error ? error.message.split('\n', 1)[0] : String(error);
+        console.error(`format: file access failure: ${path}: ${message}`);
+        process.exitCode = 1;
+        return;
       }
     }
 
@@ -158,7 +168,8 @@ async function main() {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message.split('\n', 1)[0] : String(error);
-      console.log(`syntax error: ${path}: ${message}`);
+      const label = error instanceof ParserRejection ? 'syntax error' : 'file access failure';
+      console.log(`${label}: ${path}: ${message}`);
       failed = true;
     }
   }

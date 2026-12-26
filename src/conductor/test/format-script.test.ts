@@ -304,6 +304,34 @@ describe('format script write mode', () => {
     expect(check.stdout).toContain(`syntax error: src/conductor/src/${invalid}:`);
   });
 
+  // Covers: task:4, S3.2
+  it('reports a tracked file deleted from the worktree as an access failure in build modes', () => {
+    const repository = createRepository();
+    const base = git(repository, 'rev-parse', 'HEAD').trim();
+    const path = 'src/conductor/src/deleted.ts';
+    write(repository, path, 'export const deleted = "present";\n');
+    commit(repository, 'tracked formatter input');
+    rmSync(join(repository, path));
+    const env = { ...process.env, AI_CONDUCTOR_BUILD_BASE: base };
+
+    const writeResult = spawnSync(process.execPath, [FORMAT_SCRIPT, '--write', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+    const checkResult = spawnSync(process.execPath, [FORMAT_SCRIPT, '--check', '--build'], {
+      cwd: repository,
+      encoding: 'utf8',
+      env,
+    });
+
+    expect(writeResult.status).toBe(1);
+    expect(writeResult.stderr).toContain(`format: file access failure: ${path}:`);
+    expect(checkResult.status).toBe(1);
+    expect(checkResult.stdout).toContain(`file access failure: ${path}:`);
+    expect(checkResult.stdout).not.toContain(`syntax error: ${path}:`);
+  });
+
   it('skips tracked directory symlinks while formatting all regular files', () => {
     const repository = createRepository();
     write(repository, 'dir/.keep', 'fixture\n');

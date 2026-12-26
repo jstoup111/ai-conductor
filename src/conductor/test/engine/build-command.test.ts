@@ -676,6 +676,41 @@ describe('build command guard', () => {
     expect(launches).toEqual(['command:unchanged', 'command:unchanged']);
   });
 
+  // Covers: task:2, S1.2
+  it('rejects static-only HEAD drift without caching its validation pass', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'build-command-static-only-head-drift-'));
+    roots.push(root);
+    await initTestRepo(root);
+    await writeFile(join(root, 'base.txt'), 'base\n');
+    await execa('git', ['add', 'base.txt'], { cwd: root });
+    await execa('git', ['commit', '-m', 'base'], { cwd: root });
+    const output = join(root, '..', `build-command-static-only-${Date.now()}`);
+    roots.push(output);
+    const conductor = new Conductor({
+      stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
+      projectRoot: root,
+      events: new ConductorEventEmitter(),
+      stepRunner: { run: vi.fn(), runInteractive: vi.fn() },
+      config: {
+        test_suite: {
+          command: 'npm test',
+          pre_check: [
+            {
+              command: `printf static >> ${output}; test -f .static-only-drift || { touch .static-only-drift && git add .static-only-drift && git commit -m static-only-drift; }`,
+            },
+          ],
+        },
+      },
+    }) as unknown as { buildPreCheckMissReason(): Promise<string | null> };
+
+    await expect(conductor.buildPreCheckMissReason()).resolves.toContain(
+      'feature revision changed during static validation',
+    );
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(conductor.buildPreCheckMissReason()).resolves.toBeNull();
+    await expect(readFile(output, 'utf8')).resolves.toBe('staticstatic');
+  });
+
   // Covers: S4.2, S4.3
   it('releases a no-op but retains authority for unauthorized edits', async () => {
     const root = await mkdtemp(join(tmpdir(), 'build-command-edits-'));

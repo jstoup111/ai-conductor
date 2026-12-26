@@ -60,100 +60,81 @@ async function featureRepo(extraBaseFiles: readonly string[] = []) {
   return root;
 }
 
+async function stackedFormatFixture(slug: string) {
+  const root = await mkdtemp(join(tmpdir(), 'build-command-stacked-format-'));
+  roots.push(root);
+  await initTestRepo(root);
+  await writeFile(join(root, 'base.txt'), 'base\n');
+  await execa('git', ['add', 'base.txt'], { cwd: root });
+  await execa('git', ['commit', '-m', 'base'], { cwd: root });
+  const base = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+  await execa('git', ['remote', 'add', 'origin', root], { cwd: root });
+  await execa('git', ['update-ref', 'refs/remotes/origin/main', base], { cwd: root });
+  await execa('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: root });
+  const inherited = join(root, 'src', 'conductor', 'src', 'inherited.ts');
+  const owned = join(root, 'src', 'conductor', 'src', 'owned.ts');
+  await writeFile(join(root, '.prettierrc.json'), '{}\n');
+  await mkdir(dirname(inherited), { recursive: true });
+  await writeFile(inherited, 'export const inherited={value:1}\n');
+  await execa('git', ['add', '.'], { cwd: root });
+  await execa('git', ['commit', '-m', 'parent noncanonical file'], { cwd: root });
+  const parent = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+  await execa('git', ['update-ref', `refs/conductor/${slug}/closed/c1`, parent], { cwd: root });
+  await execa('git', ['branch', `feat/c1/${slug}`, parent], { cwd: root });
+  await execa('git', ['checkout', '-b', `feat/c2/${slug}`], { cwd: root });
+  await writeFile(owned, 'export const owned={value:1}\n');
+  await execa('git', ['add', 'src/conductor/src/owned.ts'], { cwd: root });
+  await execa('git', ['commit', '-m', 'child format candidate'], { cwd: root });
+  const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
+  const options = {
+    projectRoot: root,
+    guardPath: join(root, '.git', 'command-guard.json'),
+    slug,
+    child: 2,
+    expectedBase: parent,
+    entries: [{ name: 'format-before-build', command: 'format', timeoutSeconds: 30, commit: true }],
+    runner: async (_command: string, execution: { env: NodeJS.ProcessEnv }) => {
+      const result = await execa(process.execPath, [formatScript, '--write', '--build'], {
+        cwd: root,
+        env: execution.env,
+      });
+      return { exitCode: 0 as const, stdout: result.stdout, stderr: result.stderr };
+    },
+  };
+  return { root, inherited, owned, parent, before, options };
+}
+
+async function assertStackedFormatting(fixture: Awaited<ReturnType<typeof stackedFormatFixture>>) {
+  await expect(runBuildCommands(fixture.options)).resolves.toBeNull();
+  const corrected = (await execa('git', ['rev-parse', 'HEAD'], { cwd: fixture.root })).stdout;
+  expect(corrected).not.toBe(fixture.before);
+  await expect(readFile(fixture.inherited, 'utf8')).resolves.toBe('export const inherited={value:1}\n');
+  await expect(readFile(fixture.owned, 'utf8')).resolves.toBe('export const owned = { value: 1 };\n');
+  await expect(
+    execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: fixture.root }),
+  ).resolves.toMatchObject({
+    stdout: 'src/conductor/src/owned.ts',
+  });
+  await expect(runBuildCommands(fixture.options)).resolves.toBeNull();
+  await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: fixture.root })).resolves.toMatchObject({
+    stdout: corrected,
+  });
+  await expect(execa('git', ['status', '--porcelain'], { cwd: fixture.root })).resolves.toMatchObject({ stdout: '' });
+}
+
 describe('build command scope', () => {
   // Covers: task:6, S2.1
   it('commits one guarded build-format correction and remains clean on repeat', async () => {
-    const root = await featureRepo();
-    const inherited = join(root, 'src', 'conductor', 'src', 'inherited.ts');
-    const owned = join(root, 'src', 'conductor', 'src', 'owned.ts');
-    await writeFile(join(root, '.prettierrc.json'), '{}\n');
-    await mkdir(dirname(owned), { recursive: true });
-    await writeFile(inherited, 'export const inherited={value:1}\n');
-    await execa('git', ['add', '.prettierrc.json', 'src/conductor/src/inherited.ts'], { cwd: root });
-    await execa('git', ['commit', '-m', 'add inherited format candidate'], { cwd: root });
-    const parent = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    await execa('git', ['update-ref', 'refs/conductor/feature/closed/c1', parent], { cwd: root });
-    await execa('git', ['branch', 'feat/c1/feature', parent], { cwd: root });
-    await writeFile(owned, 'export const owned={value:1}\n');
-    await execa('git', ['add', 'src/conductor/src/owned.ts'], { cwd: root });
-    await execa('git', ['commit', '-m', 'add owned format candidate'], { cwd: root });
-    const before = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    const base = parent;
-    expect((await execa('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: root })).stdout).not.toBe(base);
-    const options = {
-      projectRoot: root,
-      guardPath: join(root, '.git', 'command-guard.json'),
-      slug: 'feature',
-      child: 2,
-      expectedBase: base,
-      entries: [{ name: 'format-before-build', command: 'format', timeoutSeconds: 30, commit: true }],
-      runner: async (_command: string, execution: { env: NodeJS.ProcessEnv }) => {
-        const result = await execa(process.execPath, [formatScript, '--write', '--build'], {
-          cwd: root,
-          env: execution.env,
-        });
-        return { exitCode: 0 as const, stdout: result.stdout, stderr: result.stderr };
-      },
-    };
-
-    await expect(runBuildCommands(options)).resolves.toBeNull();
-    const corrected = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    expect(corrected).not.toBe(before);
-    await expect(readFile(inherited, 'utf8')).resolves.toBe('export const inherited={value:1}\n');
-    await expect(readFile(owned, 'utf8')).resolves.toBe('export const owned = { value: 1 };\n');
-    await expect(execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: root })).resolves.toMatchObject({
-      stdout: 'src/conductor/src/owned.ts',
-    });
-    await expect(runBuildCommands(options)).resolves.toBeNull();
-    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: corrected });
-    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+    const fixture = await stackedFormatFixture('feature');
+    expect((await execa('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: fixture.root })).stdout).not.toBe(
+      fixture.parent,
+    );
+    await assertStackedFormatting(fixture);
   });
 
   // Covers: task:6, S2.2
   it('formats only the child-owned build diff when a stacked parent has inherited noncanonical bytes', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'build-command-stacked-format-'));
-    roots.push(root);
-    await initTestRepo(root);
-    const inherited = join(root, 'src', 'conductor', 'src', 'inherited.ts');
-    const child = join(root, 'src', 'conductor', 'src', 'child.ts');
-    await writeFile(join(root, '.prettierrc.json'), '{}\n');
-    await mkdir(dirname(inherited), { recursive: true });
-    await writeFile(inherited, 'export const inherited={value:1}\n');
-    await execa('git', ['add', '.'], { cwd: root });
-    await execa('git', ['commit', '-m', 'parent noncanonical file'], { cwd: root });
-    const parent = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    await execa('git', ['update-ref', 'refs/conductor/demo/closed/c1', parent], { cwd: root });
-    await execa('git', ['branch', 'feat/c1/demo', parent], { cwd: root });
-    await execa('git', ['checkout', '-b', 'feat/c2/demo'], { cwd: root });
-    await writeFile(child, 'export const child={value:2}\n');
-    await execa('git', ['add', 'src/conductor/src/child.ts'], { cwd: root });
-    await execa('git', ['commit', '-m', 'child format candidate'], { cwd: root });
-    const options = {
-      projectRoot: root,
-      guardPath: join(root, '.git', 'command-guard.json'),
-      slug: 'demo',
-      child: 2,
-      expectedBase: parent,
-      entries: [{ name: 'format-before-build', command: 'format', timeoutSeconds: 30, commit: true }],
-      runner: async (_command: string, execution: { env: NodeJS.ProcessEnv }) => {
-        const result = await execa(process.execPath, [formatScript, '--write', '--build'], {
-          cwd: root,
-          env: execution.env,
-        });
-        return { exitCode: 0 as const, stdout: result.stdout, stderr: result.stderr };
-      },
-    };
-
-    await expect(runBuildCommands(options)).resolves.toBeNull();
-    await expect(readFile(inherited, 'utf8')).resolves.toBe('export const inherited={value:1}\n');
-    await expect(readFile(child, 'utf8')).resolves.toBe('export const child = { value: 2 };\n');
-    await expect(execa('git', ['show', '--format=', '--name-only', 'HEAD'], { cwd: root })).resolves.toMatchObject({
-      stdout: 'src/conductor/src/child.ts',
-    });
-    const corrected = (await execa('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout;
-    await expect(runBuildCommands(options)).resolves.toBeNull();
-    await expect(execa('git', ['rev-parse', 'HEAD'], { cwd: root })).resolves.toMatchObject({ stdout: corrected });
-    await expect(execa('git', ['status', '--porcelain'], { cwd: root })).resolves.toMatchObject({ stdout: '' });
+    await assertStackedFormatting(await stackedFormatFixture('demo'));
   });
 
   it('Resolve feature scope', async () => {
