@@ -1312,38 +1312,47 @@ async function rollbackRuntimeGuardActivation(
   release: () => Promise<void>,
 ): Promise<Error | undefined> {
   const failures: string[] = [];
+  const unrestoredConfigurations: RuntimeGuardChangedConfig[] = [];
   for (const change of changes.slice().reverse()) {
     try {
       await restoreRuntimeGuardConfig(change);
     } catch (error) {
       failures.push(error instanceof Error ? error.message : String(error));
+      unrestoredConfigurations.push(change);
     }
   }
-  // A failed configuration restore may still point Git at these wrappers.
-  // Preserve them for a safe retry rather than turning an incomplete rollback
-  // into a broken hook path.
-  if (failures.length === 0) {
-    for (const asset of assets.slice().reverse()) {
-      try {
-        await rejectRuntimeGuardSymlinkTarget(asset.root, asset.path);
-        const current = await runtimeGuardAssetSnapshot(asset.path);
-        if (
-          current === undefined ||
-          current.mode !== asset.after.mode ||
-          !current.contents.equals(asset.after.contents)
-        )
-          continue;
-        if (asset.before === undefined) {
-          await rejectRuntimeGuardSymlinkPath(asset.root, asset.path);
-          await rm(asset.path);
-        } else {
-          await atomicRuntimeGuardWrite(asset.root, asset.path, asset.before.contents, asset.before.mode);
-        }
-      } catch (error) {
-        failures.push(
-          `could not restore runtime guard asset ${asset.path}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+  for (const asset of assets.slice().reverse()) {
+    const stillReferencedBy = unrestoredConfigurations.find((change) => {
+      const hooks = resolve(change.after);
+      const installationRoot = dirname(hooks);
+      const assetPath = resolve(asset.path);
+      return assetPath === join(installationRoot, 'original-hooks-path') || assetPath.startsWith(hooks + sep);
+    });
+    if (stillReferencedBy !== undefined) {
+      failures.push(
+        `could not restore runtime guard asset ${asset.path}: configuration recovery still references ${stillReferencedBy.after}`,
+      );
+      continue;
+    }
+    try {
+      await rejectRuntimeGuardSymlinkTarget(asset.root, asset.path);
+      const current = await runtimeGuardAssetSnapshot(asset.path);
+      if (
+        current === undefined ||
+        current.mode !== asset.after.mode ||
+        !current.contents.equals(asset.after.contents)
+      )
+        continue;
+      if (asset.before === undefined) {
+        await rejectRuntimeGuardSymlinkPath(asset.root, asset.path);
+        await rm(asset.path);
+      } else {
+        await atomicRuntimeGuardWrite(asset.root, asset.path, asset.before.contents, asset.before.mode);
       }
+    } catch (error) {
+      failures.push(
+        `could not restore runtime guard asset ${asset.path}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
   try {

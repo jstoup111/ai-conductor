@@ -930,6 +930,80 @@ describe('registration runtime hooks', () => {
   });
 
   // Covers: task:rem-as-built-rem-reversible-asset-refresh
+  it('restores prepared hooks when an unrelated configuration restore fails', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const prepared = join(root, 'prepared-config-restore-failure');
+    await git(root, ['worktree', 'add', '-q', '-b', 'prepared-config-restore-failure', prepared]);
+    await writeGitHooksAndWire(prepared);
+    const hooks = join(prepared, '.pipeline', 'git-hooks');
+    const hookPaths = ['pre-commit', 'prepare-commit-msg', 'commit-msg'].map((name) => join(hooks, name));
+    for (const path of hookPaths) await writeFile(path, `# original ${path}\n`, { mode: 0o700 });
+    const before = await Promise.all(hookPaths.map(assetState));
+
+    const shim = join(root, 'failing-config-restore');
+    const realGit = (await execFile('sh', ['-c', 'command -v git'])).stdout.trim();
+    await mkdir(shim);
+    await writeFile(
+      join(shim, 'git'),
+      [
+        '#!/bin/sh',
+        'case "$*" in',
+        '  *"--unset-all core.hooksPath"*) echo "injected configuration restore failure" >&2; exit 75 ;;',
+        'esac',
+        `exec ${JSON.stringify(realGit)} "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const originalPath = process.env.PATH;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(
+        await runRegister(root, {
+          upsertProject: async () => {
+            process.env.PATH = `${shim}:${originalPath ?? ''}`;
+            throw new Error('registry publication failure');
+          },
+        }),
+      ).toBe(1);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('injected configuration restore failure'));
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+      errors.mockRestore();
+    }
+    await expect(Promise.all(hookPaths.map(assetState))).resolves.toEqual(before);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
+  it('restores existing ordinary wrapper bytes and modes when repeat adoption publication fails', async () => {
+    const root = await fixture();
+    expect(await runRegister(root)).toBe(0);
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const common = (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+    const installRoot = join(common, 'ai-conductor', 'runtime-commit-guard');
+    const hooks = join(installRoot, 'hooks');
+    const wrapperPaths = [join(installRoot, 'original-hooks-path'), ...(await readdir(hooks)).map((name) => join(hooks, name))];
+    const before = await Promise.all(wrapperPaths.map(assetState));
+
+    expect(
+      await runRegister(root, {
+        upsertProject: async () => {
+          throw new Error('repeat registry publication failure');
+        },
+      }),
+    ).toBe(1);
+    await expect(Promise.all(wrapperPaths.map(assetState))).resolves.toEqual(before);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
   it.each(['hook-file', 'hook-directory'] as const)(
     'refuses a symlinked prepared %s without writing through its target',
     async (kind) => {
@@ -1082,6 +1156,7 @@ describe('registration runtime hooks', () => {
       expect(String(message)).toContain('runtime guard recovery incomplete');
       expect(String(message)).toContain('injected restore failure');
       expect(String(message)).toContain('injected unset failure');
+      expect(String(message)).toContain('could not restore runtime guard asset');
     } finally {
       if (originalPath === undefined) delete process.env.PATH;
       else process.env.PATH = originalPath;
