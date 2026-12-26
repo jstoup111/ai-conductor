@@ -561,14 +561,16 @@ test_suite:
 
 **Execution.** At BUILD's pre-check point (every task resolved and the tree clean, or the
 retries-exhausted escape), BUILD runs the commands serially in declaration order from the project
-root, then `test_suite.pre_check`. Both are skipped when they already passed at the current HEAD in
-this conductor process.
+root, then `test_suite.pre_check`. Both are skipped when they already passed in this conductor process
+at the current HEAD, for the same stacked child and comparison commit.
 
-Every configured BUILD command and its following `test_suite.pre_check` receive
-`AI_CONDUCTOR_BUILD_BASE`, set to the verified feature comparison commit (or the active stacked
-child's parent). This value overrides any inherited value for that child process only; it does not
-modify the conductor's environment. Commands that do not opt into the variable retain their
-existing behavior.
+**Comparison commit.** Each BUILD command, and each `test_suite.pre_check` entry that follows, receives
+`AI_CONDUCTOR_BUILD_BASE`: the full SHA of the feature's comparison base (the child base for a stacked
+child). It overrides any inherited value for that process only. Commands may ignore it.
+
+BUILD re-resolves the comparison commit after the commands and again after the pre-check. If it changed
+or cannot be resolved, the result is discarded and returned to the builder as a pre-check miss. A HEAD
+that moves while the pre-check runs is also a miss, with or without BUILD commands.
 
 For each command BUILD:
 
@@ -583,7 +585,8 @@ For each command BUILD:
 | Result | Outcome | Guard |
 | --- | --- | --- |
 | Command fails or times out and leaves the tree clean | `failed`; the reason and a 40-line output tail return to the builder as a pre-check miss | released |
-| Tree clean, branch and HEAD unchanged | `unchanged`; the next command runs | released |
+| Tree clean; branch, HEAD, and comparison commit unchanged | `unchanged`; the next command runs | released |
+| Tree clean, but the comparison commit changed or cannot be resolved | `failed` — `feature scope changed during command execution` or `feature scope is indeterminate` | released |
 | Tree changed and `commit: false` | `failed` — `command edited files without commit permission` | **retained** |
 | Tree changed, `commit: true`, and every edit is an in-place content change to a regular file inside the frozen scope | `committed` as `chore(build): apply <name>`; the next command runs | released |
 | Any other edit — untracked, staged, deleted, renamed, or mode-changed paths; `.pipeline/`; protected artifacts; paths outside the frozen scope — or a branch, HEAD, or scope change | `failed` | **retained** |
@@ -748,7 +751,7 @@ The project-owned aggregate verification command run by the pre-SHIP `test_suite
 | `test_suite.commands[].timeout_seconds` | number | No | Finite and `> 0`. Overrides `test_suite.timeout_seconds` for that entry. | shared setting, then 1800 s |
 | `test_suite.scoped_command` | string | No | Non-empty after trim and must contain `{selectors}`. `ai-conductor scoped-run <selectors...>` replaces that placeholder with the selected tests; it never falls back to `command`. (`config.ts:1223-1236`) | none; scoped runs are unavailable |
 | `test_suite.changed_command` | string | No | Non-empty after trim and must contain `{base}`, which is replaced with the merge-base SHA against `origin/<default>`. Used only by `verification.mode: changed`. | none |
-| `test_suite.pre_check` | object[] | No | Non-empty ordered list in the `test_suite.commands` entry shape (`command`, optional `working_directory` and `timeout_seconds`; unknown keys rejected). BUILD runs it after every task is resolved and the tree is clean, and at its retries-exhausted escape, after any [BUILD commands](#build-commands); entries run serially and, by default, stop at the first failure, which returns the command and its output tail to the builder and withholds `build_review`. When BUILD commands are configured, every pre-check entry receives the same verified `AI_CONDUCTOR_BUILD_BASE` as those commands. A PASS is reused for the same HEAD. It writes no aggregate evidence and never satisfies `test_suite`. | none; BUILD runs no pre-check |
+| `test_suite.pre_check` | object[] | No | Non-empty ordered list in the `test_suite.commands` entry shape (`command`, optional `working_directory` and `timeout_seconds`; unknown keys rejected). BUILD runs it after every task is resolved and the tree is clean, and at its retries-exhausted escape, after any [BUILD commands](#build-commands); entries run serially and, by default, stop at the first failure, which returns the command and its output tail to the builder and withholds `build_review`. When BUILD commands are configured, every pre-check entry receives the same verified `AI_CONDUCTOR_BUILD_BASE` as those commands. A PASS is reused for the same HEAD, stacked child, and comparison commit. It writes no aggregate evidence and never satisfies `test_suite`. | none; BUILD runs no pre-check |
 | `test_suite.pre_check_report_all` | boolean | No | When `true`, requires one to eight `test_suite.pre_check` entries whose `command` strings total at most 1024 UTF-8 bytes. BUILD then runs every entry serially even after a failure and returns one miss listing each failed entry in declaration order: its 1-based position, command, failure category (`nonzero_exit`, `timeout`, `signal`, `unlaunchable`, `internal_error`), and output tail truncated to its last 256 UTF-8 bytes. An entry whose working directory cannot be resolved is reported as `unlaunchable` with tail `unavailable`, and later entries still run. | `false`; first failure stops the pre-check |
 | `test_suite.working_directory` | string | No | Must be relative and resolve inside the project root. Absolute paths, `..` escapes, and symlinks whose realpath escapes the root are hard errors. Applies to scalar aggregate and scoped commands, and is the shared fallback for list entries; `ai-conductor scoped-run` rebases project-root-relative selectors onto it. | project root |
 | `test_suite.timeout_seconds` | number | No | Finite and `> 0`. Shared fallback for list entries. | 1800 s (`DEFAULT_FULL_SUITE_TIMEOUT_MS`, `src/conductor/src/engine/full-suite-executor.ts`) |

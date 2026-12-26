@@ -208,16 +208,6 @@ rebase → maintain-documentation → release-disposition → finish
 
 With no config, that tail is `rebase → finish`.
 
-### Guarded formatting during BUILD
-
-This repository also configures `format-before-build` at `before_build_pre_check`.
-It runs `npm run format -- --build` through the guarded command path, so it receives
-the verified `AI_CONDUCTOR_BUILD_BASE` comparison and may commit only formatting changes
-owned by the current feature. The matching format pre-check uses `--build` as well. A
-parse error defers the optional correction without changing files; the read-only format
-check then reports it alongside the independent type checks. Manual formatter commands
-retain their normal selection behavior.
-
 The step is `gating`, so a failure HALTs an auto-mode run rather than being skipped. Its completion
 is proven by `completion_artifact: .pipeline/maintain-documentation-pass`, checked fail-closed:
 
@@ -237,6 +227,26 @@ The skill lives at `.agents/skills/maintain-documentation/SKILL.md` and is symli
 `.claude/skills/maintain-documentation`. A repository-local test asserts the two are byte-identical
 and that the configured tail is exactly
 `rebase → maintain-documentation → release-disposition → finish`.
+
+### Guarded formatting during BUILD
+
+This repo also declares one [BUILD command](../reference/configuration.md#build-commands),
+`format-before-build`, which runs before the static pre-check and does not change the step sequence:
+
+```yaml
+steps:
+  format-before-build:
+    at: before_build_pre_check
+    command: cd src/conductor && npm run format --silent -- --build
+    commit: true
+```
+
+It formats only files the current feature changed and commits any correction. If one of those files
+does not parse, it writes nothing and succeeds; the pre-check then reports the syntax error.
+
+The pre-check runs the format check (also with `--build`), `typecheck`, and `typecheck:test` as
+separate entries. `test_suite.pre_check_report_all: true` returns every failure to the builder at
+once. See [Formatter](../contributing/testing.md#formatter) for what `--build` selects.
 
 ## The live boundary
 

@@ -208,6 +208,11 @@ untracked. Deleted paths and non-regular files are skipped. `<base>` defaults to
 override it with `-- --base <ref>`. An unresolvable base exits 1 before any file is read. `-- --all`
 takes every tracked file instead.
 
+`-- --build` is the mode BUILD uses, with either script. It takes only files committed between
+`AI_CONDUCTOR_BUILD_BASE` and HEAD, and exits 1 unless that variable is the full SHA of an ancestor of
+HEAD. It cannot be combined with `--all` or `--base`. See
+[BUILD commands](../reference/configuration.md#build-commands).
+
 | In scope | Parser |
 | --- | --- |
 | `*.ts`, `*.mts` under `src/conductor/` or `plugins/` | `typescript` |
@@ -217,7 +222,9 @@ takes every tracked file instead.
 The root `.prettierignore` excludes test fixtures, `node_modules/`, `src/conductor/dist*/`, and all
 `*.md`, `*.json`, `*.yml`, and `*.yaml` files. Style lives in the root `.prettierrc.json`: 120 columns,
 two-space indent, single quotes, trailing commas, LF. A file that fails to parse prints
-`syntax error: <path>: <message>`, keeps its bytes, and fails the run.
+`syntax error: <path>: <message>`, keeps its bytes, and fails the run. The exception is
+`npm run format -- --build`: a parse failure there writes no files, prints nothing, and exits 0,
+leaving `format:check` to report it.
 
 `prettier` and `prettier-plugin-sh` are exact-pinned in `src/conductor/package.json`, so CI and local
 runs format identically. The check runs in CI's `format` job and leads both `test_suite` commands.
