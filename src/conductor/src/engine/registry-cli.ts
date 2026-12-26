@@ -109,6 +109,7 @@ export async function runRegister(
     // promise that normal local commits are already protected.
     activation = await (opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard)(abs);
     await (opts.upsertProject ?? upsertProject)(registryPath(), record);
+    await activation.release();
   } catch (e) {
     await activation?.rollback();
     console.error(
@@ -393,6 +394,7 @@ export async function runCreate(
   try {
     activation = await (opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard)(target);
     await upsertProject(registryPath(), record);
+    await activation.release();
   } catch (e) {
     await activation?.rollback();
     console.error(

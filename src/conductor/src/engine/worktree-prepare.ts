@@ -74,7 +74,12 @@ import type { ConductorEventEmitter } from './conductor-event-emitter.js';
 import type { ConductorEvent } from '../types/events.js';
 import { refreshWorktreeCoAuthor } from './bot-co-author.js';
 import { resolveSkillName } from './skill-names.js';
-import type { RuntimeCommitGuardActivation } from './runtime-commit-guard.js';
+import {
+  classifyRuntimeCommitGuardDestination,
+  type OwnedRuntimeCommitGuardInstallation,
+  type RuntimeCommitGuardActivation,
+  type RuntimeCommitGuardScope,
+} from './runtime-commit-guard.js';
 
 /** Conventional, project-supplied setup entrypoint run before a feature build. */
 export const SETUP_SCRIPT = join('bin', 'setup');
@@ -663,6 +668,7 @@ async function writeGitHooks(
 ): Promise<void> {
   const hooksDir = join(worktreePath, '.pipeline', 'git-hooks');
   await mkdir(hooksDir, { recursive: true });
+  await writeFile(join(hooksDir, RUNTIME_GUARD_OWNERSHIP_MARKER), 'prepared\n', 'utf-8');
 
   const preCommitPath = join(hooksDir, 'pre-commit');
   await writeFile(
@@ -749,15 +755,26 @@ const RUNTIME_GUARD_HOOK_NAMES = [
   'prepare-commit-msg',
   'commit-msg',
   'post-commit',
+  'post-rewrite',
   'pre-rebase',
   'post-checkout',
   'post-merge',
+  'post-index-change',
   'pre-push',
   'pre-receive',
   'update',
+  'proc-receive',
   'post-receive',
+  'post-update',
   'reference-transaction',
   'push-to-checkout',
+  'pre-auto-gc',
+  'sendemail-validate',
+  'fsmonitor-watchman',
+  'p4-changelist',
+  'p4-prepare-changelist',
+  'p4-post-changelist',
+  'p4-pre-submit',
 ] as const;
 
 interface RuntimeGuardChangedConfig {
@@ -844,10 +861,6 @@ async function writeRuntimeGuardWrapperSet(root: string, originalHooksPath: stri
   );
 }
 
-function isRuntimeGuardPreparedHooksPath(path: string): boolean {
-  return /(?:^|\/)\.pipeline\/git-hooks\/?$/.test(path);
-}
-
 function runtimeGuardWorktreeInstallRoot(installRoot: string, checkout: string): string {
   const id = createHash('sha256').update(checkout).digest('hex').slice(0, 20);
   return join(installRoot, 'worktrees', id);
@@ -931,6 +944,36 @@ async function rememberedRuntimeGuardDelegate(root: string, hooks: string, messa
   }
 }
 
+async function ownedRuntimeGuardInstallation(
+  root: string,
+  kind: 'ordinary' | 'prepared',
+  ownershipRoot = root,
+): Promise<OwnedRuntimeCommitGuardInstallation | undefined> {
+  try {
+    await readFile(join(ownershipRoot, RUNTIME_GUARD_OWNERSHIP_MARKER), 'utf8');
+    const originalHooksPath =
+      kind === 'ordinary'
+        ? await rememberedRuntimeGuardDelegate(root, join(root, 'hooks'), 'owned hook configuration')
+        : null;
+    return { hooksPath: join(root, 'hooks'), kind, originalHooksPath };
+  } catch {
+    return undefined;
+  }
+}
+
+async function ownedPreparedRuntimeGuardInstallation(
+  checkout: string,
+  effectiveHooksPath: string,
+): Promise<OwnedRuntimeCommitGuardInstallation | undefined> {
+  const hooksPath = resolve(checkout, effectiveHooksPath);
+  try {
+    await readFile(join(hooksPath, RUNTIME_GUARD_OWNERSHIP_MARKER), 'utf8');
+    return { hooksPath, kind: 'prepared', originalHooksPath: null };
+  } catch {
+    return undefined;
+  }
+}
+
 function rejectRuntimeGuardRecursiveDelegate(
   checkout: string,
   delegate: string,
@@ -944,26 +987,91 @@ function rejectRuntimeGuardRecursiveDelegate(
   }
 }
 
+async function reconcileRuntimeGuardCheckout(
+  checkout: string,
+  commonGitDir: string,
+  installRoot: string,
+  changes: RuntimeGuardChangedConfig[],
+): Promise<string> {
+  const scopedEffective = await runtimeGuardGitOptional(checkout, [
+    'config',
+    '--show-scope',
+    '--get',
+    'core.hooksPath',
+  ]);
+  const scope: RuntimeCommitGuardScope = scopedEffective?.startsWith('worktree\t') ? 'worktree' : 'inherited';
+  const configured = await runtimeGuardGitOptional(checkout, [
+    'config',
+    `--${scope === 'worktree' ? 'worktree' : 'local'}`,
+    '--get',
+    'core.hooksPath',
+  ]);
+  const effective = (await runtimeGuardGitOptional(checkout, ['config', '--get', 'core.hooksPath'])) ?? '';
+  const worktreeRoot = runtimeGuardWorktreeInstallRoot(installRoot, checkout);
+  const ordinaryInstallations = await Promise.all([
+    Promise.all([ownedRuntimeGuardInstallation(installRoot, 'ordinary'), installRoot] as const),
+    Promise.all([ownedRuntimeGuardInstallation(worktreeRoot, 'ordinary', installRoot), worktreeRoot] as const),
+  ]);
+  const preparedInstallation = await ownedPreparedRuntimeGuardInstallation(checkout, effective);
+  const ownedInstallation =
+    preparedInstallation ??
+    ordinaryInstallations.find(
+      ([installation]) =>
+        installation !== undefined && resolve(checkout, installation.hooksPath) === resolve(checkout, effective),
+    )?.[0];
+  const destination = classifyRuntimeCommitGuardDestination({
+    commonGitDir,
+    explicitScope: scope,
+    effectiveHooksPath: effective,
+    worktree: {
+      checkoutRoot: checkout,
+      gitDir: await runtimeGuardGit(checkout, ['rev-parse', '--path-format=absolute', '--git-dir']),
+    },
+    ownedInstallation,
+  });
+  if (destination.kind === 'prepared') {
+    await writeGitHooksAndWire(checkout);
+    return destination.hooksPath;
+  }
+
+  const root =
+    ordinaryInstallations.find(
+      ([installation]) =>
+        installation !== undefined && resolve(checkout, installation.hooksPath) === resolve(checkout, effective),
+    )?.[1] ?? (scope === 'worktree' ? worktreeRoot : installRoot);
+  const hooks = join(root, 'hooks');
+  const delegate = destination.originalHooksPath ?? destination.hooksPath;
+  rejectRuntimeGuardRecursiveDelegate(checkout, delegate, hooks, installRoot, 'recursive hook destination');
+  await writeRuntimeGuardWrapperSet(root, delegate);
+  if (effective !== hooks) {
+    const configScope = scope === 'worktree' ? 'worktree' : 'local';
+    await runtimeGuardGit(checkout, ['config', `--${configScope}`, 'core.hooksPath', hooks]);
+    changes.push({ checkout, scope: configScope, before: configured, after: hooks });
+  }
+  return hooks;
+}
+
 async function reconcileRuntimeGuardPrimaryHooks(
   checkout: string,
   commonGitDir: string,
   installRoot: string,
   changes: RuntimeGuardChangedConfig[],
 ): Promise<string> {
-  const mainHooks = join(installRoot, 'hooks');
-  const configuredLocal = await runtimeGuardGitOptional(checkout, ['config', '--local', '--get', 'core.hooksPath']);
-  const effective = await runtimeGuardGitOptional(checkout, ['config', '--get', 'core.hooksPath']);
-  const original =
-    effective === mainHooks
-      ? await rememberedRuntimeGuardDelegate(installRoot, mainHooks, 'owned hook configuration')
-      : effective || join(commonGitDir, 'hooks');
-  rejectRuntimeGuardRecursiveDelegate(checkout, original, mainHooks, installRoot, 'recursive hook destination');
-  await writeRuntimeGuardWrapperSet(installRoot, original);
-  if (effective !== mainHooks) {
-    await runtimeGuardGit(checkout, ['config', '--local', 'core.hooksPath', mainHooks]);
-    changes.push({ checkout, scope: 'local', before: configuredLocal, after: mainHooks });
-  }
-  return mainHooks;
+  return reconcileRuntimeGuardCheckout(checkout, commonGitDir, installRoot, changes);
+}
+
+/*
+ * Kept as a named boundary while the primary and linked paths share the same
+ * classifier-backed reconciliation. This makes the primary's worktree scope
+ * observable and rollbackable instead of silently treating it as local.
+ */
+async function reconcileRuntimeGuardLinkedHooks(
+  checkout: string,
+  commonGitDir: string,
+  installRoot: string,
+  changes: RuntimeGuardChangedConfig[],
+): Promise<string> {
+  return reconcileRuntimeGuardCheckout(checkout, commonGitDir, installRoot, changes);
 }
 
 /** Reconcile ordinary commit protection before registry publication. */
@@ -972,44 +1080,39 @@ export async function adoptRuntimeCommitGuard(checkout: string): Promise<Runtime
   const installRoot = join(commonGitDir, RUNTIME_GUARD_INSTALL_DIRECTORY);
   const lock = await acquireRuntimeGuardActivationLock(installRoot);
   const changes: RuntimeGuardChangedConfig[] = [];
+  let released = false;
+  const release = async (): Promise<void> => {
+    if (released) return;
+    released = true;
+    // Publication has already succeeded when this is called by the registry
+    // boundary. Never turn a cleanup failure into a rollback of a published
+    // guard; a retained lock is conservative and the stale-lock recovery path
+    // remains available on the next registration.
+    await rm(lock, { recursive: true, force: true }).catch(() => undefined);
+  };
   try {
     await claimRuntimeGuardInstallation(installRoot);
-    const mainHooks = await reconcileRuntimeGuardPrimaryHooks(checkout, commonGitDir, installRoot, changes);
+    const selected = new Map<string, string>();
+    selected.set(
+      resolve(checkout),
+      await reconcileRuntimeGuardPrimaryHooks(checkout, commonGitDir, installRoot, changes),
+    );
     for (const worktree of await runtimeGuardWorktrees(checkout)) {
       if (resolve(worktree) === resolve(checkout)) continue;
-      const explicit = await runtimeGuardGitOptional(worktree, ['config', '--worktree', '--get', 'core.hooksPath']);
-      if (explicit === null || explicit === '') continue;
-      if (isRuntimeGuardPreparedHooksPath(explicit)) {
-        await writeGitHooksAndWire(worktree);
-        continue;
-      }
-      const root = runtimeGuardWorktreeInstallRoot(installRoot, worktree);
-      const hooks = join(root, 'hooks');
-      let delegate = explicit;
-      if (explicit === hooks) {
-        delegate = await rememberedRuntimeGuardDelegate(root, hooks, 'owned worktree hook configuration');
-      }
-      rejectRuntimeGuardRecursiveDelegate(
-        worktree,
-        delegate,
-        hooks,
-        installRoot,
-        'recursive worktree hook destination',
+      selected.set(
+        resolve(worktree),
+        await reconcileRuntimeGuardLinkedHooks(worktree, commonGitDir, installRoot, changes),
       );
-      await writeRuntimeGuardWrapperSet(root, delegate);
-      if (explicit !== hooks) {
-        await runtimeGuardGit(worktree, ['config', '--worktree', 'core.hooksPath', hooks]);
-        changes.push({ checkout: worktree, scope: 'worktree', before: explicit, after: hooks });
-      }
     }
-    const verified = await runtimeGuardGitOptional(checkout, ['config', '--get', 'core.hooksPath']);
-    if (verified !== mainHooks)
-      throw new Error(`hook activation did not take effect at ${checkout}; inspect core.hooksPath and retry`);
+    for (const [path, hooks] of selected) {
+      const verified = await runtimeGuardGitOptional(path, ['config', '--get', 'core.hooksPath']);
+      if (verified !== hooks)
+        throw new Error(`hook activation did not take effect at ${path}; inspect core.hooksPath and retry`);
+    }
   } catch (error) {
     await Promise.all(changes.reverse().map((change) => restoreRuntimeGuardConfig(change)));
+    await release();
     throw error;
-  } finally {
-    await rm(lock, { recursive: true, force: true });
   }
   return {
     rollback: async () => {
@@ -1019,7 +1122,9 @@ export async function adoptRuntimeCommitGuard(checkout: string): Promise<Runtime
           .reverse()
           .map((change) => restoreRuntimeGuardConfig(change)),
       );
+      await release();
     },
+    release,
   };
 }
 

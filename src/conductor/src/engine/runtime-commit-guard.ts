@@ -38,6 +38,8 @@ export interface RuntimeCommitGuardDestination {
 export interface RuntimeCommitGuardActivation {
   /** Reverts only configuration values still pointing to this activation. */
   rollback(): Promise<void>;
+  /** Releases exclusive activation ownership after registry publication. */
+  release(): Promise<void>;
 }
 
 /**

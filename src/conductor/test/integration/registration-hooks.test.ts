@@ -124,6 +124,78 @@ describe('registration runtime hooks', () => {
     expect(await git(root, ['config', '--get', 'core.hooksPath'])).not.toContain('.pipeline/git-hooks');
   });
 
+  // Covers: task:8, task:9
+  it('delegates standard post-rewrite and post-index-change hooks after registration', async () => {
+    const root = await fixture();
+    const hooks = join(root, 'standard-hooks');
+    const rewritten = join(root, 'rewritten');
+    const indexChanged = join(root, 'index-changed');
+    await mkdir(hooks);
+    await writeFile(
+      join(hooks, 'post-rewrite'),
+      `#!/usr/bin/env bash\nprintf rewrite > ${JSON.stringify(rewritten)}\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    await writeFile(
+      join(hooks, 'post-index-change'),
+      `#!/usr/bin/env bash\nprintf '%s' "$*" > ${JSON.stringify(indexChanged)}\n`,
+      { mode: 0o755 },
+    );
+    await git(root, ['config', 'core.hooksPath', hooks]);
+    expect(await runRegister(root)).toBe(0);
+
+    await writeFile(join(root, 'rewrite.txt'), 'rewrite\n');
+    await git(root, ['add', 'rewrite.txt']);
+    await git(root, ['commit', '-qm', 'rewrite']);
+    await git(root, ['commit', '--amend', '--no-edit']);
+    await git(root, ['update-index', '--add', 'README.md']);
+
+    expect(await readFile(rewritten, 'utf8')).toBe('rewrite');
+    expect(await readFile(indexChanged, 'utf8')).not.toBe('');
+  });
+
+  // Covers: task:6, task:8, task:12
+  it('reconciles a primary worktree-scoped hook path at worktree scope and delegates it', async () => {
+    const root = await fixture();
+    const hooks = join(root, 'primary-worktree-hooks');
+    const calls = join(root, 'primary-worktree-calls');
+    await mkdir(hooks);
+    await git(root, ['config', 'extensions.worktreeConfig', 'true']);
+    await git(root, ['config', '--worktree', 'core.hooksPath', hooks]);
+    await writeFile(join(hooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf called >> ${JSON.stringify(calls)}\n`, {
+      mode: 0o755,
+    });
+
+    expect(await runRegister(root)).toBe(0);
+    expect(await git(root, ['config', '--show-scope', '--get', 'core.hooksPath'])).toMatch(/^worktree\t/);
+    await allowedCommit(root, 'primary-worktree.txt');
+    expect(await readFile(calls, 'utf8')).toBe('called');
+    expect(await rejectedCommit(root)).toContain('.pipeline/task-status.json');
+  });
+
+  // Covers: task:6, task:8
+  it('does not mistake a project directory ending in .pipeline/git-hooks for prepared ownership', async () => {
+    const root = await fixture();
+    const linked = join(root, 'project-owned-linked');
+    await git(root, ['worktree', 'add', '-q', '-b', 'project-owned-linked', linked]);
+    const hooks = join(linked, 'project-owned.pipeline', 'git-hooks');
+    const calls = join(linked, 'project-owned-calls');
+    await mkdir(hooks, { recursive: true });
+    await writeFile(join(hooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf called > ${JSON.stringify(calls)}\n`, {
+      mode: 0o755,
+    });
+    const original = await readFile(join(hooks, 'pre-commit'));
+    await git(linked, ['config', 'extensions.worktreeConfig', 'true']);
+    await git(linked, ['config', '--worktree', 'core.hooksPath', hooks]);
+
+    expect(await runRegister(root)).toBe(0);
+    await allowedCommit(linked, 'project-owned.txt');
+    expect(await readFile(calls, 'utf8')).toBe('called');
+    expect(await readFile(join(hooks, 'pre-commit'))).toEqual(original);
+  });
+
   // Covers: task:7, task:9
   it('delegates executable project checks once, preserves their bytes and vetoes, and rechecks their staged changes', async () => {
     const root = await fixture();
@@ -162,16 +234,24 @@ describe('registration runtime hooks', () => {
     expect(await readFile(join(hooks, 'pre-commit'))).toEqual(original);
 
     await git(root, ['reset']);
-    await writeFile(join(hooks, 'pre-commit'), '#!/usr/bin/env bash\nexit 23\n', { mode: 0o755 });
+    await writeFile(
+      join(hooks, 'pre-commit'),
+      `#!/usr/bin/env bash\nprintf veto >> ${JSON.stringify(calls)}\nexit 23\n`,
+      { mode: 0o755 },
+    );
     await git(root, ['add', 'allowed.txt']);
+    const beforeVeto = (await git(root, ['rev-parse', 'HEAD'])).trim();
+    let vetoFailure: { code?: unknown } | undefined;
     try {
       await git(root, ['commit', '-m', 'project veto']);
-      throw new Error('expected project veto');
     } catch (error) {
-      // Git normalizes hook failures to a failed commit; the wrapper must not
-      // continue after the project veto.
-      expect((error as { code?: number }).code).not.toBe(0);
+      vetoFailure = error as { code?: unknown };
     }
+    expect(typeof vetoFailure?.code).toBe('number');
+    expect(vetoFailure?.code).not.toBe(0);
+    expect(await readFile(calls, 'utf8')).toContain('veto');
+    expect(await git(root, ['rev-parse', 'HEAD'])).toBe(`${beforeVeto}\n`);
+    expect(await git(root, ['status', '--short'])).toContain('allowed.txt');
   });
 
   // Covers: task:7, task:9
@@ -180,11 +260,17 @@ describe('registration runtime hooks', () => {
     const hooks = join(root, 'hooks;$(touch injected)');
     const observed = join(root, 'observed.json');
     await mkdir(hooks);
-    await writeFile(join(hooks, 'pre-commit'), '#!/usr/bin/env bash\necho should-not-run >&2\n', { mode: 0o644 });
+    const nonExecutableSideEffect = join(root, 'non-executable-ran');
+    await writeFile(
+      join(hooks, 'pre-commit'),
+      `#!/usr/bin/env bash\nprintf ran > ${JSON.stringify(nonExecutableSideEffect)}\n`,
+      { mode: 0o644 },
+    );
     await git(root, ['config', 'core.hooksPath', 'hooks;$(touch injected)']);
     expect(await runRegister(root)).toBe(0);
     await allowedCommit(root, 'non-executable.txt');
     await expect(readFile(join(root, 'injected'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(nonExecutableSideEffect, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
 
     await writeFile(
       join(hooks, 'pre-commit'),
@@ -194,6 +280,35 @@ describe('registration runtime hooks', () => {
     await chmod(join(hooks, 'pre-commit'), 0o755);
     await allowedCommit(root, 'executable.txt');
     expect(await readFile(observed, 'utf8')).toBe('0::\n');
+  });
+
+  // Covers: task:9
+  it('passes Git pre-push arguments and stdin unchanged to the executable project delegate', async () => {
+    const root = await fixture();
+    const remote = join(root, 'remote.git');
+    const hooks = join(root, 'push-hooks');
+    const argsFile = join(root, 'push-args');
+    const inputFile = join(root, 'push-input');
+    await git(root, ['init', '--bare', '-q', remote]);
+    await mkdir(hooks);
+    await writeFile(
+      join(hooks, 'pre-push'),
+      [
+        '#!/usr/bin/env bash',
+        `printf '%s\\n' "$@" > ${JSON.stringify(argsFile)}`,
+        `cat > ${JSON.stringify(inputFile)}`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    await git(root, ['config', 'core.hooksPath', hooks]);
+    await git(root, ['remote', 'add', 'origin', remote]);
+    expect(await runRegister(root)).toBe(0);
+
+    const head = (await git(root, ['rev-parse', 'HEAD'])).trim();
+    await git(root, ['push', 'origin', 'main']);
+    expect(await readFile(argsFile, 'utf8')).toBe(`origin\n${remote}\n`);
+    expect(await readFile(inputFile, 'utf8')).toBe(`refs/heads/main ${head} refs/heads/main ${'0'.repeat(40)}\n`);
   });
 
   // Covers: task:9
@@ -429,6 +544,55 @@ describe('registration runtime hooks', () => {
     ).toBe(1);
     expect((await git(root, ['config', '--get', 'core.hooksPath'])).trim()).toBe(concurrent);
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: task:12
+  it('restores the original scoped hook setting and delegate when registry publication fails', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const hooks = join(root, 'rollback-hooks');
+    const calls = join(root, 'rollback-calls');
+    await mkdir(hooks);
+    await git(root, ['config', 'extensions.worktreeConfig', 'true']);
+    await git(root, ['config', '--worktree', 'core.hooksPath', hooks]);
+    await writeFile(join(hooks, 'pre-commit'), `#!/usr/bin/env bash\nprintf called > ${JSON.stringify(calls)}\n`, {
+      mode: 0o755,
+    });
+
+    expect(
+      await runRegister(root, {
+        upsertProject: async () => {
+          throw new Error('simulated registry publication failure');
+        },
+      }),
+    ).toBe(1);
+    expect(await git(root, ['config', '--show-scope', '--get', 'core.hooksPath'])).toBe(`worktree\t${hooks}\n`);
+    await allowedCommit(root, 'rollback.txt');
+    expect(await readFile(calls, 'utf8')).toBe('called');
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: task:12
+  it('keeps publication serialized while a pending owner fails, then publishes an active guard', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    let competingResult: number | undefined;
+    expect(
+      await runRegister(root, {
+        upsertProject: async () => {
+          competingResult = await runRegister(root);
+          throw new Error('first publication fails');
+        },
+      }),
+    ).toBe(1);
+    expect(competingResult).toBe(1);
+    expect(await runRegister(root)).toBe(0);
+    expect(await rejectedCommit(root)).toContain('.pipeline/task-status.json');
+    const records = JSON.parse(await readFile(registry, 'utf8')) as unknown[];
+    expect(records).toHaveLength(1);
   });
 
   // Covers: task:13
