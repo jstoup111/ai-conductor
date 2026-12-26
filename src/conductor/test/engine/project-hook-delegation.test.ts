@@ -24,9 +24,24 @@ describe('runtime commit guard destinations', () => {
       worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
     });
 
-    expect(inherited).toEqual({ kind: 'ordinary', scope: 'inherited', hooksPath: '/repos/example/.git/hooks', originalHooksPath: '/repos/example/.git/hooks' });
-    expect(relative).toEqual({ kind: 'ordinary', scope: 'worktree', hooksPath: '/repos/example linked/project hooks', originalHooksPath: '/repos/example linked/project hooks' });
-    expect(absolute).toEqual({ kind: 'ordinary', scope: 'worktree', hooksPath: '/opt/project hooks', originalHooksPath: '/opt/project hooks' });
+    expect(inherited).toEqual({
+      kind: 'ordinary',
+      scope: 'inherited',
+      hooksPath: '/repos/example/.git/hooks',
+      originalHooksPath: '/repos/example/.git/hooks',
+    });
+    expect(relative).toEqual({
+      kind: 'ordinary',
+      scope: 'worktree',
+      hooksPath: '/repos/example linked/project hooks',
+      originalHooksPath: '/repos/example linked/project hooks',
+    });
+    expect(absolute).toEqual({
+      kind: 'ordinary',
+      scope: 'worktree',
+      hooksPath: '/opt/project hooks',
+      originalHooksPath: '/opt/project hooks',
+    });
   });
 
   // Covers: task:6
@@ -50,12 +65,14 @@ describe('runtime commit guard destinations', () => {
       originalHooksPath: '/repos/custom hooks',
     });
 
-    expect(classifyRuntimeCommitGuardDestination({
-      commonGitDir: '/repos/example/.git',
-      explicitScope: 'inherited',
-      effectiveHooksPath: '/repos/example/custom/git-hooks',
-      worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
-    })).toEqual({
+    expect(
+      classifyRuntimeCommitGuardDestination({
+        commonGitDir: '/repos/example/.git',
+        explicitScope: 'inherited',
+        effectiveHooksPath: '/repos/example/custom/git-hooks',
+        worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
+      }),
+    ).toEqual({
       kind: 'ordinary',
       scope: 'inherited',
       hooksPath: '/repos/example/custom/git-hooks',
@@ -84,6 +101,11 @@ describe('runtime commit guard destinations', () => {
     });
 
     expect(unverified.kind).toBe('ordinary');
-    expect(prepared).toEqual({ kind: 'prepared', scope: 'worktree', hooksPath: '/repos/example/.pipeline/git-hooks', originalHooksPath: null });
+    expect(prepared).toEqual({
+      kind: 'prepared',
+      scope: 'worktree',
+      hooksPath: '/repos/example/.pipeline/git-hooks',
+      originalHooksPath: null,
+    });
   });
 });

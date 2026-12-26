@@ -114,7 +114,9 @@ describe('runtime commit path guard', () => {
 
     await git(repo, 'commit', '-m', 'commit selected source only', 'source.txt');
 
-    expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual(['source.txt']);
+    expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual([
+      'source.txt',
+    ]);
     expect((await git(repo, 'diff', '--cached', '--name-only')).stdout.trim()).toBe('.memory/index.md');
   });
 
@@ -138,7 +140,9 @@ describe('runtime commit path guard', () => {
 
     await git(repo, 'restore', '--staged', '.memory/index.md');
     await git(repo, 'commit', '-m', 'commit corrected source');
-    expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual(['source.txt']);
+    expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual([
+      'source.txt',
+    ]);
   });
 
   // Covers: S2.4

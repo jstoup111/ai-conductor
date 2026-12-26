@@ -19,19 +19,13 @@ import { copyFile, mkdir, readFile, rm, writeFile, readdir } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { constants, existsSync, writeSync } from 'fs';
 import { join, basename, isAbsolute, resolve as resolvePath } from 'path';
-import {
-  UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES,
-  type UnbudgetableTestSuiteDriftCategory,
-} from './config.js';
+import { UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES, type UnbudgetableTestSuiteDriftCategory } from './config.js';
 import { resolveHarnessRoot } from './install-freshness.js';
+import { resolveRegistryPath, upsertProject, redactRemote, SCHEMA_VERSION, type ProjectRecord } from './registry.js';
 import {
-  resolveRegistryPath,
-  upsertProject,
-  redactRemote,
-  SCHEMA_VERSION,
-  type ProjectRecord,
-} from './registry.js';
-import { adoptRuntimeCommitGuard as installRuntimeCommitGuard, type RuntimeCommitGuardActivation } from './runtime-commit-guard.js';
+  adoptRuntimeCommitGuard as installRuntimeCommitGuard,
+  type RuntimeCommitGuardActivation,
+} from './runtime-commit-guard.js';
 
 // Resolve the registry path from the environment (honors $AI_CONDUCTOR_REGISTRY).
 function registryPath(): string {
@@ -39,11 +33,7 @@ function registryPath(): string {
 }
 
 async function isGitRepo(dir: string): Promise<boolean> {
-  const r = await execa(
-    'git',
-    ['-C', dir, 'rev-parse', '--is-inside-work-tree'],
-    { reject: false },
-  );
+  const r = await execa('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { reject: false });
   return r.exitCode === 0 && String(r.stdout).trim() === 'true';
 }
 
@@ -61,11 +51,7 @@ async function isLinkedWorktree(dir: string): Promise<boolean> {
     execa('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-dir'], {
       reject: false,
     }),
-    execa(
-      'git',
-      ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-      { reject: false },
-    ),
+    execa('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { reject: false }),
   ]);
   if (gitDir.exitCode !== 0 || commonDir.exitCode !== 0) return false;
   return String(gitDir.stdout).trim() !== String(commonDir.stdout).trim();
@@ -73,11 +59,7 @@ async function isLinkedWorktree(dir: string): Promise<boolean> {
 
 // Discover and redact the origin remote, or undefined when there is none.
 async function discoverRemote(dir: string): Promise<string | undefined> {
-  const r = await execa(
-    'git',
-    ['-C', dir, 'remote', 'get-url', 'origin'],
-    { reject: false },
-  );
+  const r = await execa('git', ['-C', dir, 'remote', 'get-url', 'origin'], { reject: false });
   if (r.exitCode !== 0) return undefined;
   const url = String(r.stdout).trim();
   if (!url) return undefined;
@@ -205,28 +187,22 @@ interface TestSuiteVerificationSelection {
   scopedCommand?: string;
 }
 
-function resolveVerificationSelection(
-  options: ConfigInitOptions,
-): TestSuiteVerificationSelection | string {
+function resolveVerificationSelection(options: ConfigInitOptions): TestSuiteVerificationSelection | string {
   if (
     options.testSuiteCommand !== undefined &&
-    (options.testSuiteCommand.trim().length === 0 ||
-      /[\r\n]/.test(options.testSuiteCommand))
+    (options.testSuiteCommand.trim().length === 0 || /[\r\n]/.test(options.testSuiteCommand))
   ) {
     return 'invalid --test-suite-command: must be non-empty and single line';
   }
   if (
     options.testSuiteScopedCommand !== undefined &&
-    (options.testSuiteScopedCommand.trim().length === 0 ||
-      /[\r\n]/.test(options.testSuiteScopedCommand))
+    (options.testSuiteScopedCommand.trim().length === 0 || /[\r\n]/.test(options.testSuiteScopedCommand))
   ) {
     return 'invalid --test-suite-scoped-command: must be non-empty and single line';
   }
   if (
     options.testSuiteMode !== undefined &&
-    !TEST_SUITE_VERIFICATION_MODES.includes(
-      options.testSuiteMode as TestSuiteVerificationMode,
-    )
+    !TEST_SUITE_VERIFICATION_MODES.includes(options.testSuiteMode as TestSuiteVerificationMode)
   ) {
     return `invalid --test-suite-mode ${JSON.stringify(options.testSuiteMode)}; allowed values: ${TEST_SUITE_VERIFICATION_MODES.join(', ')}`;
   }
@@ -257,11 +233,11 @@ function resolveVerificationSelection(
   };
 }
 
-const YAML_IMPLICIT_SCALAR = /^(?:true|false|yes|no|on|off|null|~|[-+]?\d[\d_]*(?:\.\d[\d_]*)?(?:e[-+]?\d[\d_]*)?|[-+]?\.\d[\d_]*(?:e[-+]?\d[\d_]*)?|[-+]?\.(?:inf|nan)|\d{4}-\d{1,2}-\d{1,2}(?:[Tt ].*)?)$/i;
+const YAML_IMPLICIT_SCALAR =
+  /^(?:true|false|yes|no|on|off|null|~|[-+]?\d[\d_]*(?:\.\d[\d_]*)?(?:e[-+]?\d[\d_]*)?|[-+]?\.\d[\d_]*(?:e[-+]?\d[\d_]*)?|[-+]?\.(?:inf|nan)|\d{4}-\d{1,2}-\d{1,2}(?:[Tt ].*)?)$/i;
 
 function yamlScalar(value: string): string {
-  return /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/.test(value) &&
-    !YAML_IMPLICIT_SCALAR.test(value)
+  return /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/.test(value) && !YAML_IMPLICIT_SCALAR.test(value)
     ? value
     : JSON.stringify(value);
 }
@@ -269,15 +245,11 @@ function yamlScalar(value: string): string {
 function renderVerificationBlock(selection: TestSuiteVerificationSelection): string {
   const driftBudget = TEST_SUITE_DRIFT_BUDGET_PRESETS[selection.preset];
   const scopedCommand =
-    selection.mode === 'scoped'
-      ? `  scoped_command: ${yamlScalar(selection.scopedCommand!)}\n`
-      : '';
+    selection.mode === 'scoped' ? `  scoped_command: ${yamlScalar(selection.scopedCommand!)}\n` : '';
   const budgetLines = Object.entries(driftBudget)
     .filter(
       ([category]) =>
-        !UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES.includes(
-          category as UnbudgetableTestSuiteDriftCategory,
-        ),
+        !UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES.includes(category as UnbudgetableTestSuiteDriftCategory),
     )
     .map(([category, bound]) => `      ${category}: ${bound}`)
     .join('\n');
@@ -310,11 +282,7 @@ async function writeProjectConfig(
     throw new Error('unable to resolve harness root for project config template');
   }
 
-  const templatePath = join(
-    harnessRoot,
-    'templates',
-    'project-config.yml.template',
-  );
+  const templatePath = join(harnessRoot, 'templates', 'project-config.yml.template');
   await mkdir(join(projectRoot, '.ai-conductor'), { recursive: true });
   try {
     if (verification === undefined) {
@@ -324,17 +292,10 @@ async function writeProjectConfig(
       if (!template.includes(TEST_SUITE_VERIFICATION_TEMPLATE_ANCHOR)) {
         throw new Error('project config template is missing the verification substitution anchor');
       }
-      const renderedTemplatePath = join(
-        projectRoot,
-        '.ai-conductor',
-        `.config-init-${randomUUID()}.tmp`,
-      );
+      const renderedTemplatePath = join(projectRoot, '.ai-conductor', `.config-init-${randomUUID()}.tmp`);
       await writeFile(
         renderedTemplatePath,
-        template.replace(
-          TEST_SUITE_VERIFICATION_TEMPLATE_ANCHOR,
-          renderVerificationBlock(verification),
-        ),
+        template.replace(TEST_SUITE_VERIFICATION_TEMPLATE_ANCHOR, renderVerificationBlock(verification)),
         'utf8',
       );
       try {
@@ -352,28 +313,20 @@ async function writeProjectConfig(
   }
 }
 
-async function runConfigInit(
-  options: ConfigInitOptions = {},
-  projectRoot = process.cwd(),
-): Promise<number> {
+async function runConfigInit(options: ConfigInitOptions = {}, projectRoot = process.cwd()): Promise<number> {
   if ((options.unknownFlags?.length ?? 0) > 0) {
     console.error(`conduct config init: unsupported flag ${options.unknownFlags![0]}`);
     return 1;
   }
 
-  const verification = options.hasVerificationFlags
-    ? resolveVerificationSelection(options)
-    : undefined;
+  const verification = options.hasVerificationFlags ? resolveVerificationSelection(options) : undefined;
   if (typeof verification === 'string') {
     console.error(`conduct config init: ${verification}`);
     return 1;
   }
 
   if (!(await isGitRepo(projectRoot))) {
-    writeSync(
-      process.stderr.fd,
-      `conduct config init: not a git repository: ${projectRoot}\n`,
-    );
+    writeSync(process.stderr.fd, `conduct config init: not a git repository: ${projectRoot}\n`);
     return 1;
   }
 
@@ -388,9 +341,7 @@ async function runConfigInit(
     return 0;
   } catch (error) {
     console.error(
-      `conduct config init: failed to write project config: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `conduct config init: failed to write project config: ${error instanceof Error ? error.message : String(error)}`,
     );
     return 1;
   }
@@ -409,9 +360,7 @@ export async function runCreate(
 
   // No-clobber: a non-empty target writes NOTHING (no scaffold, no record).
   if (await dirIsNonEmpty(target)) {
-    console.error(
-      `conduct create: target is not empty, refusing to clobber: ${target}`,
-    );
+    console.error(`conduct create: target is not empty, refusing to clobber: ${target}`);
     return 1;
   }
 
@@ -426,11 +375,7 @@ export async function runCreate(
       await execa('git', ['-C', target, 'remote', 'add', 'origin', opts.remote]);
     }
   } catch (e) {
-    console.error(
-      `conduct create: scaffold failed: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
+    console.error(`conduct create: scaffold failed: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
 

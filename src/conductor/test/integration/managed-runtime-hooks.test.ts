@@ -32,7 +32,10 @@ async function fixture(): Promise<string> {
   return root;
 }
 
-async function refusedRuntimeStateCommit(root: string, commitArgs = ['commit', '-m', 'stage runtime state']): Promise<string> {
+async function refusedRuntimeStateCommit(
+  root: string,
+  commitArgs = ['commit', '-m', 'stage runtime state'],
+): Promise<string> {
   await mkdir(join(root, '.pipeline'), { recursive: true });
   await writeFile(join(root, '.pipeline', 'task-status.json'), '{"task":"state"}\n');
   await git(root, ['add', '-f', '.pipeline/task-status.json']);
@@ -93,9 +96,12 @@ describe('managed runtime hooks', () => {
     const root = await fixture();
     await mkdir(join(root, '.pipeline'), { recursive: true });
     await writeFile(join(root, '.pipeline', 'current-task'), '42\n');
-    await writeFile(join(root, '.pipeline', 'task-status.json'), JSON.stringify({
-      tasks: [{ id: '42', status: 'in_progress' }],
-    }));
+    await writeFile(
+      join(root, '.pipeline', 'task-status.json'),
+      JSON.stringify({
+        tasks: [{ id: '42', status: 'in_progress' }],
+      }),
+    );
     await writeFile(join(root, 'attributed.txt'), 'normal\n');
     await git(root, ['add', 'attributed.txt']);
     await git(root, ['commit', '-qm', 'attributed commit']);
