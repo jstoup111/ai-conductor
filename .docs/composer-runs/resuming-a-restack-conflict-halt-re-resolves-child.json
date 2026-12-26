@@ -8,11 +8,15 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:15:34.621Z",
+      "at": "2026-12-26T13:30:13.113Z",
       "artifacts": [
         {
           "path": ".docs/track/resuming-a-restack-conflict-halt-re-resolves-child.md",
           "sha256": "9a79f6ae8db0c46dbcf9fcb007495be3ab607097a2753b81bcdde5a6330760c2"
+        },
+        {
+          "path": ".docs/track/reduce-resolver-cost-for-mechanical-restack-confli.md",
+          "sha256": "48b4eadf783bea96c9ec2b46029c8f340dd0bae2d8ede726f517ad02fe9617f1"
         }
       ]
     },
@@ -129,6 +133,10 @@
       {
         "path": ".docs/track/resuming-a-restack-conflict-halt-re-resolves-child.md",
         "sha256": "9a79f6ae8db0c46dbcf9fcb007495be3ab607097a2753b81bcdde5a6330760c2"
+      },
+      {
+        "path": ".docs/track/reduce-resolver-cost-for-mechanical-restack-confli.md",
+        "sha256": "48b4eadf783bea96c9ec2b46029c8f340dd0bae2d8ede726f517ad02fe9617f1"
       }
     ],
     "complexity": [
@@ -191,7 +199,16 @@
     ],
     "plan_review": []
   },
-  "needsReconfirm": [],
+  "needsReconfirm": [
+    "complexity",
+    "architecture_diagram",
+    "architecture_review",
+    "stories",
+    "conflict_check",
+    "plan",
+    "coherence_check",
+    "plan_review"
+  ],
   "ownerHistory": [
     {
       "actor": "jstoup111",
@@ -201,7 +218,7 @@
   "notes": {
     "explore": {
       "decisions": [
-        "Technical track. Operator selected recovery first for #3599 with separate reporting and optimization work under #3632."
+        "May I record the operator-approved #3599 recovery split at explore? The only additional track change is a dated correction to the superseded #3632 reporting prerequisite. Both continue on technical track, and #3632 remains halted."
       ],
       "openQuestions": []
     },
@@ -257,6 +274,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-25T18:34:03.085Z"
+    "at": "2026-12-26T13:30:13.113Z"
   }
 }
