@@ -30,7 +30,7 @@ describe('runtime commit guard destinations', () => {
   });
 
   // Covers: task:6
-  it('unwraps only an explicitly verified owned installation on repeat adoption', () => {
+  it('resolves an owned wrapper back to its original destination while an arbitrary git-hooks directory stays ordinary', () => {
     const destination = classifyRuntimeCommitGuardDestination({
       commonGitDir: '/repos/example/.git',
       explicitScope: 'inherited',
@@ -48,6 +48,18 @@ describe('runtime commit guard destinations', () => {
       scope: 'inherited',
       hooksPath: '/repos/custom hooks',
       originalHooksPath: '/repos/custom hooks',
+    });
+
+    expect(classifyRuntimeCommitGuardDestination({
+      commonGitDir: '/repos/example/.git',
+      explicitScope: 'inherited',
+      effectiveHooksPath: '/repos/example/custom/git-hooks',
+      worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
+    })).toEqual({
+      kind: 'ordinary',
+      scope: 'inherited',
+      hooksPath: '/repos/example/custom/git-hooks',
+      originalHooksPath: '/repos/example/custom/git-hooks',
     });
   });
 
