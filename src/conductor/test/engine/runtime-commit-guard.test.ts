@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +23,21 @@ async function failedGitCommit(repo: string, message: string): Promise<GitFailur
     return { code: failure.code ?? 1, stderr: failure.stderr ?? '' };
   }
   throw new Error('expected commit to fail');
+}
+
+async function runRuntimeGuard(bin: string, roots: string[]): Promise<GitFailure> {
+  const script = await mkdtemp(join(tmpdir(), 'runtime-commit-guard-script-'));
+  roots.push(script);
+  const hook = join(script, 'pre-commit');
+  await writeFile(hook, `#!/bin/bash\nset -e\n${RUNTIME_PATH_GUARD}\n`);
+  await chmod(hook, 0o755);
+  try {
+    await execFileAsync(hook, [], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  } catch (error) {
+    const failure = error as { code?: number; stderr?: string };
+    return { code: failure.code ?? 1, stderr: failure.stderr ?? '' };
+  }
+  throw new Error('expected runtime guard to fail');
 }
 
 // Covers: S1.1, S1.2
@@ -124,6 +139,57 @@ describe('runtime commit path guard', () => {
     await git(repo, 'restore', '--staged', '.memory/index.md');
     await git(repo, 'commit', '-m', 'commit corrected source');
     expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual(['source.txt']);
+  });
+
+  // Covers: S2.4
+  it('rejects an unterminated candidate-name stream without consuming its partial path', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'runtime-commit-guard-failed-read-'));
+    roots.push(root);
+    const bin = join(root, 'bin');
+    await mkdir(bin);
+    const seen = join(root, 'git-called');
+    await writeFile(join(bin, 'git'), `#!/bin/bash\nprintf '.memory/partial'\nprintf invoked > '${seen}'\n`);
+    await chmod(join(bin, 'git'), 0o755);
+
+    const failure = await runRuntimeGuard(bin, roots);
+
+    expect(failure.code).not.toBe(0);
+    expect(failure.stderr).toContain('could not read staged paths');
+    expect(failure.stderr).not.toContain('.memory/partial');
+    expect(await readFile(seen, 'utf8')).toBe('invoked');
+  });
+
+  // Covers: S2.4
+  it('reports a failed index read before it can consume partial candidate output', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'runtime-commit-guard-partial-read-'));
+    roots.push(root);
+    const bin = join(root, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'git'), '#!/bin/bash\nprintf ".memory/partial\\0"\nexit 1\n');
+    await chmod(join(bin, 'git'), 0o755);
+
+    const failure = await runRuntimeGuard(bin, roots);
+
+    expect(failure.code).not.toBe(0);
+    expect(failure.stderr).toContain('could not read staged paths');
+    expect(failure.stderr).not.toContain('.memory/partial');
+  });
+
+  // Covers: S2.4
+  it('fails a temporary-storage error before invoking Git or leaving candidates behind', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'runtime-commit-guard-mktemp-'));
+    roots.push(root);
+    const bin = join(root, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'mktemp'), '#!/bin/bash\nexit 1\n');
+    await writeFile(join(bin, 'git'), `#!/bin/bash\nprintf invoked > '${join(root, 'git-called')}'\n`);
+    await Promise.all([chmod(join(bin, 'mktemp'), 0o755), chmod(join(bin, 'git'), 0o755)]);
+
+    const failure = await runRuntimeGuard(bin, roots);
+
+    expect(failure.code).not.toBe(0);
+    expect(failure.stderr).toContain('could not create candidate list');
+    expect(await readdir(root)).toEqual(['bin']);
   });
 
   it('identifies reserved roots and descendants across links, replacement, deletion, and moves', async () => {
