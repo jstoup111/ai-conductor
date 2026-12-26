@@ -3,14 +3,8 @@ import type { BuildReviewRubricId } from '../types/config.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import {
-  BUILD_REVIEW_JUDGED_V4_SCHEMAS,
-  parseBuildReviewJudgedResult,
-} from './build-review-domain.js';
-import {
-  resolveBuildReviewContractCatalog,
-  type RubricContractDescriptor,
-} from './build-review-contract.js';
+import { BUILD_REVIEW_JUDGED_V4_SCHEMAS, parseBuildReviewJudgedResult } from './build-review-domain.js';
+import { resolveBuildReviewContractCatalog, type RubricContractDescriptor } from './build-review-contract.js';
 import { canonicalizeBuildReviewFindingIdentity } from './build-review-finding-identity.js';
 import {
   deriveBuildReviewRubricProjections,
@@ -26,10 +20,7 @@ export interface BuildReviewRubricDescriptor {
   readonly skillName: string;
   readonly cachePolicy: BuildReviewRubricCachePolicy;
   readonly prerequisite: BuildReviewRubricPrerequisite;
-  readonly contract: RubricContractDescriptor<
-    BuildReviewProjectionSource,
-    BuildReviewRubricProjection
-  >;
+  readonly contract: RubricContractDescriptor<BuildReviewProjectionSource, BuildReviewRubricProjection>;
 }
 
 export { BUILD_REVIEW_RUBRIC_IDS } from '../types/config.js';
@@ -45,16 +36,14 @@ type RegisteredBuildReviewRubricId = BuildReviewRubricId;
  * gate deadlocks. Projects whose framework the preflight understands enable
  * it explicitly (this repository does, in `.ai-conductor/config.yml`).
  */
-export const BUILD_REVIEW_RUBRIC_DEFAULT_ENABLED: Readonly<Record<RegisteredBuildReviewRubricId, boolean>> = Object.freeze({
-  testQuality: false,
-  security: true,
-  implementationQuality: true,
-});
+export const BUILD_REVIEW_RUBRIC_DEFAULT_ENABLED: Readonly<Record<RegisteredBuildReviewRubricId, boolean>> =
+  Object.freeze({
+    testQuality: false,
+    security: true,
+    implementationQuality: true,
+  });
 
-type BuildReviewRubricRegistryCatalog = Readonly<Record<
-  RegisteredBuildReviewRubricId,
-  BuildReviewRubricDescriptor
->>;
+type BuildReviewRubricRegistryCatalog = Readonly<Record<RegisteredBuildReviewRubricId, BuildReviewRubricDescriptor>>;
 
 /**
  * The live registry boundary validates every descriptor before publishing its
@@ -64,10 +53,12 @@ type BuildReviewRubricRegistryCatalog = Readonly<Record<
 export function createBuildReviewRubricRegistry(
   catalog: BuildReviewRubricRegistryCatalog,
 ): BuildReviewRubricRegistryCatalog {
-  resolveBuildReviewContractCatalog(Object.entries(catalog).map(([id, descriptor]) => ({
-    id,
-    contract: descriptor.contract,
-  })));
+  resolveBuildReviewContractCatalog(
+    Object.entries(catalog).map(([id, descriptor]) => ({
+      id,
+      contract: descriptor.contract,
+    })),
+  );
   return Object.freeze({ ...catalog });
 }
 
@@ -119,7 +110,8 @@ const BUILD_REVIEW_RUBRIC_CATALOG = {
     contract: Object.freeze({
       projection: Object.freeze({
         version: 'v4',
-        build: (source: BuildReviewProjectionSource) => deriveBuildReviewRubricProjections(source).implementationQuality,
+        build: (source: BuildReviewProjectionSource) =>
+          deriveBuildReviewRubricProjections(source).implementationQuality,
       }),
       output: Object.freeze({
         version: 'v4',
@@ -131,17 +123,13 @@ const BUILD_REVIEW_RUBRIC_CATALOG = {
   }),
 } as const satisfies BuildReviewRubricRegistryCatalog;
 
-export const BUILD_REVIEW_RUBRIC_REGISTRY = createBuildReviewRubricRegistry(
-  BUILD_REVIEW_RUBRIC_CATALOG,
-);
+export const BUILD_REVIEW_RUBRIC_REGISTRY = createBuildReviewRubricRegistry(BUILD_REVIEW_RUBRIC_CATALOG);
 
 export function isRegisteredRubric(rubric: string): rubric is RegisteredBuildReviewRubricId {
   return Object.hasOwn(BUILD_REVIEW_RUBRIC_REGISTRY, rubric);
 }
 
-export function getBuildReviewRubricDescriptor(
-  rubric: RegisteredBuildReviewRubricId,
-): BuildReviewRubricDescriptor {
+export function getBuildReviewRubricDescriptor(rubric: RegisteredBuildReviewRubricId): BuildReviewRubricDescriptor {
   return BUILD_REVIEW_RUBRIC_REGISTRY[rubric];
 }
 
@@ -159,12 +147,12 @@ export async function readBuildReviewRubricSkill(
  *
  * `enabled` is deliberately excluded: disabled rubrics short-circuit to a
  * deterministic skip before cache lookup, so it cannot alter a judged result.
+ * `post_limit_min_severity` is applied after judgement, so it likewise cannot
+ * alter a cached judged result.
  * Ordered provider and model fallback arrays retain their order because that
  * order changes execution semantics.
  */
-export function fingerprintBuildReviewRubricPolicy(
-  policy: ResolvedBuildReviewRubricPolicy,
-): string {
+export function fingerprintBuildReviewRubricPolicy(policy: ResolvedBuildReviewRubricPolicy): string {
   const canonical = JSON.stringify({
     ...(policy.timeout_seconds === undefined ? {} : { timeout_seconds: policy.timeout_seconds }),
     llm_provider: policy.llm_provider,

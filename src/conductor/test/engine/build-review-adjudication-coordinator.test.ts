@@ -4489,6 +4489,45 @@ describe('coordinateBuildReviewAdjudication', () => {
   it('mints M from a chained N residual and halts a third rebind at the full recurrence lineage', async () => {
     const root = await projectRoot();
     const store = new RemediationCaseStore(root, feature);
+    const postLimitCriticalAggregate = joinBuildReviewRubricOutcomes({
+      lapId: 'lap-post-limit-critical' as never,
+      snapshotDigest: 'snapshot-post-limit-critical',
+      results: {
+        security: { kind: 'skipped', rubric: 'security', reason: 'disabled' },
+        testQuality: {
+          kind: 'judged',
+          rubric: 'testQuality',
+          lapId: 'lap-post-limit-critical' as never,
+          snapshotDigest: 'snapshot-post-limit-critical',
+          contractVersion: 'v4',
+          verdict: 'FAIL',
+          findings: [
+            {
+              concernKind: 'test-insensitive',
+              summary: 'A critical post-limit issue remains unresolved.',
+              severity: 'critical',
+              evidenceLocations: ['test/post-limit.test.ts:1'],
+              anchor: {
+                rubric: 'testQuality',
+                locus: {
+                  path: 'test/post-limit.test.ts',
+                  contentHash: 'sha256:post-limit',
+                  display: 'post-limit test',
+                },
+              },
+            },
+          ],
+        },
+      },
+      blockingLapLimits: [{ rubric: 'testQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'critical' }],
+    });
+    const postLimitCriticalSourceId = buildReviewAdjudicationSourceId(
+      projectBuildReviewAggregateSources(postLimitCriticalAggregate)![0]!,
+    );
+    const postLimitCriticalAction = (): RemediationCaseJudgement => ({
+      ...actionJudgement(),
+      sourceOutcomes: [{ sourceId: postLimitCriticalSourceId, outcome: 'acted', caseRef: 'case-1' }],
+    });
     await seedCases(store, {
       version: 'v3',
       feature,
@@ -4504,14 +4543,14 @@ describe('coordinateBuildReviewAdjudication', () => {
           confidence: 'high',
           rationale: 'The first repair was applied.',
           resolution: 'resolved',
-          sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-10-20T00:00:00.000Z' }],
+          sources: [{ sourceId: postLimitCriticalSourceId, outcome: 'acted', recordedAt: '2026-10-20T00:00:00.000Z' }],
           effect: { id: 'effect-R', kind: 'action', status: 'applied', workOrderId: 'order-R' },
         },
       ],
     });
     const charge = vi.fn(chargeBuildReviewEffectInLedger);
     const residual: RemediationCaseJudgement = {
-      ...actionJudgement(),
+      ...postLimitCriticalAction(),
       cases: [
         {
           ...actionJudgement().cases[0]!,
@@ -4522,6 +4561,7 @@ describe('coordinateBuildReviewAdjudication', () => {
     };
     const first = await coordinateBuildReviewAdjudication({
       ...input(root, async () => residual),
+      aggregate: postLimitCriticalAggregate,
       chargeEffect: charge,
       generateId: (() => {
         const ids = ['N', 'effect-N'];
@@ -4551,6 +4591,7 @@ describe('coordinateBuildReviewAdjudication', () => {
     };
     const second = await coordinateBuildReviewAdjudication({
       ...input(root, async () => reboundFromN),
+      aggregate: postLimitCriticalAggregate,
       chargeEffect: charge,
       generateId: (() => {
         const ids = ['M', 'effect-M'];
@@ -4582,6 +4623,7 @@ describe('coordinateBuildReviewAdjudication', () => {
     const limitEvents: RemediationCaseLifecycleEvent[] = [];
     const limited = await coordinateBuildReviewAdjudication({
       ...input(root, async () => ({ ...residual, cases: [{ ...residual.cases[0]!, existingCaseId: 'M' }] })),
+      aggregate: postLimitCriticalAggregate,
       chargeEffect: charge,
       emit: async (event) => {
         limitEvents.push(event);

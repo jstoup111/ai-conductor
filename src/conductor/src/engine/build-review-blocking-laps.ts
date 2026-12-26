@@ -9,6 +9,7 @@ import {
 import type { ChildId } from './child-context.js';
 import { createEngineStateStore } from './engine-state-store.js';
 import type { ResolvedBuildReviewConfig } from './resolved-config.js';
+import type { BuildReviewSeverity } from './build-review-domain.js';
 
 /**
  * Per-rubric blocking-lap budget for build_review
@@ -23,6 +24,15 @@ const STATE_KEY = 'buildReviewBlockingLaps';
 
 /** Lap ids a rubric blocked, keyed by rubric id. */
 export type BuildReviewBlockingLaps = Readonly<Record<string, readonly string[]>>;
+
+type ResolvedBlockingLapLimit = {
+  readonly limit: number;
+  readonly postLimitMinSeverity: BuildReviewSeverity;
+};
+
+function stampBlockingLapLimit(input: ResolvedBlockingLapLimit): ResolvedBlockingLapLimit {
+  return input;
+}
 
 function engineStatePath(projectRoot: string): string {
   return join(projectRoot, '.pipeline', 'engine-state.json');
@@ -40,14 +50,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Positive per-rubric limits; a rubric without an entry is unlimited. */
 export function buildReviewBlockingLapLimits(
   config: Pick<ResolvedBuildReviewConfig, 'catalog' | 'rubrics'>,
-): Partial<Record<string, number>> {
+): Partial<Record<string, ResolvedBlockingLapLimit>> {
   const policies = [
-    ...Object.entries(config.rubrics).map(([id, policy]) => [id, policy.max_blocking_laps] as const),
-    ...config.catalog
-      .filter((entry) => entry.kind === 'custom')
-      .map((entry) => [entry.id, entry.policy.max_blocking_laps] as const),
+    ...Object.entries(config.rubrics).map(([id, policy]) => [id, policy] as const),
+    ...config.catalog.filter((entry) => entry.kind === 'custom').map((entry) => [entry.id, entry.policy] as const),
   ];
-  return Object.fromEntries(policies.flatMap(([id, limit]) => (limit === undefined ? [] : [[id, limit]])));
+  return Object.fromEntries(
+    policies.flatMap(([id, policy]) =>
+      policy.max_blocking_laps === undefined
+        ? []
+        : [
+            [
+              id,
+              stampBlockingLapLimit({
+                limit: policy.max_blocking_laps,
+                postLimitMinSeverity: policy.post_limit_min_severity!,
+              }),
+            ],
+          ],
+    ),
+  );
 }
 
 function parseScope(value: unknown): BuildReviewBlockingLaps {
@@ -79,15 +101,25 @@ export async function readBuildReviewBlockingLaps(
  * current lap is excluded so re-evaluating one lap never limits itself.
  */
 export function lapLimitedBuildReviewRubrics(input: {
-  readonly limits: Partial<Record<string, number>>;
+  readonly limits: Partial<Record<string, ResolvedBlockingLapLimit>>;
   readonly laps: BuildReviewBlockingLaps;
   readonly lapId: string;
 }): BuildReviewBlockingLapLimit[] {
   return Object.entries(input.limits)
-    .flatMap(([rubric, limit]) => {
-      if (limit === undefined) return [];
+    .flatMap(([rubric, configured]) => {
+      if (configured === undefined) return [];
+      const { limit, postLimitMinSeverity } = configured;
       const blockingLaps = new Set((input.laps[rubric] ?? []).filter((lap) => lap !== input.lapId)).size;
-      return blockingLaps >= limit ? [{ rubric, blockingLaps, limit }] : [];
+      return blockingLaps >= limit
+        ? [
+            {
+              rubric,
+              blockingLaps,
+              limit,
+              postLimitMinSeverity,
+            },
+          ]
+        : [];
     })
     .sort((left, right) => left.rubric.localeCompare(right.rubric));
 }
@@ -143,7 +175,11 @@ export function lapLimitedFindingsByRubric(
   const claimed = new Set(thresholdAdvisories.map((entry) => `${entry.rubric}:${entry.findingId}`));
   const sources = projectBuildReviewAggregateSources(aggregate) ?? [];
   return (aggregate.blockingLapLimits ?? []).map((limit) => ({
-    ...limit,
+    // The persisted stamp includes the replay-only severity floor.  Events
+    // expose only the occurrence and its advisory finding identities.
+    rubric: limit.rubric,
+    blockingLaps: limit.blockingLaps,
+    limit: limit.limit,
     findingIds: sources
       .filter(
         (source) =>

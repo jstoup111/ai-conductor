@@ -4530,9 +4530,9 @@ describe('build-review resolve-case', () => {
   });
 });
 
-// Covers: task:6
+// Covers: task:3, task:6
 describe('build-review findings CLI lap-limited advisories', () => {
-  it('lists a lap-limited finding with origin lap-limit in human and JSON output', async () => {
+  it('lists only a post-limit major sibling as a lap-limit advisory while the critical finding remains blocking', async () => {
     const caseRead = vi.spyOn(RemediationCaseStore.prototype, 'read').mockResolvedValue({
       ok: true,
       state: { ...refutedCaseStore, cases: [] },
@@ -4548,6 +4548,16 @@ describe('build-review findings CLI lap-limited advisories', () => {
         locus: { path: 'src/a.ts', contentHash: `sha256:${'b'.repeat(64)}`, display: 'state model' },
       },
     } satisfies BuildReviewFinding;
+    const majorFinding = {
+      ...qualityFinding,
+      summary: 'The transition leaves a reachable invalid state.',
+      severity: 'major' as const,
+      evidenceLocations: ['src/major.ts:8'],
+      anchor: {
+        rubric: 'implementationQuality' as const,
+        locus: { path: 'src/major.ts', contentHash: `sha256:${'c'.repeat(64)}`, display: 'transition guard' },
+      },
+    } satisfies BuildReviewFinding;
     const aggregate = joinBuildReviewRubricOutcomes({
       lapId: limitedLapId,
       snapshotDigest: 'sha256:limited',
@@ -4559,14 +4569,16 @@ describe('build-review findings CLI lap-limited advisories', () => {
           lapId: limitedLapId,
           snapshotDigest: 'sha256:limited',
           contractVersion: 'v4',
-          findings: [qualityFinding],
+          findings: [qualityFinding, majorFinding],
           verdict: 'FAIL',
         },
       },
-      blockingLapLimits: [{ rubric: 'implementationQuality', blockingLaps: 2, limit: 2 }],
+      blockingLapLimits: [
+        { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'critical' },
+      ],
     });
-    const id = canonicalizeBuildReviewFindingIdentity({
-      ...qualityFinding,
+    const majorId = canonicalizeBuildReviewFindingIdentity({
+      ...majorFinding,
       rubric: 'implementationQuality',
       contractVersion: 'v4',
     })!.id;
@@ -4600,13 +4612,20 @@ describe('build-review findings CLI lap-limited advisories', () => {
       ).resolves.toBe(0);
 
       expect(JSON.parse(json.mock.calls[0]![0] as string)).toMatchObject({
-        verdict: 'PASS',
+        verdict: 'FAIL',
         advisoryFindings: [
-          { id, rubric: 'implementationQuality', severity: 'critical', origin: 'lap-limit', blockingLaps: 2, limit: 2 },
+          {
+            id: majorId,
+            rubric: 'implementationQuality',
+            severity: 'major',
+            origin: 'lap-limit',
+            blockingLaps: 2,
+            limit: 2,
+          },
         ],
       });
       expect(human.mock.calls[0]![0]).toContain(
-        `Advisory finding: ${id}; rubric: implementationQuality; severity: critical; origin: lap-limit (blocked 2 of 2 laps)`,
+        `Advisory finding: ${majorId}; rubric: implementationQuality; severity: major; origin: lap-limit (blocked 2 of 2 laps)`,
       );
     } finally {
       caseRead.mockRestore();

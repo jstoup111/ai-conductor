@@ -92,13 +92,16 @@ function securityJudged(findings: readonly BuildReviewFinding[] = []): BuildRevi
   };
 }
 
-function implementationQualityJudged(findings: readonly BuildReviewFinding[] = []): BuildReviewJudgedResult {
+function implementationQualityJudged(
+  findings: readonly BuildReviewFinding[] = [],
+  contractVersion: 'v3' | 'v4' = 'v3',
+): BuildReviewJudgedResult {
   return {
     kind: 'judged',
     rubric: 'implementationQuality',
     lapId,
     snapshotDigest,
-    contractVersion: 'v3',
+    contractVersion,
     findings,
     verdict: findings.length ? 'FAIL' : 'PASS',
   };
@@ -958,11 +961,55 @@ describe('build-review raw aggregate', () => {
 // Covers: task:2
 describe('build-review blocking-lap limits', () => {
   const critical: BuildReviewFinding = { ...implementationQualityFinding(), severity: 'critical', confidence: 90 };
+  const major: BuildReviewFinding = {
+    ...implementationQualityFinding(),
+    anchor: {
+      ...implementationQualityFinding().anchor,
+      locus: {
+        ...implementationQualityFinding().anchor.locus,
+        path: 'src/post-limit-major.ts',
+        contentHash: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+      },
+    },
+    severity: 'major',
+    confidence: 90,
+  };
+  const minor: BuildReviewFinding = {
+    ...implementationQualityFinding(),
+    anchor: {
+      ...implementationQualityFinding().anchor,
+      locus: {
+        ...implementationQualityFinding().anchor.locus,
+        path: 'src/post-limit-minor.ts',
+        contentHash: 'sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+      },
+    },
+    severity: 'minor',
+    confidence: 90,
+  };
   const criticalId = canonicalizeBuildReviewFindingIdentity({
+    rubric: 'implementationQuality',
+    contractVersion: 'v4',
+    concernKind: critical.concernKind,
+    anchor: critical.anchor,
+  })!.id;
+  const legacyCriticalId = canonicalizeBuildReviewFindingIdentity({
     rubric: 'implementationQuality',
     contractVersion: 'v3',
     concernKind: critical.concernKind,
     anchor: critical.anchor,
+  })!.id;
+  const majorId = canonicalizeBuildReviewFindingIdentity({
+    rubric: 'implementationQuality',
+    contractVersion: 'v4',
+    concernKind: major.concernKind,
+    anchor: major.anchor,
+  })!.id;
+  const minorId = canonicalizeBuildReviewFindingIdentity({
+    rubric: 'implementationQuality',
+    contractVersion: 'v4',
+    concernKind: minor.concernKind,
+    anchor: minor.anchor,
   })!.id;
   const limited = [{ rubric: 'implementationQuality', blockingLaps: 2, limit: 2 }] as const;
   const join = (implementationQuality: BuildReviewRubricResult, testQuality: BuildReviewRubricResult = judged()) =>
@@ -973,9 +1020,57 @@ describe('build-review blocking-lap limits', () => {
       blockingLapLimits: limited,
     });
 
-  it('makes a lap-limited rubric finding advisory regardless of severity', () => {
+  it('keeps critical findings unresolved and demotes only lower severities at a stamped post-limit floor', () => {
+    const aggregate = {
+      ...join(implementationQualityJudged([critical, major], 'v4')),
+      blockingLapLimits: [
+        { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'critical' },
+      ],
+    };
+    const effective = deriveEffectiveBuildReviewVerdict(aggregate);
+    expect(effective).toMatchObject({
+      verdict: 'FAIL',
+      unresolvedFindingIds: [criticalId],
+      advisoryFindingIds: [majorId],
+    });
+  });
+
+  it('keeps legacy lap-limit stamps unconditionally advisory', () => {
     const effective = deriveEffectiveBuildReviewVerdict(join(implementationQualityJudged([critical])));
-    expect(effective).toMatchObject({ verdict: 'PASS', unresolvedFindingIds: [], advisoryFindingIds: [criticalId] });
+    expect(effective).toMatchObject({
+      verdict: 'PASS',
+      unresolvedFindingIds: [],
+      advisoryFindingIds: [legacyCriticalId],
+    });
+  });
+
+  it('applies the saved post-limit floor after ordinary severity handling', () => {
+    const aggregate = {
+      ...join(implementationQualityJudged([critical, major, minor], 'v4')),
+      blockingLapLimits: [
+        { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' },
+      ],
+    };
+    expect(
+      deriveEffectiveBuildReviewVerdict(aggregate, new Set(), [], {}, new Set(), { implementationQuality: 'minor' }),
+    ).toMatchObject({
+      verdict: 'FAIL',
+      unresolvedFindingIds: [criticalId, majorId],
+      advisoryFindingIds: [minorId],
+    });
+    const criticalFloorAggregate = {
+      ...join(implementationQualityJudged([major, minor], 'v4')),
+      blockingLapLimits: aggregate.blockingLapLimits,
+    };
+    expect(
+      deriveEffectiveBuildReviewVerdict(criticalFloorAggregate, new Set(), [], {}, new Set(), {
+        implementationQuality: 'critical',
+      }),
+    ).toMatchObject({
+      verdict: 'PASS',
+      unresolvedFindingIds: [],
+      advisoryFindingIds: [majorId, minorId],
+    });
   });
 
   it('keeps unlimited siblings blocking, sub-floor findings suppressed, and infrastructure failures blocking', () => {
@@ -983,13 +1078,13 @@ describe('build-review blocking-lap limits', () => {
     expect(sibling).toMatchObject({
       verdict: 'FAIL',
       unresolvedFindingIds: [findingId(finding)],
-      advisoryFindingIds: [criticalId],
+      advisoryFindingIds: [legacyCriticalId],
     });
 
     const subFloor = deriveEffectiveBuildReviewVerdict(join(implementationQualityJudged([critical])), new Set(), [], {
       implementationQuality: 95,
     });
-    expect(subFloor).toMatchObject({ suppressedFindingIds: [criticalId], unresolvedFindingIds: [] });
+    expect(subFloor).toMatchObject({ suppressedFindingIds: [legacyCriticalId], unresolvedFindingIds: [] });
     expect(subFloor?.advisoryFindingIds).toBeUndefined();
 
     const outage = deriveEffectiveBuildReviewVerdict(
@@ -1003,9 +1098,17 @@ describe('build-review blocking-lap limits', () => {
     expect(outage).toMatchObject({ verdict: 'FAIL', uncoveredInfrastructureFailureRubrics: ['implementationQuality'] });
   });
 
-  it('rejects a malformed limit entry and round-trips a valid one', () => {
+  it('accepts legacy limits, round-trips a stamped floor, and rejects malformed or duplicate stamps', () => {
     const aggregate = join(implementationQualityJudged([critical]));
     expect(parseBuildReviewAggregate(aggregate)?.blockingLapLimits).toEqual(limited);
+    expect(
+      parseBuildReviewAggregate({
+        ...aggregate,
+        blockingLapLimits: [
+          { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' },
+        ],
+      })?.blockingLapLimits,
+    ).toEqual([{ rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' }]);
     expect(
       parseBuildReviewAggregate({
         ...aggregate,
@@ -1018,5 +1121,28 @@ describe('build-review blocking-lap limits', () => {
         blockingLapLimits: [{ rubric: 'implementationQuality', blockingLaps: 1, limit: 2 }],
       }),
     ).toBeUndefined();
+    expect(
+      parseBuildReviewAggregate({
+        ...aggregate,
+        blockingLapLimits: [
+          { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'unknown' },
+        ],
+      }),
+    ).toBeUndefined();
+    const stamped = { rubric: 'implementationQuality', blockingLaps: 2, limit: 2, postLimitMinSeverity: 'major' };
+    expect(parseBuildReviewAggregate({ ...aggregate, blockingLapLimits: [stamped, stamped] })).toBeUndefined();
+    const custom = joinBuildReviewRubricOutcomes({
+      lapId,
+      snapshotDigest,
+      results: { testQuality: judged() },
+      customResults: { security: customAggregateMember },
+      currentCustomRubrics: ['security'],
+      blockingLapLimits: [{ rubric: 'security', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'critical' }],
+    } as never);
+    const customStamp = { rubric: 'security', blockingLaps: 1, limit: 1, postLimitMinSeverity: 'critical' };
+    expect(parseBuildReviewAggregate({ ...custom, blockingLapLimits: [customStamp, customStamp] })).toBeUndefined();
+    expect(
+      parseBuildReviewAggregate({ ...custom, blockingLapLimits: [customStamp, stamped] })?.blockingLapLimits,
+    ).toEqual([customStamp, stamped]);
   });
 });
