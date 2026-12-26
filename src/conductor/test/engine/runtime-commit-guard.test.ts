@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { chmod, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,6 +69,61 @@ describe('runtime commit path guard', () => {
     expect(failure.stderr).not.toContain('secret memory');
     expect(failure.stderr).not.toContain('secret":"state');
     expect((await git(repo, 'rev-parse', 'HEAD')).stdout.trim()).toBe(before);
+  });
+
+  // Covers: S2.1
+  it('permits similar names outside the reserved roots', async () => {
+    const repo = await createRepository();
+    await mkdir(join(repo, 'docs', '.memory'), { recursive: true });
+    await writeFile(join(repo, '.memory-backup'), 'backup\n');
+    await writeFile(join(repo, '.pipeline2'), 'other pipeline\n');
+    await writeFile(join(repo, 'docs', '.memory', 'example'), 'nested\n');
+    await git(repo, 'add', '.memory-backup', '.pipeline2', 'docs/.memory/example');
+
+    await git(repo, 'commit', '-m', 'keep similar names');
+
+    expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual([
+      '.memory-backup',
+      '.pipeline2',
+      'docs/.memory/example',
+    ]);
+  });
+
+  // Covers: S2.2
+  it('uses Git’s pathspec candidate index without unstaging forbidden work', async () => {
+    const repo = await createRepository();
+    await mkdir(join(repo, '.memory'));
+    await writeFile(join(repo, '.memory', 'index.md'), 'reserved\n');
+    await writeFile(join(repo, 'source.txt'), 'selected source\n');
+    await git(repo, 'add', '-f', '.memory/index.md', 'source.txt');
+
+    await git(repo, 'commit', '-m', 'commit selected source only', 'source.txt');
+
+    expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual(['source.txt']);
+    expect((await git(repo, 'diff', '--cached', '--name-only')).stdout.trim()).toBe('.memory/index.md');
+  });
+
+  // Covers: S2.3
+  it('leaves refused selections and working bytes available for correction', async () => {
+    const repo = await createRepository();
+    await mkdir(join(repo, '.memory'));
+    await writeFile(join(repo, '.memory', 'index.md'), 'reserved bytes\n');
+    await writeFile(join(repo, 'source.txt'), 'valid bytes\n');
+    await git(repo, 'add', '-f', '.memory/index.md', 'source.txt');
+    const indexBefore = (await git(repo, 'ls-files', '-s')).stdout;
+    const memoryBefore = await readFile(join(repo, '.memory', 'index.md'), 'utf8');
+    const sourceBefore = await readFile(join(repo, 'source.txt'), 'utf8');
+
+    const failure = await failedGitCommit(repo, 'refuse mixed selection');
+
+    expect(failure.stderr).toContain('.memory/index.md');
+    expect((await git(repo, 'ls-files', '-s')).stdout).toBe(indexBefore);
+    expect(await readFile(join(repo, '.memory', 'index.md'), 'utf8')).toBe(memoryBefore);
+    expect(await readFile(join(repo, 'source.txt'), 'utf8')).toBe(sourceBefore);
+
+    await git(repo, 'restore', '--staged', '.memory/index.md');
+    await git(repo, 'commit', '-m', 'commit corrected source');
+    expect((await git(repo, 'show', '--format=', '--name-only', 'HEAD')).stdout.split('\n').filter(Boolean)).toEqual(['source.txt']);
   });
 
   it('identifies reserved roots and descendants across links, replacement, deletion, and moves', async () => {
