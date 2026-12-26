@@ -1,6 +1,6 @@
 // Covers: S3.3
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -19,7 +19,7 @@ async function git(root: string, args: string[]): Promise<string> {
   return (await execFile('git', args, { cwd: root })).stdout;
 }
 
-async function fixture(): Promise<string> {
+async function fixture({ wire = true }: { wire?: boolean } = {}): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'managed-runtime-hooks-'));
   roots.push(root);
   await git(root, ['init', '-q', '-b', 'main']);
@@ -28,7 +28,7 @@ async function fixture(): Promise<string> {
   await writeFile(join(root, '.gitignore'), '.pipeline/\n');
   await git(root, ['add', '.gitignore']);
   await git(root, ['commit', '-qm', 'base']);
-  await writeGitHooksAndWire(root);
+  if (wire) await writeGitHooksAndWire(root);
   return root;
 }
 
@@ -45,6 +45,24 @@ async function refusedRuntimeStateCommit(
     return String((error as { stderr?: string }).stderr ?? '');
   }
   throw new Error('expected managed runtime path guard to refuse the commit');
+}
+
+async function refusedCleanCandidate(root: string): Promise<string> {
+  await writeFile(join(root, 'candidate.txt'), 'candidate\n');
+  await git(root, ['add', 'candidate.txt']);
+  try {
+    await git(root, ['commit', '-m', 'clean candidate']);
+  } catch (error) {
+    return String((error as { stderr?: string }).stderr ?? '');
+  }
+  throw new Error('expected an existing managed gate to refuse the clean candidate');
+}
+
+async function writeRefusingStackLauncher(root: string): Promise<string> {
+  const launcher = join(root, 'refusing-stack-launcher');
+  await writeFile(launcher, '#!/bin/sh\necho "stack routing refused" >&2\nexit 1\n');
+  await chmod(launcher, 0o755);
+  return launcher;
 }
 
 describe('managed runtime hooks', () => {
@@ -64,6 +82,40 @@ describe('managed runtime hooks', () => {
     expect(stderr).toContain('.pipeline/task-status.json');
     expect(stderr).not.toContain('stack-commit-guard');
     expect(stderr).not.toContain('rejected protected artifact');
+  });
+
+  // Covers: task:4
+  it('keeps independent stack, artifact, common-hook, and wiring refusals blocking for clean candidates', async () => {
+    const stackRoot = await fixture();
+    await git(stackRoot, ['checkout', '-qb', 'feat/c1/demo']);
+    const launcher = await writeRefusingStackLauncher(stackRoot);
+    await writeGitHooksAndWire(stackRoot, undefined, { launcher });
+    await expect(refusedCleanCandidate(stackRoot)).resolves.toContain('stack routing refused');
+
+    const artifactRoot = await fixture();
+    await mkdir(join(artifactRoot, '.pipeline'), { recursive: true });
+    await writeFile(join(artifactRoot, '.pipeline', 'phase-active'), 'phase: BUILD\n');
+    await mkdir(join(artifactRoot, '.docs', 'plans'), { recursive: true });
+    await writeFile(join(artifactRoot, '.docs', 'plans', 'other.md'), 'foreign plan\n');
+    await git(artifactRoot, ['add', '.docs/plans/other.md']);
+    await expect(refusedCleanCandidate(artifactRoot)).resolves.toContain('rejected protected artifact');
+
+    const commonHookRoot = await fixture();
+    await mkdir(join(commonHookRoot, '.pipeline'), { recursive: true });
+    await writeFile(join(commonHookRoot, '.pipeline', 'phase-active'), 'phase: BUILD\n');
+    const reportedCommonDir = (
+      await git(commonHookRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    ).trim();
+    const commonDir = reportedCommonDir.startsWith('/') ? reportedCommonDir : join(commonHookRoot, reportedCommonDir);
+    const commonHook = join(commonDir, 'hooks', 'pre-commit');
+    await writeFile(commonHook, '#!/bin/sh\necho "common pre-commit veto" >&2\nexit 1\n');
+    await chmod(commonHook, 0o755);
+    await expect(refusedCleanCandidate(commonHookRoot)).resolves.toContain('common pre-commit veto');
+
+    const unwiredRoot = await fixture({ wire: false });
+    await mkdir(join(unwiredRoot, '.pipeline'), { recursive: true });
+    await writeFile(join(unwiredRoot, '.pipeline', 'bin'), 'occupied\n');
+    await expect(writeGitHooksAndWire(unwiredRoot)).rejects.toThrow(/preventive git hook installation failed/);
   });
 
   // Covers: task:5
