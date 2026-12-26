@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "slug": "refresh-published-stacked-prs-and-explain-routed-f",
+  "artifacts": [
+    {
+      "kind": "architecture",
+      "path": ".docs/architecture/refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "coherence",
+      "path": ".docs/coherence/refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "complexity",
+      "path": ".docs/complexity/refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "conflicts",
+      "path": ".docs/conflicts/refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-12-routed-whole-feature-repair.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-17-stacked-feature-publication-as-native-stack.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-10-24-operator-route-round-for-closed-stacked-children.md"
+    },
+    {
+      "kind": "decision",
+      "path": ".docs/decisions/adr-2026-12-25-published-routed-refresh.md"
+    },
+    {
+      "kind": "intake",
+      "path": ".docs/intake/refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "plan",
+      "path": ".docs/plans/refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "prd",
+      "path": ".docs/specs/2026-12-25-refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "stories",
+      "path": ".docs/stories/refresh-published-stacked-prs-and-explain-routed-f.md"
+    },
+    {
+      "kind": "track",
+      "path": ".docs/track/refresh-published-stacked-prs-and-explain-routed-f.md"
+    }
+  ]
+}
