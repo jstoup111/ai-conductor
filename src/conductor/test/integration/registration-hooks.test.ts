@@ -166,4 +166,27 @@ describe('registration runtime hooks', () => {
     const records = JSON.parse(await readFile(process.env.AI_CONDUCTOR_REGISTRY!, 'utf8')) as unknown[];
     expect(records).toHaveLength(1);
   });
+
+  // Covers: task:13
+  it('does not publish a create whose guard activation fails and leaves a nonempty target untouched', async () => {
+    const parent = await mkdtemp(join(tmpdir(), 'registration-create-failure-'));
+    roots.push(parent);
+    registries.push(process.env.AI_CONDUCTOR_REGISTRY);
+    const registry = join(parent, 'registry.json');
+    process.env.AI_CONDUCTOR_REGISTRY = registry;
+    const previous = process.cwd();
+    process.chdir(parent);
+    try {
+      await expect(runCreate('activation-fails', {
+        adoptRuntimeCommitGuard: async () => { throw new Error('simulated full storage'); },
+      })).resolves.toBe(1);
+      await mkdir('nonempty');
+      await writeFile(join(parent, 'nonempty', 'keep.txt'), 'keep\n');
+      await expect(runCreate('nonempty')).resolves.toBe(1);
+    } finally {
+      process.chdir(previous);
+    }
+    await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(parent, 'nonempty', 'keep.txt'), 'utf8')).toBe('keep\n');
+  });
 });

@@ -31,7 +31,7 @@ import {
   SCHEMA_VERSION,
   type ProjectRecord,
 } from './registry.js';
-import { adoptRuntimeCommitGuard, type RuntimeCommitGuardActivation } from './runtime-commit-guard.js';
+import { adoptRuntimeCommitGuard as installRuntimeCommitGuard, type RuntimeCommitGuardActivation } from './runtime-commit-guard.js';
 
 // Resolve the registry path from the environment (honors $AI_CONDUCTOR_REGISTRY).
 function registryPath(): string {
@@ -120,7 +120,7 @@ export async function runRegister(pathArg?: string): Promise<number> {
   try {
     // Admission is intentionally before publication: a registry success is a
     // promise that normal local commits are already protected.
-    activation = await adoptRuntimeCommitGuard(abs);
+    activation = await installRuntimeCommitGuard(abs);
     await upsertProject(registryPath(), record);
   } catch (e) {
     await activation?.rollback();
@@ -392,7 +392,11 @@ async function runConfigInit(
 // `conduct create <name> [--remote url]` — returns the process exit code.
 export async function runCreate(
   name: string,
-  opts: { remote?: string } = {},
+  opts: {
+    remote?: string;
+    /** Test seam: production callers retain the real admission boundary. */
+    adoptRuntimeCommitGuard?: (checkout: string) => Promise<RuntimeCommitGuardActivation>;
+  } = {},
 ): Promise<number> {
   const target = resolvePath(process.cwd(), name);
 
@@ -437,7 +441,7 @@ export async function runCreate(
 
   let activation: RuntimeCommitGuardActivation | undefined;
   try {
-    activation = await adoptRuntimeCommitGuard(target);
+    activation = await (opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard)(target);
     await upsertProject(registryPath(), record);
   } catch (e) {
     await activation?.rollback();
