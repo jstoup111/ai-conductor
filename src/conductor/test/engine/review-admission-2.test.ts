@@ -38,10 +38,19 @@ function fakeGit(): GitRunner {
 }
 
 describe('proven first-use review admission', () => {
+  it('does not treat an existing branch with missing local records as first use', async () => {
+    const git = fakeGit();
+    await expect(
+      seedFirstUseReviewAdmission('/unused', {
+        slug: 'demo', scope: { kind: 'flat' }, planIdentity: 'plan-1', provenCreated: false,
+      }, { git }),
+    ).resolves.toBe('refused');
+    await expect(readReviewAdmission('/unused', 'demo', { git })).resolves.toEqual({ kind: 'absent' });
+  });
+
   it('mints independent empty-context grants only after the worktree lifecycle proves creation', async () => {
     const git = fakeGit();
     const input = { slug: 'demo', scope: { kind: 'flat' as const }, planIdentity: 'plan-1' };
-    await expect(seedFirstUseReviewAdmission('/unused', { ...input, provenCreated: false }, { git })).resolves.toBe('refused');
     await expect(seedFirstUseReviewAdmission('/unused', { ...input, provenCreated: true }, { git })).resolves.toBe('seeded');
     const stored = await readReviewAdmission('/unused', 'demo', { git });
     if (stored.kind !== 'record') throw new Error(`expected authority at ${reviewAdmissionRefFor('demo')}`);
