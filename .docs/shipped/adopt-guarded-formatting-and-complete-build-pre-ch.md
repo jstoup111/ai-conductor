@@ -7,23 +7,23 @@ engine_version: 20261224T214949Z-4d195da28ebc
 ---
 
 ## Cost
-input: 1425203
-output: 169589
-cache_read: 33269275
+input: 1436815
+output: 169709
+cache_read: 33320446
 cache_creation: 826582
-cost_usd: 19.296
-dispatches: 33
+cost_usd: 19.3108
+dispatches: 34
 retries: 7
 halts: 1
 unmetered: count: 0, duration_ms: 0
 cost_unmetered: count: 0
 providers:
-  codex: input: 1425115, output: 111358, cache_read: 30922441, cache_creation: 0, cost_usd: 11.049, dispatches: 23, cost_unmetered: 0
+  codex: input: 1436727, output: 111478, cache_read: 30973612, cache_creation: 0, cost_usd: 11.0638, dispatches: 24, cost_unmetered: 0
   claude: input: 88, output: 58231, cache_read: 2346834, cache_creation: 826582, cost_usd: 8.247, dispatches: 10, cost_unmetered: 0
 
 ## Time
 state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","70a9f8dd-a257-42c6-851c-5ce5b3f3339e","lifecycle-step","build_review"],step:execution\u0000["timing-rollup","persisted-ledger","f9466974-412b-4c91-ae2d-119de113238c","lifecycle-step","finish"]
+reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","70a9f8dd-a257-42c6-851c-5ce5b3f3339e","lifecycle-step","build_review"]
 
 ## Build Review
 laps_to_pass: 3
