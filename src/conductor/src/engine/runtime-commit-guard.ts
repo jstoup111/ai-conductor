@@ -218,6 +218,76 @@ async function restoreConfig(change: ChangedConfig): Promise<void> {
   }
 }
 
+async function acquireActivationLock(installRoot: string): Promise<string> {
+  const lock = join(installRoot, 'activation.lock');
+  await rejectSymlinkPath(installRoot);
+  await mkdir(installRoot, { recursive: true });
+  try {
+    await mkdir(lock);
+    return lock;
+  } catch {
+    // A dead installer must not permanently wedge upgrades. A recent lock is
+    // still an active competing owner and is never stolen.
+    try {
+      const ageMs = Date.now() - (await stat(lock)).mtimeMs;
+      if (ageMs <= 5 * 60_000) {
+        throw new Error('activation already in progress at ' + lock + '; wait for it to finish and retry');
+      }
+      await rm(lock, { recursive: true });
+      await mkdir(lock);
+      return lock;
+    } catch (error) {
+      throw new Error('cannot safely activate runtime commit guard at ' + lock + ': ' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+}
+
+async function claimInstallation(installRoot: string): Promise<void> {
+  const entries = await readdir(installRoot);
+  const ownsInstallation = entries.includes(OWNERSHIP_MARKER);
+  const foreignEntries = entries.filter((entry) => entry !== OWNERSHIP_MARKER && entry !== 'activation.lock');
+  if (!ownsInstallation && foreignEntries.length > 0) {
+    throw new Error('unowned collision at ' + installRoot + '; remove or relocate ' + foreignEntries[0] + ' before retrying registration');
+  }
+  await atomicWrite(join(installRoot, OWNERSHIP_MARKER), 'owned\n', 0o600);
+}
+
+async function rememberedDelegate(root: string, hooks: string, message: string): Promise<string> {
+  try {
+    return (await readFile(join(root, 'original-hooks-path'), 'utf8')).trimEnd();
+  } catch {
+    throw new Error(message + ' at ' + hooks + ' is missing its original destination; restore it before retrying');
+  }
+}
+
+function rejectRecursiveDelegate(checkout: string, delegate: string, hooks: string, installRoot: string, message: string): void {
+  const resolvedDelegate = resolveHookDestination(checkout, delegate);
+  if (resolvedDelegate === resolve(hooks) || resolvedDelegate.startsWith(resolve(installRoot) + '/')) {
+    throw new Error(message + ' ' + delegate + '; restore an external project hook path before retrying');
+  }
+}
+
+async function reconcilePrimaryHooks(
+  checkout: string,
+  commonGitDir: string,
+  installRoot: string,
+  changes: ChangedConfig[],
+): Promise<string> {
+  const mainHooks = join(installRoot, 'hooks');
+  const configuredLocal = await gitOptional(checkout, ['config', '--local', '--get', 'core.hooksPath']);
+  const effective = await gitOptional(checkout, ['config', '--get', 'core.hooksPath']);
+  const original = effective === mainHooks
+    ? await rememberedDelegate(installRoot, mainHooks, 'owned hook configuration')
+    : effective || join(commonGitDir, 'hooks');
+  rejectRecursiveDelegate(checkout, original, mainHooks, installRoot, 'recursive hook destination');
+  await writeWrapperSet(installRoot, original);
+  if (effective !== mainHooks) {
+    await git(checkout, ['config', '--local', 'core.hooksPath', mainHooks]);
+    changes.push({ checkout, scope: 'local', before: configuredLocal, after: mainHooks });
+  }
+  return mainHooks;
+}
+
 /**
  * Reconcile ordinary commit protection before a project is published in the
  * registry.  Assets are fully written before config publication.  Any failed
@@ -227,57 +297,11 @@ async function restoreConfig(change: ChangedConfig): Promise<void> {
 export async function adoptRuntimeCommitGuard(checkout: string): Promise<RuntimeCommitGuardActivation> {
   const commonGitDir = await git(checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const installRoot = join(commonGitDir, INSTALL_DIRECTORY);
-  const lock = join(installRoot, 'activation.lock');
-  await rejectSymlinkPath(installRoot);
-  await mkdir(installRoot, { recursive: true });
-
-  try {
-    await mkdir(lock);
-  } catch (error) {
-    // A dead installer must not permanently wedge upgrades.  A recent lock is
-    // still an active competing owner and is never stolen.
-    try {
-      const ageMs = Date.now() - (await stat(lock)).mtimeMs;
-      if (ageMs > 5 * 60_000) {
-        await rm(lock, { recursive: true });
-        await mkdir(lock);
-      } else {
-        throw new Error(`activation already in progress at ${lock}; wait for it to finish and retry`);
-      }
-    } catch (lockError) {
-      throw new Error(`cannot safely activate runtime commit guard at ${lock}: ${lockError instanceof Error ? lockError.message : String(lockError)}`);
-    }
-  }
-
+  const lock = await acquireActivationLock(installRoot);
   const changes: ChangedConfig[] = [];
   try {
-    const entries = await readdir(installRoot);
-    const ownsInstallation = entries.includes(OWNERSHIP_MARKER);
-    const foreignEntries = entries.filter((entry) => entry !== OWNERSHIP_MARKER && entry !== 'activation.lock');
-    if (!ownsInstallation && foreignEntries.length > 0) {
-      throw new Error(`unowned collision at ${installRoot}; remove or relocate ${foreignEntries[0]} before retrying registration`);
-    }
-    await atomicWrite(join(installRoot, OWNERSHIP_MARKER), 'owned\n', 0o600);
-    const mainRoot = installRoot;
-    const configuredLocal = await gitOptional(checkout, ['config', '--local', '--get', 'core.hooksPath']);
-    const effective = await gitOptional(checkout, ['config', '--get', 'core.hooksPath']);
-    const mainHooks = join(mainRoot, 'hooks');
-    let original = effective || join(commonGitDir, 'hooks');
-    if (effective === mainHooks) {
-      try { original = (await readFile(join(mainRoot, 'original-hooks-path'), 'utf8')).trimEnd(); } catch {
-        throw new Error(`owned hook configuration at ${mainHooks} is missing its original destination; restore it before retrying`);
-      }
-    }
-    const resolvedOriginal = resolveHookDestination(checkout, original);
-    if (resolvedOriginal === resolve(mainHooks) || resolvedOriginal.startsWith(`${resolve(installRoot)}/`)) {
-      throw new Error(`recursive hook destination ${original}; restore an external project hook path before retrying`);
-    }
-    await writeWrapperSet(mainRoot, original);
-    if (effective !== mainHooks) {
-      await git(checkout, ['config', '--local', 'core.hooksPath', mainHooks]);
-      changes.push({ checkout, scope: 'local', before: configuredLocal, after: mainHooks });
-    }
-
+    await claimInstallation(installRoot);
+    const mainHooks = await reconcilePrimaryHooks(checkout, commonGitDir, installRoot, changes);
     for (const worktree of await parseWorktrees(checkout)) {
       if (resolve(worktree) === resolve(checkout)) continue;
       const explicit = await gitOptional(worktree, ['config', '--worktree', '--get', 'core.hooksPath']);
