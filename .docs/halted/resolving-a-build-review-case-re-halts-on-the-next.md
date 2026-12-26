@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-26T13:33:04.911Z
 Slug: resolving-a-build-review-case-re-halts-on-the-next
 Class: needs-human
 Halting step: unknown
