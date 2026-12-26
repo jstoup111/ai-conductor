@@ -174,6 +174,7 @@ import { readGitBlobs } from './git-blob-batch.js';
 import { createRepairObligationStore } from './repair-obligations.js';
 import { admitAndRestageRepair } from './repair-restage.js';
 import { resolveRepairPlanBinding } from './repair-plan-binding.js';
+import { readReviewAdmission, seedFirstUseReviewAdmission } from './review-admission.js';
 import type { ParallelBranch } from '../types/config.js';
 import {
   runGroupBranch,
@@ -1779,6 +1780,7 @@ export class Conductor {
   }
 
   private featureSlug?: string;
+  private reviewAdmissionCreation?: 'created';
   private rawOperatorParkBoundary?: () => Promise<boolean>;
   private operatorParkBoundary?: () => Promise<boolean>;
   private preemptionRequested?: () => boolean;
@@ -3836,6 +3838,26 @@ export class Conductor {
     if (this.worktreeBranch !== undefined) state.worktree_branch = this.worktreeBranch;
     if (isFreshFeatureSession) state.run_started_at = sessionStartedAt;
     this.persistedStateSnapshot = { ...state };
+    // Local absence is never evidence of first use.  The daemon's shared
+    // worktree lifecycle is the only production caller that can carry this
+    // proof; foreground callers may opt in only when they have equivalent
+    // independent creation evidence.
+    if (isFreshFeatureSession && this.reviewAdmissionCreation === 'created' && this.featureSlug) {
+      const binding = await resolveRepairPlanBinding(this.projectRoot);
+      if (binding.kind !== 'bound') throw new Error('review admission first use requires a stable authored plan identity');
+      const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
+      if (current.kind === 'absent') {
+        const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
+          slug: this.featureSlug,
+          scope: { kind: 'flat' },
+          planIdentity: binding.identity,
+          provenCreated: true,
+        });
+        if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
+      } else if (current.kind === 'unavailable') {
+        throw new Error('review admission authority is unavailable; refusing first-use initialization');
+      }
+    }
     return isFreshFeatureSession;
   }
 
@@ -3867,6 +3889,7 @@ export class Conductor {
       },
     });
     this.featureSlug = opts.featureSlug;
+    this.reviewAdmissionCreation = opts.reviewAdmissionCreation;
     this.rawOperatorParkBoundary = opts.operatorParkBoundary;
     this.preemptionRequested = opts.preemptionRequested;
     this.operatorParkBoundary =
@@ -9917,7 +9940,7 @@ export class Conductor {
     // survives from a previous feature would otherwise start this session
     // already at (or over) the once-per-session bound and HALT on its first
     // real detection. Best-effort: never block session start on this reset.
-    if (isFreshFeatureSession) {
+    if (isFreshFeatureSession && this.reviewAdmissionCreation === 'created') {
       await resetRegradeCounter(this.projectRoot).catch(() => {
         // Missing/unwritable counter file — nothing to reset.
       });

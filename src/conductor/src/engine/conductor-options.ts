@@ -96,6 +96,8 @@ export interface ConductorOptions {
   stepRunner: StepRunner;
   events: ConductorEventEmitter;
   featureSlug?: string;
+  /** Independent proof carried from the worktree creator; absence never implies creation. */
+  reviewAdmissionCreation?: 'created';
   /**
    * Region lifecycle seams. Production uses the real cursor and lifecycle
    * helpers; focused conductor tests use these to prove terminal routing

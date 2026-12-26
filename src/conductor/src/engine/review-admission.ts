@@ -40,6 +40,60 @@ export interface ReviewAdmissionDependencies {
   readonly git?: GitRunner;
 }
 
+/**
+ * Mint the two empty-context grants together, and only for a caller which has
+ * independently established that it just created the feature branch.  Absence
+ * is deliberately not a grant: callers must pass the creation proof they got
+ * from the worktree lifecycle.
+ */
+export async function seedFirstUseReviewAdmission(
+  worktree: string,
+  input: {
+    readonly slug: string;
+    readonly scope: ReviewAdmissionScope;
+    readonly planIdentity: string;
+    readonly provenCreated: boolean;
+  },
+  dependencies: ReviewAdmissionDependencies = {},
+): Promise<'seeded' | 'already-present' | 'refused'> {
+  if (!input.provenCreated || !input.planIdentity) return 'refused';
+  const existing = await readReviewAdmission(worktree, input.slug, dependencies);
+  if (existing.kind === 'record') return 'already-present';
+  if (existing.kind !== 'absent') return 'refused';
+  let previous: StoredReviewAdmission | { readonly kind: 'absent'; readonly slug: string } = {
+    kind: 'absent',
+    slug: input.slug,
+  };
+  const grants: readonly [ReviewGate, ReviewAdmissionGate][] = [
+    [
+      'prd_audit',
+      {
+        generation: 1,
+        planIdentity: input.planIdentity,
+        expected: { history: { kind: 'absent' } },
+        attempt: { ordinal: 1, lineage: [] },
+      },
+    ],
+    [
+      'architecture_review_as_built',
+      {
+        generation: 1,
+        planIdentity: input.planIdentity,
+        expected: { findings: { kind: 'absent' } },
+        attempt: { ordinal: 1, lineage: [] },
+      },
+    ],
+  ];
+  for (const [gate, authority] of grants) {
+    const written = await writeReviewAdmission(worktree, previous, input.scope, gate, authority, dependencies);
+    if (written.kind !== 'updated') return 'refused';
+    const reread = await readReviewAdmission(worktree, input.slug, dependencies);
+    if (reread.kind !== 'record') return 'refused';
+    previous = reread;
+  }
+  return 'seeded';
+}
+
 export function reviewAdmissionRefFor(slug: string): string {
   return `refs/conductor/${slug}/review-admission`;
 }

@@ -266,6 +266,7 @@ export async function runDaemonFeatureConductor(
     resume: true,
     daemon: true,
     featureSlug: item.slug,
+    reviewAdmissionCreation: wt.reviewAdmissionCreation,
     operatorParkBoundary: async () => {
       try {
         return await isOperatorParked(projectRoot, item.slug, (error) =>
