@@ -687,6 +687,67 @@ describe('registration runtime hooks', () => {
   });
 
   // Covers: task:12
+  it('reports each failed restore while releasing the activation lock after a failed publication', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const linked = join(root, 'rollback-linked');
+    await git(root, ['worktree', 'add', '-q', '-b', 'rollback-linked', linked]);
+    await git(root, ['config', 'extensions.worktreeConfig', 'true']);
+    for (const checkout of [root, linked]) {
+      const hooks = join(checkout, 'restore-hooks');
+      await mkdir(hooks);
+      await git(checkout, ['config', '--worktree', 'core.hooksPath', hooks]);
+    }
+
+    const shim = join(root, 'failing-git');
+    const realGit = (await execFile('sh', ['-c', 'command -v git'])).stdout.trim();
+    await mkdir(shim);
+    await writeFile(
+      join(shim, 'git'),
+      [
+        '#!/bin/sh',
+        'case "$*" in',
+        '  *"--unset-all core.hooksPath"*) echo "injected unset failure" >&2; exit 75 ;;',
+        '  *"--worktree core.hooksPath"*) echo "injected restore failure" >&2; exit 76 ;;',
+        'esac',
+        `exec ${JSON.stringify(realGit)} "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const originalPath = process.env.PATH;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(
+        await runRegister(root, {
+          upsertProject: async () => {
+            process.env.PATH = `${shim}:${originalPath ?? ''}`;
+            throw new Error('registry publication failed');
+          },
+        }),
+      ).toBe(1);
+      expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+      expect(errors).toHaveBeenCalledTimes(1);
+      const [message] = errors.mock.calls[0] ?? [];
+      expect(String(message)).toContain('registry publication failed');
+      expect(String(message)).toContain('runtime guard recovery incomplete');
+      expect(String(message)).toContain('injected restore failure');
+      expect(String(message)).toContain('injected unset failure');
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+      errors.mockRestore();
+    }
+
+    // A fresh activation would fail while the old lock remains. This proves
+    // recovery released it even though every configuration restoration failed.
+    expect(await runRegister(root)).toBe(0);
+  });
+
+  // Covers: task:12
   it('keeps publication serialized while a pending owner fails, then publishes an active guard', async () => {
     const root = await fixture();
     const registry = process.env.AI_CONDUCTOR_REGISTRY!;
