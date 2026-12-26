@@ -56,13 +56,19 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function hasExactlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(value);
+  return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
 function isExpectedInput(value: unknown): value is ExpectedReviewInput {
+  if (!isPlainObject(value)) return false;
+  if (value.kind === 'absent') return hasExactlyKeys(value, ['kind']);
   return (
-    isPlainObject(value) &&
-    ((value as { kind?: unknown }).kind === 'absent' ||
-      ((value as { kind?: unknown }).kind === 'digest' &&
-        typeof (value as { value?: unknown }).value === 'string' &&
-        (value as { value: string }).value.length > 0))
+    value.kind === 'digest' &&
+    hasExactlyKeys(value, ['kind', 'value']) &&
+    typeof value.value === 'string' &&
+    value.value.length > 0
   );
 }
 
@@ -72,41 +78,46 @@ function isGate(value: unknown): value is ReviewGate {
 
 function parseScope(value: unknown): ReviewAdmissionScope | undefined {
   if (!isPlainObject(value)) return undefined;
-  const input = value as { kind?: unknown; child?: unknown };
-  if (input.kind === 'flat' && input.child === undefined) return { kind: 'flat' };
-  if (input.kind === 'child' && typeof input.child === 'string' && /^c[1-9][0-9]*$/.test(input.child))
-    return { kind: 'child', child: input.child };
+  if (value.kind === 'flat' && hasExactlyKeys(value, ['kind'])) return { kind: 'flat' };
+  if (
+    value.kind === 'child' &&
+    hasExactlyKeys(value, ['kind', 'child']) &&
+    typeof value.child === 'string' &&
+    /^c[1-9][0-9]*$/.test(value.child)
+  )
+    return { kind: 'child', child: value.child };
   return undefined;
 }
 
 function parseGate(value: unknown): ReviewAdmissionGate | undefined {
   if (!isPlainObject(value)) return undefined;
-  const input = value as { generation?: unknown; planIdentity?: unknown; expected?: unknown; attempt?: unknown };
   if (
-    !Number.isSafeInteger(input.generation) ||
-    (input.generation as number) < 1 ||
-    typeof input.planIdentity !== 'string' ||
-    input.planIdentity.length === 0 ||
-    !input.expected ||
-    !isPlainObject(input.expected) ||
-    !input.attempt ||
-    !isPlainObject(input.attempt)
+    !hasExactlyKeys(value, ['generation', 'planIdentity', 'expected', 'attempt']) ||
+    typeof value.generation !== 'number' ||
+    !Number.isSafeInteger(value.generation) ||
+    value.generation < 1 ||
+    typeof value.planIdentity !== 'string' ||
+    value.planIdentity.length === 0 ||
+    !isPlainObject(value.expected) ||
+    !isPlainObject(value.attempt)
   )
     return undefined;
-  const expected = Object.entries(input.expected as Record<string, unknown>);
+  const expected = Object.entries(value.expected);
   if (expected.length === 0 || expected.some(([name, entry]) => !name || !isExpectedInput(entry))) return undefined;
-  const attempt = input.attempt as { ordinal?: unknown; lineage?: unknown };
   if (
-    !Number.isSafeInteger(attempt.ordinal) ||
-    (attempt.ordinal as number) < 1 ||
-    !Array.isArray(attempt.lineage) ||
-    attempt.lineage.some(
+    !hasExactlyKeys(value.attempt, ['ordinal', 'lineage']) ||
+    typeof value.attempt.ordinal !== 'number' ||
+    !Number.isSafeInteger(value.attempt.ordinal) ||
+    value.attempt.ordinal < 1 ||
+    !Array.isArray(value.attempt.lineage) ||
+    value.attempt.lineage.some(
       (lineage) =>
-        !lineage ||
         !isPlainObject(lineage) ||
-        !Number.isSafeInteger((lineage as { generation?: unknown }).generation) ||
-        (lineage as { generation: number }).generation < 1 ||
-        !['restart', 'recovery'].includes((lineage as { reason?: unknown }).reason as string),
+        !hasExactlyKeys(lineage, ['generation', 'reason']) ||
+        typeof lineage.generation !== 'number' ||
+        !Number.isSafeInteger(lineage.generation) ||
+        lineage.generation < 1 ||
+        !['restart', 'recovery'].includes(lineage.reason as string),
     )
   )
     return undefined;
@@ -118,30 +129,28 @@ export function parseReviewAdmission(serialized: string, slug: string): ReviewAd
   try {
     const input: unknown = JSON.parse(serialized);
     if (!isPlainObject(input)) return undefined;
-    const record = input as { version?: unknown; slug?: unknown; entries?: unknown };
     if (
-      record.version !== VERSION ||
-      record.slug !== slug ||
+      !hasExactlyKeys(input, ['version', 'slug', 'entries']) ||
+      input.version !== VERSION ||
+      input.slug !== slug ||
       !validSlug(slug) ||
-      !record.entries ||
-      !isPlainObject(record.entries)
+      !isPlainObject(input.entries)
     )
       return undefined;
     const seenScopes = new Set<string>();
-    for (const [key, entry] of Object.entries(record.entries as Record<string, unknown>)) {
+    for (const [key, entry] of Object.entries(input.entries)) {
       if (!isPlainObject(entry)) return undefined;
-      const raw = entry as { scope?: unknown; gates?: unknown };
-      const scope = parseScope(raw.scope);
+      const scope = parseScope(entry.scope);
       if (
+        !hasExactlyKeys(entry, ['scope', 'gates']) ||
         !scope ||
         key !== scopeKey(scope) ||
         seenScopes.has(key) ||
-        !raw.gates ||
-        !isPlainObject(raw.gates)
+        !isPlainObject(entry.gates)
       )
         return undefined;
       seenScopes.add(key);
-      for (const [gate, authority] of Object.entries(raw.gates as Record<string, unknown>))
+      for (const [gate, authority] of Object.entries(entry.gates))
         if (!isGate(gate) || !parseGate(authority)) return undefined;
     }
     return input as ReviewAdmissionRecord;

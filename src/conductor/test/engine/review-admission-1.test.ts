@@ -25,6 +25,12 @@ const record: ReviewAdmissionRecord = {
           expected: { history: { kind: 'digest', value: 'history-1' }, ledger: { kind: 'absent' } },
           attempt: { ordinal: 1, lineage: [] },
         },
+        architecture_review_as_built: {
+          generation: 1,
+          planIdentity: 'plan-1',
+          expected: { findings: { kind: 'digest', value: 'findings-1' } },
+          attempt: { ordinal: 1, lineage: [] },
+        },
       },
     },
     'child:c1': {
@@ -85,7 +91,14 @@ describe('review admission ref authority', () => {
       { ...record, version: 2 },
       { ...record, entries: { a: record.entries.flat, b: record.entries.flat } },
       { ...record, slug: 'foreign' },
+      { ...record, unrecognized: true },
+      { ...record, entries: { flat: { ...record.entries.flat, unrecognized: true } } },
+      { ...record, entries: { flat: { ...record.entries.flat, scope: { kind: 'flat', child: 'c1' } } } },
+      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, unrecognized: true } } } } },
       { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, expected: [{ kind: 'absent' }] } } } } },
+      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, expected: { history: { kind: 'absent', value: 'contradiction' } } } } } } },
+      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, attempt: { ordinal: 1, lineage: [], unrecognized: true } } } } } },
+      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, attempt: { ordinal: 1, lineage: [{ generation: 1, reason: 'restart', unrecognized: true }] } } } } } },
       { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, generation: Number.MAX_SAFE_INTEGER + 1 } } } } },
       { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, attempt: { ordinal: Number.MAX_SAFE_INTEGER + 1, lineage: [] } } } } } },
     ]) {
@@ -106,6 +119,9 @@ describe('review admission ref authority', () => {
     if (after.kind !== 'record') throw new Error('expected readable admission after write');
     expect(after.record.entries['child:c1']).toEqual(record.entries['child:c1']);
     expect(after.record.entries.flat!.gates.prd_audit!.generation).toBe(2);
+    expect(after.record.entries.flat!.gates.architecture_review_as_built).toEqual(
+      record.entries.flat!.gates.architecture_review_as_built,
+    );
 
     await expect(writeReviewAdmission('/unused', current, { kind: 'flat' }, 'prd_audit', nextGate, { git })).resolves.toEqual({
       kind: 'cas-failed',
