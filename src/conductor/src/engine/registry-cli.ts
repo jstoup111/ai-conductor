@@ -22,10 +22,8 @@ import { join, basename, isAbsolute, resolve as resolvePath } from 'path';
 import { UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES, type UnbudgetableTestSuiteDriftCategory } from './config.js';
 import { resolveHarnessRoot } from './install-freshness.js';
 import { resolveRegistryPath, upsertProject, redactRemote, SCHEMA_VERSION, type ProjectRecord } from './registry.js';
-import {
-  adoptRuntimeCommitGuard as installRuntimeCommitGuard,
-  type RuntimeCommitGuardActivation,
-} from './runtime-commit-guard.js';
+import { adoptRuntimeCommitGuard as installRuntimeCommitGuard } from './worktree-prepare.js';
+import type { RuntimeCommitGuardActivation } from './runtime-commit-guard.js';
 
 // Resolve the registry path from the environment (honors $AI_CONDUCTOR_REGISTRY).
 function registryPath(): string {
