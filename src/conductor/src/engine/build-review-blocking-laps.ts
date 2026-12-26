@@ -101,9 +101,7 @@ export async function readBuildReviewBlockingLaps(
  * current lap is excluded so re-evaluating one lap never limits itself.
  */
 export function lapLimitedBuildReviewRubrics(input: {
-  readonly limits: Partial<
-    Record<string, ResolvedBlockingLapLimit>
-  >;
+  readonly limits: Partial<Record<string, ResolvedBlockingLapLimit>>;
   readonly laps: BuildReviewBlockingLaps;
   readonly lapId: string;
 }): BuildReviewBlockingLapLimit[] {
