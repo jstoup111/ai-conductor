@@ -346,6 +346,8 @@ export function buildPreCommitHook(launcher = resolveCanonicalLauncher()): strin
   '# Engine bookkeeping is intentionally outside the preventive gate.',
   'if [[ "${CONDUCT_ENGINE_COMMIT:-}" == "1" ]]; then exit 0; fi',
   '',
+  RUNTIME_PATH_GUARD,
+  '',
   'WORKTREE_ROOT="$(git rev-parse --show-toplevel)"',
   'CURRENT_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"',
   'case "$CURRENT_BRANCH" in',
