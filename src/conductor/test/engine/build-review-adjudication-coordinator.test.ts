@@ -613,6 +613,81 @@ describe('coordinateBuildReviewAdjudication', () => {
     (source) => source.rubric === 'security',
   )!;
 
+  // Covers: S3.2, task:2
+  it.each([
+    ['self-referential-prerequisite', ['case-1']],
+    ['unknown-prerequisite-case', ['case-outside-the-graph']],
+  ] as const)('rejects %s prerequisite graphs before creating effects', async (reason, requiresCases) => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const judgement: RemediationCaseJudgement = {
+      ...actionJudgement(),
+      cases: [
+        {
+          ...actionJudgement().cases[0]!,
+          effect: {
+            kind: 'action',
+            route: 'build',
+            tasks: [
+              {
+                title: 'Add the missing assertion',
+                requiresCases,
+                requiresCasesRationale: 'This task needs the named prerequisite case to be settled first.',
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const result = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      chargeEffect: charge,
+    });
+
+    expect(result).toEqual({ ok: false, detail: `invalid remediation judgement ${reason}` });
+    expect(charge).not.toHaveBeenCalled();
+    await expect(store.read()).resolves.toMatchObject({ ok: true, state: { feature, cases: [] } });
+    await expect(access(join(root, '.pipeline', 'build-review-work-order.json'))).rejects.toThrow();
+  });
+
+  // Covers: S3.2, task:2
+  it('rejects a cyclic prerequisite graph before creating an order or charge', async () => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const base = mixedJudgement();
+    const judgement: RemediationCaseJudgement = {
+      ...base,
+      cases: base.cases.map((caseRow, index) => ({
+        ...caseRow,
+        effect: {
+          kind: 'action' as const,
+          route: 'build' as const,
+          tasks: [
+            {
+              title: `Repair test ${index + 1}`,
+              requiresCases: [index === 0 ? 'case-live' : 'case-accepted'],
+              requiresCasesRationale: 'The paired repair must settle first.',
+            },
+          ],
+        },
+      })),
+    };
+
+    const result = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      aggregate: mixedAggregate,
+      chargeEffect: charge,
+    });
+
+    expect(result).toEqual({ ok: false, detail: 'invalid remediation judgement cyclic-prerequisite-case' });
+    expect(charge).not.toHaveBeenCalled();
+    await expect(store.read()).resolves.toMatchObject({ ok: true, state: { feature, cases: [] } });
+    await expect(access(join(root, '.pipeline', 'build-review-work-order.json'))).rejects.toThrow();
+  });
+
   // Covers: S2.1, S2.2, S2.3, task:4, task:7
   it('re-judges one refused binding without mutating durable state before the correction', async () => {
     const root = await projectRoot();

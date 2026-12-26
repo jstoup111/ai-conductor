@@ -154,7 +154,11 @@ Each `cases` row has exactly `caseRef`, optional `existingCaseId`, `disposition`
 - `rationale` is bounded, evidence-grounded prose explaining the judgement, and `confidence` is
   closed: `high` | `medium` | `low`.
 - An `act` effect is exactly `{ "kind": "action", "route": "build", "tasks": [{ "title": "..." }] }`.
-  It contains one or more concrete, ordered, file-scoped task titles.
+  It contains one or more concrete, ordered, file-scoped task titles. Each new action task also
+  names its prerequisite repair cases: add unique `requiresCases` references and a non-empty
+  `requiresCasesRationale`; use `requiresCases: []` with that rationale when the action is
+  independent. Use `requiresCases: "unknown"` only when the supplied projection cannot establish
+  the prerequisite relation. Do not omit this evidence in a new judgement.
 - An unbound `act` row (one without `existingCaseId`) may add `distinctFrom`: one or more
   `{ "caseId": "...", "reason": "..." }` entries declaring it distinct from resolved action
   owners of its sources. A reason must be non-empty. A re-raise over a resolved action case is
@@ -209,7 +213,8 @@ drop merge rows: every merged source still cites its canonical case, so the grap
 original source and merge provenance.
 
 For a v2 `act`, every effect task is exactly `{ "title": "...", "admittedTaskIds": ["..."],
-"admissionRationale": "..." }`. `admittedTaskIds` names the existing active-plan tasks that admit
+"admissionRationale": "..." }`, plus the prerequisite evidence required for every action above.
+`admittedTaskIds` names the existing active-plan tasks that admit
 that repair, and `admissionRationale` explains the approved-scope fit. Never invent a task id or
 append a plan task.
 
