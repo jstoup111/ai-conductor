@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-26T13:33:09.026Z
 Slug: adopt-guarded-formatting-and-complete-build-pre-ch
 Class: needs-human
 Halting step: unknown
