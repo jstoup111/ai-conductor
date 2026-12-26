@@ -699,16 +699,24 @@ describe('registration runtime hooks', () => {
       mode: 0o755,
     });
     await git(root, ['config', 'core.hooksPath', hooks]);
-    expect(
-      await runRegister(root, {
-        adoptRuntimeCommitGuard: async () => {
-          throw new Error('simulated disk full');
-        },
-      }),
-    ).toBe(1);
+    const failedAsset = join(installRoot, 'hooks', 'pre-commit');
+    // This is below the real activation boundary, so it reaches the real
+    // snapshot/write path while remaining independent of the test host's uid.
+    await mkdir(failedAsset, { recursive: true });
+    const storageErrors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await runRegister(root)).toBe(1);
+      expect(storageErrors).toHaveBeenCalledWith(expect.stringContaining(failedAsset));
+      expect(storageErrors).toHaveBeenCalledWith(expect.stringContaining('EISDIR'));
+      expect(storageErrors).toHaveBeenCalledWith(expect.stringContaining('restore write permission or free space'));
+    } finally {
+      storageErrors.mockRestore();
+    }
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
     await expect(readFile(calls, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readFile(join(hooks, 'pre-commit'), 'utf8')).toContain('printf called');
+    await allowedCommit(root, 'after-storage-failure.txt');
+    expect(await readFile(calls, 'utf8')).toBe('called');
   });
 
   // Covers: task:11
@@ -736,15 +744,92 @@ describe('registration runtime hooks', () => {
     await git(root, ['config', 'core.hooksPath', original]);
 
     const concurrent = join(root, 'concurrent-hooks');
-    expect(
-      await runRegister(root, {
-        upsertProject: async () => {
-          await git(root, ['config', 'core.hooksPath', concurrent]);
-          throw new Error('simulated registry publication failure; retry registration');
-        },
-      }),
-    ).toBe(1);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(
+        await runRegister(root, {
+          upsertProject: async () => {
+            await git(root, ['config', 'core.hooksPath', concurrent]);
+            throw new Error('plain registry publication failure');
+          },
+        }),
+      ).toBe(1);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('plain registry publication failure'));
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining(`registry publication at ${registry}`));
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('Correct the cause and rerun registration'));
+    } finally {
+      errors.mockRestore();
+    }
     expect((await git(root, ['config', '--get', 'core.hooksPath'])).trim()).toBe(concurrent);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: task:12
+  it('restores changed primary and linked checkouts after a later Git update fails with recovery guidance', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const linked = join(root, 'later-update-fails');
+    await git(root, ['worktree', 'add', '-q', '-b', 'later-update-fails', linked]);
+    await git(root, ['config', 'extensions.worktreeConfig', 'true']);
+
+    const calls = join(root, 'restored-project-checks');
+    const primaryHooks = join(root, 'primary-project-hooks');
+    const linkedHooks = join(linked, 'linked-project-hooks');
+    await mkdir(primaryHooks);
+    await mkdir(linkedHooks);
+    await writeFile(
+      join(primaryHooks, 'pre-commit'),
+      `#!/usr/bin/env bash\nprintf 'primary\\n' >> ${JSON.stringify(calls)}\n`,
+      { mode: 0o755 },
+    );
+    await writeFile(
+      join(linkedHooks, 'pre-commit'),
+      `#!/usr/bin/env bash\nprintf 'linked\\n' >> ${JSON.stringify(calls)}\n`,
+      { mode: 0o755 },
+    );
+    await git(root, ['config', '--local', 'core.hooksPath', primaryHooks]);
+    await git(linked, ['config', '--worktree', 'core.hooksPath', linkedHooks]);
+
+    const shim = join(root, 'fail-linked-git-update');
+    const marker = join(root, 'linked-config-failed');
+    const realGit = (await execFile('sh', ['-c', 'command -v git'])).stdout.trim();
+    await mkdir(shim);
+    await writeFile(
+      join(shim, 'git'),
+      [
+        '#!/bin/sh',
+        `if [ "$1" = "-C" ] && [ "$2" = ${JSON.stringify(linked)} ] && [ "$3" = "config" ] && [ "$4" = "--worktree" ] && [ "$5" = "core.hooksPath" ] && [ ! -e ${JSON.stringify(marker)} ]; then`,
+        `  : > ${JSON.stringify(marker)}`,
+        '  echo "injected linked checkout config failure" >&2',
+        '  exit 73',
+        'fi',
+        `exec ${JSON.stringify(realGit)} "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const originalPath = process.env.PATH;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      process.env.PATH = `${shim}:${originalPath ?? ''}`;
+      expect(await runRegister(root)).toBe(1);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining(linked));
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('injected linked checkout config failure'));
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('earlier changes were restored'));
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('Correct the cause and rerun registration'));
+    } finally {
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+      errors.mockRestore();
+    }
+    expect((await git(root, ['config', '--local', '--get', 'core.hooksPath'])).trim()).toBe(primaryHooks);
+    expect((await git(linked, ['config', '--worktree', '--get', 'core.hooksPath'])).trim()).toBe(linkedHooks);
+    await allowedCommit(root, 'primary-restored.txt');
+    await allowedCommit(linked, 'linked-restored.txt');
+    expect(await readFile(calls, 'utf8')).toBe('primary\nlinked\n');
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
   });
 
@@ -854,7 +939,8 @@ describe('registration runtime hooks', () => {
         await rm(hooks, { recursive: true });
         await symlink(redirected, hooks);
       }
-      const before = kind === 'hook-file' ? await assetState(redirected) : await assetState(join(redirected, 'pre-commit'));
+      const before =
+        kind === 'hook-file' ? await assetState(redirected) : await assetState(join(redirected, 'pre-commit'));
 
       expect(await runRegister(root)).toBe(1);
       const target = kind === 'hook-file' ? redirected : join(redirected, 'pre-commit');
