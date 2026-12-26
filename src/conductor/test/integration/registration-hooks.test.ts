@@ -1,6 +1,6 @@
 // Covers: task:7, task:8, task:9, task:10, task:13
 import { execFile as execFileCallback } from 'node:child_process';
-import { chmod, mkdtemp, mkdir, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -67,6 +67,11 @@ async function gitFailure(root: string, args: string[], env?: NodeJS.ProcessEnv)
   throw new Error(`expected git ${args.join(' ')} to fail`);
 }
 
+async function assetState(path: string): Promise<{ contents: Buffer; mode: number }> {
+  const [contents, info] = await Promise.all([readFile(path), stat(path)]);
+  return { contents, mode: info.mode & 0o777 };
+}
+
 describe('registration runtime hooks', () => {
   // Covers: task:8, task:13
   it('admits ordinary commits and rejects runtime state in the primary, existing, and future linked checkouts', async () => {
@@ -96,30 +101,39 @@ describe('registration runtime hooks', () => {
     expect(records).toHaveLength(1);
   });
 
-  // Covers: task:8
-  it('retains prepared worktree hooks while ordinary checkouts receive only runtime protection', async () => {
+  // Covers: task:8, rem-as-built-rem-bounded-managed-refresh
+  it('refreshes only prepared commit hooks while retaining every other managed asset and configuration', async () => {
     const root = await fixture();
     const prepared = join(root, 'prepared');
     await git(root, ['worktree', 'add', '-q', '-b', 'prepared', prepared]);
     await writeGitHooksAndWire(prepared);
     const preparedHooks = await git(prepared, ['config', '--worktree', '--get', 'core.hooksPath']);
     expect(preparedHooks).toContain('.pipeline/git-hooks');
-    await writeFile(join(prepared, '.pipeline', 'git-hooks', 'pre-commit'), '# stale generated hook\n');
+    const hooksRoot = join(prepared, '.pipeline', 'git-hooks');
+    await writeFile(join(hooksRoot, 'pre-commit'), '# stale generated hook\n', { mode: 0o700 });
+    await writeFile(join(hooksRoot, 'prepare-commit-msg'), '# stale prepare hook\n', { mode: 0o700 });
+    await writeFile(join(hooksRoot, 'commit-msg'), '# stale commit hook\n', { mode: 0o700 });
+    // These assets belong to worktree preparation, not registration refresh.
+    const untouched = [
+      join(hooksRoot, 'reference-transaction'),
+      join(hooksRoot, 'pre-push'),
+      join(prepared, '.pipeline', 'bin', 'git'),
+      join(hooksRoot, '.owned-by-ai-conductor-runtime-guard'),
+    ];
+    for (const path of untouched) await writeFile(path, `sentinel ${path}\n`, { mode: 0o700 });
+    const before = await Promise.all(untouched.map(assetState));
 
     expect(await runRegister(root)).toBe(0);
     expect(await git(prepared, ['config', '--worktree', '--get', 'core.hooksPath'])).toBe(preparedHooks);
     expect(await readFile(join(prepared, '.pipeline', 'git-hooks', 'pre-commit'), 'utf8')).not.toContain(
       'stale generated hook',
     );
-    await expect(readFile(join(prepared, '.pipeline', 'git-hooks', 'prepare-commit-msg'), 'utf8')).resolves.toContain(
-      'CONDUCT_ENGINE_COMMIT',
-    );
-    await expect(
-      readFile(join(prepared, '.pipeline', 'git-hooks', 'reference-transaction'), 'utf8'),
-    ).resolves.toContain('#!/bin/bash');
-    await expect(readFile(join(prepared, '.pipeline', 'git-hooks', 'pre-push'), 'utf8')).resolves.toContain(
-      '#!/bin/bash',
-    );
+    for (const name of ['pre-commit', 'prepare-commit-msg', 'commit-msg']) {
+      const refreshed = await assetState(join(hooksRoot, name));
+      expect(refreshed.contents.toString()).toContain('CONDUCT_ENGINE_COMMIT');
+      expect(refreshed.mode).toBe(0o755);
+    }
+    await expect(Promise.all(untouched.map(assetState))).resolves.toEqual(before);
     expect(await rejectedCommit(prepared, undefined, '.memory/index.md')).toContain('.memory/index.md');
     expect(await git(root, ['config', '--get', 'core.hooksPath'])).not.toContain('.pipeline/git-hooks');
   });
@@ -308,7 +322,7 @@ describe('registration runtime hooks', () => {
     expect(await git(root, ['status', '--short'])).toContain('allowed.txt');
   });
 
-  // Covers: task:7
+  // Covers: task:7, rem-as-built-rem-callback-recheck
   it.each(['prepare-commit-msg', 'commit-msg'] as const)(
     'rechecks runtime paths staged by a successful ordinary %s callback',
     async (hookName) => {
@@ -332,6 +346,14 @@ describe('registration runtime hooks', () => {
       expect(await gitFailure(root, ['commit', '-m', `callback ${hookName}`])).toContain('.pipeline/task-status.json');
       expect(await readFile(calls, 'utf8')).toBe('called');
       expect((await git(root, ['rev-parse', 'HEAD'])).trim()).toBe(before);
+
+      await git(root, ['reset']);
+      await writeFile(join(hooks, hookName), `#!/usr/bin/env bash\nprintf clean >> ${JSON.stringify(calls)}\n`, {
+        mode: 0o755,
+      });
+      await git(root, ['add', `${hookName}.txt`]);
+      await git(root, ['commit', '-m', `clean callback ${hookName}`]);
+      expect(await readFile(calls, 'utf8')).toBe('calledclean');
     },
   );
 
@@ -753,6 +775,93 @@ describe('registration runtime hooks', () => {
     expect(await readFile(calls, 'utf8')).toBe('called');
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
   });
+
+  // Covers: rem-as-built-rem-reversible-asset-refresh
+  it('restores a failed prepared refresh while preserving a concurrent hook edit', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    await writeFile(registry, '[]\n');
+    const beforeRegistry = await readFile(registry, 'utf8');
+    const prepared = join(root, 'prepared-refresh-rollback');
+    await git(root, ['worktree', 'add', '-q', '-b', 'prepared-refresh-rollback', prepared]);
+    await writeGitHooksAndWire(prepared);
+    const hooks = join(prepared, '.pipeline', 'git-hooks');
+    const preCommit = join(hooks, 'pre-commit');
+    const prepareCommitMsg = join(hooks, 'prepare-commit-msg');
+    const commitMsg = join(hooks, 'commit-msg');
+    await writeFile(preCommit, '# old pre-commit\n', { mode: 0o700 });
+    await writeFile(prepareCommitMsg, '# old prepare-commit-msg\n', { mode: 0o700 });
+    await writeFile(commitMsg, '# old commit-msg\n', { mode: 0o700 });
+    const originalPrepare = await assetState(prepareCommitMsg);
+    const originalCommit = await assetState(commitMsg);
+
+    expect(
+      await runRegister(root, {
+        upsertProject: async () => {
+          await writeFile(preCommit, '# concurrent pre-commit edit\n', { mode: 0o700 });
+          await chmod(preCommit, 0o700);
+          throw new Error('plain publication failure');
+        },
+      }),
+    ).toBe(1);
+    expect(await assetState(preCommit)).toEqual({
+      contents: Buffer.from('# concurrent pre-commit edit\n'),
+      mode: 0o700,
+    });
+    await expect(assetState(prepareCommitMsg)).resolves.toEqual(originalPrepare);
+    await expect(assetState(commitMsg)).resolves.toEqual(originalCommit);
+    expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
+  });
+
+  // Covers: rem-as-built-rem-reversible-asset-refresh
+  it('reverses an interrupted prepared refresh after its first hook replacement', async () => {
+    const root = await fixture();
+    const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+    const prepared = join(root, 'prepared-refresh-interrupted');
+    await git(root, ['worktree', 'add', '-q', '-b', 'prepared-refresh-interrupted', prepared]);
+    await writeGitHooksAndWire(prepared);
+    const hooks = join(prepared, '.pipeline', 'git-hooks');
+    const preCommit = join(hooks, 'pre-commit');
+    await writeFile(preCommit, '# original pre-commit\n', { mode: 0o700 });
+    const original = await assetState(preCommit);
+    await rm(join(hooks, 'prepare-commit-msg'));
+    await mkdir(join(hooks, 'prepare-commit-msg'));
+
+    expect(await runRegister(root)).toBe(1);
+    await expect(assetState(preCommit)).resolves.toEqual(original);
+    await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  // Covers: rem-as-built-rem-reversible-asset-refresh
+  it.each(['hook-file', 'hook-directory'] as const)(
+    'refuses a symlinked prepared %s without writing through its target',
+    async (kind) => {
+      const root = await fixture();
+      const registry = process.env.AI_CONDUCTOR_REGISTRY!;
+      const prepared = join(root, `prepared-${kind}-link`);
+      await git(root, ['worktree', 'add', '-q', '-b', `prepared-${kind}-link`, prepared]);
+      await writeGitHooksAndWire(prepared);
+      const hooks = join(prepared, '.pipeline', 'git-hooks');
+      const redirected = join(root, `${kind}-redirected`);
+      if (kind === 'hook-file') {
+        await writeFile(redirected, '# external hook\n', { mode: 0o700 });
+        await rm(join(hooks, 'pre-commit'));
+        await symlink(redirected, join(hooks, 'pre-commit'));
+      } else {
+        await mkdir(redirected);
+        await writeFile(join(redirected, '.owned-by-ai-conductor-runtime-guard'), 'prepared\n');
+        await writeFile(join(redirected, 'pre-commit'), '# external directory hook\n', { mode: 0o700 });
+        await rm(hooks, { recursive: true });
+        await symlink(redirected, hooks);
+      }
+      const before = kind === 'hook-file' ? await assetState(redirected) : await assetState(join(redirected, 'pre-commit'));
+
+      expect(await runRegister(root)).toBe(1);
+      const target = kind === 'hook-file' ? redirected : join(redirected, 'pre-commit');
+      await expect(assetState(target)).resolves.toEqual(before);
+      await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
 
   // Covers: task:12
   it('reports each failed restore while releasing the activation lock after a failed publication', async () => {
