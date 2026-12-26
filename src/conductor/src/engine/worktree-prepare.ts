@@ -42,7 +42,19 @@
  * runner silently breaks all three callers at once.
  */
 import { execa } from 'execa';
-import { access, readFile, writeFile, mkdir, chmod, constants, rename, rm, stat, lstat, readdir } from 'node:fs/promises';
+import {
+  access,
+  readFile,
+  writeFile,
+  mkdir,
+  chmod,
+  constants,
+  rename,
+  rm,
+  stat,
+  lstat,
+  readdir,
+} from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
@@ -55,10 +67,7 @@ import {
   RUNTIME_PATH_GUARD,
 } from './git-hook-assets.js';
 import { writeGitGuard } from './git-guard.js';
-import {
-  PRE_DISPATCH_HOOK,
-  DOCS_GUARD_HOOK,
-} from './session-hook-assets.js';
+import { PRE_DISPATCH_HOOK, DOCS_GUARD_HOOK } from './session-hook-assets.js';
 import { resolveTeardownTimeoutSeconds } from './resolved-config.js';
 import { resolveDispatchStartTimeoutSeconds } from './resolved-config.js';
 import type { ConductorEventEmitter } from './conductor-event-emitter.js';
@@ -126,12 +135,14 @@ export async function readSetupMarker(worktreePath: string): Promise<SetupMarker
     const raw = await readFile(join(worktreePath, SETUP_MARKER_PATH), 'utf-8');
     const value: unknown = JSON.parse(raw);
     if (
-      !value || typeof value !== 'object' ||
+      !value ||
+      typeof value !== 'object' ||
       (value as { version?: unknown }).version !== SETUP_MARKER_VERSION ||
       typeof (value as { setupScriptHash?: unknown }).setupScriptHash !== 'string' ||
       typeof (value as { baseSha?: unknown }).baseSha !== 'string' ||
       typeof (value as { preparedAtCommit?: unknown }).preparedAtCommit !== 'string'
-    ) return null;
+    )
+      return null;
     return value as SetupMarker;
   } catch {
     return null;
@@ -318,24 +329,26 @@ async function setupScriptExists(worktreePath: string): Promise<boolean> {
   }
 }
 
-async function setupDecision(worktreePath: string, baseSha: string | undefined, force: boolean): Promise<SetupDecision> {
-  if (!await setupScriptExists(worktreePath)) {
+async function setupDecision(
+  worktreePath: string,
+  baseSha: string | undefined,
+  force: boolean,
+): Promise<SetupDecision> {
+  if (!(await setupScriptExists(worktreePath))) {
     return { type: 'project_setup', ran: false, reason: 'no-script' };
   }
   if (force) return { type: 'project_setup', ran: true, reason: 'forced' };
   if (!baseSha) return { type: 'project_setup', ran: true, reason: 'no-marker' };
-  const [marker, setupScriptHash] = await Promise.all([
-    readSetupMarker(worktreePath),
-    hashSetupScript(worktreePath),
-  ]);
+  const [marker, setupScriptHash] = await Promise.all([readSetupMarker(worktreePath), hashSetupScript(worktreePath)]);
   if (marker === null) {
     return {
       type: 'project_setup',
       ran: true,
-      reason: await setupMarkerExists(worktreePath) ? 'marker-invalid' : 'no-marker',
+      reason: (await setupMarkerExists(worktreePath)) ? 'marker-invalid' : 'no-marker',
     };
   }
-  if (setupScriptHash === null || marker.setupScriptHash !== setupScriptHash) return { type: 'project_setup', ran: true, reason: 'script-changed' };
+  if (setupScriptHash === null || marker.setupScriptHash !== setupScriptHash)
+    return { type: 'project_setup', ran: true, reason: 'script-changed' };
   if (marker.baseSha !== baseSha) return { type: 'project_setup', ran: true, reason: 'base-moved' };
   return { type: 'project_setup', ran: false, reason: 'marker-valid' };
 }
@@ -351,16 +364,11 @@ async function setupDecision(worktreePath: string, baseSha: string | undefined, 
  * Idempotent (skips entries already present) and fail-open like its siblings:
  * an exclusion failure never blocks worktree setup.
  */
-async function excludeEngineArtifacts(
-  worktreePath: string,
-  log?: (msg: string) => void,
-): Promise<void> {
+async function excludeEngineArtifacts(worktreePath: string, log?: (msg: string) => void): Promise<void> {
   try {
-    const { stdout } = await execa(
-      'git',
-      ['-C', worktreePath, 'rev-parse', '--git-path', 'info/exclude'],
-      { all: true },
-    );
+    const { stdout } = await execa('git', ['-C', worktreePath, 'rev-parse', '--git-path', 'info/exclude'], {
+      all: true,
+    });
     const rel = stdout.trim();
     const excludePath = rel.startsWith('/') ? rel : join(worktreePath, rel);
 
@@ -430,9 +438,7 @@ async function wireSessionHookSettings(
         const backupPath = `${settingsPath}.bak-${Date.now()}`;
         await rename(settingsPath, backupPath);
         const msg = parseErr instanceof Error ? parseErr.message : String(parseErr);
-        log?.(
-          `session hook settings: settings.local.json was corrupt/malformed (${msg}) — backed up to ${backupPath}`,
-        );
+        log?.(`session hook settings: settings.local.json was corrupt/malformed (${msg}) — backed up to ${backupPath}`);
       }
       settings = {};
     }
@@ -450,18 +456,16 @@ async function wireSessionHookSettings(
     hooks.PreToolUse = removeSessionHookEntries(hooks.PreToolUse, ['mutation-gate.sh']);
     hooks.PostToolUse = removeSessionHookEntries(hooks.PostToolUse, ['post-dispatch.sh']);
 
-    hooks.PreToolUse = replaceSessionHookEntry(
-      hooks.PreToolUse,
-      'pre-dispatch.sh',
-      { matcher: 'Task|Agent', hooks: [{ type: 'command', command: preDispatchPath }] },
-    );
+    hooks.PreToolUse = replaceSessionHookEntry(hooks.PreToolUse, 'pre-dispatch.sh', {
+      matcher: 'Task|Agent',
+      hooks: [{ type: 'command', command: preDispatchPath }],
+    });
     // Docs-guard (#788): its own independent PreToolUse entry.
     const docsGuardPath = join(worktreePath, '.pipeline', 'session-hooks', 'docs-guard.sh');
-    hooks.PreToolUse = replaceSessionHookEntry(
-      hooks.PreToolUse,
-      'docs-guard.sh',
-      { matcher: 'Edit|Write|NotebookEdit', hooks: [{ type: 'command', command: docsGuardPath }] },
-    );
+    hooks.PreToolUse = replaceSessionHookEntry(hooks.PreToolUse, 'docs-guard.sh', {
+      matcher: 'Edit|Write|NotebookEdit',
+      hooks: [{ type: 'command', command: docsGuardPath }],
+    });
 
     // Operator-only skills are suppressed for this dispatched-step session.
     // Merge-preserve: only the keys this engine owns are set, so an operator's
@@ -531,10 +535,7 @@ function removeSessionHookEntries(existing: unknown, markers: string[]): Record<
  * Fail-open: logs and continues on any error, never throwing — provisioning
  * failures here must never block worktree setup.
  */
-async function writeSessionHooks(
-  worktreePath: string,
-  log?: (msg: string) => void,
-): Promise<SessionHookRepairOutcome> {
+async function writeSessionHooks(worktreePath: string, log?: (msg: string) => void): Promise<SessionHookRepairOutcome> {
   const assets = [
     ['pre-dispatch.sh', PRE_DISPATCH_HOOK],
     ['docs-guard.sh', DOCS_GUARD_HOOK],
@@ -664,7 +665,11 @@ async function writeGitHooks(
   await mkdir(hooksDir, { recursive: true });
 
   const preCommitPath = join(hooksDir, 'pre-commit');
-  await writeFile(preCommitPath, options.launcher === undefined ? PRE_COMMIT_HOOK : buildPreCommitHook(options.launcher), 'utf-8');
+  await writeFile(
+    preCommitPath,
+    options.launcher === undefined ? PRE_COMMIT_HOOK : buildPreCommitHook(options.launcher),
+    'utf-8',
+  );
   await chmod(preCommitPath, 0o755);
 
   const prepareCommitMsgPath = join(hooksDir, 'prepare-commit-msg');
@@ -695,10 +700,7 @@ async function writeGitHooks(
  * Note: extensions.worktreeConfig must be enabled in the shared repository config
  * before we can use --worktree flag to set worktree-scoped configs.
  */
-async function wireGitHooks(
-  worktreePath: string,
-  log?: (msg: string) => void,
-): Promise<void> {
+async function wireGitHooks(worktreePath: string, log?: (msg: string) => void): Promise<void> {
   try {
     // Check if we have write access to the worktree's .git before attempting config changes.
     // This allows us to fail-open gracefully if .git is inaccessible or read-only.
@@ -720,7 +722,9 @@ async function wireGitHooks(
     }
 
     // Set extensions.worktreeConfig in the worktree-scoped config (redundant safety measure)
-    await execa('git', ['-C', worktreePath, 'config', '--worktree', 'extensions.worktreeConfig', 'true'], { all: true });
+    await execa('git', ['-C', worktreePath, 'config', '--worktree', 'extensions.worktreeConfig', 'true'], {
+      all: true,
+    });
 
     // Set core.hooksPath to the absolute path of the hooks directory (worktree-scoped only)
     const hooksPath = join(worktreePath, '.pipeline', 'git-hooks');
@@ -1030,11 +1034,7 @@ export function sanitizeNamespace(raw: string): string {
  * is gitignored and not materialized). Replaces an existing line rather than
  * appending a duplicate.
  */
-async function writeNamespaceEnv(
-  worktreePath: string,
-  namespace: string,
-  log?: (msg: string) => void,
-): Promise<void> {
+async function writeNamespaceEnv(worktreePath: string, namespace: string, log?: (msg: string) => void): Promise<void> {
   const envPath = join(worktreePath, '.env');
 
   let existing = '';
@@ -1084,31 +1084,19 @@ export async function runProjectTeardown(
     if (opts?.verbose) {
       for (const line of lines) log?.(`teardown: ${line}`);
     } else if (lines.length > 0) {
-      log?.(
-        `teardown: ${lines.length} line(s) of output suppressed ` +
-          `(set daemon_verbose: true to echo them)`,
-      );
+      log?.(`teardown: ${lines.length} line(s) of output suppressed ` + `(set daemon_verbose: true to echo them)`);
     }
   } catch (err) {
     if ((err as { timedOut?: unknown }).timedOut === true) {
       const detail = err instanceof Error ? err.message : String(err);
-      const outputText =
-        err !== null && typeof err === 'object' ? (err as { all?: unknown }).all : undefined;
-      const outputTail = extractTail(
-        typeof outputText === 'string' && outputText.trim() ? outputText : detail,
-        50,
-      );
-      log?.(
-        `teardown: timed out in ${worktreePath} after ${timeoutSeconds} second(s): ${outputTail}`,
-      );
+      const outputText = err !== null && typeof err === 'object' ? (err as { all?: unknown }).all : undefined;
+      const outputTail = extractTail(typeof outputText === 'string' && outputText.trim() ? outputText : detail, 50);
+      log?.(`teardown: timed out in ${worktreePath} after ${timeoutSeconds} second(s): ${outputTail}`);
       return;
     }
     const detail = err instanceof Error ? err.message : String(err);
     const outputText = (err as { all?: unknown }).all;
-    const outputTail = extractTail(
-      typeof outputText === 'string' && outputText.trim() ? outputText : detail,
-      50,
-    );
+    const outputTail = extractTail(typeof outputText === 'string' && outputText.trim() ? outputText : detail, 50);
     log?.(`teardown: failed in ${worktreePath}: ${outputTail}`);
   }
 }
@@ -1121,17 +1109,30 @@ export async function runDispatchStart(
 ): Promise<void> {
   const script = join(worktreePath, DISPATCH_START_SCRIPT);
   const timeoutSeconds = opts?.timeoutSeconds ?? resolveDispatchStartTimeoutSeconds();
-  try { await access(script); } catch { return; }
   try {
-    const result = await execa(script, [], { cwd: worktreePath, all: true, timeout: timeoutSeconds * 1000, env: { CI: 'true', [NAMESPACE_VAR]: sanitizeNamespace(basename(worktreePath)) } });
+    await access(script);
+  } catch {
+    return;
+  }
+  try {
+    const result = await execa(script, [], {
+      cwd: worktreePath,
+      all: true,
+      timeout: timeoutSeconds * 1000,
+      env: { CI: 'true', [NAMESPACE_VAR]: sanitizeNamespace(basename(worktreePath)) },
+    });
     const lines = (result.all ?? '').split('\n').filter((line) => line.trim() !== '');
     if (opts?.verbose) for (const line of lines) log?.(`dispatch-start: ${line}`);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    const text = err !== null && typeof err === 'object' && typeof (err as { all?: unknown }).all === 'string'
-      ? (err as { all: string }).all : detail;
+    const text =
+      err !== null && typeof err === 'object' && typeof (err as { all?: unknown }).all === 'string'
+        ? (err as { all: string }).all
+        : detail;
     const timedOut = (err as { timedOut?: unknown }).timedOut === true;
-    const prefix = timedOut ? `timed out in ${worktreePath} after ${timeoutSeconds} second(s)` : `failed in ${worktreePath}`;
+    const prefix = timedOut
+      ? `timed out in ${worktreePath} after ${timeoutSeconds} second(s)`
+      : `failed in ${worktreePath}`;
     log?.(`dispatch-start: ${prefix}: ${extractTail(text, 50)}`);
   }
 }
@@ -1191,10 +1192,7 @@ async function runProjectSetup(
       if (verbose) {
         for (const line of lines) log?.(`setup: ${line}`);
       } else if (lines.length > 0) {
-        log?.(
-          `setup: ${lines.length} line(s) of output suppressed ` +
-            `(set daemon_verbose: true to echo them)`,
-        );
+        log?.(`setup: ${lines.length} line(s) of output suppressed ` + `(set daemon_verbose: true to echo them)`);
       }
     }
     log?.('setup: ok');
@@ -1209,10 +1207,7 @@ async function runProjectSetup(
     }
     const outputTail = extractTail(outputText, 50);
 
-    throw new SetupFailureError(
-      `project setup (${SETUP_SCRIPT}) failed: ${detail}`,
-      outputTail,
-    );
+    throw new SetupFailureError(`project setup (${SETUP_SCRIPT}) failed: ${detail}`, outputTail);
   }
 }
 
