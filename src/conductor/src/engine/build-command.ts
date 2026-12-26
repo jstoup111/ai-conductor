@@ -24,6 +24,8 @@ export type BuildCommandOutcome =
       readonly retained: boolean;
     };
 
+type BuildCommandFailure = Extract<BuildCommandOutcome, { readonly kind: 'failed' }>;
+
 export interface RunBuildCommandsOptions {
   readonly projectRoot: string;
   readonly entries: readonly BuildCommandEntry[];
@@ -146,7 +148,7 @@ function scopeDriftFailure(
   priorBase: string | undefined,
   phase: 'before command start' | 'during command execution',
   retained: boolean,
-): BuildCommandOutcome | undefined {
+): BuildCommandFailure | undefined {
   if (matchesBuildCommandBase(scope, expectedBase) && (priorBase === undefined || scope?.base === priorBase))
     return undefined;
   return {
@@ -271,6 +273,16 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         });
       }
       const resolvedAfter = await resolveCommandScope(options);
+      if (resolvedAfter === undefined) {
+        const released = await release(options.guardPath, owner, claimed.record);
+        return settle({
+          kind: 'failed',
+          name: entry.name,
+          reason: 'feature scope is indeterminate',
+          output: '',
+          retained: !released,
+        });
+      }
       const scopeDrift = scopeDriftFailure(
         entry.name,
         resolvedAfter,
@@ -323,6 +335,14 @@ export async function runBuildCommands(options: RunBuildCommandsOptions): Promis
         retained: true,
       });
     const resolvedAfter = await resolveCommandScope(options);
+    if (resolvedAfter === undefined)
+      return settle({
+        kind: 'failed',
+        name: entry.name,
+        reason: 'feature scope is indeterminate',
+        output: '',
+        retained: true,
+      });
     const scopeDrift = scopeDriftFailure(
       entry.name,
       resolvedAfter,
