@@ -1,5 +1,6 @@
 import { makeGitRunner, type GitRunner } from './rebase.js';
 import { parseCommitSha, type CommitSha } from './restack/restack-types.js';
+import { createHash } from 'node:crypto';
 
 const ZERO_SHA = '0'.repeat(40);
 const VERSION = 1;
@@ -11,11 +12,21 @@ export type ReviewAdmissionAttempt = {
   readonly ordinal: number;
   readonly lineage: readonly { readonly generation: number; readonly reason: 'restart' | 'recovery' }[];
 };
+/** A one-shot, operator-attributed escape from unavailable reviewer context. */
+export type ReviewRestartAuthorization = {
+  readonly actor: string;
+  readonly rationale: string;
+  readonly fault: string;
+  readonly generation: number;
+  readonly restoration: Readonly<Record<string, ExpectedReviewInput>>;
+  readonly consumed?: true;
+};
 export type ReviewAdmissionGate = {
   readonly generation: number;
   readonly planIdentity: string;
   readonly expected: Readonly<Record<string, ExpectedReviewInput>>;
   readonly attempt: ReviewAdmissionAttempt;
+  readonly authorization?: ReviewRestartAuthorization;
 };
 export type ReviewAdmissionEntry = {
   readonly scope: ReviewAdmissionScope;
@@ -38,6 +49,47 @@ export type WriteReviewAdmissionResult =
   { readonly kind: 'updated' } | { readonly kind: 'cas-failed' } | { readonly kind: 'unavailable' };
 export interface ReviewAdmissionDependencies {
   readonly git?: GitRunner;
+}
+
+export type ReviewAdmissionCheck =
+  | { readonly kind: 'admitted'; readonly generation: number }
+  | { readonly kind: 'unavailable'; readonly source: string; readonly cause: 'missing' | 'changed' | 'unreadable' };
+
+export function reviewInputDigest(bytes: string): string {
+  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+}
+
+/**
+ * Check the exact evidence admitted for a gate.  Callers supply raw bytes so
+ * this small authority module stays independent of each evidence store.
+ */
+export function verifyReviewAdmissionInputs(
+  admission: ReadReviewAdmissionResult,
+  scope: ReviewAdmissionScope,
+  gate: ReviewGate,
+  actual: Readonly<Record<string, string | undefined>>,
+): ReviewAdmissionCheck {
+  if (admission.kind !== 'record') return { kind: 'unavailable', source: 'review-admission', cause: 'unreadable' };
+  const authority = admission.record.entries[scopeKey(scope)]?.gates[gate];
+  if (!authority) return { kind: 'unavailable', source: 'review-admission', cause: 'missing' };
+  for (const [source, expected] of Object.entries(authority.expected)) {
+    const value = actual[source];
+    if (expected.kind === 'absent') {
+      if (value !== undefined) return { kind: 'unavailable', source, cause: 'changed' };
+    } else if (value === undefined) {
+      return { kind: 'unavailable', source, cause: 'missing' };
+    } else if (reviewInputDigest(value) !== expected.value) {
+      return { kind: 'unavailable', source, cause: 'changed' };
+    }
+  }
+  return { kind: 'admitted', generation: authority.generation };
+}
+
+function validAuthorization(value: unknown): value is ReviewRestartAuthorization {
+  if (!isPlainObject(value)) return false;
+  const permitted = ['actor', 'rationale', 'fault', 'generation', 'restoration', 'consumed'];
+  if (Object.keys(value).some((key) => !permitted.includes(key)) || !['actor', 'rationale', 'fault', 'generation', 'restoration'].every((key) => Object.hasOwn(value, key))) return false;
+  return typeof value.actor === 'string' && value.actor.length > 0 && typeof value.rationale === 'string' && value.rationale.trim().length > 0 && typeof value.fault === 'string' && value.fault.length > 0 && Number.isSafeInteger(value.generation) && (value.generation as number) > 0 && isPlainObject(value.restoration) && Object.entries(value.restoration).every(([key, input]) => key.length > 0 && isExpectedInput(input)) && (value.consumed === undefined || value.consumed === true);
 }
 
 /**
@@ -146,7 +198,8 @@ function parseScope(value: unknown): ReviewAdmissionScope | undefined {
 function parseGate(value: unknown): ReviewAdmissionGate | undefined {
   if (!isPlainObject(value)) return undefined;
   if (
-    !hasExactlyKeys(value, ['generation', 'planIdentity', 'expected', 'attempt']) ||
+    !Object.keys(value).every((key) => ['generation', 'planIdentity', 'expected', 'attempt', 'authorization'].includes(key)) ||
+    !['generation', 'planIdentity', 'expected', 'attempt'].every((key) => Object.hasOwn(value, key)) ||
     typeof value.generation !== 'number' ||
     !Number.isSafeInteger(value.generation) ||
     value.generation < 1 ||
@@ -172,10 +225,61 @@ function parseGate(value: unknown): ReviewAdmissionGate | undefined {
         !Number.isSafeInteger(lineage.generation) ||
         lineage.generation < 1 ||
         !['restart', 'recovery'].includes(lineage.reason as string),
-    )
+    ) ||
+    (value.authorization !== undefined && !validAuthorization(value.authorization))
   )
     return undefined;
   return value as ReviewAdmissionGate;
+}
+
+/** Advance one gate only after its current admission is still the supplied generation. */
+export async function advanceReviewAdmission(
+  worktree: string,
+  previous: StoredReviewAdmission,
+  scope: ReviewAdmissionScope,
+  gate: ReviewGate,
+  generation: number,
+  expected: Readonly<Record<string, ExpectedReviewInput>>,
+  dependencies: ReviewAdmissionDependencies = {},
+): Promise<WriteReviewAdmissionResult> {
+  const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
+  if (!current || current.generation !== generation || Object.keys(expected).length === 0) return { kind: 'unavailable' };
+  return writeReviewAdmission(worktree, previous, scope, gate, { ...current, generation: generation + 1, expected }, dependencies);
+}
+
+/** Record a single gate-local recovery decision.  It never grants a reset by absence. */
+export async function authorizeReviewRestart(
+  worktree: string,
+  previous: StoredReviewAdmission,
+  scope: ReviewAdmissionScope,
+  gate: ReviewGate,
+  input: Omit<ReviewRestartAuthorization, 'generation' | 'consumed'> & { readonly generation: number },
+  dependencies: ReviewAdmissionDependencies = {},
+): Promise<WriteReviewAdmissionResult> {
+  const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
+  if (!current || current.generation !== input.generation || !validAuthorization(input) || current.authorization) return { kind: 'unavailable' };
+  return writeReviewAdmission(worktree, previous, scope, gate, { ...current, authorization: input }, dependencies);
+}
+
+/** Consume an authorized restart once, rotating only reviewer context to proven absence. */
+export async function consumeReviewRestart(
+  worktree: string,
+  previous: StoredReviewAdmission,
+  scope: ReviewAdmissionScope,
+  gate: ReviewGate,
+  dependencies: ReviewAdmissionDependencies = {},
+): Promise<WriteReviewAdmissionResult> {
+  const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
+  const authorization = current?.authorization;
+  if (!current || !authorization || authorization.consumed || authorization.generation !== current.generation) return { kind: 'unavailable' };
+  const expected = Object.fromEntries(Object.keys(current.expected).map((source) => [source, { kind: 'absent' as const }]));
+  return writeReviewAdmission(worktree, previous, scope, gate, {
+    ...current,
+    generation: current.generation + 1,
+    expected,
+    attempt: { ordinal: current.attempt.ordinal + 1, lineage: [...current.attempt.lineage, { generation: current.generation, reason: 'restart' }] },
+    authorization: { ...authorization, consumed: true },
+  }, dependencies);
 }
 
 /** Strict decoder: unreadable means no caller can mint continuity from it. */
