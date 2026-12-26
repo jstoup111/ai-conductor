@@ -861,7 +861,7 @@ describe('registration runtime hooks', () => {
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
   });
 
-  // Covers: rem-as-built-rem-reversible-asset-refresh
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
   it('restores a failed prepared refresh while preserving a concurrent hook edit', async () => {
     const root = await fixture();
     const registry = process.env.AI_CONDUCTOR_REGISTRY!;
@@ -898,7 +898,7 @@ describe('registration runtime hooks', () => {
     expect(await readFile(registry, 'utf8')).toBe(beforeRegistry);
   });
 
-  // Covers: rem-as-built-rem-reversible-asset-refresh
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
   it('reverses an interrupted prepared refresh after its first hook replacement', async () => {
     const root = await fixture();
     const registry = process.env.AI_CONDUCTOR_REGISTRY!;
@@ -917,7 +917,7 @@ describe('registration runtime hooks', () => {
     await expect(readFile(registry, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  // Covers: rem-as-built-rem-reversible-asset-refresh
+  // Covers: task:rem-as-built-rem-reversible-asset-refresh
   it.each(['hook-file', 'hook-directory'] as const)(
     'refuses a symlinked prepared %s without writing through its target',
     async (kind) => {
