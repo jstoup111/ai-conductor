@@ -32,10 +32,19 @@ describe('bounded admitted reviewer input', () => {
       },
     };
     expect(
-      verifyReviewAdmissionInputs(admission, { kind: 'flat' }, 'architecture_review_as_built', { findings: context }),
+      verifyReviewAdmissionInputs(admission, { kind: 'flat' }, 'architecture_review_as_built', {
+        findings: { kind: 'present', bytes: context },
+      }),
     ).toEqual({ kind: 'admitted', generation: 1 });
+    expect(verifyReviewAdmissionInputs(admission, { kind: 'flat' }, 'architecture_review_as_built', {})).toEqual({
+      kind: 'unavailable',
+      source: 'findings',
+      cause: 'missing',
+    });
     expect(
-      verifyReviewAdmissionInputs(admission, { kind: 'flat' }, 'architecture_review_as_built', { findings: undefined }),
-    ).toEqual({ kind: 'unavailable', source: 'findings', cause: 'missing' });
+      verifyReviewAdmissionInputs(admission, { kind: 'flat' }, 'architecture_review_as_built', {
+        findings: { kind: 'unreadable' },
+      }),
+    ).toEqual({ kind: 'unavailable', source: 'findings', cause: 'unreadable' });
   });
 });

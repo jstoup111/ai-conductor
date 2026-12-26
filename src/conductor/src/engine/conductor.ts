@@ -3806,6 +3806,48 @@ export class Conductor {
   private async initializeRunState(state: ConductState): Promise<boolean> {
     const sessionStartedAt = Date.now();
     const isFreshFeatureSession = !state.run_started_at;
+    const needsReviewAdmissionSeed =
+      isFreshFeatureSession &&
+      this.featureSlug !== undefined &&
+      (this.reviewAdmissionCreation === 'created' || state.review_admission_initialization_pending === true);
+
+    // Creation proof must outlive a failed plan/ref write: a daemon normally
+    // reuses the worktree on its next dispatch and no longer receives the
+    // lifecycle's ephemeral `created` result.
+    if (needsReviewAdmissionSeed && state.review_admission_initialization_pending !== true) {
+      await this.applyStateBatch({
+        name: 'record pending review admission initialization',
+        mutations: [
+          {
+            field: 'review_admission_initialization_pending',
+            expected: state.review_admission_initialization_pending,
+            intent: 'preserve review admission creation proof',
+            next: true,
+          },
+        ],
+      });
+      state.review_admission_initialization_pending = true;
+    }
+
+    // Seed before the feature is marked started.  A failure leaves the pending
+    // proof above in place, so the next daemon dispatch retries safely.
+    if (needsReviewAdmissionSeed && this.featureSlug) {
+      const binding = await resolveRepairPlanBinding(this.projectRoot);
+      if (binding.kind !== 'bound')
+        throw new Error('review admission first use requires a stable authored plan identity');
+      const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
+      if (current.kind === 'absent') {
+        const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
+          slug: this.featureSlug,
+          scope: { kind: 'flat' },
+          planIdentity: binding.identity,
+          provenCreated: true,
+        });
+        if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
+      } else if (current.kind === 'unavailable') {
+        throw new Error('review admission authority is unavailable; refusing first-use initialization');
+      }
+    }
     const mutations: StateMutation<ConductState>[] = [
       {
         field: 'session_started_at',
@@ -3838,27 +3880,6 @@ export class Conductor {
     if (this.worktreeBranch !== undefined) state.worktree_branch = this.worktreeBranch;
     if (isFreshFeatureSession) state.run_started_at = sessionStartedAt;
     this.persistedStateSnapshot = { ...state };
-    // Local absence is never evidence of first use.  The daemon's shared
-    // worktree lifecycle is the only production caller that can carry this
-    // proof; foreground callers may opt in only when they have equivalent
-    // independent creation evidence.
-    if (isFreshFeatureSession && this.reviewAdmissionCreation === 'created' && this.featureSlug) {
-      const binding = await resolveRepairPlanBinding(this.projectRoot);
-      if (binding.kind !== 'bound')
-        throw new Error('review admission first use requires a stable authored plan identity');
-      const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
-      if (current.kind === 'absent') {
-        const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
-          slug: this.featureSlug,
-          scope: { kind: 'flat' },
-          planIdentity: binding.identity,
-          provenCreated: true,
-        });
-        if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
-      } else if (current.kind === 'unavailable') {
-        throw new Error('review admission authority is unavailable; refusing first-use initialization');
-      }
-    }
     return isFreshFeatureSession;
   }
 

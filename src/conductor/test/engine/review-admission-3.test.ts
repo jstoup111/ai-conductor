@@ -42,25 +42,24 @@ describe('review evidence admission', () => {
     const admitted = { kind: 'record' as const, slug: 'demo', blob: 'a'.repeat(40) as never, record: record() };
     expect(
       verifyReviewAdmissionInputs(admitted, { kind: 'flat' }, 'prd_audit', {
-        history: bytes,
-        latestVerdict: 'later pass',
-        obligations: 'open route',
+        history: { kind: 'present', bytes },
+        latestVerdict: { kind: 'present', bytes: 'later pass' },
+        obligations: { kind: 'present', bytes: 'open route' },
       }),
     ).toEqual({ kind: 'admitted', generation: 2 });
     // A current PASS is useful evidence, but cannot reconstruct the missing
     // committed lap that made that verdict possible.
     expect(
       verifyReviewAdmissionInputs(admitted, { kind: 'flat' }, 'prd_audit', {
-        history: undefined,
-        latestVerdict: 'later pass',
-        obligations: 'open route',
+        latestVerdict: { kind: 'present', bytes: 'later pass' },
+        obligations: { kind: 'present', bytes: 'open route' },
       }),
     ).toEqual({ kind: 'unavailable', source: 'history', cause: 'missing' });
     expect(
       verifyReviewAdmissionInputs(admitted, { kind: 'flat' }, 'prd_audit', {
-        history: bytes,
-        latestVerdict: 'later pass',
-        obligations: 'cleared',
+        history: { kind: 'present', bytes },
+        latestVerdict: { kind: 'present', bytes: 'later pass' },
+        obligations: { kind: 'present', bytes: 'cleared' },
       }),
     ).toEqual({ kind: 'unavailable', source: 'obligations', cause: 'changed' });
   });
@@ -130,9 +129,9 @@ describe('review evidence admission', () => {
     ]);
     expect(
       verifyReviewAdmissionInputs({ ...before, record: committed }, { kind: 'flat' }, 'prd_audit', {
-        history: 'lap-2',
-        disposition: 'cleared',
-        repair: 'repair-2',
+        history: { kind: 'present', bytes: 'lap-2' },
+        disposition: { kind: 'present', bytes: 'cleared' },
+        repair: { kind: 'present', bytes: 'repair-2' },
       }),
     ).toEqual({ kind: 'admitted', generation: 3 });
   });
