@@ -26,6 +26,11 @@ export type ReviewAdmissionGate = {
   readonly planIdentity: string;
   readonly expected: Readonly<Record<string, ExpectedReviewInput>>;
   readonly attempt: ReviewAdmissionAttempt;
+  /** Immutable input commitments superseded by a later evidence mutation. */
+  readonly evidenceHistory?: readonly {
+    readonly generation: number;
+    readonly expected: Readonly<Record<string, ExpectedReviewInput>>;
+  }[];
   readonly authorization?: ReviewRestartAuthorization;
 };
 export type ReviewAdmissionEntry = {
@@ -198,7 +203,7 @@ function parseScope(value: unknown): ReviewAdmissionScope | undefined {
 function parseGate(value: unknown): ReviewAdmissionGate | undefined {
   if (!isPlainObject(value)) return undefined;
   if (
-    !Object.keys(value).every((key) => ['generation', 'planIdentity', 'expected', 'attempt', 'authorization'].includes(key)) ||
+    !Object.keys(value).every((key) => ['generation', 'planIdentity', 'expected', 'attempt', 'evidenceHistory', 'authorization'].includes(key)) ||
     !['generation', 'planIdentity', 'expected', 'attempt'].every((key) => Object.hasOwn(value, key)) ||
     typeof value.generation !== 'number' ||
     !Number.isSafeInteger(value.generation) ||
@@ -226,7 +231,21 @@ function parseGate(value: unknown): ReviewAdmissionGate | undefined {
         lineage.generation < 1 ||
         !['restart', 'recovery'].includes(lineage.reason as string),
     ) ||
-    (value.authorization !== undefined && !validAuthorization(value.authorization))
+    (value.authorization !== undefined && !validAuthorization(value.authorization)) ||
+    (value.evidenceHistory !== undefined &&
+      (!Array.isArray(value.evidenceHistory) ||
+        value.evidenceHistory.some(
+          (entry) =>
+            !isPlainObject(entry) ||
+            !hasExactlyKeys(entry, ['generation', 'expected']) ||
+            !Number.isSafeInteger(entry.generation) ||
+            (entry.generation as number) < 1 ||
+            !isPlainObject(entry.expected) ||
+            Object.keys(entry.expected).length === 0 ||
+            Object.entries(entry.expected).some(([name, input]) => !name || !isExpectedInput(input)),
+        ) ||
+        value.evidenceHistory.some((entry, index, entries) => index > 0 && entry.generation <= entries[index - 1]!.generation) ||
+        value.evidenceHistory.some((entry) => entry.generation >= (value.generation as number))))
   )
     return undefined;
   return value as ReviewAdmissionGate;
@@ -244,7 +263,12 @@ export async function advanceReviewAdmission(
 ): Promise<WriteReviewAdmissionResult> {
   const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
   if (!current || current.generation !== generation || Object.keys(expected).length === 0) return { kind: 'unavailable' };
-  return writeReviewAdmission(worktree, previous, scope, gate, { ...current, generation: generation + 1, expected }, dependencies);
+  return writeReviewAdmission(worktree, previous, scope, gate, {
+    ...current,
+    generation: generation + 1,
+    expected,
+    evidenceHistory: [...(current.evidenceHistory ?? []), { generation, expected: current.expected }],
+  }, dependencies);
 }
 
 /** Record a single gate-local recovery decision.  It never grants a reset by absence. */
