@@ -2080,17 +2080,18 @@ fails the gate, reaches `remediate`, or charges a kickback. Without `min_severit
 blocking; `nit` admits nothing as advisory. `max_blocking_laps` is a non-negative integer: the number of
 review laps the rubric may block. A lap counts against a rubric when that lap leaves at least one of its
 findings unresolved, counted once per lap id, per feature and per stacked child, in
-`.pipeline/engine-state.json`. Once a rubric has blocked that many other laps, its later findings are
-evaluated against `post_limit_min_severity`. It accepts `critical`, `major`, `minor`, or
+`.pipeline/engine-state.json`. Once a rubric has blocked that many other laps, its later findings that
+would otherwise block are evaluated against `post_limit_min_severity`. That key accepts `critical`, `major`, `minor`, or
 `nit`, defaults to `critical`, and is independent of ordinary `min_severity`. After a rubric reaches its
 `max_blocking_laps`, only findings ranked strictly below `post_limit_min_severity` become lap-limit
 advisory: they never fail the gate, reach `remediate`, or charge a kickback, and
 `build_review_outer_verdict`, the daemon log, and `build-review findings` (origin `lap-limit`) report them.
 Findings at or above the threshold remain unresolved and follow the ordinary settlement and recurrence
 safeguards. A rubric with `max_blocking_laps: 0` or an unlimited lap limit does not use this setting.
-Confidence suppression and an infrastructure failure are unaffected. Omitted uses the rubric default —
+Confidence suppression and an infrastructure failure are unaffected. An omitted `max_blocking_laps` uses the rubric default —
 `2` for `implementationQuality`, unlimited for `testQuality`, `security`, and every custom rubric — and `0`
-means unlimited. Changing it does not invalidate cached judgements or reset delta review scope. `testQuality` and `security` are off by default and default to `effort: high`; `implementationQuality` is
+means unlimited. Changing `max_blocking_laps` or `post_limit_min_severity` does not invalidate cached judgements or reset delta review scope;
+the new value applies from the next joined lap. `testQuality` and `security` are off by default and default to `effort: high`; `implementationQuality` is
 on by default with `effort: medium` — opt out with `build_review.rubrics.implementationQuality.enabled: false`. When enabled, `testQuality` derives a frozen,
 feature-local typed scope from the graded diff, the active plan and stories, and established `Covers`
 bindings; it does not admit every declaration in a marked file. A production-only refactor, move, or
