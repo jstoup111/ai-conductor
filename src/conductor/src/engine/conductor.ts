@@ -9935,13 +9935,11 @@ export class Conductor {
       return;
     }
 
-    // Task 8 (build-review-grades-plan-vs-diff-against-a-stale-o): a fresh
-    // feature-session must not inherit a prior session's stale-mirage regrade
-    // count — a reused worktree whose `.pipeline/build-review-regrade.json`
-    // survives from a previous feature would otherwise start this session
-    // already at (or over) the once-per-session bound and HALT on its first
-    // real detection. Best-effort: never block session start on this reset.
-    if (isFreshFeatureSession && this.reviewAdmissionCreation === 'created') {
+    // A fresh feature session must not inherit any session-scoped review
+    // state.  Creation proof only governs first-use review-admission seeding;
+    // it is not evidence that a foreground or reused worktree should retain
+    // another feature's counters, ledgers, or PRD-audit laps.
+    if (isFreshFeatureSession) {
       await resetRegradeCounter(this.projectRoot).catch(() => {
         // Missing/unwritable counter file — nothing to reset.
       });

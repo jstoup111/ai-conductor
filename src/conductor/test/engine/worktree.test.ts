@@ -284,6 +284,7 @@ describe('engine/worktree', () => {
           path: join(lifecycleRoot, '.worktrees', slugA),
           branch: `feat/daemon-${slugA}`,
           wasExisting: false,
+          reviewAdmissionCreation: 'created',
         });
         const registrations = await git(lifecycleRoot, 'worktree', 'list', '--porcelain');
         expect(registrations).toContain(`worktree ${created.path}`);
