@@ -194,6 +194,8 @@ Option A.
        #3365 cause);
      - the routing setting is on;
      - no active publication record, naming #3268;
+
+    > **Amended 2026-12-25 by #3269:** A published stack also qualifies for stack land if every member remains intact and placement is clear. Rewind remains blocked because it lacks that landing intent. See `adr-2026-12-25-published-routed-refresh`.
      - `k` is closed and below the leaf;
      - `k` has a verify-green contract: its `red/c<k>` blob, its
        `children/<k>/acceptance-specs-run.json`, or no owned acceptance criteria at all, in which case
@@ -271,6 +273,8 @@ Option A.
      post-closure commits keeps the shipped `published-stack` halt naming the child, plus #3268
      (`adr-2026-10-17-stacked-feature-publication-as-native-stack` decision 11). It is never told to
      run a `stack land` that would refuse.
+
+    > **Amended 2026-12-25 by #3269:** Guide an intact published stack with eligible uncarried commits to stack land so the correction has a reason. Otherwise give the blocking member or placement refusal. See `adr-2026-12-25-published-routed-refresh`.
    - The automatic co-origin is retired for every kind. A closed non-host child with unstamped
      post-closure commits is a co-origin only when it is in the open operator round's `carried`
      list. `requestRoutedExit` halts with the same reason when the cursor reports any other

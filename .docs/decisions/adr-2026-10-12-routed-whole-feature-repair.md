@@ -642,6 +642,8 @@ Option B′. Machinery does the bookkeeping, and judgement is used only where th
     > frozen, so the follow-up below that names #2945 belongs to #3269 (the PR comment on a published
     > child) and #3268 (refreshing a published stack).
 
+    > **Amended 2026-12-25 by #3269:** For an intact published stack accept eligible host-mode routes, settle with durable refresh evidence, then re-pend FINISH and leaf gates while preserving the frozen rebase verdict. This lets reviewers see a correction without a base refresh. See `adr-2026-12-25-published-routed-refresh`.
+
 ## Assumptions
 
 | # | Assumption | Basis | Confidence | Load-bearing | Impact if wrong | Approval |
