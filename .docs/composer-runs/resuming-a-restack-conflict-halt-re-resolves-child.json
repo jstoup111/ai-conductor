@@ -48,7 +48,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:18:28.804Z",
+      "at": "2026-12-26T13:30:53.872Z",
       "artifacts": [
         {
           "path": ".docs/decisions/adr-2026-11-15-accepted-restack-resolution-reuse.md",
@@ -200,7 +200,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "architecture_review",
     "stories",
     "conflict_check",
     "plan",
@@ -234,7 +233,7 @@
     },
     "architecture_review": {
       "decisions": [
-        "Approved operator-directed recovery split. Additive amendments assign #3599 recovery and event delivery. The remainder of #3632 waits for #3861 and revalidation."
+        "Checked the approved November 15 ADR and December split. #3599 owns validated recovery and per-child delivery, while further shortcuts and tier reports stay deferred. No new provider or ledger."
       ],
       "openQuestions": []
     },
@@ -272,6 +271,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-26T13:30:38.911Z"
+    "at": "2026-12-26T13:30:53.872Z"
   }
 }
