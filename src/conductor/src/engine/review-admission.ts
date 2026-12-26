@@ -52,10 +52,13 @@ function scopeKey(scope: ReviewAdmissionScope): string {
   return scope.kind === 'flat' ? 'flat' : `child:${scope.child}`;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
 function isExpectedInput(value: unknown): value is ExpectedReviewInput {
   return (
-    !!value &&
-    typeof value === 'object' &&
+    isPlainObject(value) &&
     ((value as { kind?: unknown }).kind === 'absent' ||
       ((value as { kind?: unknown }).kind === 'digest' &&
         typeof (value as { value?: unknown }).value === 'string' &&
@@ -68,7 +71,7 @@ function isGate(value: unknown): value is ReviewGate {
 }
 
 function parseScope(value: unknown): ReviewAdmissionScope | undefined {
-  if (!value || typeof value !== 'object') return undefined;
+  if (!isPlainObject(value)) return undefined;
   const input = value as { kind?: unknown; child?: unknown };
   if (input.kind === 'flat' && input.child === undefined) return { kind: 'flat' };
   if (input.kind === 'child' && typeof input.child === 'string' && /^c[1-9][0-9]*$/.test(input.child))
@@ -77,31 +80,31 @@ function parseScope(value: unknown): ReviewAdmissionScope | undefined {
 }
 
 function parseGate(value: unknown): ReviewAdmissionGate | undefined {
-  if (!value || typeof value !== 'object') return undefined;
+  if (!isPlainObject(value)) return undefined;
   const input = value as { generation?: unknown; planIdentity?: unknown; expected?: unknown; attempt?: unknown };
   if (
-    !Number.isInteger(input.generation) ||
+    !Number.isSafeInteger(input.generation) ||
     (input.generation as number) < 1 ||
     typeof input.planIdentity !== 'string' ||
     input.planIdentity.length === 0 ||
     !input.expected ||
-    typeof input.expected !== 'object' ||
+    !isPlainObject(input.expected) ||
     !input.attempt ||
-    typeof input.attempt !== 'object'
+    !isPlainObject(input.attempt)
   )
     return undefined;
   const expected = Object.entries(input.expected as Record<string, unknown>);
   if (expected.length === 0 || expected.some(([name, entry]) => !name || !isExpectedInput(entry))) return undefined;
   const attempt = input.attempt as { ordinal?: unknown; lineage?: unknown };
   if (
-    !Number.isInteger(attempt.ordinal) ||
+    !Number.isSafeInteger(attempt.ordinal) ||
     (attempt.ordinal as number) < 1 ||
     !Array.isArray(attempt.lineage) ||
     attempt.lineage.some(
       (lineage) =>
         !lineage ||
-        typeof lineage !== 'object' ||
-        !Number.isInteger((lineage as { generation?: unknown }).generation) ||
+        !isPlainObject(lineage) ||
+        !Number.isSafeInteger((lineage as { generation?: unknown }).generation) ||
         (lineage as { generation: number }).generation < 1 ||
         !['restart', 'recovery'].includes((lineage as { reason?: unknown }).reason as string),
     )
@@ -114,20 +117,19 @@ function parseGate(value: unknown): ReviewAdmissionGate | undefined {
 export function parseReviewAdmission(serialized: string, slug: string): ReviewAdmissionRecord | undefined {
   try {
     const input: unknown = JSON.parse(serialized);
-    if (!input || typeof input !== 'object') return undefined;
+    if (!isPlainObject(input)) return undefined;
     const record = input as { version?: unknown; slug?: unknown; entries?: unknown };
     if (
       record.version !== VERSION ||
       record.slug !== slug ||
       !validSlug(slug) ||
       !record.entries ||
-      typeof record.entries !== 'object' ||
-      Array.isArray(record.entries)
+      !isPlainObject(record.entries)
     )
       return undefined;
     const seenScopes = new Set<string>();
     for (const [key, entry] of Object.entries(record.entries as Record<string, unknown>)) {
-      if (!entry || typeof entry !== 'object') return undefined;
+      if (!isPlainObject(entry)) return undefined;
       const raw = entry as { scope?: unknown; gates?: unknown };
       const scope = parseScope(raw.scope);
       if (
@@ -135,8 +137,7 @@ export function parseReviewAdmission(serialized: string, slug: string): ReviewAd
         key !== scopeKey(scope) ||
         seenScopes.has(key) ||
         !raw.gates ||
-        typeof raw.gates !== 'object' ||
-        Array.isArray(raw.gates)
+        !isPlainObject(raw.gates)
       )
         return undefined;
       seenScopes.add(key);
@@ -173,15 +174,30 @@ export async function readReviewAdmission(
 export async function writeReviewAdmission(
   worktree: string,
   previous: StoredReviewAdmission | { readonly kind: 'absent'; readonly slug: string },
-  record: ReviewAdmissionRecord,
+  scope: ReviewAdmissionScope,
+  gate: ReviewGate,
+  authority: ReviewAdmissionGate,
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<WriteReviewAdmissionResult> {
-  if (
-    !validSlug(previous.slug) ||
-    previous.slug !== record.slug ||
-    !parseReviewAdmission(JSON.stringify(record), record.slug)
-  )
-    return { kind: 'unavailable' };
+  if (!validSlug(previous.slug) || !parseScope(scope) || !isGate(gate) || !parseGate(authority)) return { kind: 'unavailable' };
+  const key = scopeKey(scope);
+  const priorRecord: ReviewAdmissionRecord =
+    previous.kind === 'record'
+      ? previous.record
+      : { version: VERSION, slug: previous.slug, entries: {} };
+  const priorEntry = priorRecord.entries[key];
+  if (priorEntry && JSON.stringify(priorEntry.scope) !== JSON.stringify(scope)) return { kind: 'unavailable' };
+  const record: ReviewAdmissionRecord = {
+    ...priorRecord,
+    entries: {
+      ...priorRecord.entries,
+      [key]: {
+        scope,
+        gates: { ...(priorEntry?.gates ?? {}), [gate]: authority },
+      },
+    },
+  };
+  if (!parseReviewAdmission(JSON.stringify(record), record.slug)) return { kind: 'unavailable' };
   const git = dependencies.git ?? makeGitRunner(worktree);
   try {
     const hashed = await git(['hash-object', '-w', '--stdin'], { input: JSON.stringify(record) });

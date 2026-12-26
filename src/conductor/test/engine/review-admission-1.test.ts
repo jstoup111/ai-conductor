@@ -5,6 +5,7 @@ import {
   readReviewAdmission,
   reviewAdmissionRefFor,
   writeReviewAdmission,
+  type ReviewAdmissionGate,
   type ReviewAdmissionRecord,
 } from '../../src/engine/review-admission.js';
 import type { GitRunner } from '../../src/engine/rebase.js';
@@ -42,6 +43,8 @@ const record: ReviewAdmissionRecord = {
 
 function fakeGit(initial: Record<string, { blob: string; content: string }> = {}): GitRunner {
   const refs = new Map(Object.entries(initial));
+  const objects = new Map<string, string>();
+  for (const entry of refs.values()) objects.set(entry.blob, entry.content);
   let sequence = 0;
   return async (args, options) => {
     if (args[0] === 'rev-parse') {
@@ -49,13 +52,15 @@ function fakeGit(initial: Record<string, { blob: string; content: string }> = {}
       return entry ? { exitCode: 0, stdout: `${entry.blob}\n`, stderr: '' } : { exitCode: 1, stdout: '', stderr: '' };
     }
     if (args[0] === 'cat-file') {
-      for (const entry of refs.values())
-        if (entry.blob === args.at(-1)) return { exitCode: 0, stdout: entry.content, stderr: '' };
+      const content = objects.get(args.at(-1)!);
+      if (content !== undefined) return { exitCode: 0, stdout: content, stderr: '' };
       return { exitCode: 1, stdout: '', stderr: '' };
     }
     if (args[0] === 'hash-object') {
       sequence += 1;
-      return { exitCode: 0, stdout: `${sha(String(sequence % 10))}\n`, stderr: '' };
+      const blob = sha(String(sequence % 10));
+      objects.set(blob, options?.input ?? '');
+      return { exitCode: 0, stdout: `${blob}\n`, stderr: '' };
     }
     if (args[0] === 'update-ref' && args[1] === '--stdin') {
       const lines = (options?.input ?? '').trim().split('\n');
@@ -64,7 +69,9 @@ function fakeGit(initial: Record<string, { blob: string; content: string }> = {}
       const [, ref, next, old] = update.split(' ');
       const actual = refs.get(ref!);
       if ((actual?.blob ?? sha('0')) !== old) return { exitCode: 1, stdout: '', stderr: 'stale' };
-      refs.set(ref!, { blob: next!, content: options?.input ?? '' });
+      const content = objects.get(next!);
+      if (content === undefined) return { exitCode: 1, stdout: '', stderr: 'unknown object' };
+      refs.set(ref!, { blob: next!, content });
       return { exitCode: 0, stdout: '', stderr: '' };
     }
     return { exitCode: 1, stdout: '', stderr: 'unexpected command' };
@@ -72,38 +79,35 @@ function fakeGit(initial: Record<string, { blob: string; content: string }> = {}
 }
 
 describe('review admission ref authority', () => {
-  it('treats invalid versions, duplicate scopes, and foreign identities as unavailable', async () => {
+  it('treats invalid versions, duplicate scopes, malformed containers and foreign identities as unavailable', async () => {
     const ref = reviewAdmissionRefFor('demo');
     for (const malformed of [
       { ...record, version: 2 },
       { ...record, entries: { a: record.entries.flat, b: record.entries.flat } },
       { ...record, slug: 'foreign' },
+      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, expected: [{ kind: 'absent' }] } } } } },
+      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, generation: Number.MAX_SAFE_INTEGER + 1 } } } } },
+      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, attempt: { ordinal: Number.MAX_SAFE_INTEGER + 1, lineage: [] } } } } } },
     ]) {
       const git = fakeGit({ [ref]: { blob: sha('a'), content: JSON.stringify(malformed) } });
       await expect(readReviewAdmission('/unused', 'demo', { git })).resolves.toEqual({ kind: 'unavailable' });
     }
   });
 
-  it('uses one compare-and-swap transaction so a stale writer cannot erase a sibling winner', async () => {
+  it('updates only one gate and preserves sibling entries after a successful compare-and-swap', async () => {
     const ref = reviewAdmissionRefFor('demo');
     const git = fakeGit({ [ref]: { blob: sha('a'), content: JSON.stringify(record) } });
     const current = await readReviewAdmission('/unused', 'demo', { git });
     if (current.kind !== 'record') throw new Error('expected readable admission record');
 
-    const siblingWinner: ReviewAdmissionRecord = {
-      ...record,
-      entries: {
-        ...record.entries,
-        'child:c2': { scope: { kind: 'child', child: 'c2' }, gates: {} },
-      },
-    };
-    expect((await writeReviewAdmission('/unused', current, siblingWinner, { git })).kind).toBe('updated');
+    const nextGate: ReviewAdmissionGate = { ...record.entries.flat!.gates.prd_audit!, generation: 2 };
+    expect((await writeReviewAdmission('/unused', current, { kind: 'flat' }, 'prd_audit', nextGate, { git })).kind).toBe('updated');
+    const after = await readReviewAdmission('/unused', 'demo', { git });
+    if (after.kind !== 'record') throw new Error('expected readable admission after write');
+    expect(after.record.entries['child:c1']).toEqual(record.entries['child:c1']);
+    expect(after.record.entries.flat!.gates.prd_audit!.generation).toBe(2);
 
-    const staleWriter: ReviewAdmissionRecord = {
-      ...record,
-      entries: { ...record.entries, flat: { ...record.entries.flat!, gates: {} } },
-    };
-    await expect(writeReviewAdmission('/unused', current, staleWriter, { git })).resolves.toEqual({
+    await expect(writeReviewAdmission('/unused', current, { kind: 'flat' }, 'prd_audit', nextGate, { git })).resolves.toEqual({
       kind: 'cas-failed',
     });
   });
