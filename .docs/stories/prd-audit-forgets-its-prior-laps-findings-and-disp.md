@@ -91,16 +91,16 @@ As the PRD-audit reviewer, I want the prior laps' findings, dispositions and rep
 - [ ] Projection tests assert the `history` fault for a corrupt file, an unsupported version and the size limit
 - [ ] A step-runner test asserts the evidence text is the same for a Claude and a Codex dispatch
 
-## Story 4: History changes no decision and grants no approval
+## Story 4: Only validated links constrain duplicate work and history grants no approval
 
 **Requirement:** adr-2026-12-13-prd-audit-lap-history decision 7
 
-As the operator, I want carried history to be context only so that the gate still decides on the current judgment and my decisions remain the only approvals.
+As the operator, I want carried history to constrain duplicate work only through validated links so that the gate still decides on the current judgment and my decisions remain the only approvals.
 
 ### Acceptance Criteria
 
 #### Happy Path
-- Given the same validated judgment, when it is routed once with a populated lap history and once with none, then the gate outcome, the halt class, the appended tasks and the allowance charges are the same in both runs.
+- Given the same validated judgment without predecessor links or uncertainty, when it is routed once with a populated lap history and once with none, then the gate outcome, the halt class, the appended tasks and the allowance charges are the same in both runs.
 - Given the reviewer policy the engine delivers verbatim to the PRD-audit reviewer, when it addresses prior laps, then it directs the reviewer to grade every criterion on the current evidence and to use prior laps as context for that judgment.
 
 #### Negative Paths
@@ -110,7 +110,7 @@ As the operator, I want carried history to be context only so that the gate stil
 - Given a reviewer judgment whose criterion judgment carries an extra field referring to a prior lap, when the judgment is validated, then it is rejected with a diagnostic naming that judgment entry and stating it has unsupported fields, and the step reports a structured-result fault.
 
 ### Done When
-- [ ] A routing test runs one judgment with and without a populated history file and asserts identical outcome, halt class, appended tasks and charges
+- [ ] A routing test runs one unlinked judgment with and without a populated history file and asserts identical outcome, halt class, appended tasks and charges
 - [ ] A routing test asserts the over-scope halt when only a prior lap shows accept
 - [ ] A projection test with as-built and build_review state present asserts `history.laps` holds PRD-audit laps only
 - [ ] A skill-contract test asserts the policy text carries both directions
