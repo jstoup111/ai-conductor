@@ -19,18 +19,11 @@ import { copyFile, mkdir, readFile, rm, writeFile, readdir } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { constants, existsSync, writeSync } from 'fs';
 import { join, basename, isAbsolute, resolve as resolvePath } from 'path';
-import {
-  UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES,
-  type UnbudgetableTestSuiteDriftCategory,
-} from './config.js';
+import { UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES, type UnbudgetableTestSuiteDriftCategory } from './config.js';
 import { resolveHarnessRoot } from './install-freshness.js';
-import {
-  resolveRegistryPath,
-  upsertProject,
-  redactRemote,
-  SCHEMA_VERSION,
-  type ProjectRecord,
-} from './registry.js';
+import { resolveRegistryPath, upsertProject, redactRemote, SCHEMA_VERSION, type ProjectRecord } from './registry.js';
+import { adoptRuntimeCommitGuard as installRuntimeCommitGuard } from './worktree-prepare.js';
+import type { RuntimeCommitGuardActivation } from './runtime-commit-guard.js';
 
 // Resolve the registry path from the environment (honors $AI_CONDUCTOR_REGISTRY).
 function registryPath(): string {
@@ -38,11 +31,7 @@ function registryPath(): string {
 }
 
 async function isGitRepo(dir: string): Promise<boolean> {
-  const r = await execa(
-    'git',
-    ['-C', dir, 'rev-parse', '--is-inside-work-tree'],
-    { reject: false },
-  );
+  const r = await execa('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { reject: false });
   return r.exitCode === 0 && String(r.stdout).trim() === 'true';
 }
 
@@ -60,11 +49,7 @@ async function isLinkedWorktree(dir: string): Promise<boolean> {
     execa('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-dir'], {
       reject: false,
     }),
-    execa(
-      'git',
-      ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-      { reject: false },
-    ),
+    execa('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { reject: false }),
   ]);
   if (gitDir.exitCode !== 0 || commonDir.exitCode !== 0) return false;
   return String(gitDir.stdout).trim() !== String(commonDir.stdout).trim();
@@ -72,19 +57,72 @@ async function isLinkedWorktree(dir: string): Promise<boolean> {
 
 // Discover and redact the origin remote, or undefined when there is none.
 async function discoverRemote(dir: string): Promise<string | undefined> {
-  const r = await execa(
-    'git',
-    ['-C', dir, 'remote', 'get-url', 'origin'],
-    { reject: false },
-  );
+  const r = await execa('git', ['-C', dir, 'remote', 'get-url', 'origin'], { reject: false });
   if (r.exitCode !== 0) return undefined;
   const url = String(r.stdout).trim();
   if (!url) return undefined;
   return redactRemote(url);
 }
 
+interface GuardPublicationTransaction {
+  readonly checkout: string;
+  readonly record: ProjectRecord;
+  readonly adoptRuntimeCommitGuard: (checkout: string) => Promise<RuntimeCommitGuardActivation>;
+  readonly upsertProject: (path: string, record: ProjectRecord) => Promise<ProjectRecord[]>;
+  readonly diagnostic: string;
+}
+
+/**
+ * Registry publication is the last fallible admission step. Both commands use
+ * this one transaction so a failed publication restores the guard and reports
+ * any incomplete recovery without hiding the original failure.
+ */
+async function publishGuardedProject(input: GuardPublicationTransaction): Promise<void> {
+  let activation: RuntimeCommitGuardActivation | undefined;
+  let published = false;
+  try {
+    activation = await input.adoptRuntimeCommitGuard(input.checkout);
+    await input.upsertProject(registryPath(), input.record);
+    published = true;
+    await activation.release();
+  } catch (error) {
+    // Publication is deliberately last. Once it has succeeded, restoring the
+    // guard would break the registry's promise; report a release failure while
+    // retaining the conservative lock for stale-lock recovery instead.
+    if (published) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `${input.diagnostic}: project was published, but activation lock recovery is needed for ${input.checkout}: ${detail}; correct the cause and rerun registration`,
+      );
+    }
+    let recovery: unknown;
+    try {
+      await activation?.rollback();
+    } catch (rollbackError) {
+      recovery = rollbackError;
+    }
+    const original = error instanceof Error ? error.message : String(error);
+    if (recovery !== undefined) {
+      const detail = recovery instanceof Error ? recovery.message : String(recovery);
+      throw new Error(
+        `${input.diagnostic}: ${original}; recovery incomplete: registry publication at ${registryPath()} was not completed and earlier checkout changes could not be fully restored: ${detail}; inspect checkout ${input.checkout} and its core.hooksPath setting, correct the cause and rerun registration`,
+      );
+    }
+    throw new Error(
+      `${input.diagnostic}: ${original}; registry publication at ${registryPath()} was not completed and earlier checkout changes were restored. Correct the cause and rerun registration`,
+    );
+  }
+}
+
 // `conduct register [path]` — returns the process exit code.
-export async function runRegister(pathArg?: string): Promise<number> {
+export async function runRegister(
+  pathArg?: string,
+  opts: {
+    /** Test seams keep storage-failure coverage independent of host permissions. */
+    adoptRuntimeCommitGuard?: (checkout: string) => Promise<RuntimeCommitGuardActivation>;
+    upsertProject?: (path: string, record: ProjectRecord) => Promise<ProjectRecord[]>;
+  } = {},
+): Promise<number> {
   const target = pathArg ?? process.cwd();
   const abs = isAbsolute(target) ? target : resolvePath(process.cwd(), target);
 
@@ -116,13 +154,15 @@ export async function runRegister(pathArg?: string): Promise<number> {
   };
 
   try {
-    await upsertProject(registryPath(), record);
+    await publishGuardedProject({
+      checkout: abs,
+      record,
+      adoptRuntimeCommitGuard: opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard,
+      upsertProject: opts.upsertProject ?? upsertProject,
+      diagnostic: 'conduct register: failed to activate commit protection or write registry',
+    });
   } catch (e) {
-    console.error(
-      `conduct register: failed to write registry: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
+    console.error(e instanceof Error ? e.message : String(e));
     return 1;
   }
   console.log(`Registered ${record.name} (${abs}).`);
@@ -192,28 +232,22 @@ interface TestSuiteVerificationSelection {
   scopedCommand?: string;
 }
 
-function resolveVerificationSelection(
-  options: ConfigInitOptions,
-): TestSuiteVerificationSelection | string {
+function resolveVerificationSelection(options: ConfigInitOptions): TestSuiteVerificationSelection | string {
   if (
     options.testSuiteCommand !== undefined &&
-    (options.testSuiteCommand.trim().length === 0 ||
-      /[\r\n]/.test(options.testSuiteCommand))
+    (options.testSuiteCommand.trim().length === 0 || /[\r\n]/.test(options.testSuiteCommand))
   ) {
     return 'invalid --test-suite-command: must be non-empty and single line';
   }
   if (
     options.testSuiteScopedCommand !== undefined &&
-    (options.testSuiteScopedCommand.trim().length === 0 ||
-      /[\r\n]/.test(options.testSuiteScopedCommand))
+    (options.testSuiteScopedCommand.trim().length === 0 || /[\r\n]/.test(options.testSuiteScopedCommand))
   ) {
     return 'invalid --test-suite-scoped-command: must be non-empty and single line';
   }
   if (
     options.testSuiteMode !== undefined &&
-    !TEST_SUITE_VERIFICATION_MODES.includes(
-      options.testSuiteMode as TestSuiteVerificationMode,
-    )
+    !TEST_SUITE_VERIFICATION_MODES.includes(options.testSuiteMode as TestSuiteVerificationMode)
   ) {
     return `invalid --test-suite-mode ${JSON.stringify(options.testSuiteMode)}; allowed values: ${TEST_SUITE_VERIFICATION_MODES.join(', ')}`;
   }
@@ -244,11 +278,11 @@ function resolveVerificationSelection(
   };
 }
 
-const YAML_IMPLICIT_SCALAR = /^(?:true|false|yes|no|on|off|null|~|[-+]?\d[\d_]*(?:\.\d[\d_]*)?(?:e[-+]?\d[\d_]*)?|[-+]?\.\d[\d_]*(?:e[-+]?\d[\d_]*)?|[-+]?\.(?:inf|nan)|\d{4}-\d{1,2}-\d{1,2}(?:[Tt ].*)?)$/i;
+const YAML_IMPLICIT_SCALAR =
+  /^(?:true|false|yes|no|on|off|null|~|[-+]?\d[\d_]*(?:\.\d[\d_]*)?(?:e[-+]?\d[\d_]*)?|[-+]?\.\d[\d_]*(?:e[-+]?\d[\d_]*)?|[-+]?\.(?:inf|nan)|\d{4}-\d{1,2}-\d{1,2}(?:[Tt ].*)?)$/i;
 
 function yamlScalar(value: string): string {
-  return /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/.test(value) &&
-    !YAML_IMPLICIT_SCALAR.test(value)
+  return /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/.test(value) && !YAML_IMPLICIT_SCALAR.test(value)
     ? value
     : JSON.stringify(value);
 }
@@ -256,15 +290,11 @@ function yamlScalar(value: string): string {
 function renderVerificationBlock(selection: TestSuiteVerificationSelection): string {
   const driftBudget = TEST_SUITE_DRIFT_BUDGET_PRESETS[selection.preset];
   const scopedCommand =
-    selection.mode === 'scoped'
-      ? `  scoped_command: ${yamlScalar(selection.scopedCommand!)}\n`
-      : '';
+    selection.mode === 'scoped' ? `  scoped_command: ${yamlScalar(selection.scopedCommand!)}\n` : '';
   const budgetLines = Object.entries(driftBudget)
     .filter(
       ([category]) =>
-        !UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES.includes(
-          category as UnbudgetableTestSuiteDriftCategory,
-        ),
+        !UNBUDGETABLE_TEST_SUITE_DRIFT_CATEGORIES.includes(category as UnbudgetableTestSuiteDriftCategory),
     )
     .map(([category, bound]) => `      ${category}: ${bound}`)
     .join('\n');
@@ -297,11 +327,7 @@ async function writeProjectConfig(
     throw new Error('unable to resolve harness root for project config template');
   }
 
-  const templatePath = join(
-    harnessRoot,
-    'templates',
-    'project-config.yml.template',
-  );
+  const templatePath = join(harnessRoot, 'templates', 'project-config.yml.template');
   await mkdir(join(projectRoot, '.ai-conductor'), { recursive: true });
   try {
     if (verification === undefined) {
@@ -311,17 +337,10 @@ async function writeProjectConfig(
       if (!template.includes(TEST_SUITE_VERIFICATION_TEMPLATE_ANCHOR)) {
         throw new Error('project config template is missing the verification substitution anchor');
       }
-      const renderedTemplatePath = join(
-        projectRoot,
-        '.ai-conductor',
-        `.config-init-${randomUUID()}.tmp`,
-      );
+      const renderedTemplatePath = join(projectRoot, '.ai-conductor', `.config-init-${randomUUID()}.tmp`);
       await writeFile(
         renderedTemplatePath,
-        template.replace(
-          TEST_SUITE_VERIFICATION_TEMPLATE_ANCHOR,
-          renderVerificationBlock(verification),
-        ),
+        template.replace(TEST_SUITE_VERIFICATION_TEMPLATE_ANCHOR, renderVerificationBlock(verification)),
         'utf8',
       );
       try {
@@ -339,28 +358,20 @@ async function writeProjectConfig(
   }
 }
 
-async function runConfigInit(
-  options: ConfigInitOptions = {},
-  projectRoot = process.cwd(),
-): Promise<number> {
+async function runConfigInit(options: ConfigInitOptions = {}, projectRoot = process.cwd()): Promise<number> {
   if ((options.unknownFlags?.length ?? 0) > 0) {
     console.error(`conduct config init: unsupported flag ${options.unknownFlags![0]}`);
     return 1;
   }
 
-  const verification = options.hasVerificationFlags
-    ? resolveVerificationSelection(options)
-    : undefined;
+  const verification = options.hasVerificationFlags ? resolveVerificationSelection(options) : undefined;
   if (typeof verification === 'string') {
     console.error(`conduct config init: ${verification}`);
     return 1;
   }
 
   if (!(await isGitRepo(projectRoot))) {
-    writeSync(
-      process.stderr.fd,
-      `conduct config init: not a git repository: ${projectRoot}\n`,
-    );
+    writeSync(process.stderr.fd, `conduct config init: not a git repository: ${projectRoot}\n`);
     return 1;
   }
 
@@ -375,9 +386,7 @@ async function runConfigInit(
     return 0;
   } catch (error) {
     console.error(
-      `conduct config init: failed to write project config: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `conduct config init: failed to write project config: ${error instanceof Error ? error.message : String(error)}`,
     );
     return 1;
   }
@@ -386,15 +395,18 @@ async function runConfigInit(
 // `conduct create <name> [--remote url]` — returns the process exit code.
 export async function runCreate(
   name: string,
-  opts: { remote?: string } = {},
+  opts: {
+    remote?: string;
+    /** Test seam: production callers retain the real admission boundary. */
+    adoptRuntimeCommitGuard?: (checkout: string) => Promise<RuntimeCommitGuardActivation>;
+    upsertProject?: (path: string, record: ProjectRecord) => Promise<ProjectRecord[]>;
+  } = {},
 ): Promise<number> {
   const target = resolvePath(process.cwd(), name);
 
   // No-clobber: a non-empty target writes NOTHING (no scaffold, no record).
   if (await dirIsNonEmpty(target)) {
-    console.error(
-      `conduct create: target is not empty, refusing to clobber: ${target}`,
-    );
+    console.error(`conduct create: target is not empty, refusing to clobber: ${target}`);
     return 1;
   }
 
@@ -409,11 +421,7 @@ export async function runCreate(
       await execa('git', ['-C', target, 'remote', 'add', 'origin', opts.remote]);
     }
   } catch (e) {
-    console.error(
-      `conduct create: scaffold failed: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
+    console.error(`conduct create: scaffold failed: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
 
@@ -430,13 +438,15 @@ export async function runCreate(
   };
 
   try {
-    await upsertProject(registryPath(), record);
+    await publishGuardedProject({
+      checkout: target,
+      record,
+      adoptRuntimeCommitGuard: opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard,
+      upsertProject: opts.upsertProject ?? upsertProject,
+      diagnostic: 'conduct create: failed to activate commit protection or write registry',
+    });
   } catch (e) {
-    console.error(
-      `conduct create: failed to write registry: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
+    console.error(e instanceof Error ? e.message : String(e));
     return 1;
   }
   console.log(`Created ${record.name} (${target}).`);
