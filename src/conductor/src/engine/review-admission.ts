@@ -93,8 +93,24 @@ export function verifyReviewAdmissionInputs(
 function validAuthorization(value: unknown): value is ReviewRestartAuthorization {
   if (!isPlainObject(value)) return false;
   const permitted = ['actor', 'rationale', 'fault', 'generation', 'restoration', 'consumed'];
-  if (Object.keys(value).some((key) => !permitted.includes(key)) || !['actor', 'rationale', 'fault', 'generation', 'restoration'].every((key) => Object.hasOwn(value, key))) return false;
-  return typeof value.actor === 'string' && value.actor.length > 0 && typeof value.rationale === 'string' && value.rationale.trim().length > 0 && typeof value.fault === 'string' && value.fault.length > 0 && Number.isSafeInteger(value.generation) && (value.generation as number) > 0 && isPlainObject(value.restoration) && Object.entries(value.restoration).every(([key, input]) => key.length > 0 && isExpectedInput(input)) && (value.consumed === undefined || value.consumed === true);
+  if (
+    Object.keys(value).some((key) => !permitted.includes(key)) ||
+    !['actor', 'rationale', 'fault', 'generation', 'restoration'].every((key) => Object.hasOwn(value, key))
+  )
+    return false;
+  return (
+    typeof value.actor === 'string' &&
+    value.actor.length > 0 &&
+    typeof value.rationale === 'string' &&
+    value.rationale.trim().length > 0 &&
+    typeof value.fault === 'string' &&
+    value.fault.length > 0 &&
+    Number.isSafeInteger(value.generation) &&
+    (value.generation as number) > 0 &&
+    isPlainObject(value.restoration) &&
+    Object.entries(value.restoration).every(([key, input]) => key.length > 0 && isExpectedInput(input)) &&
+    (value.consumed === undefined || value.consumed === true)
+  );
 }
 
 /**
@@ -203,7 +219,9 @@ function parseScope(value: unknown): ReviewAdmissionScope | undefined {
 function parseGate(value: unknown): ReviewAdmissionGate | undefined {
   if (!isPlainObject(value)) return undefined;
   if (
-    !Object.keys(value).every((key) => ['generation', 'planIdentity', 'expected', 'attempt', 'evidenceHistory', 'authorization'].includes(key)) ||
+    !Object.keys(value).every((key) =>
+      ['generation', 'planIdentity', 'expected', 'attempt', 'evidenceHistory', 'authorization'].includes(key),
+    ) ||
     !['generation', 'planIdentity', 'expected', 'attempt'].every((key) => Object.hasOwn(value, key)) ||
     typeof value.generation !== 'number' ||
     !Number.isSafeInteger(value.generation) ||
@@ -244,7 +262,9 @@ function parseGate(value: unknown): ReviewAdmissionGate | undefined {
             Object.keys(entry.expected).length === 0 ||
             Object.entries(entry.expected).some(([name, input]) => !name || !isExpectedInput(input)),
         ) ||
-        value.evidenceHistory.some((entry, index, entries) => index > 0 && entry.generation <= entries[index - 1]!.generation) ||
+        value.evidenceHistory.some(
+          (entry, index, entries) => index > 0 && entry.generation <= entries[index - 1]!.generation,
+        ) ||
         value.evidenceHistory.some((entry) => entry.generation >= (value.generation as number))))
   )
     return undefined;
@@ -262,13 +282,21 @@ export async function advanceReviewAdmission(
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<WriteReviewAdmissionResult> {
   const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
-  if (!current || current.generation !== generation || Object.keys(expected).length === 0) return { kind: 'unavailable' };
-  return writeReviewAdmission(worktree, previous, scope, gate, {
-    ...current,
-    generation: generation + 1,
-    expected,
-    evidenceHistory: [...(current.evidenceHistory ?? []), { generation, expected: current.expected }],
-  }, dependencies);
+  if (!current || current.generation !== generation || Object.keys(expected).length === 0)
+    return { kind: 'unavailable' };
+  return writeReviewAdmission(
+    worktree,
+    previous,
+    scope,
+    gate,
+    {
+      ...current,
+      generation: generation + 1,
+      expected,
+      evidenceHistory: [...(current.evidenceHistory ?? []), { generation, expected: current.expected }],
+    },
+    dependencies,
+  );
 }
 
 /** Record a single gate-local recovery decision.  It never grants a reset by absence. */
@@ -281,7 +309,8 @@ export async function authorizeReviewRestart(
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<WriteReviewAdmissionResult> {
   const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
-  if (!current || current.generation !== input.generation || !validAuthorization(input) || current.authorization) return { kind: 'unavailable' };
+  if (!current || current.generation !== input.generation || !validAuthorization(input) || current.authorization)
+    return { kind: 'unavailable' };
   return writeReviewAdmission(worktree, previous, scope, gate, { ...current, authorization: input }, dependencies);
 }
 
@@ -295,15 +324,28 @@ export async function consumeReviewRestart(
 ): Promise<WriteReviewAdmissionResult> {
   const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
   const authorization = current?.authorization;
-  if (!current || !authorization || authorization.consumed || authorization.generation !== current.generation) return { kind: 'unavailable' };
-  const expected = Object.fromEntries(Object.keys(current.expected).map((source) => [source, { kind: 'absent' as const }]));
-  return writeReviewAdmission(worktree, previous, scope, gate, {
-    ...current,
-    generation: current.generation + 1,
-    expected,
-    attempt: { ordinal: current.attempt.ordinal + 1, lineage: [...current.attempt.lineage, { generation: current.generation, reason: 'restart' }] },
-    authorization: { ...authorization, consumed: true },
-  }, dependencies);
+  if (!current || !authorization || authorization.consumed || authorization.generation !== current.generation)
+    return { kind: 'unavailable' };
+  const expected = Object.fromEntries(
+    Object.keys(current.expected).map((source) => [source, { kind: 'absent' as const }]),
+  );
+  return writeReviewAdmission(
+    worktree,
+    previous,
+    scope,
+    gate,
+    {
+      ...current,
+      generation: current.generation + 1,
+      expected,
+      attempt: {
+        ordinal: current.attempt.ordinal + 1,
+        lineage: [...current.attempt.lineage, { generation: current.generation, reason: 'restart' }],
+      },
+      authorization: { ...authorization, consumed: true },
+    },
+    dependencies,
+  );
 }
 
 /** Strict decoder: unreadable means no caller can mint continuity from it. */
@@ -370,12 +412,11 @@ export async function writeReviewAdmission(
   authority: ReviewAdmissionGate,
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<WriteReviewAdmissionResult> {
-  if (!validSlug(previous.slug) || !parseScope(scope) || !isGate(gate) || !parseGate(authority)) return { kind: 'unavailable' };
+  if (!validSlug(previous.slug) || !parseScope(scope) || !isGate(gate) || !parseGate(authority))
+    return { kind: 'unavailable' };
   const key = scopeKey(scope);
   const priorRecord: ReviewAdmissionRecord =
-    previous.kind === 'record'
-      ? previous.record
-      : { version: VERSION, slug: previous.slug, entries: {} };
+    previous.kind === 'record' ? previous.record : { version: VERSION, slug: previous.slug, entries: {} };
   const priorEntry = priorRecord.entries[key];
   if (priorEntry && JSON.stringify(priorEntry.scope) !== JSON.stringify(scope)) return { kind: 'unavailable' };
   const record: ReviewAdmissionRecord = {

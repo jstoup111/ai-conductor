@@ -94,13 +94,89 @@ describe('review admission ref authority', () => {
       { ...record, unrecognized: true },
       { ...record, entries: { flat: { ...record.entries.flat, unrecognized: true } } },
       { ...record, entries: { flat: { ...record.entries.flat, scope: { kind: 'flat', child: 'c1' } } } },
-      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, unrecognized: true } } } } },
-      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, expected: [{ kind: 'absent' }] } } } } },
-      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, expected: { history: { kind: 'absent', value: 'contradiction' } } } } } } },
-      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, attempt: { ordinal: 1, lineage: [], unrecognized: true } } } } } },
-      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, attempt: { ordinal: 1, lineage: [{ generation: 1, reason: 'restart', unrecognized: true }] } } } } } },
-      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, generation: Number.MAX_SAFE_INTEGER + 1 } } } } },
-      { ...record, entries: { flat: { ...record.entries.flat, gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, attempt: { ordinal: Number.MAX_SAFE_INTEGER + 1, lineage: [] } } } } } },
+      {
+        ...record,
+        entries: {
+          flat: {
+            ...record.entries.flat,
+            gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, unrecognized: true } },
+          },
+        },
+      },
+      {
+        ...record,
+        entries: {
+          flat: {
+            ...record.entries.flat,
+            gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, expected: [{ kind: 'absent' }] } },
+          },
+        },
+      },
+      {
+        ...record,
+        entries: {
+          flat: {
+            ...record.entries.flat,
+            gates: {
+              prd_audit: {
+                ...record.entries.flat!.gates.prd_audit!,
+                expected: { history: { kind: 'absent', value: 'contradiction' } },
+              },
+            },
+          },
+        },
+      },
+      {
+        ...record,
+        entries: {
+          flat: {
+            ...record.entries.flat,
+            gates: {
+              prd_audit: {
+                ...record.entries.flat!.gates.prd_audit!,
+                attempt: { ordinal: 1, lineage: [], unrecognized: true },
+              },
+            },
+          },
+        },
+      },
+      {
+        ...record,
+        entries: {
+          flat: {
+            ...record.entries.flat,
+            gates: {
+              prd_audit: {
+                ...record.entries.flat!.gates.prd_audit!,
+                attempt: { ordinal: 1, lineage: [{ generation: 1, reason: 'restart', unrecognized: true }] },
+              },
+            },
+          },
+        },
+      },
+      {
+        ...record,
+        entries: {
+          flat: {
+            ...record.entries.flat,
+            gates: { prd_audit: { ...record.entries.flat!.gates.prd_audit!, generation: Number.MAX_SAFE_INTEGER + 1 } },
+          },
+        },
+      },
+      {
+        ...record,
+        entries: {
+          flat: {
+            ...record.entries.flat,
+            gates: {
+              prd_audit: {
+                ...record.entries.flat!.gates.prd_audit!,
+                attempt: { ordinal: Number.MAX_SAFE_INTEGER + 1, lineage: [] },
+              },
+            },
+          },
+        },
+      },
     ]) {
       const git = fakeGit({ [ref]: { blob: sha('a'), content: JSON.stringify(malformed) } });
       await expect(readReviewAdmission('/unused', 'demo', { git })).resolves.toEqual({ kind: 'unavailable' });
@@ -114,7 +190,9 @@ describe('review admission ref authority', () => {
     if (current.kind !== 'record') throw new Error('expected readable admission record');
 
     const nextGate: ReviewAdmissionGate = { ...record.entries.flat!.gates.prd_audit!, generation: 2 };
-    expect((await writeReviewAdmission('/unused', current, { kind: 'flat' }, 'prd_audit', nextGate, { git })).kind).toBe('updated');
+    expect(
+      (await writeReviewAdmission('/unused', current, { kind: 'flat' }, 'prd_audit', nextGate, { git })).kind,
+    ).toBe('updated');
     const after = await readReviewAdmission('/unused', 'demo', { git });
     if (after.kind !== 'record') throw new Error('expected readable admission after write');
     expect(after.record.entries['child:c1']).toEqual(record.entries['child:c1']);
@@ -123,7 +201,9 @@ describe('review admission ref authority', () => {
       record.entries.flat!.gates.architecture_review_as_built,
     );
 
-    await expect(writeReviewAdmission('/unused', current, { kind: 'flat' }, 'prd_audit', nextGate, { git })).resolves.toEqual({
+    await expect(
+      writeReviewAdmission('/unused', current, { kind: 'flat' }, 'prd_audit', nextGate, { git }),
+    ).resolves.toEqual({
       kind: 'cas-failed',
     });
   });
