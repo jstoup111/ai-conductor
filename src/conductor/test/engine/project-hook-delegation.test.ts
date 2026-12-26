@@ -8,19 +8,19 @@ describe('runtime commit guard destinations', () => {
     const inherited = classifyRuntimeCommitGuardDestination({
       commonGitDir: '/repos/example/.git',
       explicitScope: 'inherited',
-      effectiveHooksPath: '',
+      hooksPath: { kind: 'unset' },
       worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
     });
     const relative = classifyRuntimeCommitGuardDestination({
       commonGitDir: '/repos/example/.git',
       explicitScope: 'worktree',
-      effectiveHooksPath: 'project hooks',
+      hooksPath: { kind: 'configured', value: 'project hooks', resolvedValue: 'project hooks' },
       worktree: { checkoutRoot: '/repos/example linked', gitDir: '/repos/example/.git/worktrees/linked' },
     });
     const absolute = classifyRuntimeCommitGuardDestination({
       commonGitDir: '/repos/example/.git',
       explicitScope: 'worktree',
-      effectiveHooksPath: '/opt/project hooks',
+      hooksPath: { kind: 'configured', value: '/opt/project hooks', resolvedValue: '/opt/project hooks' },
       worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
     });
 
@@ -34,7 +34,7 @@ describe('runtime commit guard destinations', () => {
       kind: 'ordinary',
       scope: 'worktree',
       hooksPath: '/repos/example linked/project hooks',
-      originalHooksPath: '/repos/example linked/project hooks',
+      originalHooksPath: 'project hooks',
     });
     expect(absolute).toEqual({
       kind: 'ordinary',
@@ -45,11 +45,39 @@ describe('runtime commit guard destinations', () => {
   });
 
   // Covers: task:6
+  it('keeps explicit empty and home-prefixed configuration distinct from an unset value', () => {
+    const empty = classifyRuntimeCommitGuardDestination({
+      commonGitDir: '/repos/example/.git',
+      explicitScope: 'inherited',
+      hooksPath: { kind: 'configured', value: '', resolvedValue: '' },
+      worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
+    });
+    const home = classifyRuntimeCommitGuardDestination({
+      commonGitDir: '/repos/example/.git',
+      explicitScope: 'inherited',
+      hooksPath: { kind: 'configured', value: '~/hooks', resolvedValue: '/home/operator/hooks' },
+      worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
+    });
+
+    expect(empty).toEqual({ kind: 'ordinary', scope: 'inherited', hooksPath: '', originalHooksPath: null });
+    expect(home).toEqual({
+      kind: 'ordinary',
+      scope: 'inherited',
+      hooksPath: '/home/operator/hooks',
+      originalHooksPath: '/home/operator/hooks',
+    });
+  });
+
+  // Covers: task:6
   it('resolves an owned wrapper back to its original destination while an arbitrary git-hooks directory stays ordinary', () => {
     const destination = classifyRuntimeCommitGuardDestination({
       commonGitDir: '/repos/example/.git',
       explicitScope: 'inherited',
-      effectiveHooksPath: '/repos/example/.git/ai-conductor/git-hooks',
+      hooksPath: {
+        kind: 'configured',
+        value: '/repos/example/.git/ai-conductor/git-hooks',
+        resolvedValue: '/repos/example/.git/ai-conductor/git-hooks',
+      },
       worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
       ownedInstallation: {
         hooksPath: '/repos/example/.git/ai-conductor/git-hooks',
@@ -62,14 +90,18 @@ describe('runtime commit guard destinations', () => {
       kind: 'ordinary',
       scope: 'inherited',
       hooksPath: '/repos/custom hooks',
-      originalHooksPath: '/repos/custom hooks',
+      originalHooksPath: '../custom hooks',
     });
 
     expect(
       classifyRuntimeCommitGuardDestination({
         commonGitDir: '/repos/example/.git',
         explicitScope: 'inherited',
-        effectiveHooksPath: '/repos/example/custom/git-hooks',
+        hooksPath: {
+          kind: 'configured',
+          value: '/repos/example/custom/git-hooks',
+          resolvedValue: '/repos/example/custom/git-hooks',
+        },
         worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
       }),
     ).toEqual({
@@ -85,13 +117,21 @@ describe('runtime commit guard destinations', () => {
     const unverified = classifyRuntimeCommitGuardDestination({
       commonGitDir: '/repos/example/.git',
       explicitScope: 'worktree',
-      effectiveHooksPath: '/repos/example/.pipeline/git-hooks',
+      hooksPath: {
+        kind: 'configured',
+        value: '/repos/example/.pipeline/git-hooks',
+        resolvedValue: '/repos/example/.pipeline/git-hooks',
+      },
       worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
     });
     const prepared = classifyRuntimeCommitGuardDestination({
       commonGitDir: '/repos/example/.git',
       explicitScope: 'worktree',
-      effectiveHooksPath: '/repos/example/.pipeline/git-hooks',
+      hooksPath: {
+        kind: 'configured',
+        value: '/repos/example/.pipeline/git-hooks',
+        resolvedValue: '/repos/example/.pipeline/git-hooks',
+      },
       worktree: { checkoutRoot: '/repos/example', gitDir: '/repos/example/.git' },
       ownedInstallation: {
         hooksPath: '/repos/example/.pipeline/git-hooks',

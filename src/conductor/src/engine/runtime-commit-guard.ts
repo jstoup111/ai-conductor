@@ -11,6 +11,21 @@ export interface RuntimeCommitGuardWorktree {
   readonly gitDir: string;
 }
 
+/**
+ * `git config --get` distinguishes no value from an explicitly configured
+ * empty value.  The latter disables ordinary hook discovery; it is not an
+ * alias for Git's default hooks directory.
+ */
+export type RuntimeCommitGuardHooksPath =
+  | { readonly kind: 'unset' }
+  | {
+      readonly kind: 'configured';
+      /** Exact value Git will restore to the configuration file. */
+      readonly value: string;
+      /** `git config --type=path` rendering of value in the invoking environment. */
+      readonly resolvedValue: string;
+    };
+
 /** Private installation data is the only authority for managed ownership. */
 export interface OwnedRuntimeCommitGuardInstallation {
   readonly hooksPath: string;
@@ -21,8 +36,8 @@ export interface OwnedRuntimeCommitGuardInstallation {
 export interface RuntimeCommitGuardDestinationInput {
   readonly commonGitDir: string;
   readonly explicitScope: RuntimeCommitGuardScope;
-  /** The effective core.hooksPath value; an empty value means Git's default. */
-  readonly effectiveHooksPath: string;
+  /** The configured value, preserving unset versus explicitly empty. */
+  readonly hooksPath: RuntimeCommitGuardHooksPath;
   readonly ownedInstallation?: OwnedRuntimeCommitGuardInstallation;
   readonly worktree: RuntimeCommitGuardWorktree;
 }
@@ -60,6 +75,23 @@ function resolveGitPath(path: string, checkoutRoot: string): string {
   return `/${segments.join('/')}`;
 }
 
+function destinationForConfiguredHooksPath(
+  hooksPath: Extract<RuntimeCommitGuardHooksPath, { kind: 'configured' }>,
+  checkoutRoot: string,
+): { hooksPath: string; delegate: string | null } {
+  // Git accepts an empty path as a configured path. It does not fall back to
+  // $GIT_DIR/hooks, so there is no project hook to delegate to.
+  if (hooksPath.value === '') return { hooksPath: '', delegate: null };
+
+  const resolved = resolveGitPath(hooksPath.resolvedValue, checkoutRoot);
+  // A relative hooks path is resolved by Git in the hook's checkout. Keep its
+  // spelling in the wrapper so one inherited configuration serves each linked
+  // worktree's own relative hook directory. Tilde paths must use Git's already
+  // expanded rendering because shell parameter expansion does not expand `~`.
+  const delegate = hooksPath.value.startsWith('/') || hooksPath.value.startsWith('~') ? resolved : hooksPath.value;
+  return { hooksPath: resolved, delegate };
+}
+
 /**
  * Classify a destination without trusting its spelling. A directory merely
  * named git-hooks is ordinary until admission proves it is an owned asset.
@@ -68,7 +100,11 @@ export function classifyRuntimeCommitGuardDestination(
   input: RuntimeCommitGuardDestinationInput,
 ): RuntimeCommitGuardDestination {
   const fallback = `${input.commonGitDir}/hooks`;
-  const effective = resolveGitPath(input.effectiveHooksPath || fallback, input.worktree.checkoutRoot);
+  const configured =
+    input.hooksPath.kind === 'unset'
+      ? { hooksPath: resolveGitPath(fallback, input.worktree.checkoutRoot), delegate: fallback }
+      : destinationForConfiguredHooksPath(input.hooksPath, input.worktree.checkoutRoot);
+  const effective = configured.hooksPath;
   const owned = input.ownedInstallation;
   const ownedPath = owned && resolveGitPath(owned.hooksPath, input.worktree.checkoutRoot);
 
@@ -76,15 +112,14 @@ export function classifyRuntimeCommitGuardDestination(
     if (owned.kind === 'prepared') {
       return { kind: 'prepared', scope: input.explicitScope, hooksPath: effective, originalHooksPath: null };
     }
-    const original =
-      owned.originalHooksPath === null ? null : resolveGitPath(owned.originalHooksPath, input.worktree.checkoutRoot);
+    const original = owned.originalHooksPath;
     return {
       kind: 'ordinary',
       scope: input.explicitScope,
-      hooksPath: original ?? effective,
+      hooksPath: original === null ? '' : resolveGitPath(original, input.worktree.checkoutRoot),
       originalHooksPath: original,
     };
   }
 
-  return { kind: 'ordinary', scope: input.explicitScope, hooksPath: effective, originalHooksPath: effective };
+  return { kind: 'ordinary', scope: input.explicitScope, hooksPath: effective, originalHooksPath: configured.delegate };
 }

@@ -64,6 +64,50 @@ async function discoverRemote(dir: string): Promise<string | undefined> {
   return redactRemote(url);
 }
 
+interface GuardPublicationTransaction {
+  readonly checkout: string;
+  readonly record: ProjectRecord;
+  readonly adoptRuntimeCommitGuard: (checkout: string) => Promise<RuntimeCommitGuardActivation>;
+  readonly upsertProject: (path: string, record: ProjectRecord) => Promise<ProjectRecord[]>;
+  readonly diagnostic: string;
+}
+
+/**
+ * Registry publication is the last fallible admission step. Both commands use
+ * this one transaction so a failed publication restores the guard and reports
+ * any incomplete recovery without hiding the original failure.
+ */
+async function publishGuardedProject(input: GuardPublicationTransaction): Promise<void> {
+  let activation: RuntimeCommitGuardActivation | undefined;
+  let published = false;
+  try {
+    activation = await input.adoptRuntimeCommitGuard(input.checkout);
+    await input.upsertProject(registryPath(), input.record);
+    published = true;
+    await activation.release();
+  } catch (error) {
+    // Publication is deliberately last. Once it has succeeded, restoring the
+    // guard would break the registry's promise; report a release failure while
+    // retaining the conservative lock for stale-lock recovery instead.
+    if (published) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`${input.diagnostic}: ${detail}`);
+    }
+    let recovery: unknown;
+    try {
+      await activation?.rollback();
+    } catch (rollbackError) {
+      recovery = rollbackError;
+    }
+    const original = error instanceof Error ? error.message : String(error);
+    if (recovery !== undefined) {
+      const detail = recovery instanceof Error ? recovery.message : String(recovery);
+      throw new Error(`${input.diagnostic}: ${original}; recovery incomplete: ${detail}`);
+    }
+    throw new Error(`${input.diagnostic}: ${original}`);
+  }
+}
+
 // `conduct register [path]` — returns the process exit code.
 export async function runRegister(
   pathArg?: string,
@@ -103,20 +147,16 @@ export async function runRegister(
     ...(remote ? { remote } : {}),
   };
 
-  let activation: RuntimeCommitGuardActivation | undefined;
   try {
-    // Admission is intentionally before publication: a registry success is a
-    // promise that normal local commits are already protected.
-    activation = await (opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard)(abs);
-    await (opts.upsertProject ?? upsertProject)(registryPath(), record);
-    await activation.release();
+    await publishGuardedProject({
+      checkout: abs,
+      record,
+      adoptRuntimeCommitGuard: opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard,
+      upsertProject: opts.upsertProject ?? upsertProject,
+      diagnostic: 'conduct register: failed to activate commit protection or write registry',
+    });
   } catch (e) {
-    await activation?.rollback();
-    console.error(
-      `conduct register: failed to activate commit protection or write registry: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
+    console.error(e instanceof Error ? e.message : String(e));
     return 1;
   }
   console.log(`Registered ${record.name} (${abs}).`);
@@ -353,6 +393,7 @@ export async function runCreate(
     remote?: string;
     /** Test seam: production callers retain the real admission boundary. */
     adoptRuntimeCommitGuard?: (checkout: string) => Promise<RuntimeCommitGuardActivation>;
+    upsertProject?: (path: string, record: ProjectRecord) => Promise<ProjectRecord[]>;
   } = {},
 ): Promise<number> {
   const target = resolvePath(process.cwd(), name);
@@ -390,18 +431,16 @@ export async function runCreate(
     ...(opts.remote ? { remote: redactRemote(opts.remote) } : {}),
   };
 
-  let activation: RuntimeCommitGuardActivation | undefined;
   try {
-    activation = await (opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard)(target);
-    await upsertProject(registryPath(), record);
-    await activation.release();
+    await publishGuardedProject({
+      checkout: target,
+      record,
+      adoptRuntimeCommitGuard: opts.adoptRuntimeCommitGuard ?? installRuntimeCommitGuard,
+      upsertProject: opts.upsertProject ?? upsertProject,
+      diagnostic: 'conduct create: failed to activate commit protection or write registry',
+    });
   } catch (e) {
-    await activation?.rollback();
-    console.error(
-      `conduct create: failed to activate commit protection or write registry: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
+    console.error(e instanceof Error ? e.message : String(e));
     return 1;
   }
   console.log(`Created ${record.name} (${target}).`);

@@ -1,6 +1,6 @@
 // Covers: S3.3
 import { execFile as execFileCallback } from 'node:child_process';
-import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -67,18 +67,45 @@ async function writeRefusingStackLauncher(root: string): Promise<string> {
 
 describe('managed runtime hooks', () => {
   // Covers: S3.3
-  it.each([
-    ['without an active phase', false],
-    ['in a stacked BUILD child', true],
-  ])('refuses staged runtime state %s before later managed gates', async (_description, stackedBuild) => {
+  it('refuses staged runtime state without an active phase', async () => {
     const root = await fixture();
-    if (stackedBuild) {
-      await git(root, ['checkout', '-qb', 'feat/c1/demo']);
-      await writeFile(join(root, '.pipeline', 'phase-active'), 'phase: BUILD\n');
-    }
+    const stderr = await refusedRuntimeStateCommit(root);
+    expect(stderr).toContain('.pipeline/task-status.json');
+  });
+
+  // Covers: S3.3, task:4
+  it('runs the runtime refusal in pre-commit before stacked and artifact gates', async () => {
+    const root = await fixture();
+    await git(root, ['checkout', '-qb', 'feat/c1/demo']);
+    await writeFile(join(root, '.pipeline', 'phase-active'), 'phase: BUILD\n');
+    const launcher = await writeRefusingStackLauncher(root);
+    await writeGitHooksAndWire(root, undefined, { launcher });
+    const preCommitRan = join(root, 'pre-commit-ran');
+    const prepareCommitMsgRan = join(root, 'prepare-commit-msg-ran');
+    const preCommit = join(root, '.pipeline', 'git-hooks', 'pre-commit');
+    await writeFile(
+      preCommit,
+      (await readFile(preCommit, 'utf8')).replace(
+        '#!/bin/bash',
+        `#!/bin/bash\nprintf ran > ${JSON.stringify(preCommitRan)}`,
+      ),
+      { mode: 0o755 },
+    );
+    await writeFile(
+      join(root, '.pipeline', 'git-hooks', 'prepare-commit-msg'),
+      `#!/usr/bin/env bash\nprintf ran > ${JSON.stringify(prepareCommitMsgRan)}\nexit 1\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+    await writeFile(join(root, '.docs', 'plans', 'protected.md'), 'protected\n');
+    await git(root, ['add', '.docs/plans/protected.md']);
 
     const stderr = await refusedRuntimeStateCommit(root);
 
+    expect(await readFile(preCommitRan, 'utf8')).toBe('ran');
+    await expect(readFile(prepareCommitMsgRan, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     expect(stderr).toContain('.pipeline/task-status.json');
     expect(stderr).not.toContain('stack-commit-guard');
     expect(stderr).not.toContain('rejected protected artifact');
