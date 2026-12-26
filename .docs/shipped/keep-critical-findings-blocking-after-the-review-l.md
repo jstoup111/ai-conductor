@@ -4,19 +4,6 @@ spec_hash: 6cfbf03aa5956f6f8a7584ea66279f6b1d53a514800634266315cd47f0f7766f
 pr: https://github.com/jstoup111/ai-conductor/pull/3900
 shipped: 2026-12-26
 engine_version: 20261224T214949Z-4d195da28ebc
-findings:
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-1
-    summary: "The fingerprint already used an explicit field list, so no executable behavior changed; the comment records the cache-identity rule Task 1 requires, which the trailer explains. The remaining edits are formatting only and affect no operator-visible output, CLI result or persisted state."
-    accepted: false
-    authority: engine
-  - gate: prd_audit
-    grade: OVER_SCOPE
-    criterion: NC-2
-    summary: "This is fail-closed hardening that serves Story 2: with a per-rubric floor, two stamps for one rubric would be ambiguous. The engine's own limit builder is keyed by rubric and emits at most one entry each, so valid laps are unaffected."
-    accepted: false
-    authority: engine
 ---
 
 ## Cost
@@ -36,7 +23,7 @@ providers:
 
 ## Time
 state: partial
-reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","2372d54d-ff4c-4e4e-b081-bb4997ff2cae","lifecycle-step","build_review"],step:execution\u0000["timing-rollup","persisted-ledger","797ff830-bbe0-4fef-8289-dfec7e2223f0","lifecycle-step","build_review"],step:execution\u0000["timing-rollup","persisted-ledger","e1708627-f7c3-4ae3-831a-3d7d5a30cc9f","lifecycle-step","finish"]
+reason: open-executions:step:execution\u0000["timing-rollup","persisted-ledger","2372d54d-ff4c-4e4e-b081-bb4997ff2cae","lifecycle-step","build_review"],step:execution\u0000["timing-rollup","persisted-ledger","797ff830-bbe0-4fef-8289-dfec7e2223f0","lifecycle-step","build_review"]
 
 ## Build Review
 laps_to_pass: 3
