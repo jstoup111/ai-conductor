@@ -1,6 +1,8 @@
 # Halt record
 
-Status: halted
+Status: resolved
+Resolution cause: operator
+Resolved at: 2026-12-26T13:33:01.777Z
 Slug: reject-commits-that-stage-memory-or-pipeline-paths
 Class: needs-human
 Halting step: unknown
