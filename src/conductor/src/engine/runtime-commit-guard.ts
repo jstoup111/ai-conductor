@@ -1,3 +1,9 @@
+import { execa } from 'execa';
+import { createHash } from 'node:crypto';
+import { chmod, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { RUNTIME_PATH_GUARD } from './git-hook-assets.js';
+
 /**
  * Pure description of the hook directory Git will use in one checkout.
  * Registration supplies the Git observations; this module deliberately never
@@ -76,4 +82,226 @@ export function classifyRuntimeCommitGuardDestination(
   }
 
   return { kind: 'ordinary', scope: input.explicitScope, hooksPath: effective, originalHooksPath: effective };
+}
+
+/**
+ * Private, repository-local installation of the ordinary runtime guard.  This
+ * deliberately lives below the common Git directory rather than a checkout:
+ * a newly-created linked worktree inherits the local core.hooksPath without
+ * becoming an engine-prepared worktree.
+ */
+const INSTALL_DIRECTORY = join('ai-conductor', 'runtime-commit-guard');
+const HOOK_NAMES = [
+  'applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit',
+  'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit',
+  'pre-rebase', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive',
+  'update', 'post-receive', 'reference-transaction', 'push-to-checkout',
+] as const;
+
+interface ChangedConfig {
+  readonly checkout: string;
+  readonly scope: 'local' | 'worktree';
+  readonly before: string | null;
+  readonly after: string;
+}
+
+export interface RuntimeCommitGuardActivation {
+  /** Reverts only configuration values still pointing to this activation. */
+  rollback(): Promise<void>;
+}
+
+async function git(checkout: string, args: string[]): Promise<string> {
+  const result = await execa('git', ['-C', checkout, ...args], { all: true });
+  return result.stdout.trim();
+}
+
+async function gitOptional(checkout: string, args: string[]): Promise<string | null> {
+  const result = await execa('git', ['-C', checkout, ...args], { all: true, reject: false });
+  return result.exitCode === 0 ? result.stdout.trim() : null;
+}
+
+async function rejectSymlinkPath(path: string): Promise<void> {
+  // Inspect every existing component.  Writing through a substituted link
+  // would let registration alter a location it never admitted.
+  const absolute = resolve(path);
+  let cursor = absolute;
+  const pending: string[] = [];
+  while (true) {
+    try {
+      const entry = await lstat(cursor);
+      if (entry.isSymbolicLink()) throw new Error(`unsafe symlink at ${cursor}; remove the link and retry registration`);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      pending.push(cursor);
+      const parent = dirname(cursor);
+      if (parent === cursor) throw new Error(`unable to resolve installation directory ${path}`);
+      cursor = parent;
+    }
+  }
+}
+
+async function atomicWrite(path: string, contents: string, mode: number): Promise<void> {
+  await rejectSymlinkPath(dirname(path));
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.tmp-${process.pid}-${Date.now()}`;
+  await writeFile(temporary, contents, { mode });
+  await chmod(temporary, mode);
+  await rename(temporary, path);
+}
+
+function wrapperFor(hookName: string): string {
+  const beforeAndAfter = hookName === 'pre-commit';
+  const beforeOnly = hookName === 'prepare-commit-msg';
+  const guard = [
+    '# Engine bookkeeping is intentionally outside the preventive gate.',
+    'if [[ "${CONDUCT_ENGINE_COMMIT:-}" != "1" ]]; then',
+    // A subshell gives each pass its own trap and temporary candidate list.
+    `  ( ${RUNTIME_PATH_GUARD} )`,
+    'fi',
+  ].join('\n');
+  return [
+    '#!/usr/bin/env bash',
+    'set -e',
+    'WRAPPER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"',
+    'ORIGINAL_HOOKS_PATH="$(cat "$WRAPPER_DIR/../original-hooks-path")"',
+    `HOOK_NAME=${JSON.stringify(hookName)}`,
+    beforeAndAfter || beforeOnly ? guard : '',
+    'ORIGINAL_HOOK="$ORIGINAL_HOOKS_PATH/$HOOK_NAME"',
+    'if [[ -x "$ORIGINAL_HOOK" ]]; then',
+    '  "$ORIGINAL_HOOK" "$@"',
+    'fi',
+    beforeAndAfter ? guard : '',
+    'exit 0',
+    '',
+  ].filter(Boolean).join('\n');
+}
+
+async function writeWrapperSet(root: string, originalHooksPath: string): Promise<void> {
+  const hooks = join(root, 'hooks');
+  await rejectSymlinkPath(root);
+  await mkdir(hooks, { recursive: true });
+  await atomicWrite(join(root, 'original-hooks-path'), `${originalHooksPath}\n`, 0o600);
+  await Promise.all(HOOK_NAMES.map((name) => atomicWrite(join(hooks, name), wrapperFor(name), 0o755)));
+}
+
+function isPreparedHooksPath(path: string): boolean {
+  return /(?:^|\/)\.pipeline\/git-hooks\/?$/.test(path);
+}
+
+function worktreeInstallRoot(installRoot: string, checkout: string): string {
+  const id = createHash('sha256').update(checkout).digest('hex').slice(0, 20);
+  return join(installRoot, 'worktrees', id);
+}
+
+function resolveHookDestination(checkout: string, value: string): string {
+  return resolve(checkout, value);
+}
+
+async function parseWorktrees(checkout: string): Promise<string[]> {
+  const output = await git(checkout, ['worktree', 'list', '--porcelain', '-z']);
+  return output.split('\0')
+    .map((record) => record.split('\n').find((line) => line.startsWith('worktree ')))
+    .filter((line): line is string => line !== undefined)
+    .map((line) => line.slice('worktree '.length));
+}
+
+async function restoreConfig(change: ChangedConfig): Promise<void> {
+  const current = await gitOptional(change.checkout, ['config', `--${change.scope}`, '--get', 'core.hooksPath']);
+  if (current !== change.after) return;
+  if (change.before === null) {
+    await execa('git', ['-C', change.checkout, 'config', `--${change.scope}`, '--unset-all', 'core.hooksPath'], { reject: false });
+  } else {
+    await git(change.checkout, ['config', `--${change.scope}`, 'core.hooksPath', change.before]);
+  }
+}
+
+/**
+ * Reconcile ordinary commit protection before a project is published in the
+ * registry.  Assets are fully written before config publication.  Any failed
+ * configuration change is restored in reverse order, and the caller receives
+ * a rollback handle until registry publication succeeds.
+ */
+export async function adoptRuntimeCommitGuard(checkout: string): Promise<RuntimeCommitGuardActivation> {
+  const commonGitDir = await git(checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const installRoot = join(commonGitDir, INSTALL_DIRECTORY);
+  const lock = join(installRoot, 'activation.lock');
+  await rejectSymlinkPath(installRoot);
+  await mkdir(installRoot, { recursive: true });
+
+  try {
+    await mkdir(lock);
+  } catch (error) {
+    // A dead installer must not permanently wedge upgrades.  A recent lock is
+    // still an active competing owner and is never stolen.
+    try {
+      const ageMs = Date.now() - (await stat(lock)).mtimeMs;
+      if (ageMs > 5 * 60_000) {
+        await rm(lock, { recursive: true });
+        await mkdir(lock);
+      } else {
+        throw new Error(`activation already in progress at ${lock}; wait for it to finish and retry`);
+      }
+    } catch (lockError) {
+      throw new Error(`cannot safely activate runtime commit guard at ${lock}: ${lockError instanceof Error ? lockError.message : String(lockError)}`);
+    }
+  }
+
+  const changes: ChangedConfig[] = [];
+  try {
+    const mainRoot = installRoot;
+    const configuredLocal = await gitOptional(checkout, ['config', '--local', '--get', 'core.hooksPath']);
+    const effective = await gitOptional(checkout, ['config', '--get', 'core.hooksPath']);
+    const mainHooks = join(mainRoot, 'hooks');
+    let original = effective || join(commonGitDir, 'hooks');
+    if (effective === mainHooks) {
+      try { original = (await readFile(join(mainRoot, 'original-hooks-path'), 'utf8')).trimEnd(); } catch {
+        throw new Error(`owned hook configuration at ${mainHooks} is missing its original destination; restore it before retrying`);
+      }
+    }
+    const resolvedOriginal = resolveHookDestination(checkout, original);
+    if (resolvedOriginal === resolve(mainHooks) || resolvedOriginal.startsWith(`${resolve(installRoot)}/`)) {
+      throw new Error(`recursive hook destination ${original}; restore an external project hook path before retrying`);
+    }
+    await writeWrapperSet(mainRoot, original);
+    if (effective !== mainHooks) {
+      await git(checkout, ['config', '--local', 'core.hooksPath', mainHooks]);
+      changes.push({ checkout, scope: 'local', before: configuredLocal, after: mainHooks });
+    }
+
+    for (const worktree of await parseWorktrees(checkout)) {
+      if (resolve(worktree) === resolve(checkout)) continue;
+      const explicit = await gitOptional(worktree, ['config', '--worktree', '--get', 'core.hooksPath']);
+      if (explicit === null || explicit === '' || isPreparedHooksPath(explicit)) continue;
+      const root = worktreeInstallRoot(installRoot, worktree);
+      const hooks = join(root, 'hooks');
+      let delegate = explicit;
+      if (explicit === hooks) {
+        try { delegate = (await readFile(join(root, 'original-hooks-path'), 'utf8')).trimEnd(); } catch {
+          throw new Error(`owned worktree hook configuration at ${hooks} is missing its original destination; restore it before retrying`);
+        }
+      }
+      const resolvedDelegate = resolveHookDestination(worktree, delegate);
+      if (resolvedDelegate === resolve(hooks) || resolvedDelegate.startsWith(`${resolve(installRoot)}/`)) {
+        throw new Error(`recursive worktree hook destination ${delegate}; restore it before retrying`);
+      }
+      await writeWrapperSet(root, delegate);
+      if (explicit !== hooks) {
+        await git(worktree, ['config', '--worktree', 'core.hooksPath', hooks]);
+        changes.push({ checkout: worktree, scope: 'worktree', before: explicit, after: hooks });
+      }
+    }
+
+    const verified = await gitOptional(checkout, ['config', '--get', 'core.hooksPath']);
+    if (verified !== mainHooks) throw new Error(`hook activation did not take effect at ${checkout}; inspect core.hooksPath and retry`);
+  } catch (error) {
+    await Promise.all(changes.reverse().map((change) => restoreConfig(change)));
+    throw error;
+  } finally {
+    await rm(lock, { recursive: true, force: true });
+  }
+
+  return {
+    rollback: async () => { await Promise.all(changes.slice().reverse().map((change) => restoreConfig(change))); },
+  };
 }

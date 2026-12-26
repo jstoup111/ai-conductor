@@ -31,6 +31,7 @@ import {
   SCHEMA_VERSION,
   type ProjectRecord,
 } from './registry.js';
+import { adoptRuntimeCommitGuard, type RuntimeCommitGuardActivation } from './runtime-commit-guard.js';
 
 // Resolve the registry path from the environment (honors $AI_CONDUCTOR_REGISTRY).
 function registryPath(): string {
@@ -115,11 +116,16 @@ export async function runRegister(pathArg?: string): Promise<number> {
     ...(remote ? { remote } : {}),
   };
 
+  let activation: RuntimeCommitGuardActivation | undefined;
   try {
+    // Admission is intentionally before publication: a registry success is a
+    // promise that normal local commits are already protected.
+    activation = await adoptRuntimeCommitGuard(abs);
     await upsertProject(registryPath(), record);
   } catch (e) {
+    await activation?.rollback();
     console.error(
-      `conduct register: failed to write registry: ${
+      `conduct register: failed to activate commit protection or write registry: ${
         e instanceof Error ? e.message : String(e)
       }`,
     );
@@ -429,11 +435,14 @@ export async function runCreate(
     ...(opts.remote ? { remote: redactRemote(opts.remote) } : {}),
   };
 
+  let activation: RuntimeCommitGuardActivation | undefined;
   try {
+    activation = await adoptRuntimeCommitGuard(target);
     await upsertProject(registryPath(), record);
   } catch (e) {
+    await activation?.rollback();
     console.error(
-      `conduct create: failed to write registry: ${
+      `conduct create: failed to activate commit protection or write registry: ${
         e instanceof Error ? e.message : String(e)
       }`,
     );
