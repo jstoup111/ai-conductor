@@ -92,7 +92,7 @@
       "state": "accepted",
       "actor": "jstoup111",
       "provider": "unrecorded",
-      "at": "2026-12-25T18:31:15.127Z",
+      "at": "2026-12-26T13:31:24.660Z",
       "artifacts": [
         {
           "path": ".docs/plans/resuming-a-restack-conflict-halt-re-resolves-child.md",
@@ -200,7 +200,6 @@
     "plan_review": []
   },
   "needsReconfirm": [
-    "plan",
     "coherence_check",
     "plan_review"
   ],
@@ -249,7 +248,7 @@
     },
     "plan": {
       "decisions": [
-        "Clarified steps for early entry-point tests and durable event replay. Unchanged checks and ownership."
+        "Verified unchanged #3599 plan and its nine tasks against the approved delivery split. Existing #3632 task allocation stays superseded. This checkpoint authorizes no dispatch or changes to its halted build."
       ],
       "openQuestions": []
     },
@@ -269,6 +268,6 @@
   "lastCheckpoint": {
     "actor": "jstoup111",
     "provider": "unrecorded",
-    "at": "2026-12-26T13:31:15.335Z"
+    "at": "2026-12-26T13:31:24.660Z"
   }
 }
