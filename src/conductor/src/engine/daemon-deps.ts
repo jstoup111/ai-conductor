@@ -198,7 +198,12 @@ export function makeFeatureRunnerDeps(cfg: RealDepsConfig): DaemonFeatureRunnerD
           },
           log: cfg.log,
         });
-        return { path: p, branch: b, wasExisting: reconcile !== 'created' };
+        return {
+          path: p,
+          branch: b,
+          wasExisting: reconcile !== 'created',
+          ...(reconcile === 'created' ? { reviewAdmissionCreation: 'created' as const } : {}),
+        };
       }),
 
     // Write WORKTREE_NAMESPACE into the worktree .env and run the project's

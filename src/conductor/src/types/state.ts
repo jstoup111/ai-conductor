@@ -87,6 +87,8 @@ export type ConductState = {
   feature_inapplicable?: FeatureInapplicableRecord[];
   bootstrap_mode?: BootstrapMode;
   run_started_at?: number;
+  /** Durable proof that a newly-created feature still owes first-use review admission seeding. */
+  review_admission_initialization_pending?: true;
   /**
    * Epoch ms of the most recent `Conductor.run()` invocation. Set on every
    * entry to `run()` so SHIP-phase completion gates can compare artifact

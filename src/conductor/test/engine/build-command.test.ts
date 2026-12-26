@@ -126,7 +126,9 @@ describe('build command guard', () => {
     await writeFile(join(root, 'surface.txt'), 'feature\n');
     await execa('git', ['add', 'surface.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'feature'], { cwd: root });
-    const order = join(root, '..', `build-command-order-${Date.now()}`);
+    const output = await mkdtemp(join(tmpdir(), 'build-command-output-'));
+    roots.push(output);
+    const order = join(output, `build-command-order-${Date.now()}`);
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
       projectRoot: root,
@@ -240,7 +242,9 @@ describe('build command guard', () => {
     await execa('git', ['add', 'base.txt'], { cwd: root });
     await execa('git', ['commit', '-m', 'base'], { cwd: root });
     await prepareScope(root);
-    const order = join(root, '..', `build-command-failed-validation-${Date.now()}`);
+    const output = await mkdtemp(join(tmpdir(), 'build-command-output-'));
+    roots.push(output);
+    const order = join(output, `build-command-failed-validation-${Date.now()}`);
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
       projectRoot: root,

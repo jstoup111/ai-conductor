@@ -174,6 +174,7 @@ import { readGitBlobs } from './git-blob-batch.js';
 import { createRepairObligationStore } from './repair-obligations.js';
 import { admitAndRestageRepair } from './repair-restage.js';
 import { resolveRepairPlanBinding } from './repair-plan-binding.js';
+import { readReviewAdmission, seedFirstUseReviewAdmission } from './review-admission.js';
 import type { ParallelBranch } from '../types/config.js';
 import {
   runGroupBranch,
@@ -1779,6 +1780,7 @@ export class Conductor {
   }
 
   private featureSlug?: string;
+  private reviewAdmissionCreation?: 'created';
   private rawOperatorParkBoundary?: () => Promise<boolean>;
   private operatorParkBoundary?: () => Promise<boolean>;
   private preemptionRequested?: () => boolean;
@@ -3804,6 +3806,48 @@ export class Conductor {
   private async initializeRunState(state: ConductState): Promise<boolean> {
     const sessionStartedAt = Date.now();
     const isFreshFeatureSession = !state.run_started_at;
+    const needsReviewAdmissionSeed =
+      isFreshFeatureSession &&
+      this.featureSlug !== undefined &&
+      (this.reviewAdmissionCreation === 'created' || state.review_admission_initialization_pending === true);
+
+    // Creation proof must outlive a failed plan/ref write: a daemon normally
+    // reuses the worktree on its next dispatch and no longer receives the
+    // lifecycle's ephemeral `created` result.
+    if (needsReviewAdmissionSeed && state.review_admission_initialization_pending !== true) {
+      await this.applyStateBatch({
+        name: 'record pending review admission initialization',
+        mutations: [
+          {
+            field: 'review_admission_initialization_pending',
+            expected: state.review_admission_initialization_pending,
+            intent: 'preserve review admission creation proof',
+            next: true,
+          },
+        ],
+      });
+      state.review_admission_initialization_pending = true;
+    }
+
+    // Seed before the feature is marked started.  A failure leaves the pending
+    // proof above in place, so the next daemon dispatch retries safely.
+    if (needsReviewAdmissionSeed && this.featureSlug) {
+      const binding = await resolveRepairPlanBinding(this.projectRoot);
+      if (binding.kind !== 'bound')
+        throw new Error('review admission first use requires a stable authored plan identity');
+      const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
+      if (current.kind === 'absent') {
+        const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
+          slug: this.featureSlug,
+          scope: { kind: 'flat' },
+          planIdentity: binding.identity,
+          provenCreated: true,
+        });
+        if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
+      } else if (current.kind === 'unavailable') {
+        throw new Error('review admission authority is unavailable; refusing first-use initialization');
+      }
+    }
     const mutations: StateMutation<ConductState>[] = [
       {
         field: 'session_started_at',
@@ -3867,6 +3911,7 @@ export class Conductor {
       },
     });
     this.featureSlug = opts.featureSlug;
+    this.reviewAdmissionCreation = opts.reviewAdmissionCreation;
     this.rawOperatorParkBoundary = opts.operatorParkBoundary;
     this.preemptionRequested = opts.preemptionRequested;
     this.operatorParkBoundary =
@@ -9911,12 +9956,10 @@ export class Conductor {
       return;
     }
 
-    // Task 8 (build-review-grades-plan-vs-diff-against-a-stale-o): a fresh
-    // feature-session must not inherit a prior session's stale-mirage regrade
-    // count — a reused worktree whose `.pipeline/build-review-regrade.json`
-    // survives from a previous feature would otherwise start this session
-    // already at (or over) the once-per-session bound and HALT on its first
-    // real detection. Best-effort: never block session start on this reset.
+    // A fresh feature session must not inherit any session-scoped review
+    // state.  Creation proof only governs first-use review-admission seeding;
+    // it is not evidence that a foreground or reused worktree should retain
+    // another feature's counters, ledgers, or PRD-audit laps.
     if (isFreshFeatureSession) {
       await resetRegradeCounter(this.projectRoot).catch(() => {
         // Missing/unwritable counter file — nothing to reset.
