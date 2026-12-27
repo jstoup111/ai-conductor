@@ -1717,12 +1717,16 @@ export async function coordinateBuildReviewAdjudication(
       ? failStore('case store', { reason: linked.storeReason, violation: linked.violation })
       : fail(`case reconciliation ${linked.reason}`);
   };
+  // All semantic stops must be collected before any sibling action can be
+  // reserved. The list is also the single terminal authority: every row has
+  // already been linked and emitted when it reaches this boundary.
+  const preReservationStops: Array<{ detail: string; sourceIds: ReadonlySet<string> }> = [];
   const haltForRecurrenceLimit = async (
     proposed: (typeof admitted)[number],
     owner: RemediationCaseRecord,
     lineage: ReturnType<typeof buildReviewRecurrenceLineage>,
     reRaiseKind?: 'residual-gap' | 'undeclared',
-  ): Promise<BuildReviewAdjudicationCoordinatorResult> => {
+  ): Promise<BuildReviewAdjudicationCoordinatorResult | undefined> => {
     const linkFailure = await recordHaltingBinding({
       ...proposed,
       case: { ...proposed.case, existingCaseId: owner.id },
@@ -1738,17 +1742,17 @@ export async function coordinateBuildReviewAdjudication(
       lineageCaseIds: [...lineage.caseIds],
       ...(reRaiseKind === undefined ? {} : { reRaiseKind }),
     });
-    return failUnlessAccepted(
-      `semantic remediation case recurrence limit ${owner.id}: lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts (limit ${BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT})`,
-      { settleAbsentAttempted: false, caseSourceIds: [new Set(proposed.sources.map((source) => source.sourceId))] },
-    );
+    preReservationStops.push({
+      detail: `semantic remediation case recurrence limit ${owner.id}: lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts (limit ${BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT})`,
+      sourceIds: new Set(proposed.sources.map((source) => source.sourceId)),
+    });
+    return undefined;
   };
   // An unbound action over a resolved action owner is deliberately not an
   // ordinary regression: it is a fresh concern at that anchor. Its lineage,
   // however, still owns the finite number of BUILD attempts. Bind the source
   // back to its authoritative owner before reporting the halt so a later
   // operator acceptance can address this exact occurrence.
-  const preReservationStops: Array<{ detail: string; sourceIds: ReadonlySet<string> }> = [];
   for (const proposed of recurrenceAdmitted) {
     if (proposed.case.existingCaseId !== undefined || proposed.case.disposition !== 'act') continue;
     if (proposed.sources.every((source) => !liveSourceIds.has(source.sourceId))) continue;
@@ -1791,7 +1795,13 @@ export async function coordinateBuildReviewAdjudication(
     if (lineage.appliedAttempts < BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT) continue;
     const caseId = recurrenceOf.at(-1)!;
     const owner = priorCasesBeforeReconcile.get(caseId)!;
-    return haltForRecurrenceLimit(proposed, owner, lineage, reRaiseMetadataByCaseRef.get(proposed.case.caseRef)?.kind);
+    const limitFailure = await haltForRecurrenceLimit(
+      proposed,
+      owner,
+      lineage,
+      reRaiseMetadataByCaseRef.get(proposed.case.caseRef)?.kind,
+    );
+    if (limitFailure) return limitFailure;
   }
   // Carry removes a case from every autonomous effect and escalation lane.
   // The action authority above already derives consistency from that filtered
@@ -1912,7 +1922,7 @@ export async function coordinateBuildReviewAdjudication(
       const proposed = admitted.find((candidate) => candidate.case.caseRef === caseRef);
       if (!proposed) return fail('case reconciliation recurrence-limit');
       const lineage = reconciled.lineage ?? buildReviewRecurrenceLineage(prior.state.cases, [owner.id]);
-      return haltForRecurrenceLimit(
+      const limitFailure = await haltForRecurrenceLimit(
         reconciled.recurrenceSourceIds === undefined
           ? proposed
           : {
@@ -1922,6 +1932,11 @@ export async function coordinateBuildReviewAdjudication(
         owner,
         lineage,
         'residual-gap',
+      );
+      if (limitFailure) return limitFailure;
+      return failUnlessAccepted(
+        preReservationStops.map((stop) => stop.detail).join('\n'),
+        { settleAbsentAttempted: false, caseSourceIds: preReservationStops.map((stop) => stop.sourceIds) },
       );
     }
     if (reconciled.reason === 'refutation-repeat') {
