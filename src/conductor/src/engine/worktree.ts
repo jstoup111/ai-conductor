@@ -20,7 +20,10 @@ export class WorktreeLifecycleQueue {
     const result = this.tail.then(operation);
     // A rejected operation is reported to its caller but cannot poison later
     // lifecycle requests.
-    this.tail = result.then(() => undefined, () => undefined);
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 }
@@ -136,11 +139,7 @@ export class WorktreeManager {
    * Check if a PR is merged and clean up the worktree if so.
    * Returns true if the worktree was cleaned up.
    */
-  async cleanupIfMerged(
-    name: string,
-    prUrl: string,
-    ghRunner?: (url: string) => Promise<string>,
-  ): Promise<boolean> {
+  async cleanupIfMerged(name: string, prUrl: string, ghRunner?: (url: string) => Promise<string>): Promise<boolean> {
     const merged = await checkPrMerged(prUrl, ghRunner);
     if (merged) {
       await this.cleanup(name);
@@ -209,10 +208,7 @@ async function removeStaleWorktreeRegistration(projectRoot: string, worktreePath
  * Check if a PR has been merged using `gh pr view`.
  * Accepts an optional runner for testability (avoids mocking child_process globally).
  */
-export async function checkPrMerged(
-  prUrl: string,
-  ghRunner?: (url: string) => Promise<string>,
-): Promise<boolean> {
+export async function checkPrMerged(prUrl: string, ghRunner?: (url: string) => Promise<string>): Promise<boolean> {
   try {
     const runner = ghRunner ?? defaultGhRunner;
     const output = await runner(prUrl);
@@ -224,5 +220,11 @@ export async function checkPrMerged(
 }
 
 async function defaultGhRunner(prUrl: string): Promise<string> {
-  return runTrackerUrlRead(makeProductionGh(), process.cwd(), 'pull-request', prUrl, ['pr', 'view', prUrl, '--json', 'state']);
+  return runTrackerUrlRead(makeProductionGh(), process.cwd(), 'pull-request', prUrl, [
+    'pr',
+    'view',
+    prUrl,
+    '--json',
+    'state',
+  ]);
 }
