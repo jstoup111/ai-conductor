@@ -43,10 +43,32 @@ export function projectBuildReviewPendingActions(input: {
     reason: 'unknown-prerequisites' | 'missing-prerequisite' | 'waiting-prerequisite';
     prerequisites: readonly string[];
   }> = [];
+  // Unknown independence is contagious for a partial resume.  A dependent
+  // action cannot become ready merely because the preview is simulating the
+  // unknown row's resolution: that would turn absent evidence into authority.
+  const uncertain = new Set(input.actions
+    .filter((action) => action.requiresCases === undefined || action.requiresCases === 'unknown')
+    .map((action) => action.caseRef));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const action of input.actions) {
+      if (!Array.isArray(action.requiresCases) || uncertain.has(action.caseRef)) continue;
+      if (action.requiresCases.some((caseRef) => uncertain.has(caseRef))) {
+        uncertain.add(action.caseRef);
+        changed = true;
+      }
+    }
+  }
   for (const action of input.actions) {
     const requirements = action.requiresCases;
     if (requirements === undefined || requirements === 'unknown') {
       held.push({ caseRef: action.caseRef, reason: 'unknown-prerequisites', prerequisites: [] });
+      continue;
+    }
+    const uncertainPrerequisites = requirements.filter((caseRef) => uncertain.has(caseRef));
+    if (uncertainPrerequisites.length > 0) {
+      held.push({ caseRef: action.caseRef, reason: 'unknown-prerequisites', prerequisites: uncertainPrerequisites });
       continue;
     }
     const missing = requirements.filter((caseRef) => !actionRefs.has(caseRef) && !input.resolvedCaseRefs.has(caseRef));
