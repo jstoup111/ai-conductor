@@ -10,6 +10,10 @@ import {
 } from '../../src/engine/build-review-outcome.js';
 import { joinBuildReviewRubricOutcomes, projectBuildReviewAggregateSources } from '../../src/engine/build-review-aggregate.js';
 import { buildReviewAdjudicationSourceId } from '../../src/engine/build-review-adjudication-context.js';
+import {
+  formatBuildReviewPendingActionPreview,
+  projectBuildReviewPendingActions,
+} from '../../src/engine/build-review-adjudication.js';
 import type { RemediationCaseJudgement } from '../../src/engine/remediation-case-artifact.js';
 
 const roots: string[] = [];
@@ -162,6 +166,46 @@ describe('applyBuildReviewOutcome', () => {
     await expect(applyBuildReviewOutcome(settled)).resolves.toMatchObject({ kind: 'settled', lapId: aggregate.lapId });
     expect(judge).not.toHaveBeenCalled();
     expect(charge).not.toHaveBeenCalled();
+  });
+});
+
+describe('pending build-review action projection', () => {
+  it('forecasts each resolution without creating a work order', () => {
+    const actions = [
+      { caseRef: 'X', requiresCases: ['A'] },
+      { caseRef: 'Y', requiresCases: ['A', 'B'] },
+    ] as const;
+
+    const afterA = projectBuildReviewPendingActions({
+      actions, knownCaseRefs: new Set(['A', 'B', 'X', 'Y']), resolvedCaseRefs: new Set(['A']),
+    });
+    const afterB = projectBuildReviewPendingActions({
+      actions, knownCaseRefs: new Set(['A', 'B', 'X', 'Y']), resolvedCaseRefs: new Set(['B']),
+    });
+
+    expect(afterA).toEqual({
+      readyCaseRefs: ['X'],
+      held: [{ caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['B'] }],
+    });
+    expect(afterB).toEqual({
+      readyCaseRefs: [],
+      held: [
+        { caseRef: 'X', reason: 'waiting-prerequisite', prerequisites: ['A'] },
+        { caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['A'] },
+      ],
+    });
+  });
+
+  it('holds unknown prerequisites and distinguishes no remaining work from waiting', () => {
+    expect(projectBuildReviewPendingActions({
+      actions: [{ caseRef: 'uncertain', requiresCases: 'unknown' }],
+      knownCaseRefs: new Set(['uncertain']), resolvedCaseRefs: new Set(),
+    })).toEqual({
+      readyCaseRefs: [], held: [{ caseRef: 'uncertain', reason: 'unknown-prerequisites', prerequisites: [] }],
+    });
+    expect(formatBuildReviewPendingActionPreview(projectBuildReviewPendingActions({
+      actions: [], knownCaseRefs: new Set(), resolvedCaseRefs: new Set(),
+    }))).toBe('no repair remains; BUILD will not start');
   });
 });
 

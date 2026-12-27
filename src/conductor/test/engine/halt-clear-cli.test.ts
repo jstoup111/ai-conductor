@@ -53,6 +53,26 @@ describe('halt clear CLI', () => {
     expect(scopedBuildReviewBatchFromHalt('ordinary halt')).toBeUndefined();
     expect(scopedBuildReviewBatchFromHalt('build-review batch batch-1 child not-a-number')).toBeUndefined();
   });
+
+  it('records a build-review clearance with its exact batch and child scope', async () => {
+    const { root, slug, worktree } = await fixture();
+    await writeFile(
+      join(worktree, '.pipeline', 'HALT'),
+      'semantic remediation case repeat case-a; build-review batch lap-a child 2; resolve with command\n',
+    );
+    await mkdir(join(worktree, '.pipeline', 'children', '2'), { recursive: true });
+    await writeFile(join(worktree, '.pipeline', 'children', '2', 'conduct-state.json'), '{"last_step":"build"}\n');
+    const command = detectHaltClearCommand([
+      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved case-a',
+    ]);
+
+    await expect(dispatchHaltClearCommand(command!, {
+      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
+    })).resolves.toBe(0);
+
+    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'lap-a', batchChild: 2, feature: slug });
+  });
   // Covers: S6.1
   it('Clear after cleanup releases an authorized stopped writer and lets BUILD resume', async () => {
     const { root, slug, worktree } = await fixture();

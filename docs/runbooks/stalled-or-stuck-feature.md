@@ -2280,7 +2280,7 @@ judgement bound the re-raise to an applied action case, the event also carries
 **Symptom:** `.pipeline/HALT` (class `needs-human`) reads one of:
 
 ```text
-build_review adjudication halted: semantic remediation case repeat <case>; resolve with ai-conductor build-review resolve-case --feature <slug> [--child <child>] --case <case> --rationale "<why>"
+build_review adjudication halted: semantic remediation case repeat <case>; build-review batch <lap> [child <child>]; resolve with ai-conductor build-review resolve-case --feature <slug> [--child <child>] --case <case> --rationale "<why>"; resolution preview — ready for BUILD: <cases>; held: <cases>
 build_review adjudication halted: semantic remediation case regression <case>; accept with ai-conductor build-review accept --feature <slug> --lap <lap> --finding <id> --rationale "<why>", or fix the finding in the feature worktree
 build_review adjudication halted: semantic remediation case regression <case>; fix the finding on child <child> (build-review accept has no --child yet)
 ```
@@ -2294,6 +2294,12 @@ or `regressed` for a regression. A declared-repeat regression also carries `reRa
 
 **Diagnosis:** the judgement bound a current finding to an `act` case whose BUILD action already ran.
 Another BUILD route would repeat that action, so the engine halts instead.
+
+The preview is informational and does not reserve work. `ready for BUILD` names only repairs whose
+declared prerequisites would be resolved by that case; `held` names repairs still waiting for another
+case or for independence evidence. `no repair remains; BUILD will not start` is a settled-content
+forecast, not a request to manufacture another repair. The audited clear records the rendered batch
+and child scope, so a clear for another halt cannot authorize this recovery.
 
 - **Repeat:** the case is still open. Its action was applied (`effect.status: applied`), and the next
   lap raised the same concern again without declaring a `residual-gap`. A declared residual gap
