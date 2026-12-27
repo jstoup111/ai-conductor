@@ -951,9 +951,10 @@ export async function buildPrdAuditProjectionCore(
     readPrdAuditHistory(projectRoot),
   ]);
   if (!changes) return { ok: false, fault: { dimension: 'changes', detail: 'scoped git changes are unavailable' } };
-  if (history.kind === 'fault') return { ok: false, fault: { dimension: 'history', detail: history.detail } };
+  if (history.kind === 'fault')
+    return { ok: false, fault: { dimension: 'history', source: 'widening', detail: history.detail } };
   if (lapHistory.kind === 'unreadable')
-    return { ok: false, fault: { dimension: 'history', detail: lapHistory.detail } };
+    return { ok: false, fault: { dimension: 'history', source: 'history', detail: lapHistory.detail } };
   const taskStatuses = new Map<string, string>();
   if (isObject(taskStatus) && Array.isArray(taskStatus.tasks))
     for (const row of taskStatus.tasks) {

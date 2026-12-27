@@ -417,13 +417,15 @@ function reviewHistoryFaultResult(gate: ReviewGate, fault: ReviewHistoryFault): 
 async function reviewHistoryOverLimit(
   projectDir: string,
   gate: ReviewGate,
-  source: 'history' | 'findings' | undefined,
+  source: 'history' | 'findings' | 'widening' | undefined,
   admission: ReviewDispatchAdmission,
   featureDesc: string | undefined,
   actual: number | undefined,
   limit: number | undefined,
 ): Promise<ReviewHistoryFault | undefined> {
-  if (source === undefined || actual === undefined || limit === undefined) return undefined;
+  // Corrupt history has no meaningful byte count, but it is still review
+  // history and must take the structured needs-human path.
+  if (source === undefined) return undefined;
   const slug =
     admission.kind === 'admitted'
       ? admission.slug
@@ -432,7 +434,7 @@ async function reviewHistoryOverLimit(
     slug: slug ?? basename(projectDir),
     gate,
     source,
-    cause: 'over-limit',
+    cause: actual === undefined || limit === undefined ? 'unreadable' : 'over-limit',
     generation: admission.kind === 'admitted' ? admission.generation : 0,
     actual,
     limit,
@@ -1895,7 +1897,7 @@ export class DefaultStepRunner implements StepRunner {
         const overLimit = await reviewHistoryOverLimit(
           this.projectDir,
           'prd_audit',
-          dimension === 'history' ? 'history' : undefined,
+          dimension === 'history' ? (projection.fault.source === 'widening' ? 'widening' : 'history') : undefined,
           reviewAdmission,
           this.featureDesc,
           actual,

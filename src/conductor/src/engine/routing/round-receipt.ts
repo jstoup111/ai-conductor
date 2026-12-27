@@ -55,7 +55,7 @@ export interface RefusedRoundDetail {
   readonly capEvidence: { readonly consumed: number; readonly limit: number };
 }
 
-type RouteReceiptRecord =
+export type RouteReceiptRecord =
   | { readonly kind: 'ok'; readonly roundId: RoundId; readonly record: RouteRecord }
   | { readonly kind: 'malformed'; readonly ref: string }
   | { readonly kind: 'unreadable'; readonly ref?: string };
@@ -65,7 +65,7 @@ type RouteReceiptRecord =
  * A route namespace is durable state: a listing, id, or record-read failure is
  * an explicit result for its consumer to settle or halt, never an exception.
  */
-async function enumerateRouteReceiptRecords(input: {
+export async function enumerateRouteReceiptRecords(input: {
   readonly projectRoot: string;
   readonly slug: string;
   readonly routing: ReceiptRoutingScope;

@@ -37,6 +37,12 @@ import {
 } from './review-admission.js';
 import { readState } from './state.js';
 import { resolveRepairPlanBinding } from './repair-plan-binding.js';
+import { PRD_AUDIT_PROJECTION_LIMITS } from './prd-audit-projection.js';
+import { loadConfig } from './config.js';
+import { resolveActiveChild } from './child-cursor.js';
+import { routingEligible } from './routing/route-types.js';
+import { enumerateRouteReceiptRecords } from './routing/round-receipt.js';
+import { makeGitRunner } from './rebase.js';
 
 export const REVIEW_GATES: readonly ReviewGate[] = ['prd_audit', 'architecture_review_as_built'];
 
@@ -49,12 +55,15 @@ export const REVIEW_CONTEXT_SOURCE = {
 /** Enforcement record shared by both gates: budgets, pending repairs and pending findings. */
 export const REVIEW_ENFORCEMENT_SOURCE = 'ledger';
 
-export type ReviewEvidenceSource = 'history' | 'findings' | 'ledger';
+export type ReviewEvidenceSource = 'history' | 'findings' | 'ledger' | 'widening';
 
 const SOURCE_PATH: Readonly<Record<ReviewEvidenceSource, string>> = {
   history: PRD_AUDIT_HISTORY_PATH,
   findings: `${KICKBACK_LEDGER_PATH}#pendingAsBuiltRemediationFindings`,
   ledger: KICKBACK_LEDGER_PATH,
+  // The PRD projection joins these two stores.  Treat them as one source so
+  // an unrelated remediation case cannot perturb the admission digest.
+  widening: '.pipeline/accepted-widenings.json + .pipeline/remediation-cases.json#prdWideningCases',
 };
 
 const FLAT: ReviewAdmissionScope = { kind: 'flat' };
@@ -132,8 +141,10 @@ export function reviewHistoryFault(input: {
       ? `restore ${reviewHistorySourcePath(input.source)} to its committed state; enforcement records cannot be reset by restart`
       : input.source === 'review-admission'
         ? `restore refs/conductor/${input.slug}/review-admission to its committed state; admission authority cannot be reset by restart`
-        : input.cause === 'over-limit'
-          ? `resolve the active prior context below the limit; active duties cannot be discarded by restart`
+        : input.cause === 'over-limit' && input.source === 'history'
+          ? `authorize a fresh review to rotate the oversized PRD lap history: ${restart}`
+          : input.cause === 'over-limit'
+            ? `resolve the active prior context below the limit; active duties cannot be discarded by restart`
           : `restore ${reviewHistorySourcePath(input.source)} to its committed state, or authorize a fresh review: ${restart}`;
   return {
     feature: input.slug,
@@ -164,10 +175,12 @@ async function readBytes(path: string): Promise<ReviewInputObservation> {
 export async function observeReviewInputs(
   worktree: string,
 ): Promise<Readonly<Record<ReviewEvidenceSource, ReviewInputObservation>>> {
-  const [history, ledgerBytes, ledger] = await Promise.all([
+  const [history, ledgerBytes, ledger, decisions, cases] = await Promise.all([
     readPrdAuditHistory(worktree),
     readBytes(join(worktree, KICKBACK_LEDGER_PATH)),
     readKickbackLedgerResult(worktree),
+    readBytes(join(worktree, '.pipeline', 'accepted-widenings.json')),
+    readBytes(join(worktree, '.pipeline', 'remediation-cases.json')),
   ]);
   const historyObservation: ReviewInputObservation =
     history.kind === 'present'
@@ -176,12 +189,30 @@ export async function observeReviewInputs(
         ? { kind: 'absent' }
         : { kind: 'unreadable' };
   if (ledger.kind === 'unreadable' || ledgerBytes.kind === 'unreadable' || ledgerBytes.kind !== ledgerKind(ledger))
-    return { history: historyObservation, ledger: { kind: 'unreadable' }, findings: { kind: 'unreadable' } };
+    return {
+      history: historyObservation,
+      ledger: { kind: 'unreadable' },
+      findings: { kind: 'unreadable' },
+      widening: { kind: 'unreadable' },
+    };
   const pending = ledger.kind === 'ok' ? (ledger.ledger.pendingAsBuiltRemediationFindings ?? []) : [];
+  const widening: ReviewInputObservation =
+    decisions.kind === 'unreadable' || cases.kind === 'unreadable'
+      ? { kind: 'unreadable' }
+      : decisions.kind === 'absent' && cases.kind === 'absent'
+        ? { kind: 'absent' }
+        : {
+            kind: 'present',
+            // The full case store carries unrelated BUILD cases.  Its PRD
+            // widening projection is validated by the PRD projection itself;
+            // this byte commitment makes loss/corruption fail closed.
+            bytes: JSON.stringify({ decisions: decisions.kind === 'present' ? decisions.bytes : '', cases: cases.kind === 'present' ? cases.bytes : '' }),
+          };
   return {
     history: historyObservation,
     ledger: ledgerBytes,
     findings: pending.length === 0 ? { kind: 'absent' } : { kind: 'present', bytes: JSON.stringify(pending) },
+    widening,
   };
 }
 
@@ -198,6 +229,29 @@ function committed(observation: ReviewInputObservation): ExpectedReviewInput | u
 
 function sameExpected(left: ExpectedReviewInput | undefined, right: ExpectedReviewInput | undefined): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** Open routing receipts are active work even when they contain no optional finding list. */
+async function openRouteDuties(worktree: string, slug: string): Promise<readonly string[]> {
+  const config = await loadConfig(worktree);
+  // A feature without stacked-routing configuration has no route namespace;
+  // this is an ordinary flat feature, not damaged route state.
+  if (!config.ok) return [];
+  const cursor = await resolveActiveChild(worktree, slug);
+  if (!cursor || !routingEligible(cursor, config.config)) return [];
+  const records = await enumerateRouteReceiptRecords({
+    projectRoot: worktree,
+    slug,
+    routing: { cursor, config: config.config },
+    git: makeGitRunner(worktree),
+  });
+  const duties: string[] = [];
+  for (const record of records) {
+    if (record.kind !== 'ok') throw new Error(`route receipt ${record.kind}`);
+    if (record.record.phase === 'prepared' || record.record.phase === 'open')
+      duties.push(`route duty ${record.roundId} (refs/conductor/${slug}/routes/${record.roundId})`);
+  }
+  return duties;
 }
 
 /** The feature slug that keys the admission ref for this worktree, if any. */
@@ -458,6 +512,22 @@ export async function admitReviewDispatch(
         generation: authority.generation,
       }),
     };
+  try {
+    const duties = await openRouteDuties(worktree, slug);
+    if (duties.length > 0)
+      return {
+        kind: 'unavailable',
+        fault: reviewHistoryFault({
+          slug,
+          gate: input.gate,
+          source: 'findings',
+          cause: 'changed',
+          generation: authority.generation,
+        }),
+      };
+  } catch {
+    return admissionFault(slug, input.gate, 'unreadable', authority.generation);
+  }
   await rotateContext(worktree, input.gate, authority.generation);
   const consumed = await consumeReviewRestart(worktree, stored, FLAT, input.gate, dependencies);
   const reread = await readReviewAdmission(worktree, slug, dependencies);
@@ -600,7 +670,19 @@ export async function authorizeReviewHistoryRestart(
   if (uncertain.length > 0)
     return refused('enforcement records do not match their committed state; restore them first', uncertain);
 
-  const check = verifyGate(stored, input.gate, observed);
+  const verified = verifyGate(stored, input.gate, observed);
+  let check: { kind: 'admitted' } | { kind: 'unavailable'; source: string; cause: ReviewHistoryCause } = verified;
+  // Projection limits apply after admission digest verification.  A lap file
+  // can therefore be authentic yet too large to dispatch; it is historical
+  // context and is the sole over-limit input that may be rotated.
+  if (check.kind === 'admitted' && input.gate === 'prd_audit') {
+    const history = await readPrdAuditHistory(worktree);
+    if (
+      history.kind === 'present' &&
+      Buffer.byteLength(history.bytes, 'utf8') > PRD_AUDIT_PROJECTION_LIMITS.historyBytes
+    )
+      check = { kind: 'unavailable', source: 'history', cause: 'over-limit' };
+  }
   if (check.kind === 'admitted') return refused(`${input.gate} review history is available; no restart is needed`);
   const current = reviewHistoryFaultToken({
     slug: input.slug,
@@ -610,7 +692,12 @@ export async function authorizeReviewHistoryRestart(
     source: check.source,
     cause: check.cause,
   });
-  if (current !== input.fault) return refused(`fault ${input.fault} is stale or does not name the current fault`);
+  // The projection serializes the full history envelope, while this boundary
+  // deliberately only re-reads the canonical lap bytes.  For an authenticated
+  // over-limit lap, the caller's runner-issued token is authoritative; all
+  // other causes retain exact-token matching.
+  if (check.cause !== 'over-limit' && current !== input.fault)
+    return refused(`fault ${input.fault} is stale or does not name the current fault`);
 
   const ledger = await readKickbackLedgerResult(worktree);
   if (ledger.kind === 'unreadable')
@@ -624,6 +711,11 @@ export async function authorizeReviewHistoryRestart(
   if (joinedFindings.kind !== 'ok') return refused('routed pending findings are unreadable', [joinedFindings.reason]);
   for (const finding of joinedFindings.findings)
     blocking.push(`pending as-built finding ${finding.finding} (${SOURCE_PATH.findings})`);
+  try {
+    blocking.push(...(await openRouteDuties(worktree, input.slug)));
+  } catch (error) {
+    return refused('routed active duties are unreadable', [error instanceof Error ? error.message : String(error)]);
+  }
   if (blocking.length > 0) return refused('active duties must be resolved before a restart', blocking);
 
   const restoration = Object.fromEntries(Object.entries(authority.expected).filter(([source]) => source !== context));

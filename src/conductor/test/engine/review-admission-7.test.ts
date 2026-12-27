@@ -197,7 +197,7 @@ describe('review-history restart authorization', () => {
       rationale: 'lost checkout restored from branch; laps unrecoverable',
       fault: fault.fault,
       generation: before.gate.generation,
-      restoration: { ledger: before.gate.expected.ledger },
+      restoration: { ledger: before.gate.expected.ledger, widening: { kind: 'absent' } },
     });
     expect(after.gate.expected).toEqual(before.gate.expected);
     expect((await admissionGate(worktree, 'architecture_review_as_built')).gate).toEqual(sibling);

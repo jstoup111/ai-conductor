@@ -148,7 +148,7 @@ export async function seedFirstUseReviewAdmission(
       {
         generation: 1,
         planIdentity: input.planIdentity,
-        expected: { history: { kind: 'absent' }, ledger: { kind: 'absent' } },
+        expected: { history: { kind: 'absent' }, widening: { kind: 'absent' }, ledger: { kind: 'absent' } },
         attempt: { ordinal: 1, lineage: [] },
       },
     ],

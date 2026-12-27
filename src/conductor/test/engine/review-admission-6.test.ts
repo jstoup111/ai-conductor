@@ -140,6 +140,7 @@ describe('fail-closed reviewer admission', () => {
     expect(
       verifyReviewAdmissionInputs(stored, { kind: 'flat' }, 'prd_audit', {
         history: { kind: 'absent' },
+        widening: { kind: 'absent' },
         ledger: { kind: 'unreadable' },
       }),
     ).toEqual({ kind: 'unavailable', source: 'ledger', cause: 'unreadable' });

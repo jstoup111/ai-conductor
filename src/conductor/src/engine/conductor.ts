@@ -3836,25 +3836,10 @@ export class Conductor {
       state.review_admission_initialization_pending = true;
     }
 
-    // Seed before the feature is marked started.  A failure leaves the pending
-    // proof above in place, so the next daemon dispatch retries safely.
-    if (needsReviewAdmissionSeed && this.featureSlug) {
-      const binding = await resolveRepairPlanBinding(this.projectRoot);
-      if (binding.kind !== 'bound')
-        throw new Error('review admission first use requires a stable authored plan identity');
-      const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
-      if (current.kind === 'absent') {
-        const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
-          slug: this.featureSlug,
-          scope: { kind: 'flat' },
-          planIdentity: binding.identity,
-          provenCreated: true,
-        });
-        if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
-      } else if (current.kind === 'unavailable') {
-        throw new Error('review admission authority is unavailable; refusing first-use initialization');
-      }
-    }
+    // The marker is authority to perform one transaction, not authority to
+    // seed immediately.  `run` clears inherited review evidence first, then
+    // seeds and consumes this proof.  Doing it here used to commit an empty
+    // admission against evidence which was about to be deleted.
     const mutations: StateMutation<ConductState>[] = [
       {
         field: 'session_started_at',
@@ -10086,8 +10071,24 @@ export class Conductor {
         await this.emitLoopHalt(detail);
         return;
       }
+      // Cleanup succeeded.  Seed only now, so the first grant observes the
+      // isolated empty context rather than another feature's surviving files.
+      const binding = await resolveRepairPlanBinding(this.projectRoot);
+      if (binding.kind !== 'bound') throw new Error('review admission first use requires a stable authored plan identity');
+      const current = await readReviewAdmission(this.projectRoot, this.featureSlug!);
+      if (current.kind === 'absent') {
+        const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
+          slug: this.featureSlug!,
+          scope: { kind: 'flat' },
+          planIdentity: binding.identity,
+          provenCreated: true,
+        });
+        if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
+      } else if (current.kind === 'unavailable') {
+        throw new Error('review admission authority is unavailable; refusing first-use initialization');
+      }
     }
-    if (state.review_admission_initialization_pending === true) {
+    if (provenCreated && state.review_admission_initialization_pending === true) {
       const correction = this.stateStore.applyCorrection;
       if (correction === undefined) throw new Error('state store cannot consume review admission creation proof');
       const consumed = await correction.call(this.stateStore, {

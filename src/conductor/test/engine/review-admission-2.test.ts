@@ -27,6 +27,7 @@ const git = (cwd: string, args: string[]) => execFileAsync('git', args, { cwd })
 
 type ConductorInternals = {
   initializeRunState(state: ConductState): Promise<boolean>;
+  completePendingReviewAdmissionInitialization(state: ConductState): Promise<void>;
 };
 
 function dispatchWithState(worktree: FeatureWorktree, state: ConductState): Promise<boolean> {
@@ -57,6 +58,21 @@ function firstDispatch(worktree: FeatureWorktree): Promise<boolean> {
     reviewAdmissionCreation: worktree.reviewAdmissionCreation,
   });
   return (conductor as unknown as ConductorInternals).initializeRunState({ feature_desc: slug });
+}
+
+async function finishCreationTransaction(worktree: FeatureWorktree, state: ConductState): Promise<void> {
+  const runner: StepRunner = { run: async () => ({ success: true }) };
+  const conductor = new Conductor({
+    projectRoot: worktree.path,
+    stateFilePath: join(worktree.path, '.pipeline', 'conduct-state.json'),
+    stepRunner: runner,
+    events: new ConductorEventEmitter(),
+    featureSlug: slug,
+    reviewAdmissionCreation: worktree.reviewAdmissionCreation,
+  });
+  const internals = conductor as unknown as ConductorInternals;
+  await internals.initializeRunState(state);
+  await internals.completePendingReviewAdmissionInitialization(state);
 }
 
 describe('proven first-use review admission', () => {
@@ -112,7 +128,7 @@ describe('proven first-use review admission', () => {
     const worktree = await featureDeps(root).createWorktree(slug);
 
     expect(worktree.reviewAdmissionCreation).toBe('created');
-    await expect(firstDispatch(worktree)).resolves.toBe(true);
+    await finishCreationTransaction(worktree, await durableState(worktree));
 
     const stored = await readReviewAdmission(worktree.path, slug);
     if (stored.kind !== 'record') throw new Error(`expected authority at ${reviewAdmissionRefFor(slug)}`);
@@ -131,15 +147,17 @@ describe('proven first-use review admission', () => {
     const broken = (await git(worktree.path, ['hash-object', '-w', '.pipeline/broken-admission.json'])).stdout.trim();
     await git(worktree.path, ['update-ref', reviewAdmissionRefFor(slug), broken]);
 
-    await expect(dispatchWithState(worktree, await durableState(worktree))).rejects.toThrow(/review admission/);
+    const brokenState = await durableState(worktree);
+    await expect(dispatchWithState(worktree, brokenState)).resolves.toBe(true);
+    await expect(finishCreationTransaction(worktree, brokenState)).rejects.toThrow(/review admission/);
     const afterFailure = await durableState(worktree);
-    expect(afterFailure.run_started_at).toBeUndefined();
+    expect(afterFailure.run_started_at).toEqual(expect.any(Number));
     expect(afterFailure.review_admission_initialization_pending).toBe(true);
 
     // The daemon reuses the worktree: the lifecycle's ephemeral creation flag is gone.
     await git(worktree.path, ['update-ref', '-d', reviewAdmissionRefFor(slug)]);
     const reused: FeatureWorktree = { ...worktree, reviewAdmissionCreation: undefined };
-    await expect(dispatchWithState(reused, afterFailure)).resolves.toBe(true);
+    await finishCreationTransaction(reused, afterFailure);
 
     expect((await durableState(worktree)).run_started_at).toEqual(expect.any(Number));
     const stored = await readReviewAdmission(worktree.path, slug);
