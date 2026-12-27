@@ -22,7 +22,9 @@ import { canonicalizeBuildReviewFindingIdentity } from './build-review-finding-i
 import {
   authorizeBuildReviewRemediationActionEffects,
   formatBuildReviewResolveCaseCommand,
+  formatBuildReviewPendingActionPreview,
   orderBuildReviewActionCases,
+  projectBuildReviewPendingActions,
   reduceBuildReviewAdjudication,
   renderBuildReviewAdjudicationTrace,
   type BuildReviewMechanicalState,
@@ -1008,7 +1010,20 @@ export async function coordinateBuildReviewAdjudication(
   ): string => {
     const feature = input.feature.feature;
     if (reuse === 'halt-repeat') {
-      return `semantic remediation case repeat ${caseId}; resolve with ${formatBuildReviewResolveCaseCommand({ feature, child: input.child, caseId })}`;
+      // The batch marker is intentionally machine-readable by halt-clear-cli;
+      // authorization remains on the event spine, never in this text.
+      const batch = `build-review batch ${input.aggregate.lapId}${input.child === undefined ? '' : ` child ${input.child}`}`;
+      const actions = admitted.flatMap((proposed) =>
+        proposed.case.disposition === 'act' && proposed.case.effect.kind === 'action'
+          ? proposed.case.effect.tasks.map((task) => ({ caseRef: proposed.case.caseRef, requiresCases: task.requiresCases }))
+          : [],
+      );
+      const preview = formatBuildReviewPendingActionPreview(projectBuildReviewPendingActions({
+        actions,
+        knownCaseRefs: new Set(admitted.map((proposed) => proposed.case.caseRef)),
+        resolvedCaseRefs: new Set(),
+      }));
+      return `semantic remediation case repeat ${caseId}; ${batch}; resolve with ${formatBuildReviewResolveCaseCommand({ feature, child: input.child, caseId })}; ${preview}`;
     }
     if (input.child !== undefined) {
       return `semantic remediation case regression ${caseId}; fix the finding on child ${input.child} (build-review accept has no --child yet)`;

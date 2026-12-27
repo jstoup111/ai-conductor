@@ -2433,6 +2433,10 @@ type ConductorEventBody =
       rationale: string;
       haltClass: string;
       step: StepName;
+      /** Present only for a build-review repeat halt; binds clearance to its durable batch. */
+      batchId?: string;
+      /** The child scope which owned the halted batch (flat features omit it). */
+      batchChild?: ChildId;
     }
   | {
       /** Operator authorized a bounded recovery for one halted kickback gate. */

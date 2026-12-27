@@ -7,7 +7,7 @@ import { execa } from 'execa';
 
 import { detectHaltClearCommand } from '../../src/cli.js';
 import { MAX_OPERATOR_RATIONALE_BYTES } from '../../src/engine/cli-operator-authority.js';
-import { dispatchHaltClearCommand } from '../../src/engine/halt-clear-cli.js';
+import { dispatchHaltClearCommand, scopedBuildReviewBatchFromHalt } from '../../src/engine/halt-clear-cli.js';
 import { claimBuildCommandGuard, inspectBuildCommandGuard } from '../../src/engine/build-command-guard.js';
 import { Conductor } from '../test-conductor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
@@ -48,6 +48,11 @@ afterEach(async () => {
 });
 
 describe('halt clear CLI', () => {
+  it('extracts only a complete build-review batch scope from the engine halt', () => {
+    expect(scopedBuildReviewBatchFromHalt('semantic remediation case repeat A; build-review batch batch-1 child 2; resolve')).toEqual({ batchId: 'batch-1', batchChild: 2 });
+    expect(scopedBuildReviewBatchFromHalt('ordinary halt')).toBeUndefined();
+    expect(scopedBuildReviewBatchFromHalt('build-review batch batch-1 child not-a-number')).toBeUndefined();
+  });
   // Covers: S6.1
   it('Clear after cleanup releases an authorized stopped writer and lets BUILD resume', async () => {
     const { root, slug, worktree } = await fixture();

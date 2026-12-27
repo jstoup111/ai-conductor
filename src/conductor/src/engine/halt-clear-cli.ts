@@ -8,7 +8,7 @@ import type { StepName } from '../types/index.js';
 import { ConductorEventEmitter } from './conductor-event-emitter.js';
 import { AuditTrailWriter } from './audit-trail.js';
 import { readConductStateOverlay } from './conduct-state-store.js';
-import { pipelinePathFor } from './child-context.js';
+import { parseChildId, pipelinePathFor } from './child-context.js';
 import { resolveActiveChild } from './child-cursor.js';
 import {
   isAcceptableOperatorRationale,
@@ -29,6 +29,21 @@ import type { GitRunner } from './pr-labels.js';
 
 /** Matches the editable decision block the next prd_audit lap harvests from HALT.cleared. */
 const OVER_SCOPE_DECISIONS_FENCE = /```json\s+over-scope-decisions\s*\n[\s\S]*?\n```/i;
+/**
+ * Build-review owns this marker.  The CLI deliberately treats an absent or
+ * malformed marker as an ordinary clear rather than guessing a batch scope.
+ */
+const BUILD_REVIEW_BATCH_FENCE = /build-review batch ([A-Za-z0-9][A-Za-z0-9._:-]{0,255})(?: child (\d+)(?=$|[;,\n]))?(?=$|[;,\n])/i;
+
+export function scopedBuildReviewBatchFromHalt(halt: string):
+  | { readonly batchId: string; readonly batchChild?: import('./child-context.js').ChildId }
+  | undefined {
+  const match = BUILD_REVIEW_BATCH_FENCE.exec(halt);
+  if (!match) return undefined;
+  if (match[2] === undefined) return { batchId: match[1]! };
+  const child = parseChildId(match[2]);
+  return child === undefined ? undefined : { batchId: match[1]!, batchChild: child };
+}
 
 type HaltClearEvent = Extract<ConductorEvent, { type: 'halt_clear_authorized' }>;
 const AUTHORIZATION_AUDIT_PATHS = new Set(['.pipeline/events.jsonl', '.pipeline/audit-trail/events.jsonl']);
@@ -187,6 +202,8 @@ export async function dispatchHaltClearCommand(
     print(`halt clear: refused — ${guardRecovery.reason}.`);
     return 1;
   }
+  const haltBody = await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => '');
+  const scopedBatch = scopedBuildReviewBatchFromHalt(haltBody);
   const event: HaltClearEvent = {
     type: 'halt_clear_authorized',
     feature: command.feature,
@@ -194,6 +211,7 @@ export async function dispatchHaltClearCommand(
     rationale,
     haltClass,
     step,
+    ...(scopedBatch === undefined ? {} : scopedBatch),
   };
   try {
     await appendAuthorizationEvent(worktree, event, deps.appendEvent);
@@ -233,7 +251,7 @@ export async function dispatchHaltClearCommand(
   // carries an editable decision block, so the body decides, not the class.
   const carriesDecisions =
     haltClass === 'over-scope' ||
-    OVER_SCOPE_DECISIONS_FENCE.test(await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => ''));
+    OVER_SCOPE_DECISIONS_FENCE.test(haltBody);
   await unlink(join(worktree, HALT_CLASS_MARKER));
   if (carriesDecisions) {
     // The over-scope decision block is the carrier the next prd_audit lap
