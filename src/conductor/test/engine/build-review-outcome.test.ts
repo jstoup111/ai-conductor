@@ -15,6 +15,12 @@ import {
   projectBuildReviewPendingActions,
 } from '../../src/engine/build-review-adjudication.js';
 import type { RemediationCaseJudgement } from '../../src/engine/remediation-case-artifact.js';
+import { RemediationCaseStore, type RemediationCaseStoreState } from '../../src/engine/remediation-case-store.js';
+import {
+  markBuildReviewWorkOrderAttempted,
+  publishBuildReviewWorkOrder,
+} from '../../src/engine/build-review-work-order.js';
+import type { ConductorEvent } from '../../src/types/events.js';
 
 const roots: string[] = [];
 const feature = { version: 'v1' as const, repository: '/repo', feature: 'outcome' };
@@ -166,6 +172,114 @@ describe('applyBuildReviewOutcome', () => {
     await expect(applyBuildReviewOutcome(settled)).resolves.toMatchObject({ kind: 'settled', lapId: aggregate.lapId });
     expect(judge).not.toHaveBeenCalled();
     expect(charge).not.toHaveBeenCalled();
+  });
+
+  it('collects every repeat stop before reserving a sibling action', async () => {
+    const projectRoot = await root();
+    const completeAggregate = joinBuildReviewRubricOutcomes({
+      lapId: 'complete-stop-lap' as never,
+      snapshotDigest: 'complete-stop-snapshot',
+      results: {
+        testQuality: {
+          kind: 'judged', rubric: 'testQuality', lapId: 'complete-stop-lap' as never,
+          snapshotDigest: 'complete-stop-snapshot', contractVersion: 'v3', verdict: 'FAIL',
+          findings: ['repeat-a', 'repeat-b', 'regression', 'exhausted'].map((summary, index) => ({
+            concernKind: 'test-insensitive',
+            summary,
+            evidenceLocations: [`test/complete-stop-${index}.test.ts:1`],
+            anchor: {
+              rubric: 'testQuality' as const,
+              locus: {
+                path: `test/complete-stop-${index}.test.ts`,
+                contentHash: `sha256:complete-stop-${index}`,
+                display: summary,
+              },
+            },
+          })),
+        },
+      },
+    });
+    const sources = projectBuildReviewAggregateSources(completeAggregate)!;
+    const sourceIds = sources.map(buildReviewAdjudicationSourceId);
+    const store = new RemediationCaseStore(projectRoot, feature);
+    const record = (id: string, sourceId: string, resolution: 'open' | 'resolved', recurrenceOf?: readonly string[]) => ({
+      id, domain: 'build_review' as const, disposition: 'act' as const, priority: 'high' as const,
+      confidence: 'high' as const, rationale: `${id} is durable repeat evidence.`, resolution,
+      sources: [{ sourceId, outcome: 'acted' as const, recordedAt: '2026-12-27T00:00:00.000Z' }],
+      effect: { id: `effect-${id}`, kind: 'action' as const, status: 'applied' as const, workOrderId: `order-${id}` },
+      ...(recurrenceOf === undefined ? {} : { recurrenceOf }),
+    });
+    const seeded = await store.mutate(async () => ({
+      value: undefined,
+      // A v1 state proves the new halt scan preserves legacy readability.
+      nextState: {
+        version: 'v1', feature, cases: [
+          record('case-repeat-a', sourceIds[0]!, 'open'),
+          record('case-repeat-b', sourceIds[1]!, 'open'),
+          record('case-regression', sourceIds[2]!, 'resolved'),
+          record('case-lineage-a', sourceIds[3]!, 'resolved'),
+          record('case-lineage-b', sourceIds[3]!, 'resolved', ['case-lineage-a']),
+          record('case-lineage-c', sourceIds[3]!, 'resolved', ['case-lineage-a', 'case-lineage-b']),
+        ],
+      } satisfies RemediationCaseStoreState,
+    }));
+    expect(seeded.ok).toBe(true);
+    await publishBuildReviewWorkOrder(projectRoot, {
+      version: 'v1', domain: 'build_review', feature, effectId: 'effect-case-repeat-a',
+      cases: [
+        { caseId: 'case-repeat-a', priority: 'high', tasks: [{ title: 'Prior repeat A' }] },
+        { caseId: 'case-repeat-b', priority: 'high', tasks: [{ title: 'Prior repeat B' }] },
+      ],
+    });
+    await markBuildReviewWorkOrderAttempted(projectRoot, feature);
+
+    const events: Extract<ConductorEvent, { type: 'remediation_semantic_repeat_halt' }>[] = [];
+    const judgement: RemediationCaseJudgement = {
+      mode: 'case-v1', domain: 'build_review',
+      sourceOutcomes: sourceIds.map((sourceId, index) => ({
+        sourceId, outcome: 'acted' as const, caseRef: ['repeat-a', 'repeat-b', 'regression', 'exhausted'][index]!,
+      })),
+      cases: [
+        ['repeat-a', 'case-repeat-a'],
+        ['repeat-b', 'case-repeat-b'],
+        ['regression', 'case-regression'],
+        ['exhausted', undefined],
+      ].map(([caseRef, existingCaseId]) => ({
+        caseRef, disposition: 'act' as const, priority: 'high' as const, confidence: 'high' as const,
+        rationale: `${caseRef} remains a live stop.`,
+        ...(existingCaseId === undefined ? {} : { existingCaseId }),
+        ...(caseRef === 'regression' ? { reRaise: { kind: 'repeat' as const, reason: 'The resolved defect returned.' } } : {}),
+        effect: { kind: 'action' as const, route: 'build' as const, tasks: [{ title: `Repair ${caseRef}`, admittedTaskIds: ['32'] }] },
+      })),
+    };
+    const outcome = await applyBuildReviewOutcome({
+      recordedAggregate: completeAggregate,
+      adjudication: {
+        ...coordinatorInput(projectRoot, async () => judgement),
+        generateId: () => 'sibling-must-not-reserve',
+        emit: async (event) => {
+          if (event.type === 'remediation_semantic_repeat_halt') events.push(event);
+        },
+      },
+    });
+
+    expect(outcome).toMatchObject({
+      kind: 'infrastructure', status: 'halt',
+      reason: expect.stringContaining('case-repeat-a'),
+    });
+    if (outcome.kind !== 'infrastructure') throw new Error('expected semantic halt');
+    for (const caseId of ['case-repeat-a', 'case-repeat-b', 'case-regression', 'case-lineage-c']) {
+      expect(outcome.reason).toContain(caseId);
+    }
+    expect(events).toHaveLength(4);
+    expect(events.map((event) => event.caseId)).toEqual(
+      expect.arrayContaining(['case-repeat-a', 'case-repeat-b', 'case-regression', 'case-lineage-c']),
+    );
+    const after = await store.read();
+    if (!after.ok) throw new Error(after.reason);
+    expect(after.state.cases.find((item) => item.id === 'case-repeat-a')?.sources).toHaveLength(1);
+    expect(after.state.cases.find((item) => item.id === 'case-repeat-b')?.sources).toHaveLength(1);
+    expect(after.state.cases.some((item) => item.id === 'sibling-must-not-reserve')).toBe(false);
   });
 });
 
