@@ -3807,8 +3807,14 @@ export class Conductor {
   private async initializeRunState(state: ConductState): Promise<boolean> {
     const sessionStartedAt = Date.now();
     const isFreshFeatureSession = !state.run_started_at;
+    // Foreground inline runs receive free text, not a feature slug.  Once the
+    // worktree has an authored plan, that plan is the durable feature identity;
+    // never turn the operator's description into ref authority.
+    if (this.featureSlug === undefined) {
+      const planPath = await resolveFeaturePlanPath(this.projectRoot, undefined);
+      if (planPath) this.featureSlug = planStem(planPath);
+    }
     const needsReviewAdmissionSeed =
-      isFreshFeatureSession &&
       this.featureSlug !== undefined &&
       (this.reviewAdmissionCreation === 'created' || state.review_admission_initialization_pending === true);
 
@@ -3882,6 +3888,56 @@ export class Conductor {
     if (isFreshFeatureSession) state.run_started_at = sessionStartedAt;
     this.persistedStateSnapshot = { ...state };
     return isFreshFeatureSession;
+  }
+
+  /**
+   * Complete the creation-only admission transaction when an inline run
+   * created its worktree after this run's ordinary initialization boundary.
+   * The marker is deliberately consumed last: failures leave a retryable,
+   * unconsumed proof and never turn a resume into a fresh feature.
+   */
+  private async completePendingReviewAdmissionInitialization(state: ConductState): Promise<void> {
+    if (state.review_admission_initialization_pending !== true) return;
+    if (this.featureSlug === undefined) {
+      const planPath = await resolveFeaturePlanPath(this.projectRoot, undefined);
+      if (!planPath) return;
+      this.featureSlug = planStem(planPath);
+    }
+    const binding = await resolveRepairPlanBinding(this.projectRoot);
+    if (binding.kind !== 'bound') return;
+
+    await clearKickbackLedger(this.projectRoot);
+    await clearPrdAuditHistory(this.projectRoot);
+    const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
+    if (current.kind === 'absent') {
+      const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
+        slug: this.featureSlug,
+        scope: { kind: 'flat' },
+        planIdentity: binding.identity,
+        provenCreated: true,
+      });
+      if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
+    } else if (current.kind === 'unavailable') {
+      throw new Error('review admission authority is unavailable; refusing first-use initialization');
+    }
+
+    const correction = this.stateStore.applyCorrection;
+    if (correction === undefined) throw new Error('state store cannot consume review admission creation proof');
+    const result = await correction.call(this.stateStore, {
+      name: 'consume review admission creation proof',
+      deletions: [
+        {
+          field: 'review_admission_initialization_pending',
+          expected: true,
+          intent: 'consume completed review admission initialization',
+        },
+      ],
+      mutations: [],
+      privileged: true,
+    });
+    if ('message' in result) throw new Error(result.message);
+    delete state.review_admission_initialization_pending;
+    this.persistedStateSnapshot = { ...state };
   }
 
   constructor(opts: ConductorOptions) {
@@ -9974,8 +10030,10 @@ export class Conductor {
         // Missing/unwritable counter file — nothing to reset.
       });
     }
-    const provenCreated =
-      this.reviewAdmissionCreation === 'created' || state.review_admission_initialization_pending === true;
+    // The persisted marker is the only proof allowed to cross a process
+    // boundary.  Consume it only after both first-use seeding and isolation
+    // cleanup have succeeded; a later resume must never erase evidence again.
+    const provenCreated = state.review_admission_initialization_pending === true && isFreshFeatureSession;
     if (provenCreated) {
       await clearKickbackLedger(this.projectRoot).catch(() => {
         // Missing/unwritable ledger file — nothing to clear.
@@ -10028,6 +10086,25 @@ export class Conductor {
         await this.emitLoopHalt(detail);
         return;
       }
+    }
+    if (state.review_admission_initialization_pending === true) {
+      const correction = this.stateStore.applyCorrection;
+      if (correction === undefined) throw new Error('state store cannot consume review admission creation proof');
+      const consumed = await correction.call(this.stateStore, {
+        name: 'consume review admission creation proof',
+        deletions: [
+          {
+            field: 'review_admission_initialization_pending',
+            expected: true,
+            intent: 'consume completed review admission initialization',
+          },
+        ],
+        mutations: [],
+        privileged: true,
+      });
+      if ('message' in consumed) throw new Error(consumed.message);
+      delete state.review_admission_initialization_pending;
+      this.persistedStateSnapshot = { ...state };
     }
 
     // Load task evidence sidecar for durable no-evidence counter (Task 12).
@@ -14857,6 +14934,14 @@ export class Conductor {
                   }
                 }
                 if (step.name === 'build_review' && !missingWorktree) await this.settlePreservedSuiteProof(state);
+                // Foreground worktree creation happens after initializeRunState.
+                // Finish its creation-only transaction at the last safe point,
+                // before either reviewer can observe or commit evidence.
+                if (
+                  !missingWorktree &&
+                  (step.name === 'prd_audit' || step.name === 'architecture_review_as_built')
+                )
+                  await this.completePendingReviewAdmissionInitialization(state);
                 // ADR D4: compatibility adoption is a per-dispatch boundary,
                 // independent of build-review adjudication. A retry can see a
                 // newly written legacy flat input, so it must reconcile it
