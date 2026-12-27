@@ -54,6 +54,7 @@ describe('halt clear CLI', () => {
     expect(scopedBuildReviewBatchFromHalt('build-review batch batch-1 child not-a-number')).toBeUndefined();
   });
 
+  // Covers: task:8
   it('records a build-review clearance with its exact batch and child scope', async () => {
     const { root, slug, worktree } = await fixture();
     await writeFile(
