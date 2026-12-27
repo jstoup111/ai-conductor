@@ -60,18 +60,19 @@ describe('halt clear CLI', () => {
     await mkdir(join(worktree, '.pipeline', 'children', '2'), { recursive: true });
     await writeFile(join(worktree, '.pipeline', 'children', '2', 'conduct-state.json'), '{"last_step":"build"}\n');
     const child = parseChildId(2)!;
-    const store = new RemediationCaseStore(
-      worktree,
-      { version: 'v1', repository: worktree, feature: slug },
-      { child },
-    );
+    const store = new RemediationCaseStore(worktree, { version: 'v1', repository: worktree, feature: slug }, { child });
     await store.mutate(async (state) => ({
       value: undefined,
       nextState: {
         ...state,
         pendingBuildReviewBatch: {
-          id: 'stored-lap', feature: slug, child, lapId: 'stored-lap',
-          aggregateDigest: 'aggregate', treeHash: 'tree', caseIds: ['case-a'],
+          id: 'stored-lap',
+          feature: slug,
+          child,
+          lapId: 'stored-lap',
+          aggregateDigest: 'aggregate',
+          treeHash: 'tree',
+          caseIds: ['case-a'],
         },
       },
     }));
@@ -112,21 +113,40 @@ describe('halt clear CLI', () => {
       nextState: {
         ...state,
         pendingBuildReviewBatch: {
-          id: 'stored-flat-lap', feature: slug, lapId: 'stored-flat-lap',
-          aggregateDigest: 'aggregate', treeHash: 'tree', caseIds: ['case-a'],
+          id: 'stored-flat-lap',
+          feature: slug,
+          lapId: 'stored-flat-lap',
+          aggregateDigest: 'aggregate',
+          treeHash: 'tree',
+          caseIds: ['case-a'],
         },
       },
     }));
     const command = detectHaltClearCommand([
-      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved case-a',
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'resolved case-a',
     ]);
 
-    await expect(dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
-    })).resolves.toBe(0);
+    await expect(
+      dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: () => {},
+      }),
+    ).resolves.toBe(0);
 
     const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
-      .trim().split('\n').map((line) => JSON.parse(line));
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'stored-flat-lap', feature: slug });
     expect(event).not.toHaveProperty('batchChild');
   });
@@ -136,13 +156,28 @@ describe('halt clear CLI', () => {
     const { root, slug, worktree } = await fixture();
     await writeFile(join(worktree, '.pipeline', 'HALT'), 'build-review batch forged child 2; resolve\n');
     const command = detectHaltClearCommand([
-      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'ordinary clear',
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'ordinary clear',
     ]);
-    await expect(dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
-    })).resolves.toBe(0);
+    await expect(
+      dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: () => {},
+      }),
+    ).resolves.toBe(0);
     const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
-      .trim().split('\n').map((line) => JSON.parse(line));
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(event).toMatchObject({ type: 'halt_clear_authorized', feature: slug });
     expect(event).not.toHaveProperty('batchId');
     expect(event).not.toHaveProperty('batchChild');
