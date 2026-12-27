@@ -998,6 +998,42 @@ export async function coordinateBuildReviewAdjudication(
     }
   };
   /**
+   * A semantic halt can leave other sources live, so it cannot take the
+   * terminal `finalize` route.  It still must persist an acceptance that
+   * arrived before the halt is committed; otherwise a settled sibling is
+   * replayed as an open repeat on the next lap.
+   */
+  const settleAcceptedBeforeHalt = async (acceptedFindingIds: ReadonlySet<string>): Promise<boolean> => {
+    const acceptedSourceIds = new Set(
+      sources
+        .filter((source) => acceptedFindingIds.has(source.findingId) && !nonActionable(source.findingId))
+        .map(buildReviewAdjudicationSourceId),
+    );
+    if (acceptedSourceIds.size === 0) return true;
+    const settled = await store.mutate(async (state) => {
+      const cases = state.cases.map((record) => {
+        const origins = record.sources
+          .filter((source) => acceptedSourceIds.has(source.sourceId) && source.outcome !== 'carried')
+          .filter((source) => !record.operatorAcceptance?.origins.some((origin) => origin.sourceId === source.sourceId))
+          .map((source) => ({ sourceId: source.sourceId, lapId: input.aggregate.lapId }));
+        const withOrigins = origins.length === 0
+          ? record
+          : { ...record, operatorAcceptance: { origins: [...(record.operatorAcceptance?.origins ?? []), ...origins] } };
+        return retiresOpenBuildReviewCase(withOrigins, {
+          liveSourceIds: retainScopeEmptySources(new Set(sources.map(buildReviewAdjudicationSourceId))),
+          effectiveAcceptedSourceIds: acceptedSourceIds,
+          mechanicallyHealthy: absenceRetirementMechanicallyHealthy,
+        })
+          ? retireOpenBuildReviewCase(withOrigins)
+          : withOrigins;
+      });
+      return { value: undefined, nextState: { ...state, cases } };
+    });
+    if (!settled.ok) return false;
+    await drainOutbox();
+    return true;
+  };
+  /**
    * A reuse halt names its recovery. A repeated case is still open, so the
    * operator resolves it; a regressed case is already resolved and refuses
    * resolve-case, so only accepting the re-raised finding (or fixing it) helps.
@@ -1063,6 +1099,7 @@ export async function coordinateBuildReviewAdjudication(
     } catch {
       return fail('operator disposition state is unavailable');
     }
+    if (!(await settleAcceptedBeforeHalt(latest))) return fail('case store unavailable while settling accepted sources');
     if (allOperatorResolved(latest)) {
       return finalize({
         tasksByCaseId: new Map(),

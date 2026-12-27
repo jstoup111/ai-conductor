@@ -3865,6 +3865,93 @@ describe('coordinateBuildReviewAdjudication', () => {
     ).toHaveLength(1);
   });
 
+  // Covers: task:4
+  it('excludes a concurrently settled repeat before collecting two live repeat stops', async () => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    const repeatAggregate = joinBuildReviewRubricOutcomes({
+      lapId: 'settled-repeat-lap' as never,
+      snapshotDigest: 'settled-repeat-snapshot',
+      results: {
+        testQuality: {
+          kind: 'judged', rubric: 'testQuality', lapId: 'settled-repeat-lap' as never,
+          snapshotDigest: 'settled-repeat-snapshot', contractVersion: 'v3', verdict: 'FAIL',
+          findings: ['settled', 'live-a', 'live-b'].map((name) => ({
+            concernKind: 'test-insensitive' as const,
+            summary: `${name} repeat needs a focused assertion.`,
+            evidenceLocations: [`test/${name}.test.ts:1`],
+            anchor: {
+              rubric: 'testQuality' as const,
+              locus: { path: `test/${name}.test.ts`, contentHash: `sha256:${name}`, display: `${name} test` },
+            },
+          })),
+        },
+      },
+    });
+    const sources = projectBuildReviewAggregateSources(repeatAggregate)!;
+    const sourceIds = sources.map(buildReviewAdjudicationSourceId);
+    const caseIds = ['case-settled', 'case-live-a', 'case-live-b'];
+    await seedCases(store, {
+      version: 'v1',
+      feature,
+      cases: caseIds.map((id, index) => ({
+        id,
+        domain: 'build_review' as const,
+        disposition: 'act' as const,
+        priority: 'high' as const,
+        confidence: 'high' as const,
+        rationale: `${id} was previously attempted.`,
+        resolution: 'open' as const,
+        sources: [{ sourceId: sourceIds[index]!, outcome: 'acted' as const, recordedAt: '2026-12-27T00:00:00.000Z' }],
+        effect: { id: `effect-${id}`, kind: 'action' as const, status: 'applied' as const, workOrderId: 'order-repeats' },
+      })),
+    });
+    await publishBuildReviewWorkOrder(root, {
+      version: 'v1', domain: 'build_review', feature, effectId: 'effect-case-settled',
+      cases: caseIds.map((caseId) => ({ caseId, priority: 'high' as const, tasks: [{ title: `Repair ${caseId}` }] })),
+    });
+    await markBuildReviewWorkOrderAttempted(root, feature);
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const judgement: RemediationCaseJudgement = {
+      mode: 'case-v1', domain: 'build_review',
+      // The settled source is removed before the judge contract is checked;
+      // the two live repeats are the complete remaining judgement.
+      sourceOutcomes: sourceIds.slice(1).map((sourceId, index) => ({
+        sourceId, outcome: 'acted' as const, caseRef: caseIds[index + 1]!,
+      })),
+      cases: caseIds.slice(1).map((caseRef, index) => ({
+        caseRef,
+        existingCaseId: caseIds[index + 1]!,
+        disposition: 'act' as const,
+        priority: 'high' as const,
+        confidence: 'high' as const,
+        rationale: `${caseRef} remains live.`,
+        effect: { kind: 'action' as const, route: 'build' as const, tasks: [{ title: `Repair ${caseRef}` }] },
+      })),
+    };
+
+    const result = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      aggregate: repeatAggregate,
+      operatorResolvedFindingIds: new Set([sources[0]!.findingId]),
+      chargeEffect: charge,
+      generateId: sequentialIds('settled-repeat'),
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('case-live-a'),
+    });
+    if (result.ok) throw new Error('expected repeat halt');
+    expect(result.detail).toContain('case-live-b');
+    expect(result.detail).not.toContain('case-settled');
+    expect(charge).not.toHaveBeenCalled();
+    const after = await store.read();
+    if (!after.ok) throw new Error(after.reason);
+    expect(after.state.cases.find((record) => record.id === 'case-settled')?.resolution).toBe('resolved');
+    expect(after.state.cases.map((record) => record.id)).toEqual(caseIds);
+  });
+
   it('settles acceptances that arrive over more rounds than the retired three-round cap', async () => {
     const root = await projectRoot();
     const events: ConductorEvent[] = [];
