@@ -117,9 +117,11 @@ export function reviewHistoryFault(input: {
   readonly limit?: number;
 }): ReviewHistoryFault {
   const fault = reviewHistoryFaultToken({ ...input, scope: FLAT });
+  // ai-conductor:session-command-context=operator-only
   const restart =
     `ai-conductor review-history restart --feature ${input.slug} --gate ${input.gate} --fault ${fault} ` +
     `--rationale "<reason>", then ai-conductor halt clear --feature ${input.slug}`;
+  // /ai-conductor:session-command-context
   const recovery =
     input.source === REVIEW_ENFORCEMENT_SOURCE || input.source === 'review-admission'
       ? `restore ${reviewHistorySourcePath(input.source)} to its committed state; enforcement records cannot be reset by restart`

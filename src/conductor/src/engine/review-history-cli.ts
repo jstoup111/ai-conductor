@@ -78,9 +78,11 @@ export async function dispatchReviewHistoryRestartCommand(
     for (const record of result.blocking) print(`  blocking: ${record}`);
     return 1;
   }
+  // ai-conductor:session-command-context=operator-only
   print(
     `review-history restart: authorized a fresh ${command.gate} review at generation ${result.generation} ` +
       `for '${command.feature}'. Clear the halt to resume: ai-conductor halt clear --feature ${command.feature} --rationale "<reason>"`,
   );
+  // /ai-conductor:session-command-context
   return 0;
 }
