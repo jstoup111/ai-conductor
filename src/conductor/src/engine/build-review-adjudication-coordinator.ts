@@ -22,9 +22,8 @@ import { canonicalizeBuildReviewFindingIdentity } from './build-review-finding-i
 import {
   authorizeBuildReviewRemediationActionEffects,
   formatBuildReviewResolveCaseCommand,
-  formatBuildReviewPendingActionPreview,
+  formatBuildReviewResolutionForecasts,
   orderBuildReviewActionCases,
-  projectBuildReviewPendingActions,
   reduceBuildReviewAdjudication,
   renderBuildReviewAdjudicationTrace,
   type BuildReviewMechanicalState,
@@ -1054,11 +1053,10 @@ export async function coordinateBuildReviewAdjudication(
           ? proposed.case.effect.tasks.map((task) => ({ caseRef: proposed.case.caseRef, requiresCases: task.requiresCases }))
           : [],
       );
-      const preview = formatBuildReviewPendingActionPreview(projectBuildReviewPendingActions({
+      const preview = formatBuildReviewResolutionForecasts({
         actions,
         knownCaseRefs: new Set(admitted.map((proposed) => proposed.case.caseRef)),
-        resolvedCaseRefs: new Set(),
-      }));
+      });
       return `semantic remediation case repeat ${caseId}; ${batch}; resolve with ${formatBuildReviewResolveCaseCommand({ feature, child: input.child, caseId })}; ${preview}`;
     }
     if (input.child !== undefined) {

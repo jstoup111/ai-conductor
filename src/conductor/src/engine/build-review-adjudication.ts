@@ -66,6 +66,11 @@ export function projectBuildReviewPendingActions(input: {
 
 /** A stable, effect-free preview for the halt and the later authorized resume. */
 export function formatBuildReviewPendingActionPreview(projection: BuildReviewPendingActionProjection): string {
+  const detail = formatBuildReviewPendingActionProjection(projection);
+  return detail === 'no repair remains; BUILD will not start' ? detail : `resolution preview — ${detail}`;
+}
+
+function formatBuildReviewPendingActionProjection(projection: BuildReviewPendingActionProjection): string {
   if (projection.readyCaseRefs.length === 0 && projection.held.length === 0)
     return 'no repair remains; BUILD will not start';
   const ready = projection.readyCaseRefs.length === 0 ? 'none' : projection.readyCaseRefs.join(', ');
@@ -74,7 +79,34 @@ export function formatBuildReviewPendingActionPreview(projection: BuildReviewPen
     : projection.held.map((row) =>
       `${row.caseRef} (${row.reason}${row.prerequisites.length === 0 ? '' : `: ${row.prerequisites.join(', ')}`})`,
     ).join(', ');
-  return `resolution preview — ready for BUILD: ${ready}; held: ${held}`;
+  return `ready for BUILD: ${ready}; held: ${held}`;
+}
+
+/**
+ * Preview the distinct consequences of resolving each currently blocking case.
+ * This is an effect-free view over the same projection used by recovery.
+ */
+export function formatBuildReviewResolutionForecasts(input: {
+  readonly actions: readonly BuildReviewPendingAction[];
+  readonly knownCaseRefs: ReadonlySet<string>;
+}): string {
+  const blockers = [...new Set(input.actions.flatMap((action) =>
+    Array.isArray(action.requiresCases) ? action.requiresCases : [],
+  ))].sort((left, right) => left.localeCompare(right));
+  if (blockers.length === 0) {
+    return formatBuildReviewPendingActionPreview(projectBuildReviewPendingActions({
+      actions: input.actions,
+      knownCaseRefs: input.knownCaseRefs,
+      resolvedCaseRefs: new Set(),
+    }));
+  }
+  return `resolution previews — ${blockers.map((caseRef) =>
+    `resolving ${caseRef}: ${formatBuildReviewPendingActionProjection(projectBuildReviewPendingActions({
+      actions: input.actions,
+      knownCaseRefs: input.knownCaseRefs,
+      resolvedCaseRefs: new Set([caseRef]),
+    }))}`,
+  ).join('; ')}`;
 }
 
 /** The only routes a post-join review is allowed to publish. */

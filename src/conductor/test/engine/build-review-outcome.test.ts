@@ -12,6 +12,7 @@ import { joinBuildReviewRubricOutcomes, projectBuildReviewAggregateSources } fro
 import { buildReviewAdjudicationSourceId } from '../../src/engine/build-review-adjudication-context.js';
 import {
   formatBuildReviewPendingActionPreview,
+  formatBuildReviewResolutionForecasts,
   projectBuildReviewPendingActions,
 } from '../../src/engine/build-review-adjudication.js';
 import type { RemediationCaseJudgement } from '../../src/engine/remediation-case-artifact.js';
@@ -285,6 +286,7 @@ describe('applyBuildReviewOutcome', () => {
 });
 
 describe('pending build-review action projection', () => {
+  // Covers: task:5
   it('forecasts each resolution without creating a work order', () => {
     const actions = [
       { caseRef: 'X', requiresCases: ['A'] },
@@ -309,6 +311,11 @@ describe('pending build-review action projection', () => {
         { caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['A'] },
       ],
     });
+    expect(formatBuildReviewResolutionForecasts({
+      actions, knownCaseRefs: new Set(['A', 'B', 'X', 'Y']),
+    })).toBe(
+      'resolution previews — resolving A: ready for BUILD: X; held: Y (waiting-prerequisite: B); resolving B: ready for BUILD: none; held: X (waiting-prerequisite: A), Y (waiting-prerequisite: A)',
+    );
   });
 
   it('holds unknown prerequisites and distinguishes no remaining work from waiting', () => {
