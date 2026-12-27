@@ -793,6 +793,11 @@ interface RuntimeGuardChangedAsset {
   readonly after: { readonly contents: Buffer; readonly mode: number };
 }
 
+// stat.mode also carries setuid, setgid, and sticky bits.  Reversible asset
+// replacement must retain them: a rollback is not allowed to silently weaken
+// or alter the permissions that existed before registration started.
+const RUNTIME_GUARD_PERMISSION_MODE_MASK = 0o7777;
+
 async function runtimeGuardGit(checkout: string, args: string[]): Promise<string> {
   const result = await execa('git', ['-C', checkout, ...args], { all: true });
   return result.stdout.trim();
@@ -833,7 +838,7 @@ function runtimeGuardStorageFailure(path: string, error: unknown): Error {
 async function runtimeGuardAssetSnapshot(path: string): Promise<RuntimeGuardChangedAsset['before']> {
   try {
     const [contents, entry] = await Promise.all([readFile(path), stat(path)]);
-    return { contents, mode: entry.mode & 0o777 };
+    return { contents, mode: entry.mode & RUNTIME_GUARD_PERMISSION_MODE_MASK };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw runtimeGuardStorageFailure(path, error);

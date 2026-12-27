@@ -81,7 +81,7 @@ async function gitFailure(root: string, args: string[], env?: NodeJS.ProcessEnv)
 
 async function assetState(path: string): Promise<{ contents: Buffer; mode: number }> {
   const [contents, info] = await Promise.all([readFile(path), stat(path)]);
-  return { contents, mode: info.mode & 0o777 };
+  return { contents, mode: info.mode & 0o7777 };
 }
 
 describe('registration runtime hooks', () => {
@@ -993,6 +993,15 @@ describe('registration runtime hooks', () => {
       join(installRoot, 'original-hooks-path'),
       ...(await readdir(hooks)).map((name) => join(hooks, name)),
     ];
+    // Make every replacement target observably different from the wrapper set
+    // that a repeat adoption writes.  The special bit also proves the rollback
+    // snapshot retains the complete permission mode, not only rwx bits.
+    await writeFile(wrapperPaths[0], '\n\n');
+    await chmod(wrapperPaths[0], 0o4600);
+    for (const [index, path] of wrapperPaths.slice(1).entries()) {
+      await writeFile(path, `#!/usr/bin/env bash\n# preexisting wrapper ${index}\n`);
+      await chmod(path, 0o4750);
+    }
     const before = await Promise.all(wrapperPaths.map(assetState));
 
     expect(
