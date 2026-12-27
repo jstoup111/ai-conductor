@@ -1748,6 +1748,7 @@ export async function coordinateBuildReviewAdjudication(
   // however, still owns the finite number of BUILD attempts. Bind the source
   // back to its authoritative owner before reporting the halt so a later
   // operator acceptance can address this exact occurrence.
+  const preReservationStops: Array<{ detail: string; sourceIds: ReadonlySet<string> }> = [];
   for (const proposed of recurrenceAdmitted) {
     if (proposed.case.existingCaseId !== undefined || proposed.case.disposition !== 'act') continue;
     if (proposed.sources.every((source) => !liveSourceIds.has(source.sourceId))) continue;
@@ -1854,17 +1855,20 @@ export async function coordinateBuildReviewAdjudication(
               return `; declared repeat; lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts`;
             })()
           : '';
-      return failUnlessAccepted(
-        repeatDetail === '' ? semanticDetail : semanticDetail.replace(';', `${repeatDetail};`),
-        {
-          settleAbsentAttempted: false,
-          // A reused case's own sources belong to the lap that resolved it and
-          // are not live now, so only the reusing proposal's sources can show
-          // that an acceptance retired this failure.
-          caseSourceIds: [new Set([...record.sources, ...proposed.sources].map((source) => source.sourceId))],
-        },
-      );
+      preReservationStops.push({
+        detail: repeatDetail === '' ? semanticDetail : semanticDetail.replace(';', `${repeatDetail};`),
+        // A reused case's own sources belong to the lap that resolved it and
+        // are not live now, so only the reusing proposal's sources can show
+        // that an acceptance retired this failure.
+        sourceIds: new Set([...record.sources, ...proposed.sources].map((source) => source.sourceId)),
+      });
     }
+  }
+  if (preReservationStops.length > 0) {
+    return failUnlessAccepted(
+      preReservationStops.map((stop) => stop.detail).join('\n'),
+      { settleAbsentAttempted: false, caseSourceIds: preReservationStops.map((stop) => stop.sourceIds) },
+    );
   }
   const recordedAt = new Date().toISOString();
   const generateId = input.generateId ?? randomUUID;
