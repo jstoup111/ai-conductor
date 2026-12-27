@@ -104,6 +104,34 @@ describe('halt clear CLI', () => {
   });
 
   // Covers: task:8
+  it('records the exact durable flat build-review batch and feature scope', async () => {
+    const { root, slug, worktree } = await fixture();
+    const store = new RemediationCaseStore(worktree, { version: 'v1', repository: worktree, feature: slug });
+    await store.mutate(async (state) => ({
+      value: undefined,
+      nextState: {
+        ...state,
+        pendingBuildReviewBatch: {
+          id: 'stored-flat-lap', feature: slug, lapId: 'stored-flat-lap',
+          aggregateDigest: 'aggregate', treeHash: 'tree', caseIds: ['case-a'],
+        },
+      },
+    }));
+    const command = detectHaltClearCommand([
+      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved case-a',
+    ]);
+
+    await expect(dispatchHaltClearCommand(command!, {
+      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
+    })).resolves.toBe(0);
+
+    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim().split('\n').map((line) => JSON.parse(line));
+    expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'stored-flat-lap', feature: slug });
+    expect(event).not.toHaveProperty('batchChild');
+  });
+
+  // Covers: task:8
   it('keeps an ordinary clear shape when no matching scoped pending batch exists', async () => {
     const { root, slug, worktree } = await fixture();
     await writeFile(join(worktree, '.pipeline', 'HALT'), 'build-review batch forged child 2; resolve\n');
