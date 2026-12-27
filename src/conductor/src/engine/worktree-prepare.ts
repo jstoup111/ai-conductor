@@ -1337,11 +1337,7 @@ async function rollbackRuntimeGuardActivation(
     try {
       await rejectRuntimeGuardSymlinkTarget(asset.root, asset.path);
       const current = await runtimeGuardAssetSnapshot(asset.path);
-      if (
-        current === undefined ||
-        current.mode !== asset.after.mode ||
-        !current.contents.equals(asset.after.contents)
-      )
+      if (current === undefined || current.mode !== asset.after.mode || !current.contents.equals(asset.after.contents))
         continue;
       if (asset.before === undefined) {
         await rejectRuntimeGuardSymlinkPath(asset.root, asset.path);

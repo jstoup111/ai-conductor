@@ -989,7 +989,10 @@ describe('registration runtime hooks', () => {
     const common = (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
     const installRoot = join(common, 'ai-conductor', 'runtime-commit-guard');
     const hooks = join(installRoot, 'hooks');
-    const wrapperPaths = [join(installRoot, 'original-hooks-path'), ...(await readdir(hooks)).map((name) => join(hooks, name))];
+    const wrapperPaths = [
+      join(installRoot, 'original-hooks-path'),
+      ...(await readdir(hooks)).map((name) => join(hooks, name)),
+    ];
     const before = await Promise.all(wrapperPaths.map(assetState));
 
     expect(
