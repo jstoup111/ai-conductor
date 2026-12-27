@@ -1911,6 +1911,31 @@ export async function coordinateBuildReviewAdjudication(
     }
   }
   if (preReservationStops.length > 0) {
+    // The halt is a durable authorization boundary, not just rendered text.
+    // Persist the exact stopped batch under the same store lease used for case
+    // links so a later clearance can be matched to this lap rather than a
+    // similarly worded, stale halt.
+    const batch = await store.mutate(async (state) => ({
+      value: undefined,
+      nextState: {
+        ...state,
+        version: 'v4' as const,
+        prdWideningCases: state.version === 'v1' ? [] : state.prdWideningCases,
+        asBuiltCases: state.version === 'v4' ? state.asBuiltCases : [],
+        suppressions: state.suppressions ?? [],
+        outbox: state.version === 'v1' || state.version === 'v2' ? [] : state.outbox,
+        pendingBuildReviewBatch: {
+          id: input.aggregate.lapId,
+          feature: input.feature.feature,
+          ...(input.child === undefined ? {} : { child: input.child }),
+          lapId: input.aggregate.lapId,
+          aggregateDigest: input.aggregate.snapshotDigest,
+          treeHash: input.chargeInput.treeHash ?? 'unavailable',
+          caseIds: [...new Set(preReservationStops.flatMap((stop) => [...stop.sourceIds]))],
+        },
+      },
+    }));
+    if (!batch.ok) return failStore('case store', batch);
     return failUnlessAccepted(
       preReservationStops.map((stop) => stop.detail).join('\n'),
       { settleAbsentAttempted: false, caseSourceIds: preReservationStops.map((stop) => stop.sourceIds) },
