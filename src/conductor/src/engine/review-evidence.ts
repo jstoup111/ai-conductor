@@ -7,12 +7,16 @@
 // uncertain, and applies an operator-authorized restart exactly once.
 
 import { access, readFile, rename, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { isFeatureSlug } from '../execution/feature-slug.js';
 import type { ConductorEvent } from '../types/events.js';
 import { AS_BUILT_VERDICT_PATH } from './as-built-verdict-store.js';
-import { KICKBACK_LEDGER_PATH, readKickbackLedgerResult } from './kickback-ledger.js';
+import {
+  KICKBACK_LEDGER_PATH,
+  readKickbackLedgerResult,
+  readPendingAsBuiltRemediationFindings,
+} from './kickback-ledger.js';
 import { PRD_AUDIT_HISTORY_PATH, readPrdAuditHistory } from './prd-audit-history.js';
 import { PRD_AUDIT_REPORT_PATH, PRD_AUDIT_VERDICT_PATH } from './prd-audit-verdict-store.js';
 import {
@@ -32,6 +36,7 @@ import {
   type StoredReviewAdmission,
 } from './review-admission.js';
 import { readState } from './state.js';
+import { resolveRepairPlanBinding } from './repair-plan-binding.js';
 
 export const REVIEW_GATES: readonly ReviewGate[] = ['prd_audit', 'architecture_review_as_built'];
 
@@ -120,13 +125,15 @@ export function reviewHistoryFault(input: {
   // ai-conductor:session-command-context=operator-only
   const restart =
     `ai-conductor review-history restart --feature ${input.slug} --gate ${input.gate} --fault ${fault} ` +
-    `--rationale "<reason>", then ai-conductor halt clear --feature ${input.slug}`;
+    `--rationale "<reason>", then ai-conductor halt clear --feature ${input.slug} --rationale "<reason>"`;
   // /ai-conductor:session-command-context
   const recovery =
-    input.source === REVIEW_ENFORCEMENT_SOURCE || input.source === 'review-admission'
+    input.source === REVIEW_ENFORCEMENT_SOURCE
       ? `restore ${reviewHistorySourcePath(input.source)} to its committed state; enforcement records cannot be reset by restart`
+      : input.source === 'review-admission'
+        ? `restore refs/conductor/${input.slug}/review-admission to its committed state; admission authority cannot be reset by restart`
       : input.cause === 'over-limit'
-        ? `resolve the prior context below the limit, or authorize a fresh review: ${restart}`
+        ? `resolve the active prior context below the limit; active duties cannot be discarded by restart`
         : `restore ${reviewHistorySourcePath(input.source)} to its committed state, or authorize a fresh review: ${restart}`;
   return {
     feature: input.slug,
@@ -207,6 +214,15 @@ export async function resolveReviewFeatureSlug(worktree: string, hint?: string):
   return state.ok && isFeatureSlug(state.value.feature_desc) ? state.value.feature_desc : undefined;
 }
 
+async function isGitCheckout(worktree: string): Promise<boolean> {
+  try {
+    await access(join(worktree, '.git'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function gateOf(stored: StoredReviewAdmission, gate: ReviewGate): ReviewAdmissionGate | undefined {
   return stored.record.entries.flat?.gates[gate];
 }
@@ -217,6 +233,26 @@ function verifyGate(
   observed: Readonly<Record<string, ReviewInputObservation>>,
 ) {
   return verifyReviewAdmissionInputs(stored, FLAT, gate, observed);
+}
+
+/** A committed admission belongs only to the stable authored plan path. */
+async function planIdentityFault(
+  worktree: string,
+  stored: StoredReviewAdmission,
+  gate: ReviewGate,
+): Promise<'missing' | 'changed' | undefined> {
+  const authority = gateOf(stored, gate);
+  if (!authority) return 'missing';
+  const binding = await resolveRepairPlanBinding(worktree);
+  if (binding.kind !== 'bound') return 'missing';
+  return binding.identity === authority.planIdentity ? undefined : 'changed';
+}
+
+function admissionFault(slug: string, gate: ReviewGate, cause: ReviewHistoryCause, generation = 0): ReviewDispatchAdmission {
+  return {
+    kind: 'unavailable',
+    fault: reviewHistoryFault({ slug, gate, source: 'review-admission', cause, generation }),
+  };
 }
 
 /**
@@ -233,9 +269,17 @@ export async function guardReviewEvidenceWrite<T>(
   options: { readonly strictGate?: ReviewGate; readonly slug?: string } & ReviewAdmissionDependencies = {},
 ): Promise<T> {
   const slug = await resolveReviewFeatureSlug(worktree, options.slug);
-  if (!slug) return write();
+  if (!slug) {
+    if (options.strictGate && (await isGitCheckout(worktree)))
+      throw new ReviewEvidenceContinuityError({ gate: options.strictGate, source: 'review-admission', cause: 'missing' });
+    return write();
+  }
   let stored = await readReviewAdmission(worktree, slug, options);
-  if (stored.kind === 'absent') return write();
+  if (stored.kind === 'absent') {
+    if (options.strictGate)
+      throw new ReviewEvidenceContinuityError({ gate: options.strictGate, source: 'review-admission', cause: 'missing' });
+    return write();
+  }
   if (stored.kind === 'unavailable') {
     if (options.strictGate)
       throw new ReviewEvidenceContinuityError({
@@ -247,6 +291,9 @@ export async function guardReviewEvidenceWrite<T>(
   }
   const before = await observeReviewInputs(worktree);
   if (options.strictGate) {
+    const planFault = await planIdentityFault(worktree, stored, options.strictGate);
+    if (planFault)
+      throw new ReviewEvidenceContinuityError({ gate: options.strictGate, source: 'review-admission', cause: planFault });
     const check = verifyGate(stored, options.strictGate, before);
     if (check.kind === 'unavailable')
       throw new ReviewEvidenceContinuityError({ gate: options.strictGate, source: check.source, cause: check.cause });
@@ -329,11 +376,12 @@ export async function admitReviewDispatch(
   dependencies: ReviewEvidenceDependencies = {},
 ): Promise<ReviewDispatchAdmission> {
   const slug = await resolveReviewFeatureSlug(worktree, input.slug);
-  if (!slug) return { kind: 'unenforced' };
+  if (!slug) {
+    if (!(await isGitCheckout(worktree))) return { kind: 'unenforced' };
+    return admissionFault(basename(worktree), input.gate, 'missing');
+  }
   const stored = await readReviewAdmission(worktree, slug, dependencies);
-  // Features created before review admission existed have no ref and no
-  // first-use proof.  They keep their pre-admission behavior.
-  if (stored.kind === 'absent') return { kind: 'unenforced' };
+  if (stored.kind === 'absent') return admissionFault(slug, input.gate, 'missing');
   if (stored.kind === 'unavailable')
     return {
       kind: 'unavailable',
@@ -357,6 +405,8 @@ export async function admitReviewDispatch(
         generation: 0,
       }),
     };
+  const planFault = await planIdentityFault(worktree, stored, input.gate);
+  if (planFault) return admissionFault(slug, input.gate, planFault, authority.generation);
   const observed = await observeReviewInputs(worktree);
   const authorization = authority.authorization;
   if (!authorization || authorization.consumed) return admittedOrFault(slug, stored, input.gate, observed);
@@ -378,7 +428,10 @@ export async function admitReviewDispatch(
       };
   }
   // Active as-built duties are enforcement, not discardable context.
-  if (input.gate === 'architecture_review_as_built' && observed.findings.kind !== 'absent')
+  const joinedFindings = await readPendingAsBuiltRemediationFindings(worktree);
+  if (joinedFindings.kind !== 'ok')
+    return admissionFault(slug, input.gate, 'unreadable', authority.generation);
+  if (input.gate === 'architecture_review_as_built' && joinedFindings.findings.length > 0)
     return {
       kind: 'unavailable',
       fault: reviewHistoryFault({
@@ -435,6 +488,15 @@ export async function confirmReviewSettlement(
       cause: stored.kind === 'record' ? 'missing' : 'unreadable',
       generation: admitted.generation,
     });
+  const planFault = await planIdentityFault(worktree, stored, gate);
+  if (planFault)
+    return reviewHistoryFault({
+      slug: admitted.slug,
+      gate,
+      source: 'review-admission',
+      cause: planFault,
+      generation: admitted.generation,
+    });
   if (gateOf(stored, gate)!.attempt.ordinal !== admitted.ordinal)
     return reviewHistoryFault({
       slug: admitted.slug,
@@ -455,12 +517,13 @@ export async function reviewHistoryReusable(
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<boolean> {
   const resolved = await resolveReviewFeatureSlug(worktree, slug);
-  if (!resolved) return true;
+  if (!resolved) return !(await isGitCheckout(worktree));
   const stored = await readReviewAdmission(worktree, resolved, dependencies);
-  if (stored.kind === 'absent') return true;
+  if (stored.kind === 'absent') return false;
   if (stored.kind !== 'record') return false;
   const authority = gateOf(stored, gate);
   if (!authority || (authority.authorization && !authority.authorization.consumed)) return false;
+  if (await planIdentityFault(worktree, stored, gate)) return false;
   return verifyGate(stored, gate, await observeReviewInputs(worktree)).kind === 'admitted';
 }
 
@@ -503,6 +566,11 @@ export async function authorizeReviewHistoryRestart(
   if (!authority) return refused(`no ${input.gate} admission is recorded for '${input.slug}'`);
   if (authority.authorization && !authority.authorization.consumed)
     return refused(`a ${input.gate} restart is already authorized for generation ${authority.generation}`);
+  const planFault = await planIdentityFault(worktree, stored, input.gate);
+  if (planFault)
+    return refused('review admission is bound to a different or unavailable authored plan', [
+      `review-admission (refs/conductor/${input.slug}/review-admission)`,
+    ]);
 
   const observed = await observeReviewInputs(worktree);
   const context = REVIEW_CONTEXT_SOURCE[input.gate];
@@ -535,9 +603,12 @@ export async function authorizeReviewHistoryRestart(
   if (ledger.kind === 'ok') {
     if (ledger.ledger.pendingRepair)
       blocking.push(`pending repair ${ledger.ledger.pendingRepair.receiptId} (${KICKBACK_LEDGER_PATH}#pendingRepair)`);
-    for (const finding of ledger.ledger.pendingAsBuiltRemediationFindings ?? [])
-      blocking.push(`pending as-built finding ${finding.finding} (${SOURCE_PATH.findings})`);
   }
+  const joinedFindings = await readPendingAsBuiltRemediationFindings(worktree);
+  if (joinedFindings.kind !== 'ok')
+    return refused('routed pending findings are unreadable', [joinedFindings.reason]);
+  for (const finding of joinedFindings.findings)
+    blocking.push(`pending as-built finding ${finding.finding} (${SOURCE_PATH.findings})`);
   if (blocking.length > 0) return refused('active duties must be resolved before a restart', blocking);
 
   const restoration = Object.fromEntries(Object.entries(authority.expected).filter(([source]) => source !== context));

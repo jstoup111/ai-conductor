@@ -1,12 +1,13 @@
 // Shared real-Git fixture for review-admission integration tests.
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import type { PersistedPrdAuditVerdict } from '../../src/engine/prd-audit-verdict-store.js';
 import { readReviewAdmission, seedFirstUseReviewAdmission } from '../../src/engine/review-admission.js';
+import { resolveRepairPlanBinding } from '../../src/engine/repair-plan-binding.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -26,12 +27,27 @@ export class AdmissionRepositories {
       await git(root, 'config', 'user.name', 'Review Admission');
     }
     await mkdir(join(root, '.pipeline'), { recursive: true });
-    await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({ feature_desc: slug }));
+    if (!options.root) {
+      await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+      await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify({ feature_desc: slug }));
+      await writeFile(join(root, '.docs', 'plans', `${slug}.md`), '# Fixture plan\n');
+    }
+    if (options.root) {
+      const statePath = join(root, '.pipeline', 'conduct-state.json');
+      await readFile(statePath).catch(() => writeFile(statePath, JSON.stringify({ feature_desc: slug })));
+    }
     if (options.seed !== false) {
+      let binding = await resolveRepairPlanBinding(root);
+      if (binding.kind !== 'bound') {
+        await mkdir(join(root, '.docs', 'plans'), { recursive: true });
+        await writeFile(join(root, '.docs', 'plans', `${slug}.md`), '# Fixture plan\n');
+        binding = await resolveRepairPlanBinding(root);
+      }
+      if (binding.kind !== 'bound') throw new Error('fixture could not bind its plan');
       const seeded = await seedFirstUseReviewAdmission(root, {
         slug,
         scope: { kind: 'flat' },
-        planIdentity: 'plan-identity',
+        planIdentity: binding.identity,
         provenCreated: true,
       });
       if (seeded !== 'seeded') throw new Error(`fixture could not seed review admission: ${seeded}`);

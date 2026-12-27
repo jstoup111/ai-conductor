@@ -42,6 +42,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 import { Conductor } from './engine/conductor.js';
+import { resolveReviewFeatureSlug } from './engine/review-evidence.js';
 import { createProvenanceGuardedFinishPresentationRepair } from './engine/finish-presentation-repair.js';
 import { createProductionAcceptanceRedExec } from './engine/acceptance-red-runner.js';
 import {
@@ -2004,6 +2005,7 @@ async function dispatchCliCommand(): Promise<void> {
 
     const finishPublicationGit = makeProductionGit();
     const finishPublicationGh = makeProductionGh();
+    const reviewFeatureSlug = await resolveReviewFeatureSlug(projectRoot, opts.featureDesc);
     const conductor = new Conductor({
       stateFilePath,
       stepRunner,
@@ -2016,6 +2018,7 @@ async function dispatchCliCommand(): Promise<void> {
       providerExecution: preludeProviderExecution,
       ...(readOnlyReviewCapabilities !== undefined ? { readOnlyReviewCapabilities } : {}),
       projectRoot,
+      ...(reviewFeatureSlug === undefined ? {} : { featureSlug: reviewFeatureSlug }),
       acceptanceRedExec: createProductionAcceptanceRedExec(),
       baseBranch: finishPublicationBaseBranch,
       // FINISH mechanics are engine-owned. Keep this explicit at the foreground

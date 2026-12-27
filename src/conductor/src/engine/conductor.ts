@@ -9967,14 +9967,16 @@ export class Conductor {
       return;
     }
 
-    // A fresh feature session must not inherit any session-scoped review
-    // state.  Creation proof only governs first-use review-admission seeding;
-    // it is not evidence that a foreground or reused worktree should retain
-    // another feature's counters, ledgers, or PRD-audit laps.
+    // The regrade counter is session-scoped, but review evidence is not.
+    // Only a proven new feature may discard prior review evidence.
     if (isFreshFeatureSession) {
       await resetRegradeCounter(this.projectRoot).catch(() => {
         // Missing/unwritable counter file — nothing to reset.
       });
+    }
+    const provenCreated =
+      this.reviewAdmissionCreation === 'created' || state.review_admission_initialization_pending === true;
+    if (provenCreated) {
       await clearKickbackLedger(this.projectRoot).catch(() => {
         // Missing/unwritable ledger file — nothing to clear.
       });
@@ -21162,7 +21164,7 @@ export class Conductor {
     const persisted = await this.currentStateForMutation();
     const mutations: StateMutation<ConductState>[] = [];
     try {
-      const { path, branch } = await new WorktreeManager(this.projectRoot).create(featureDesc);
+      const { path, branch, reviewAdmissionCreation } = await new WorktreeManager(this.projectRoot).create(featureDesc);
       mutations.push(
         {
           field: 'worktree_dir',
@@ -21179,6 +21181,15 @@ export class Conductor {
       );
       state.worktree_dir = path;
       state.worktree_branch = branch;
+      if (reviewAdmissionCreation === 'created') {
+        mutations.push({
+          field: 'review_admission_initialization_pending',
+          expected: persisted.review_admission_initialization_pending,
+          intent: 'preserve foreground review admission creation proof',
+          next: true,
+        });
+        state.review_admission_initialization_pending = true;
+      }
     } catch (err) {
       // Best-effort: a worktree-creation failure (e.g. not a git repo, or a git
       // error) must NOT block the feature — proceed in the current directory

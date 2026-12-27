@@ -60,7 +60,7 @@ export interface WorktreeInfo {
 export class WorktreeManager {
   constructor(private projectRoot: string) {}
 
-  async create(featureDesc: string): Promise<{ path: string; branch: string }> {
+  async create(featureDesc: string): Promise<{ path: string; branch: string; reviewAdmissionCreation?: 'created' }> {
     const baseSlug = slugify(featureDesc);
     const worktreesDir = join(this.projectRoot, '.worktrees');
 
@@ -93,7 +93,9 @@ export class WorktreeManager {
 
     await git(this.projectRoot, 'worktree', 'add', '-b', branch, worktreePath);
 
-    return { path: worktreePath, branch };
+    // This is the only point at which creation is proven.  A directory that
+    // happened to exist (or a failed add) must never mint first-use authority.
+    return { path: worktreePath, branch, reviewAdmissionCreation: 'created' };
   }
 
   async cleanup(name: string): Promise<void> {

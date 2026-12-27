@@ -40,12 +40,12 @@ async function fixture(state?: Record<string, unknown>) {
 }
 
 describe('PRD audit history feature-session lifecycle', () => {
-  it('removes prior history before the first PRD-audit dispatch of a fresh session', async () => {
+  it('leaves prior history byte-identical for an unproven fresh session', async () => {
     const { root, calls, conductor } = await fixture();
     await writeFile(join(root, PRD_AUDIT_HISTORY_PATH), 'prior-history');
     await conductor.run();
     expect(calls).not.toContain('prd_audit'); // fixture stops at dispatch preflight
-    await expect(readFile(join(root, PRD_AUDIT_HISTORY_PATH), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(join(root, PRD_AUDIT_HISTORY_PATH), 'utf8')).resolves.toBe('prior-history');
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
@@ -59,14 +59,12 @@ describe('PRD audit history feature-session lifecycle', () => {
     await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('halts before dispatch when fresh-session history cleanup fails', async () => {
+  it('does not attempt history cleanup when a fresh session lacks creation proof', async () => {
     const { root, calls, conductor } = await fixture();
     await mkdir(join(root, PRD_AUDIT_HISTORY_PATH));
     await conductor.run();
-    expect(calls).toEqual([]);
-    await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).resolves.toContain(
-      '.pipeline/prd-audit-history.json',
-    );
+    expect(calls).not.toContain('prd_audit');
+    await expect(readFile(join(root, '.pipeline', 'HALT'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('starts normally when the fresh-session history file is absent', async () => {

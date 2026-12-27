@@ -198,10 +198,6 @@ export function reviewAdmissionRefFor(slug: string): string {
   return `refs/conductor/${slug}/review-admission`;
 }
 
-export function reviewAdmissionScopeKey(scope: ReviewAdmissionScope): string {
-  return scopeKey(scope);
-}
-
 function scopeKey(scope: ReviewAdmissionScope): string {
   return scope.kind === 'flat' ? 'flat' : `child:${scope.child}`;
 }
@@ -303,22 +299,6 @@ function parseGate(value: unknown): ReviewAdmissionGate | undefined {
   )
     return undefined;
   return value as ReviewAdmissionGate;
-}
-
-/** Advance one gate only after its current admission is still the supplied generation. */
-export async function advanceReviewAdmission(
-  worktree: string,
-  previous: StoredReviewAdmission,
-  scope: ReviewAdmissionScope,
-  gate: ReviewGate,
-  generation: number,
-  expected: Readonly<Record<string, ExpectedReviewInput>>,
-  dependencies: ReviewAdmissionDependencies = {},
-): Promise<WriteReviewAdmissionResult> {
-  const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
-  if (!current || current.generation !== generation || Object.keys(expected).length === 0)
-    return { kind: 'unavailable' };
-  return writeReviewAdmission(worktree, previous, scope, gate, advancedGate(current, expected), dependencies);
 }
 
 /** Retained superseded commitments; older ones are summarized by the generation itself. */
