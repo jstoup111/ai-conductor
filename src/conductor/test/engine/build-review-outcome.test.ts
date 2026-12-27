@@ -283,6 +283,49 @@ describe('applyBuildReviewOutcome', () => {
     expect(after.state.cases.find((item) => item.id === 'case-repeat-b')?.sources).toHaveLength(1);
     expect(after.state.cases.some((item) => item.id === 'sibling-must-not-reserve')).toBe(false);
   });
+
+  // Covers: task:6
+  it('reports that no repair remains instead of promising BUILD for a sole repeat', async () => {
+    const projectRoot = await root();
+    const store = new RemediationCaseStore(projectRoot, feature);
+    const sourceId = buildReviewAdjudicationSourceId(source);
+    const seeded = await store.mutate(async () => ({
+      value: undefined,
+      nextState: {
+        version: 'v1', feature, cases: [{
+          id: 'case-sole-repeat', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
+          rationale: 'The prior repair was attempted.', resolution: 'open',
+          sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-12-27T00:00:00.000Z' }],
+          effect: { id: 'effect-sole-repeat', kind: 'action', status: 'applied', workOrderId: 'order-sole-repeat' },
+        }],
+      } satisfies RemediationCaseStoreState,
+    }));
+    expect(seeded.ok).toBe(true);
+    await publishBuildReviewWorkOrder(projectRoot, {
+      version: 'v1', domain: 'build_review', feature, effectId: 'effect-sole-repeat',
+      cases: [{ caseId: 'case-sole-repeat', priority: 'high', tasks: [{ title: 'Prior repair' }] }],
+    });
+    await markBuildReviewWorkOrderAttempted(projectRoot, feature);
+    const soleRepeat: RemediationCaseJudgement = {
+      mode: 'case-v1', domain: 'build_review',
+      sourceOutcomes: [{ sourceId, outcome: 'acted', caseRef: 'sole-repeat' }],
+      cases: [{
+        caseRef: 'sole-repeat', existingCaseId: 'case-sole-repeat', disposition: 'act', priority: 'high', confidence: 'high',
+        rationale: 'No remaining repair is admitted.',
+        effect: { kind: 'action', route: 'build', tasks: [{ title: 'Already attempted repair', admittedTaskIds: ['32'] }] },
+      }],
+    };
+
+    const outcome = await applyBuildReviewOutcome({
+      recordedAggregate: aggregate,
+      adjudication: coordinatorInput(projectRoot, async () => soleRepeat),
+    });
+
+    expect(outcome).toMatchObject({ kind: 'infrastructure', status: 'halt' });
+    if (outcome.kind !== 'infrastructure') throw new Error('expected semantic halt');
+    expect(outcome.reason).toContain('no repair remains; BUILD will not start');
+    expect(outcome.reason).not.toContain('ready for BUILD:');
+  });
 });
 
 describe('pending build-review action projection', () => {

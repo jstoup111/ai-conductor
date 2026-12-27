@@ -1049,6 +1049,7 @@ export async function coordinateBuildReviewAdjudication(
       // authorization remains on the event spine, never in this text.
       const batch = `build-review batch ${input.aggregate.lapId}${input.child === undefined ? '' : ` child ${input.child}`}`;
       const actions = admitted.flatMap((proposed) =>
+        proposed.case.existingCaseId === undefined &&
         proposed.case.disposition === 'act' && proposed.case.effect.kind === 'action'
           ? proposed.case.effect.tasks.map((task) => ({ caseRef: proposed.case.caseRef, requiresCases: task.requiresCases }))
           : [],
