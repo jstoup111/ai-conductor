@@ -13,7 +13,7 @@ blocked, and for anyone auditing what the harness installed on their machine.
 Three unrelated things are called "hooks" in this repo. This page covers two of them: **host event
 hooks** (`hooks/claude/*.sh` and the engine's per-worktree scripts, fired by the Claude host) and **git
 hooks** (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `reference-transaction`, `pre-push`, generated
-per worktree). The third — **config step
+per worktree, plus the [runtime commit guard](#runtime-commit-guard) installed by registration). The third — **config step
 hooks**, `steps.<name>.hooks.before` / `.after` — is a `.ai-conductor/config.yml` key and is documented
 in [configuration](configuration.md). Config step hooks are not connected to any host event.
 
@@ -203,9 +203,9 @@ git -C <worktree> config --worktree core.hooksPath <worktree>/.pipeline/git-hook
 
 | Hook | Trigger | What it does | Can block? |
 | --- | --- | --- | --- |
-| `pre-commit` | every commit in the worktree | While `.pipeline/phase-active` exists and its phase is `BUILD` or `SHIP`, rejects any staged path under a protected artifact directory (`PROTECTED_ARTIFACT_DIRECTORIES` in `protected-artifact-seal.ts` — `.docs/architecture`, `.docs/decisions`, `.docs/plans`, `.docs/specs`, `.docs/stories`) unless an `allow:` prefix in the marker matches it or its stem names the worktree's own feature (from `.pipeline/task-status.json`'s `plan_ref`, date prefix ignored). A malformed or escaping staged path (empty, absolute, or containing `..`/`.`) is always rejected. Provider-agnostic — it fires for any commit in the worktree, regardless of which host or CLI created it, unlike the Claude-only `docs-guard.sh` PreToolUse hook. | **Yes — exit 1** naming every offender and directing the amendment to DECIDE. |
-| `prepare-commit-msg` | every commit in the worktree | Stamps `Task: <id>` from `<worktree>/.pipeline/current-task` using `git interpret-trailers --if-exists replace`. Fires only when no explicit trailer is already present. Then runs `ai-conductor round-stamp <commit-message>`, which adds `Round: r<n>` on the current host of a [routed repair](configuration.md#stacked_prs) when no `Round:` trailer is present and otherwise leaves the message unchanged. Abstains on amend, on rebase replay, and on an empty staged diff. | No |
-| `commit-msg` | every commit in the worktree | Validates a supplied `Task:` trailer; on a stacked child branch, refuses a task owned by another child via [`task-membership-check`](cli.md#ai-conductor-task-membership-check). Then checks its staged paths against the active task's declared files, then emits non-blocking warnings for bundling and subject mismatch. An out-of-scope path is reported with a copy-pasteable `Scope: <path> — <rationale>` widening. Containment defaults to report-only; set `build_review.scopeContainmentEnforced: true` to refuse verified violations. | **Yes — exit 1** (git-hook convention) when a supplied trailer uses the `task-N` form or names an id absent from `.pipeline/task-status.json`, when `task-membership-check` refuses, or when enforced scope-check returns exit `2`. |
+| `pre-commit` | every commit in the worktree | First applies the [runtime path check](#runtime-commit-guard), in every phase. Then, while `.pipeline/phase-active` exists and its phase is `BUILD` or `SHIP`, rejects any staged path under a protected artifact directory (`PROTECTED_ARTIFACT_DIRECTORIES` in `protected-artifact-seal.ts` — `.docs/architecture`, `.docs/decisions`, `.docs/plans`, `.docs/specs`, `.docs/stories`) unless an `allow:` prefix in the marker matches it or its stem names the worktree's own feature (from `.pipeline/task-status.json`'s `plan_ref`, date prefix ignored). A malformed or escaping staged path (empty, absolute, or containing `..`/`.`) is always rejected. Provider-agnostic — it fires for any commit in the worktree, regardless of which host or CLI created it, unlike the Claude-only `docs-guard.sh` PreToolUse hook. | **Yes — exit 1** naming every offender; a protected-artifact refusal also directs the amendment to DECIDE. |
+| `prepare-commit-msg` | every commit in the worktree, including `--no-verify` | First applies the [runtime path check](#runtime-commit-guard). Then stamps `Task: <id>` from `<worktree>/.pipeline/current-task` using `git interpret-trailers --if-exists replace`. Fires only when no explicit trailer is already present. Then runs `ai-conductor round-stamp <commit-message>`, which adds `Round: r<n>` on the current host of a [routed repair](configuration.md#stacked_prs) when no `Round:` trailer is present and otherwise leaves the message unchanged. Stamping abstains on amend, on rebase replay, and on an empty staged diff. | **Yes — exit 1** on a staged runtime path or a chained-hook veto. Stamping never blocks. |
+| `commit-msg` | every commit in the worktree | Validates a supplied `Task:` trailer; on a stacked child branch, refuses a task owned by another child via [`task-membership-check`](cli.md#ai-conductor-task-membership-check). Then checks its staged paths against the active task's declared files, then emits non-blocking warnings for bundling and subject mismatch. An out-of-scope path is reported with a copy-pasteable `Scope: <path> — <rationale>` widening. Containment defaults to report-only; set `build_review.scopeContainmentEnforced: true` to refuse verified violations. | **Yes — exit 1** (git-hook convention) when a supplied trailer uses the `task-N` form or names an id absent from `.pipeline/task-status.json`, when `task-membership-check` refuses, when enforced scope-check returns exit `2`, or when a chained hook vetoes the commit or stages a runtime path. |
 | `reference-transaction` | every reference transaction | At the `prepared` stage, refuses deleting a local branch whose commits would become unreachable; all other stages and ref changes pass. After an allow it chains to the repository hook. | **Yes — exit 1** on refusal or a chained-hook veto. |
 | `pre-push` | before a push updates its remote | Refuses overwriting remote history that the worktree has not fetched; remote deletions, new refs, fast-forwards, and lease-equivalent updates pass. After an allow it chains to the repository hook. | **Yes — exit 1** on refusal or a chained-hook veto. |
 
@@ -219,7 +219,8 @@ hooks references `dist/`.
 
 `pre-commit` and `commit-msg` both exit 0 immediately for any commit made with `CONDUCT_ENGINE_COMMIT=1`
 — the environment the engine sets for its own bookkeeping commits (rebase mechanics, quarantine, shipped
-records, spec landing). `commit-msg` additionally exits 0 for merge commits (`MERGE_HEAD` present),
+records, spec landing). `prepare-commit-msg` skips only its runtime path check for those commits.
+`commit-msg` additionally exits 0 for merge commits (`MERGE_HEAD` present),
 `--amend`, and rebase replay.
 
 The scope checker has three outcomes. Exit `0` means the commit is allowed: it covers both in-scope commits
@@ -244,6 +245,47 @@ from the historical behavior, where every git-hook failure was swallowed and log
 
 Trailer semantics — which trailers are gates and which are telemetry — are documented in
 [artifacts](artifacts.md).
+
+### Runtime commit guard
+
+`.memory/` and `.pipeline/` hold local runtime state. The guard rejects any commit whose staged changes
+touch the repository-root `.memory` or `.pipeline` entry, or anything beneath either. Additions,
+replacements, deletions, and moves in or out all count, including paths staged with `git add -f`.
+Similar names such as `.memory-backup` and nested paths such as `docs/.memory/example` are allowed.
+
+```text
+pre-commit: rejected staged runtime path(s):
+  .pipeline/task-status.json
+```
+
+The refusal lists every offending path and leaves the index and working files unchanged. The guard also
+refuses when it cannot read the staged paths.
+
+| Checkout | How it is protected |
+| --- | --- |
+| Primary checkout and ordinary linked worktrees, including ones created later | [`ai-conductor register`](cli.md#ai-conductor-register) or `ai-conductor create` installs hook wrappers in `<git-common-dir>/ai-conductor/runtime-commit-guard/` and points `core.hooksPath` at them. |
+| Engine-prepared worktrees | The generated `pre-commit`, `prepare-commit-msg`, and `commit-msg` hooks above carry the same check. Registration refreshes those three files. |
+
+The check runs in `pre-commit` and again in `prepare-commit-msg`, which Git still runs under
+`--no-verify`. It repeats after a project `pre-commit`, `prepare-commit-msg`, or `commit-msg` hook
+succeeds, in case that hook staged a runtime path. Only `CONDUCT_ENGINE_COMMIT=1` skips it.
+
+**Project hooks keep running.** Registration records the hook directory that was in effect and does not
+modify the scripts in it. Each wrapper calls the matching executable project hook once with its original
+arguments and input, and a non-zero exit still blocks the operation. Default, absolute, relative, `~`,
+and worktree-scoped `core.hooksPath` values are supported. Repeating registration does not nest wrappers.
+
+**Limitations.**
+
+- Projects registered before this guard existed are unprotected until you rerun `ai-conductor register`.
+- A tool that later rewrites `core.hooksPath` bypasses the wrappers. Rerun `ai-conductor register`; the
+  new directory becomes the project hook directory.
+- The wrapper set includes `push-to-checkout`, and Git skips its own checkout update when that hook
+  exists. A registered repository that sets `receive.denyCurrentBranch=updateInstead` without its own
+  `push-to-checkout` hook accepts pushes but leaves its index and working files at the old commit.
+
+To correct a refused commit, or a registration that could not activate the guard, see
+[runtime commit guard recovery](../runbooks/runtime-commit-guard.md).
 
 ## Engine git guard
 

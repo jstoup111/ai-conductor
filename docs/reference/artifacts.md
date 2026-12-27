@@ -21,6 +21,9 @@ step or gate. The reasoning behind the design is in [evidence model](../explanat
 
 `.memory/` and `.memory*.bak/` are also gitignored siblings. The `.pipeline/`, `.daemon/`, and
 `.worktrees/` patterns are unanchored, so they match nested copies such as `src/conductor/.pipeline/`.
+In registered projects and engine-prepared worktrees, the
+[runtime commit guard](settings-and-hooks.md#runtime-commit-guard) also rejects commits that force-add the
+root `.memory/` or `.pipeline/`.
 
 `.worktrees/` is the only worktree creation target. `.claude/worktrees/` is a legacy convention the
 engine reads (resume probe) and excludes (self-host fingerprint) but never writes.
