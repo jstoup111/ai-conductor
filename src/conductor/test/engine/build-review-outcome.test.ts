@@ -174,6 +174,7 @@ describe('applyBuildReviewOutcome', () => {
     expect(charge).not.toHaveBeenCalled();
   });
 
+  // Covers: task:3
   it('collects every repeat stop before reserving a sibling action', async () => {
     const projectRoot = await root();
     const completeAggregate = joinBuildReviewRubricOutcomes({
