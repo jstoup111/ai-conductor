@@ -976,8 +976,17 @@ remote = redacted origin URL}`, and upserts it into the project registry with st
 `path` defaults to the current directory; a relative path resolves against it, and a leading-`-` token
 is never taken as the path.
 
+Before writing the registry, it installs the
+[runtime commit guard](settings-and-hooks.md#runtime-commit-guard) for the primary checkout and every
+linked worktree. This sets `core.hooksPath` in the repository's Git configuration; existing project hooks
+keep running. The command is safe to repeat, and rerunning it adds the guard to a project registered by an
+earlier release.
+
 Prints `Registered <name> (<abs>).` and exits 0. Exits 1 when the path does not exist, is not a git
-repository, or the registry write fails. A rejected validation leaves the registry byte-unchanged.
+repository, is a linked worktree, or when guard activation or the registry write fails. A rejected
+validation or failed activation leaves the registry byte-unchanged. A failed activation or registry write
+also restores the earlier hook configuration, or names what it could not restore; see
+[runtime commit guard recovery](../runbooks/runtime-commit-guard.md).
 
 ## `ai-conductor create`
 
@@ -988,15 +997,17 @@ ai-conductor create <name> [--remote <url>]
 No-clobber scaffold: creates the directory, runs `git init -q`, writes a skeleton `CLAUDE.md`, a
 `.gitignore` containing `.pipeline/`, `.daemon/`, and `.worktrees/`, and
 `.ai-conductor/config.yml` from `templates/project-config.yml.template`, optionally adds the origin
-remote, and upserts the project with status `created`.
+remote, installs the [runtime commit guard](settings-and-hooks.md#runtime-commit-guard), and upserts the
+project with status `created`.
 
 | Flag | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `--remote <url>`, `--remote=<url>` | string | — | Adds `origin`. Never pushes. The registry record stores a redacted form of the URL. |
 
 Prints `Created <name> (<target>).` and exits 0. Exits 1 when the target directory is non-empty —
-writing nothing — or when the scaffold or registry write fails. Omitting `<name>` falls through to the
-inline refusal and exits 1.
+writing nothing — or when the scaffold, guard activation, or registry write fails. A guard or registry
+failure leaves the scaffold in place; correct the cause and run `ai-conductor register <path>`. Omitting
+`<name>` falls through to the inline refusal and exits 1.
 
 ## `ai-conductor config init`
 

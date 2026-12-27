@@ -15,6 +15,7 @@ Operational recovery procedures for daemon, worktree, and shipped-record inciden
 | [Stalled or stuck feature](stalled-or-stuck-feature.md) | A feature is dispatched but not progressing: no-task-progress stalls, build-progress ceilings, rate-limit waits, auth parks, kickback loops. |
 | [Worktree and evidence recovery](worktree-and-evidence-recovery.md) | `.worktrees/<slug>` was removed, moved, or lost and its run state must be rebuilt from the branch. |
 | [Shipped record reconciliation](shipped-record-reconciliation.md) | A feature shipped by hand and the daemon keeps re-dispatching it because `.docs/shipped/<slug>.md` is missing. |
+| [Runtime commit guard](runtime-commit-guard.md) | A commit is refused for a staged `.memory` or `.pipeline` path, or `ai-conductor register` cannot activate commit protection. |
 | [Corrupt intake ledger](corrupt-intake-ledger.md) | Intake has stopped: the ledger is corrupt or its lease is stuck, and every mutating verb exits non-zero. |
 | [Protected-artifact plan deadlock](protected-artifact-plan-deadlock.md) | `build_review` demands an outcome that would amend another feature's sealed DECIDE artifact, so no legal BUILD remediation exists. |
 | [Stacked feature manual recovery](stacked-feature-manual-recovery.md) | A stacked or routed feature halts or stops with no actionable reason: cascade caps, two open routed rounds, silent preflight stops, restack conflicts, child-scoped build_review halts. |

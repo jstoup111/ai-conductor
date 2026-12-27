@@ -120,7 +120,9 @@ ai-conductor register
 ```
 
 You should see `Registered <name> (<absolute-path>).` The record lands in
-`~/.ai-conductor/registry.json` with `status: registered`; nothing is written into the project.
+`~/.ai-conductor/registry.json` with `status: registered`. No tracked project file changes, but
+registration installs a [Git hook guard](reference/settings-and-hooks.md#runtime-commit-guard) that keeps
+`.memory/` and `.pipeline/` out of commits. Your existing Git hooks keep running.
 
 To scaffold a new repository instead, `ai-conductor create <name>` runs `git init` and writes a
 skeleton `CLAUDE.md`, a `.gitignore`, and a project-safe `.ai-conductor/config.yml` before
@@ -129,7 +131,7 @@ registering it. Both commands are detailed in
 
 ## Bootstrap the project
 
-`register` writes no project artifacts. `create` writes the minimal scaffold described above.
+`register` writes no tracked project files. `create` writes the minimal scaffold described above.
 `bootstrap` detects the stack and generates the remaining project instruction files, `.docs/`
 tree, and memory store. It is a skill, not a CLI command, so run it inside a host session:
 
