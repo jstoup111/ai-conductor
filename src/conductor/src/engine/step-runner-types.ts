@@ -1,3 +1,4 @@
+import type { ReviewHistoryFault } from './review-evidence.js';
 import type { BuildReviewRepairProvenance } from './build-review-inputs.js';
 import type { MalformedCoversMarker } from './build-review-test-scope.js';
 import type {
@@ -30,6 +31,14 @@ import type { CitationJudgementInput, CitationJudgementResult } from './done-whe
 import type { RemediationClosureInput, RemediationClosureVerdictResult } from './remediation-closure-judgement.js';
 
 /** Terminal result of the bounded Done-when citation judgement dispatch. */
+/**
+ * A deterministic reviewer-gate precondition fault.  `review-history` faults
+ * carry the structured refusal the conductor halts on as needs-human.
+ */
+export type ReviewGateFault =
+  | { kind: 'input' | 'capability'; reason: string }
+  | { kind: 'review-history'; reason: string; reviewHistory: ReviewHistoryFault };
+
 export type CitationJudgementDispatchResult =
   | { readonly kind: 'valid'; readonly verdicts: readonly CitationJudgementResult[] }
   | { readonly kind: 'unavailable'; readonly cause: string };
@@ -84,9 +93,9 @@ export interface StepRunResult {
     retryAfterStep: StepName;
   };
   /** Deterministic as-built input/capability failures never enter retries. */
-  asBuiltFault?: { kind: 'input' | 'capability'; reason: string };
+  asBuiltFault?: ReviewGateFault;
   /** Deterministic PRD-audit input/capability failures never enter retries. */
-  prdAuditFault?: { kind: 'input' | 'capability'; reason: string };
+  prdAuditFault?: ReviewGateFault;
   /** Provider routing identity and ordered candidate-attempt accounting. */
   preferredProvider?: string;
   actualProvider?: string;

@@ -1,4 +1,8 @@
-export interface HaltClearDispatch { kind: 'halt-clear'; feature: string; rationale?: string; }
+export interface HaltClearDispatch {
+  kind: 'halt-clear';
+  feature: string;
+  rationale?: string;
+}
 
 /** Parsed open-path arguments for an operator stack landing. */
 export interface StackLandOpenDispatch {
@@ -44,4 +48,13 @@ export interface StackOwnersDispatch {
   slug: string;
   paths: readonly string[];
   diff?: string;
+}
+
+/** Parsed operator request for a fresh review of one blocked reviewer gate. */
+export interface ReviewHistoryRestartDispatch {
+  kind: 'review-history-restart';
+  feature: string;
+  gate: 'prd_audit' | 'architecture_review_as_built';
+  fault: string;
+  rationale?: string;
 }

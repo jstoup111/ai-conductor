@@ -175,6 +175,7 @@ import { createRepairObligationStore } from './repair-obligations.js';
 import { admitAndRestageRepair } from './repair-restage.js';
 import { resolveRepairPlanBinding } from './repair-plan-binding.js';
 import { readReviewAdmission, seedFirstUseReviewAdmission } from './review-admission.js';
+import { renderReviewHistoryFault, type ReviewHistoryFault } from './review-evidence.js';
 import type { ParallelBranch } from '../types/config.js';
 import {
   runGroupBranch,
@@ -8543,6 +8544,16 @@ export class Conductor {
     );
   }
 
+  /**
+   * Unavailable review history is an operator decision.  The event and the
+   * needs-human halt are derived from one structured refusal, so the
+   * persisted record and the halt always name the same gate, source and cause.
+   */
+  private async haltReviewHistoryUnavailable(state: ConductState, fault: ReviewHistoryFault): Promise<void> {
+    await this.events.emit({ type: 'review_history_unavailable', ...fault });
+    await this.haltForValidatorFault(state, renderReviewHistoryFault(fault), 'needs-human');
+  }
+
   /** Halt a deterministic SHIP-validator precondition fault in either dispatch path. */
   private async haltForValidatorFault(
     state: ConductState,
@@ -12581,7 +12592,9 @@ export class Conductor {
                 }
                 await closeMemberFailure(membership.dispatchable[mechanicalFaultIdx]!, mechanicalFault.reason);
                 await closeClassifiedPassingMembers();
-                await this.haltForValidatorFault(state, mechanicalFault.reason);
+                if (mechanicalFault.reviewHistory)
+                  await this.haltReviewHistoryUnavailable(state, mechanicalFault.reviewHistory);
+                else await this.haltForValidatorFault(state, mechanicalFault.reason);
                 process.off('SIGINT', sigintHandler);
                 process.off('SIGTERM', sigterm);
                 return;
@@ -15155,7 +15168,9 @@ export class Conductor {
                   ? result.prdAuditFault
                   : undefined;
             if (validatorFault) {
-              await this.haltForValidatorFault(state, validatorFault.reason);
+              if (validatorFault.kind === 'review-history')
+                await this.haltReviewHistoryUnavailable(state, validatorFault.reviewHistory);
+              else await this.haltForValidatorFault(state, validatorFault.reason);
               process.off('SIGINT', sigintHandler);
               process.off('SIGTERM', sigterm);
               return;

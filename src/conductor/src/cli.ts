@@ -680,6 +680,36 @@ export function detectHaltClearCommand(argv: string[]): HaltClearDispatch | null
   return { kind: 'halt-clear', feature, rationale: values.get('--rationale') };
 }
 
+export type { ReviewHistoryRestartDispatch } from './types/cli.js';
+import type { ReviewHistoryRestartDispatch } from './types/cli.js';
+
+/**
+ * Parse `review-history restart` without starting the pipeline.  A missing
+ * rationale is carried through so the dispatcher refuses it explicitly.
+ */
+export function detectReviewHistoryRestartCommand(argv: string[]): ReviewHistoryRestartDispatch | null {
+  if (argv[2] !== 'review-history' || argv[3] !== 'restart') return null;
+  const values = new Map<string, string>();
+  for (let index = 4; index < argv.length; index += 2) {
+    const flag = argv[index];
+    const value = argv[index + 1];
+    if (
+      !flag ||
+      value === undefined ||
+      !['--feature', '--gate', '--fault', '--rationale'].includes(flag) ||
+      values.has(flag)
+    )
+      return null;
+    values.set(flag, value);
+  }
+  const feature = values.get('--feature');
+  const gate = values.get('--gate');
+  const fault = values.get('--fault');
+  if (!feature || feature.includes('/') || feature === '.' || feature === '..' || !fault) return null;
+  if (gate !== 'prd_audit' && gate !== 'architecture_review_as_built') return null;
+  return { kind: 'review-history-restart', feature, gate, fault, rationale: values.get('--rationale') };
+}
+
 export interface DecideGrantCommandDeps {
   readonly resolveMainRoot?: (cwd: string) => Promise<string | null>;
   readonly stdout?: (message: string) => void;
@@ -1026,6 +1056,18 @@ export function createProgram(): Command {
     .command('audit')
     .description('Audit shipped-record evidence for every pull request')
     .option('--report <path>', 'Audit report output path');
+
+  // Operator review-history recovery. Dispatch lives in index.ts
+  // (detectReviewHistoryRestartCommand); declared here so `--help` documents it.
+  program
+    .command('review-history')
+    .description('Recover a reviewer gate halted on unavailable review history')
+    .command('restart')
+    .description('Authorize one fresh review of a blocked gate; enforcement records must be restored first')
+    .requiredOption('--feature <slug>', 'Feature worktree slug')
+    .requiredOption('--gate <gate>', 'Blocked gate: prd_audit | architecture_review_as_built')
+    .requiredOption('--fault <token>', 'Fault token named by the review_history_unavailable halt')
+    .requiredOption('--rationale <text>', 'Operator rationale recorded with the authorization');
 
   // Operator budget recovery. Dispatch lives in index.ts
   // (detectKickbackBudgetCommand); declared here so `--help` documents it.

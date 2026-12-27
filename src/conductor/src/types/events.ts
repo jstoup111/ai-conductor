@@ -552,6 +552,30 @@ type ConductorEventBody =
       byDisposition: { none: number; record: number; accept: number; refuse: number };
     }
   | {
+      /** A reviewer gate refused dispatch, reuse or settlement because its prior evidence is uncertain. */
+      type: 'review_history_unavailable';
+      feature: string;
+      gate: 'prd_audit' | 'architecture_review_as_built';
+      source: string;
+      cause: 'missing' | 'changed' | 'unreadable' | 'over-limit';
+      generation: number;
+      fault: string;
+      recovery: string;
+      actual?: number;
+      limit?: number;
+    }
+  | {
+      /** An operator-authorized fresh review was consumed for exactly one gate. */
+      type: 'review_history_restarted';
+      feature: string;
+      gate: 'prd_audit' | 'architecture_review_as_built';
+      /** The recovery generation the restart committed. */
+      generation: number;
+      actor: string;
+      rationale: string;
+      fault: string;
+    }
+  | {
       /** BUILD cited a case settled in, or owned by, another child region. */
       type: 'build_stall_stale_citation';
       caseId: string;

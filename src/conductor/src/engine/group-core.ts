@@ -16,6 +16,7 @@
  * never touch branch B's.
  */
 
+import type { ReviewHistoryFault } from './review-evidence.js';
 import { v4 as uuidv4 } from 'uuid';
 import type { StepName, ConductState } from '../types/index.js';
 import type { StepRunResult, StepRunOptions } from './step-runner-types.js';
@@ -61,6 +62,8 @@ export interface NoVerdictOutcome {
 export interface MechanicalFaultOutcome {
   kind: 'mechanical-fault';
   reason: string;
+  /** Unavailable review history is an operator decision, not a mechanical retry. */
+  reviewHistory?: ReviewHistoryFault;
   authentication?: AuthenticationReadiness;
   observedIntervals?: readonly ObservedInterval[];
 }
@@ -128,10 +131,12 @@ export function makeMechanicalFaultOutcome(
   reason: string,
   authentication?: AuthenticationReadiness,
   observedIntervals?: readonly ObservedInterval[],
+  reviewHistory?: ReviewHistoryFault,
 ): MechanicalFaultOutcome {
   return {
     kind: 'mechanical-fault',
     reason,
+    ...(reviewHistory ? { reviewHistory } : {}),
     ...(authentication ? { authentication } : {}),
     ...(observedIntervals ? { observedIntervals } : {}),
   };
@@ -843,6 +848,7 @@ async function runGroupBranchInner(
         deterministicFault.reason,
         result.authentication,
         accumulatedObservedIntervals(),
+        deterministicFault.kind === 'review-history' ? deterministicFault.reviewHistory : undefined,
       );
     }
 

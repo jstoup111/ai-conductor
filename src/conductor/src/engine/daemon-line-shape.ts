@@ -13,6 +13,8 @@ export type DaemonEventDepthTable = Record<RenderedEventType, DaemonLogDepth>;
 export const DAEMON_EVENT_DEPTH: DaemonEventDepthTable = {
   build_command_settled: 1,
   prd_audit_lap_recorded: 1,
+  review_history_unavailable: 1,
+  review_history_restarted: 1,
   session_command_refused: 1,
   github_bypass_attempt: 1,
   github_bypass_result: 1,

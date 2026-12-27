@@ -60,6 +60,10 @@ const EVENT_TYPE_CLASSIFICATION: Record<AuditedEventType, 'friction-mapped' | 'n
   build_command_settled: 'not-audited-by-design',
   // Detailed PRD-audit evidence is persisted in the lap-history artifact, not the audit trail.
   prd_audit_lap_recorded: 'not-audited-by-design',
+  // Review-history refusals and restarts are persisted spine records; the
+  // durable authority is the review-admission ref, not the audit trail.
+  review_history_unavailable: 'not-audited-by-design',
+  review_history_restarted: 'not-audited-by-design',
   otel_spool_drop: 'not-audited-by-design',
   otel_spool_backlog: 'not-audited-by-design',
   daemon_backlog_snapshot: 'not-audited-by-design',
@@ -338,6 +342,25 @@ const EVENT_FIXTURES: { [K in ConductorEvent['type']]: Extract<ConductorEvent, {
     findings: 0,
     byGrade: { FIXABLE: 0, PLAN_GAP: 0, OVER_SCOPE: 0 },
     byDisposition: { none: 0, record: 0, accept: 0, refuse: 0 },
+  },
+  review_history_unavailable: {
+    type: 'review_history_unavailable',
+    feature: 'demo',
+    gate: 'prd_audit',
+    source: 'history',
+    cause: 'missing',
+    generation: 2,
+    fault: 'rh-0123456789abcdef',
+    recovery: 'restore .pipeline/prd-audit-history.json',
+  },
+  review_history_restarted: {
+    type: 'review_history_restarted',
+    feature: 'demo',
+    gate: 'prd_audit',
+    generation: 3,
+    actor: 'operator@example.test',
+    rationale: 'history lost',
+    fault: 'rh-0123456789abcdef',
   },
   otel_spool_drop: {
     type: 'otel_spool_drop',

@@ -380,6 +380,16 @@ import {
   type PrdAuditProjection,
 } from './prd-audit-projection.js';
 import { buildPrdAuditProjection } from './prd-audit-projection-runtime.js';
+import type { ReviewGate } from './review-admission.js';
+import {
+  admitReviewDispatch,
+  confirmReviewSettlement,
+  renderReviewHistoryFault,
+  resolveReviewFeatureSlug,
+  reviewHistoryFault,
+  type ReviewDispatchAdmission,
+  type ReviewHistoryFault,
+} from './review-evidence.js';
 import {
   persistPrdAuditVerdict,
   PrdAuditVerdictPersistenceError,
@@ -388,6 +398,46 @@ import {
   type PersistedPrdAuditVerdict,
   type PrdAuditVerdictEvidence,
 } from './prd-audit-verdict-store.js';
+
+/** A reviewer-gate result carrying one structured review-history refusal. */
+function reviewHistoryFaultResult(gate: ReviewGate, fault: ReviewHistoryFault): StepRunResult {
+  const reason = renderReviewHistoryFault(fault);
+  const gateFault = { kind: 'review-history' as const, reason, reviewHistory: fault };
+  return {
+    success: false,
+    output: reason,
+    ...(gate === 'prd_audit' ? { prdAuditFault: gateFault } : { asBuiltFault: gateFault }),
+  };
+}
+
+/**
+ * Prior reviewer context above its byte ceiling is unavailable history, never
+ * trimmed input.  Other projection faults keep their existing handling.
+ */
+async function reviewHistoryOverLimit(
+  projectDir: string,
+  gate: ReviewGate,
+  source: 'history' | 'findings' | undefined,
+  admission: ReviewDispatchAdmission,
+  featureDesc: string | undefined,
+  actual: number | undefined,
+  limit: number | undefined,
+): Promise<ReviewHistoryFault | undefined> {
+  if (source === undefined || actual === undefined || limit === undefined) return undefined;
+  const slug =
+    admission.kind === 'admitted'
+      ? admission.slug
+      : await resolveReviewFeatureSlug(projectDir, featureDesc || undefined);
+  return reviewHistoryFault({
+    slug: slug ?? basename(projectDir),
+    gate,
+    source,
+    cause: 'over-limit',
+    generation: admission.kind === 'admitted' ? admission.generation : 0,
+    actual,
+    limit,
+  });
+}
 
 function sha256(value: string): string {
   return `sha256:${createHash('sha256').update(value, 'utf8').digest('hex')}`;
@@ -1825,6 +1875,15 @@ export class DefaultStepRunner implements StepRunner {
           },
         };
       }
+      // Prior reviewer context is admitted before it is projected: a lost,
+      // corrupt or uncommitted history never reaches the provider as if it
+      // were a first review.
+      const reviewAdmission = await admitReviewDispatch(
+        this.projectDir,
+        { gate: 'prd_audit', slug: this.featureDesc || undefined },
+        { events: this.events },
+      );
+      if (reviewAdmission.kind === 'unavailable') return reviewHistoryFaultResult('prd_audit', reviewAdmission.fault);
       const projection = await buildPrdAuditProjection(
         this.projectDir,
         this.featureDesc || undefined,
@@ -1833,6 +1892,16 @@ export class DefaultStepRunner implements StepRunner {
       );
       if (!projection.ok) {
         const { dimension, detail, actual, limit } = projection.fault;
+        const overLimit = await reviewHistoryOverLimit(
+          this.projectDir,
+          'prd_audit',
+          dimension === 'history' ? 'history' : undefined,
+          reviewAdmission,
+          this.featureDesc,
+          actual,
+          limit,
+        );
+        if (overLimit) return reviewHistoryFaultResult('prd_audit', overLimit);
         const bounds = actual === undefined || limit === undefined ? '' : ` (actual ${actual}, limit ${limit})`;
         return {
           success: false,
@@ -1927,6 +1996,10 @@ export class DefaultStepRunner implements StepRunner {
           // leave a structured-looking value behind.  Never validate/persist a
           // partial terminal result over the provider's own failure reason.
           if (!result.success) return this.toStepRunResult(step, result);
+          if (reviewAdmission.kind === 'admitted') {
+            const lost = await confirmReviewSettlement(this.projectDir, 'prd_audit', reviewAdmission);
+            if (lost) return { ...this.toStepRunResult(step, result), ...reviewHistoryFaultResult('prd_audit', lost) };
+          }
           if (result.structuredResultFailure !== undefined || result.finalStructuredResult === undefined) {
             return { ...this.toStepRunResult(step, result), success: false, output: 'structured-result-missing' };
           }
@@ -2107,6 +2180,13 @@ export class DefaultStepRunner implements StepRunner {
         dispatchHeadResult.exitCode === 0 && dispatchHeadResult.stdout.trim().length > 0
           ? dispatchHeadResult.stdout.trim()
           : null;
+      const reviewAdmission = await admitReviewDispatch(
+        this.projectDir,
+        { gate: 'architecture_review_as_built', slug: this.featureDesc || undefined },
+        { events: this.events },
+      );
+      if (reviewAdmission.kind === 'unavailable')
+        return reviewHistoryFaultResult('architecture_review_as_built', reviewAdmission.fault);
       const projection = await buildAsBuiltProjection(
         this.projectDir,
         undefined,
@@ -2118,6 +2198,16 @@ export class DefaultStepRunner implements StepRunner {
       );
       if (!projection.ok) {
         const { dimension, detail, actual, limit } = projection.fault;
+        const overLimit = await reviewHistoryOverLimit(
+          this.projectDir,
+          'architecture_review_as_built',
+          dimension === 'prior-findings' ? 'findings' : undefined,
+          reviewAdmission,
+          this.featureDesc,
+          actual,
+          limit,
+        );
+        if (overLimit) return reviewHistoryFaultResult('architecture_review_as_built', overLimit);
         const bounds = actual === undefined || limit === undefined ? '' : ` (actual ${actual}, limit ${limit})`;
         return {
           success: false,
@@ -2235,6 +2325,18 @@ export class DefaultStepRunner implements StepRunner {
             return this.toStepRunResult(step, result);
           }
           if (!result.success) return this.toStepRunResult(step, result);
+          if (reviewAdmission.kind === 'admitted') {
+            const lost = await confirmReviewSettlement(
+              this.projectDir,
+              'architecture_review_as_built',
+              reviewAdmission,
+            );
+            if (lost)
+              return {
+                ...this.toStepRunResult(step, result),
+                ...reviewHistoryFaultResult('architecture_review_as_built', lost),
+              };
+          }
           if (result.structuredResultFailure !== undefined || result.finalStructuredResult === undefined) {
             return {
               ...this.toStepRunResult(step, result),

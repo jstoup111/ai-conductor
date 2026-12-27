@@ -12,6 +12,7 @@ import { resolveAsBuiltPolicy, type AsBuiltCheck, type AsBuiltPolicy } from './a
 import type { ComplexityTier } from '../types/index.js';
 import { splitRow, isSeparatorRow } from './coherence-parse.js';
 import { readPendingAsBuiltRemediationFindings } from './kickback-ledger.js';
+import { PRD_AUDIT_PROJECTION_LIMITS } from './prd-audit-projection.js';
 import { parsePlanTaskBodies, parsePlanTaskDoneWhen } from './plan-task-parse.js';
 import { resolveFeatureStoriesRef } from './plan-stories-reference.js';
 import { worktreeManifestSource } from './feature-manifest-source.js';
@@ -29,6 +30,8 @@ export const AS_BUILT_PROJECTION_LIMITS = {
   storyCriteriaBytes: 256 * 1024,
   governingAdrDecisionsBytes: 256 * 1024,
   assignmentBytes: 256 * 1024,
+  /** Serialized prior findings share the PRD lap-history ceiling (adr-2026-12-19-review-history-admission D3). */
+  priorFindingsBytes: PRD_AUDIT_PROJECTION_LIMITS.historyBytes,
 } as const;
 
 export interface AsBuiltProjectionLimits {
@@ -38,6 +41,7 @@ export interface AsBuiltProjectionLimits {
   readonly storyCriteriaBytes: number;
   readonly governingAdrDecisionsBytes: number;
   readonly assignmentBytes: number;
+  readonly priorFindingsBytes: number;
 }
 
 /** A source-qualified input supporting one engine-selected architecture obligation. */
@@ -428,6 +432,17 @@ export async function buildAsBuiltProjection(
   if (pending.kind === 'unreadable') {
     return { ok: false, fault: { dimension: 'pending-findings', detail: pending.reason } };
   }
+  const priorFindings = pending.findings.map(({ finding, class: findingClass, governingClause, summary }) => ({
+    finding,
+    class: findingClass,
+    governingClause,
+    summary,
+  }));
+  // Prior findings are required reviewer context: report their size against
+  // the ceiling instead of trimming any of them.
+  const priorFindingsBytes = Buffer.byteLength(JSON.stringify(priorFindings), 'utf8');
+  if (priorFindingsBytes > limits.priorFindingsBytes)
+    return projectionLimitFault('prior-findings', priorFindingsBytes, limits.priorFindingsBytes);
 
   // A repository holds every shipped feature's plan; the caller names this
   // feature's. Without one, only an unambiguous single plan is projectable.
@@ -642,12 +657,7 @@ export async function buildAsBuiltProjection(
       policy,
       diagrams,
       governingAdrs,
-      priorFindings: pending.findings.map(({ finding, class: findingClass, governingClause, summary }) => ({
-        finding,
-        class: findingClass,
-        governingClause,
-        summary,
-      })),
+      priorFindings,
       assignment,
     },
   };

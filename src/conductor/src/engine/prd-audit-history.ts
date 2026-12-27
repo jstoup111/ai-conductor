@@ -175,6 +175,17 @@ export async function readPrdAuditHistory(worktree: string): Promise<ReadPrdAudi
     return { kind: 'unreadable', reason: 'corrupt', detail: `${PRD_AUDIT_HISTORY_PATH} is corrupt` };
   return { kind: 'present', value: { version: 1, laps: raw.laps }, bytes };
 }
+/**
+ * Every lap, disposition and repair mutation is guarded by review admission:
+ * the prior history must match its committed digest, so a lost lap is never
+ * silently reconstructed from a later verdict, and the write advances it.
+ */
+async function guardedHistoryWrite(worktree: string, value: PrdAuditHistory): Promise<void> {
+  const { guardReviewEvidenceWrite } = await import('./review-evidence.js');
+  await guardReviewEvidenceWrite(worktree, () => atomicWrite(join(worktree, PRD_AUDIT_HISTORY_PATH), value), {
+    strictGate: 'prd_audit',
+  });
+}
 async function atomicWrite(path: string, value: PrdAuditHistory): Promise<void> {
   let temp: string | undefined;
   try {
@@ -265,7 +276,7 @@ export async function recordPrdAuditLap(
     version: 1,
     laps: old ? history.laps.map((l) => (l.attemptId === verdict.attemptId ? next : l)) : [...history.laps, next],
   };
-  await atomicWrite(join(worktree, PRD_AUDIT_HISTORY_PATH), updated);
+  await guardedHistoryWrite(worktree, updated);
   await emit(events, next, old ? 'disposition' : 'verdict');
   return { lap: next, changed: true };
 }
@@ -297,7 +308,7 @@ export async function recordPrdAuditRepair(
       : [...lap.repairs, mergedRepair],
   };
   const updated = { version: 1 as const, laps: prior.value.laps.map((l) => (l === lap ? updatedLap : l)) };
-  await atomicWrite(join(worktree, PRD_AUDIT_HISTORY_PATH), updated);
+  await guardedHistoryWrite(worktree, updated);
   await emit(events, updatedLap, 'repair');
   return { changed: true };
 }

@@ -64,6 +64,7 @@ const VISIBLE_PRE_DISPATCH_COMMANDS = [
   'build-tail',
   'decide-grant',
   'kickback-budget',
+  'review-history',
   'rewind',
   'reseal',
   'memory',

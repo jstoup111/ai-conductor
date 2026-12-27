@@ -95,6 +95,7 @@ import {
   detectHaltClearCommand,
   detectKickbackBudgetCommand,
   detectPrdPolicyReviseCommand,
+  detectReviewHistoryRestartCommand,
   detectStackLandCommand,
   detectStackRoundsCommand,
   dispatchStackRoundsIfDetected,
@@ -119,6 +120,7 @@ import * as stackRoundsCli from './engine/stack-rounds-cli.js';
 import { dispatchStackOwnersCommand } from './engine/stack-owners-cli.js';
 import { dispatchStackRestackResolve } from './engine/stack-restack-resolve-cli.js';
 import { dispatchHaltClearCommand } from './engine/halt-clear-cli.js';
+import { dispatchReviewHistoryRestartCommand } from './engine/review-history-cli.js';
 import {
   dispatchBuildReviewAccept,
   dispatchBuildReviewFindings,
@@ -995,6 +997,12 @@ async function dispatchCliCommand(): Promise<void> {
   const stackRestackResolveCmd = detectStackRestackResolveCommand(process.argv);
   if (stackRestackResolveCmd) {
     process.exitCode = await dispatchStackRestackResolve(stackRestackResolveCmd);
+    return;
+  }
+
+  const reviewHistoryRestartCmd = detectReviewHistoryRestartCommand(process.argv);
+  if (reviewHistoryRestartCmd) {
+    process.exitCode = await dispatchReviewHistoryRestartCommand(reviewHistoryRestartCmd);
     return;
   }
 

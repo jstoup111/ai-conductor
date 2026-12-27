@@ -1,119 +1,129 @@
 // Covers: task:4
-import { describe, expect, it } from 'vitest';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  advanceReviewAdmission,
-  parseReviewAdmission,
-  readReviewAdmission,
-  reviewInputDigest,
-} from '../../src/engine/review-admission.js';
-import type { GitRunner } from '../../src/engine/rebase.js';
+  bumpKickbackGateInLedger,
+  discardPendingRepair,
+  KICKBACK_LEDGER_PATH,
+  readKickbackLedger,
+  recordPendingRepair,
+  updateKickbackLedger,
+  type PendingAsBuiltRemediationFinding,
+} from '../../src/engine/kickback-ledger.js';
+import { guardReviewEvidenceWrite, admitReviewDispatch } from '../../src/engine/review-evidence.js';
+import { AdmissionRepositories, admissionGate } from './review-admission-fixture.js';
 
-const initialRecord = JSON.stringify({
-  version: 1,
-  slug: 'demo',
-  entries: {
-    flat: {
-      scope: { kind: 'flat' },
-      gates: {
-        prd_audit: {
-          generation: 4,
-          planIdentity: 'plan',
-          expected: {
-            history: { kind: 'digest', value: reviewInputDigest('lap-4') },
-            repair: { kind: 'digest', value: reviewInputDigest('pending-repair') },
-          },
-          attempt: { ordinal: 4, lineage: [] },
-        },
-        architecture_review_as_built: {
-          generation: 7,
-          planIdentity: 'plan',
-          expected: {
-            findings: { kind: 'digest', value: reviewInputDigest('open-route') },
-            budget: { kind: 'digest', value: reviewInputDigest('2/3') },
-          },
-          attempt: { ordinal: 7, lineage: [] },
-        },
-      },
-    },
-  },
+const repositories = new AdmissionRepositories();
+afterEach(() => repositories.cleanup());
+
+const finding = (id: string): PendingAsBuiltRemediationFinding => ({
+  gate: 'architecture_review_as_built',
+  finding: id,
+  class: 'REMEDIABLE',
+  governingClause: 'adr-example decision 1',
+  summary: `open route ${id}`,
+  outcome: 'remediated',
 });
 
-function reader(serialized = initialRecord): GitRunner {
-  return async (args) => {
-    if (args[0] === 'rev-parse') return { exitCode: 0, stdout: `${'a'.repeat(40)}\n`, stderr: '' };
-    if (args[0] === 'cat-file') return { exitCode: 0, stdout: serialized, stderr: '' };
-    return { exitCode: 1, stdout: '', stderr: '' };
-  };
+async function openDuties(root: string): Promise<void> {
+  await bumpKickbackGateInLedger(root, 'architecture_review_as_built', {
+    treeHash: null,
+    resolvedCount: 0,
+    reason: 'as-built remediation lap',
+  });
+  await updateKickbackLedger(root, (ledger) => ({
+    ledger: { ...ledger, pendingAsBuiltRemediationFindings: [finding('ARCH-1'), finding('ARCH-2')] },
+    result: undefined,
+  }));
+  await recordPendingRepair(root, {
+    receiptId: 'receipt-1',
+    charges: { prd_audit: { laps: 1, growth: 1 } },
+    taskIds: ['7'],
+  });
 }
 
-describe('review enforcement admission', () => {
-  it('records a repaired gate while retaining its sibling route and budget obligations', async () => {
-    const before = await readReviewAdmission('/unused', 'demo', { git: reader() });
-    expect(before.kind).toBe('record');
-    if (before.kind !== 'record') return;
+describe('review enforcement continuity', () => {
+  it('recognizes a legitimate repair and pending-finding clearance on resume of either gate and keeps sibling obligations', async () => {
+    const root = await repositories.create();
+    await openDuties(root);
 
-    let written = '';
-    const git: GitRunner = async (args, options) => {
-      if (args[0] === 'hash-object') {
-        written = String(options?.input);
-        return { exitCode: 0, stdout: `${'b'.repeat(40)}\n`, stderr: '' };
-      }
-      if (args[0] === 'update-ref') return { exitCode: 0, stdout: '', stderr: '' };
-      return reader()(args, options);
-    };
+    // Legitimate clearance through the production writers: the repair is
+    // discarded and one routed finding is resolved.
+    await discardPendingRepair(root);
+    await updateKickbackLedger(root, (ledger) => ({
+      ledger: { ...ledger, pendingAsBuiltRemediationFindings: [finding('ARCH-2')] },
+      result: undefined,
+    }));
 
-    await expect(
-      advanceReviewAdmission(
-        '/unused',
-        before,
-        { kind: 'flat' },
-        'prd_audit',
-        4,
-        {
-          history: { kind: 'digest', value: reviewInputDigest('lap-5') },
-          repair: { kind: 'absent' },
-        },
-        { git },
-      ),
-    ).resolves.toEqual({ kind: 'updated' });
-
-    const committed = parseReviewAdmission(written, 'demo')!;
-    expect(committed.entries.flat!.gates.prd_audit).toMatchObject({ generation: 5 });
-    expect(committed.entries.flat!.gates.architecture_review_as_built).toEqual(
-      before.record.entries.flat!.gates.architecture_review_as_built,
-    );
+    for (const gate of ['prd_audit', 'architecture_review_as_built'] as const) {
+      await expect(admitReviewDispatch(root, { gate })).resolves.toMatchObject({ kind: 'admitted' });
+    }
+    const ledger = await readKickbackLedger(root);
+    expect(ledger.pendingRepair).toBeUndefined();
+    expect(ledger.pendingAsBuiltRemediationFindings?.map((entry) => entry.finding)).toEqual(['ARCH-2']);
+    expect(ledger.gates.architecture_review_as_built?.count).toBe(1);
+    // Both gates committed every enforcement write in one generation sequence.
+    const prd = await admissionGate(root, 'prd_audit');
+    const asBuilt = await admissionGate(root, 'architecture_review_as_built');
+    expect(prd.gate.generation).toBe(asBuilt.gate.generation);
+    expect(prd.gate.expected.ledger).toEqual(asBuilt.gate.expected.ledger);
   });
 
-  it('refuses a stale concurrent transition without replacing the winning authority', async () => {
-    const before = await readReviewAdmission('/unused', 'demo', { git: reader() });
-    expect(before.kind).toBe('record');
-    if (before.kind !== 'record') return;
+  it('refuses uncertain continuity after an interrupted evidence write, leaving the committed authority and duties intact', async () => {
+    const root = await repositories.create();
+    await openDuties(root);
+    const committed = await admissionGate(root, 'architecture_review_as_built');
+    const ledgerPath = join(root, KICKBACK_LEDGER_PATH);
 
-    const winning = JSON.stringify({ ...before.record, entries: before.record.entries });
-    const git: GitRunner = async (args, options) => {
-      if (args[0] === 'hash-object') return { exitCode: 0, stdout: `${'b'.repeat(40)}\n`, stderr: '' };
-      if (args[0] === 'update-ref') return { exitCode: 1, stdout: '', stderr: 'reference changed' };
-      if (args[0] === 'rev-parse') return { exitCode: 0, stdout: `${'c'.repeat(40)}\n`, stderr: '' };
-      if (args[0] === 'cat-file') return { exitCode: 0, stdout: winning, stderr: '' };
-      return reader()(args, options);
-    };
+    // A write that reached disk without its commitment (an interrupted writer).
+    const interrupted = JSON.parse(await readFile(ledgerPath, 'utf8'));
+    delete interrupted.pendingRepair;
+    await writeFile(ledgerPath, JSON.stringify(interrupted, null, 2));
 
-    await expect(
-      advanceReviewAdmission(
-        '/unused',
-        before,
-        { kind: 'flat' },
-        'prd_audit',
-        4,
-        { history: { kind: 'digest', value: reviewInputDigest('lap-5') } },
-        { git },
-      ),
-    ).resolves.toEqual({ kind: 'cas-failed' });
-    await expect(readReviewAdmission('/unused', 'demo', { git })).resolves.toMatchObject({
-      kind: 'record',
-      blob: 'c'.repeat(40),
-      record: before.record,
+    for (const gate of ['prd_audit', 'architecture_review_as_built'] as const) {
+      await expect(admitReviewDispatch(root, { gate })).resolves.toMatchObject({
+        kind: 'unavailable',
+        fault: { gate, source: 'ledger', cause: 'changed' },
+      });
+    }
+    // A later legitimate write cannot launder the unexpected change into a commitment.
+    await bumpKickbackGateInLedger(root, 'prd_audit', { treeHash: null, resolvedCount: 0, reason: 'later lap' });
+    const after = await admissionGate(root, 'architecture_review_as_built');
+    expect(after.stored.blob).toBe(committed.stored.blob);
+    expect(after.gate.generation).toBe(committed.gate.generation);
+    expect((await readKickbackLedger(root)).pendingAsBuiltRemediationFindings?.map((entry) => entry.finding)).toEqual([
+      'ARCH-1',
+      'ARCH-2',
+    ]);
+  });
+
+  it('keeps the winning concurrent commitment and refuses the stale writer', async () => {
+    const root = await repositories.create();
+    await openDuties(root);
+    const ledgerPath = join(root, KICKBACK_LEDGER_PATH);
+    const original = await readFile(ledgerPath, 'utf8');
+
+    // The stale writer observed the original ledger; the winner commits a
+    // repair clearance while the stale write is in flight.
+    await guardReviewEvidenceWrite(root, async () => {
+      await discardPendingRepair(root);
+      const stale = JSON.parse(original);
+      stale.gates.architecture_review_as_built.count = 2;
+      await writeFile(ledgerPath, JSON.stringify(stale, null, 2));
+    });
+
+    const winner = await admissionGate(root, 'prd_audit');
+    // Seed (1), three duty writes and the winning clearance: the stale writer added nothing.
+    expect(winner.gate.generation).toBe(5);
+    await expect(admitReviewDispatch(root, { gate: 'prd_audit' })).resolves.toMatchObject({
+      kind: 'unavailable',
+      fault: { source: 'ledger', cause: 'changed', generation: 5 },
+    });
+    await expect(admitReviewDispatch(root, { gate: 'architecture_review_as_built' })).resolves.toMatchObject({
+      kind: 'unavailable',
+      fault: { source: 'ledger', cause: 'changed', generation: 5 },
     });
   });
 });

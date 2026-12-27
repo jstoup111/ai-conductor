@@ -428,6 +428,8 @@ const PRE_SETTLE_DECISION_PERSISTED_EVENT_TYPES = [
 const PINNED_PERSISTED_EVENT_TYPES = [
   'build_command_settled',
   'prd_audit_lap_recorded',
+  'review_history_unavailable',
+  'review_history_restarted',
   'decide_artifacts_pruned',
   'otel_spool_drop',
   'otel_spool_backlog',
@@ -580,6 +582,8 @@ const DAEMON_SWITCH_HANDLED_EVENT_TYPES = [
   'build_command_settled',
   'process_death_attributed',
   'prd_audit_lap_recorded',
+  'review_history_unavailable',
+  'review_history_restarted',
   'github_write_credential_fallback',
   'ship_validator_fallback',
   'ship_validator_handoff',
