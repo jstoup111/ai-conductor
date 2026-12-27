@@ -8,7 +8,7 @@ import type { StepName } from '../types/index.js';
 import { ConductorEventEmitter } from './conductor-event-emitter.js';
 import { AuditTrailWriter } from './audit-trail.js';
 import { readConductStateOverlay } from './conduct-state-store.js';
-import { parseChildId, pipelinePathFor } from './child-context.js';
+import { listExistingChildren, pipelinePathFor, type ChildId } from './child-context.js';
 import { resolveActiveChild } from './child-cursor.js';
 import {
   isAcceptableOperatorRationale,
@@ -19,6 +19,7 @@ import { EventPersister } from './event-persister.js';
 import { HALT_CLASS_MARKER, HALT_MARKER } from './halt-marker.js';
 import { supersedeHaltRecord } from './halt-record.js';
 import { resolveMainRepoRoot } from './park-marker.js';
+import { RemediationCaseStore, readRemediationCaseStoreFeature } from './remediation-case-store.js';
 import {
   buildCommandGuardPath,
   inspectBuildCommandGuard,
@@ -29,23 +30,6 @@ import type { GitRunner } from './pr-labels.js';
 
 /** Matches the editable decision block the next prd_audit lap harvests from HALT.cleared. */
 const OVER_SCOPE_DECISIONS_FENCE = /```json\s+over-scope-decisions\s*\n[\s\S]*?\n```/i;
-/**
- * Build-review owns this marker.  The CLI deliberately treats an absent or
- * malformed marker as an ordinary clear rather than guessing a batch scope.
- */
-const BUILD_REVIEW_BATCH_FENCE =
-  /build-review batch ([A-Za-z0-9][A-Za-z0-9._:-]{0,255})(?: child (\d+)(?=$|[;,\n]))?(?=$|[;,\n])/i;
-
-export function scopedBuildReviewBatchFromHalt(
-  halt: string,
-): { readonly batchId: string; readonly batchChild?: import('./child-context.js').ChildId } | undefined {
-  const match = BUILD_REVIEW_BATCH_FENCE.exec(halt);
-  if (!match) return undefined;
-  if (match[2] === undefined) return { batchId: match[1]! };
-  const child = parseChildId(match[2]);
-  return child === undefined ? undefined : { batchId: match[1]!, batchChild: child };
-}
-
 type HaltClearEvent = Extract<ConductorEvent, { type: 'halt_clear_authorized' }>;
 const AUTHORIZATION_AUDIT_PATHS = new Set(['.pipeline/events.jsonl', '.pipeline/audit-trail/events.jsonl']);
 
@@ -139,6 +123,34 @@ async function appendAuthorizationEvent(
   }
 }
 
+/**
+ * A HALT is operator-facing prose, not an authority record.  Bind a clear to
+ * the scoped durable batch only when the store's own feature and child agree
+ * with the feature being cleared; any missing, unreadable, or foreign state
+ * deliberately falls back to the ordinary clear event shape.
+ */
+async function scopedPendingBuildReviewBatch(
+  worktree: string,
+  feature: string,
+  child: import('./child-context.js').ChildId | undefined,
+): Promise<{ readonly batchId: string; readonly batchChild?: import('./child-context.js').ChildId } | undefined> {
+  const scopes = child === undefined ? [undefined, ...(await listExistingChildren(worktree))] : [child];
+  const matches = await Promise.all(
+    scopes.map(async (scope) => {
+      const identity = await readRemediationCaseStoreFeature(worktree, undefined, scope);
+      if (!identity.ok || identity.feature === undefined || identity.feature.feature !== feature) return undefined;
+      const store = new RemediationCaseStore(worktree, identity.feature, scope === undefined ? {} : { child: scope });
+      const state = await store.read();
+      const pending = state.ok && state.state.version === 'v4' ? state.state.pendingBuildReviewBatch : undefined;
+      if (!pending || pending.feature !== feature || pending.child !== scope) return undefined;
+      return { batchId: pending.id, ...(scope === undefined ? {} : { batchChild: scope }) };
+    }),
+  );
+  const batches = matches.filter((batch): batch is NonNullable<typeof batch> => batch !== undefined);
+  // An unresolved flat/child ambiguity must never be guessed into a clearance.
+  return batches.length === 1 ? batches[0] : undefined;
+}
+
 /** Clear a live halt after recording the operator's authorization on the event spine. */
 export async function dispatchHaltClearCommand(
   command: HaltClearDispatch,
@@ -177,7 +189,7 @@ export async function dispatchHaltClearCommand(
     return 1;
   }
   let step: StepName = 'build';
-  let activeChild: number | undefined;
+  let activeChild: ChildId | undefined;
   try {
     const cursor = await resolveActiveChild(worktree, command.feature);
     if (cursor.kind === 'active') {
@@ -204,7 +216,7 @@ export async function dispatchHaltClearCommand(
     return 1;
   }
   const haltBody = await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => '');
-  const scopedBatch = scopedBuildReviewBatchFromHalt(haltBody);
+  const scopedBatch = await scopedPendingBuildReviewBatch(worktree, command.feature, activeChild);
   const event: HaltClearEvent = {
     type: 'halt_clear_authorized',
     feature: command.feature,

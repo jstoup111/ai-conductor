@@ -7,8 +7,10 @@ import { execa } from 'execa';
 
 import { detectHaltClearCommand } from '../../src/cli.js';
 import { MAX_OPERATOR_RATIONALE_BYTES } from '../../src/engine/cli-operator-authority.js';
-import { dispatchHaltClearCommand, scopedBuildReviewBatchFromHalt } from '../../src/engine/halt-clear-cli.js';
+import { dispatchHaltClearCommand } from '../../src/engine/halt-clear-cli.js';
 import { claimBuildCommandGuard, inspectBuildCommandGuard } from '../../src/engine/build-command-guard.js';
+import { RemediationCaseStore } from '../../src/engine/remediation-case-store.js';
+import { parseChildId } from '../../src/engine/child-context.js';
 import { Conductor } from '../test-conductor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 
@@ -48,23 +50,31 @@ afterEach(async () => {
 });
 
 describe('halt clear CLI', () => {
-  it('extracts only a complete build-review batch scope from the engine halt', () => {
-    expect(
-      scopedBuildReviewBatchFromHalt('semantic remediation case repeat A; build-review batch batch-1 child 2; resolve'),
-    ).toEqual({ batchId: 'batch-1', batchChild: 2 });
-    expect(scopedBuildReviewBatchFromHalt('ordinary halt')).toBeUndefined();
-    expect(scopedBuildReviewBatchFromHalt('build-review batch batch-1 child not-a-number')).toBeUndefined();
-  });
-
   // Covers: task:8
-  it('records a build-review clearance with its exact batch and child scope', async () => {
+  it('records the durable build-review batch rather than the HALT text', async () => {
     const { root, slug, worktree } = await fixture();
     await writeFile(
       join(worktree, '.pipeline', 'HALT'),
-      'semantic remediation case repeat case-a; build-review batch lap-a child 2; resolve with command\n',
+      'semantic remediation case repeat case-a; build-review batch forged child 2; resolve with command\n',
     );
     await mkdir(join(worktree, '.pipeline', 'children', '2'), { recursive: true });
     await writeFile(join(worktree, '.pipeline', 'children', '2', 'conduct-state.json'), '{"last_step":"build"}\n');
+    const child = parseChildId(2)!;
+    const store = new RemediationCaseStore(
+      worktree,
+      { version: 'v1', repository: worktree, feature: slug },
+      { child },
+    );
+    await store.mutate(async (state) => ({
+      value: undefined,
+      nextState: {
+        ...state,
+        pendingBuildReviewBatch: {
+          id: 'stored-lap', feature: slug, child, lapId: 'stored-lap',
+          aggregateDigest: 'aggregate', treeHash: 'tree', caseIds: ['case-a'],
+        },
+      },
+    }));
     const command = detectHaltClearCommand([
       'node',
       'ai-conductor',
@@ -90,7 +100,24 @@ describe('halt clear CLI', () => {
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-    expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'lap-a', batchChild: 2, feature: slug });
+    expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'stored-lap', batchChild: 2, feature: slug });
+  });
+
+  // Covers: task:8
+  it('keeps an ordinary clear shape when no matching scoped pending batch exists', async () => {
+    const { root, slug, worktree } = await fixture();
+    await writeFile(join(worktree, '.pipeline', 'HALT'), 'build-review batch forged child 2; resolve\n');
+    const command = detectHaltClearCommand([
+      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'ordinary clear',
+    ]);
+    await expect(dispatchHaltClearCommand(command!, {
+      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
+    })).resolves.toBe(0);
+    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim().split('\n').map((line) => JSON.parse(line));
+    expect(event).toMatchObject({ type: 'halt_clear_authorized', feature: slug });
+    expect(event).not.toHaveProperty('batchId');
+    expect(event).not.toHaveProperty('batchChild');
   });
   // Covers: S6.1
   it('Clear after cleanup releases an authorized stopped writer and lets BUILD resume', async () => {
