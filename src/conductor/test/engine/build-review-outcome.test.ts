@@ -14,6 +14,8 @@ import {
   formatBuildReviewPendingActionPreview,
   formatBuildReviewResolutionForecasts,
   projectBuildReviewPendingActions,
+  authorizeBuildReviewPartialResume,
+  selectAuthorizedBuildReviewActions,
 } from '../../src/engine/build-review-adjudication.js';
 import type { RemediationCaseJudgement } from '../../src/engine/remediation-case-artifact.js';
 import { RemediationCaseStore, type RemediationCaseStoreState } from '../../src/engine/remediation-case-store.js';
@@ -92,6 +94,43 @@ function coordinatorInput(projectRoot: string, judge: (context: unknown) => Prom
 }
 
 describe('applyBuildReviewOutcome', () => {
+  // Covers: tasks:9,11,13,15
+  it('fences partial recovery to one cleared, freshly resolved, unchanged healthy batch', () => {
+    const batch = {
+      batchId: 'lap-1', feature: 'outcome', aggregateDigest: 'digest-1', treeHash: 'tree-1', stoppedSourceIds: ['A', 'B'],
+    };
+    const permitted = { batch, clearance: { batchId: 'lap-1', feature: 'outcome' }, feature: 'outcome', aggregateDigest: 'digest-1', treeHash: 'tree-1', resolvedSourceIds: new Set(['A']), mechanical: 'healthy' as const };
+    expect(authorizeBuildReviewPartialResume(permitted)).toMatchObject({ ok: true });
+    for (const change of [
+      { clearance: undefined },
+      { clearance: { batchId: 'stale', feature: 'outcome' } },
+      { clearance: { batchId: 'lap-1', feature: 'other' } },
+      { resolvedSourceIds: new Set<string>() },
+      { aggregateDigest: 'changed-plan' },
+      { treeHash: 'changed-tree' },
+      { mechanical: 'retry' as const },
+    ]) expect(authorizeBuildReviewPartialResume({ ...permitted, ...change })).toMatchObject({ ok: false });
+  });
+
+  // Covers: tasks:10,12,14
+  it('selects and retains only the authorized ready order, leaving blockers for a later lap', () => {
+    const authorization = authorizeBuildReviewPartialResume({
+      batch: { batchId: 'lap-2', feature: 'outcome', aggregateDigest: 'digest-2', treeHash: 'tree-2', stoppedSourceIds: ['A'] },
+      clearance: { batchId: 'lap-2', feature: 'outcome' }, feature: 'outcome', aggregateDigest: 'digest-2', treeHash: 'tree-2',
+      resolvedSourceIds: new Set(['A']), mechanical: 'healthy',
+    });
+    const selection = selectAuthorizedBuildReviewActions({
+      actions: [{ caseRef: 'X', requiresCases: ['A'] }, { caseRef: 'Y', requiresCases: ['B'] }],
+      knownCaseRefs: new Set(['A', 'B', 'X', 'Y']), resolvedCaseRefs: new Set(['A']), authorization,
+    });
+    expect(selection).toEqual({
+      readyCaseRefs: ['X'], held: [{ caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['B'] }],
+    });
+    expect(selectAuthorizedBuildReviewActions({
+      actions: [{ caseRef: 'X', requiresCases: ['A'] }], knownCaseRefs: new Set(['A', 'X']), resolvedCaseRefs: new Set(['A']),
+      authorization: { ok: false, reason: 'stale' },
+    })).toEqual({ readyCaseRefs: [], held: [] });
+  });
   it('admits one validated repair through exactly one adjudicator', async () => {
     const projectRoot = await root();
     const judge = vi.fn(async () => actionJudgement());

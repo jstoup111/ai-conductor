@@ -24,6 +24,55 @@ export interface BuildReviewPendingActionProjection {
   }[];
 }
 
+/** Durable facts required before a halted review batch may publish a narrower retry. */
+export interface BuildReviewPartialResumeAuthorization {
+  readonly batchId: string;
+  readonly feature: string;
+  readonly child?: ChildId;
+  readonly aggregateDigest: string;
+  readonly treeHash: string;
+  /** Sources named by the original stop.  A clear alone is deliberately insufficient. */
+  readonly stoppedSourceIds: readonly string[];
+}
+
+/**
+ * Keep the recovery fence independent of the conductor/event reader.  The
+ * reader supplies clearance and current authority; this function is the one
+ * fail-closed decision shared by a preview and a real partial dispatch.
+ */
+export function authorizeBuildReviewPartialResume(input: {
+  readonly batch: BuildReviewPartialResumeAuthorization;
+  readonly clearance?: { readonly batchId: string; readonly feature: string; readonly child?: ChildId };
+  readonly feature: string;
+  readonly child?: ChildId;
+  readonly aggregateDigest: string;
+  readonly treeHash: string;
+  readonly resolvedSourceIds: ReadonlySet<string>;
+  readonly mechanical: BuildReviewMechanicalState;
+}): { readonly ok: true; readonly resolvedSourceIds: ReadonlySet<string> } | { readonly ok: false; readonly reason: string } {
+  if (input.mechanical !== 'healthy') return { ok: false, reason: 'review infrastructure remains authoritative' };
+  if (!input.clearance) return { ok: false, reason: 'no batch-scoped halt clearance is present' };
+  if (input.clearance.batchId !== input.batch.batchId || input.clearance.feature !== input.batch.feature ||
+      input.clearance.feature !== input.feature || input.clearance.child !== input.batch.child || input.child !== input.batch.child)
+    return { ok: false, reason: 'halt clearance does not match the pending build-review batch scope' };
+  if (input.aggregateDigest !== input.batch.aggregateDigest || input.treeHash !== input.batch.treeHash)
+    return { ok: false, reason: 'pending build-review batch evidence is stale' };
+  const resolved = new Set(input.batch.stoppedSourceIds.filter((id) => input.resolvedSourceIds.has(id)));
+  if (resolved.size === 0) return { ok: false, reason: 'halt clearance has no fresh resolution for a stopped case' };
+  return { ok: true, resolvedSourceIds: resolved };
+}
+
+/** Select only the graph rows the authorized recovery may send back to BUILD. */
+export function selectAuthorizedBuildReviewActions(input: {
+  readonly actions: readonly BuildReviewPendingAction[];
+  readonly knownCaseRefs: ReadonlySet<string>;
+  readonly resolvedCaseRefs: ReadonlySet<string>;
+  readonly authorization: ReturnType<typeof authorizeBuildReviewPartialResume>;
+}): BuildReviewPendingActionProjection {
+  if (!input.authorization.ok) return { readyCaseRefs: [], held: [] };
+  return projectBuildReviewPendingActions(input);
+}
+
 /**
  * Project action eligibility from validated case references.  A legacy row
  * without independence evidence is intentionally held during partial resume;
