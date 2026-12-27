@@ -33,11 +33,12 @@ const OVER_SCOPE_DECISIONS_FENCE = /```json\s+over-scope-decisions\s*\n[\s\S]*?\
  * Build-review owns this marker.  The CLI deliberately treats an absent or
  * malformed marker as an ordinary clear rather than guessing a batch scope.
  */
-const BUILD_REVIEW_BATCH_FENCE = /build-review batch ([A-Za-z0-9][A-Za-z0-9._:-]{0,255})(?: child (\d+)(?=$|[;,\n]))?(?=$|[;,\n])/i;
+const BUILD_REVIEW_BATCH_FENCE =
+  /build-review batch ([A-Za-z0-9][A-Za-z0-9._:-]{0,255})(?: child (\d+)(?=$|[;,\n]))?(?=$|[;,\n])/i;
 
-export function scopedBuildReviewBatchFromHalt(halt: string):
-  | { readonly batchId: string; readonly batchChild?: import('./child-context.js').ChildId }
-  | undefined {
+export function scopedBuildReviewBatchFromHalt(
+  halt: string,
+): { readonly batchId: string; readonly batchChild?: import('./child-context.js').ChildId } | undefined {
   const match = BUILD_REVIEW_BATCH_FENCE.exec(halt);
   if (!match) return undefined;
   if (match[2] === undefined) return { batchId: match[1]! };
@@ -249,9 +250,7 @@ export async function dispatchHaltClearCommand(
   }
   // A refusal-rework halt at the lap cap is classed kickback-cap yet still
   // carries an editable decision block, so the body decides, not the class.
-  const carriesDecisions =
-    haltClass === 'over-scope' ||
-    OVER_SCOPE_DECISIONS_FENCE.test(haltBody);
+  const carriesDecisions = haltClass === 'over-scope' || OVER_SCOPE_DECISIONS_FENCE.test(haltBody);
   await unlink(join(worktree, HALT_CLASS_MARKER));
   if (carriesDecisions) {
     // The over-scope decision block is the carrier the next prd_audit lap

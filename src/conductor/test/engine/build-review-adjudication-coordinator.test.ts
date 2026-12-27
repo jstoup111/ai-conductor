@@ -3874,8 +3874,12 @@ describe('coordinateBuildReviewAdjudication', () => {
       snapshotDigest: 'settled-repeat-snapshot',
       results: {
         testQuality: {
-          kind: 'judged', rubric: 'testQuality', lapId: 'settled-repeat-lap' as never,
-          snapshotDigest: 'settled-repeat-snapshot', contractVersion: 'v3', verdict: 'FAIL',
+          kind: 'judged',
+          rubric: 'testQuality',
+          lapId: 'settled-repeat-lap' as never,
+          snapshotDigest: 'settled-repeat-snapshot',
+          contractVersion: 'v3',
+          verdict: 'FAIL',
           findings: ['settled', 'live-a', 'live-b'].map((name) => ({
             concernKind: 'test-insensitive' as const,
             summary: `${name} repeat needs a focused assertion.`,
@@ -3903,21 +3907,32 @@ describe('coordinateBuildReviewAdjudication', () => {
         rationale: `${id} was previously attempted.`,
         resolution: 'open' as const,
         sources: [{ sourceId: sourceIds[index]!, outcome: 'acted' as const, recordedAt: '2026-12-27T00:00:00.000Z' }],
-        effect: { id: `effect-${id}`, kind: 'action' as const, status: 'applied' as const, workOrderId: 'order-repeats' },
+        effect: {
+          id: `effect-${id}`,
+          kind: 'action' as const,
+          status: 'applied' as const,
+          workOrderId: 'order-repeats',
+        },
       })),
     });
     await publishBuildReviewWorkOrder(root, {
-      version: 'v1', domain: 'build_review', feature, effectId: 'effect-case-settled',
+      version: 'v1',
+      domain: 'build_review',
+      feature,
+      effectId: 'effect-case-settled',
       cases: caseIds.map((caseId) => ({ caseId, priority: 'high' as const, tasks: [{ title: `Repair ${caseId}` }] })),
     });
     await markBuildReviewWorkOrderAttempted(root, feature);
     const charge = vi.fn(chargeBuildReviewEffectInLedger);
     const judgement: RemediationCaseJudgement = {
-      mode: 'case-v1', domain: 'build_review',
+      mode: 'case-v1',
+      domain: 'build_review',
       // The settled source is removed before the judge contract is checked;
       // the two live repeats are the complete remaining judgement.
       sourceOutcomes: sourceIds.slice(1).map((sourceId, index) => ({
-        sourceId, outcome: 'acted' as const, caseRef: caseIds[index + 1]!,
+        sourceId,
+        outcome: 'acted' as const,
+        caseRef: caseIds[index + 1]!,
       })),
       cases: caseIds.slice(1).map((caseRef, index) => ({
         caseRef,
@@ -3960,12 +3975,20 @@ describe('coordinateBuildReviewAdjudication', () => {
       snapshotDigest: 'uncertain-prerequisite-snapshot',
       results: {
         testQuality: {
-          kind: 'judged', rubric: 'testQuality', lapId: 'uncertain-prerequisite-lap' as never,
-          snapshotDigest: 'uncertain-prerequisite-snapshot', contractVersion: 'v3', verdict: 'FAIL',
+          kind: 'judged',
+          rubric: 'testQuality',
+          lapId: 'uncertain-prerequisite-lap' as never,
+          snapshotDigest: 'uncertain-prerequisite-snapshot',
+          contractVersion: 'v3',
+          verdict: 'FAIL',
           findings: ['repeat', 'uncertain', 'dependent'].map((name) => ({
-            concernKind: 'test-insensitive' as const, summary: `${name} repair is required.`,
+            concernKind: 'test-insensitive' as const,
+            summary: `${name} repair is required.`,
             evidenceLocations: [`test/${name}.test.ts:1`],
-            anchor: { rubric: 'testQuality' as const, locus: { path: `test/${name}.test.ts`, contentHash: `sha256:${name}`, display: `${name} test` } },
+            anchor: {
+              rubric: 'testQuality' as const,
+              locus: { path: `test/${name}.test.ts`, contentHash: `sha256:${name}`, display: `${name} test` },
+            },
           })),
         },
       },
@@ -3974,22 +3997,34 @@ describe('coordinateBuildReviewAdjudication', () => {
     const store = new RemediationCaseStore(root, feature);
     const repeatSourceId = buildReviewAdjudicationSourceId(partialSources[0]!);
     await seedCases(store, {
-      version: 'v1', feature,
-      cases: [{
-        id: 'case-repeat', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
-        rationale: 'This repair was already attempted.', resolution: 'open',
-        sources: [{ sourceId: repeatSourceId, outcome: 'acted', recordedAt: '2026-12-27T00:00:00.000Z' }],
-        effect: { id: 'effect-repeat', kind: 'action', status: 'applied', workOrderId: 'order-repeat' },
-      }],
+      version: 'v1',
+      feature,
+      cases: [
+        {
+          id: 'case-repeat',
+          domain: 'build_review',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'This repair was already attempted.',
+          resolution: 'open',
+          sources: [{ sourceId: repeatSourceId, outcome: 'acted', recordedAt: '2026-12-27T00:00:00.000Z' }],
+          effect: { id: 'effect-repeat', kind: 'action', status: 'applied', workOrderId: 'order-repeat' },
+        },
+      ],
     });
     await publishBuildReviewWorkOrder(root, {
-      version: 'v1', domain: 'build_review', feature, effectId: 'effect-repeat',
+      version: 'v1',
+      domain: 'build_review',
+      feature,
+      effectId: 'effect-repeat',
       cases: [{ caseId: 'case-repeat', priority: 'high', tasks: [{ title: 'Previously attempted repair' }] }],
     });
     await markBuildReviewWorkOrderAttempted(root, feature);
     const charge = vi.fn(chargeBuildReviewEffectInLedger);
     const judgement: RemediationCaseJudgement = {
-      mode: 'case-v1', domain: 'build_review',
+      mode: 'case-v1',
+      domain: 'build_review',
       sourceOutcomes: [
         { sourceId: repeatSourceId, outcome: 'acted', caseRef: 'repeat' },
         { sourceId: buildReviewAdjudicationSourceId(partialSources[1]!), outcome: 'acted', caseRef: 'uncertain' },
@@ -3997,25 +4032,47 @@ describe('coordinateBuildReviewAdjudication', () => {
       ],
       cases: [
         {
-          caseRef: 'repeat', existingCaseId: 'case-repeat', disposition: 'act', priority: 'high', confidence: 'high',
+          caseRef: 'repeat',
+          existingCaseId: 'case-repeat',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
           rationale: 'The attempted repair remains open.',
           effect: { kind: 'action', route: 'build', tasks: [{ title: 'Repeat repair' }] },
         },
         {
-          caseRef: 'uncertain', disposition: 'act', priority: 'high', confidence: 'high',
+          caseRef: 'uncertain',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
           rationale: 'The repair lacks independence evidence.',
           effect: { kind: 'action', route: 'build', tasks: [{ title: 'Uncertain repair', requiresCases: 'unknown' }] },
         },
         {
-          caseRef: 'dependent', disposition: 'act', priority: 'high', confidence: 'high',
+          caseRef: 'dependent',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
           rationale: 'This repair cannot start until the uncertain repair settles.',
-          effect: { kind: 'action', route: 'build', tasks: [{ title: 'Dependent repair', requiresCases: ['uncertain'], requiresCasesRationale: 'It changes the same boundary.' }] },
+          effect: {
+            kind: 'action',
+            route: 'build',
+            tasks: [
+              {
+                title: 'Dependent repair',
+                requiresCases: ['uncertain'],
+                requiresCasesRationale: 'It changes the same boundary.',
+              },
+            ],
+          },
         },
       ],
     };
 
     const result = await coordinateBuildReviewAdjudication({
-      ...input(root, async () => judgement), aggregate: partialAggregate, chargeEffect: charge,
+      ...input(root, async () => judgement),
+      aggregate: partialAggregate,
+      chargeEffect: charge,
       generateId: sequentialIds('uncertain-prerequisite'),
     });
 

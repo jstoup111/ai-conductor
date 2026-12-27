@@ -8,7 +8,10 @@ import {
   applyBuildReviewOutcome,
   describeBuildReviewScopeIncompleteFaults,
 } from '../../src/engine/build-review-outcome.js';
-import { joinBuildReviewRubricOutcomes, projectBuildReviewAggregateSources } from '../../src/engine/build-review-aggregate.js';
+import {
+  joinBuildReviewRubricOutcomes,
+  projectBuildReviewAggregateSources,
+} from '../../src/engine/build-review-aggregate.js';
 import { buildReviewAdjudicationSourceId } from '../../src/engine/build-review-adjudication-context.js';
 import {
   formatBuildReviewPendingActionPreview,
@@ -17,7 +20,7 @@ import {
   authorizeBuildReviewPartialResume,
   selectAuthorizedBuildReviewActions,
 } from '../../src/engine/build-review-adjudication.js';
-import type { RemediationCaseJudgement } from '../../src/engine/remediation-case-artifact.js';
+import type { RemediationCaseJudgement, RemediationCaseRow } from '../../src/engine/remediation-case-artifact.js';
 import { RemediationCaseStore, type RemediationCaseStoreState } from '../../src/engine/remediation-case-store.js';
 import {
   markBuildReviewWorkOrderAttempted,
@@ -43,12 +46,23 @@ const aggregate = joinBuildReviewRubricOutcomes({
   snapshotDigest: 'outcome-snapshot',
   results: {
     testQuality: {
-      kind: 'judged', rubric: 'testQuality', lapId: 'outcome-lap' as never,
-      snapshotDigest: 'outcome-snapshot', contractVersion: 'v3', verdict: 'FAIL',
-      findings: [{
-        concernKind: 'test-insensitive', summary: 'The changed test is insensitive.', evidenceLocations: ['test/outcome.test.ts:1'],
-        anchor: { rubric: 'testQuality', locus: { path: 'test/outcome.test.ts', contentHash: 'sha256:outcome', display: 'outcome test' } },
-      }],
+      kind: 'judged',
+      rubric: 'testQuality',
+      lapId: 'outcome-lap' as never,
+      snapshotDigest: 'outcome-snapshot',
+      contractVersion: 'v3',
+      verdict: 'FAIL',
+      findings: [
+        {
+          concernKind: 'test-insensitive',
+          summary: 'The changed test is insensitive.',
+          evidenceLocations: ['test/outcome.test.ts:1'],
+          anchor: {
+            rubric: 'testQuality',
+            locus: { path: 'test/outcome.test.ts', contentHash: 'sha256:outcome', display: 'outcome test' },
+          },
+        },
+      ],
     },
   },
 });
@@ -57,38 +71,81 @@ const source = projectBuildReviewAggregateSources(aggregate)![0]!;
 function actionJudgement(): RemediationCaseJudgement {
   const sourceId = buildReviewAdjudicationSourceId(source);
   return {
-    mode: 'case-v2', domain: 'build_review',
+    mode: 'case-v2',
+    domain: 'build_review',
     sourceOutcomes: [{ sourceId, outcome: 'acted', caseRef: 'repair-case' }],
-    cases: [{
-      caseRef: 'repair-case', disposition: 'act', priority: 'high', confidence: 'high',
-      rationale: 'The admitted task repairs this verified finding.',
-      effect: { kind: 'action', route: 'build', tasks: [{
-        title: 'Repair the test sensitivity.', admittedTaskIds: ['32'], admissionRationale: 'Task 32 owns this outcome boundary.',
-      }] },
-    }],
-    consistency: { verdict: 'consistent', sourceIds: [sourceId], caseRefs: ['repair-case'], rationale: 'One admitted repair covers the complete source set.' },
+    cases: [
+      {
+        caseRef: 'repair-case',
+        disposition: 'act',
+        priority: 'high',
+        confidence: 'high',
+        rationale: 'The admitted task repairs this verified finding.',
+        effect: {
+          kind: 'action',
+          route: 'build',
+          tasks: [
+            {
+              title: 'Repair the test sensitivity.',
+              admittedTaskIds: ['32'],
+              admissionRationale: 'Task 32 owns this outcome boundary.',
+            },
+          ],
+        },
+      },
+    ],
+    consistency: {
+      verdict: 'consistent',
+      sourceIds: [sourceId],
+      caseRefs: ['repair-case'],
+      rationale: 'One admitted repair covers the complete source set.',
+    },
   };
 }
 
 function escalationJudgement(): RemediationCaseJudgement {
   const sourceId = buildReviewAdjudicationSourceId(source);
   return {
-    mode: 'case-v2', domain: 'build_review',
+    mode: 'case-v2',
+    domain: 'build_review',
     sourceOutcomes: [{ sourceId, outcome: 'escalate', caseRef: 'plan-stop' }],
-    cases: [{
-      caseRef: 'plan-stop', disposition: 'escalate', priority: 'high', confidence: 'high',
-      rationale: 'The approved plan needs an owner decision before repair.', effect: { kind: 'none' }, escalation: { owner: 'plan' },
-    }],
-    consistency: { verdict: 'blocked', sourceIds: [sourceId], caseRefs: ['plan-stop'], rationale: 'The source cannot be repaired under the current approved plan.' },
+    cases: [
+      {
+        caseRef: 'plan-stop',
+        disposition: 'escalate',
+        priority: 'high',
+        confidence: 'high',
+        rationale: 'The approved plan needs an owner decision before repair.',
+        effect: { kind: 'none' },
+        escalation: { owner: 'plan' },
+      },
+    ],
+    consistency: {
+      verdict: 'blocked',
+      sourceIds: [sourceId],
+      caseRefs: ['plan-stop'],
+      rationale: 'The source cannot be repaired under the current approved plan.',
+    },
   };
 }
 
 function coordinatorInput(projectRoot: string, judge: (context: unknown) => Promise<RemediationCaseJudgement>) {
   return {
-    projectRoot, feature, operatorResolvedFindingIds: new Set<string>(), mechanical: 'healthy' as const, judge,
+    projectRoot,
+    feature,
+    operatorResolvedFindingIds: new Set<string>(),
+    mechanical: 'healthy' as const,
+    judge,
     chargeInput: { treeHash: 'tree-outcome', resolvedCount: 1, reason: 'outcome fixture' },
-    generateId: (() => { const ids = ['case-outcome', 'effect-outcome']; return () => ids.shift()!; })(),
-    readPlanContract: async () => ({ path: '.docs/plans/example.md', pointers: [], admittedTaskContracts: [{ id: '32', contract: 'Shared outcome operation.' }] }),
+    generateId: (() => {
+      const ids = ['case-outcome', 'effect-outcome'];
+      return () => ids.shift()!;
+    })(),
+    readPlanContract: async () => ({
+      path: '.docs/plans/example.md',
+      pointers: [],
+      admittedTaskContracts: [{ id: '32', contract: 'Shared outcome operation.' }],
+    }),
     readTaskStatus: async () => ({ path: '.pipeline/task-status.json', tasks: [{ id: '32', status: 'in_progress' }] }),
   };
 }
@@ -97,9 +154,21 @@ describe('applyBuildReviewOutcome', () => {
   // Covers: task:9, task:11, task:13, task:15
   it('fences partial recovery to one cleared, freshly resolved, unchanged healthy batch', () => {
     const batch = {
-      batchId: 'lap-1', feature: 'outcome', aggregateDigest: 'digest-1', treeHash: 'tree-1', stoppedSourceIds: ['A', 'B'],
+      batchId: 'lap-1',
+      feature: 'outcome',
+      aggregateDigest: 'digest-1',
+      treeHash: 'tree-1',
+      stoppedSourceIds: ['A', 'B'],
     };
-    const permitted = { batch, clearance: { batchId: 'lap-1', feature: 'outcome' }, feature: 'outcome', aggregateDigest: 'digest-1', treeHash: 'tree-1', resolvedSourceIds: new Set(['A']), mechanical: 'healthy' as const };
+    const permitted = {
+      batch,
+      clearance: { batchId: 'lap-1', feature: 'outcome' },
+      feature: 'outcome',
+      aggregateDigest: 'digest-1',
+      treeHash: 'tree-1',
+      resolvedSourceIds: new Set(['A']),
+      mechanical: 'healthy' as const,
+    };
     expect(authorizeBuildReviewPartialResume(permitted)).toMatchObject({ ok: true });
     for (const change of [
       { clearance: undefined },
@@ -109,35 +178,57 @@ describe('applyBuildReviewOutcome', () => {
       { aggregateDigest: 'changed-plan' },
       { treeHash: 'changed-tree' },
       { mechanical: 'retry' as const },
-    ]) expect(authorizeBuildReviewPartialResume({ ...permitted, ...change })).toMatchObject({ ok: false });
+    ])
+      expect(authorizeBuildReviewPartialResume({ ...permitted, ...change })).toMatchObject({ ok: false });
   });
 
   // Covers: task:10, task:12, task:14
   it('selects and retains only the authorized ready order, leaving blockers for a later lap', () => {
     const authorization = authorizeBuildReviewPartialResume({
-      batch: { batchId: 'lap-2', feature: 'outcome', aggregateDigest: 'digest-2', treeHash: 'tree-2', stoppedSourceIds: ['A'] },
-      clearance: { batchId: 'lap-2', feature: 'outcome' }, feature: 'outcome', aggregateDigest: 'digest-2', treeHash: 'tree-2',
-      resolvedSourceIds: new Set(['A']), mechanical: 'healthy',
+      batch: {
+        batchId: 'lap-2',
+        feature: 'outcome',
+        aggregateDigest: 'digest-2',
+        treeHash: 'tree-2',
+        stoppedSourceIds: ['A'],
+      },
+      clearance: { batchId: 'lap-2', feature: 'outcome' },
+      feature: 'outcome',
+      aggregateDigest: 'digest-2',
+      treeHash: 'tree-2',
+      resolvedSourceIds: new Set(['A']),
+      mechanical: 'healthy',
     });
     const selection = selectAuthorizedBuildReviewActions({
-      actions: [{ caseRef: 'X', requiresCases: ['A'] }, { caseRef: 'Y', requiresCases: ['B'] }],
-      knownCaseRefs: new Set(['A', 'B', 'X', 'Y']), resolvedCaseRefs: new Set(['A']), authorization,
+      actions: [
+        { caseRef: 'X', requiresCases: ['A'] },
+        { caseRef: 'Y', requiresCases: ['B'] },
+      ],
+      knownCaseRefs: new Set(['A', 'B', 'X', 'Y']),
+      resolvedCaseRefs: new Set(['A']),
+      authorization,
     });
     expect(selection).toEqual({
-      readyCaseRefs: ['X'], held: [{ caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['B'] }],
+      readyCaseRefs: ['X'],
+      held: [{ caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['B'] }],
     });
-    expect(selectAuthorizedBuildReviewActions({
-      actions: [{ caseRef: 'X', requiresCases: ['A'] }], knownCaseRefs: new Set(['A', 'X']), resolvedCaseRefs: new Set(['A']),
-      authorization: { ok: false, reason: 'stale' },
-    })).toEqual({ readyCaseRefs: [], held: [] });
+    expect(
+      selectAuthorizedBuildReviewActions({
+        actions: [{ caseRef: 'X', requiresCases: ['A'] }],
+        knownCaseRefs: new Set(['A', 'X']),
+        resolvedCaseRefs: new Set(['A']),
+        authorization: { ok: false, reason: 'stale' },
+      }),
+    ).toEqual({ readyCaseRefs: [], held: [] });
   });
   it('admits one validated repair through exactly one adjudicator', async () => {
     const projectRoot = await root();
     const judge = vi.fn(async () => actionJudgement());
     const input = coordinatorInput(projectRoot, judge);
 
-    await expect(applyBuildReviewOutcome({ recordedAggregate: aggregate, adjudication: input }))
-      .resolves.toMatchObject({ kind: 'repair', lapId: aggregate.lapId, caseIds: ['case-outcome'], remainingInfrastructure: false });
+    await expect(applyBuildReviewOutcome({ recordedAggregate: aggregate, adjudication: input })).resolves.toMatchObject(
+      { kind: 'repair', lapId: aggregate.lapId, caseIds: ['case-outcome'], remainingInfrastructure: false },
+    );
     expect(judge).toHaveBeenCalledTimes(1);
   });
 
@@ -146,9 +237,16 @@ describe('applyBuildReviewOutcome', () => {
     const judge = vi.fn(async () => actionJudgement());
     const charge = vi.fn();
 
-    await expect(applyBuildReviewOutcome({ recordedAggregate: { results: {} },
-      adjudication: { ...coordinatorInput(projectRoot, judge), chargeEffect: charge },
-    })).resolves.toMatchObject({ kind: 'infrastructure', status: 'halt', reason: 'build-review aggregate is not a complete settled lap' });
+    await expect(
+      applyBuildReviewOutcome({
+        recordedAggregate: { results: {} },
+        adjudication: { ...coordinatorInput(projectRoot, judge), chargeEffect: charge },
+      }),
+    ).resolves.toMatchObject({
+      kind: 'infrastructure',
+      status: 'halt',
+      reason: 'build-review aggregate is not a complete settled lap',
+    });
     expect(judge).not.toHaveBeenCalled();
     expect(charge).not.toHaveBeenCalled();
   });
@@ -158,11 +256,13 @@ describe('applyBuildReviewOutcome', () => {
     const judge = vi.fn(async () => escalationJudgement());
     const charge = vi.fn();
 
-    const outcome = await applyBuildReviewOutcome({ recordedAggregate: aggregate,
+    const outcome = await applyBuildReviewOutcome({
+      recordedAggregate: aggregate,
       adjudication: { ...coordinatorInput(projectRoot, judge), chargeEffect: charge },
     });
     expect(outcome).toMatchObject({
-      kind: 'decision-stop', lapId: aggregate.lapId,
+      kind: 'decision-stop',
+      lapId: aggregate.lapId,
       stops: [{ caseId: 'case-outcome', owner: 'plan' }],
       remainingInfrastructure: false,
     });
@@ -175,7 +275,10 @@ describe('applyBuildReviewOutcome', () => {
     const judge = vi.fn(async () => actionJudgement());
     const input = {
       recordedAggregate: aggregate,
-      adjudication: { ...coordinatorInput(projectRoot, judge), operatorResolvedFindingIds: new Set([source.findingId]) },
+      adjudication: {
+        ...coordinatorInput(projectRoot, judge),
+        operatorResolvedFindingIds: new Set([source.findingId]),
+      },
     };
 
     await expect(applyBuildReviewOutcome(input)).resolves.toMatchObject({ kind: 'settled', lapId: aggregate.lapId });
@@ -192,19 +295,26 @@ describe('applyBuildReviewOutcome', () => {
       snapshotDigest: 'infrastructure-snapshot',
       results: {
         testQuality: {
-          kind: 'infrastructure-failure', rubric: 'testQuality', reason: 'provider-error', detail: 'review runner was unavailable',
+          kind: 'infrastructure-failure',
+          rubric: 'testQuality',
+          reason: 'provider-error',
+          detail: 'review runner was unavailable',
         },
       },
     });
 
-    await expect(applyBuildReviewOutcome({ recordedAggregate: infrastructureOnly,
-      adjudication: { ...coordinatorInput(projectRoot, judge), mechanical: 'retry', chargeEffect: charge },
-    })).resolves.toMatchObject({ kind: 'infrastructure', lapId: infrastructureOnly.lapId, status: 'retry' });
+    await expect(
+      applyBuildReviewOutcome({
+        recordedAggregate: infrastructureOnly,
+        adjudication: { ...coordinatorInput(projectRoot, judge), mechanical: 'retry', chargeEffect: charge },
+      }),
+    ).resolves.toMatchObject({ kind: 'infrastructure', lapId: infrastructureOnly.lapId, status: 'retry' });
 
     const settled = {
       recordedAggregate: aggregate,
       adjudication: {
-        ...coordinatorInput(projectRoot, judge), chargeEffect: charge,
+        ...coordinatorInput(projectRoot, judge),
+        chargeEffect: charge,
         operatorResolvedFindingIds: new Set([source.findingId]),
       },
     };
@@ -222,8 +332,12 @@ describe('applyBuildReviewOutcome', () => {
       snapshotDigest: 'complete-stop-snapshot',
       results: {
         testQuality: {
-          kind: 'judged', rubric: 'testQuality', lapId: 'complete-stop-lap' as never,
-          snapshotDigest: 'complete-stop-snapshot', contractVersion: 'v3', verdict: 'FAIL',
+          kind: 'judged',
+          rubric: 'testQuality',
+          lapId: 'complete-stop-lap' as never,
+          snapshotDigest: 'complete-stop-snapshot',
+          contractVersion: 'v3',
+          verdict: 'FAIL',
           findings: ['repeat-a', 'repeat-b', 'regression', 'exhausted'].map((summary, index) => ({
             concernKind: 'test-insensitive',
             summary,
@@ -243,9 +357,19 @@ describe('applyBuildReviewOutcome', () => {
     const sources = projectBuildReviewAggregateSources(completeAggregate)!;
     const sourceIds = sources.map(buildReviewAdjudicationSourceId);
     const store = new RemediationCaseStore(projectRoot, feature);
-    const record = (id: string, sourceId: string, resolution: 'open' | 'resolved', recurrenceOf?: readonly string[]) => ({
-      id, domain: 'build_review' as const, disposition: 'act' as const, priority: 'high' as const,
-      confidence: 'high' as const, rationale: `${id} is durable repeat evidence.`, resolution,
+    const record = (
+      id: string,
+      sourceId: string,
+      resolution: 'open' | 'resolved',
+      recurrenceOf?: readonly string[],
+    ) => ({
+      id,
+      domain: 'build_review' as const,
+      disposition: 'act' as const,
+      priority: 'high' as const,
+      confidence: 'high' as const,
+      rationale: `${id} is durable repeat evidence.`,
+      resolution,
       sources: [{ sourceId, outcome: 'acted' as const, recordedAt: '2026-12-27T00:00:00.000Z' }],
       effect: { id: `effect-${id}`, kind: 'action' as const, status: 'applied' as const, workOrderId: `order-${id}` },
       ...(recurrenceOf === undefined ? {} : { recurrenceOf }),
@@ -254,7 +378,9 @@ describe('applyBuildReviewOutcome', () => {
       value: undefined,
       // A v1 state proves the new halt scan preserves legacy readability.
       nextState: {
-        version: 'v1', feature, cases: [
+        version: 'v1',
+        feature,
+        cases: [
           record('case-repeat-a', sourceIds[0]!, 'open'),
           record('case-repeat-b', sourceIds[1]!, 'open'),
           record('case-regression', sourceIds[2]!, 'resolved'),
@@ -266,7 +392,10 @@ describe('applyBuildReviewOutcome', () => {
     }));
     expect(seeded.ok).toBe(true);
     await publishBuildReviewWorkOrder(projectRoot, {
-      version: 'v1', domain: 'build_review', feature, effectId: 'effect-case-repeat-a',
+      version: 'v1',
+      domain: 'build_review',
+      feature,
+      effectId: 'effect-case-repeat-a',
       cases: [
         { caseId: 'case-repeat-a', priority: 'high', tasks: [{ title: 'Prior repeat A' }] },
         { caseId: 'case-repeat-b', priority: 'high', tasks: [{ title: 'Prior repeat B' }] },
@@ -276,22 +405,42 @@ describe('applyBuildReviewOutcome', () => {
 
     const events: Extract<ConductorEvent, { type: 'remediation_semantic_repeat_halt' }>[] = [];
     const judgement: RemediationCaseJudgement = {
-      mode: 'case-v1', domain: 'build_review',
+      mode: 'case-v1',
+      domain: 'build_review',
       sourceOutcomes: sourceIds.map((sourceId, index) => ({
-        sourceId, outcome: 'acted' as const, caseRef: ['repeat-a', 'repeat-b', 'regression', 'exhausted'][index]!,
+        sourceId,
+        outcome: 'acted' as const,
+        caseRef: ['repeat-a', 'repeat-b', 'regression', 'exhausted'][index]!,
       })),
-      cases: [
-        ['repeat-a', 'case-repeat-a'],
-        ['repeat-b', 'case-repeat-b'],
-        ['regression', 'case-regression'],
-        ['exhausted', undefined],
-      ].map(([caseRef, existingCaseId]) => ({
-        caseRef, disposition: 'act' as const, priority: 'high' as const, confidence: 'high' as const,
+      cases: (
+        [
+          ['repeat-a', 'case-repeat-a'],
+          ['repeat-b', 'case-repeat-b'],
+          ['regression', 'case-regression'],
+          ['exhausted', undefined],
+        ] as const
+      ).map(([caseRef, existingCaseId]) => ({
+        caseRef,
+        disposition: 'act' as const,
+        priority: 'high' as const,
+        confidence: 'high' as const,
         rationale: `${caseRef} remains a live stop.`,
         ...(existingCaseId === undefined ? {} : { existingCaseId }),
-        ...(caseRef === 'regression' ? { reRaise: { kind: 'repeat' as const, reason: 'The resolved defect returned.' } } : {}),
-        effect: { kind: 'action' as const, route: 'build' as const, tasks: [{ title: `Repair ${caseRef}`, admittedTaskIds: ['32'] }] },
-      })),
+        ...(caseRef === 'regression'
+          ? { reRaise: { kind: 'repeat' as const, reason: 'The resolved defect returned.' } }
+          : {}),
+        effect: {
+          kind: 'action' as const,
+          route: 'build' as const,
+          tasks: [
+            {
+              title: `Repair ${caseRef}`,
+              admittedTaskIds: ['32'],
+              admissionRationale: 'Task 32 owns this repair.',
+            },
+          ],
+        },
+      })) satisfies readonly RemediationCaseRow[],
     };
     const outcome = await applyBuildReviewOutcome({
       recordedAggregate: completeAggregate,
@@ -305,7 +454,8 @@ describe('applyBuildReviewOutcome', () => {
     });
 
     expect(outcome).toMatchObject({
-      kind: 'infrastructure', status: 'halt',
+      kind: 'infrastructure',
+      status: 'halt',
       reason: expect.stringContaining('case-repeat-a'),
     });
     if (outcome.kind !== 'infrastructure') throw new Error('expected semantic halt');
@@ -331,28 +481,57 @@ describe('applyBuildReviewOutcome', () => {
     const seeded = await store.mutate(async () => ({
       value: undefined,
       nextState: {
-        version: 'v1', feature, cases: [{
-          id: 'case-sole-repeat', domain: 'build_review', disposition: 'act', priority: 'high', confidence: 'high',
-          rationale: 'The prior repair was attempted.', resolution: 'open',
-          sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-12-27T00:00:00.000Z' }],
-          effect: { id: 'effect-sole-repeat', kind: 'action', status: 'applied', workOrderId: 'order-sole-repeat' },
-        }],
+        version: 'v1',
+        feature,
+        cases: [
+          {
+            id: 'case-sole-repeat',
+            domain: 'build_review',
+            disposition: 'act',
+            priority: 'high',
+            confidence: 'high',
+            rationale: 'The prior repair was attempted.',
+            resolution: 'open',
+            sources: [{ sourceId, outcome: 'acted', recordedAt: '2026-12-27T00:00:00.000Z' }],
+            effect: { id: 'effect-sole-repeat', kind: 'action', status: 'applied', workOrderId: 'order-sole-repeat' },
+          },
+        ],
       } satisfies RemediationCaseStoreState,
     }));
     expect(seeded.ok).toBe(true);
     await publishBuildReviewWorkOrder(projectRoot, {
-      version: 'v1', domain: 'build_review', feature, effectId: 'effect-sole-repeat',
+      version: 'v1',
+      domain: 'build_review',
+      feature,
+      effectId: 'effect-sole-repeat',
       cases: [{ caseId: 'case-sole-repeat', priority: 'high', tasks: [{ title: 'Prior repair' }] }],
     });
     await markBuildReviewWorkOrderAttempted(projectRoot, feature);
     const soleRepeat: RemediationCaseJudgement = {
-      mode: 'case-v1', domain: 'build_review',
+      mode: 'case-v1',
+      domain: 'build_review',
       sourceOutcomes: [{ sourceId, outcome: 'acted', caseRef: 'sole-repeat' }],
-      cases: [{
-        caseRef: 'sole-repeat', existingCaseId: 'case-sole-repeat', disposition: 'act', priority: 'high', confidence: 'high',
-        rationale: 'No remaining repair is admitted.',
-        effect: { kind: 'action', route: 'build', tasks: [{ title: 'Already attempted repair', admittedTaskIds: ['32'] }] },
-      }],
+      cases: [
+        {
+          caseRef: 'sole-repeat',
+          existingCaseId: 'case-sole-repeat',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'No remaining repair is admitted.',
+          effect: {
+            kind: 'action',
+            route: 'build',
+            tasks: [
+              {
+                title: 'Already attempted repair',
+                admittedTaskIds: ['32'],
+                admissionRationale: 'Task 32 owns this repair.',
+              },
+            ],
+          },
+        },
+      ],
     };
 
     const outcome = await applyBuildReviewOutcome({
@@ -376,10 +555,14 @@ describe('pending build-review action projection', () => {
     ] as const;
 
     const afterA = projectBuildReviewPendingActions({
-      actions, knownCaseRefs: new Set(['A', 'B', 'X', 'Y']), resolvedCaseRefs: new Set(['A']),
+      actions,
+      knownCaseRefs: new Set(['A', 'B', 'X', 'Y']),
+      resolvedCaseRefs: new Set(['A']),
     });
     const afterB = projectBuildReviewPendingActions({
-      actions, knownCaseRefs: new Set(['A', 'B', 'X', 'Y']), resolvedCaseRefs: new Set(['B']),
+      actions,
+      knownCaseRefs: new Set(['A', 'B', 'X', 'Y']),
+      resolvedCaseRefs: new Set(['B']),
     });
 
     expect(afterA).toEqual({
@@ -393,58 +576,83 @@ describe('pending build-review action projection', () => {
         { caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['A'] },
       ],
     });
-    expect(formatBuildReviewResolutionForecasts({
-      actions, knownCaseRefs: new Set(['A', 'B', 'X', 'Y']),
-    })).toBe(
+    expect(
+      formatBuildReviewResolutionForecasts({
+        actions,
+        knownCaseRefs: new Set(['A', 'B', 'X', 'Y']),
+      }),
+    ).toBe(
       'resolution previews — resolving A: ready for BUILD: X; held: Y (waiting-prerequisite: B); resolving B: ready for BUILD: none; held: X (waiting-prerequisite: A), Y (waiting-prerequisite: A)',
     );
   });
 
   it('holds unknown prerequisites and distinguishes no remaining work from waiting', () => {
-    expect(projectBuildReviewPendingActions({
-      actions: [{ caseRef: 'uncertain', requiresCases: 'unknown' }],
-      knownCaseRefs: new Set(['uncertain']), resolvedCaseRefs: new Set(),
-    })).toEqual({
-      readyCaseRefs: [], held: [{ caseRef: 'uncertain', reason: 'unknown-prerequisites', prerequisites: [] }],
+    expect(
+      projectBuildReviewPendingActions({
+        actions: [{ caseRef: 'uncertain', requiresCases: 'unknown' }],
+        knownCaseRefs: new Set(['uncertain']),
+        resolvedCaseRefs: new Set(),
+      }),
+    ).toEqual({
+      readyCaseRefs: [],
+      held: [{ caseRef: 'uncertain', reason: 'unknown-prerequisites', prerequisites: [] }],
     });
-    expect(formatBuildReviewPendingActionPreview(projectBuildReviewPendingActions({
-      actions: [], knownCaseRefs: new Set(), resolvedCaseRefs: new Set(),
-    }))).toBe('no repair remains; BUILD will not start');
+    expect(
+      formatBuildReviewPendingActionPreview(
+        projectBuildReviewPendingActions({
+          actions: [],
+          knownCaseRefs: new Set(),
+          resolvedCaseRefs: new Set(),
+        }),
+      ),
+    ).toBe('no repair remains; BUILD will not start');
   });
 });
 
 describe('describeBuildReviewScopeIncompleteFaults', () => {
   it('renders every indeterminate candidate with its rubric, source location, display, and missing evidence', () => {
-    const faults = [{
-      rubric: 'testQuality' as const,
-      reason: 'scope-incomplete' as const,
-      detail: 'scope evidence is incomplete',
-      candidates: [
-        {
-          candidateId: 'candidate:setup', status: 'indeterminate' as const,
-          sourceRegion: {
-            path: 'test/example.test.ts', startLine: 2, endLine: 3,
-            contentHash: 'sha256:setup', display: 'example setup',
+    const faults = [
+      {
+        rubric: 'testQuality' as const,
+        reason: 'scope-incomplete' as const,
+        detail: 'scope evidence is incomplete',
+        candidates: [
+          {
+            candidateId: 'candidate:setup',
+            status: 'indeterminate' as const,
+            sourceRegion: {
+              path: 'test/example.test.ts',
+              startLine: 2,
+              endLine: 3,
+              contentHash: 'sha256:setup',
+              display: 'example setup',
+            },
+            obligationReferences: ['story:S6.2'],
+            missingEvidenceReason: 'the pinned binding is incomplete',
           },
-          obligationReferences: ['story:S6.2'],
-          missingEvidenceReason: 'the pinned binding is incomplete',
-        },
-        {
-          candidateId: 'candidate:assertion', status: 'indeterminate' as const,
-          sourceRegion: {
-            path: 'test/example.test.ts', startLine: 7, endLine: 9,
-            contentHash: 'sha256:assertion', display: 'example assertion',
+          {
+            candidateId: 'candidate:assertion',
+            status: 'indeterminate' as const,
+            sourceRegion: {
+              path: 'test/example.test.ts',
+              startLine: 7,
+              endLine: 9,
+              contentHash: 'sha256:assertion',
+              display: 'example assertion',
+            },
+            obligationReferences: ['story:S6.3'],
+            missingEvidenceReason: 'the source region could not be read',
           },
-          obligationReferences: ['story:S6.3'],
-          missingEvidenceReason: 'the source region could not be read',
-        },
-      ],
-    }];
+        ],
+      },
+    ];
 
-    expect(describeBuildReviewScopeIncompleteFaults(faults)).toBe([
-      'scope-incomplete testQuality test/example.test.ts:2-3 (example setup): the pinned binding is incomplete',
-      'scope-incomplete testQuality test/example.test.ts:7-9 (example assertion): the source region could not be read',
-    ].join('\n'));
+    expect(describeBuildReviewScopeIncompleteFaults(faults)).toBe(
+      [
+        'scope-incomplete testQuality test/example.test.ts:2-3 (example setup): the pinned binding is incomplete',
+        'scope-incomplete testQuality test/example.test.ts:7-9 (example assertion): the source region could not be read',
+      ].join('\n'),
+    );
   });
 
   it('returns no lines when no scope faults are present', () => {

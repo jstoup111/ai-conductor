@@ -49,7 +49,9 @@ afterEach(async () => {
 
 describe('halt clear CLI', () => {
   it('extracts only a complete build-review batch scope from the engine halt', () => {
-    expect(scopedBuildReviewBatchFromHalt('semantic remediation case repeat A; build-review batch batch-1 child 2; resolve')).toEqual({ batchId: 'batch-1', batchChild: 2 });
+    expect(
+      scopedBuildReviewBatchFromHalt('semantic remediation case repeat A; build-review batch batch-1 child 2; resolve'),
+    ).toEqual({ batchId: 'batch-1', batchChild: 2 });
     expect(scopedBuildReviewBatchFromHalt('ordinary halt')).toBeUndefined();
     expect(scopedBuildReviewBatchFromHalt('build-review batch batch-1 child not-a-number')).toBeUndefined();
   });
@@ -64,14 +66,30 @@ describe('halt clear CLI', () => {
     await mkdir(join(worktree, '.pipeline', 'children', '2'), { recursive: true });
     await writeFile(join(worktree, '.pipeline', 'children', '2', 'conduct-state.json'), '{"last_step":"build"}\n');
     const command = detectHaltClearCommand([
-      'node', 'ai-conductor', 'halt', 'clear', '--feature', slug, '--rationale', 'resolved case-a',
+      'node',
+      'ai-conductor',
+      'halt',
+      'clear',
+      '--feature',
+      slug,
+      '--rationale',
+      'resolved case-a',
     ]);
 
-    await expect(dispatchHaltClearCommand(command!, {
-      cwd: root, resolveMainRoot: async () => root, resolveOperator: () => 'op', isInteractive: () => true, print: () => {},
-    })).resolves.toBe(0);
+    await expect(
+      dispatchHaltClearCommand(command!, {
+        cwd: root,
+        resolveMainRoot: async () => root,
+        resolveOperator: () => 'op',
+        isInteractive: () => true,
+        print: () => {},
+      }),
+    ).resolves.toBe(0);
 
-    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
     expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'lap-a', batchChild: 2, feature: slug });
   });
   // Covers: S6.1

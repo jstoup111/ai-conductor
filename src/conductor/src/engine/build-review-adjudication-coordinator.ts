@@ -1015,9 +1015,13 @@ export async function coordinateBuildReviewAdjudication(
           .filter((source) => acceptedSourceIds.has(source.sourceId) && source.outcome !== 'carried')
           .filter((source) => !record.operatorAcceptance?.origins.some((origin) => origin.sourceId === source.sourceId))
           .map((source) => ({ sourceId: source.sourceId, lapId: input.aggregate.lapId }));
-        const withOrigins = origins.length === 0
-          ? record
-          : { ...record, operatorAcceptance: { origins: [...(record.operatorAcceptance?.origins ?? []), ...origins] } };
+        const withOrigins =
+          origins.length === 0
+            ? record
+            : {
+                ...record,
+                operatorAcceptance: { origins: [...(record.operatorAcceptance?.origins ?? []), ...origins] },
+              };
         return retiresOpenBuildReviewCase(withOrigins, {
           liveSourceIds: retainScopeEmptySources(new Set(sources.map(buildReviewAdjudicationSourceId))),
           effectiveAcceptedSourceIds: acceptedSourceIds,
@@ -1050,8 +1054,12 @@ export async function coordinateBuildReviewAdjudication(
       const batch = `build-review batch ${input.aggregate.lapId}${input.child === undefined ? '' : ` child ${input.child}`}`;
       const actions = admitted.flatMap((proposed) =>
         proposed.case.existingCaseId === undefined &&
-        proposed.case.disposition === 'act' && proposed.case.effect.kind === 'action'
-          ? proposed.case.effect.tasks.map((task) => ({ caseRef: proposed.case.caseRef, requiresCases: task.requiresCases }))
+        proposed.case.disposition === 'act' &&
+        proposed.case.effect.kind === 'action'
+          ? proposed.case.effect.tasks.map((task) => ({
+              caseRef: proposed.case.caseRef,
+              requiresCases: task.requiresCases,
+            }))
           : [],
       );
       const preview = formatBuildReviewResolutionForecasts({
@@ -1098,7 +1106,8 @@ export async function coordinateBuildReviewAdjudication(
     } catch {
       return fail('operator disposition state is unavailable');
     }
-    if (!(await settleAcceptedBeforeHalt(latest))) return fail('case store unavailable while settling accepted sources');
+    if (!(await settleAcceptedBeforeHalt(latest)))
+      return fail('case store unavailable while settling accepted sources');
     if (allOperatorResolved(latest)) {
       return finalize({
         tasksByCaseId: new Map(),
@@ -1936,10 +1945,10 @@ export async function coordinateBuildReviewAdjudication(
       },
     }));
     if (!batch.ok) return failStore('case store', batch);
-    return failUnlessAccepted(
-      preReservationStops.map((stop) => stop.detail).join('\n'),
-      { settleAbsentAttempted: false, caseSourceIds: preReservationStops.map((stop) => stop.sourceIds) },
-    );
+    return failUnlessAccepted(preReservationStops.map((stop) => stop.detail).join('\n'), {
+      settleAbsentAttempted: false,
+      caseSourceIds: preReservationStops.map((stop) => stop.sourceIds),
+    });
   }
   const recordedAt = new Date().toISOString();
   const generateId = input.generateId ?? randomUUID;
@@ -1995,10 +2004,10 @@ export async function coordinateBuildReviewAdjudication(
         'residual-gap',
       );
       if (limitFailure) return limitFailure;
-      return failUnlessAccepted(
-        preReservationStops.map((stop) => stop.detail).join('\n'),
-        { settleAbsentAttempted: false, caseSourceIds: preReservationStops.map((stop) => stop.sourceIds) },
-      );
+      return failUnlessAccepted(preReservationStops.map((stop) => stop.detail).join('\n'), {
+        settleAbsentAttempted: false,
+        caseSourceIds: preReservationStops.map((stop) => stop.sourceIds),
+      });
     }
     if (reconciled.reason === 'refutation-repeat') {
       const repeatedCaseId = admitted.find((proposed) => proposed.case.disposition === 'refute')?.case.existingCaseId;

@@ -1,5 +1,10 @@
 import type { BuildReviewWorkOrderCase } from './build-review-work-order.js';
-import { hasReservedOrFailedRemediationEffect, isBuildEligibleActionCase, isBuildReviewDecisionStop, isOpenRemediationCase } from './remediation-case-effects.js';
+import {
+  hasReservedOrFailedRemediationEffect,
+  isBuildEligibleActionCase,
+  isBuildReviewDecisionStop,
+  isOpenRemediationCase,
+} from './remediation-case-effects.js';
 import type { RemediationCaseJudgement } from './remediation-case-artifact.js';
 import type { ValidateRemediationCaseGraphResult } from './remediation-case-validator.js';
 import { currentBuildReviewSourceLinks, type RemediationCaseRecord } from './remediation-case-store.js';
@@ -49,11 +54,18 @@ export function authorizeBuildReviewPartialResume(input: {
   readonly treeHash: string;
   readonly resolvedSourceIds: ReadonlySet<string>;
   readonly mechanical: BuildReviewMechanicalState;
-}): { readonly ok: true; readonly resolvedSourceIds: ReadonlySet<string> } | { readonly ok: false; readonly reason: string } {
+}):
+  | { readonly ok: true; readonly resolvedSourceIds: ReadonlySet<string> }
+  | { readonly ok: false; readonly reason: string } {
   if (input.mechanical !== 'healthy') return { ok: false, reason: 'review infrastructure remains authoritative' };
   if (!input.clearance) return { ok: false, reason: 'no batch-scoped halt clearance is present' };
-  if (input.clearance.batchId !== input.batch.batchId || input.clearance.feature !== input.batch.feature ||
-      input.clearance.feature !== input.feature || input.clearance.child !== input.batch.child || input.child !== input.batch.child)
+  if (
+    input.clearance.batchId !== input.batch.batchId ||
+    input.clearance.feature !== input.batch.feature ||
+    input.clearance.feature !== input.feature ||
+    input.clearance.child !== input.batch.child ||
+    input.child !== input.batch.child
+  )
     return { ok: false, reason: 'halt clearance does not match the pending build-review batch scope' };
   if (input.aggregateDigest !== input.batch.aggregateDigest || input.treeHash !== input.batch.treeHash)
     return { ok: false, reason: 'pending build-review batch evidence is stale' };
@@ -95,9 +107,11 @@ export function projectBuildReviewPendingActions(input: {
   // Unknown independence is contagious for a partial resume.  A dependent
   // action cannot become ready merely because the preview is simulating the
   // unknown row's resolution: that would turn absent evidence into authority.
-  const uncertain = new Set(input.actions
-    .filter((action) => action.requiresCases === undefined || action.requiresCases === 'unknown')
-    .map((action) => action.caseRef));
+  const uncertain = new Set(
+    input.actions
+      .filter((action) => action.requiresCases === undefined || action.requiresCases === 'unknown')
+      .map((action) => action.caseRef),
+  );
   let changed = true;
   while (changed) {
     changed = false;
@@ -145,11 +159,15 @@ function formatBuildReviewPendingActionProjection(projection: BuildReviewPending
   if (projection.readyCaseRefs.length === 0 && projection.held.length === 0)
     return 'no repair remains; BUILD will not start';
   const ready = projection.readyCaseRefs.length === 0 ? 'none' : projection.readyCaseRefs.join(', ');
-  const held = projection.held.length === 0
-    ? 'none'
-    : projection.held.map((row) =>
-      `${row.caseRef} (${row.reason}${row.prerequisites.length === 0 ? '' : `: ${row.prerequisites.join(', ')}`})`,
-    ).join(', ');
+  const held =
+    projection.held.length === 0
+      ? 'none'
+      : projection.held
+          .map(
+            (row) =>
+              `${row.caseRef} (${row.reason}${row.prerequisites.length === 0 ? '' : `: ${row.prerequisites.join(', ')}`})`,
+          )
+          .join(', ');
   return `ready for BUILD: ${ready}; held: ${held}`;
 }
 
@@ -161,23 +179,30 @@ export function formatBuildReviewResolutionForecasts(input: {
   readonly actions: readonly BuildReviewPendingAction[];
   readonly knownCaseRefs: ReadonlySet<string>;
 }): string {
-  const blockers = [...new Set(input.actions.flatMap((action) =>
-    Array.isArray(action.requiresCases) ? action.requiresCases : [],
-  ))].sort((left, right) => left.localeCompare(right));
+  const blockers = [
+    ...new Set(input.actions.flatMap((action) => (Array.isArray(action.requiresCases) ? action.requiresCases : []))),
+  ].sort((left, right) => left.localeCompare(right));
   if (blockers.length === 0) {
-    return formatBuildReviewPendingActionPreview(projectBuildReviewPendingActions({
-      actions: input.actions,
-      knownCaseRefs: input.knownCaseRefs,
-      resolvedCaseRefs: new Set(),
-    }));
+    return formatBuildReviewPendingActionPreview(
+      projectBuildReviewPendingActions({
+        actions: input.actions,
+        knownCaseRefs: input.knownCaseRefs,
+        resolvedCaseRefs: new Set(),
+      }),
+    );
   }
-  return `resolution previews — ${blockers.map((caseRef) =>
-    `resolving ${caseRef}: ${formatBuildReviewPendingActionProjection(projectBuildReviewPendingActions({
-      actions: input.actions,
-      knownCaseRefs: input.knownCaseRefs,
-      resolvedCaseRefs: new Set([caseRef]),
-    }))}`,
-  ).join('; ')}`;
+  return `resolution previews — ${blockers
+    .map(
+      (caseRef) =>
+        `resolving ${caseRef}: ${formatBuildReviewPendingActionProjection(
+          projectBuildReviewPendingActions({
+            actions: input.actions,
+            knownCaseRefs: input.knownCaseRefs,
+            resolvedCaseRefs: new Set([caseRef]),
+          }),
+        )}`,
+    )
+    .join('; ')}`;
 }
 
 /** The only routes a post-join review is allowed to publish. */
@@ -218,8 +243,11 @@ export function authorizeBuildReviewRemediationActionEffects(input: {
   readonly validation: ValidateRemediationCaseGraphResult;
 }): readonly string[] {
   if (!input.validation.ok) return [];
-  if (input.judgement.mode === 'case-v2' &&
-    (input.judgement.consistency.verdict === 'blocked' || input.judgement.cases.some((caseRow) => caseRow.disposition === 'escalate'))) {
+  if (
+    input.judgement.mode === 'case-v2' &&
+    (input.judgement.consistency.verdict === 'blocked' ||
+      input.judgement.cases.some((caseRow) => caseRow.disposition === 'escalate'))
+  ) {
     return [];
   }
   return input.validation.graph.cases
@@ -228,8 +256,10 @@ export function authorizeBuildReviewRemediationActionEffects(input: {
 }
 
 function hasUnfinishedEffect(record: RemediationCaseRecord): boolean {
-  return (isOpenRemediationCase(record) && record.effect.kind !== 'none' && record.effect.status !== 'applied')
-    || (record.disposition === 'refute' && hasReservedOrFailedRemediationEffect(record));
+  return (
+    (isOpenRemediationCase(record) && record.effect.kind !== 'none' && record.effect.status !== 'applied') ||
+    (record.disposition === 'refute' && hasReservedOrFailedRemediationEffect(record))
+  );
 }
 
 function currentSourceCoverageIsConsistent(
@@ -261,17 +291,24 @@ export function reduceBuildReviewAdjudication(input: {
   readonly mechanical: BuildReviewMechanicalState;
 }): BuildReviewAdjudicationTransition {
   if (!currentSourceCoverageIsConsistent(input.currentSourceIds, input.cases)) {
-    return { route: 'halt', remainingMechanical: input.mechanical !== 'healthy', reason: 'current remediation source coverage is incomplete or contradictory' };
+    return {
+      route: 'halt',
+      remainingMechanical: input.mechanical !== 'healthy',
+      reason: 'current remediation source coverage is incomplete or contradictory',
+    };
   }
   // A failed action can be resolved by an operator only while its source is
   // still live. Name that case and its exact scoped command before the generic
   // unfinished-effect branch so the coordinator does not discard the
   // actionable identity that clean-PASS settlement retains.
   // ai-conductor:session-command-context=operator-only
-  const failedActionWithCurrentSource = input.cases.find((record) =>
-    record.disposition === 'act' && record.resolution === 'open' &&
-    record.effect.kind === 'action' && record.effect.status === 'failed' &&
-    record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)),
+  const failedActionWithCurrentSource = input.cases.find(
+    (record) =>
+      record.disposition === 'act' &&
+      record.resolution === 'open' &&
+      record.effect.kind === 'action' &&
+      record.effect.status === 'failed' &&
+      record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)),
   );
   if (failedActionWithCurrentSource) {
     return {
@@ -288,20 +325,29 @@ export function reduceBuildReviewAdjudication(input: {
     return {
       route: 'halt',
       remainingMechanical: input.mechanical !== 'healthy',
-      reason: open === undefined
-        ? 'remediation effect is not finalized'
-        : `remediation effect is not finalized for case ${open.id}; resolve with ${formatBuildReviewResolveCaseCommand({ feature: input.feature, child: input.child, caseId: open.id })}`,
+      reason:
+        open === undefined
+          ? 'remediation effect is not finalized'
+          : `remediation effect is not finalized for case ${open.id}; resolve with ${formatBuildReviewResolveCaseCommand({ feature: input.feature, child: input.child, caseId: open.id })}`,
     };
   }
   // /ai-conductor:session-command-context
-  const currentDecisionOwners = [...new Set(input.cases
-    .filter(isBuildReviewDecisionStop)
-    .filter((record) => record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)))
-    .map((record) => record.escalation?.owner)
-    .filter((owner): owner is 'product' | 'plan' | 'architecture' => owner !== undefined))];
+  const currentDecisionOwners = [
+    ...new Set(
+      input.cases
+        .filter(isBuildReviewDecisionStop)
+        .filter((record) => record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)))
+        .map((record) => record.escalation?.owner)
+        .filter((owner): owner is 'product' | 'plan' | 'architecture' => owner !== undefined),
+    ),
+  ];
   const consistencyStop = input.cases
     .filter(isBuildReviewDecisionStop)
-    .find((record) => record.consistencyStop !== undefined && record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)));
+    .find(
+      (record) =>
+        record.consistencyStop !== undefined &&
+        record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)),
+    );
   if (consistencyStop?.consistencyStop) {
     return {
       route: 'halt',
@@ -316,13 +362,20 @@ export function reduceBuildReviewAdjudication(input: {
       reason: `${currentDecisionOwners.join(', ')} decision is required for current remediation sources`,
     };
   }
-  if (input.cases.some((record) =>
-    isBuildEligibleActionCase(record) && record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)),
-  )) {
+  if (
+    input.cases.some(
+      (record) =>
+        isBuildEligibleActionCase(record) &&
+        record.sources.some((source) => input.currentSourceIds.includes(source.sourceId)),
+    )
+  ) {
     return {
       route: 'build',
       remainingMechanical: input.mechanical !== 'healthy',
-      reason: input.mechanical === 'healthy' ? 'applied action effect' : 'applied action effect with retained coverage blocker',
+      reason:
+        input.mechanical === 'healthy'
+          ? 'applied action effect'
+          : 'applied action effect with retained coverage blocker',
     };
   }
   // An open applied action that covers no current source is not benign
@@ -344,24 +397,29 @@ export function reduceBuildReviewAdjudication(input: {
   if (input.mechanical === 'retry') {
     return { route: 'mechanical-retry', remainingMechanical: true, reason: 'build-review coverage retry is pending' };
   }
-  return { route: 'pass', remainingMechanical: false, reason: 'all current findings have finalized non-action outcomes' };
+  return {
+    route: 'pass',
+    remainingMechanical: false,
+    reason: 'all current findings have finalized non-action outcomes',
+  };
 }
 
 /** Deterministic work-order ordering shared by action execution and rendering. */
 export function orderBuildReviewActionCases(cases: readonly BuildReviewWorkOrderCase[]): BuildReviewWorkOrderCase[] {
   const priority = { critical: 0, high: 1, medium: 2, low: 3 } as const;
-  return [...cases].sort((left, right) =>
-    priority[left.priority] - priority[right.priority] || left.caseId.localeCompare(right.caseId),
+  return [...cases].sort(
+    (left, right) => priority[left.priority] - priority[right.priority] || left.caseId.localeCompare(right.caseId),
   );
 }
 
 /** Render source-to-case state without mutating the raw aggregate artifact. */
 export function renderBuildReviewAdjudicationTrace(cases: readonly RemediationCaseRecord[]): string {
-  return cases.map((record) => {
-    const sources = record.sources.map((source) => source.sourceId).join(', ');
-    const effect = record.effect.kind === 'none'
-      ? 'none'
-      : `${record.effect.kind}:${record.effect.status}:${record.effect.id}`;
-    return `${record.id} [${record.disposition}/${record.resolution}] sources: ${sources}; effect: ${effect}`;
-  }).join('\n');
+  return cases
+    .map((record) => {
+      const sources = record.sources.map((source) => source.sourceId).join(', ');
+      const effect =
+        record.effect.kind === 'none' ? 'none' : `${record.effect.kind}:${record.effect.status}:${record.effect.id}`;
+      return `${record.id} [${record.disposition}/${record.resolution}] sources: ${sources}; effect: ${effect}`;
+    })
+    .join('\n');
 }

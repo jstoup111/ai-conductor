@@ -1777,7 +1777,16 @@ function parseV3State(value: Record<string, unknown>): ParsedState {
 function parseV4State(value: Record<string, unknown>): ParsedState {
   if (
     !exactKeys(value, ['version', 'feature', 'cases', 'prdWideningCases', 'asBuiltCases', 'suppressions', 'outbox']) &&
-    !exactKeys(value, ['version', 'feature', 'cases', 'prdWideningCases', 'asBuiltCases', 'suppressions', 'outbox', 'pendingBuildReviewBatch'])
+    !exactKeys(value, [
+      'version',
+      'feature',
+      'cases',
+      'prdWideningCases',
+      'asBuiltCases',
+      'suppressions',
+      'outbox',
+      'pendingBuildReviewBatch',
+    ])
   ) {
     return { ok: false, reason: 'malformed-state' };
   }
@@ -1788,9 +1797,17 @@ function parseV4State(value: Record<string, unknown>): ParsedState {
   const suppressions = parseSuppressions(value.suppressions);
   const outbox = parseOutbox(value.outbox);
   const pending = value.pendingBuildReviewBatch;
-  if (pending !== undefined && (!isRecord(pending) || !boundedString(pending.id) || !boundedString(pending.feature) ||
-    !boundedString(pending.lapId) || !boundedString(pending.aggregateDigest) || !boundedString(pending.treeHash) ||
-    !Array.isArray(pending.caseIds) || !pending.caseIds.every((id) => boundedString(id)))) {
+  if (
+    pending !== undefined &&
+    (!isRecord(pending) ||
+      !boundedString(pending.id) ||
+      !boundedString(pending.feature) ||
+      !boundedString(pending.lapId) ||
+      !boundedString(pending.aggregateDigest) ||
+      !boundedString(pending.treeHash) ||
+      !Array.isArray(pending.caseIds) ||
+      !pending.caseIds.every((id) => boundedString(id)))
+  ) {
     return { ok: false, reason: 'malformed-state' };
   }
   if (!feature || !cases.ok || !prdWideningCases || !asBuiltCases.ok || !suppressions || !outbox) {
@@ -1807,7 +1824,9 @@ function parseV4State(value: Record<string, unknown>): ParsedState {
       asBuiltCases: selectAsBuiltRemediationCases(records),
       suppressions,
       outbox,
-      ...(pending === undefined ? {} : { pendingBuildReviewBatch: pending as RemediationCaseStoreV4State['pendingBuildReviewBatch'] }),
+      ...(pending === undefined
+        ? {}
+        : { pendingBuildReviewBatch: pending as RemediationCaseStoreV4State['pendingBuildReviewBatch'] }),
     },
   };
 }
