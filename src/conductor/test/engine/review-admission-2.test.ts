@@ -11,7 +11,12 @@ import { makeFeatureRunnerDeps } from '../../src/engine/daemon-deps.js';
 import type { FeatureWorktree } from '../../src/engine/daemon-runner.js';
 import { KICKBACK_LEDGER_PATH } from '../../src/engine/kickback-ledger.js';
 import { PRD_AUDIT_HISTORY_PATH } from '../../src/engine/prd-audit-history.js';
-import { readReviewAdmission, reviewAdmissionRefFor } from '../../src/engine/review-admission.js';
+import {
+  readReviewAdmission,
+  reviewAdmissionRefFor,
+  seedFirstUseReviewAdmission,
+  writeReviewAdmission,
+} from '../../src/engine/review-admission.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 import type { ConductState } from '../../src/types/index.js';
 
@@ -23,6 +28,23 @@ const git = (cwd: string, args: string[]) => execFileAsync('git', args, { cwd })
 type ConductorInternals = {
   initializeRunState(state: ConductState): Promise<boolean>;
 };
+
+function dispatchWithState(worktree: FeatureWorktree, state: ConductState): Promise<boolean> {
+  const runner: StepRunner = { run: async () => ({ success: true }) };
+  const conductor = new Conductor({
+    projectRoot: worktree.path,
+    stateFilePath: join(worktree.path, '.pipeline', 'conduct-state.json'),
+    stepRunner: runner,
+    events: new ConductorEventEmitter(),
+    featureSlug: slug,
+    reviewAdmissionCreation: worktree.reviewAdmissionCreation,
+  });
+  return (conductor as unknown as ConductorInternals).initializeRunState(state);
+}
+
+async function durableState(worktree: FeatureWorktree): Promise<ConductState> {
+  return JSON.parse(await readFile(join(worktree.path, '.pipeline', 'conduct-state.json'), 'utf8')) as ConductState;
+}
 
 function firstDispatch(worktree: FeatureWorktree): Promise<boolean> {
   const runner: StepRunner = { run: async () => ({ success: true }) };
@@ -98,6 +120,49 @@ describe('proven first-use review admission', () => {
       prd_audit: { generation: 1, expected: { history: { kind: 'absent' } } },
       architecture_review_as_built: { generation: 1, expected: { findings: { kind: 'absent' } } },
     });
+  });
+
+  it('keeps proven creation durable across a failed first dispatch so a reused worktree still seeds before starting', async () => {
+    const { root } = await createRepository();
+    const worktree = await featureDeps(root).createWorktree(slug);
+    expect(worktree.reviewAdmissionCreation).toBe('created');
+    // The admission write fails between plan resolution and the run start.
+    await writeFile(join(worktree.path, '.pipeline', 'broken-admission.json'), '{ not an admission record');
+    const broken = (await git(worktree.path, ['hash-object', '-w', '.pipeline/broken-admission.json'])).stdout.trim();
+    await git(worktree.path, ['update-ref', reviewAdmissionRefFor(slug), broken]);
+
+    await expect(dispatchWithState(worktree, await durableState(worktree))).rejects.toThrow(/review admission/);
+    const afterFailure = await durableState(worktree);
+    expect(afterFailure.run_started_at).toBeUndefined();
+    expect(afterFailure.review_admission_initialization_pending).toBe(true);
+
+    // The daemon reuses the worktree: the lifecycle's ephemeral creation flag is gone.
+    await git(worktree.path, ['update-ref', '-d', reviewAdmissionRefFor(slug)]);
+    const reused: FeatureWorktree = { ...worktree, reviewAdmissionCreation: undefined };
+    await expect(dispatchWithState(reused, afterFailure)).resolves.toBe(true);
+
+    expect((await durableState(worktree)).run_started_at).toEqual(expect.any(Number));
+    const stored = await readReviewAdmission(worktree.path, slug);
+    expect(stored.kind === 'record' && Object.keys(stored.record.entries.flat!.gates).sort()).toEqual([
+      'architecture_review_as_built',
+      'prd_audit',
+    ]);
+  });
+
+  it('refuses to treat a partially written admission record as proven first use', async () => {
+    const { root } = await createRepository();
+    await writeReviewAdmission(root, { kind: 'absent', slug }, { kind: 'flat' }, 'prd_audit', {
+      generation: 1,
+      planIdentity: 'plan',
+      expected: { history: { kind: 'absent' } },
+      attempt: { ordinal: 1, lineage: [] },
+    });
+    const partial = await readReviewAdmission(root, slug);
+
+    await expect(
+      seedFirstUseReviewAdmission(root, { slug, scope: { kind: 'flat' }, planIdentity: 'plan', provenCreated: true }),
+    ).resolves.toBe('refused');
+    await expect(readReviewAdmission(root, slug)).resolves.toEqual(partial);
   });
 
   it.each(['attached', 'reused', 'fetched'] as const)(

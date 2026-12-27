@@ -148,7 +148,7 @@ export async function seedFirstUseReviewAdmission(
       {
         generation: 1,
         planIdentity: input.planIdentity,
-        expected: { history: { kind: 'absent' } },
+        expected: { history: { kind: 'absent' }, ledger: { kind: 'absent' } },
         attempt: { ordinal: 1, lineage: [] },
       },
     ],
@@ -157,7 +157,7 @@ export async function seedFirstUseReviewAdmission(
       {
         generation: 1,
         planIdentity: input.planIdentity,
-        expected: { findings: { kind: 'absent' } },
+        expected: { findings: { kind: 'absent' }, ledger: { kind: 'absent' } },
         attempt: { ordinal: 1, lineage: [] },
       },
     ],
@@ -173,8 +173,33 @@ export async function seedFirstUseReviewAdmission(
     : 'refused';
 }
 
+/**
+ * Operator-facing identity of one unavailable-history fault.  It binds the
+ * gate, its committed generation and the exact failed source, so a token from
+ * an earlier or different fault cannot authorize a restart.
+ */
+export function reviewHistoryFaultToken(input: {
+  readonly slug: string;
+  readonly scope: ReviewAdmissionScope;
+  readonly gate: ReviewGate;
+  readonly generation: number;
+  readonly source: string;
+  readonly cause: string;
+}): string {
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify([input.slug, scopeKey(input.scope), input.gate, input.generation, input.source, input.cause]),
+    )
+    .digest('hex');
+  return `rh-${digest.slice(0, 16)}`;
+}
+
 export function reviewAdmissionRefFor(slug: string): string {
   return `refs/conductor/${slug}/review-admission`;
+}
+
+export function reviewAdmissionScopeKey(scope: ReviewAdmissionScope): string {
+  return scopeKey(scope);
 }
 
 function scopeKey(scope: ReviewAdmissionScope): string {
@@ -251,8 +276,14 @@ function parseGate(value: unknown): ReviewAdmissionGate | undefined {
         lineage.generation < 1 ||
         !['restart', 'recovery'].includes(lineage.reason as string),
     ) ||
+    // A pending authorization binds exactly the generation it was granted
+    // for.  A consumed one is retained as durable attribution and names the
+    // recovery generation it produced, which later evidence may supersede.
     (value.authorization !== undefined &&
-      (!validAuthorization(value.authorization) || value.authorization.generation !== value.generation)) ||
+      (!validAuthorization(value.authorization) ||
+        (value.authorization.consumed === true
+          ? value.authorization.generation > value.generation
+          : value.authorization.generation !== value.generation))) ||
     (value.evidenceHistory !== undefined &&
       (!Array.isArray(value.evidenceHistory) ||
         value.evidenceHistory.some(
@@ -287,17 +318,70 @@ export async function advanceReviewAdmission(
   const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
   if (!current || current.generation !== generation || Object.keys(expected).length === 0)
     return { kind: 'unavailable' };
-  return writeReviewAdmission(
+  return writeReviewAdmission(worktree, previous, scope, gate, advancedGate(current, expected), dependencies);
+}
+
+/** Retained superseded commitments; older ones are summarized by the generation itself. */
+const MAX_EVIDENCE_HISTORY = 16;
+
+/**
+ * The next committed generation for one gate.  A still-pending authorization
+ * was granted against the superseded evidence, so it cannot survive the
+ * transition; a consumed one is durable attribution and is retained.
+ */
+function advancedGate(
+  current: ReviewAdmissionGate,
+  expected: Readonly<Record<string, ExpectedReviewInput>>,
+): ReviewAdmissionGate {
+  const base = current.authorization?.consumed === true ? current : withoutAuthorization(current);
+  return {
+    ...base,
+    generation: current.generation + 1,
+    expected,
+    evidenceHistory: [
+      ...(current.evidenceHistory ?? []),
+      { generation: current.generation, expected: current.expected },
+    ].slice(-MAX_EVIDENCE_HISTORY),
+  };
+}
+
+/**
+ * Advance several gates of one scope in a single compare-and-swap, so an
+ * evidence write shared by both gates can never leave one of them committed
+ * and the other stale.
+ */
+export async function advanceReviewAdmissionGates(
+  worktree: string,
+  previous: StoredReviewAdmission,
+  scope: ReviewAdmissionScope,
+  updates: Readonly<
+    Partial<
+      Record<
+        ReviewGate,
+        { readonly generation: number; readonly expected: Readonly<Record<string, ExpectedReviewInput>> }
+      >
+    >
+  >,
+  dependencies: ReviewAdmissionDependencies = {},
+): Promise<WriteReviewAdmissionResult> {
+  const key = scopeKey(scope);
+  const entry = previous.record.entries[key];
+  const changed = Object.entries(updates) as [
+    ReviewGate,
+    { readonly generation: number; readonly expected: Readonly<Record<string, ExpectedReviewInput>> },
+  ][];
+  if (!entry || changed.length === 0) return { kind: 'unavailable' };
+  const gates: Partial<Record<ReviewGate, ReviewAdmissionGate>> = { ...entry.gates };
+  for (const [gate, update] of changed) {
+    const current = entry.gates[gate];
+    if (!current || current.generation !== update.generation || Object.keys(update.expected).length === 0)
+      return { kind: 'unavailable' };
+    gates[gate] = advancedGate(current, update.expected);
+  }
+  return writeReviewAdmissionRecord(
     worktree,
     previous,
-    scope,
-    gate,
-    {
-      ...withoutAuthorization(current),
-      generation: generation + 1,
-      expected,
-      evidenceHistory: [...(current.evidenceHistory ?? []), { generation, expected: current.expected }],
-    },
+    { ...previous.record, entries: { ...previous.record.entries, [key]: { scope: entry.scope, gates } } },
     dependencies,
   );
 }
@@ -312,7 +396,13 @@ export async function authorizeReviewRestart(
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<WriteReviewAdmissionResult> {
   const current = previous.record.entries[scopeKey(scope)]?.gates[gate];
-  if (!current || current.generation !== input.generation || !validAuthorization(input) || current.authorization)
+  if (
+    !current ||
+    current.generation !== input.generation ||
+    !validAuthorization(input) ||
+    input.consumed !== undefined ||
+    (current.authorization !== undefined && current.authorization.consumed !== true)
+  )
     return { kind: 'unavailable' };
   return writeReviewAdmission(worktree, previous, scope, gate, { ...current, authorization: input }, dependencies);
 }
