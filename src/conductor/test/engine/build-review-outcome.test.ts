@@ -94,7 +94,7 @@ function coordinatorInput(projectRoot: string, judge: (context: unknown) => Prom
 }
 
 describe('applyBuildReviewOutcome', () => {
-  // Covers: tasks:9,11,13,15
+  // Covers: task:9, task:11, task:13, task:15
   it('fences partial recovery to one cleared, freshly resolved, unchanged healthy batch', () => {
     const batch = {
       batchId: 'lap-1', feature: 'outcome', aggregateDigest: 'digest-1', treeHash: 'tree-1', stoppedSourceIds: ['A', 'B'],
@@ -112,7 +112,7 @@ describe('applyBuildReviewOutcome', () => {
     ]) expect(authorizeBuildReviewPartialResume({ ...permitted, ...change })).toMatchObject({ ok: false });
   });
 
-  // Covers: tasks:10,12,14
+  // Covers: task:10, task:12, task:14
   it('selects and retains only the authorized ready order, leaving blockers for a later lap', () => {
     const authorization = authorizeBuildReviewPartialResume({
       batch: { batchId: 'lap-2', feature: 'outcome', aggregateDigest: 'digest-2', treeHash: 'tree-2', stoppedSourceIds: ['A'] },
