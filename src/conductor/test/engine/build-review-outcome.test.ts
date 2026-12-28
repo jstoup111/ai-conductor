@@ -385,21 +385,42 @@ describe('applyBuildReviewOutcome', () => {
       expect(outcome.reason).toContain(caseId);
     }
     const stopLine = (caseId: string) => outcome.reason.split('\n').find((line) => line.includes(caseId));
+    expect(stopLine('case-repeat-a')).toContain('semantic remediation case repeat case-repeat-a');
     expect(stopLine('case-repeat-a')).toContain(
       'resolve with ai-conductor build-review resolve-case --feature outcome --case case-repeat-a --rationale "<why>"',
     );
+    expect(stopLine('case-repeat-b')).toContain('semantic remediation case repeat case-repeat-b');
     expect(stopLine('case-repeat-b')).toContain(
       'resolve with ai-conductor build-review resolve-case --feature outcome --case case-repeat-b --rationale "<why>"',
     );
+    expect(stopLine('case-regression')).toContain('semantic remediation case regression case-regression');
     expect(stopLine('case-regression')).toContain(
       'accept with ai-conductor build-review accept --feature outcome --lap complete-stop-lap --finding ',
+    );
+    expect(stopLine('case-lineage-c')).toContain(
+      'semantic remediation case recurrence limit case-lineage-c: lineage case-lineage-a, case-lineage-b, case-lineage-c has 3 applied attempts (limit 3)',
     );
     expect(stopLine('case-lineage-c')).toContain(
       'inspect with ai-conductor build-review findings --feature outcome; accept the finding or fix it in the feature worktree, then clear with ai-conductor halt clear --feature outcome --rationale "<why>"',
     );
     expect(events).toHaveLength(4);
-    expect(events.map((event) => event.caseId)).toEqual(
-      expect.arrayContaining(['case-repeat-a', 'case-repeat-b', 'case-regression', 'case-lineage-c']),
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ caseId: 'case-repeat-a', reason: 'already-attempted' }),
+        expect.objectContaining({ caseId: 'case-repeat-b', reason: 'already-attempted' }),
+        expect.objectContaining({
+          caseId: 'case-regression',
+          reason: 'regressed',
+          reRaiseKind: 'repeat',
+          lineageCaseIds: ['case-regression'],
+          appliedAttempts: 1,
+        }),
+        expect.objectContaining({
+          caseId: 'case-lineage-c',
+          reason: 'recurrence-limit',
+          lineageCaseIds: ['case-lineage-a', 'case-lineage-b', 'case-lineage-c'],
+        }),
+      ]),
     );
     const after = await store.read();
     if (!after.ok) throw new Error(after.reason);
