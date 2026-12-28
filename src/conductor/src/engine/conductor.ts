@@ -3921,11 +3921,19 @@ export class Conductor {
           intent: 'consume completed review admission initialization',
         },
       ],
-      mutations: [],
+      mutations: [
+        {
+          field: 'review_admission_initialized',
+          expected: state.review_admission_initialized,
+          intent: 'record completed review admission initialization',
+          next: true,
+        },
+      ],
       privileged: true,
     });
     if ('message' in result) throw new Error(result.message);
     delete state.review_admission_initialization_pending;
+    state.review_admission_initialized = true;
     this.persistedStateSnapshot = { ...state };
   }
 
@@ -10104,11 +10112,19 @@ export class Conductor {
             intent: 'consume completed review admission initialization',
           },
         ],
-        mutations: [],
+        mutations: [
+          {
+            field: 'review_admission_initialized',
+            expected: state.review_admission_initialized,
+            intent: 'record completed review admission initialization',
+            next: true,
+          },
+        ],
         privileged: true,
       });
       if ('message' in consumed) throw new Error(consumed.message);
       delete state.review_admission_initialization_pending;
+      state.review_admission_initialized = true;
       this.persistedStateSnapshot = { ...state };
     }
 

@@ -136,6 +136,7 @@ describe('proven first-use review admission', () => {
       prd_audit: { generation: 1, expected: { history: { kind: 'absent' } } },
       architecture_review_as_built: { generation: 1, expected: { findings: { kind: 'absent' } } },
     });
+    expect((await durableState(worktree)).review_admission_initialized).toBe(true);
   });
 
   it('keeps proven creation durable across a failed first dispatch so a reused worktree still seeds before starting', async () => {

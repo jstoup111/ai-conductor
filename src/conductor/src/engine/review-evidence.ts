@@ -280,6 +280,12 @@ async function isGitCheckout(worktree: string): Promise<boolean> {
   }
 }
 
+/** A feature hint alone is not proof that admission was ever initialized. */
+async function reviewAdmissionRequired(worktree: string, slug: string): Promise<boolean> {
+  const state = await readState(join(worktree, '.pipeline', 'conduct-state.json'));
+  return state.ok && state.value.review_admission_initialized === true && state.value.feature_desc === slug;
+}
+
 function gateOf(stored: StoredReviewAdmission, gate: ReviewGate): ReviewAdmissionGate | undefined {
   return stored.record.entries.flat?.gates[gate];
 }
@@ -332,7 +338,11 @@ export async function guardReviewEvidenceWrite<T>(
 ): Promise<T> {
   const slug = await resolveReviewFeatureSlug(worktree, options.slug);
   if (!slug) {
-    if (options.strictGate && (await isGitCheckout(worktree)))
+    if (
+      options.strictGate &&
+      (await isGitCheckout(worktree)) &&
+      (await reviewAdmissionRequired(worktree, basename(worktree)))
+    )
       throw new ReviewEvidenceContinuityError({
         gate: options.strictGate,
         source: 'review-admission',
@@ -342,7 +352,7 @@ export async function guardReviewEvidenceWrite<T>(
   }
   let stored = await readReviewAdmission(worktree, slug, options);
   if (stored.kind === 'absent') {
-    if (options.strictGate)
+    if (options.strictGate && (await reviewAdmissionRequired(worktree, slug)))
       throw new ReviewEvidenceContinuityError({
         gate: options.strictGate,
         source: 'review-admission',
@@ -451,11 +461,16 @@ export async function admitReviewDispatch(
 ): Promise<ReviewDispatchAdmission> {
   const slug = await resolveReviewFeatureSlug(worktree, input.slug);
   if (!slug) {
-    if (!(await isGitCheckout(worktree))) return { kind: 'unenforced' };
-    return admissionFault(basename(worktree), input.gate, 'missing');
+    const fallbackSlug = basename(worktree);
+    if (!(await isGitCheckout(worktree)) || !(await reviewAdmissionRequired(worktree, fallbackSlug)))
+      return { kind: 'unenforced' };
+    return admissionFault(fallbackSlug, input.gate, 'missing');
   }
   const stored = await readReviewAdmission(worktree, slug, dependencies);
-  if (stored.kind === 'absent') return admissionFault(slug, input.gate, 'missing');
+  if (stored.kind === 'absent')
+    return (await reviewAdmissionRequired(worktree, slug))
+      ? admissionFault(slug, input.gate, 'missing')
+      : { kind: 'unenforced' };
   if (stored.kind === 'unavailable')
     return {
       kind: 'unavailable',

@@ -51,6 +51,9 @@ export class AdmissionRepositories {
         provenCreated: true,
       });
       if (seeded !== 'seeded') throw new Error(`fixture could not seed review admission: ${seeded}`);
+      const statePath = join(root, '.pipeline', 'conduct-state.json');
+      const state = JSON.parse(await readFile(statePath, 'utf8')) as Record<string, unknown>;
+      await writeFile(statePath, JSON.stringify({ ...state, review_admission_initialized: true }));
     }
     return root;
   }

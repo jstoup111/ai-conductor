@@ -423,6 +423,9 @@ async function reviewHistoryOverLimit(
   actual: number | undefined,
   limit: number | undefined,
 ): Promise<ReviewHistoryFault | undefined> {
+  // Direct/legacy callers that never completed the proven-creation admission
+  // transaction retain their projection's ordinary input-fault semantics.
+  if (admission.kind === 'unenforced') return undefined;
   // Corrupt history has no meaningful byte count, but it is still review
   // history and must take the structured needs-human path.
   if (source === undefined) return undefined;
@@ -6249,7 +6252,7 @@ export class DefaultStepRunner implements StepRunner {
           let scopeEmpty = false;
           // D5.3: no reviewer starts until every lap member's baseline exists.
           await lapGate?.waitForBaseline(entry.id);
-          const dispatchWithinLap = <T,>(run: () => Promise<T>): Promise<T> =>
+          const dispatchWithinLap = <T>(run: () => Promise<T>): Promise<T> =>
             lapGate === undefined ? run() : lapGate.withReviewerSlot(run);
           let retainedPrompt: { readonly path: string; readonly sha256: string } | undefined;
           const dispatched = await dispatchWithinLap(() =>
@@ -7390,7 +7393,7 @@ export class DefaultStepRunner implements StepRunner {
                   let cacheHit = false;
                   // D5.3: a gated peer starts only after every member's baseline.
                   await lapGate?.waitForBaseline(branch.rubric);
-                  const dispatchWithinLap = <T,>(run: () => Promise<T>): Promise<T> =>
+                  const dispatchWithinLap = <T>(run: () => Promise<T>): Promise<T> =>
                     lapGate === undefined ? run() : lapGate.withReviewerSlot(run);
                   const dispatched = await dispatchWithinLap(() =>
                     dispatchRubricContract({
