@@ -174,6 +174,8 @@ import { readGitBlobs } from './git-blob-batch.js';
 import { createRepairObligationStore } from './repair-obligations.js';
 import { admitAndRestageRepair } from './repair-restage.js';
 import { resolveRepairPlanBinding } from './repair-plan-binding.js';
+import { readReviewAdmission, seedFirstUseReviewAdmission } from './review-admission.js';
+import { renderReviewHistoryFault, type ReviewHistoryFault } from './review-evidence.js';
 import type { ParallelBranch } from '../types/config.js';
 import {
   runGroupBranch,
@@ -1779,6 +1781,7 @@ export class Conductor {
   }
 
   private featureSlug?: string;
+  private reviewAdmissionCreation?: 'created';
   private rawOperatorParkBoundary?: () => Promise<boolean>;
   private operatorParkBoundary?: () => Promise<boolean>;
   private preemptionRequested?: () => boolean;
@@ -3804,6 +3807,39 @@ export class Conductor {
   private async initializeRunState(state: ConductState): Promise<boolean> {
     const sessionStartedAt = Date.now();
     const isFreshFeatureSession = !state.run_started_at;
+    // Foreground inline runs receive free text, not a feature slug.  Once the
+    // worktree has an authored plan, that plan is the durable feature identity;
+    // never turn the operator's description into ref authority.
+    if (this.featureSlug === undefined) {
+      const planPath = await resolveFeaturePlanPath(this.projectRoot, undefined);
+      if (planPath) this.featureSlug = planStem(planPath);
+    }
+    const needsReviewAdmissionSeed =
+      this.featureSlug !== undefined &&
+      (this.reviewAdmissionCreation === 'created' || state.review_admission_initialization_pending === true);
+
+    // Creation proof must outlive a failed plan/ref write: a daemon normally
+    // reuses the worktree on its next dispatch and no longer receives the
+    // lifecycle's ephemeral `created` result.
+    if (needsReviewAdmissionSeed && state.review_admission_initialization_pending !== true) {
+      await this.applyStateBatch({
+        name: 'record pending review admission initialization',
+        mutations: [
+          {
+            field: 'review_admission_initialization_pending',
+            expected: state.review_admission_initialization_pending,
+            intent: 'preserve review admission creation proof',
+            next: true,
+          },
+        ],
+      });
+      state.review_admission_initialization_pending = true;
+    }
+
+    // The marker is authority to perform one transaction, not authority to
+    // seed immediately.  `run` clears inherited review evidence first, then
+    // seeds and consumes this proof.  Doing it here used to commit an empty
+    // admission against evidence which was about to be deleted.
     const mutations: StateMutation<ConductState>[] = [
       {
         field: 'session_started_at',
@@ -3839,6 +3875,72 @@ export class Conductor {
     return isFreshFeatureSession;
   }
 
+  /**
+   * Complete the creation-only admission transaction when an inline run
+   * created its worktree after this run's ordinary initialization boundary.
+   * The marker is deliberately consumed last: failures leave a retryable,
+   * unconsumed proof and never turn a resume into a fresh feature.
+   */
+  private async completePendingReviewAdmissionInitialization(state: ConductState): Promise<void> {
+    if (state.review_admission_initialization_pending !== true) return;
+    if (this.featureSlug === undefined) {
+      const planPath = await resolveFeaturePlanPath(this.projectRoot, undefined);
+      if (!planPath) return;
+      this.featureSlug = planStem(planPath);
+    }
+    const binding = await resolveRepairPlanBinding(this.projectRoot);
+    if (binding.kind !== 'bound') return;
+
+    const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
+    if (current.kind === 'absent') {
+      // The marker is proof of creation, not proof that this ref was never
+      // seeded.  A process can die after the ref write and before consuming
+      // the marker; in that case the existing ref is the durable witness and
+      // this resume must only consume the stale marker, never clear evidence.
+      // Foreground creation reaches this boundary after the worktree step,
+      // rather than the daemon run boundary.  Isolate it before seeding so
+      // both first-use grants commit an empty context, but only while the
+      // absent ref proves this is still the one creation transaction.
+      await clearKickbackLedger(this.projectRoot);
+      await clearPrdAuditHistory(this.projectRoot);
+      const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
+        slug: this.featureSlug,
+        scope: { kind: 'flat' },
+        planIdentity: binding.identity,
+        provenCreated: true,
+      });
+      if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
+    } else if (current.kind === 'unavailable') {
+      throw new Error('review admission authority is unavailable; refusing first-use initialization');
+    }
+
+    const correction = this.stateStore.applyCorrection;
+    if (correction === undefined) throw new Error('state store cannot consume review admission creation proof');
+    const result = await correction.call(this.stateStore, {
+      name: 'consume review admission creation proof',
+      deletions: [
+        {
+          field: 'review_admission_initialization_pending',
+          expected: true,
+          intent: 'consume completed review admission initialization',
+        },
+      ],
+      mutations: [
+        {
+          field: 'review_admission_initialized',
+          expected: state.review_admission_initialized,
+          intent: 'record completed review admission initialization',
+          next: true,
+        },
+      ],
+      privileged: true,
+    });
+    if ('message' in result) throw new Error(result.message);
+    delete state.review_admission_initialization_pending;
+    state.review_admission_initialized = true;
+    this.persistedStateSnapshot = { ...state };
+  }
+
   constructor(opts: ConductorOptions) {
     this.stateFilePath = opts.stateFilePath;
     this.stateStore = resolveConductorStateStore(
@@ -3867,6 +3969,7 @@ export class Conductor {
       },
     });
     this.featureSlug = opts.featureSlug;
+    this.reviewAdmissionCreation = opts.reviewAdmissionCreation;
     this.rawOperatorParkBoundary = opts.operatorParkBoundary;
     this.preemptionRequested = opts.preemptionRequested;
     this.operatorParkBoundary =
@@ -8498,6 +8601,16 @@ export class Conductor {
     );
   }
 
+  /**
+   * Unavailable review history is an operator decision.  The event and the
+   * needs-human halt are derived from one structured refusal, so the
+   * persisted record and the halt always name the same gate, source and cause.
+   */
+  private async haltReviewHistoryUnavailable(state: ConductState, fault: ReviewHistoryFault): Promise<void> {
+    await this.events.emit({ type: 'review_history_unavailable', ...fault });
+    await this.haltForValidatorFault(state, renderReviewHistoryFault(fault), 'needs-human');
+  }
+
   /** Halt a deterministic SHIP-validator precondition fault in either dispatch path. */
   private async haltForValidatorFault(
     state: ConductState,
@@ -9911,67 +10024,112 @@ export class Conductor {
       return;
     }
 
-    // Task 8 (build-review-grades-plan-vs-diff-against-a-stale-o): a fresh
-    // feature-session must not inherit a prior session's stale-mirage regrade
-    // count — a reused worktree whose `.pipeline/build-review-regrade.json`
-    // survives from a previous feature would otherwise start this session
-    // already at (or over) the once-per-session bound and HALT on its first
-    // real detection. Best-effort: never block session start on this reset.
+    // The regrade counter is session-scoped, but review evidence is not.
+    // Only a proven new feature may discard prior review evidence.
     if (isFreshFeatureSession) {
       await resetRegradeCounter(this.projectRoot).catch(() => {
         // Missing/unwritable counter file — nothing to reset.
       });
-      await clearKickbackLedger(this.projectRoot).catch(() => {
-        // Missing/unwritable ledger file — nothing to clear.
-      });
-      try {
-        await clearPrdAuditHistory(this.projectRoot);
-      } catch (error) {
-        const detail =
-          `could not clear .pipeline/prd-audit-history.json before starting a fresh feature session: ` +
-          `${error instanceof Error ? error.message : String(error)}`;
-        // initializeRunState stamps the fresh-session marker before this
-        // boundary. Remove only that stamp so a later dispatch repeats the
-        // isolation cleanup instead of resuming with another feature's laps.
-        const correction = this.stateStore.applyCorrection;
-        if (correction !== undefined) {
-          const result = await correction.call(this.stateStore, {
-            name: 'retry failed PRD audit history cleanup',
-            deletions: [
-              {
-                field: 'run_started_at',
-                expected: state.run_started_at,
-                intent: 'retry failed PRD audit history cleanup',
-              },
-            ],
-            mutations: [],
-            privileged: true,
-          });
-          if ('message' in result) {
-            await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
-            return;
-          }
-          delete state.run_started_at;
-          this.persistedStateSnapshot = { ...state };
-        } else {
-          const retryState = { ...state };
-          delete retryState.run_started_at;
-          const result = await this.stateStore.replace({
-            intent: 'retry failed PRD audit history cleanup',
-            next: retryState,
-            privileged: true,
-          });
-          if ('message' in result) {
-            await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
-            return;
-          }
-          delete state.run_started_at;
-          this.persistedStateSnapshot = { ...state };
-        }
-        await this.writeHaltMarker(detail + '\n', 'needs-human');
-        await this.emitLoopHalt(detail);
-        return;
+    }
+    // The persisted marker is the only proof allowed to cross a process
+    // boundary.  Consume it only after both first-use seeding and isolation
+    // cleanup have succeeded; a later resume must never erase evidence again.
+    const provenCreated = state.review_admission_initialization_pending === true && isFreshFeatureSession;
+    if (provenCreated) {
+      const binding = await resolveRepairPlanBinding(this.projectRoot);
+      if (binding.kind !== 'bound')
+        throw new Error('review admission first use requires a stable authored plan identity');
+      const current = await readReviewAdmission(this.projectRoot, this.featureSlug!);
+      if (current.kind === 'unavailable') {
+        throw new Error('review admission authority is unavailable; refusing first-use initialization');
       }
+      if (current.kind === 'absent') {
+        try {
+          await clearKickbackLedger(this.projectRoot);
+          await clearPrdAuditHistory(this.projectRoot);
+        } catch (error) {
+          const detail =
+            `could not clear review evidence before starting a fresh feature session: ` +
+            `${error instanceof Error ? error.message : String(error)}`;
+          // initializeRunState stamps the fresh-session marker before this
+          // boundary. Remove only that stamp so a later dispatch repeats the
+          // isolation cleanup instead of resuming with another feature's laps.
+          const correction = this.stateStore.applyCorrection;
+          if (correction !== undefined) {
+            const result = await correction.call(this.stateStore, {
+              name: 'retry failed PRD audit history cleanup',
+              deletions: [
+                {
+                  field: 'run_started_at',
+                  expected: state.run_started_at,
+                  intent: 'retry failed PRD audit history cleanup',
+                },
+              ],
+              mutations: [],
+              privileged: true,
+            });
+            if ('message' in result) {
+              await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
+              return;
+            }
+            delete state.run_started_at;
+            this.persistedStateSnapshot = { ...state };
+          } else {
+            const retryState = { ...state };
+            delete retryState.run_started_at;
+            const result = await this.stateStore.replace({
+              intent: 'retry failed PRD audit history cleanup',
+              next: retryState,
+              privileged: true,
+            });
+            if ('message' in result) {
+              await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
+              return;
+            }
+            delete state.run_started_at;
+            this.persistedStateSnapshot = { ...state };
+          }
+          await this.writeHaltMarker(detail + '\n', 'needs-human');
+          await this.emitLoopHalt(detail);
+          return;
+        }
+        // Cleanup succeeded.  Seed only now, so the first grant observes the
+        // isolated empty context rather than another feature's surviving files.
+        const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
+          slug: this.featureSlug!,
+          scope: { kind: 'flat' },
+          planIdentity: binding.identity,
+          provenCreated: true,
+        });
+        if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
+      }
+    }
+    if (provenCreated && state.review_admission_initialization_pending === true) {
+      const correction = this.stateStore.applyCorrection;
+      if (correction === undefined) throw new Error('state store cannot consume review admission creation proof');
+      const consumed = await correction.call(this.stateStore, {
+        name: 'consume review admission creation proof',
+        deletions: [
+          {
+            field: 'review_admission_initialization_pending',
+            expected: true,
+            intent: 'consume completed review admission initialization',
+          },
+        ],
+        mutations: [
+          {
+            field: 'review_admission_initialized',
+            expected: state.review_admission_initialized,
+            intent: 'record completed review admission initialization',
+            next: true,
+          },
+        ],
+        privileged: true,
+      });
+      if ('message' in consumed) throw new Error(consumed.message);
+      delete state.review_admission_initialization_pending;
+      state.review_admission_initialized = true;
+      this.persistedStateSnapshot = { ...state };
     }
 
     // Load task evidence sidecar for durable no-evidence counter (Task 12).
@@ -11437,6 +11595,11 @@ export class Conductor {
           continue;
         }
 
+        // Complete the creation transaction before any dispatch path can reach
+        // BUILD or a reviewer.  The validation group bypasses the serial
+        // reviewer branch, so this must live at their common boundary.
+        if (!missingWorktree) await this.completePendingReviewAdmissionInitialization(state);
+
         // Built-in validation group engagement (adr-2026-07-10-validation-group-join.md):
         // the group engages ONLY in auto mode, and only at its entry point (the
         // group's first DISPATCHABLE member — see groupEntryName below). This
@@ -12538,7 +12701,9 @@ export class Conductor {
                 }
                 await closeMemberFailure(membership.dispatchable[mechanicalFaultIdx]!, mechanicalFault.reason);
                 await closeClassifiedPassingMembers();
-                await this.haltForValidatorFault(state, mechanicalFault.reason);
+                if (mechanicalFault.reviewHistory)
+                  await this.haltReviewHistoryUnavailable(state, mechanicalFault.reviewHistory);
+                else await this.haltForValidatorFault(state, mechanicalFault.reason);
                 process.off('SIGINT', sigintHandler);
                 process.off('SIGTERM', sigterm);
                 return;
@@ -15112,7 +15277,9 @@ export class Conductor {
                   ? result.prdAuditFault
                   : undefined;
             if (validatorFault) {
-              await this.haltForValidatorFault(state, validatorFault.reason);
+              if (validatorFault.kind === 'review-history')
+                await this.haltReviewHistoryUnavailable(state, validatorFault.reviewHistory);
+              else await this.haltForValidatorFault(state, validatorFault.reason);
               process.off('SIGINT', sigintHandler);
               process.off('SIGTERM', sigterm);
               return;
@@ -21104,7 +21271,7 @@ export class Conductor {
     const persisted = await this.currentStateForMutation();
     const mutations: StateMutation<ConductState>[] = [];
     try {
-      const { path, branch } = await new WorktreeManager(this.projectRoot).create(featureDesc);
+      const { path, branch, reviewAdmissionCreation } = await new WorktreeManager(this.projectRoot).create(featureDesc);
       mutations.push(
         {
           field: 'worktree_dir',
@@ -21121,6 +21288,15 @@ export class Conductor {
       );
       state.worktree_dir = path;
       state.worktree_branch = branch;
+      if (reviewAdmissionCreation === 'created') {
+        mutations.push({
+          field: 'review_admission_initialization_pending',
+          expected: persisted.review_admission_initialization_pending,
+          intent: 'preserve foreground review admission creation proof',
+          next: true,
+        });
+        state.review_admission_initialization_pending = true;
+      }
     } catch (err) {
       // Best-effort: a worktree-creation failure (e.g. not a git repo, or a git
       // error) must NOT block the feature — proceed in the current directory

@@ -1115,6 +1115,10 @@ coverage — see [waived PRD requirements](#waived-prd-requirements).
 
 ## What a gate is not
 
+### Review-history continuity
+
+PRD-audit laps and as-built findings are admitted from a committed review-history record. A missing, corrupt, changed, or over-limit historical input stops the affected gate before provider dispatch and names its source and recovery. Restore the original input where possible; otherwise the operator can authorize the single scoped `review-history restart` command from the halt. That rotation never clears active enforcement: ledger budgets, repairs, open route duties, and pending findings must be resolved first.
+
 Three things in this repo are easy to conflate and are not the same:
 
 - **Gates** block a feature's progression. This page.

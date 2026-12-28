@@ -1947,6 +1947,14 @@ citation-quality sampling now runs as a non-blocking spot audit. The command sur
 resolves to a clear message instead of an unrecognized-command error. Any argument form prints the
 retirement notice and exits **2**. The help string does not mention the non-zero exit.
 
+## `ai-conductor review-history restart`
+
+```bash
+ai-conductor review-history restart --feature <slug> --gate <prd_audit|architecture_review_as_built> --fault <token> --rationale "<reason>"
+```
+
+Authorizes one fresh review only after the named current history fault is verified. Use the token and follow-up `halt clear` command printed by the halt. It rotates only unavailable historical context; it does not reset budgets, repair receipts, open route records, or pending findings. Restore damaged source history when possible, and resolve active duties before retrying.
+
 ## `ai-conductor build-tail`
 
 ```bash

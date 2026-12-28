@@ -18,6 +18,7 @@ import type {
 } from './remediation-case-artifact.js';
 import type { ConductorEvent } from '../types/events.js';
 import { pipelinePathFor, type ChildId } from './child-context.js';
+import { guardReviewEvidenceWrite } from './review-evidence.js';
 
 /** Envelope format. Feature identity deliberately retains its own version. */
 const STORE_VERSION = 'v4' as const;
@@ -1835,7 +1836,7 @@ export class RemediationCaseStore {
   private readonly lock: ConductStateLease;
 
   constructor(
-    projectRoot: string,
+    private readonly projectRoot: string,
     private readonly feature: RemediationCaseFeatureIdentity,
     options: RemediationCaseStoreOptions = {},
   ) {
@@ -1899,9 +1900,15 @@ export class RemediationCaseStore {
   private async atomicReplace(state: RemediationCaseStoreState): Promise<RemediationCaseStoreReplaceResult> {
     const temporaryPath = `${this.statePath}.${randomUUID()}.tmp`;
     try {
-      await this.filesystem.mkdir(dirname(this.statePath));
-      await this.filesystem.writeFile(temporaryPath, `${JSON.stringify(state)}\n`);
-      await this.filesystem.rename(temporaryPath, this.statePath);
+      await guardReviewEvidenceWrite(
+        this.projectRoot,
+        async () => {
+          await this.filesystem.mkdir(dirname(this.statePath));
+          await this.filesystem.writeFile(temporaryPath, `${JSON.stringify(state)}\n`);
+          await this.filesystem.rename(temporaryPath, this.statePath);
+        },
+        { slug: this.feature.feature },
+      );
       return { ok: true, state };
     } catch {
       await this.filesystem.rm(temporaryPath).catch(() => undefined);

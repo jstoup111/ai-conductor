@@ -254,6 +254,10 @@ edit only the offered decision and rationale; see [scope-halt recovery](docs/run
 
 Behavioral rules for projects using this harness live in [HARNESS.md](HARNESS.md).
 
+## Recovering unavailable review history
+
+When a PRD audit or as-built review halts because its committed history is missing, corrupt, or over its history limit, use the exact restart command printed in the halt: `ai-conductor review-history restart --feature <slug> --gate <gate> --fault <token> --rationale "<reason>"`, then clear the halt with the stated rationale. This is a one-time, attributed restart for historical reviewer context only. Restore the original history where possible; it never bypasses unreadable admission authority, budgets, pending repairs, open routed rounds, or pending findings. Resolve those active duties first.
+
 ## Key design principles
 
 1. **One skill, one responsibility** — skills have singular focus

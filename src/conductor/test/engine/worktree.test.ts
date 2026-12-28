@@ -25,12 +25,20 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 describe('engine/worktree', () => {
   it('keeps feature-slug acceptance identical through engine and execution imports', () => {
     const slugs: readonly [unknown, boolean][] = [
-      ['feature-123', true], ['a', true], ['0-start', true],
-      ['', false], ['-leading', false], ['Uppercase', false], ['contains_space', false], [42, false], [null, false],
+      ['feature-123', true],
+      ['a', true],
+      ['0-start', true],
+      ['', false],
+      ['-leading', false],
+      ['Uppercase', false],
+      ['contains_space', false],
+      [42, false],
+      [null, false],
     ];
 
-    expect(slugs.map(([slug, expected]) => [isEngineFeatureSlug(slug), isExecutionFeatureSlug(slug), expected]))
-      .toEqual(slugs.map(([, expected]) => [expected, expected, expected]));
+    expect(
+      slugs.map(([slug, expected]) => [isEngineFeatureSlug(slug), isExecutionFeatureSlug(slug), expected]),
+    ).toEqual(slugs.map(([, expected]) => [expected, expected, expected]));
   });
 
   describe('slugify', () => {
@@ -119,10 +127,7 @@ describe('engine/worktree', () => {
         await manager.create('feature beta');
         // Mark beta as complete
         const betaPath = join(tempDir, '.worktrees', 'feature-beta');
-        await writeFile(
-          join(betaPath, 'conduct-state.json'),
-          JSON.stringify({ feature_status: 'complete' }),
-        );
+        await writeFile(join(betaPath, 'conduct-state.json'), JSON.stringify({ feature_status: 'complete' }));
         const list = await manager.scan();
         expect(list).toHaveLength(1);
         expect(list[0].name).toBe('feature-alpha');
@@ -135,10 +140,7 @@ describe('engine/worktree', () => {
 
         // Write corrupt JSON to one worktree's conduct-state.json
         const corruptPath = join(tempDir, '.worktrees', 'corrupt-feature');
-        await writeFile(
-          join(corruptPath, 'conduct-state.json'),
-          '{invalid json syntax: ',
-        );
+        await writeFile(join(corruptPath, 'conduct-state.json'), '{invalid json syntax: ');
 
         // Scan should return only the valid worktree, not throw
         const list = await manager.scan();
@@ -222,9 +224,13 @@ describe('engine/worktree', () => {
       const queue = new WorktreeLifecycleQueue();
       const events: string[] = [];
       let releaseFirst!: () => void;
-      const firstReleased = new Promise<void>((resolve) => { releaseFirst = resolve; });
+      const firstReleased = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
       let markFirstStarted!: () => void;
-      const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
+      const firstStarted = new Promise<void>((resolve) => {
+        markFirstStarted = resolve;
+      });
 
       const first = queue.run(async () => {
         events.push('first:start');
@@ -250,19 +256,20 @@ describe('engine/worktree', () => {
       const originalRun = WorktreeLifecycleQueue.prototype.run;
       let activeLifecycleOperations = 0;
       let peakLifecycleOperations = 0;
-      const lifecycleRun = vi.spyOn(WorktreeLifecycleQueue.prototype, 'run').mockImplementation(
-        function <T>(this: WorktreeLifecycleQueue, operation: () => Promise<T>): Promise<T> {
-          return originalRun.call(this, async () => {
-            activeLifecycleOperations += 1;
-            peakLifecycleOperations = Math.max(peakLifecycleOperations, activeLifecycleOperations);
-            try {
-              return await operation();
-            } finally {
-              activeLifecycleOperations -= 1;
-            }
-          }) as Promise<T>;
-        },
-      );
+      const lifecycleRun = vi.spyOn(WorktreeLifecycleQueue.prototype, 'run').mockImplementation(function <T>(
+        this: WorktreeLifecycleQueue,
+        operation: () => Promise<T>,
+      ): Promise<T> {
+        return originalRun.call(this, async () => {
+          activeLifecycleOperations += 1;
+          peakLifecycleOperations = Math.max(peakLifecycleOperations, activeLifecycleOperations);
+          try {
+            return await operation();
+          } finally {
+            activeLifecycleOperations -= 1;
+          }
+        }) as Promise<T>;
+      });
       const deps = makeFeatureRunnerDeps({
         projectRoot: lifecycleRoot,
         worktreeBase: join(lifecycleRoot, '.worktrees'),
@@ -284,6 +291,7 @@ describe('engine/worktree', () => {
           path: join(lifecycleRoot, '.worktrees', slugA),
           branch: `feat/daemon-${slugA}`,
           wasExisting: false,
+          reviewAdmissionCreation: 'created',
         });
         const registrations = await git(lifecycleRoot, 'worktree', 'list', '--porcelain');
         expect(registrations).toContain(`worktree ${created.path}`);

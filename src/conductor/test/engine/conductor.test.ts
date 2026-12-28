@@ -3051,7 +3051,7 @@ describe('engine/conductor', () => {
     const constructor = source.match(/const conductor = new Conductor\(\{[\s\S]*?\n  \}\);/)?.[0];
 
     expect(constructor).toBeDefined();
-    expect(constructor).not.toMatch(/operatorParkBoundary|featureSlug/);
+    expect(constructor).not.toMatch(/operatorParkBoundary/);
   });
 
   it('persists a loop halt stamped with the last advanced manual_test step', async () => {

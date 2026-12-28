@@ -14,7 +14,7 @@ import {
   KICKBACK_LEDGER_PATH,
   MAX_CUMULATIVE_KICKBACKS_BUILD_REVIEW,
   readKickbackLedger,
-  } from '../../src/engine/kickback-ledger.js';
+} from '../../src/engine/kickback-ledger.js';
 import { RUBRIC_FAILURE_DETAIL_CAP_BYTES } from '../../src/engine/step-runners.js';
 import { HALT_MARKER, readHaltClass } from '../../src/engine/halt-marker.js';
 import { writeState } from '../../src/engine/state.js';
@@ -59,10 +59,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
   }> {
     const planPath = join(root, '.docs', 'plans', 'feature.md');
     const criteria = Array.from({ length: 6 }, (_, index) => `S2.${index + 1}`);
-    const authoredTasks = Array.from(
-      { length: 10 },
-      (_, index) => `### Task ${index + 1}: authored work ${index + 1}`,
-    );
+    const authoredTasks = Array.from({ length: 10 }, (_, index) => `### Task ${index + 1}: authored work ${index + 1}`);
     const priorRemediationTasks = Array.from(
       { length: 6 },
       (_, index) => `### Task rem-prior-${index + 1}: prior remediation ${index + 1}`,
@@ -72,41 +69,56 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     await mkdir(join(root, '.pipeline'), { recursive: true });
     await writeFile(planPath, [...authoredTasks, ...priorRemediationTasks].join('\n'));
     await writeFile(join(root, '.pipeline', 'engine-state.json'), JSON.stringify({ activePlanPath: planPath }));
-    await writeFile(join(root, '.docs', 'stories', 'feature.md'), [
-      '# Stories', '', '## Story 2: remediation', '', '#### Happy Path',
-      ...criteria.map((criterion) => `- Given ${criterion}, when repaired, then it holds.`),
-    ].join('\n'));
-    await persistPrdAuditVerdict(root, {
-      complete: true,
-      judgment: {
-        version: 'v1',
-        criterionJudgments: criteria.map((criterion, index) => ({
-          criterion: { storyId: '2', ordinal: index + 1 },
-          criterionId: criterion,
-          grade: 'FIXABLE' as const,
-          evidence: `Missing ${criterion} behavior`,
-          rationale: 'Fixture repair requires the active owning task.',
-          requirementAssociations: [],
-          evidenceTaskIds: [String(index + 1)],
-          ownerTaskId: String(index + 1),
-        })),
-        noOwnerObservations: [],
+    await writeFile(
+      join(root, '.docs', 'stories', 'feature.md'),
+      [
+        '# Stories',
+        '',
+        '## Story 2: remediation',
+        '',
+        '#### Happy Path',
+        ...criteria.map((criterion) => `- Given ${criterion}, when repaired, then it holds.`),
+      ].join('\n'),
+    );
+    await persistPrdAuditVerdict(
+      root,
+      {
+        complete: true,
+        judgment: {
+          version: 'v1',
+          criterionJudgments: criteria.map((criterion, index) => ({
+            criterion: { storyId: '2', ordinal: index + 1 },
+            criterionId: criterion,
+            grade: 'FIXABLE' as const,
+            evidence: `Missing ${criterion} behavior`,
+            rationale: 'Fixture repair requires the active owning task.',
+            requirementAssociations: [],
+            evidenceTaskIds: [String(index + 1)],
+            ownerTaskId: String(index + 1),
+          })),
+          noOwnerObservations: [],
+        },
+        diagnostics: [],
+        recordedDispositions: [],
       },
-      diagnostics: [],
-      recordedDispositions: [],
-    }, { attemptId: 'fixture-prd-audit', codeStamp: null });
+      { attemptId: 'fixture-prd-audit', codeStamp: null },
+    );
 
     const conductor = new Conductor({
       stateFilePath: join(root, '.pipeline', 'conduct-state.json'),
       stepRunner: {
         run: async (_step, _state, options) => {
-          await persistFixtureProjectedRemediationPlan(root, options, criteria.map((criterion) => ({
-            id: criterion,
-            disposition: 'build',
-            category: null,
-            rationale: `Repair ${criterion}.`,
-            tasks: [{ id: `rem-${criterion.toLowerCase()}`, title: `Repair ${criterion}` }],
-          })));
+          await persistFixtureProjectedRemediationPlan(
+            root,
+            options,
+            criteria.map((criterion) => ({
+              id: criterion,
+              disposition: 'build',
+              category: null,
+              rationale: `Repair ${criterion}.`,
+              tasks: [{ id: `rem-${criterion.toLowerCase()}`, title: `Repair ${criterion}` }],
+            })),
+          );
           return { success: true };
         },
       },
@@ -123,19 +135,19 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     // the state baseline used when a deterministic input fault writes a HALT.
     await writeFile(join(root, '.pipeline', 'conduct-state.json'), JSON.stringify(state));
     (conductor as unknown as { persistedStateSnapshot: ConductState }).persistedStateSnapshot = { ...state };
-    const outcome = await (conductor as unknown as {
-      planRemediation: (
-        state: ConductState,
-        steps: typeof ALL_STEPS,
-        dispatchContext: string,
-        hintSource: { source: string; evidence: Array<{ gate: StepName; evidenceFile: string }> },
-      ) => Promise<{ kind: string; target?: string; detail?: string; haltClass?: string }>;
-    }).planRemediation(
-      state,
-      ALL_STEPS,
-      'prd audit blocked',
-      { source: 'prd-audit', evidence: [{ gate: 'prd_audit', evidenceFile: '.pipeline/prd-audit.md' }] },
-    );
+    const outcome = await (
+      conductor as unknown as {
+        planRemediation: (
+          state: ConductState,
+          steps: typeof ALL_STEPS,
+          dispatchContext: string,
+          hintSource: { source: string; evidence: Array<{ gate: StepName; evidenceFile: string }> },
+        ) => Promise<{ kind: string; target?: string; detail?: string; haltClass?: string }>;
+      }
+    ).planRemediation(state, ALL_STEPS, 'prd audit blocked', {
+      source: 'prd-audit',
+      evidence: [{ gate: 'prd_audit', evidenceFile: '.pipeline/prd-audit.md' }],
+    });
     return { outcome, planPath };
   }
 
@@ -157,12 +169,15 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     });
 
     it('fails closed before append or cap evidence when effectiveGrowthCap is unreadable', async () => {
-      await writeFile(ledgerPath, JSON.stringify({
-        version: 1,
-        gates: {},
-        effectiveGrowthCap: '12',
-        growth: { authored: 10, added: 6, byGate: { prd_audit: 6 } },
-      }));
+      await writeFile(
+        ledgerPath,
+        JSON.stringify({
+          version: 1,
+          gates: {},
+          effectiveGrowthCap: '12',
+          growth: { authored: 10, added: 6, byGate: { prd_audit: 6 } },
+        }),
+      );
 
       const { outcome } = await runPrdAuditGrowthRemediation(dir);
 
@@ -203,32 +218,55 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     });
   });
 
-  async function settleBuildReview(verdict: 'PASS' | 'FAIL', rubric: 'testQuality' | 'implementationQuality' = 'testQuality'): Promise<void> {
+  async function settleBuildReview(
+    verdict: 'PASS' | 'FAIL',
+    rubric: 'testQuality' | 'implementationQuality' = 'testQuality',
+  ): Promise<void> {
     await rm(join(dir, '.pipeline/build-review.json'), { force: true });
     await writeState(statePath, {
       run_started_at: 1,
       complexity_tier: 'S',
       track: 'technical',
-      worktree: 'done', memory: 'done', explore: 'done', prd: 'done', stories: 'done',
-      conflict_check: 'skipped', plan: 'done', architecture_diagram: 'skipped',
-      architecture_review: 'skipped', acceptance_specs: 'skipped', build: 'done',
-       test_suite: 'done',
+      worktree: 'done',
+      memory: 'done',
+      explore: 'done',
+      prd: 'done',
+      stories: 'done',
+      conflict_check: 'skipped',
+      plan: 'done',
+      architecture_diagram: 'skipped',
+      architecture_review: 'skipped',
+      acceptance_specs: 'skipped',
+      build: 'done',
+      test_suite: 'done',
     });
 
     const runner: StepRunner = {
       run: async (step) => {
         if (step === 'build_review') {
-          await writeFile(join(dir, '.pipeline/build-review.json'), JSON.stringify({
-            verdict,
-            rubric: { testQuality: verdict === 'FAIL' && rubric === 'testQuality', implementationQuality: verdict === 'FAIL' && rubric === 'implementationQuality' },
-            findings: verdict === 'FAIL' ? { [rubric]: [rubric === 'implementationQuality' ? 'primitive-obsession' : 'test-insensitive'] } : {},
-          }));
+          await writeFile(
+            join(dir, '.pipeline/build-review.json'),
+            JSON.stringify({
+              verdict,
+              rubric: {
+                testQuality: verdict === 'FAIL' && rubric === 'testQuality',
+                implementationQuality: verdict === 'FAIL' && rubric === 'implementationQuality',
+              },
+              findings:
+                verdict === 'FAIL'
+                  ? { [rubric]: [rubric === 'implementationQuality' ? 'primitive-obsession' : 'test-insensitive'] }
+                  : {},
+            }),
+          );
           return { success: true };
         }
         if (step === 'build') {
-          await writeFile(join(dir, '.pipeline/task-status.json'), JSON.stringify({
-            tasks: [{ id: 't1', status: 'completed' }],
-          }));
+          await writeFile(
+            join(dir, '.pipeline/task-status.json'),
+            JSON.stringify({
+              tasks: [{ id: 't1', status: 'completed' }],
+            }),
+          );
           return { success: true };
         }
         throw new Error('stop after build_review ledger transition');
@@ -236,18 +274,29 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     };
 
     await new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter(),
-      projectRoot: dir, verifyArtifacts: true, mode: 'auto', daemon: true,
-      fromStep: 'build_review', maxRetries: 1,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      verifyArtifacts: true,
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      maxRetries: 1,
       config: {
-        build_review: { enabled: true, rubrics: { implementationQuality: { enabled: rubric === 'implementationQuality' } } },
+        build_review: {
+          enabled: true,
+          rubrics: { implementationQuality: { enabled: rubric === 'implementationQuality' } },
+        },
         kickback_escalation: { enabled: false },
       },
       fullSuiteVerifier: {
         ensure: async () => ({ status: 'REUSED', evidence: {} as never }),
         inspect: async () => ({ status: 'CURRENT', evidence: {} as never }),
       },
-    } as never).run().catch(() => {});
+    } as never)
+      .run()
+      .catch(() => {});
   }
 
   async function runCapHalt(
@@ -269,7 +318,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       architecture_review: 'skipped',
       acceptance_specs: 'skipped',
       build: 'done',
-       test_suite: 'done',
+      test_suite: 'done',
     });
 
     const runner: StepRunner = {
@@ -324,7 +373,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     };
   }
 
-  it('clears the kickback ledger when the feature session has not started', async () => {
+  it('preserves the kickback ledger when an unproven fresh session has not started', async () => {
     const childOneLedgerPath = join(dir, '.pipeline/children/1/kickback-ledger.json');
     const childTwoLedgerPath = join(dir, '.pipeline/children/2/kickback-ledger.json');
     await writeFile(ledgerPath, JSON.stringify({ version: 1, gates: {} }), 'utf8');
@@ -345,9 +394,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
 
     await conductor.run().catch(() => {});
 
-    expect(existsSync(ledgerPath)).toBe(false);
-    expect(existsSync(childOneLedgerPath)).toBe(false);
-    expect(existsSync(childTwoLedgerPath)).toBe(false);
+    expect(existsSync(ledgerPath)).toBe(true);
+    expect(existsSync(childOneLedgerPath)).toBe(true);
+    expect(existsSync(childTwoLedgerPath)).toBe(true);
   });
 
   it('preserves the kickback ledger when the feature session has already started', async () => {
@@ -409,7 +458,10 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       const bogusReason = await readRawLedger({
         ...entry,
         lastMechanicalFault: {
-          rubric: 'testQuality', reason: 'bogus', detail: 'bad reason', lapId: 'lap-current',
+          rubric: 'testQuality',
+          reason: 'bogus',
+          detail: 'bad reason',
+          lapId: 'lap-current',
         },
       });
 
@@ -422,7 +474,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       const missingLapId = await readRawLedger({
         ...entry,
         lastMechanicalFault: {
-          rubric: 'testQuality', reason: 'malformed-artifact', detail: 'missing lap',
+          rubric: 'testQuality',
+          reason: 'malformed-artifact',
+          detail: 'missing lap',
         },
       });
 
@@ -469,8 +523,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
 
       expect(updated.mechanicalFaults).toBe(1);
       expect(updated.lastMechanicalFault).toMatchObject({ ...fault, detail: expect.any(String) });
-      expect(Buffer.byteLength(updated.lastMechanicalFault?.detail ?? '', 'utf8'))
-        .toBeLessThanOrEqual(RUBRIC_FAILURE_DETAIL_CAP_BYTES);
+      expect(Buffer.byteLength(updated.lastMechanicalFault?.detail ?? '', 'utf8')).toBeLessThanOrEqual(
+        RUBRIC_FAILURE_DETAIL_CAP_BYTES,
+      );
       expect(updated.lastMechanicalFault?.detail).toContain('[...truncated ');
       expect((await readKickbackLedger(dir)).gates.build_review).toEqual(updated);
     });
@@ -522,35 +577,54 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       run_started_at: 1,
       complexity_tier: 'S',
       track: 'technical',
-      worktree: 'done', memory: 'done', explore: 'done', prd: 'done', stories: 'done',
-      conflict_check: 'skipped', plan: 'done', architecture_diagram: 'skipped',
-      architecture_review: 'skipped', acceptance_specs: 'skipped',
-       test_suite: 'done',
+      worktree: 'done',
+      memory: 'done',
+      explore: 'done',
+      prd: 'done',
+      stories: 'done',
+      conflict_check: 'skipped',
+      plan: 'done',
+      architecture_diagram: 'skipped',
+      architecture_review: 'skipped',
+      acceptance_specs: 'skipped',
+      test_suite: 'done',
     });
     const calls: string[] = [];
     const runner: StepRunner = {
       run: async (step) => {
         calls.push(step);
         if (step === 'build') {
-          await writeFile(join(dir, '.pipeline/task-status.json'), JSON.stringify({
-            tasks: [{ id: 't1', status: 'completed' }],
-          }));
+          await writeFile(
+            join(dir, '.pipeline/task-status.json'),
+            JSON.stringify({
+              tasks: [{ id: 't1', status: 'completed' }],
+            }),
+          );
         }
         if (step === 'build_review') {
-          await writeFile(join(dir, '.pipeline/build-review.json'), JSON.stringify({
-            verdict: 'FAIL',
-            rubric: { testQuality: true, implementationQuality: false },
-            findings: { testQuality: ['test-insensitive'] },
-          }));
+          await writeFile(
+            join(dir, '.pipeline/build-review.json'),
+            JSON.stringify({
+              verdict: 'FAIL',
+              rubric: { testQuality: true, implementationQuality: false },
+              findings: { testQuality: ['test-insensitive'] },
+            }),
+          );
         }
         return { success: true };
       },
     };
 
     await new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter(),
-      projectRoot: dir, verifyArtifacts: true, mode: 'auto', daemon: true,
-      fromStep: 'build_review', maxRetries: 1,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events: new ConductorEventEmitter(),
+      projectRoot: dir,
+      verifyArtifacts: true,
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      maxRetries: 1,
       config: {
         build_review: { enabled: true, rubrics: { implementationQuality: { enabled: false } } },
         kickback_escalation: { enabled: false },
@@ -563,9 +637,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
 
     const ledger = await readKickbackLedger(dir);
     expect(calls).toContain('build');
-    expect(ledger.gates.build_review?.lastReason).toBe(
-      '[testQuality] test-insensitive',
-    );
+    expect(ledger.gates.build_review?.lastReason).toBe('[testQuality] test-insensitive');
   });
 
   it('preserves cumulative kickbacks while capturing the build_review baseline', async () => {
@@ -573,10 +645,17 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       run_started_at: 1,
       complexity_tier: 'S',
       track: 'technical',
-      worktree: 'done', memory: 'done', explore: 'done', prd: 'done', stories: 'done',
-      conflict_check: 'skipped', plan: 'done', architecture_diagram: 'skipped',
-      architecture_review: 'skipped', acceptance_specs: 'skipped',
-       test_suite: 'done',
+      worktree: 'done',
+      memory: 'done',
+      explore: 'done',
+      prd: 'done',
+      stories: 'done',
+      conflict_check: 'skipped',
+      plan: 'done',
+      architecture_diagram: 'skipped',
+      architecture_review: 'skipped',
+      acceptance_specs: 'skipped',
+      test_suite: 'done',
     });
     await writeKickbackLedger(dir, {
       version: 1,
@@ -596,18 +675,24 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     const runner: StepRunner = {
       run: async (step) => {
         if (step === 'build_review') {
-          await writeFile(join(dir, '.pipeline/build-review.json'), JSON.stringify({
-            verdict: 'FAIL',
-            rubric: { testQuality: true, implementationQuality: false },
-            findings: { testQuality: ['test-insensitive'] },
-          }));
+          await writeFile(
+            join(dir, '.pipeline/build-review.json'),
+            JSON.stringify({
+              verdict: 'FAIL',
+              rubric: { testQuality: true, implementationQuality: false },
+              findings: { testQuality: ['test-insensitive'] },
+            }),
+          );
         }
         if (step === 'build') {
           buildRuns += 1;
           if (buildRuns === 1) {
-            await writeFile(join(dir, '.pipeline/task-status.json'), JSON.stringify({
-              tasks: [{ id: 't1', status: 'completed' }],
-            }));
+            await writeFile(
+              join(dir, '.pipeline/task-status.json'),
+              JSON.stringify({
+                tasks: [{ id: 't1', status: 'completed' }],
+              }),
+            );
           } else {
             throw new Error('stop after second kickback capture');
           }
@@ -623,9 +708,15 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     });
 
     await new Conductor({
-      stateFilePath: statePath, stepRunner: runner, events,
-      projectRoot: dir, verifyArtifacts: true, mode: 'auto', daemon: true,
-      fromStep: 'build_review', maxRetries: 1,
+      stateFilePath: statePath,
+      stepRunner: runner,
+      events,
+      projectRoot: dir,
+      verifyArtifacts: true,
+      mode: 'auto',
+      daemon: true,
+      fromStep: 'build_review',
+      maxRetries: 1,
       config: {
         build_review: { enabled: true, rubrics: { implementationQuality: { enabled: false } } },
         kickback_escalation: { enabled: false },
@@ -634,7 +725,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
         ensure: async () => ({ status: 'REUSED', evidence: {} as never }),
         inspect: async () => ({ status: 'CURRENT', evidence: {} as never }),
       },
-    } as never).run().catch(() => {});
+    } as never)
+      .run()
+      .catch(() => {});
 
     expect((await readKickbackLedger(dir)).gates.build_review).toMatchObject({
       cumulative: 4,
@@ -660,20 +753,31 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
         run_started_at: 1,
         complexity_tier: 'S',
         track: 'technical',
-        worktree: 'done', memory: 'done', explore: 'done', prd: 'done', stories: 'done',
-        conflict_check: 'skipped', plan: 'done', architecture_diagram: 'skipped',
-        architecture_review: 'skipped', acceptance_specs: 'skipped', build: 'done',
-         test_suite: 'done',
+        worktree: 'done',
+        memory: 'done',
+        explore: 'done',
+        prd: 'done',
+        stories: 'done',
+        conflict_check: 'skipped',
+        plan: 'done',
+        architecture_diagram: 'skipped',
+        architecture_review: 'skipped',
+        acceptance_specs: 'skipped',
+        build: 'done',
+        test_suite: 'done',
       });
       await writeKickbackLedger(dir, { version: 1, gates: { build_review: initialEntry } });
 
       const runner: StepRunner = {
         run: async (step) => {
           if (step === 'build_review') {
-            await writeFile(join(dir, '.pipeline/build-review.json'), JSON.stringify({
-              verdict,
-              rubric: { testQuality: verdict === 'FAIL', implementationQuality: false },
-            }));
+            await writeFile(
+              join(dir, '.pipeline/build-review.json'),
+              JSON.stringify({
+                verdict,
+                rubric: { testQuality: verdict === 'FAIL', implementationQuality: false },
+              }),
+            );
             return { success: true };
           }
           throw new Error('stop after build_review status recording');
@@ -681,9 +785,15 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       };
 
       await new Conductor({
-        stateFilePath: statePath, stepRunner: runner, events: new ConductorEventEmitter(),
-        projectRoot: dir, verifyArtifacts: true, mode: 'auto', daemon: true,
-        fromStep: 'build_review', maxRetries: 1,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events: new ConductorEventEmitter(),
+        projectRoot: dir,
+        verifyArtifacts: true,
+        mode: 'auto',
+        daemon: true,
+        fromStep: 'build_review',
+        maxRetries: 1,
         config: {
           build_review: { enabled: true, rubrics: { implementationQuality: { enabled: false } } },
           kickback_escalation: { enabled: false },
@@ -692,7 +802,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
           ensure: async () => ({ status: 'REUSED', evidence: {} as never }),
           inspect: async () => ({ status: 'CURRENT', evidence: {} as never }),
         },
-      } as never).run().catch(() => {});
+      } as never)
+        .run()
+        .catch(() => {});
 
       return (await readKickbackLedger(dir)).gates.build_review;
     };
@@ -718,12 +830,15 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       resolvedBefore: 1,
     };
     const lapCounts = Object.fromEntries(
-      Object.entries(initialEntry).filter(([field, value]) => (
-        field !== 'count' &&
-        field !== 'resolvedBefore' &&
-        (typeof value === 'number' ||
-          (typeof value === 'object' && value !== null && Object.values(value).every((item) => typeof item === 'number')))
-      )),
+      Object.entries(initialEntry).filter(
+        ([field, value]) =>
+          field !== 'count' &&
+          field !== 'resolvedBefore' &&
+          (typeof value === 'number' ||
+            (typeof value === 'object' &&
+              value !== null &&
+              Object.values(value).every((item) => typeof item === 'number'))),
+      ),
     );
 
     await writeKickbackLedger(dir, {
@@ -736,9 +851,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     await settleBuildReview('PASS');
 
     const afterPass = (await readKickbackLedger(dir)).gates.build_review ?? {};
-    expect(Object.fromEntries(
-      Object.entries(afterPass).filter(([field]) => field in lapCounts),
-    )).toEqual(lapCounts);
+    expect(Object.fromEntries(Object.entries(afterPass).filter(([field]) => field in lapCounts))).toEqual(lapCounts);
   });
 
   it('increments a later consumed kickback from the cumulative count retained through PASS', async () => {
@@ -802,7 +915,16 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
   it('halts an implementationQuality FAIL at the cumulative build_review cap instead of scheduling another kickback', async () => {
     await writeKickbackLedger(dir, {
       version: 1,
-      gates: { build_review: { count: 1, cumulative: MAX_CUMULATIVE_KICKBACKS_BUILD_REVIEW, treeHash: '0123456789abcdef0123456789abcdef01234567', lastReason: 'prior IQ failure', priorVerdict: false, resolvedBefore: 0 } },
+      gates: {
+        build_review: {
+          count: 1,
+          cumulative: MAX_CUMULATIVE_KICKBACKS_BUILD_REVIEW,
+          treeHash: '0123456789abcdef0123456789abcdef01234567',
+          lastReason: 'prior IQ failure',
+          priorVerdict: false,
+          resolvedBefore: 0,
+        },
+      },
     });
 
     await settleBuildReview('FAIL', 'implementationQuality');
@@ -832,9 +954,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       kickbacks: Array<Extract<ConductorEvent, { type: 'kickback' }>>;
       persistedKickbacks: Array<Record<string, unknown>>;
     }> {
-      const state = Object.fromEntries(
-        ALL_STEPS.map((step) => [step.name, 'done']),
-      ) as ConductState;
+      const state = Object.fromEntries(ALL_STEPS.map((step) => [step.name, 'done'])) as ConductState;
       state.complexity_tier = 'S';
       await writeState(statePath, state);
       await writeKickbackLedger(dir, { version: 1, gates });
@@ -867,15 +987,17 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       } as never);
       (conductor as unknown as { lastRebaseOutcome: RebaseOutcome }).lastRebaseOutcome = outcome;
 
-      await (conductor as unknown as {
-        advanceTail: (
-          step: typeof ALL_STEPS[number],
-          state: ConductState,
-          stuckGate: Map<StepName, number>,
-          steps: typeof ALL_STEPS,
-          indexOf: (name: StepName) => number,
-        ) => Promise<number | null | 'halt'>;
-      }).advanceTail(
+      await (
+        conductor as unknown as {
+          advanceTail: (
+            step: (typeof ALL_STEPS)[number],
+            state: ConductState,
+            stuckGate: Map<StepName, number>,
+            steps: typeof ALL_STEPS,
+            indexOf: (name: StepName) => number,
+          ) => Promise<number | null | 'halt'>;
+        }
+      ).advanceTail(
         ALL_STEPS.find((step) => step.name === 'rebase')!,
         state,
         new Map(),
@@ -918,18 +1040,22 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
         { build_review: buildReviewEntry(4) },
       );
 
-      expect(kickbacks).toContainEqual(expect.objectContaining({
-        type: 'kickback',
-        from: 'rebase',
-        to: 'build_review',
-        convergenceCredit: { gate: 'build_review' },
-      }));
-      expect(persistedKickbacks).toContainEqual(expect.objectContaining({
-        type: 'kickback',
-        from: 'rebase',
-        to: 'build_review',
-        convergenceCredit: { gate: 'build_review' },
-      }));
+      expect(kickbacks).toContainEqual(
+        expect.objectContaining({
+          type: 'kickback',
+          from: 'rebase',
+          to: 'build_review',
+          convergenceCredit: { gate: 'build_review' },
+        }),
+      );
+      expect(persistedKickbacks).toContainEqual(
+        expect.objectContaining({
+          type: 'kickback',
+          from: 'rebase',
+          to: 'build_review',
+          convergenceCredit: { gate: 'build_review' },
+        }),
+      );
     });
 
     it('does not credit a build_review that classifyGateInvalidation preserves for a surface miss', async () => {
@@ -945,14 +1071,18 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       );
 
       expect((await readKickbackLedger(dir)).gates.build_review?.cumulative).toBe(4);
-      expect(kickbacks).not.toContainEqual(expect.objectContaining({
-        to: 'build_review',
-        convergenceCredit: expect.anything(),
-      }));
-      expect(persistedKickbacks).not.toContainEqual(expect.objectContaining({
-        to: 'build_review',
-        convergenceCredit: expect.anything(),
-      }));
+      expect(kickbacks).not.toContainEqual(
+        expect.objectContaining({
+          to: 'build_review',
+          convergenceCredit: expect.anything(),
+        }),
+      );
+      expect(persistedKickbacks).not.toContainEqual(
+        expect.objectContaining({
+          to: 'build_review',
+          convergenceCredit: expect.anything(),
+        }),
+      );
     });
 
     it('credits only build_review when the same rebase invalidates several gates', async () => {
@@ -983,11 +1113,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       // rebase-origin kickback, and the feature halted before build_review re-ran.
       // Every later no-op rebase must not count that same marker as a fresh
       // kickback, or the ping-pong cap trips with no new rebase having happened.
-      const { kickbacks } = await advanceChangedRebase(
-        { kind: 'noop', baseSha: 'abc123' },
-        ['build_review'],
-        { build_review: buildReviewEntry(4) },
-      );
+      const { kickbacks } = await advanceChangedRebase({ kind: 'noop', baseSha: 'abc123' }, ['build_review'], {
+        build_review: buildReviewEntry(4),
+      });
 
       expect(kickbacks).toEqual([]);
       expect((await readKickbackLedger(dir)).gates.build_review?.count).toBe(1);
@@ -1024,7 +1152,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     });
   });
 
-  it('keeps count\'s existing per-tree budget behavior across a PASS and later consumed kickback', async () => {
+  it("keeps count's existing per-tree budget behavior across a PASS and later consumed kickback", async () => {
     await writeKickbackLedger(dir, {
       version: 1,
       gates: {
@@ -1059,23 +1187,36 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
         run_started_at: 1,
         complexity_tier: 'S',
         track: 'technical',
-        worktree: 'done', memory: 'done', explore: 'done', prd: 'done', stories: 'done',
-        conflict_check: 'skipped', plan: 'done', architecture_diagram: 'skipped',
-        architecture_review: 'skipped', acceptance_specs: 'skipped',
-         test_suite: 'done',
+        worktree: 'done',
+        memory: 'done',
+        explore: 'done',
+        prd: 'done',
+        stories: 'done',
+        conflict_check: 'skipped',
+        plan: 'done',
+        architecture_diagram: 'skipped',
+        architecture_review: 'skipped',
+        acceptance_specs: 'skipped',
+        test_suite: 'done',
       });
-      await writeFile(join(dir, '.pipeline/task-status.json'), JSON.stringify({
-        tasks: Array.from({ length: lap }, (_, id) => ({ id: `t${id}`, status: 'completed' })),
-      }));
+      await writeFile(
+        join(dir, '.pipeline/task-status.json'),
+        JSON.stringify({
+          tasks: Array.from({ length: lap }, (_, id) => ({ id: `t${id}`, status: 'completed' })),
+        }),
+      );
 
       const runner: StepRunner = {
         run: async (step) => {
           if (step === 'build_review') {
-            await writeFile(join(dir, '.pipeline/build-review.json'), JSON.stringify({
-              verdict: 'FAIL',
-              rubric: { testQuality: true, implementationQuality: false },
-              findings: { testQuality: ['test-insensitive'] },
-            }));
+            await writeFile(
+              join(dir, '.pipeline/build-review.json'),
+              JSON.stringify({
+                verdict: 'FAIL',
+                rubric: { testQuality: true, implementationQuality: false },
+                findings: { testQuality: ['test-insensitive'] },
+              }),
+            );
             return { success: true };
           }
           throw new Error('stop after recording this build_review kickback');
@@ -1083,9 +1224,15 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
       };
 
       await new Conductor({
-        stateFilePath: statePath, stepRunner: runner, events,
-        projectRoot: dir, verifyArtifacts: true, mode: 'auto', daemon: true,
-        fromStep: 'build_review', maxRetries: 1,
+        stateFilePath: statePath,
+        stepRunner: runner,
+        events,
+        projectRoot: dir,
+        verifyArtifacts: true,
+        mode: 'auto',
+        daemon: true,
+        fromStep: 'build_review',
+        maxRetries: 1,
         config: {
           build_review: { enabled: true, rubrics: { implementationQuality: { enabled: false } } },
           cumulative_kickback_bound: { enabled: false },
@@ -1095,7 +1242,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
           ensure: async () => ({ status: 'REUSED', evidence: {} as never }),
           inspect: async () => ({ status: 'CURRENT', evidence: {} as never }),
         },
-      } as never).run().catch(() => {});
+      } as never)
+        .run()
+        .catch(() => {});
     }
 
     const buildReviewKickbacks = kickbacks.filter((event) => event.from === 'build_review');
@@ -1104,7 +1253,10 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     );
 
     const otherGateKickback: Extract<ConductorEvent, { type: 'kickback' }> = {
-      type: 'kickback', from: 'test_suite', to: 'build', count: 1,
+      type: 'kickback',
+      from: 'test_suite',
+      to: 'build',
+      count: 1,
     };
     expect(otherGateKickback.cumulativeCount).toBeUndefined();
   });

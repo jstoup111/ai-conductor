@@ -865,6 +865,7 @@ describe('PRD-audit feature projection', () => {
         ok: false,
         fault: {
           dimension: 'history',
+          source: 'widening',
           detail: 'widening history at .pipeline/accepted-widenings.json is foreign to the active feature',
         },
       },
@@ -913,6 +914,7 @@ describe('PRD-audit feature projection', () => {
         ok: false,
         fault: {
           dimension: 'history',
+          source: 'widening',
           detail: 'widening case history at .pipeline/remediation-cases.json is foreign to the active feature',
         },
       },
@@ -943,7 +945,7 @@ describe('PRD-audit feature projection', () => {
       }).toEqual({
         result: {
           ok: false,
-          fault: { dimension: 'history', detail: history.detail },
+          fault: { dimension: 'history', source: 'widening', detail: history.detail },
         },
         bytes: history.bytes,
       });
@@ -983,7 +985,7 @@ describe('PRD-audit feature projection', () => {
       expect({ result, bytes: await readFile(historyPath, 'utf-8') }).toEqual({
         result: {
           ok: false,
-          fault: { dimension: 'history', detail: history.detail },
+          fault: { dimension: 'history', source: 'widening', detail: history.detail },
         },
         bytes: history.bytes,
       });

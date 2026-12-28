@@ -75,6 +75,8 @@ export interface FeatureWorktree {
   path: string;
   branch: string;
   wasExisting?: boolean;
+  /** Set only by the shared worktree lifecycle's fresh-branch creation path. */
+  reviewAdmissionCreation?: 'created';
 }
 
 export interface FeatureRunScope {

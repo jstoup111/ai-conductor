@@ -1026,13 +1026,20 @@ async function writeKickbackLedgerUnsafe(projectRoot: string, ledger: KickbackLe
   const tempPath = join(ledgerDir, `.kickback-ledger.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
 
   await mkdir(ledgerDir, { recursive: true });
-  try {
-    await writeFile(tempPath, JSON.stringify(await withPreservedUnreadableGates(ledgerPath, ledger), null, 2));
-    await rename(tempPath, ledgerPath);
-  } catch (error) {
-    await rm(tempPath, { force: true }).catch(() => {});
-    throw error;
-  }
+  const write = async (): Promise<void> => {
+    try {
+      await writeFile(tempPath, JSON.stringify(await withPreservedUnreadableGates(ledgerPath, ledger), null, 2));
+      await rename(tempPath, ledgerPath);
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => {});
+      throw error;
+    }
+  };
+  if (child !== undefined) return write();
+  // The flat ledger is review-admission enforcement evidence: commit this
+  // engine-owned write so a later reviewer dispatch can tell it from loss.
+  const { guardReviewEvidenceWrite } = await import('./review-evidence.js');
+  await guardReviewEvidenceWrite(projectRoot, write);
 }
 
 /**

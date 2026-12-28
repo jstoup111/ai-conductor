@@ -3486,6 +3486,16 @@ function renderDaemonEventUnsafe(event: ConductorEvent, log: (msg: string) => vo
     case 'prd_audit_lap_recorded':
       log(`${dot} PRD audit lap ${event.lap} recorded (${event.cause})`);
       break;
+    case 'review_history_unavailable':
+      log(
+        `${dot} review history unavailable for ${event.gate}: ${event.source} ${event.cause}${event.actual === undefined || event.limit === undefined ? '' : ` (actual ${event.actual}, limit ${event.limit})`} — fault ${event.fault}; ${event.recovery}`,
+      );
+      break;
+    case 'review_history_restarted':
+      log(
+        `${dot} review history restarted for ${event.gate} at generation ${event.generation} by ${event.actor}: ${event.rationale}`,
+      );
+      break;
     case 'executor_protocol_mismatch':
       log(
         `${dot} executor ${event.slug} protocol mismatch: ${event.reason}${event.restartRequested ? ' (restart requested)' : ''}`,

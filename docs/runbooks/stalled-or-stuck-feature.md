@@ -2533,6 +2533,10 @@ in [emergency stop a running feature](emergency-stop-a-running-feature.md).
 
 ## Verification
 
+### Review history unavailable
+
+Do not clear this halt to retry unchanged evidence. First restore the named `.pipeline` history if possible. If it is irrecoverable historical context, run the exact `ai-conductor review-history restart --feature <slug> --gate <gate> --fault <token> --rationale "<reason>"` command from the halt, then its printed `halt clear` command. Restart is intentionally unavailable while budgets, pending repairs, open route records, or pending findings remain; resolve and preserve those duties instead.
+
 1. **No live halt marker remains** for a feature you intended to resume:
    ```bash
    ls .worktrees/<slug>/.pipeline/HALT 2>/dev/null || echo "no halt"

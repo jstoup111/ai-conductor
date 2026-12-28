@@ -1332,6 +1332,10 @@ Feature-owned tagging is attribution, not routing — both shapes land in the sa
 console. Untagged lines are the ones emitted directly on the daemon-wide bus; an event forwarded from a
 feature's own bus renders once, tagged.
 
+### Review-history admission
+
+The review-admission ref commits the prior inputs for `prd_audit` and `architecture_review_as_built`. Missing, corrupt, changed, or over-limit historical context halts rather than being recreated. Restore the named artifact when possible. An operator may authorize the exact scoped `review-history restart` command emitted by the halt only for discarded historical context; admission authority, ledger budgets, pending repairs, open route records, and pending findings are preserved and block restart.
+
 Lifecycle transitions are deduplicated per slug across both sinks: a repeated `▶ start` or an `■ done`
 repeating the recorded outcome is dropped, and `↻ resume` always prints with `(was: <status>)`
 appended. A line counts as a transition only when the glyph opens the message, behind at most a

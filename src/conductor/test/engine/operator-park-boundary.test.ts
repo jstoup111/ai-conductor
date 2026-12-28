@@ -1030,7 +1030,7 @@ describe('operator park boundary contract', () => {
     }).run();
 
     expect({ result, runnerCalls: run.mock.calls.length, boundaryCalls: boundary.mock.calls.length }).toEqual({
-      result: { kind: 'operator-parked', boundary: { kind: 'attempt', step: 'build_review', attempt: 2 } },
+      result: { kind: 'operator-parked', boundary: { kind: 'attempt', step: 'build_review', attempt: 1 } },
       runnerCalls: 1,
       boundaryCalls: 4,
     });

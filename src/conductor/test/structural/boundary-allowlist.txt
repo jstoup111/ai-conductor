@@ -369,6 +369,8 @@ engine/restart-marker.ts -> clock
 engine/restart-marker.ts -> filesystem
 engine/resume.ts -> filesystem
 engine/review-coverage-engine-identity.ts -> filesystem
+engine/review-evidence.ts -> filesystem
+engine/review-history-cli.ts -> filesystem
 engine/rewind.ts -> filesystem
 engine/round-stamp-cli.ts -> filesystem
 engine/round-stamp-cli.ts -> git

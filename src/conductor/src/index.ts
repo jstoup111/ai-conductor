@@ -42,6 +42,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 import { Conductor } from './engine/conductor.js';
+import { resolveReviewFeatureSlug } from './engine/review-evidence.js';
 import { createProvenanceGuardedFinishPresentationRepair } from './engine/finish-presentation-repair.js';
 import { createProductionAcceptanceRedExec } from './engine/acceptance-red-runner.js';
 import {
@@ -95,6 +96,7 @@ import {
   detectHaltClearCommand,
   detectKickbackBudgetCommand,
   detectPrdPolicyReviseCommand,
+  detectReviewHistoryRestartCommand,
   detectStackLandCommand,
   detectStackRoundsCommand,
   dispatchStackRoundsIfDetected,
@@ -119,6 +121,7 @@ import * as stackRoundsCli from './engine/stack-rounds-cli.js';
 import { dispatchStackOwnersCommand } from './engine/stack-owners-cli.js';
 import { dispatchStackRestackResolve } from './engine/stack-restack-resolve-cli.js';
 import { dispatchHaltClearCommand } from './engine/halt-clear-cli.js';
+import { dispatchReviewHistoryRestartCommand } from './engine/review-history-cli.js';
 import {
   dispatchBuildReviewAccept,
   dispatchBuildReviewFindings,
@@ -995,6 +998,12 @@ async function dispatchCliCommand(): Promise<void> {
   const stackRestackResolveCmd = detectStackRestackResolveCommand(process.argv);
   if (stackRestackResolveCmd) {
     process.exitCode = await dispatchStackRestackResolve(stackRestackResolveCmd);
+    return;
+  }
+
+  const reviewHistoryRestartCmd = detectReviewHistoryRestartCommand(process.argv);
+  if (reviewHistoryRestartCmd) {
+    process.exitCode = await dispatchReviewHistoryRestartCommand(reviewHistoryRestartCmd);
     return;
   }
 
@@ -1996,6 +2005,7 @@ async function dispatchCliCommand(): Promise<void> {
 
     const finishPublicationGit = makeProductionGit();
     const finishPublicationGh = makeProductionGh();
+    const reviewFeatureSlug = await resolveReviewFeatureSlug(projectRoot, opts.featureDesc);
     const conductor = new Conductor({
       stateFilePath,
       stepRunner,
@@ -2008,6 +2018,7 @@ async function dispatchCliCommand(): Promise<void> {
       providerExecution: preludeProviderExecution,
       ...(readOnlyReviewCapabilities !== undefined ? { readOnlyReviewCapabilities } : {}),
       projectRoot,
+      ...(reviewFeatureSlug === undefined ? {} : { featureSlug: reviewFeatureSlug }),
       acceptanceRedExec: createProductionAcceptanceRedExec(),
       baseBranch: finishPublicationBaseBranch,
       // FINISH mechanics are engine-owned. Keep this explicit at the foreground

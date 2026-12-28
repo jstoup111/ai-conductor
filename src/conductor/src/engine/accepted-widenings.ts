@@ -7,6 +7,7 @@ import {
   type ConductStateLease,
   type ConductStateLeaseOptions,
 } from './conduct-state-lease.js';
+import { guardReviewEvidenceWrite } from './review-evidence.js';
 
 export const ACCEPTED_WIDENINGS_PATH = '.pipeline/accepted-widenings.json';
 
@@ -527,7 +528,7 @@ export class AcceptedWideningDecisionStore {
   private readonly newDecisionId: () => string;
 
   constructor(
-    projectRoot: string,
+    private readonly projectRoot: string,
     private readonly feature: AcceptedWideningFeatureIdentity,
     options: AcceptedWideningDecisionStoreOptions = {},
   ) {
@@ -578,9 +579,15 @@ export class AcceptedWideningDecisionStore {
   private async atomicReplace(state: AcceptedWideningDecisionState): Promise<boolean> {
     const temporaryPath = `${this.path}.${randomUUID()}.tmp`;
     try {
-      await this.filesystem.mkdir(dirname(this.path));
-      await this.filesystem.writeFile(temporaryPath, `${JSON.stringify(state)}\n`);
-      await this.filesystem.rename(temporaryPath, this.path);
+      await guardReviewEvidenceWrite(
+        this.projectRoot,
+        async () => {
+          await this.filesystem.mkdir(dirname(this.path));
+          await this.filesystem.writeFile(temporaryPath, `${JSON.stringify(state)}\n`);
+          await this.filesystem.rename(temporaryPath, this.path);
+        },
+        { slug: this.feature.feature },
+      );
       return true;
     } catch {
       await this.filesystem.rm(temporaryPath).catch(() => undefined);

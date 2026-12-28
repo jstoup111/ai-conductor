@@ -193,6 +193,13 @@ export async function currentGateReviewCoverageBinding(
 ): Promise<ReviewCoverage | null> {
   const coverage = await currentGateReviewCoverage(projectRoot, gate);
   if (coverage === null) return null;
+  // Cached reuse of a reviewer verdict needs the same history continuity as a
+  // fresh dispatch.  An uncertain history (or a pending operator restart)
+  // forces re-dispatch, where the refusal is reported and halted on.
+  if (gate === 'prd_audit' || gate === 'architecture_review_as_built') {
+    const { reviewHistoryReusable } = await import('./review-evidence.js');
+    if (!(await reviewHistoryReusable(projectRoot, coverage.scope.feature, gate))) return null;
+  }
   const head = await git(['rev-parse', 'HEAD']);
   if (head.exitCode !== 0 || !head.stdout.trim()) return null;
   const currentEngineContentStamp = await reviewCoverageEngineIdentity(import.meta.url);
