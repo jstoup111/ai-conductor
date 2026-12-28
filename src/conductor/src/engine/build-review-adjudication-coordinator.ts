@@ -2199,7 +2199,10 @@ export async function coordinateBuildReviewAdjudication(
       ...(reRaiseKind === undefined ? {} : { reRaiseKind }),
     });
     preReservationStops.push({
-      detail: `semantic remediation case recurrence limit ${owner.id}: lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts (limit ${BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT})`,
+      detail:
+        `semantic remediation case recurrence limit ${owner.id}: lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts ` +
+        `(limit ${BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT}); inspect with ai-conductor build-review findings --feature ${input.feature.feature}${input.child === undefined ? '' : ` --child ${input.child}`}; ` +
+        `accept the finding or fix it in the feature worktree, then clear with ai-conductor halt clear --feature ${input.feature.feature}${input.child === undefined ? '' : ` --child ${input.child}`} --rationale "<why>"`,
       sourceIds: new Set(proposed.sources.map((source) => source.sourceId)),
       caseId: owner.id,
       caseRef: proposed.case.caseRef,

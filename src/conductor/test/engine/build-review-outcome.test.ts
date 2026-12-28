@@ -384,6 +384,19 @@ describe('applyBuildReviewOutcome', () => {
     for (const caseId of ['case-repeat-a', 'case-repeat-b', 'case-regression', 'case-lineage-c']) {
       expect(outcome.reason).toContain(caseId);
     }
+    const stopLine = (caseId: string) => outcome.reason.split('\n').find((line) => line.includes(caseId));
+    expect(stopLine('case-repeat-a')).toContain(
+      'resolve with ai-conductor build-review resolve-case --feature outcome --case case-repeat-a --rationale "<why>"',
+    );
+    expect(stopLine('case-repeat-b')).toContain(
+      'resolve with ai-conductor build-review resolve-case --feature outcome --case case-repeat-b --rationale "<why>"',
+    );
+    expect(stopLine('case-regression')).toContain(
+      'accept with ai-conductor build-review accept --feature outcome --lap complete-stop-lap --finding ',
+    );
+    expect(stopLine('case-lineage-c')).toContain(
+      'inspect with ai-conductor build-review findings --feature outcome; accept the finding or fix it in the feature worktree, then clear with ai-conductor halt clear --feature outcome --rationale "<why>"',
+    );
     expect(events).toHaveLength(4);
     expect(events.map((event) => event.caseId)).toEqual(
       expect.arrayContaining(['case-repeat-a', 'case-repeat-b', 'case-regression', 'case-lineage-c']),
