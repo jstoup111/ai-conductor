@@ -843,7 +843,9 @@ describe('resuming a halted build-review batch through applyBuildReviewOutcome',
     // The refusal leaves its already-reserved partial order intact, but does
     // not turn that order into a repair route.
     expect(resumed.order.cases).toHaveLength(2);
-    await expect(readFile(join(halted.projectRoot, '.pipeline', 'kickback-ledger.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(join(halted.projectRoot, '.pipeline', 'kickback-ledger.json'), 'utf8')).rejects.toMatchObject(
+      { code: 'ENOENT' },
+    );
   });
 
   // Covers: task:13
