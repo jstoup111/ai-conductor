@@ -252,7 +252,7 @@ describe('applyBuildReviewOutcome', () => {
     expect(charge).not.toHaveBeenCalled();
   });
 
-  // Covers: task:3
+  // Covers: task:3, task:11
   it('collects every repeat stop before reserving a sibling action', async () => {
     const projectRoot = await root();
     const completeAggregate = joinBuildReviewRubricOutcomes({
@@ -393,6 +393,29 @@ describe('applyBuildReviewOutcome', () => {
     expect(after.state.cases.find((item) => item.id === 'case-repeat-a')?.sources).toHaveLength(1);
     expect(after.state.cases.find((item) => item.id === 'case-repeat-b')?.sources).toHaveLength(1);
     expect(after.state.cases.some((item) => item.id === 'sibling-must-not-reserve')).toBe(false);
+    // Every refusal, including the fourth lineage attempt, stops before a
+    // repair route or ledger charge is created.
+    await expect(readFile(join(projectRoot, '.pipeline', 'kickback-ledger.json'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+
+    // The cap is not a blanket partial-resume ban: the same narrower Y/X
+    // selection charges and routes normally when its lineage is below the cap.
+    const { chargeBuildReviewEffectInLedger } = await import('../../src/engine/kickback-ledger.js');
+    const underCap = await haltedBatch();
+    await underCap.resolve('case-A');
+    await underCap.clear();
+    const admitted = await underCap.resume({ chargeEffect: chargeBuildReviewEffectInLedger });
+    expect(admitted.outcome).toMatchObject({ kind: 'repair' });
+    expect(admitted.order.cases).toMatchObject([
+      { tasks: [{ title: 'Repair X' }] },
+      { tasks: [{ title: 'Repair Y' }] },
+    ]);
+    const ledger = JSON.parse(
+      await readFile(join(underCap.projectRoot, '.pipeline', 'kickback-ledger.json'), 'utf8'),
+    ) as { gates: { build_review: { count: number; chargedEffectIds: string[] } } };
+    expect(ledger.gates.build_review).toMatchObject({ count: 1 });
+    expect(ledger.gates.build_review.chargedEffectIds).toHaveLength(1);
   });
 
   // Covers: task:6
@@ -784,7 +807,24 @@ describe('resuming a halted build-review batch through applyBuildReviewOutcome',
   });
 
   // Covers: task:11
-  it('dispatches no repair when the retry budget is exhausted at the partial charge', async () => {
+  it('compares charged repair routing with the exhausted partial-resume refusal', async () => {
+    const { chargeBuildReviewEffectInLedger } = await import('../../src/engine/kickback-ledger.js');
+    const underCap = await haltedBatch();
+    await underCap.resolve('case-A');
+    await underCap.clear();
+
+    const admitted = await underCap.resume({ chargeEffect: chargeBuildReviewEffectInLedger });
+    expect(admitted.outcome).toMatchObject({ kind: 'repair' });
+    expect(admitted.order.cases).toMatchObject([
+      { tasks: [{ title: 'Repair X' }] },
+      { tasks: [{ title: 'Repair Y' }] },
+    ]);
+    const admittedLedger = JSON.parse(
+      await readFile(join(underCap.projectRoot, '.pipeline', 'kickback-ledger.json'), 'utf8'),
+    ) as { gates: { build_review: { count: number; chargedEffectIds: string[] } } };
+    expect(admittedLedger.gates.build_review).toMatchObject({ count: 1 });
+    expect(admittedLedger.gates.build_review.chargedEffectIds).toHaveLength(1);
+
     const halted = await haltedBatch();
     await halted.resolve('case-A');
     await halted.clear();
@@ -800,6 +840,10 @@ describe('resuming a halted build-review batch through applyBuildReviewOutcome',
     expect(exhausted).toHaveBeenCalledTimes(1);
     expect(resumed.outcome).toMatchObject({ kind: 'infrastructure', status: 'halt' });
     expect(resumed.judge).not.toHaveBeenCalled();
+    // The refusal leaves its already-reserved partial order intact, but does
+    // not turn that order into a repair route.
+    expect(resumed.order.cases).toHaveLength(2);
+    await expect(readFile(join(halted.projectRoot, '.pipeline', 'kickback-ledger.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   // Covers: task:13

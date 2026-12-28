@@ -4928,17 +4928,20 @@ describe('engine/conductor — resuming a halted build-review batch', () => {
         const workOrder = (await run.readJson('.pipeline/build-review-work-order.json')) as {
           cases: Array<{ caseId: string; tasks: Array<{ title: string }> }>;
         };
-        expect(
-          workOrder.cases
-            .map((row) => row.tasks.map((task) => task.title))
-            .flat()
-            .sort(),
-        ).toEqual(['Repair X', 'Repair Y']);
+        // This is the first and only BUILD handoff.  Preserve its durable row
+        // order: the retry prompt and repair ids must describe this exact order,
+        // not merely an equivalent unordered collection of tasks.
+        const orderedRepairs = workOrder.cases.map((row) => row.tasks.map((task) => task.title).join(', '));
+        expect(orderedRepairs).toHaveLength(2);
+        expect(orderedRepairs).toEqual(expect.arrayContaining(['Repair X', 'Repair Y']));
         const repairIds = /^build-review admitted repair (.+)$/m.exec(run.kickbackEvidence.at(-1) ?? '')?.[1];
         expect(repairIds?.split(', ').sort()).toEqual(workOrder.cases.map((row) => row.caseId).sort());
         const prompt = run.retryReasons.get('build')!;
         expect(prompt).toContain('Repair X');
         expect(prompt).toContain('Repair Y');
+        // The prompt retains the durable row sequence, even though each
+        // clearance order receives fresh (and intentionally opaque) case ids.
+        expect(prompt.indexOf(orderedRepairs[0]!)).toBeLessThan(prompt.indexOf(orderedRepairs[1]!));
         expect(prompt).not.toContain('Repair Z');
         expect(prompt).not.toContain('Repair B again');
         const cases = (await run.readJson('.pipeline/remediation-cases.json')) as {
@@ -4994,6 +4997,15 @@ describe('engine/conductor — resuming a halted build-review batch', () => {
         cases: Array<{ caseId: string }>;
       };
       expect(interrupted).toBeDefined();
+      const interruptedOrder = JSON.parse(interrupted!.get('build-review-work-order.json')!) as typeof firstOrder;
+      const interruptedCases = JSON.parse(interrupted!.get('remediation-cases.json')!) as {
+        pendingBuildReviewBatch: { retainedAttemptedCaseIds?: string[] };
+      };
+      expect(interruptedOrder.effectId).toBe(firstOrder.effectId);
+      expect(interruptedOrder.cases).toEqual(firstOrder.cases);
+      expect(interruptedCases.pendingBuildReviewBatch.retainedAttemptedCaseIds).toEqual(
+        expect.arrayContaining(['case-A', 'case-B']),
+      );
       for (const [name, contents] of interrupted!) await writeFile(join(run.projectRoot, '.pipeline', name), contents);
       // A real interruption leaves no marker; drop the fixture's BUILD-sentinel HALT.
       await rm(join(run.projectRoot, '.pipeline', 'HALT'), { force: true });
@@ -5008,6 +5020,7 @@ describe('engine/conductor — resuming a halted build-review batch', () => {
       const ledger = (await run.readJson('.pipeline/kickback-ledger.json')) as {
         gates: { build_review: { count: number; chargedEffectIds: string[] } };
       };
+      expect(ledger.gates.build_review.count).toBe(1);
       expect(ledger.gates.build_review.chargedEffectIds).toEqual([firstOrder.effectId]);
       expect(run.remediateDispatches()).toBe(1);
       expect(run.dispatched.filter((step) => step === 'build')).toEqual(['build', 'build']);
