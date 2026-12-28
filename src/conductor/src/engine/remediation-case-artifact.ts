@@ -1,11 +1,25 @@
-import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { fileIsFreshSinceSession } from './artifacts.js';
 import { pipelinePathFor, type ChildId } from './child-context.js';
 
 export function remediationCaseJudgementPath(projectRoot: string, child?: ChildId): string {
   return pipelinePathFor(projectRoot, 'remediation.json', child);
+}
+
+/**
+ * Keep the case-artifact boundary independent of the broad artifact registry.
+ * A missing freshness check is deliberately treated as stale, matching the
+ * gate-level artifact contract without importing the registry back into the
+ * durable remediation store.
+ */
+async function isFreshSinceSession(path: string, sessionStartedAt: number | undefined): Promise<boolean> {
+  try {
+    const metadata = await stat(path);
+    return sessionStartedAt === undefined || metadata.mtimeMs >= sessionStartedAt;
+  } catch {
+    return false;
+  }
 }
 const MAX_CASE_ROWS = 128;
 const MAX_SOURCE_ROWS = 512;
@@ -624,7 +638,7 @@ export async function readRemediationCaseJudgement(
   sessionStartedAt: number | undefined,
 ): Promise<ReadRemediationCaseJudgementResult> {
   const path = remediationCaseJudgementPath(projectRoot);
-  if (!(await fileIsFreshSinceSession(path, sessionStartedAt))) {
+  if (!(await isFreshSinceSession(path, sessionStartedAt))) {
     return { ok: false, reason: 'missing-or-stale-artifact' };
   }
   let parsed: unknown;
