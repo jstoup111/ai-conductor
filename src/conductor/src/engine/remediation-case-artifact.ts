@@ -604,6 +604,18 @@ function parseRemediationCaseJudgement(value: unknown): ParseResult<RemediationC
 }
 
 /**
+ * Parses an already-materialized judgement value with the same strict contract
+ * as the provider artifact.  The case store uses it to revalidate the graph it
+ * retained for a halted build-review batch before that graph is replayed.
+ */
+export function parseRemediationCaseJudgementValue(
+  value: unknown,
+): { readonly ok: true; readonly judgement: RemediationCaseJudgement } | { readonly ok: false } {
+  const parsed = parseRemediationCaseJudgement(value);
+  return parsed.ok ? { ok: true, judgement: parsed.value } : { ok: false };
+}
+
+/**
  * Reads only the additive case-mode remediation result. Legacy remediation
  * artifacts remain isolated from the typed remediation-plan store.
  */

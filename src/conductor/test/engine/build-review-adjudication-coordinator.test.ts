@@ -4976,8 +4976,9 @@ describe('coordinateBuildReviewAdjudication', () => {
 
     expect(result).toMatchObject({
       ok: false,
-      detail:
-        'semantic remediation case repeat case-repeat; build-review batch lap-1; resolve with ai-conductor build-review resolve-case --feature feature --case case-repeat --rationale "<why>"; no repair remains; BUILD will not start',
+      detail: expect.stringMatching(
+        /^semantic remediation case repeat case-repeat; build-review batch lap-1\.[0-9a-f-]{36}; resolve with ai-conductor build-review resolve-case --feature feature --case case-repeat --rationale "<why>"; no repair remains; BUILD will not start$/,
+      ),
     });
     const after = await store.read();
     if (!after.ok) throw new Error(`unexpected case-store failure: ${after.reason}`);

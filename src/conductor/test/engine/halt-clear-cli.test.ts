@@ -10,7 +10,7 @@ import { MAX_OPERATOR_RATIONALE_BYTES } from '../../src/engine/cli-operator-auth
 import { dispatchHaltClearCommand } from '../../src/engine/halt-clear-cli.js';
 import { claimBuildCommandGuard, inspectBuildCommandGuard } from '../../src/engine/build-command-guard.js';
 import { RemediationCaseStore } from '../../src/engine/remediation-case-store.js';
-import { parseChildId } from '../../src/engine/child-context.js';
+import { parseChildId, type ChildId } from '../../src/engine/child-context.js';
 import { Conductor } from '../test-conductor.js';
 import { ConductorEventEmitter } from '../../src/ui/events.js';
 
@@ -45,109 +45,145 @@ async function expectRefusalStateUnchanged(worktree: string, before: Awaited<Ret
   await expect(refusalState(worktree)).resolves.toEqual(before);
 }
 
+/** A strict durable batch exactly as the coordinator persists it beside its halt. */
+async function seedPendingBatch(worktree: string, slug: string, id: string, child?: ChildId) {
+  const store = new RemediationCaseStore(
+    worktree,
+    { version: 'v1', repository: worktree, feature: slug },
+    child === undefined ? {} : { child },
+  );
+  const sourceId = 'testQuality:sha256:halted-source';
+  const seeded = await store.mutate(async (state) => ({
+    value: undefined,
+    nextState: {
+      version: 'v4' as const,
+      feature: state.feature,
+      cases: state.cases,
+      prdWideningCases: [],
+      asBuiltCases: [],
+      suppressions: [],
+      outbox: [],
+      pendingBuildReviewBatch: {
+        id,
+        feature: slug,
+        ...(child === undefined ? {} : { child }),
+        lapId: id.split('.')[0]!,
+        aggregateDigest: 'aggregate',
+        treeHash: 'tree',
+        planDigest: 'plan',
+        stoppedSourceIds: [sourceId],
+        stops: [{ caseId: 'case-a', caseRef: 'a', sourceIds: [sourceId] }],
+        graph: {
+          mode: 'case-v1' as const,
+          domain: 'build_review' as const,
+          sourceOutcomes: [{ sourceId, outcome: 'acted' as const, caseRef: 'a' }],
+          cases: [
+            {
+              caseRef: 'a',
+              existingCaseId: 'case-a',
+              disposition: 'act' as const,
+              priority: 'high' as const,
+              confidence: 'high' as const,
+              rationale: 'The attempted repair was re-raised.',
+              effect: { kind: 'action' as const, route: 'build' as const, tasks: [{ title: 'Repair A' }] },
+            },
+          ],
+        },
+      },
+    },
+  }));
+  expect(seeded.ok).toBe(true);
+}
+
+/** The engine-rendered repeat halt, naming the given batch marker. */
+function repeatHalt(slug: string, marker: string): string {
+  return `build_review adjudication halted: semantic remediation case repeat case-a; ${marker}; resolve with ai-conductor build-review resolve-case --feature ${slug} --case case-a --rationale "<why>"; no repair remains; BUILD will not start\n`;
+}
+
+async function clear(root: string, slug: string) {
+  const command = detectHaltClearCommand([
+    'node',
+    'ai-conductor',
+    'halt',
+    'clear',
+    '--feature',
+    slug,
+    '--rationale',
+    'resolved case-a',
+  ]);
+  return dispatchHaltClearCommand(command!, {
+    cwd: root,
+    resolveMainRoot: async () => root,
+    resolveOperator: () => 'op',
+    isInteractive: () => true,
+    print: () => {},
+  });
+}
+
+async function clearEvent(worktree: string): Promise<Record<string, unknown>> {
+  const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  return event!;
+}
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 describe('halt clear CLI', () => {
   // Covers: task:8
-  it('records the durable build-review batch rather than the HALT text', async () => {
+  it('binds a child repeat-halt clearance to the durable batch that HALT names', async () => {
     const { root, slug, worktree } = await fixture();
-    await writeFile(
-      join(worktree, '.pipeline', 'HALT'),
-      'semantic remediation case repeat case-a; build-review batch forged child 2; resolve with command\n',
-    );
     await mkdir(join(worktree, '.pipeline', 'children', '2'), { recursive: true });
     await writeFile(join(worktree, '.pipeline', 'children', '2', 'conduct-state.json'), '{"last_step":"build"}\n');
     const child = parseChildId(2)!;
-    const store = new RemediationCaseStore(worktree, { version: 'v1', repository: worktree, feature: slug }, { child });
-    await store.mutate(async (state) => ({
-      value: undefined,
-      nextState: {
-        ...state,
-        pendingBuildReviewBatch: {
-          id: 'stored-lap',
-          feature: slug,
-          child,
-          lapId: 'stored-lap',
-          aggregateDigest: 'aggregate',
-          treeHash: 'tree',
-          caseIds: ['case-a'],
-        },
-      },
-    }));
-    const command = detectHaltClearCommand([
-      'node',
-      'ai-conductor',
-      'halt',
-      'clear',
-      '--feature',
-      slug,
-      '--rationale',
-      'resolved case-a',
-    ]);
+    await seedPendingBatch(worktree, slug, 'stored-lap.1', child);
+    await writeFile(join(worktree, '.pipeline', 'HALT'), repeatHalt(slug, 'build-review batch stored-lap.1 child 2'));
 
-    await expect(
-      dispatchHaltClearCommand(command!, {
-        cwd: root,
-        resolveMainRoot: async () => root,
-        resolveOperator: () => 'op',
-        isInteractive: () => true,
-        print: () => {},
-      }),
-    ).resolves.toBe(0);
+    await expect(clear(root, slug)).resolves.toBe(0);
 
-    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
-    expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'stored-lap', batchChild: 2, feature: slug });
+    expect(await clearEvent(worktree)).toMatchObject({
+      type: 'halt_clear_authorized',
+      batchId: 'stored-lap.1',
+      batchChild: 2,
+      feature: slug,
+    });
   });
 
   // Covers: task:8
   it('records the exact durable flat build-review batch and feature scope', async () => {
     const { root, slug, worktree } = await fixture();
-    const store = new RemediationCaseStore(worktree, { version: 'v1', repository: worktree, feature: slug });
-    await store.mutate(async (state) => ({
-      value: undefined,
-      nextState: {
-        ...state,
-        pendingBuildReviewBatch: {
-          id: 'stored-flat-lap',
-          feature: slug,
-          lapId: 'stored-flat-lap',
-          aggregateDigest: 'aggregate',
-          treeHash: 'tree',
-          caseIds: ['case-a'],
-        },
-      },
-    }));
-    const command = detectHaltClearCommand([
-      'node',
-      'ai-conductor',
-      'halt',
-      'clear',
-      '--feature',
-      slug,
-      '--rationale',
-      'resolved case-a',
-    ]);
+    await seedPendingBatch(worktree, slug, 'stored-flat-lap.1');
+    await writeFile(join(worktree, '.pipeline', 'HALT'), repeatHalt(slug, 'build-review batch stored-flat-lap.1'));
 
-    await expect(
-      dispatchHaltClearCommand(command!, {
-        cwd: root,
-        resolveMainRoot: async () => root,
-        resolveOperator: () => 'op',
-        isInteractive: () => true,
-        print: () => {},
-      }),
-    ).resolves.toBe(0);
+    await expect(clear(root, slug)).resolves.toBe(0);
 
-    const [event] = (await readFile(join(worktree, '.pipeline', 'events.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line));
-    expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'stored-flat-lap', feature: slug });
+    const event = await clearEvent(worktree);
+    expect(event).toMatchObject({ type: 'halt_clear_authorized', batchId: 'stored-flat-lap.1', feature: slug });
+    expect(event).not.toHaveProperty('batchChild');
+  });
+
+  // Covers: task:8
+  it.each([
+    ['an unrelated halt', 'Await operator decision.\n'],
+    ['a halt naming an older batch', 'build-review batch stored-flat-lap.0'],
+    ['a forged child scope', 'build-review batch stored-flat-lap.1 child 2'],
+    ['a non-engine halt naming the batch', 'operator note: build-review batch stored-flat-lap.1\n'],
+  ])('keeps the ordinary clear shape for %s even while a pending batch exists', async (_label, halt) => {
+    const { root, slug, worktree } = await fixture();
+    await seedPendingBatch(worktree, slug, 'stored-flat-lap.1');
+    await writeFile(
+      join(worktree, '.pipeline', 'HALT'),
+      halt.startsWith('build-review batch') ? repeatHalt(slug, halt) : halt,
+    );
+
+    await expect(clear(root, slug)).resolves.toBe(0);
+
+    const event = await clearEvent(worktree);
+    expect(event).toMatchObject({ type: 'halt_clear_authorized', feature: slug });
+    expect(event).not.toHaveProperty('batchId');
     expect(event).not.toHaveProperty('batchChild');
   });
 

@@ -20,6 +20,7 @@ import { HALT_CLASS_MARKER, HALT_MARKER } from './halt-marker.js';
 import { supersedeHaltRecord } from './halt-record.js';
 import { resolveMainRepoRoot } from './park-marker.js';
 import { RemediationCaseStore, readRemediationCaseStoreFeature } from './remediation-case-store.js';
+import { haltNamesBuildReviewBatch } from './build-review-adjudication.js';
 import {
   buildCommandGuardPath,
   inspectBuildCommandGuard,
@@ -124,16 +125,19 @@ async function appendAuthorizationEvent(
 }
 
 /**
- * A HALT is operator-facing prose, not an authority record.  Bind a clear to
- * the scoped durable batch only when the store's own feature and child agree
- * with the feature being cleared; any missing, unreadable, or foreign state
- * deliberately falls back to the ordinary clear event shape.
+ * A HALT is operator-facing prose, not an authority record.  The batch
+ * identity comes only from the scoped durable pending batch whose store
+ * feature and child agree with the feature being cleared; the live HALT must
+ * then be the engine-rendered build_review stop naming exactly that batch.
+ * Missing, unreadable, foreign, or unrelated state deliberately falls back to
+ * the ordinary clear event shape.
  */
 async function scopedPendingBuildReviewBatch(
   worktree: string,
   feature: string,
-  child: import('./child-context.js').ChildId | undefined,
-): Promise<{ readonly batchId: string; readonly batchChild?: import('./child-context.js').ChildId } | undefined> {
+  child: ChildId | undefined,
+  haltBody: string,
+): Promise<{ readonly batchId: string; readonly batchChild?: ChildId } | undefined> {
   const scopes = child === undefined ? [undefined, ...(await listExistingChildren(worktree))] : [child];
   const matches = await Promise.all(
     scopes.map(async (scope) => {
@@ -143,6 +147,7 @@ async function scopedPendingBuildReviewBatch(
       const state = await store.read();
       const pending = state.ok && state.state.version === 'v4' ? state.state.pendingBuildReviewBatch : undefined;
       if (!pending || pending.feature !== feature || pending.child !== scope) return undefined;
+      if (!haltNamesBuildReviewBatch(haltBody, pending.id, scope)) return undefined;
       return { batchId: pending.id, ...(scope === undefined ? {} : { batchChild: scope }) };
     }),
   );
@@ -216,7 +221,7 @@ export async function dispatchHaltClearCommand(
     return 1;
   }
   const haltBody = await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => '');
-  const scopedBatch = await scopedPendingBuildReviewBatch(worktree, command.feature, activeChild);
+  const scopedBatch = await scopedPendingBuildReviewBatch(worktree, command.feature, activeChild, haltBody);
   const event: HaltClearEvent = {
     type: 'halt_clear_authorized',
     feature: command.feature,

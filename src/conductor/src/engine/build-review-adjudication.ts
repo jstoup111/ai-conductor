@@ -36,9 +36,14 @@ export interface BuildReviewPartialResumeAuthorization {
   readonly child?: ChildId;
   readonly aggregateDigest: string;
   readonly treeHash: string;
+  /** Absent only for direct callers that predate plan fingerprinting. */
+  readonly planDigest?: string;
   /** Sources named by the original stop.  A clear alone is deliberately insufficient. */
   readonly stoppedSourceIds: readonly string[];
 }
+
+/** Why a partial resume was refused; the coordinator routes infrastructure differently. */
+export type BuildReviewPartialResumeRefusal = 'infrastructure' | 'uncleared' | 'scope' | 'stale' | 'unresolved';
 
 /**
  * Keep the recovery fence independent of the conductor/event reader.  The
@@ -52,13 +57,15 @@ export function authorizeBuildReviewPartialResume(input: {
   readonly child?: ChildId;
   readonly aggregateDigest: string;
   readonly treeHash: string;
+  readonly planDigest?: string;
   readonly resolvedSourceIds: ReadonlySet<string>;
   readonly mechanical: BuildReviewMechanicalState;
 }):
   | { readonly ok: true; readonly resolvedSourceIds: ReadonlySet<string> }
-  | { readonly ok: false; readonly reason: string } {
-  if (input.mechanical !== 'healthy') return { ok: false, reason: 'review infrastructure remains authoritative' };
-  if (!input.clearance) return { ok: false, reason: 'no batch-scoped halt clearance is present' };
+  | { readonly ok: false; readonly code: BuildReviewPartialResumeRefusal; readonly reason: string } {
+  if (input.mechanical !== 'healthy')
+    return { ok: false, code: 'infrastructure', reason: 'review infrastructure remains authoritative' };
+  if (!input.clearance) return { ok: false, code: 'uncleared', reason: 'no batch-scoped halt clearance is present' };
   if (
     input.clearance.batchId !== input.batch.batchId ||
     input.clearance.feature !== input.batch.feature ||
@@ -66,12 +73,72 @@ export function authorizeBuildReviewPartialResume(input: {
     input.clearance.child !== input.batch.child ||
     input.child !== input.batch.child
   )
-    return { ok: false, reason: 'halt clearance does not match the pending build-review batch scope' };
-  if (input.aggregateDigest !== input.batch.aggregateDigest || input.treeHash !== input.batch.treeHash)
-    return { ok: false, reason: 'pending build-review batch evidence is stale' };
+    return {
+      ok: false,
+      code: 'scope',
+      reason: 'halt clearance does not match the pending build-review batch scope',
+    };
+  if (
+    input.aggregateDigest !== input.batch.aggregateDigest ||
+    input.treeHash !== input.batch.treeHash ||
+    input.planDigest !== input.batch.planDigest
+  )
+    return { ok: false, code: 'stale', reason: 'pending build-review batch evidence is stale' };
   const resolved = new Set(input.batch.stoppedSourceIds.filter((id) => input.resolvedSourceIds.has(id)));
-  if (resolved.size === 0) return { ok: false, reason: 'halt clearance has no fresh resolution for a stopped case' };
+  if (resolved.size === 0)
+    return { ok: false, code: 'unresolved', reason: 'halt clearance has no fresh resolution for a stopped case' };
   return { ok: true, resolvedSourceIds: resolved };
+}
+
+/**
+ * One pending-action row per proposed case.  The halt preview and the resumed
+ * admission read the same rows, so a preview can never promise a repair that
+ * recovery would hold.  A case is only as certain as its least certain task.
+ */
+export function buildReviewPendingActionsFromCases(
+  cases: readonly {
+    readonly caseRef: string;
+    readonly disposition: string;
+    readonly existingCaseId?: string;
+    readonly effect: {
+      readonly kind: string;
+      readonly tasks?: readonly { readonly requiresCases?: readonly string[] | 'unknown' }[];
+    };
+  }[],
+): BuildReviewPendingAction[] {
+  return cases.flatMap((caseRow): BuildReviewPendingAction[] => {
+    if (caseRow.existingCaseId !== undefined || caseRow.disposition !== 'act' || caseRow.effect.kind !== 'action')
+      return [];
+    const tasks = caseRow.effect.tasks ?? [];
+    if (tasks.some((task) => task.requiresCases === undefined || task.requiresCases === 'unknown'))
+      return [{ caseRef: caseRow.caseRef, requiresCases: 'unknown' as const }];
+    return [
+      {
+        caseRef: caseRow.caseRef,
+        requiresCases: [...new Set(tasks.flatMap((task) => task.requiresCases as readonly string[]))],
+      },
+    ];
+  });
+}
+
+/**
+ * The operator-facing name of a halted batch.  halt-clear-cli recognizes this
+ * exact rendering only when it matches the durable pending batch.
+ */
+export function formatBuildReviewBatchMarker(batchId: string, child?: ChildId): string {
+  return `build-review batch ${batchId}${child === undefined ? '' : ` child ${child}`}`;
+}
+
+/**
+ * Whether a HALT body is the engine-rendered build_review stop for exactly this
+ * batch.  The batch identity itself always comes from the durable store; this
+ * only confirms that the live HALT is that batch's halt and not an unrelated
+ * or older one, so a clear of any other halt keeps the ordinary event shape.
+ */
+export function haltNamesBuildReviewBatch(haltBody: string, batchId: string, child?: ChildId): boolean {
+  if (!haltBody.startsWith('build_review adjudication halted: ')) return false;
+  const marker = formatBuildReviewBatchMarker(batchId, child).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[\\s;])${marker}(?=;|\\r?\\n|$)`, 'm').test(haltBody);
 }
 
 /** Select only the graph rows the authorized recovery may send back to BUILD. */

@@ -1,5 +1,5 @@
-// Covers: task:32
-import { mkdtemp, rm } from 'node:fs/promises';
+// Covers: task:32, task:9, task:11, task:13, task:14, task:15
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,8 +17,6 @@ import {
   formatBuildReviewPendingActionPreview,
   formatBuildReviewResolutionForecasts,
   projectBuildReviewPendingActions,
-  authorizeBuildReviewPartialResume,
-  selectAuthorizedBuildReviewActions,
 } from '../../src/engine/build-review-adjudication.js';
 import type { RemediationCaseJudgement, RemediationCaseRow } from '../../src/engine/remediation-case-artifact.js';
 import { RemediationCaseStore, type RemediationCaseStoreState } from '../../src/engine/remediation-case-store.js';
@@ -151,76 +149,6 @@ function coordinatorInput(projectRoot: string, judge: (context: unknown) => Prom
 }
 
 describe('applyBuildReviewOutcome', () => {
-  // Covers: task:9, task:11, task:13, task:15
-  it('fences partial recovery to one cleared, freshly resolved, unchanged healthy batch', () => {
-    const batch = {
-      batchId: 'lap-1',
-      feature: 'outcome',
-      aggregateDigest: 'digest-1',
-      treeHash: 'tree-1',
-      stoppedSourceIds: ['A', 'B'],
-    };
-    const permitted = {
-      batch,
-      clearance: { batchId: 'lap-1', feature: 'outcome' },
-      feature: 'outcome',
-      aggregateDigest: 'digest-1',
-      treeHash: 'tree-1',
-      resolvedSourceIds: new Set(['A']),
-      mechanical: 'healthy' as const,
-    };
-    expect(authorizeBuildReviewPartialResume(permitted)).toMatchObject({ ok: true });
-    for (const change of [
-      { clearance: undefined },
-      { clearance: { batchId: 'stale', feature: 'outcome' } },
-      { clearance: { batchId: 'lap-1', feature: 'other' } },
-      { resolvedSourceIds: new Set<string>() },
-      { aggregateDigest: 'changed-plan' },
-      { treeHash: 'changed-tree' },
-      { mechanical: 'retry' as const },
-    ])
-      expect(authorizeBuildReviewPartialResume({ ...permitted, ...change })).toMatchObject({ ok: false });
-  });
-
-  // Covers: task:10, task:12, task:14
-  it('selects and retains only the authorized ready order, leaving blockers for a later lap', () => {
-    const authorization = authorizeBuildReviewPartialResume({
-      batch: {
-        batchId: 'lap-2',
-        feature: 'outcome',
-        aggregateDigest: 'digest-2',
-        treeHash: 'tree-2',
-        stoppedSourceIds: ['A'],
-      },
-      clearance: { batchId: 'lap-2', feature: 'outcome' },
-      feature: 'outcome',
-      aggregateDigest: 'digest-2',
-      treeHash: 'tree-2',
-      resolvedSourceIds: new Set(['A']),
-      mechanical: 'healthy',
-    });
-    const selection = selectAuthorizedBuildReviewActions({
-      actions: [
-        { caseRef: 'X', requiresCases: ['A'] },
-        { caseRef: 'Y', requiresCases: ['B'] },
-      ],
-      knownCaseRefs: new Set(['A', 'B', 'X', 'Y']),
-      resolvedCaseRefs: new Set(['A']),
-      authorization,
-    });
-    expect(selection).toEqual({
-      readyCaseRefs: ['X'],
-      held: [{ caseRef: 'Y', reason: 'waiting-prerequisite', prerequisites: ['B'] }],
-    });
-    expect(
-      selectAuthorizedBuildReviewActions({
-        actions: [{ caseRef: 'X', requiresCases: ['A'] }],
-        knownCaseRefs: new Set(['A', 'X']),
-        resolvedCaseRefs: new Set(['A']),
-        authorization: { ok: false, reason: 'stale' },
-      }),
-    ).toEqual({ readyCaseRefs: [], held: [] });
-  });
   it('admits one validated repair through exactly one adjudicator', async () => {
     const projectRoot = await root();
     const judge = vi.fn(async () => actionJudgement());
@@ -432,13 +360,7 @@ describe('applyBuildReviewOutcome', () => {
         effect: {
           kind: 'action' as const,
           route: 'build' as const,
-          tasks: [
-            {
-              title: `Repair ${caseRef}`,
-              admittedTaskIds: ['32'],
-              admissionRationale: 'Task 32 owns this repair.',
-            },
-          ],
+          tasks: [{ title: `Repair ${caseRef}` }],
         },
       })) satisfies readonly RemediationCaseRow[],
     };
@@ -522,13 +444,7 @@ describe('applyBuildReviewOutcome', () => {
           effect: {
             kind: 'action',
             route: 'build',
-            tasks: [
-              {
-                title: 'Already attempted repair',
-                admittedTaskIds: ['32'],
-                admissionRationale: 'Task 32 owns this repair.',
-              },
-            ],
+            tasks: [{ title: 'Already attempted repair' }],
           },
         },
       ],
@@ -543,6 +459,374 @@ describe('applyBuildReviewOutcome', () => {
     if (outcome.kind !== 'infrastructure') throw new Error('expected semantic halt');
     expect(outcome.reason).toContain('no repair remains; BUILD will not start');
     expect(outcome.reason).not.toContain('ready for BUILD:');
+  });
+});
+
+/**
+ * A halted batch exactly as production leaves it: two attempted repeats A and
+ * B, X independent, Y requiring A, and Z requiring B. Every later assertion is
+ * made through `applyBuildReviewOutcome` resuming that durable state.
+ */
+const RESUME_REFS = ['A', 'B', 'X', 'Y', 'Z'] as const;
+type ResumeRef = (typeof RESUME_REFS)[number];
+
+function resumeAggregate(refs: readonly ResumeRef[]) {
+  return joinBuildReviewRubricOutcomes({
+    lapId: 'resume-lap' as never,
+    snapshotDigest: 'resume-snapshot',
+    results: {
+      testQuality: {
+        kind: 'judged',
+        rubric: 'testQuality',
+        lapId: 'resume-lap' as never,
+        snapshotDigest: 'resume-snapshot',
+        contractVersion: 'v3',
+        verdict: 'FAIL',
+        findings: refs.map((ref) => ({
+          concernKind: 'test-insensitive',
+          summary: `finding ${ref}`,
+          evidenceLocations: [`test/resume-${ref}.test.ts:1`],
+          anchor: {
+            rubric: 'testQuality' as const,
+            locus: { path: `test/resume-${ref}.test.ts`, contentHash: `sha256:resume-${ref}`, display: ref },
+          },
+        })),
+      },
+    },
+  });
+}
+
+function resumeJudgement(refs: readonly ResumeRef[], sourceIdOf: (ref: ResumeRef) => string): RemediationCaseJudgement {
+  const requires: Record<'X' | 'Y' | 'Z', readonly string[]> = { X: [], Y: ['A'], Z: ['B'] };
+  return {
+    mode: 'case-v1',
+    domain: 'build_review',
+    sourceOutcomes: refs.map((ref) => ({ sourceId: sourceIdOf(ref), outcome: 'acted' as const, caseRef: ref })),
+    cases: refs.map((ref) => ({
+      caseRef: ref,
+      ...(ref === 'A' || ref === 'B' ? { existingCaseId: `case-${ref}` } : {}),
+      disposition: 'act' as const,
+      priority: 'high' as const,
+      confidence: 'high' as const,
+      rationale: `${ref} is a verified finding.`,
+      effect: {
+        kind: 'action' as const,
+        route: 'build' as const,
+        tasks: [
+          ref === 'A' || ref === 'B'
+            ? { title: `Repair ${ref} again` }
+            : {
+                title: `Repair ${ref}`,
+                requiresCases: requires[ref],
+                requiresCasesRationale: `${ref} depends only on ${requires[ref].join(', ') || 'nothing'}.`,
+              },
+        ],
+      },
+    })),
+  };
+}
+
+async function haltedBatch(refs: readonly ResumeRef[] = RESUME_REFS) {
+  const projectRoot = await root();
+  const recorded = resumeAggregate(refs);
+  const sources = projectBuildReviewAggregateSources(recorded)!;
+  const sourceIdOf = (ref: ResumeRef) => buildReviewAdjudicationSourceId(sources[refs.indexOf(ref)]!);
+  const store = new RemediationCaseStore(projectRoot, feature);
+  const attemptedCase = (ref: 'A' | 'B') => ({
+    id: `case-${ref}`,
+    domain: 'build_review' as const,
+    disposition: 'act' as const,
+    priority: 'high' as const,
+    confidence: 'high' as const,
+    rationale: `${ref} was already repaired once.`,
+    resolution: 'open' as const,
+    sources: [{ sourceId: sourceIdOf(ref), outcome: 'acted' as const, recordedAt: '2026-12-27T00:00:00.000Z' }],
+    effect: { id: `effect-${ref}`, kind: 'action' as const, status: 'applied' as const, workOrderId: `order-${ref}` },
+  });
+  expect(
+    (
+      await store.mutate(async () => ({
+        value: undefined,
+        nextState: {
+          version: 'v1',
+          feature,
+          cases: [attemptedCase('A'), attemptedCase('B')],
+        } as RemediationCaseStoreState,
+      }))
+    ).ok,
+  ).toBe(true);
+  await publishBuildReviewWorkOrder(projectRoot, {
+    version: 'v1',
+    domain: 'build_review',
+    feature,
+    effectId: 'effect-A',
+    cases: [
+      { caseId: 'case-A', priority: 'high', tasks: [{ title: 'Prior repair A' }] },
+      { caseId: 'case-B', priority: 'high', tasks: [{ title: 'Prior repair B' }] },
+    ],
+  });
+  await markBuildReviewWorkOrderAttempted(projectRoot, feature);
+  const judgement = resumeJudgement(refs, sourceIdOf);
+  let id = 0;
+  const adjudication = (overrides: Partial<ReturnType<typeof coordinatorInput>> & Record<string, unknown> = {}) => ({
+    ...coordinatorInput(projectRoot, async () => judgement),
+    generateId: () => `resume-id-${++id}`,
+    ...overrides,
+  });
+  const halt = await applyBuildReviewOutcome({ recordedAggregate: recorded, adjudication: adjudication() });
+  expect(halt).toMatchObject({ kind: 'infrastructure', status: 'halt' });
+  const halted = await store.read();
+  if (!halted.ok || halted.state.version !== 'v4' || !halted.state.pendingBuildReviewBatch)
+    throw new Error('expected a durable pending batch');
+  const batch = halted.state.pendingBuildReviewBatch;
+  return {
+    projectRoot,
+    store,
+    batch,
+    judgement,
+    sourceIdOf,
+    resolve: async (caseId: string) => {
+      const resolved = await store.resolveByOperator({
+        caseId,
+        operator: 'op',
+        rationale: 'Accepted after review.',
+        resolvedAt: new Date().toISOString(),
+      });
+      expect(resolved).toMatchObject({ ok: true, value: { kind: 'resolved' } });
+    },
+    clear: async (clearance: { batchId?: string; feature?: string; batchChild?: number } = {}) => {
+      await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
+      await appendFile(
+        join(projectRoot, '.pipeline', 'events.jsonl'),
+        `${JSON.stringify({
+          type: 'halt_clear_authorized',
+          feature: clearance.feature ?? feature.feature,
+          operator: 'op',
+          rationale: 'cleared',
+          haltClass: 'needs-human',
+          step: 'build_review',
+          batchId: clearance.batchId ?? batch.id,
+          ...(clearance.batchChild === undefined ? {} : { batchChild: clearance.batchChild }),
+          ts: new Date().toISOString(),
+        })}\n`,
+      );
+    },
+    resume: async (overrides: Record<string, unknown> = {}, laterRefs?: readonly ResumeRef[]) => {
+      // A later lap re-raises only `laterRefs`; the judge sees and answers exactly those.
+      const lapAggregate = laterRefs === undefined ? recorded : resumeAggregate(laterRefs);
+      const lapJudgement =
+        laterRefs === undefined
+          ? judgement
+          : resumeJudgement(laterRefs, (ref) =>
+              buildReviewAdjudicationSourceId(
+                projectBuildReviewAggregateSources(lapAggregate)![laterRefs.indexOf(ref)]!,
+              ),
+            );
+      const judge = vi.fn(async () => lapJudgement);
+      const charge = vi.fn(async () => ({
+        status: 'charged' as const,
+        exhausted: false,
+        cumulativeExhausted: false,
+        entry: { count: 1, cumulative: 1 },
+      }));
+      const repeatHalts: string[] = [];
+      const outcome = await applyBuildReviewOutcome({
+        recordedAggregate: lapAggregate,
+        adjudication: adjudication({
+          judge,
+          chargeEffect: charge as never,
+          emit: async (event: ConductorEvent) => {
+            if (event.type === 'remediation_semantic_repeat_halt') repeatHalts.push(event.caseId);
+          },
+          ...overrides,
+        }),
+      });
+      const after = await store.read();
+      if (!after.ok) throw new Error(after.reason);
+      const order = JSON.parse(
+        await readFile(join(projectRoot, '.pipeline', 'build-review-work-order.json'), 'utf8'),
+      ) as { cases: { caseId: string; tasks: { title: string }[] }[] };
+      return { outcome, judge, charge, repeatHalts, cases: after.state.cases, order };
+    },
+  };
+}
+
+describe('resuming a halted build-review batch through applyBuildReviewOutcome', () => {
+  // Covers: task:9, task:10
+  it('reserves and charges only the ready repairs once A is resolved and its batch cleared', async () => {
+    const halted = await haltedBatch();
+    await halted.resolve('case-A');
+    await halted.clear();
+
+    const resumed = await halted.resume();
+
+    expect(resumed.judge).not.toHaveBeenCalled();
+    expect(resumed.charge).toHaveBeenCalledTimes(1);
+    expect(resumed.outcome).toMatchObject({ kind: 'repair' });
+    const titles = resumed.order.cases.flatMap((row) => row.tasks.map((task) => task.title));
+    expect(titles.sort()).toEqual(['Repair X', 'Repair Y']);
+    expect(resumed.cases.find((record) => record.id === 'case-B')).toMatchObject({ resolution: 'open' });
+    expect(resumed.cases.some((record) => record.rationale === 'Z is a verified finding.')).toBe(false);
+  });
+
+  // Covers: task:12
+  it('keeps a held repeat attempted after the narrower order is attempted, so the next lap halts on it', async () => {
+    const halted = await haltedBatch();
+    await halted.resolve('case-A');
+    await halted.clear();
+    expect((await halted.resume()).outcome).toMatchObject({ kind: 'repair' });
+    // BUILD stamps its narrower order attempted, replacing the order's earlier A/B evidence.
+    await markBuildReviewWorkOrderAttempted(halted.projectRoot, feature);
+
+    // BUILD fixed A, X and Y; only B's finding is raised again.
+    const nextLap = await halted.resume(
+      { chargeInput: { treeHash: 'tree-after-build', resolvedCount: 1, reason: 'outcome fixture' } },
+      ['B'],
+    );
+
+    expect(nextLap.charge).not.toHaveBeenCalled();
+    expect(nextLap.outcome).toMatchObject({
+      kind: 'infrastructure',
+      status: 'halt',
+      reason: expect.stringContaining('semantic remediation case repeat case-B'),
+    });
+  });
+
+  // Covers: task:9
+  it.each([
+    ['clearance without a resolution', { resolve: false, clearance: {} }],
+    ['a clearance of a stale batch', { resolve: true, clearance: { batchId: 'resume-lap.stale' } }],
+    ['a clearance of another child', { resolve: true, clearance: { batchChild: 2 } }],
+    ['a clearance of another feature', { resolve: true, clearance: { feature: 'other' } }],
+    ['a failed marker removal', { resolve: true, clearance: {}, haltRemains: true }],
+  ] as const)('creates no partial order or charge for %s', async (_label, variant) => {
+    const halted = await haltedBatch();
+    if (variant.resolve) await halted.resolve('case-A');
+    await halted.clear(variant.clearance);
+    if ('haltRemains' in variant)
+      await writeFile(join(halted.projectRoot, '.pipeline', 'HALT'), 'build_review adjudication halted\n');
+
+    const resumed = await halted.resume();
+
+    expect(resumed.charge).not.toHaveBeenCalled();
+    expect(resumed.outcome.kind).not.toBe('repair');
+    expect(resumed.order.cases.map((row) => row.caseId)).toEqual(['case-A', 'case-B']);
+    expect(resumed.cases.map((record) => record.id).sort()).toEqual(['case-A', 'case-B']);
+  });
+
+  // Covers: task:11
+  it.each([
+    ['an owner escalation', { escalation: { owner: 'plan' as const } }],
+    ['a blocked consistency verdict', { consistencyStop: { sourceIds: [] as string[], rationale: 'Blocked.' } }],
+  ])('leaves %s authoritative over a partial resume', async (_label, stop) => {
+    const halted = await haltedBatch();
+    // The stop owns a live source outside the ready set: it still governs
+    // whether any partial order may be reserved at all.
+    const sourceId = halted.sourceIdOf('Z');
+    const stopped = await halted.store.mutate(async (state) => ({
+      value: undefined,
+      nextState: {
+        ...state,
+        cases: [
+          ...state.cases,
+          {
+            id: 'case-owner-stop',
+            domain: 'build_review' as const,
+            disposition: 'escalate' as const,
+            priority: 'high' as const,
+            confidence: 'high' as const,
+            rationale: 'An owner decision precedes repair.',
+            resolution: 'open' as const,
+            sources: [{ sourceId, outcome: 'escalate' as const, recordedAt: '2026-12-27T00:00:00.000Z' }],
+            effect: { kind: 'none' as const },
+            ...('escalation' in stop ? stop : { consistencyStop: { ...stop.consistencyStop, sourceIds: [sourceId] } }),
+          },
+        ],
+      },
+    }));
+    expect(stopped.ok).toBe(true);
+    await halted.resolve('case-A');
+    await halted.clear();
+
+    const resumed = await halted.resume();
+
+    expect(resumed.charge).not.toHaveBeenCalled();
+    expect(resumed.outcome.kind).not.toBe('repair');
+    expect(resumed.order.cases.map((row) => row.caseId)).toEqual(['case-A', 'case-B']);
+  });
+
+  // Covers: task:11
+  it('dispatches no repair when the retry budget is exhausted at the partial charge', async () => {
+    const halted = await haltedBatch();
+    await halted.resolve('case-A');
+    await halted.clear();
+    const exhausted = vi.fn(async () => ({
+      status: 'charged' as const,
+      exhausted: true,
+      cumulativeExhausted: false,
+      entry: { count: 3, cumulative: 3 },
+    }));
+
+    const resumed = await halted.resume({ chargeEffect: exhausted });
+
+    expect(exhausted).toHaveBeenCalledTimes(1);
+    expect(resumed.outcome).toMatchObject({ kind: 'infrastructure', status: 'halt' });
+    expect(resumed.judge).not.toHaveBeenCalled();
+  });
+
+  // Covers: task:13
+  it.each([
+    [
+      'changed plan',
+      { readPlanContract: async () => ({ path: '.docs/plans/changed.md', pointers: [], admittedTaskContracts: [] }) },
+    ],
+    ['changed tree', { chargeInput: { treeHash: 'tree-changed', resolvedCount: 1, reason: 'outcome fixture' } }],
+  ])('refuses the stale batch after a %s and leaves the ledger untouched', async (_label, change) => {
+    const halted = await haltedBatch();
+    await halted.resolve('case-A');
+    await halted.clear();
+    const ledgerPath = join(halted.projectRoot, '.pipeline', 'kickback-ledger.json');
+    const ledgerBefore = await readFile(ledgerPath, 'utf8').catch(() => 'absent');
+
+    const resumed = await halted.resume(change);
+
+    expect(resumed.charge).not.toHaveBeenCalled();
+    expect(resumed.outcome.kind).not.toBe('repair');
+    expect(resumed.order.cases.map((row) => row.caseId)).toEqual(['case-A', 'case-B']);
+    await expect(readFile(ledgerPath, 'utf8').catch(() => 'absent')).resolves.toBe(ledgerBefore);
+  });
+
+  // Covers: task:14
+  it('passes a fully resolved batch without another repeat halt, charge, or judge', async () => {
+    const halted = await haltedBatch(['A', 'B']);
+    await halted.resolve('case-A');
+    await halted.resolve('case-B');
+    await halted.clear();
+
+    const resumed = await halted.resume();
+
+    expect(resumed.outcome).toMatchObject({ kind: 'settled', lapId: 'resume-lap' });
+    expect(resumed.judge).not.toHaveBeenCalled();
+    expect(resumed.charge).not.toHaveBeenCalled();
+    expect(resumed.repeatHalts).toEqual([]);
+  });
+
+  // Covers: task:15
+  it.each([
+    ['retry', 'retry'],
+    ['halt', 'halt'],
+  ] as const)('keeps uncovered infrastructure (%s) blocking a fully resolved batch', async (mechanical, status) => {
+    const halted = await haltedBatch(['A', 'B']);
+    await halted.resolve('case-A');
+    await halted.resolve('case-B');
+    await halted.clear();
+
+    const resumed = await halted.resume({ mechanical });
+
+    expect(resumed.outcome).toMatchObject({ kind: 'infrastructure', status });
+    expect(resumed.judge).not.toHaveBeenCalled();
+    expect(resumed.charge).not.toHaveBeenCalled();
+    expect(resumed.repeatHalts).toEqual([]);
   });
 });
 
