@@ -9,7 +9,7 @@
 // real effects, with fakes only at the provider and `gh` boundaries.
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -37,6 +37,7 @@ import { parseBuildReviewLapId, type BuildReviewFinding } from '../../src/engine
 import { canonicalizeBuildReviewFindingIdentity } from '../../src/engine/build-review-finding-identity.js';
 import { stampBuildReviewCustomJudgedResult } from '../../src/engine/build-review-finding-identity.js';
 import { EventPersister } from '../../src/engine/event-persister.js';
+import { supersedeHaltRecord } from '../../src/engine/halt-record.js';
 import * as projectPrelude from '../../src/engine/project-prelude.js';
 import { makeGitRunner } from '../../src/engine/rebase.js';
 import * as remediationCaseReconciler from '../../src/engine/remediation-case-reconciler.js';
@@ -665,8 +666,21 @@ interface FixtureOptions {
 }
 
 async function fixture(options: FixtureOptions = {}) {
-  const projectRoot = await mkdtemp(join(tmpdir(), 'conductor-build-review-adjudication-'));
-  roots.push(projectRoot);
+  const fixtureRoot = await mkdtemp(join(tmpdir(), 'conductor-build-review-adjudication-'));
+  roots.push(fixtureRoot);
+  let projectRoot = fixtureRoot;
+  // A real halt record is deliberately written only from a feature worktree,
+  // never from the main checkout.  Build that shape here rather than faking
+  // the record commit: this proof needs the production halt-marker path.
+  if (options.realGit) {
+    const mainGit = makeGitRunner(fixtureRoot);
+    await mainGit(['init', '-q', '-b', 'main']);
+    await mainGit(['config', 'user.email', 'test@example.invalid']);
+    await mainGit(['config', 'user.name', 'Test User']);
+    await mainGit(['commit', '--allow-empty', '-qm', 'fixture main']);
+    projectRoot = join(fixtureRoot, 'feature-worktree');
+    await mainGit(['worktree', 'add', '-qb', 'feature/adjudicated-feature', projectRoot]);
+  }
   const feature = { version: 'v1' as const, repository: projectRoot, feature: 'adjudicated-feature' };
   await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
   await mkdir(join(projectRoot, '.docs', 'plans'), { recursive: true });
@@ -690,9 +704,6 @@ async function fixture(options: FixtureOptions = {}) {
 
   if (options.realGit) {
     const localGit = makeGitRunner(projectRoot);
-    await localGit(['init', '-q']);
-    await localGit(['config', 'user.email', 'test@example.invalid']);
-    await localGit(['config', 'user.name', 'Test User']);
     await localGit(['add', '.']);
     await localGit(['commit', '-qm', 'fixture baseline']);
   }
@@ -4877,7 +4888,11 @@ async function seedAttemptedRepeats(root: string): Promise<void> {
 }
 
 /** The operator's two recovery acts, exactly as resolve-case and halt clear record them. */
-async function resolveAndClear(root: string, order: 'resolve-first' | 'clear-first'): Promise<void> {
+async function resolveAndClear(
+  root: string,
+  order: 'resolve-first' | 'clear-first',
+  options: { readonly persistResolvedHaltRecord?: boolean } = {},
+): Promise<void> {
   const feature = { version: 'v1' as const, repository: root, feature: 'adjudicated-feature' };
   const store = new RemediationCaseStore(root, feature);
   const halted = await store.read();
@@ -4910,6 +4925,14 @@ async function resolveAndClear(root: string, order: 'resolve-first' | 'clear-fir
     );
     await rm(join(root, '.pipeline', 'HALT'), { force: true });
     await rm(join(root, '.pipeline', 'HALT.class'), { force: true });
+    if (options.persistResolvedHaltRecord) {
+      // This isolated repository has no remote, so the record's already-made
+      // commit reports a best-effort push failure.  The HEAD assertion below
+      // is the authority that both local record commits really occurred.
+      await expect(supersedeHaltRecord(root, basename(root), 'operator')).resolves.toMatchObject({
+        kind: expect.stringMatching(/^(written|pushFailed)$/),
+      });
+    }
   };
   if (order === 'resolve-first') {
     await resolve();
@@ -4943,22 +4966,6 @@ async function headDerivedResumeBatchAggregate(root: string): Promise<unknown> {
   });
 }
 
-async function commitResolvedHaltRecord(root: string): Promise<void> {
-  const git = makeGitRunner(root);
-  await mkdir(join(root, '.docs', 'halted'), { recursive: true });
-  await writeFile(join(root, '.docs', 'halted', 'adjudicated-feature.resolved.md'), 'Resolved: A accepted.\n');
-  await git(['add', '.docs/halted']);
-  await git(['commit', '-qm', 'record resolved halt']);
-}
-
-async function commitHaltRecord(root: string): Promise<void> {
-  const git = makeGitRunner(root);
-  await mkdir(join(root, '.docs', 'halted'), { recursive: true });
-  await writeFile(join(root, '.docs', 'halted', 'adjudicated-feature.md'), 'Status: needs-human\n');
-  await git(['add', '.docs/halted']);
-  await git(['commit', '-qm', 'record halted build review']);
-}
-
 describe('engine/conductor — resuming a halted build-review batch', () => {
   // Covers: task:10r1
   it.each(['resolve-first', 'clear-first'] as const)(
@@ -4970,10 +4977,19 @@ describe('engine/conductor — resuming a halted build-review batch', () => {
         judgement: resumeBatchJudgement(),
         seedPipeline: seedAttemptedRepeats,
       });
-      await commitHaltRecord(run.projectRoot);
+      const git = makeGitRunner(run.projectRoot);
+      expect(await readFile(join(run.projectRoot, '.docs', 'halted', 'feature-worktree.md'), 'utf8')).toContain(
+        'Status: halted',
+      );
+      const haltedHead = (await git(['rev-parse', 'HEAD'])).stdout.trim();
 
-      await resolveAndClear(run.projectRoot, order);
-      await commitResolvedHaltRecord(run.projectRoot);
+      await resolveAndClear(run.projectRoot, order, { persistResolvedHaltRecord: true });
+      expect(await readFile(join(run.projectRoot, '.docs', 'halted', 'feature-worktree.md'), 'utf8')).toContain(
+        'Status: resolved',
+      );
+      expect((await git(['rev-parse', 'HEAD'])).stdout.trim()).not.toBe(haltedHead);
+      expect((await git(['log', '--format=%s', '-2'])).stdout).toContain('halt record: feature-worktree');
+      expect((await git(['log', '--format=%s', '-2'])).stdout).toContain('halt record resolved: feature-worktree');
       await run.rerun();
 
       expect(run.remediateDispatches()).toBe(1);
@@ -5002,9 +5018,7 @@ describe('engine/conductor — resuming a halted build-review batch', () => {
       judgement: resumeBatchJudgement(),
       seedPipeline: seedAttemptedRepeats,
     });
-    await commitHaltRecord(run.projectRoot);
-    await resolveAndClear(run.projectRoot, 'resolve-first');
-    await commitResolvedHaltRecord(run.projectRoot);
+    await resolveAndClear(run.projectRoot, 'resolve-first', { persistResolvedHaltRecord: true });
     await writeFile(join(run.projectRoot, 'foreign-change.ts'), 'export const changed = true;\n');
     const git = makeGitRunner(run.projectRoot);
     await git(['add', 'foreign-change.ts']);
