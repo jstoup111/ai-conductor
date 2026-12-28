@@ -5030,6 +5030,32 @@ describe('engine/conductor — resuming a halted build-review batch', () => {
     await expect(readFile(join(run.projectRoot, '.pipeline/kickback-ledger.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  // Covers: task:10r1
+  it('refuses partial dispatch when a merge introduces a non-bookkeeping path into the halt interval', async () => {
+    const run = await fixture({
+      realGit: true,
+      aggregateForRoot: headDerivedResumeBatchAggregate,
+      judgement: resumeBatchJudgement(),
+      seedPipeline: seedAttemptedRepeats,
+    });
+    await resolveAndClear(run.projectRoot, 'resolve-first', { persistResolvedHaltRecord: true });
+    const git = makeGitRunner(run.projectRoot);
+    const featureBranch = (await git(['branch', '--show-current'])).stdout.trim();
+    await git(['checkout', '-qb', 'foreign-interval-change']);
+    await writeFile(join(run.projectRoot, 'merged-foreign-change.ts'), 'export const changed = true;\n');
+    await git(['add', 'merged-foreign-change.ts']);
+    await git(['commit', '-qm', 'unrelated merged feature change']);
+    await git(['checkout', '-q', featureBranch]);
+    await git(['merge', '--no-ff', 'foreign-interval-change', '-m', 'merge unrelated feature change']);
+
+    await run.rerun();
+
+    expect(run.dispatched.filter((step) => step === 'build')).toEqual([]);
+    await expect(readFile(join(run.projectRoot, '.pipeline/kickback-ledger.json'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
   // Covers: task:10
   it.each(['resolve-first', 'clear-first'] as const)(
     'sends only X and Y to BUILD after A is resolved and the batch cleared (%s)',
