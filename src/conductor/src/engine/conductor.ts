@@ -3897,6 +3897,12 @@ export class Conductor {
       // seeded.  A process can die after the ref write and before consuming
       // the marker; in that case the existing ref is the durable witness and
       // this resume must only consume the stale marker, never clear evidence.
+      // Foreground creation reaches this boundary after the worktree step,
+      // rather than the daemon run boundary.  Isolate it before seeding so
+      // both first-use grants commit an empty context, but only while the
+      // absent ref proves this is still the one creation transaction.
+      await clearKickbackLedger(this.projectRoot);
+      await clearPrdAuditHistory(this.projectRoot);
       const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
         slug: this.featureSlug,
         scope: { kind: 'flat' },

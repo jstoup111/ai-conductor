@@ -1,6 +1,6 @@
 // Covers: task:2
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -128,6 +128,10 @@ describe('proven first-use review admission', () => {
     const worktree = await featureDeps(root).createWorktree(slug);
 
     expect(worktree.reviewAdmissionCreation).toBe('created');
+    // A foreground worktree can inherit files before its first common
+    // dispatch boundary.  Proven creation clears those bytes before the
+    // empty-context grants are committed.
+    await writeSurvivingEvidence(worktree.path);
     await finishCreationTransaction(worktree, await durableState(worktree));
 
     const stored = await readReviewAdmission(worktree.path, slug);
@@ -137,6 +141,8 @@ describe('proven first-use review admission', () => {
       architecture_review_as_built: { generation: 1, expected: { findings: { kind: 'absent' } } },
     });
     expect((await durableState(worktree)).review_admission_initialized).toBe(true);
+    await expect(access(join(worktree.path, KICKBACK_LEDGER_PATH))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(access(join(worktree.path, PRD_AUDIT_HISTORY_PATH))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('keeps proven creation durable across a failed first dispatch so a reused worktree still seeds before starting', async () => {

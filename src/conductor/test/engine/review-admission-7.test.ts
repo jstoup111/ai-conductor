@@ -15,10 +15,16 @@ import {
   updateKickbackLedger,
 } from '../../src/engine/kickback-ledger.js';
 import { PRD_AUDIT_HISTORY_PATH, recordPrdAuditLap } from '../../src/engine/prd-audit-history.js';
+import { PRD_AUDIT_PROJECTION_LIMITS } from '../../src/engine/prd-audit-projection.js';
 import { dispatchReviewHistoryRestartCommand } from '../../src/engine/review-history-cli.js';
-import { admitReviewDispatch, type ReviewHistoryFault } from '../../src/engine/review-evidence.js';
+import {
+  admitReviewDispatch,
+  authorizeReviewHistoryRestart,
+  type ReviewHistoryFault,
+} from '../../src/engine/review-evidence.js';
 import type { ReviewHistoryRestartDispatch } from '../../src/types/cli.js';
 import { AdmissionRepositories, admissionGate, prdVerdict } from './review-admission-fixture.js';
+import { passingPrdJudgment, reviewerRepository, reviewerRunner, succeeded } from './review-admission-steps.js';
 
 const execFileAsync = promisify(execFile);
 const repositories = new AdmissionRepositories();
@@ -42,6 +48,29 @@ async function haltedOnLostHistory(
   if (admission.kind !== 'unavailable') throw new Error('fixture expected an unavailable-history fault');
   await writeFile(join(worktree, HALT_MARKER), `${admission.fault.recovery}\n`);
   return { main, worktree, fault: admission.fault };
+}
+
+/** Obtain the real runner-issued token for an authentic oversized PRD lap. */
+async function haltedOnOversizedHistory(): Promise<{ worktree: string; fault: ReviewHistoryFault }> {
+  const worktree = await reviewerRepository(repositories);
+  const verdict = prdVerdict('attempt-1');
+  await recordPrdAuditLap(worktree, {
+    ...verdict,
+    judgment: {
+      ...verdict.judgment,
+      criterionJudgments: verdict.judgment.criterionJudgments.map((judgment) => ({
+        ...judgment,
+        rationale: 'x'.repeat(PRD_AUDIT_PROJECTION_LIMITS.historyBytes + 1),
+      })),
+    },
+  });
+  const { runner } = reviewerRunner(worktree, 'prd_audit', succeeded(passingPrdJudgment));
+  const result = await runner.run('prd_audit', { complexity_tier: 'M' }, { runId: 'over-limit' });
+  const fault = result.prdAuditFault;
+  if (fault?.kind !== 'review-history' || fault.reviewHistory.cause !== 'over-limit')
+    throw new Error('fixture expected an over-limit history fault');
+  await writeFile(join(worktree, HALT_MARKER), `${fault.reviewHistory.recovery}\n`);
+  return { worktree, fault: fault.reviewHistory };
 }
 
 function restart(
@@ -69,9 +98,12 @@ function restart(
   return { exit, printed };
 }
 
-async function unchanged(worktree: string) {
-  const { stored } = await admissionGate(worktree, 'prd_audit');
-  return { blob: stored.blob, ledger: await readFile(join(worktree, KICKBACK_LEDGER_PATH), 'utf8') };
+async function unchanged(worktree: string, slug = 'demo') {
+  const { stored } = await admissionGate(worktree, 'prd_audit', slug);
+  return {
+    blob: stored.blob,
+    ledger: await readFile(join(worktree, KICKBACK_LEDGER_PATH), 'utf8').catch(() => undefined),
+  };
 }
 
 describe('review-history restart authorization', () => {
@@ -173,6 +205,42 @@ describe('review-history restart authorization', () => {
     expect((await admissionGate(worktree, 'prd_audit')).gate.authorization?.rationale).toBe(
       'lost checkout restored from branch; laps unrecoverable',
     );
+  });
+
+  it('binds over-limit recovery to the runner-issued fault token', async () => {
+    const { worktree, fault } = await haltedOnOversizedHistory();
+    const before = await unchanged(worktree, 'feature');
+
+    await expect(
+      authorizeReviewHistoryRestart(worktree, {
+        slug: 'feature',
+        gate: 'prd_audit',
+        fault: 'rh-0000000000000000',
+        actor: 'operator@example.test',
+        rationale: 'oversized authenticated history',
+      }),
+    ).resolves.toMatchObject({ kind: 'refused', reason: expect.stringContaining('stale') });
+    expect(await unchanged(worktree, 'feature')).toEqual(before);
+    await expect(
+      authorizeReviewHistoryRestart(worktree, {
+        slug: 'feature',
+        gate: 'prd_audit',
+        fault: fault.fault,
+        actor: 'operator@example.test',
+        rationale: 'oversized authenticated history',
+      }),
+    ).resolves.toMatchObject({ kind: 'authorized' });
+    const authorized = await admissionGate(worktree, 'prd_audit', 'feature');
+    expect(authorized.gate.authorization?.fault).toBe(fault.fault);
+    await expect(
+      authorizeReviewHistoryRestart(worktree, {
+        slug: 'feature',
+        gate: 'prd_audit',
+        fault: fault.fault,
+        actor: 'operator@example.test',
+        rationale: 'replay',
+      }),
+    ).resolves.toMatchObject({ kind: 'refused', reason: expect.stringContaining('already authorized') });
   });
 
   it('refuses a feature that is not halted', async () => {
