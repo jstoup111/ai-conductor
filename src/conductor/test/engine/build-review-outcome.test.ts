@@ -252,7 +252,7 @@ describe('applyBuildReviewOutcome', () => {
     expect(charge).not.toHaveBeenCalled();
   });
 
-  // Covers: task:3, task:11
+  // Covers: task:3, task:11, task:rem-prd-audit-3r1
   it('collects every repeat stop before reserving a sibling action', async () => {
     const projectRoot = await root();
     const completeAggregate = joinBuildReviewRubricOutcomes({
