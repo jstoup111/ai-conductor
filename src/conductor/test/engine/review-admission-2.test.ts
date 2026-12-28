@@ -172,7 +172,7 @@ describe('proven first-use review admission', () => {
     const worktree = await featureDeps(root).createWorktree(slug);
     await finishCreationTransaction(worktree, await durableState(worktree));
     const evidence = await writeSurvivingEvidence(worktree.path);
-    const resumed = { ...(await durableState(worktree)), review_admission_initialization_pending: true };
+    const resumed: ConductState = { ...(await durableState(worktree)), review_admission_initialization_pending: true };
     await writeFile(join(worktree.path, '.pipeline', 'conduct-state.json'), JSON.stringify(resumed));
 
     await finishCreationTransaction(worktree, resumed);
