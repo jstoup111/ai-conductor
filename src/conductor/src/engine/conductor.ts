@@ -3891,10 +3891,14 @@ export class Conductor {
     const binding = await resolveRepairPlanBinding(this.projectRoot);
     if (binding.kind !== 'bound') return;
 
-    await clearKickbackLedger(this.projectRoot);
-    await clearPrdAuditHistory(this.projectRoot);
     const current = await readReviewAdmission(this.projectRoot, this.featureSlug);
     if (current.kind === 'absent') {
+      // The marker is proof of creation, not proof that this ref was never
+      // seeded.  A process can die after the ref write and before consuming
+      // the marker; in that case the existing ref is the durable witness and
+      // this resume must only consume the stale marker, never clear evidence.
+      await clearKickbackLedger(this.projectRoot);
+      await clearPrdAuditHistory(this.projectRoot);
       const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
         slug: this.featureSlug,
         scope: { kind: 'flat' },
@@ -10020,64 +10024,65 @@ export class Conductor {
     // cleanup have succeeded; a later resume must never erase evidence again.
     const provenCreated = state.review_admission_initialization_pending === true && isFreshFeatureSession;
     if (provenCreated) {
-      await clearKickbackLedger(this.projectRoot).catch(() => {
-        // Missing/unwritable ledger file — nothing to clear.
-      });
-      try {
-        await clearPrdAuditHistory(this.projectRoot);
-      } catch (error) {
-        const detail =
-          `could not clear .pipeline/prd-audit-history.json before starting a fresh feature session: ` +
-          `${error instanceof Error ? error.message : String(error)}`;
-        // initializeRunState stamps the fresh-session marker before this
-        // boundary. Remove only that stamp so a later dispatch repeats the
-        // isolation cleanup instead of resuming with another feature's laps.
-        const correction = this.stateStore.applyCorrection;
-        if (correction !== undefined) {
-          const result = await correction.call(this.stateStore, {
-            name: 'retry failed PRD audit history cleanup',
-            deletions: [
-              {
-                field: 'run_started_at',
-                expected: state.run_started_at,
-                intent: 'retry failed PRD audit history cleanup',
-              },
-            ],
-            mutations: [],
-            privileged: true,
-          });
-          if ('message' in result) {
-            await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
-            return;
-          }
-          delete state.run_started_at;
-          this.persistedStateSnapshot = { ...state };
-        } else {
-          const retryState = { ...state };
-          delete retryState.run_started_at;
-          const result = await this.stateStore.replace({
-            intent: 'retry failed PRD audit history cleanup',
-            next: retryState,
-            privileged: true,
-          });
-          if ('message' in result) {
-            await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
-            return;
-          }
-          delete state.run_started_at;
-          this.persistedStateSnapshot = { ...state };
-        }
-        await this.writeHaltMarker(detail + '\n', 'needs-human');
-        await this.emitLoopHalt(detail);
-        return;
-      }
-      // Cleanup succeeded.  Seed only now, so the first grant observes the
-      // isolated empty context rather than another feature's surviving files.
       const binding = await resolveRepairPlanBinding(this.projectRoot);
       if (binding.kind !== 'bound')
         throw new Error('review admission first use requires a stable authored plan identity');
       const current = await readReviewAdmission(this.projectRoot, this.featureSlug!);
+      if (current.kind === 'unavailable') {
+        throw new Error('review admission authority is unavailable; refusing first-use initialization');
+      }
       if (current.kind === 'absent') {
+        try {
+          await clearKickbackLedger(this.projectRoot);
+          await clearPrdAuditHistory(this.projectRoot);
+        } catch (error) {
+          const detail =
+            `could not clear review evidence before starting a fresh feature session: ` +
+            `${error instanceof Error ? error.message : String(error)}`;
+          // initializeRunState stamps the fresh-session marker before this
+          // boundary. Remove only that stamp so a later dispatch repeats the
+          // isolation cleanup instead of resuming with another feature's laps.
+          const correction = this.stateStore.applyCorrection;
+          if (correction !== undefined) {
+            const result = await correction.call(this.stateStore, {
+              name: 'retry failed PRD audit history cleanup',
+              deletions: [
+                {
+                  field: 'run_started_at',
+                  expected: state.run_started_at,
+                  intent: 'retry failed PRD audit history cleanup',
+                },
+              ],
+              mutations: [],
+              privileged: true,
+            });
+            if ('message' in result) {
+              await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
+              return;
+            }
+            delete state.run_started_at;
+            this.persistedStateSnapshot = { ...state };
+          } else {
+            const retryState = { ...state };
+            delete retryState.run_started_at;
+            const result = await this.stateStore.replace({
+              intent: 'retry failed PRD audit history cleanup',
+              next: retryState,
+              privileged: true,
+            });
+            if ('message' in result) {
+              await this.emitLoopHalt(`${detail}; could not prepare cleanup retry: ${result.message}`);
+              return;
+            }
+            delete state.run_started_at;
+            this.persistedStateSnapshot = { ...state };
+          }
+          await this.writeHaltMarker(detail + '\n', 'needs-human');
+          await this.emitLoopHalt(detail);
+          return;
+        }
+        // Cleanup succeeded.  Seed only now, so the first grant observes the
+        // isolated empty context rather than another feature's surviving files.
         const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
           slug: this.featureSlug!,
           scope: { kind: 'flat' },
@@ -10085,8 +10090,6 @@ export class Conductor {
           provenCreated: true,
         });
         if (seeded !== 'seeded') throw new Error('could not persist proven review-admission first-use grants');
-      } else if (current.kind === 'unavailable') {
-        throw new Error('review admission authority is unavailable; refusing first-use initialization');
       }
     }
     if (provenCreated && state.review_admission_initialization_pending === true) {

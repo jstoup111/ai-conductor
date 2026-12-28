@@ -167,6 +167,23 @@ describe('proven first-use review admission', () => {
     ]);
   });
 
+  it('consumes a stale creation marker without clearing evidence after first-use admission was already seeded', async () => {
+    const { root } = await createRepository();
+    const worktree = await featureDeps(root).createWorktree(slug);
+    await finishCreationTransaction(worktree, await durableState(worktree));
+    const evidence = await writeSurvivingEvidence(worktree.path);
+    const resumed = { ...(await durableState(worktree)), review_admission_initialization_pending: true };
+    await writeFile(join(worktree.path, '.pipeline', 'conduct-state.json'), JSON.stringify(resumed));
+
+    await finishCreationTransaction(worktree, resumed);
+
+    const after = await durableState(worktree);
+    expect(after.review_admission_initialization_pending).toBeUndefined();
+    await expect(readFile(join(worktree.path, KICKBACK_LEDGER_PATH), 'utf8')).resolves.toBe(evidence.ledger);
+    await expect(readFile(join(worktree.path, PRD_AUDIT_HISTORY_PATH), 'utf8')).resolves.toBe(evidence.history);
+    await expect(readReviewAdmission(worktree.path, slug)).resolves.toMatchObject({ kind: 'record' });
+  });
+
   it('refuses to treat a partially written admission record as proven first use', async () => {
     const { root } = await createRepository();
     await writeReviewAdmission(root, { kind: 'absent', slug }, { kind: 'flat' }, 'prd_audit', {
