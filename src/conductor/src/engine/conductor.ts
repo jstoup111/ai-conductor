@@ -3897,8 +3897,6 @@ export class Conductor {
       // seeded.  A process can die after the ref write and before consuming
       // the marker; in that case the existing ref is the durable witness and
       // this resume must only consume the stale marker, never clear evidence.
-      await clearKickbackLedger(this.projectRoot);
-      await clearPrdAuditHistory(this.projectRoot);
       const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
         slug: this.featureSlug,
         scope: { kind: 'flat' },
@@ -11591,6 +11589,11 @@ export class Conductor {
           continue;
         }
 
+        // Complete the creation transaction before any dispatch path can reach
+        // BUILD or a reviewer.  The validation group bypasses the serial
+        // reviewer branch, so this must live at their common boundary.
+        if (!missingWorktree) await this.completePendingReviewAdmissionInitialization(state);
+
         // Built-in validation group engagement (adr-2026-07-10-validation-group-join.md):
         // the group engages ONLY in auto mode, and only at its entry point (the
         // group's first DISPATCHABLE member — see groupEntryName below). This
@@ -14955,11 +14958,6 @@ export class Conductor {
                   }
                 }
                 if (step.name === 'build_review' && !missingWorktree) await this.settlePreservedSuiteProof(state);
-                // Foreground worktree creation happens after initializeRunState.
-                // Finish its creation-only transaction at the last safe point,
-                // before either reviewer can observe or commit evidence.
-                if (!missingWorktree && (step.name === 'prd_audit' || step.name === 'architecture_review_as_built'))
-                  await this.completePendingReviewAdmissionInitialization(state);
                 // ADR D4: compatibility adoption is a per-dispatch boundary,
                 // independent of build-review adjudication. A retry can see a
                 // newly written legacy flat input, so it must reconcile it

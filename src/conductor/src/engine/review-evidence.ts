@@ -37,6 +37,8 @@ import {
 } from './review-admission.js';
 import { readState } from './state.js';
 import { resolveRepairPlanBinding } from './repair-plan-binding.js';
+import { resolveFeaturePlanPath } from './artifacts.js';
+import { planStem } from './plan-stem.js';
 import { PRD_AUDIT_PROJECTION_LIMITS } from './prd-audit-projection.js';
 import { loadConfig } from './config.js';
 import { resolveActiveChild } from './child-cursor.js';
@@ -137,7 +139,7 @@ export function reviewHistoryFault(input: {
     `--rationale "<reason>", then ai-conductor halt clear --feature ${input.slug} --rationale "<reason>"`;
   // /ai-conductor:session-command-context
   const recovery =
-    input.source === REVIEW_ENFORCEMENT_SOURCE
+    input.source === REVIEW_ENFORCEMENT_SOURCE || input.source === 'widening'
       ? `restore ${reviewHistorySourcePath(input.source)} to its committed state; enforcement records cannot be reset by restart`
       : input.source === 'review-admission'
         ? `restore refs/conductor/${input.slug}/review-admission to its committed state; admission authority cannot be reset by restart`
@@ -196,27 +198,45 @@ export async function observeReviewInputs(
       widening: { kind: 'unreadable' },
     };
   const pending = ledger.kind === 'ok' ? (ledger.ledger.pendingAsBuiltRemediationFindings ?? []) : [];
-  const widening: ReviewInputObservation =
-    decisions.kind === 'unreadable' || cases.kind === 'unreadable'
-      ? { kind: 'unreadable' }
-      : decisions.kind === 'absent' && cases.kind === 'absent'
-        ? { kind: 'absent' }
-        : {
-            kind: 'present',
-            // The full case store carries unrelated BUILD cases.  Its PRD
-            // widening projection is validated by the PRD projection itself;
-            // this byte commitment makes loss/corruption fail closed.
-            bytes: JSON.stringify({
-              decisions: decisions.kind === 'present' ? decisions.bytes : '',
-              cases: cases.kind === 'present' ? cases.bytes : '',
-            }),
-          };
+  const widening = canonicalWideningObservation(await resolveReviewFeatureSlug(worktree), decisions, cases);
   return {
     history: historyObservation,
     ledger: ledgerBytes,
     findings: pending.length === 0 ? { kind: 'absent' } : { kind: 'present', bytes: JSON.stringify(pending) },
     widening,
   };
+}
+
+/** Commit only PRD widening obligations, never unrelated case/outbox bytes. */
+function canonicalWideningObservation(
+  slug: string | undefined,
+  decisions: ReviewInputObservation,
+  cases: ReviewInputObservation,
+): ReviewInputObservation {
+  if (decisions.kind === 'unreadable' || cases.kind === 'unreadable') return { kind: 'unreadable' };
+  if (decisions.kind === 'absent' && cases.kind === 'absent') return { kind: 'absent' };
+  try {
+    const decisionDocument = decisions.kind === 'present' ? JSON.parse(decisions.bytes) : undefined;
+    const caseDocument = cases.kind === 'present' ? JSON.parse(cases.bytes) : undefined;
+    // These are the canonical projections consumed by the PRD gate.  Parsing
+    // here makes malformed/foreign-shaped stores fail closed rather than
+    // committing their incidental serialized envelope.
+    const accepted = decisionDocument === undefined ? [] : decisionDocument.decisions;
+    const wideningCases = caseDocument === undefined ? [] : caseDocument.prdWideningCases;
+    const decisionFeature = decisionDocument?.feature?.feature;
+    const caseFeature = caseDocument?.feature?.feature;
+    if (
+      !Array.isArray(accepted) ||
+      !Array.isArray(wideningCases) ||
+      (decisionDocument !== undefined && (typeof decisionFeature !== 'string' || decisionFeature !== slug)) ||
+      (caseDocument !== undefined && (typeof caseFeature !== 'string' || caseFeature !== slug))
+    )
+      return { kind: 'unreadable' };
+    if (accepted.length === 0 && wideningCases.length === 0) return { kind: 'absent' };
+    return { kind: 'present', bytes: JSON.stringify({ decisions: accepted, prdWideningCases: wideningCases }) };
+  } catch {
+    return { kind: 'unreadable' };
+  }
 }
 
 function ledgerKind(ledger: Awaited<ReturnType<typeof readKickbackLedgerResult>>): 'present' | 'absent' | 'unreadable' {
@@ -267,6 +287,11 @@ export async function resolveReviewFeatureSlug(worktree: string, hint?: string):
     return undefined;
   }
   if (isFeatureSlug(hint)) return hint;
+  // Foreground inline runs retain the operator's free-text description in
+  // state, while first-use authority is keyed by the authored plan stem.
+  // Resolve through that same binding before falling back to no authority.
+  const planPath = await resolveFeaturePlanPath(worktree, undefined);
+  if (planPath) return planStem(planPath);
   const state = await readState(join(worktree, '.pipeline', 'conduct-state.json'));
   return state.ok && isFeatureSlug(state.value.feature_desc) ? state.value.feature_desc : undefined;
 }
@@ -278,12 +303,6 @@ async function isGitCheckout(worktree: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** A feature hint alone is not proof that admission was ever initialized. */
-async function reviewAdmissionRequired(worktree: string, slug: string): Promise<boolean> {
-  const state = await readState(join(worktree, '.pipeline', 'conduct-state.json'));
-  return state.ok && state.value.review_admission_initialized === true && state.value.feature_desc === slug;
 }
 
 function gateOf(stored: StoredReviewAdmission, gate: ReviewGate): ReviewAdmissionGate | undefined {
@@ -338,11 +357,7 @@ export async function guardReviewEvidenceWrite<T>(
 ): Promise<T> {
   const slug = await resolveReviewFeatureSlug(worktree, options.slug);
   if (!slug) {
-    if (
-      options.strictGate &&
-      (await isGitCheckout(worktree)) &&
-      (await reviewAdmissionRequired(worktree, basename(worktree)))
-    )
+    if (options.strictGate && (await isGitCheckout(worktree)))
       throw new ReviewEvidenceContinuityError({
         gate: options.strictGate,
         source: 'review-admission',
@@ -352,7 +367,7 @@ export async function guardReviewEvidenceWrite<T>(
   }
   let stored = await readReviewAdmission(worktree, slug, options);
   if (stored.kind === 'absent') {
-    if (options.strictGate && (await reviewAdmissionRequired(worktree, slug)))
+    if (options.strictGate)
       throw new ReviewEvidenceContinuityError({
         gate: options.strictGate,
         source: 'review-admission',
@@ -462,15 +477,10 @@ export async function admitReviewDispatch(
   const slug = await resolveReviewFeatureSlug(worktree, input.slug);
   if (!slug) {
     const fallbackSlug = basename(worktree);
-    if (!(await isGitCheckout(worktree)) || !(await reviewAdmissionRequired(worktree, fallbackSlug)))
-      return { kind: 'unenforced' };
-    return admissionFault(fallbackSlug, input.gate, 'missing');
+    return !(await isGitCheckout(worktree)) ? { kind: 'unenforced' } : admissionFault(fallbackSlug, input.gate, 'missing');
   }
   const stored = await readReviewAdmission(worktree, slug, dependencies);
-  if (stored.kind === 'absent')
-    return (await reviewAdmissionRequired(worktree, slug))
-      ? admissionFault(slug, input.gate, 'missing')
-      : { kind: 'unenforced' };
+  if (stored.kind === 'absent') return admissionFault(slug, input.gate, 'missing');
   if (stored.kind === 'unavailable')
     return {
       kind: 'unavailable',
@@ -621,14 +631,9 @@ export async function reviewHistoryReusable(
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<boolean> {
   const resolved = await resolveReviewFeatureSlug(worktree, slug);
-  if (!resolved)
-    return !(await isGitCheckout(worktree)) || !(await reviewAdmissionRequired(worktree, basename(worktree)));
+  if (!resolved) return !(await isGitCheckout(worktree));
   const stored = await readReviewAdmission(worktree, resolved, dependencies);
-  // Admission enforcement begins only after proven feature creation recorded
-  // its durable initialization marker. Existing/legacy feature state has no
-  // authority ref to validate, so cached replay reuse retains its established
-  // coverage-based behavior rather than treating the absent ref as corruption.
-  if (stored.kind === 'absent') return !(await reviewAdmissionRequired(worktree, resolved));
+  if (stored.kind === 'absent') return false;
   if (stored.kind !== 'record') return false;
   const authority = gateOf(stored, gate);
   if (!authority || (authority.authorization && !authority.authorization.consumed)) return false;
@@ -715,11 +720,7 @@ export async function authorizeReviewHistoryRestart(
     source: check.source,
     cause: check.cause,
   });
-  // The projection serializes the full history envelope, while this boundary
-  // deliberately only re-reads the canonical lap bytes.  For an authenticated
-  // over-limit lap, the caller's runner-issued token is authoritative; all
-  // other causes retain exact-token matching.
-  if (check.cause !== 'over-limit' && current !== input.fault)
+  if (current !== input.fault)
     return refused(`fault ${input.fault} is stale or does not name the current fault`);
 
   const ledger = await readKickbackLedgerResult(worktree);

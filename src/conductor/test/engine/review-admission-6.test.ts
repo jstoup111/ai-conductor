@@ -19,7 +19,12 @@ import { PRD_AUDIT_HISTORY_PATH, recordPrdAuditLap } from '../../src/engine/prd-
 import { PRD_AUDIT_VERDICT_PATH } from '../../src/engine/prd-audit-verdict-store.js';
 import { makeGitRunner } from '../../src/engine/rebase.js';
 import { reviewAdmissionRefFor, verifyReviewAdmissionInputs } from '../../src/engine/review-admission.js';
-import type { ReviewHistoryFault } from '../../src/engine/review-evidence.js';
+import {
+  admitReviewDispatch,
+  guardReviewEvidenceWrite,
+  reviewHistoryReusable,
+  type ReviewHistoryFault,
+} from '../../src/engine/review-evidence.js';
 import { writeState } from '../../src/engine/state.js';
 import type { ConductState } from '../../src/types/index.js';
 import { Conductor } from '../test-conductor.js';
@@ -101,6 +106,26 @@ const EXPECTED: Record<keyof typeof damage, (gate: Gate) => { source: string; ca
 };
 
 describe('fail-closed reviewer admission', () => {
+  it.each(['prd_audit', 'architecture_review_as_built'] as const)(
+    '%s: a missing authority ref refuses dispatch, cached reuse, and strict evidence writes',
+    async (gate) => {
+      const root = await repositories.create();
+      const evidence = await snapshot(root);
+      await git(root, 'update-ref', '-d', reviewAdmissionRefFor(SLUG));
+
+      await expect(admitReviewDispatch(root, { gate, slug: SLUG })).resolves.toMatchObject({
+        kind: 'unavailable',
+        fault: { source: 'review-admission', cause: 'missing' },
+      });
+      await expect(reviewHistoryReusable(root, SLUG, gate)).resolves.toBe(false);
+      await expect(guardReviewEvidenceWrite(root, async () => undefined, { strictGate: gate, slug: SLUG })).rejects.toMatchObject({
+        name: 'ReviewEvidenceContinuityError',
+      });
+      const after = await snapshot(root);
+      expect({ ...after, ref: evidence.ref }).toEqual(evidence);
+    },
+  );
+
   for (const gate of ['prd_audit', 'architecture_review_as_built'] as const) {
     for (const scenario of Object.keys(damage) as (keyof typeof damage)[]) {
       it(`${gate}: ${scenario} reports gate, source, cause and recovery with zero provider calls and intact evidence`, async () => {
