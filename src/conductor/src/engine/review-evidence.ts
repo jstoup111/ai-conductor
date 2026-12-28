@@ -145,7 +145,7 @@ export function reviewHistoryFault(input: {
           ? `authorize a fresh review to rotate the oversized PRD lap history: ${restart}`
           : input.cause === 'over-limit'
             ? `resolve the active prior context below the limit; active duties cannot be discarded by restart`
-          : `restore ${reviewHistorySourcePath(input.source)} to its committed state, or authorize a fresh review: ${restart}`;
+            : `restore ${reviewHistorySourcePath(input.source)} to its committed state, or authorize a fresh review: ${restart}`;
   return {
     feature: input.slug,
     gate: input.gate,
@@ -206,7 +206,10 @@ export async function observeReviewInputs(
             // The full case store carries unrelated BUILD cases.  Its PRD
             // widening projection is validated by the PRD projection itself;
             // this byte commitment makes loss/corruption fail closed.
-            bytes: JSON.stringify({ decisions: decisions.kind === 'present' ? decisions.bytes : '', cases: cases.kind === 'present' ? cases.bytes : '' }),
+            bytes: JSON.stringify({
+              decisions: decisions.kind === 'present' ? decisions.bytes : '',
+              cases: cases.kind === 'present' ? cases.bytes : '',
+            }),
           };
   return {
     history: historyObservation,

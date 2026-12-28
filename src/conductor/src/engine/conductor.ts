@@ -10074,7 +10074,8 @@ export class Conductor {
       // Cleanup succeeded.  Seed only now, so the first grant observes the
       // isolated empty context rather than another feature's surviving files.
       const binding = await resolveRepairPlanBinding(this.projectRoot);
-      if (binding.kind !== 'bound') throw new Error('review admission first use requires a stable authored plan identity');
+      if (binding.kind !== 'bound')
+        throw new Error('review admission first use requires a stable authored plan identity');
       const current = await readReviewAdmission(this.projectRoot, this.featureSlug!);
       if (current.kind === 'absent') {
         const seeded = await seedFirstUseReviewAdmission(this.projectRoot, {
@@ -14938,10 +14939,7 @@ export class Conductor {
                 // Foreground worktree creation happens after initializeRunState.
                 // Finish its creation-only transaction at the last safe point,
                 // before either reviewer can observe or commit evidence.
-                if (
-                  !missingWorktree &&
-                  (step.name === 'prd_audit' || step.name === 'architecture_review_as_built')
-                )
+                if (!missingWorktree && (step.name === 'prd_audit' || step.name === 'architecture_review_as_built'))
                   await this.completePendingReviewAdmissionInitialization(state);
                 // ADR D4: compatibility adoption is a per-dispatch boundary,
                 // independent of build-review adjudication. A retry can see a
