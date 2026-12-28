@@ -621,9 +621,14 @@ export async function reviewHistoryReusable(
   dependencies: ReviewAdmissionDependencies = {},
 ): Promise<boolean> {
   const resolved = await resolveReviewFeatureSlug(worktree, slug);
-  if (!resolved) return !(await isGitCheckout(worktree));
+  if (!resolved)
+    return !(await isGitCheckout(worktree)) || !(await reviewAdmissionRequired(worktree, basename(worktree)));
   const stored = await readReviewAdmission(worktree, resolved, dependencies);
-  if (stored.kind === 'absent') return false;
+  // Admission enforcement begins only after proven feature creation recorded
+  // its durable initialization marker. Existing/legacy feature state has no
+  // authority ref to validate, so cached replay reuse retains its established
+  // coverage-based behavior rather than treating the absent ref as corruption.
+  if (stored.kind === 'absent') return !(await reviewAdmissionRequired(worktree, resolved));
   if (stored.kind !== 'record') return false;
   const authority = gateOf(stored, gate);
   if (!authority || (authority.authorization && !authority.authorization.consumed)) return false;

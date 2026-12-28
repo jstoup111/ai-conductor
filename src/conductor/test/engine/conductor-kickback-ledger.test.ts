@@ -324,7 +324,7 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
     };
   }
 
-  it('clears the kickback ledger when the feature session has not started', async () => {
+  it('preserves the kickback ledger when an unproven fresh session has not started', async () => {
     const childOneLedgerPath = join(dir, '.pipeline/children/1/kickback-ledger.json');
     const childTwoLedgerPath = join(dir, '.pipeline/children/2/kickback-ledger.json');
     await writeFile(ledgerPath, JSON.stringify({ version: 1, gates: {} }), 'utf8');
@@ -345,9 +345,9 @@ describe('conductor kickback ledger lifecycle (Task 7, #984)', () => {
 
     await conductor.run().catch(() => {});
 
-    expect(existsSync(ledgerPath)).toBe(false);
-    expect(existsSync(childOneLedgerPath)).toBe(false);
-    expect(existsSync(childTwoLedgerPath)).toBe(false);
+    expect(existsSync(ledgerPath)).toBe(true);
+    expect(existsSync(childOneLedgerPath)).toBe(true);
+    expect(existsSync(childTwoLedgerPath)).toBe(true);
   });
 
   it('preserves the kickback ledger when the feature session has already started', async () => {
