@@ -118,7 +118,9 @@ describe('fail-closed reviewer admission', () => {
         fault: { source: 'review-admission', cause: 'missing' },
       });
       await expect(reviewHistoryReusable(root, SLUG, gate)).resolves.toBe(false);
-      await expect(guardReviewEvidenceWrite(root, async () => undefined, { strictGate: gate, slug: SLUG })).rejects.toMatchObject({
+      await expect(
+        guardReviewEvidenceWrite(root, async () => undefined, { strictGate: gate, slug: SLUG }),
+      ).rejects.toMatchObject({
         name: 'ReviewEvidenceContinuityError',
       });
       const after = await snapshot(root);

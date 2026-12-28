@@ -477,7 +477,9 @@ export async function admitReviewDispatch(
   const slug = await resolveReviewFeatureSlug(worktree, input.slug);
   if (!slug) {
     const fallbackSlug = basename(worktree);
-    return !(await isGitCheckout(worktree)) ? { kind: 'unenforced' } : admissionFault(fallbackSlug, input.gate, 'missing');
+    return !(await isGitCheckout(worktree))
+      ? { kind: 'unenforced' }
+      : admissionFault(fallbackSlug, input.gate, 'missing');
   }
   const stored = await readReviewAdmission(worktree, slug, dependencies);
   if (stored.kind === 'absent') return admissionFault(slug, input.gate, 'missing');
@@ -720,8 +722,7 @@ export async function authorizeReviewHistoryRestart(
     source: check.source,
     cause: check.cause,
   });
-  if (current !== input.fault)
-    return refused(`fault ${input.fault} is stale or does not name the current fault`);
+  if (current !== input.fault) return refused(`fault ${input.fault} is stale or does not name the current fault`);
 
   const ledger = await readKickbackLedgerResult(worktree);
   if (ledger.kind === 'unreadable')
