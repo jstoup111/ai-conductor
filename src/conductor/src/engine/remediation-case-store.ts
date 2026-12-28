@@ -559,6 +559,10 @@ export interface PendingBuildReviewBatch {
   readonly aggregateDigest: string;
   readonly treeHash: string;
   readonly planDigest: string;
+  /** HEAD before the halt record was committed; absent legacy evidence cannot be replayed across a tree change. */
+  readonly headSha?: string;
+  /** Frozen reviewed source identities; the current lap must still name exactly these sources. */
+  readonly reviewSourceIds?: readonly string[];
   /** Every source named by the stop. */
   readonly stoppedSourceIds: readonly string[];
   /** Each stop's durable owner and its graph reference. */
@@ -1825,7 +1829,7 @@ function parsePendingBatch(value: unknown): PendingBuildReviewBatch | null {
     'stops',
     'graph',
   ];
-  const optional = ['child', 'dispatchedCaseRefs', 'retainedAttemptedCaseIds'];
+  const optional = ['child', 'dispatchedCaseRefs', 'retainedAttemptedCaseIds', 'headSha', 'reviewSourceIds'];
   const keys = Object.keys(value);
   if (!required.every((key) => keys.includes(key)) || !keys.every((key) => [...required, ...optional].includes(key)))
     return null;
@@ -1835,6 +1839,8 @@ function parsePendingBatch(value: unknown): PendingBuildReviewBatch | null {
     !['id', 'feature', 'lapId', 'aggregateDigest', 'treeHash', 'planDigest'].every((key) =>
       boundedString(value[key], MAX_REFERENCE_LENGTH),
     ) ||
+    (value.headSha !== undefined && !boundedString(value.headSha, MAX_REFERENCE_LENGTH)) ||
+    (value.reviewSourceIds !== undefined && !boundedIdList(value.reviewSourceIds)) ||
     !boundedIdList(value.stoppedSourceIds) ||
     (value.dispatchedCaseRefs !== undefined && !boundedIdList(value.dispatchedCaseRefs)) ||
     (value.retainedAttemptedCaseIds !== undefined && !boundedIdList(value.retainedAttemptedCaseIds)) ||
@@ -1864,6 +1870,8 @@ function parsePendingBatch(value: unknown): PendingBuildReviewBatch | null {
     aggregateDigest: value.aggregateDigest as string,
     treeHash: value.treeHash as string,
     planDigest: value.planDigest as string,
+    ...(value.headSha === undefined ? {} : { headSha: value.headSha as string }),
+    ...(value.reviewSourceIds === undefined ? {} : { reviewSourceIds: value.reviewSourceIds as string[] }),
     stoppedSourceIds: value.stoppedSourceIds as string[],
     stops,
     graph: graph.judgement,

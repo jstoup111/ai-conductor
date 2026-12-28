@@ -649,6 +649,10 @@ interface FixtureOptions {
   readonly persistEvents?: boolean;
   /** Supplies a fixture-specific completed build-review aggregate. */
   readonly aggregate?: unknown;
+  /** Uses a real local repository when the production git identity is under test. */
+  readonly realGit?: boolean;
+  /** Re-materializes a lap from the current HEAD for real-git resume proofs. */
+  readonly aggregateForRoot?: (projectRoot: string) => Promise<unknown>;
   /** Keeps the production conductor's frozen-diff lookup local and deterministic. */
   readonly frozenDiff?: string;
   /** Optional stacked-child loop seam for settlement-tail regressions. */
@@ -684,6 +688,15 @@ async function fixture(options: FixtureOptions = {}) {
   await seedCleanFeatureSimplifyRecord(projectRoot);
   await options.seedPipeline?.(projectRoot);
 
+  if (options.realGit) {
+    const localGit = makeGitRunner(projectRoot);
+    await localGit(['init', '-q']);
+    await localGit(['config', 'user.email', 'test@example.invalid']);
+    await localGit(['config', 'user.name', 'Test User']);
+    await localGit(['add', '.']);
+    await localGit(['commit', '-qm', 'fixture baseline']);
+  }
+
   const statePath = join(projectRoot, '.pipeline', 'state.json');
   const state: Record<string, unknown> = {
     complexity_tier: 'M',
@@ -699,7 +712,7 @@ async function fixture(options: FixtureOptions = {}) {
   const mixed = options.infrastructure && options.infrastructure !== 'none';
   const scopeIncomplete = options.scopeIncomplete !== undefined;
   const clean = options.rawVerdict === 'PASS';
-  const raw =
+  let raw =
     options.aggregate ??
     (options.scopeEmpty
       ? scopeEmptyAggregate()
@@ -716,6 +729,7 @@ async function fixture(options: FixtureOptions = {}) {
                 : scopeIncomplete
                   ? scopeIncompleteAggregate()
                   : aggregate(mixed ? 'mixed' : 'judged'));
+  if (options.aggregateForRoot !== undefined) raw = await options.aggregateForRoot(projectRoot);
 
   const dispatched: StepName[] = [];
   const artifactMtimes = new Map<string, number>();
@@ -763,6 +777,7 @@ async function fixture(options: FixtureOptions = {}) {
         return { success: true };
       }
       if (step === 'build_review') {
+        if (options.aggregateForRoot !== undefined) raw = await options.aggregateForRoot(projectRoot);
         await writeFile(
           pipelinePathFor(projectRoot, 'build-review.json', options.buildReviewChild),
           JSON.stringify(raw),
@@ -958,8 +973,11 @@ async function fixture(options: FixtureOptions = {}) {
             'settleRemediationCasesOnCleanBuildReview',
           )
           .mockResolvedValue(options.cleanPassSettlement);
-  const git =
-    options.frozenDiff === undefined
+  const git = options.realGit
+    ? vi
+        .spyOn(conductor as unknown as { git: GitRunner }, 'git')
+        .mockImplementation((args) => makeGitRunner(projectRoot)(args))
+    : options.frozenDiff === undefined
       ? undefined
       : vi.spyOn(conductor as unknown as { git: GitRunner }, 'git').mockResolvedValue({ stdout: options.frozenDiff });
   for (const relative of ['.pipeline/remediation-cases.json', '.pipeline/build-review-work-order.json']) {
@@ -979,7 +997,7 @@ async function fixture(options: FixtureOptions = {}) {
   } finally {
     cleanPassSettlement?.mockRestore();
     persister?.stop();
-    git?.mockRestore();
+    if (!options.realGit) git?.mockRestore();
   }
 
   return {
@@ -4902,7 +4920,102 @@ async function resolveAndClear(root: string, order: 'resolve-first' | 'clear-fir
   }
 }
 
+/** A fresh review artifact whose snapshot and lap identity follow the real local HEAD. */
+async function headDerivedResumeBatchAggregate(root: string): Promise<unknown> {
+  const git = makeGitRunner(root);
+  const head = (await git(['rev-parse', 'HEAD'])).stdout.trim();
+  const lapId = parseBuildReviewLapId(`lap-${head}`)!;
+  const snapshotDigest = `sha256:${head.padEnd(64, '0')}`;
+  return joinBuildReviewRubricOutcomes({
+    lapId,
+    snapshotDigest,
+    results: {
+      testQuality: {
+        kind: 'judged',
+        rubric: 'testQuality',
+        lapId,
+        snapshotDigest,
+        contractVersion: 'v3',
+        findings: RESUME_REFS.map((ref) => RESUME_FINDINGS[ref]),
+        verdict: 'FAIL',
+      },
+    },
+  });
+}
+
+async function commitResolvedHaltRecord(root: string): Promise<void> {
+  const git = makeGitRunner(root);
+  await mkdir(join(root, '.docs', 'halted'), { recursive: true });
+  await writeFile(join(root, '.docs', 'halted', 'adjudicated-feature.resolved.md'), 'Resolved: A accepted.\n');
+  await git(['add', '.docs/halted']);
+  await git(['commit', '-qm', 'record resolved halt']);
+}
+
+async function commitHaltRecord(root: string): Promise<void> {
+  const git = makeGitRunner(root);
+  await mkdir(join(root, '.docs', 'halted'), { recursive: true });
+  await writeFile(join(root, '.docs', 'halted', 'adjudicated-feature.md'), 'Status: needs-human\n');
+  await git(['add', '.docs/halted']);
+  await git(['commit', '-qm', 'record halted build review']);
+}
+
 describe('engine/conductor — resuming a halted build-review batch', () => {
+  // Covers: task:10r1
+  it.each(['resolve-first', 'clear-first'] as const)(
+    'preserves a halted graph across committed halt bookkeeping with current HEAD evidence (%s)',
+    async (order) => {
+      const run = await fixture({
+        realGit: true,
+        aggregateForRoot: headDerivedResumeBatchAggregate,
+        judgement: resumeBatchJudgement(),
+        seedPipeline: seedAttemptedRepeats,
+      });
+      await commitHaltRecord(run.projectRoot);
+
+      await resolveAndClear(run.projectRoot, order);
+      await commitResolvedHaltRecord(run.projectRoot);
+      await run.rerun();
+
+      expect(run.remediateDispatches()).toBe(1);
+      expect(run.dispatched.filter((step) => step === 'build')).toEqual(['build']);
+      const orderFile = (await run.readJson('.pipeline/build-review-work-order.json')) as {
+        cases: Array<{ tasks: Array<{ title: string }> }>;
+      };
+      expect(orderFile.cases.map((row) => row.tasks[0]?.title).sort()).toEqual(['Repair X', 'Repair Y']);
+      const cases = (await run.readJson('.pipeline/remediation-cases.json')) as {
+        cases: Array<{ id: string; resolution: string; rationale: string }>;
+      };
+      expect(cases.cases.find((record) => record.id === 'case-B')?.resolution).toBe('open');
+      expect(cases.cases.some((record) => record.rationale === 'Z is a verified finding.')).toBe(false);
+      const ledger = (await run.readJson('.pipeline/kickback-ledger.json')) as {
+        gates: { build_review: { chargedEffectIds: string[] } };
+      };
+      expect(ledger.gates.build_review.chargedEffectIds).toHaveLength(1);
+    },
+  );
+
+  // Covers: task:10r1
+  it('refuses partial dispatch when the halt interval contains a non-bookkeeping commit', async () => {
+    const run = await fixture({
+      realGit: true,
+      aggregateForRoot: headDerivedResumeBatchAggregate,
+      judgement: resumeBatchJudgement(),
+      seedPipeline: seedAttemptedRepeats,
+    });
+    await commitHaltRecord(run.projectRoot);
+    await resolveAndClear(run.projectRoot, 'resolve-first');
+    await commitResolvedHaltRecord(run.projectRoot);
+    await writeFile(join(run.projectRoot, 'foreign-change.ts'), 'export const changed = true;\n');
+    const git = makeGitRunner(run.projectRoot);
+    await git(['add', 'foreign-change.ts']);
+    await git(['commit', '-qm', 'unrelated feature change']);
+
+    await run.rerun();
+
+    expect(run.dispatched.filter((step) => step === 'build')).toEqual([]);
+    await expect(readFile(join(run.projectRoot, '.pipeline/kickback-ledger.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   // Covers: task:10
   it.each(['resolve-first', 'clear-first'] as const)(
     'sends only X and Y to BUILD after A is resolved and the batch cleared (%s)',

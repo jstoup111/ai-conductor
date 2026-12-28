@@ -107,6 +107,7 @@ import type { EffectMarkerTrackerClient } from './tracker-client.js';
 import type { RemediationCaseDeferralEffect } from './remediation-case-artifact.js';
 import type { ConductorEvent } from '../types/events.js';
 import type { ChildId } from './child-context.js';
+import { captureReplayPreservationGap, type ReplayGapGit } from './replay-preservation-gap.js';
 
 type RemediationCaseLifecycleEvent = Extract<
   ConductorEvent,
@@ -380,6 +381,10 @@ export interface BuildReviewAdjudicationCoordinatorInput {
   readonly absenceRetirementMechanicallyHealthy?: boolean;
   readonly judge: (context: unknown) => Promise<RemediationCaseJudgement>;
   readonly chargeInput: BumpKickbackGateInput;
+  /** Current git identity, captured by the conductor beside the review evidence. */
+  readonly currentHeadSha?: string | null;
+  /** Git boundary used only to prove that a changed tree is engine halt bookkeeping. */
+  readonly replayGapGit?: ReplayGapGit;
   /** Injectable only at the charge boundary; production retains the ledger adapter. */
   readonly chargeEffect?: typeof chargeBuildReviewEffectInLedger;
   readonly tracker?: EffectMarkerTrackerClient;
@@ -1488,6 +1493,23 @@ export async function coordinateBuildReviewAdjudication(
     const clearance = clearances.filter((candidate) => candidate.batchId === batch.id).at(-1);
     const priorById = new Map(prior.state.cases.map((record) => [record.id, record]));
     const live = liveSourceIdsFor(resolved);
+    const currentSourceIds = new Set(currentSources.map(buildReviewAdjudicationSourceId));
+    const sameReviewSources =
+      batch.reviewSourceIds !== undefined &&
+      batch.reviewSourceIds.length === currentSourceIds.size &&
+      batch.reviewSourceIds.every((sourceId) => currentSourceIds.has(sourceId));
+    const evidenceChanged =
+      batch.aggregateDigest !== input.aggregate.snapshotDigest ||
+      batch.treeHash !== (input.chargeInput.treeHash ?? 'unavailable') ||
+      batch.lapId !== input.aggregate.lapId;
+    const bookkeepingEquivalent =
+      !evidenceChanged ||
+      (sameReviewSources &&
+        batch.headSha !== undefined &&
+        input.currentHeadSha !== undefined &&
+        input.currentHeadSha !== null &&
+        input.replayGapGit !== undefined &&
+        (await captureReplayPreservationGap(input.replayGapGit, batch.headSha, input.currentHeadSha, [])) !== null);
     // A stop owner can only carry an operator resolution that arrived after
     // the halt: an already-resolved owner would have been carried, not stopped.
     const resolvedStops = batch.stops.filter((stop) => {
@@ -1505,6 +1527,7 @@ export async function coordinateBuildReviewAdjudication(
         aggregateDigest: batch.aggregateDigest,
         treeHash: batch.treeHash,
         planDigest: batch.planDigest,
+        lapId: batch.lapId,
         stoppedSourceIds: batch.stoppedSourceIds,
       },
       ...(clearance === undefined ? {} : { clearance }),
@@ -1513,6 +1536,8 @@ export async function coordinateBuildReviewAdjudication(
       aggregateDigest: input.aggregate.snapshotDigest,
       treeHash: input.chargeInput.treeHash ?? 'unavailable',
       planDigest,
+      lapId: input.aggregate.lapId,
+      bookkeepingEquivalent,
       resolvedSourceIds: new Set(resolvedStops.flatMap((stop) => stop.sourceIds)),
     };
     const authorization = authorizeBuildReviewPartialResume({ ...authorizationInput, mechanical: input.mechanical });
@@ -2362,6 +2387,8 @@ export async function coordinateBuildReviewAdjudication(
           aggregateDigest: input.aggregate.snapshotDigest,
           treeHash: input.chargeInput.treeHash ?? 'unavailable',
           planDigest,
+          ...(input.currentHeadSha === undefined || input.currentHeadSha === null ? {} : { headSha: input.currentHeadSha }),
+          reviewSourceIds: dispatchSourceIds,
           stoppedSourceIds: [...new Set(preReservationStops.flatMap((stop) => [...stop.sourceIds]))],
           stops: [
             ...new Map(

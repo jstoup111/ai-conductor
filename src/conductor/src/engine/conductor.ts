@@ -17934,6 +17934,11 @@ export class Conductor {
                               resolvedCount: await countResolvedTasks(this.projectRoot, this.activeRegionChild),
                               reason: buildReviewFailureDetails(parsed).join('\n') || 'build_review adjudicated action',
                             },
+                            currentHeadSha: await currentCommitSha(this.projectRoot),
+                            replayGapGit: async (args) => {
+                              const result = await this.git(args, { cwd: this.projectRoot });
+                              return { stdout: result.stdout, exitCode: result.exitCode ?? 0 };
+                            },
                             ...(this.buildReviewChargeEffect === undefined
                               ? {}
                               : { chargeEffect: this.buildReviewChargeEffect }),

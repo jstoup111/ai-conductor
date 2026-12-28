@@ -38,6 +38,7 @@ export interface BuildReviewPartialResumeAuthorization {
   readonly treeHash: string;
   /** Absent only for direct callers that predate plan fingerprinting. */
   readonly planDigest?: string;
+  readonly lapId?: string;
   /** Sources named by the original stop.  A clear alone is deliberately insufficient. */
   readonly stoppedSourceIds: readonly string[];
 }
@@ -58,6 +59,9 @@ export function authorizeBuildReviewPartialResume(input: {
   readonly aggregateDigest: string;
   readonly treeHash: string;
   readonly planDigest?: string;
+  readonly lapId?: string;
+  /** Proven only when the retained HEAD-to-current interval contains engine halt bookkeeping alone. */
+  readonly bookkeepingEquivalent?: boolean;
   readonly resolvedSourceIds: ReadonlySet<string>;
   readonly mechanical: BuildReviewMechanicalState;
 }):
@@ -78,10 +82,13 @@ export function authorizeBuildReviewPartialResume(input: {
       code: 'scope',
       reason: 'halt clearance does not match the pending build-review batch scope',
     };
+  if (input.planDigest !== input.batch.planDigest)
+    return { ok: false, code: 'stale', reason: 'pending build-review batch evidence is stale' };
   if (
-    input.aggregateDigest !== input.batch.aggregateDigest ||
-    input.treeHash !== input.batch.treeHash ||
-    input.planDigest !== input.batch.planDigest
+    (input.aggregateDigest !== input.batch.aggregateDigest ||
+      input.treeHash !== input.batch.treeHash ||
+      input.lapId !== input.batch.lapId) &&
+    input.bookkeepingEquivalent !== true
   )
     return { ok: false, code: 'stale', reason: 'pending build-review batch evidence is stale' };
   const resolved = new Set(input.batch.stoppedSourceIds.filter((id) => input.resolvedSourceIds.has(id)));
